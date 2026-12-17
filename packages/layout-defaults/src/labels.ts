@@ -2,11 +2,7 @@ import {
   DEFAULT_LOGIN_FORM_MESSAGES,
   DEFAULT_LOGIN_FORM_VIEWS,
 } from "@noname/catalog/login-form-labels";
-import {
-  extensionAdminNavItems,
-  extensionAdminNavLabels,
-  extensionOverviewProbeLabels,
-} from "@noname/extensions/admin-panels";
+import { extensionOverviewProbeLabels } from "@noname/extensions/admin-panels";
 
 export const loginViewLabels = DEFAULT_LOGIN_FORM_VIEWS;
 
@@ -24,104 +20,6 @@ export const siteDomainLabels = {
   successMessage: "Site address saved.",
   renameMayHaveLanded:
     "The rename may have been saved, but the edge cache could not be refreshed. Check the address and try saving again.",
-};
-
-export const adminShellNavConfig = {
-  navItems: [
-    { id: "home", href: "/admin" },
-    { id: "pages", href: "/admin/routes" },
-    { id: "content", href: "/admin/content" },
-    { id: "forms", href: "/admin/forms" },
-    { id: "workflows", href: "/admin/workflows" },
-    { id: "layout", href: "/admin/layout" },
-    // Extension-owned panels (e.g. commerce orders) append here from their own declaration.
-    ...extensionAdminNavItems("nav"),
-  ],
-  settingsItems: [
-    { id: "auth", href: "/admin/settings/auth" },
-    { id: "domain", href: "/admin/settings/domain" },
-    { id: "integrations", href: "/admin/settings/integrations" },
-    { id: "users", href: "/admin/settings/users" },
-    { id: "scope", href: "/admin/settings/scope" },
-    { id: "agents", href: "/admin/settings/agents" },
-    { id: "audiences", href: "/admin/settings/audiences" },
-    ...extensionAdminNavItems("settings"),
-  ],
-  observabilityItems: [
-    { id: "analytics", href: "/admin/settings/analytics" },
-    { id: "flags", href: "/admin/settings/flags" },
-    { id: "replay", href: "/admin/settings/replay" },
-    { id: "traces", href: "/admin/settings/traces" },
-    ...extensionAdminNavItems("observability"),
-  ],
-  /**
-   * The Account section's self-service entry (L59): identity, profile, password and two-factor authentication on one
-   * page. A list, not a single raw href: every item is filtered by `ADMIN_ROUTE_PERMISSIONS` like the rest of the nav
-   * (ADMIN-ACCESS §5.1/§5.2). The pre-L59 `accountSecurityHref` prop is gone from the seed, the catalogue schema and
-   * the edge's compatibility normaliser (H2).
-   */
-  accountItems: [{ id: "account", href: "/admin/settings/account" }],
-  storefrontHref: "/",
-};
-
-export const adminShellNavLabels = {
-  sidebarTitle: "Admin",
-  productName: "Noname",
-  settingsSectionLabel: "Settings",
-  observabilitySectionLabel: "Observability",
-  nav: {
-    home: "Dashboard",
-    pages: "Routes",
-    content: "Content",
-    forms: "Forms",
-    workflows: "Workflows",
-    layout: "Layouts",
-    ...extensionAdminNavLabels("nav"),
-  },
-  settings: {
-    auth: "Auth settings",
-    domain: "Site domain",
-    integrations: "Integrations",
-    users: "Team members",
-    scope: "Content access",
-    agents: "Agents",
-    audiences: "Audiences",
-    ...extensionAdminNavLabels("settings"),
-  },
-  observability: {
-    analytics: "Analytics",
-    flags: "Feature flags",
-    replay: "Session replay",
-    traces: "Traces",
-    ...extensionAdminNavLabels("observability"),
-  },
-  accountSectionLabel: "Account",
-  accountSecurity: "Account security",
-  account: {
-    account: "My account",
-  },
-  storefront: "← Site",
-  signOut: "Sign out",
-  signIn: "Sign in",
-};
-
-/**
- * "What you can open" on the account page (L59): the same nav ids and display names the shell renders, as a structure
- * array + label record (the props contract for nav-like data). Derived here, once, so the account page cannot drift
- * into a second list of admin areas.
- */
-export const adminAccountAreaItems = [
-  ...adminShellNavConfig.navItems,
-  ...adminShellNavConfig.settingsItems,
-  ...adminShellNavConfig.observabilityItems,
-  ...adminShellNavConfig.accountItems,
-].map(({ id }) => ({ id }));
-
-export const adminAccountAreaLabels: Record<string, string> = {
-  ...adminShellNavLabels.nav,
-  ...adminShellNavLabels.settings,
-  ...adminShellNavLabels.observability,
-  ...adminShellNavLabels.account,
 };
 
 export const adminAccountLabels = {

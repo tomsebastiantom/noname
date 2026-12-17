@@ -9,7 +9,7 @@ import {
 } from "@noname/contracts";
 import type { ExtensionActionHandlerFactory } from "@noname/extensions";
 import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
-import { hostShellLabels } from "@noname/layout-defaults";
+import { hostShellLabels, layoutEntry } from "@noname/layout-defaults";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   apiHeaders,
@@ -30,6 +30,15 @@ import {
 import { setPublishableKey } from "../core/publishable-key";
 import { ApiAuthError, isAuthError } from "../lib/api";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
+import {
+  activeAdminNavId,
+  AdminManifestError,
+  adminNavSections,
+  adminPanelSpecForRender,
+  loadAdminManifest,
+  resetAdminManifest,
+  resolveAdminRoute,
+} from "./admin-manifest";
 import {
   clearAdminPanelCache,
   getCachedAdminPanel,
@@ -195,6 +204,8 @@ export interface AppRouteInput {
   storeSlug: string | null;
   pathname: string;
   platformRoute: boolean;
+  /** True when the URL is in `/admin`+ and must be resolved from the server manifest only. */
+  adminManifest?: boolean;
   template: string;
   adminRoute: boolean;
   editMode: boolean;
@@ -224,7 +235,7 @@ export interface AppPageLoader {
 
 /** All App data-loading state + catalog/schema fetch + renderAs branching. */
 export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
-  const { storeSlug, pathname, platformRoute, template, adminRoute, editMode } = input;
+  const { storeSlug, pathname, platformRoute, adminManifest, template, adminRoute, editMode } = input;
   const [spec, setSpec] = useState<Spec | null>(null);
   const [composeMode, setComposeMode] = useState<"full" | "panel">("full");
   const [adminPanelSpec, setAdminPanelSpec] = useState<Spec | null>(null);
@@ -263,6 +274,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     adminShellCacheRef.current = null;
     contentRef.current = null;
     clearAdminPanelCache();
+    resetAdminManifest();
   }, []);
 
   useEffect(() => {
@@ -304,7 +316,8 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       return;
     }
 
-    const softAdminNav = adminRoute && contentRef.current !== null;
+    const softAdminNav = adminRoute && !adminManifest && contentRef.current !== null;
+    let adminManifestNeedsFresh = false;
 
     if ((adminRoute || editMode) && isLoggedIn() && !softAdminNav) {
       try {
@@ -315,7 +328,13 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         // out-of-order surface).
         if (isStale()) return;
         // Establish the authority this shell will be projected for; a later soft nav compares against it.
-        revalidationRef.current.observe(session);
+        if (revalidationRef.current.observe(session) && adminManifest) {
+          // A role/permission change invalidates the manifest-derived nav and panels just as it
+          // invalidates the projected shell. Re-fetch instead of serving the old authority's nav.
+          clearAdminPanelCache();
+          resetAdminManifest();
+          adminManifestNeedsFresh = true;
+        }
         if (editMode && !sessionCanDraft(session)) {
           const url = new URL(window.location.href);
           url.searchParams.delete("edit");
@@ -379,6 +398,79 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     setError(null);
 
     const headers = apiHeaders();
+
+    // Admin pages are rendered from the signed-in caller's server manifest. There is no static
+    // admin route/panel fallback and no per-template edge schema read: a missing, empty or invalid
+    // manifest, an unmatched URL and an unregistered capability are explicit errors.
+    if (adminManifest) {
+      try {
+        const manifest = await loadAdminManifest({ fresh: adminManifestNeedsFresh });
+        if (isStale()) return;
+        const match = resolveAdminRoute(manifest, pathname);
+        const panelSpec = adminPanelSpecForRender(match.panel);
+        const shellEntry = layoutEntry("admin_shell");
+        const baseShellProps = shellEntry
+          ? adminShellPropsFromSpec(shellEntry.spec as unknown as Spec)
+          : null;
+        if (!baseShellProps) throw new Error(hostShellLabels.noLayoutSpecError);
+        const shellProps: AdminShellProps = {
+          ...baseShellProps,
+          activeNav: activeAdminNavId(manifest, match) ?? "",
+          sections: adminNavSections(manifest),
+        };
+
+        const bootstrap = await fetchTenantBootstrap(storeSlug, headers);
+        if (isStale()) return;
+        if (bootstrap) {
+          setPublishableKey(bootstrap.publishableKey ?? null);
+          catalogHashRef.current = manifestFingerprint(bootstrap);
+          const loaded = await loadCatalogs(bootstrap, "admin");
+          if (isStale()) return;
+          setRegistry(loaded.registry);
+          setActionHandlerFactories(loaded.actionHandlerFactories);
+          registrySurfaceRef.current = "admin";
+        } else if (registrySurfaceRef.current !== "admin") {
+          const adminRegistry = await platformRegistryFor("admin");
+          if (isStale()) return;
+          setRegistry(adminRegistry);
+          registrySurfaceRef.current = "admin";
+        }
+
+        adminShellCacheRef.current = { shellRef: "admin_shell", props: shellProps };
+        setCachedAdminPanel(match.panel.id, panelSpec);
+        setLayoutTemplateName(match.panel.id);
+        setPageContentRef(null);
+        setLayoutRenderAs("panel");
+        setPreview(null);
+        setPreviewMode(null);
+        setEditorShellSpec(null);
+        startPanelTransition(() => {
+          setComposeMode("panel");
+          setAdminBaseShellProps(shellProps);
+          setAdminPanelSpec(panelSpec);
+          setSpec(null);
+          setShellKey(`${match.panel.id}:${match.route.id}`);
+          contentRef.current = shellProps;
+        });
+        setLoading(false);
+        setNavigating(false);
+        return;
+      } catch (err) {
+        if (isStale()) return;
+        if (err instanceof AdminManifestError && err.code === "unauthorized") {
+          clearSession();
+          invalidateSessionSnapshot();
+          resetAdminManifest();
+          redirectToLoginAfterUnauthorized();
+          return;
+        }
+        setError(prefetchFailureMessage(err) ?? (err instanceof Error ? err.message : String(err)));
+        setLoading(false);
+        setNavigating(false);
+        return;
+      }
+    }
+
     const manifestPromise = fetchTenantBootstrap(storeSlug, headers).then((manifest) => {
       // A boot document that arrives after a newer navigation describes a document this load no longer owns: caching
       // its fingerprint (or its publishable key) would make the newer navigation's cache comparison wrong.
@@ -609,7 +701,16 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         setNavigating(false);
       }
     }
-  }, [storeSlug, template, adminRoute, editMode, platformRoute, pathname, dropAdminCaches]);
+  }, [
+    storeSlug,
+    template,
+    adminRoute,
+    adminManifest,
+    editMode,
+    platformRoute,
+    pathname,
+    dropAdminCaches,
+  ]);
 
   useEffect(() => {
     if (layoutRenderAs === "editor") {

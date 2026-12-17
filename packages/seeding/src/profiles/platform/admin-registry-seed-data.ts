@@ -1,0 +1,305 @@
+import {
+  ADMIN_ROUTE_PERMISSIONS,
+  COMPONENT_PERMISSIONS,
+  type PermissionRule,
+  STAFF_PERMISSION_ANY,
+} from "@noname/auth";
+import type { AdminPanelDraft } from "@noname/contracts";
+import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
+import {
+  adminAccountSpec,
+  adminAgentPolicySpec,
+  adminAgentReviewSpec,
+  adminAgentsSpec,
+  adminAnalyticsSpec,
+  adminAudiencesSpec,
+  adminAuthSpec,
+  adminContentSpec,
+  adminFlagsSpec,
+  adminFormsSpec,
+  adminHomeSpec,
+  adminIntegrationsSpec,
+  adminLayoutSpec,
+  adminPlatformSpec,
+  adminReplaySpec,
+  adminRoutesSpec,
+  adminScopeSpec,
+  adminSiteDomainSpec,
+  adminTracesSpec,
+  adminUsersSpec,
+  adminWorkflowsEditorSpec,
+  adminWorkflowsSpec,
+} from "@noname/layout-defaults/specs";
+
+/**
+ * Canonical admin registry seed data.
+ *
+ * This module is the **seed-data** home for the old product-owned admin page definitions: the page
+ * specs, labels and the route/nav metadata. It is imported only by the admin-registry seed runner
+ * and its tests. The client/edge runtime no longer imports any path, title, section or nav list
+ * from here: after `pnpm seed:admin-registry` the published `admin_panel` / `admin_route` records
+ * are the only source the manifest and the client router read.
+ */
+
+export type AdminPanelSeed = {
+  key: string;
+  seedKey: string;
+  title: string;
+  description: string | null;
+  renderMode: "spec" | "capability";
+  spec?: NonNullable<AdminPanelDraft["spec"]>;
+  panelKey?: string;
+  contentRefs: [];
+};
+
+export type AdminRouteSeed = {
+  key: string;
+  seedKey: string;
+  path: string;
+  panelKey: string;
+  title: string;
+  section: string;
+  order: number;
+  surface: "tenant" | "platform" | "both";
+  requiredPermissions: string[];
+  requiredAnyPermissions?: string[];
+  nav: boolean;
+  icon: null;
+  system: boolean;
+};
+
+export const PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY = "platform_admin_routes_manager";
+export const PLATFORM_ADMIN_ROUTES_MANAGER_PATH = "/admin/platform/admin-routes";
+export const PLATFORM_ADMIN_ROUTES_MANAGER_PERMISSION = "platform:admin_routes_manage";
+
+type SpecElement = {
+  type?: unknown;
+  props?: Record<string, unknown>;
+  children?: unknown;
+};
+
+/** First titled element in the root's child order — the same rule the shell uses for panel chrome. */
+function panelChrome(spec: Record<string, unknown>): { title: string; description: string | null } {
+  const elements = (spec.elements ?? {}) as Record<string, SpecElement>;
+  const root = typeof spec.root === "string" ? spec.root : null;
+  const visit = (id: string, seen: Set<string>): { title: string; description: string | null } | null => {
+    if (seen.has(id)) return null;
+    seen.add(id);
+    const element = elements[id];
+    if (!element) return null;
+    const title = element.props?.title;
+    if (typeof title === "string" && title.trim()) {
+      const description = element.props?.description;
+      return { title, description: typeof description === "string" ? description : null };
+    }
+    if (Array.isArray(element.children)) {
+      for (const child of element.children) {
+        if (typeof child !== "string") continue;
+        const found = visit(child, seen);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  if (!root) return { title: "Admin panel", description: null };
+  return visit(root, new Set()) ?? { title: "Admin panel", description: null };
+}
+
+type AdminPanelSpec = NonNullable<AdminPanelDraft["spec"]>;
+
+const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
+  admin_home: adminHomeSpec,
+  admin_routes: adminRoutesSpec,
+  admin_content: adminContentSpec,
+  admin_forms: adminFormsSpec,
+  admin_workflows: adminWorkflowsSpec,
+  admin_workflows_editor: adminWorkflowsEditorSpec,
+  admin_layout: adminLayoutSpec,
+  admin_auth: adminAuthSpec,
+  admin_integrations: adminIntegrationsSpec,
+  admin_flags: adminFlagsSpec,
+  admin_site_domain: adminSiteDomainSpec,
+  admin_audiences: adminAudiencesSpec,
+  admin_replay: adminReplaySpec,
+  admin_traces: adminTracesSpec,
+  admin_analytics: adminAnalyticsSpec,
+  admin_scope: adminScopeSpec,
+  admin_users: adminUsersSpec,
+  admin_account: adminAccountSpec,
+  admin_agents: adminAgentsSpec,
+  admin_agents_review: adminAgentReviewSpec,
+  admin_agents_policy: adminAgentPolicySpec,
+  admin_platform: adminPlatformSpec,
+};
+
+const extensionPanels = extensionAdminPanelEntries();
+const extensionSpecs: Record<string, Record<string, unknown>> = Object.fromEntries(
+  extensionPanels
+    .filter(({ panel }) => panel.key === "admin_orders")
+    .map(({ panel }) => [panel.key, panel.spec as AdminPanelSpec]),
+);
+
+function specPanel(key: string): AdminPanelSeed {
+  const spec = (ADMIN_SPECS[key] ?? extensionSpecs[key]) as AdminPanelSpec | undefined;
+  if (!spec) throw new Error(`admin registry seed: missing spec for panel ${key}`);
+  const chrome = panelChrome(spec);
+  return {
+    key,
+    seedKey: `admin_panel.${key}`,
+    title: chrome.title,
+    description: chrome.description,
+    renderMode: "spec",
+    spec,
+    contentRefs: [],
+  };
+}
+
+const PANEL_KEYS = [
+  "admin_home",
+  "admin_routes",
+  "admin_content",
+  "admin_forms",
+  "admin_workflows",
+  "admin_workflows_editor",
+  "admin_layout",
+  "admin_auth",
+  "admin_integrations",
+  "admin_flags",
+  "admin_site_domain",
+  "admin_audiences",
+  "admin_replay",
+  "admin_traces",
+  "admin_analytics",
+  "admin_scope",
+  "admin_users",
+  "admin_account",
+  "admin_agents",
+  "admin_agents_review",
+  "admin_agents_policy",
+  "admin_platform",
+  "admin_orders",
+] as const;
+
+/** All seeded panel records, including the reserved manager capability panel (UI lane owns its implementation). */
+export const ADMIN_PANEL_SEEDS: readonly AdminPanelSeed[] = [
+  ...PANEL_KEYS.map(specPanel),
+  {
+    key: PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+    seedKey: `admin_panel.${PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY}`,
+    title: "Admin panels & routes",
+    description: "Create, order, publish and archive the platform-owned admin routes and panels.",
+    renderMode: "capability",
+    panelKey: PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+    contentRefs: [],
+  },
+];
+
+function permissionsFromRule(rule: PermissionRule | undefined): {
+  requiredPermissions: string[];
+  requiredAnyPermissions?: string[];
+} {
+  const all = [...new Set(rule?.all ?? [])].sort();
+  const any = [...new Set(rule?.any ?? [])].sort();
+  return {
+    requiredPermissions: all,
+    ...(any.length > 0 ? { requiredAnyPermissions: any } : {}),
+  };
+}
+
+const ordersExtension = extensionPanels.find(({ panel }) => panel.key === "admin_orders");
+if (!ordersExtension) throw new Error("admin registry seed: commerce orders admin panel not declared");
+
+type RouteInput = {
+  key: string;
+  path: string;
+  panelKey: string;
+  title: string;
+  section: string;
+  order: number;
+  surface: "tenant" | "platform" | "both";
+  permissions?: string[];
+  permissionsFrom?: PermissionRule;
+  nav?: boolean;
+  system?: boolean;
+};
+
+function routeFrom(input: RouteInput): AdminRouteSeed {
+  const rule = input.permissionsFrom;
+  const fromRule = rule ? permissionsFromRule(rule) : { requiredPermissions: [] };
+  return {
+    key: input.key,
+    seedKey: `admin_route.${input.key}`,
+    path: input.path,
+    panelKey: input.panelKey,
+    title: input.title,
+    section: input.section,
+    order: input.order,
+    surface: input.surface,
+    requiredPermissions: input.permissions ?? fromRule.requiredPermissions,
+    ...(fromRule.requiredAnyPermissions
+      ? { requiredAnyPermissions: fromRule.requiredAnyPermissions }
+      : {}),
+    nav: input.nav !== false,
+    icon: null,
+    system: input.system === true,
+  };
+}
+
+const AUTH_ROUTE = ADMIN_ROUTE_PERMISSIONS.auth;
+const ACCOUNT_ROUTE = ADMIN_ROUTE_PERMISSIONS.account;
+const WORKFLOWS_ROUTE = ADMIN_ROUTE_PERMISSIONS.workflows;
+
+/**
+ * Every legacy admin URL, with the same panel/spec it rendered before the cutover. `nav:false`
+ * records keep detail URLs and aliases resolvable without adding duplicate sidebar items.
+ */
+export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
+  routeFrom({ key: "home", path: "/admin", panelKey: "admin_home", title: "Dashboard", section: "Navigation", order: 10, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.home }),
+  routeFrom({ key: "routes", path: "/admin/routes", panelKey: "admin_routes", title: "Routes", section: "Navigation", order: 20, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.pages }),
+  routeFrom({ key: "routes.detail", path: "/admin/routes/:routeId", panelKey: "admin_routes", title: "Routes", section: "Navigation", order: 21, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.pages, nav: false }),
+  routeFrom({ key: "content", path: "/admin/content", panelKey: "admin_content", title: "Content", section: "Navigation", order: 30, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.content }),
+  routeFrom({ key: "content.detail", path: "/admin/content/:contentType", panelKey: "admin_content", title: "Content", section: "Navigation", order: 31, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.content, nav: false }),
+  routeFrom({ key: "forms", path: "/admin/forms", panelKey: "admin_forms", title: "Forms", section: "Navigation", order: 40, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.forms }),
+  routeFrom({ key: "workflows", path: "/admin/workflows", panelKey: "admin_workflows", title: "Workflows", section: "Navigation", order: 50, surface: "tenant", permissionsFrom: WORKFLOWS_ROUTE }),
+  routeFrom({ key: "workflows.editor", path: "/admin/workflows/:workflowId", panelKey: "admin_workflows_editor", title: "Workflows", section: "Navigation", order: 51, surface: "tenant", permissionsFrom: WORKFLOWS_ROUTE, nav: false }),
+  routeFrom({ key: "layout", path: "/admin/layout", panelKey: "admin_layout", title: "Layouts", section: "Navigation", order: 60, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.layout }),
+  routeFrom({ key: "layout.detail", path: "/admin/layout/:templateName", panelKey: "admin_layout", title: "Layouts", section: "Navigation", order: 61, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.layout, nav: false }),
+  routeFrom({ key: "orders", path: "/admin/orders", panelKey: "admin_orders", title: "Orders", section: "Navigation", order: 70, surface: "tenant", permissionsFrom: ordersExtension.panel.permission }),
+  routeFrom({ key: "orders.detail", path: "/admin/orders/:orderId", panelKey: "admin_orders", title: "Orders", section: "Navigation", order: 71, surface: "tenant", permissionsFrom: ordersExtension.panel.permission, nav: false }),
+
+  routeFrom({ key: "auth", path: "/admin/settings/auth", panelKey: "admin_auth", title: "Auth settings", section: "Settings", order: 100, surface: "tenant", permissionsFrom: AUTH_ROUTE }),
+  routeFrom({ key: "auth.login", path: "/admin/settings/login", panelKey: "admin_auth", title: "Auth settings", section: "Settings", order: 101, surface: "tenant", permissionsFrom: AUTH_ROUTE, nav: false }),
+  routeFrom({ key: "domain", path: "/admin/settings/domain", panelKey: "admin_site_domain", title: "Site domain", section: "Settings", order: 110, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.domain }),
+  routeFrom({ key: "integrations", path: "/admin/settings/integrations", panelKey: "admin_integrations", title: "Integrations", section: "Settings", order: 120, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.integrations }),
+  routeFrom({ key: "users", path: "/admin/settings/users", panelKey: "admin_users", title: "Team members", section: "Settings", order: 130, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.users }),
+  routeFrom({ key: "scope", path: "/admin/settings/scope", panelKey: "admin_scope", title: "Content access", section: "Settings", order: 140, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.scope }),
+  routeFrom({ key: "agents", path: "/admin/settings/agents", panelKey: "admin_agents", title: "Agents", section: "Settings", order: 150, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.agents }),
+  routeFrom({ key: "agents.review", path: "/admin/settings/agents/review", panelKey: "admin_agents_review", title: "Agents", section: "Settings", order: 151, surface: "tenant", permissionsFrom: COMPONENT_PERMISSIONS.AgentDraftsAdmin, nav: false }),
+  routeFrom({ key: "agents.policy", path: "/admin/settings/agents/policy", panelKey: "admin_agents_policy", title: "Agents", section: "Settings", order: 152, surface: "tenant", permissionsFrom: COMPONENT_PERMISSIONS.AgentPolicyForm, nav: false }),
+  routeFrom({ key: "audiences", path: "/admin/settings/audiences", panelKey: "admin_audiences", title: "Audiences", section: "Settings", order: 160, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.audiences }),
+
+  routeFrom({ key: "analytics", path: "/admin/settings/analytics", panelKey: "admin_analytics", title: "Analytics", section: "Observability", order: 200, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.analytics }),
+  routeFrom({ key: "flags", path: "/admin/settings/flags", panelKey: "admin_flags", title: "Feature flags", section: "Observability", order: 210, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.flags }),
+  routeFrom({ key: "replay", path: "/admin/settings/replay", panelKey: "admin_replay", title: "Session replay", section: "Observability", order: 220, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.replay }),
+  routeFrom({ key: "traces", path: "/admin/settings/traces", panelKey: "admin_traces", title: "Traces", section: "Observability", order: 230, surface: "tenant", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.traces }),
+
+  routeFrom({ key: "account", path: "/admin/settings/account", panelKey: "admin_account", title: "My account", section: "Account", order: 300, surface: "tenant", permissionsFrom: ACCOUNT_ROUTE }),
+  routeFrom({ key: "account.security", path: "/admin/settings/security", panelKey: "admin_account", title: "My account", section: "Account", order: 301, surface: "tenant", permissionsFrom: ACCOUNT_ROUTE, nav: false }),
+
+  routeFrom({ key: "platform.home", path: "/admin", panelKey: "admin_platform", title: "Admin platform console", section: "Platform", order: 10, surface: "platform", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform, system: true }),
+  routeFrom({ key: "platform.legacy", path: "/admin/platform", panelKey: "admin_platform", title: "Tenants", section: "Platform", order: 11, surface: "platform", permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform, nav: false, system: true }),
+  routeFrom({
+    key: "platform.admin-routes",
+    path: PLATFORM_ADMIN_ROUTES_MANAGER_PATH,
+    panelKey: PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+    title: "Admin panels & routes",
+    section: "Platform",
+    order: 20,
+    surface: "platform",
+    permissions: [PLATFORM_ADMIN_ROUTES_MANAGER_PERMISSION],
+    system: true,
+  }),
+];
+
+/** The STAFF_PERMISSION_ANY fallback is re-exported here so a test can assert the home rule stayed intact. */
+export const ADMIN_HOME_STAFF_ANY = STAFF_PERMISSION_ANY;

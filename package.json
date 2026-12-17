@@ -24,6 +24,7 @@
     "seed:demo": "tsx packages/seeding/src/cli.ts platform",
     "seed:demo:commerce": "tsx packages/seeding/src/cli.ts commerce",
     "seed:demo:full": "tsx packages/seeding/src/cli.ts full",
+    "seed:admin-registry": "tsx packages/seeding/src/admin-registry-cli.ts",
     "layouts:reset": "tsx scripts/layouts.ts reset --yes",
     "layouts:reconcile": "tsx scripts/layouts.ts reconcile",
     "migrations:classify": "tsx scripts/classify-migrations.ts",

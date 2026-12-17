@@ -1,68 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { adminShellNavConfig, adminShellNavLabels } from "./labels";
-import { adminHomeSpec } from "./specs";
+import { LAYOUT_CATALOGUE, layoutEntry } from "./index";
+import { adminHomeSpec, adminShellSpec } from "./specs";
 
-/**
- * Every admin surface the shell can render must be reachable from the nav, or it exists and nobody can open it.
- * `traces` had a layout, a route and labels but no nav item.
- */
-const OBSERVABILITY_SURFACES = ["analytics", "flags", "replay", "traces"] as const;
-
-type SeedNavItem = {
-  id: string;
-  href?: string;
-  defaultExpanded?: boolean;
-  children?: SeedNavItem[];
-};
-
-function linkHrefs(items: readonly SeedNavItem[]): string[] {
-  return items.flatMap((item) => [
-    ...(item.href ? [item.href] : []),
-    ...linkHrefs(item.children ?? []),
-  ]);
-}
-
-describe("admin nav coverage", () => {
-  it("links every observability surface", () => {
-    const ids = adminShellNavConfig.observabilityItems.map((item) => item.id);
-
-    expect(ids).toEqual(expect.arrayContaining([...OBSERVABILITY_SURFACES]));
-  });
-
-  it("labels every nav item", () => {
-    for (const id of OBSERVABILITY_SURFACES) {
-      expect(adminShellNavLabels.observability[id]).toBeTruthy();
+describe("admin navigation is no longer a static product catalogue", () => {
+  it("has no admin layout entry, path or nav list left in the catalogue", () => {
+    const adminEntries = LAYOUT_CATALOGUE.filter((entry) => entry.key.startsWith("admin_"));
+    expect(adminEntries.map((entry) => entry.key).sort()).toEqual(["admin_shell"]);
+    for (const entry of LAYOUT_CATALOGUE) {
+      for (const path of entry.paths ?? []) {
+        expect(path.path.startsWith("/admin")).toBe(false);
+      }
     }
+    expect(layoutEntry("admin_home")).toBeUndefined();
+    expect(layoutEntry("admin_routes")).toBeUndefined();
+    expect(layoutEntry("admin_orders")).toBeUndefined();
   });
 
-  it("keeps hrefs unique across all sections", () => {
-    const hrefs = linkHrefs([
-      ...adminShellNavConfig.navItems,
-      ...adminShellNavConfig.settingsItems,
-      ...adminShellNavConfig.observabilityItems,
-    ]);
-
-    expect(new Set(hrefs).size).toBe(hrefs.length);
-  });
-
-  it("keeps navigation on the sidebar without wrapping a lone extension panel", () => {
-    // Grouping is available to extensions, but a lone panel stays a direct link.
-    expect(adminShellNavConfig.navItems).toContainEqual({ id: "orders", href: "/admin/orders" });
-    expect(adminShellNavLabels.nav).toHaveProperty("orders", "Orders");
-    // Auth settings and login appearance are one page now.
-    expect(adminShellNavConfig.settingsItems.map((item) => item.id)).not.toContain("login");
-    expect(adminShellNavLabels.settings).not.toHaveProperty("login");
-
-    const elements = adminHomeSpec.elements as Record<
+  it("ships an empty shell nav so no static path can be rendered as a fallback", () => {
+    const elements = adminShellSpec.elements as Record<
       string,
       { type?: string; props?: Record<string, unknown> }
     >;
-    expect(elements.home?.props).not.toHaveProperty("links");
-    expect(elements.home?.props).not.toHaveProperty("linksConfig");
-    expect(elements.home?.props).not.toHaveProperty("linksTitle");
+    const props = elements.shell?.props ?? {};
+    expect(props.navItems).toEqual([]);
+    expect(props.settingsItems).toEqual([]);
+    expect(props.observabilityItems).toEqual([]);
+    expect(props.accountItems).toEqual([]);
+    expect(props.nav).toEqual({});
+    expect(props.settings).toEqual({});
+    expect(props.observability).toEqual({});
   });
 
-  it("loads the overview on mount and ships its attention labels as flat props", () => {
+  it("keeps the admin home spec as seed data with its overview mount and flat labels", () => {
     const elements = adminHomeSpec.elements as Record<
       string,
       { type?: string; props?: Record<string, unknown>; children?: string[] }

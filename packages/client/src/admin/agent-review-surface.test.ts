@@ -1,5 +1,6 @@
 import { adminActionSchemas, adminComponentSchemas } from "@noname/catalog";
 import { layoutEntry, validateLayoutSpec } from "@noname/layout-defaults";
+import { adminAgentPolicySpec, adminAgentReviewSpec } from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
 import { ROUTE_TABLE } from "../platform-routes";
 
@@ -16,7 +17,8 @@ const REVIEW_KEY = "admin_agents_review";
 const POLICY_KEY = "admin_agents_policy";
 
 function specBlocks(key: string): { type: string; props: Record<string, unknown> }[] {
-  const spec = layoutEntry(key)?.spec as
+  const seedSpec = key === REVIEW_KEY ? adminAgentReviewSpec : adminAgentPolicySpec;
+  const spec = seedSpec as
     | { elements?: Record<string, { type?: unknown; props?: unknown }> }
     | undefined;
   return Object.values(spec?.elements ?? {}).map((element) => ({
@@ -25,31 +27,22 @@ function specBlocks(key: string): { type: string; props: Record<string, unknown>
   }));
 }
 
-describe("the agent review and policy panels are spec-driven catalogue entries", () => {
-  it("declares both products with their URL and the agents nav highlight", () => {
+describe("the agent review and policy panels are spec-driven seed definitions", () => {
+  it("no longer declares them as static catalogue entries or routes", () => {
     const review = layoutEntry(REVIEW_KEY);
     const policy = layoutEntry(POLICY_KEY);
-    expect(review?.owner).toBe("product");
-    expect(policy?.owner).toBe("product");
-    expect(review?.renderAs).toBe("panel");
-    expect(policy?.renderAs).toBe("panel");
-    expect(review?.paths).toEqual([{ path: "/admin/settings/agents/review", requiresAuth: true }]);
-    expect(policy?.paths).toEqual([{ path: "/admin/settings/agents/policy", requiresAuth: true }]);
-    // No new sidebar id: both are reached under the existing agents item (like /admin/settings/security).
-    expect(review?.nav).toBe("agents");
-    expect(policy?.nav).toBe("agents");
+    expect(review).toBeUndefined();
+    expect(policy).toBeUndefined();
   });
 
-  it("keeps the URL in the derived route table", () => {
-    const templates = new Map(ROUTE_TABLE.map((route) => [route.path, route.template]));
-    expect(templates.get("/admin/settings/agents/review")).toBe(REVIEW_KEY);
-    expect(templates.get("/admin/settings/agents/policy")).toBe(POLICY_KEY);
+  it("keeps admin URLs out of the code route table; they come from the seeded manifest", () => {
+    expect(ROUTE_TABLE.some((route) => route.path.startsWith("/admin"))).toBe(false);
   });
 
   it("validates every panel's props against the catalogue schema", () => {
     for (const key of [REVIEW_KEY, POLICY_KEY]) {
-      const entry = layoutEntry(key);
-      const validation = validateLayoutSpec(entry?.spec);
+      const spec = key === REVIEW_KEY ? adminAgentReviewSpec : adminAgentPolicySpec;
+      const validation = validateLayoutSpec(spec);
       expect(validation, key).toEqual({ ok: true });
     }
   });

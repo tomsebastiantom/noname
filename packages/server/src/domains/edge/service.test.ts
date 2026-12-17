@@ -628,39 +628,3 @@ describe("edge projects the shell account nav through the route table", () => {
     expect(shellProps.accountItems).toBeUndefined();
   });
 });
-
-/**
- * RFC-PLATFORM-ADMIN-PANELS-AND-ROUTES §2.3 / §7 phase 1: the platform org has no tenant dashboard, so `/admin`
- * (which the client routes to `admin_home`) must resolve to the existing platform panel until the admin route
- * manifest owns the route. The surface is decided here from the org, never guessed from the host by the client.
- */
-describe("platform console home on the platform surface", () => {
-  const originalPlatformOrgId = process.env.PLATFORM_ORG_ID;
-  const pageSpec = {
-    root: "panel",
-    elements: { panel: { type: "TextBase", props: { content: "Home" } } },
-  };
-
-  afterEach(() => {
-    if (originalPlatformOrgId === undefined) delete process.env.PLATFORM_ORG_ID;
-    else process.env.PLATFORM_ORG_ID = originalPlatformOrgId;
-  });
-
-  it("resolves the platform org's admin_home to the existing platform panel", async () => {
-    process.env.PLATFORM_ORG_ID = "platform-org";
-    const service = createProjectionService({ pageSpec, shellSpec: ADMIN_SHELL });
-
-    const result = await service.getSchema("platform-org", { template: "admin_home" });
-
-    expect(result.templateName).toBe("admin_platform");
-  });
-
-  it("leaves a tenant org's admin_home on the tenant dashboard", async () => {
-    process.env.PLATFORM_ORG_ID = "platform-org";
-    const service = createProjectionService({ pageSpec, shellSpec: ADMIN_SHELL });
-
-    const result = await service.getSchema("tenant-org", { template: "admin_home" });
-
-    expect(result.templateName).toBe("admin_home");
-  });
-});

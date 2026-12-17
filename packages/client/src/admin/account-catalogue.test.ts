@@ -6,8 +6,8 @@ import {
   validateCatalogElement,
 } from "@noname/catalog";
 import { LAYOUT_CATALOGUE, layoutEntry } from "@noname/layout-defaults";
+import { adminAccountSpec, adminScopeSpec, adminUsersSpec } from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
-import { ADMIN_ROUTE_PATHS } from "../auth/admin-routes";
 import { teamActions } from "../core/actions/team";
 import { adminComponents } from "./registry";
 
@@ -33,26 +33,21 @@ function entrySpec(key: string): {
   root: string;
   elements: Record<string, { type?: unknown; props?: Record<string, unknown> }>;
 } {
-  const layout = layoutEntry(key);
-  if (!layout) throw new Error(`the layout catalogue has no "${key}" entry`);
-  return layout.spec as never;
+  const specs: Record<string, unknown> = {
+    admin_account: adminAccountSpec,
+    admin_users: adminUsersSpec,
+    admin_scope: adminScopeSpec,
+  };
+  const spec = specs[key];
+  if (!spec) throw new Error(`no seed spec for "${key}"`);
+  return spec as never;
 }
 
 describe("account page registration", () => {
   it("is a catalogue panel at /admin/settings/account with the account route id", () => {
     const entry = layoutEntry("admin_account");
-    expect(entry).toBeDefined();
-    expect(entry).toMatchObject({
-      owner: "product",
-      renderAs: "panel",
-      shellRef: "admin_shell",
-      surfaces: ["tenant"],
-    });
-    expect(entry?.paths).toEqual([
-      { path: "/admin/settings/account", requiresAuth: true, adminRouteId: "account" },
-      { path: "/admin/settings/security", requiresAuth: true, adminRouteId: "account" },
-    ]);
-    expect(ADMIN_ROUTE_PATHS.account).toBe("/admin/settings/account");
+    // Admin paths live in the seeded manifest now; the runtime catalogue has no admin entry.
+    expect(entry).toBeUndefined();
   });
 
   it("classifies the page as explicit self-service", () => {

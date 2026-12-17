@@ -8,7 +8,6 @@ import {
 import { extensionAdminPermissionRules } from "@noname/extensions/admin-panels";
 import type { AdminRouteId } from "@noname/layout-defaults";
 import { useCallback, useEffect, useState } from "react";
-import { ADMIN_ROUTE_PATHS } from "./admin-routes";
 import { isLoggedIn } from "./session";
 import { readSessionSnapshot } from "./session-snapshot";
 import type { AuthSessionStatus } from "./team-users";
@@ -34,17 +33,6 @@ import type { AuthSessionStatus } from "./team-users";
  * (H2). A panel re-reading the endpoint itself was a second authority: it could disagree with the shell for a tick and
  * double the request.
  */
-export {
-  ADMIN_ROUTE_PATHS,
-  adminRouteIdFromHref,
-  isAdminRouteId,
-  OBSERVABILITY_ROUTE_IDS,
-} from "./admin-routes";
-
-export const ANALYTICS_ADMIN_PATH = ADMIN_ROUTE_PATHS.analytics;
-export const REPLAY_ADMIN_PATH = ADMIN_ROUTE_PATHS.replay;
-export const FLAGS_ADMIN_PATH = ADMIN_ROUTE_PATHS.flags;
-
 const EXTENSION_RULES = extensionAdminPermissionRules();
 
 function routeRule(routeId: string): PermissionRule | undefined {
@@ -247,32 +235,4 @@ export function useAdminRouteSession(routeId: AdminRouteId): AdminRouteSession {
     session,
     access: state === "allowed" ? true : state === "denied" ? false : null,
   };
-}
-
-export function isAnalyticsAdminLink(href: string): boolean {
-  return href.includes(ANALYTICS_ADMIN_PATH);
-}
-
-export function isReplayAdminLink(href: string): boolean {
-  return href.includes(REPLAY_ADMIN_PATH);
-}
-
-export function isFlagsAdminLink(href: string): boolean {
-  return href.includes(FLAGS_ADMIN_PATH);
-}
-
-export function isScopeAdminLink(href: string): boolean {
-  return href.includes(ADMIN_ROUTE_PATHS.scope);
-}
-
-export function isUsersAdminLink(href: string): boolean {
-  return href.includes(ADMIN_ROUTE_PATHS.users);
-}
-
-export function isAuthAdminLink(href: string): boolean {
-  return href.includes(ADMIN_ROUTE_PATHS.auth);
-}
-
-export function isLoginAdminLink(href: string): boolean {
-  return href.includes(ADMIN_ROUTE_PATHS.login);
 }

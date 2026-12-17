@@ -7,6 +7,8 @@ export interface AppRouteState {
   storeSlug: string | null;
   pathname: string;
   platformRoute: boolean;
+  /** True for `/admin`+ paths whose route/panel come only from the server manifest. */
+  adminManifest: boolean;
   template: string;
   adminRoute: boolean;
   editMode: boolean;
@@ -16,10 +18,11 @@ export interface AppRouteState {
 export function useAppRoute(): AppRouteState {
   const pathname = useSyncExternalStore(subscribeAppLocation, getPathname, getPathname);
   const route = resolveRoute(pathname);
+  const adminManifest = route.kind === "admin";
   const platformRoute = route.kind === "platform";
-  const template = platformRoute ? route.template : "storefront";
-  const adminRoute = route.kind === "platform" ? route.requiresAuth : false;
+  const template = route.kind === "platform" ? route.template : "storefront";
+  const adminRoute = route.kind === "storefront" ? false : route.requiresAuth;
   const editMode = new URLSearchParams(window.location.search).get("edit") === "true";
   const storeSlug = storeSlugFromHost(window.location.hostname);
-  return { storeSlug, pathname, platformRoute, template, adminRoute, editMode };
+  return { storeSlug, pathname, platformRoute, adminManifest, template, adminRoute, editMode };
 }

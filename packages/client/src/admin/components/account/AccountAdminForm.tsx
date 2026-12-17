@@ -1,5 +1,4 @@
 import { useActions } from "@json-render/react";
-import { ADMIN_ROUTE_PERMISSIONS, matchesPermissionRule } from "@noname/auth";
 import type { AdminComponentProps } from "@noname/catalog";
 import { storeSlugFromHost } from "@noname/shared";
 import { useEffect, useState } from "react";
@@ -19,6 +18,7 @@ import {
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import type { ComponentCtx } from "../../../core/components/types";
+import { adminNavLinks, useAdminManifest } from "../../../platform/admin-manifest";
 import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
 import {
   AccountAvatarControls,
@@ -78,6 +78,7 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
   const { execute } = useActions();
   const access = useAdminRouteState("account");
   const session = access.session;
+  const adminManifest = useAdminManifest();
 
   const [displayName, setDisplayName] = useState("");
   const [savedDisplayName, setSavedDisplayName] = useState<string | null>(null);
@@ -173,10 +174,11 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
   const shownName = savedDisplayName ?? session.displayName ?? labels.displayNameMissingLabel;
   const shownEmail = session.email ?? labels.emailMissingLabel;
   const store = storeSlugFromHost(globalThis.location.hostname) ?? labels.storeUnknownLabel;
-  const granted = new Set<string>(session.permissions ?? []);
-  const openAreas = props.areaItems
-    .filter((item) => matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS[item.id], granted))
-    .map((item) => ({ id: item.id, label: props.areas[item.id] ?? item.id }));
+  // The manifest already filtered routes by this caller's surface + permissions. "What you can
+  // open" is that same nav, so it cannot drift back into a static admin area list.
+  const openAreas = adminManifest.manifest
+    ? adminNavLinks(adminManifest.manifest).map((item) => ({ id: item.id, label: item.label }))
+    : [];
 
   /**
    * The caller's own write changed their identity (name, avatar): the shared `/session` snapshot is now stale, so it is

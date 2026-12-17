@@ -4,12 +4,8 @@ import {
   accountCommunicationPrefsLabels,
   accountNotificationsLabels,
   accountSecurityLabels,
-  adminAccountAreaItems,
-  adminAccountAreaLabels,
   adminAccountLabels,
   adminOverviewLabels,
-  adminShellNavConfig,
-  adminShellNavLabels,
   agentDraftsAdminLabels,
   agentPolicyAdminLabels,
   agentsAdminLabels,
@@ -153,8 +149,31 @@ export const adminShellSpec = {
       // the pathname. Both are still required by the schema, so the seed states the absence (`null` / `""`) instead
       // of omitting them — that is what lets the whole catalogue validate.
       props: specProps(
-        { ...adminShellNavConfig, activeNav: "" },
-        { title: "Admin", description: null, ...adminShellNavLabels },
+        {
+          activeNav: "",
+          navItems: [],
+          settingsItems: [],
+          observabilityItems: [],
+          accountItems: [],
+          account: {},
+          storefrontHref: "/",
+        },
+        {
+          title: "Admin",
+          description: null,
+          sidebarTitle: "Admin",
+          productName: "Noname",
+          settingsSectionLabel: "",
+          observabilitySectionLabel: "",
+          accountSectionLabel: "",
+          accountSecurity: "",
+          storefront: "← Site",
+          signOut: "Sign out",
+          signIn: "Sign in",
+          nav: {},
+          settings: {},
+          observability: {},
+        },
       ),
       children: [],
     },
@@ -512,10 +531,8 @@ export const adminAccountSpec = adminPanelSpec(
     accountAdmin: {
       type: "AccountAdminForm",
       props: panelProps(
-        {
-          areaItems: adminAccountAreaItems,
-          areas: adminAccountAreaLabels,
-        },
+        // "What you can open" is derived at render from the caller's server admin manifest.
+        { areaItems: [], areas: {} },
         "My account",
         "Your identity, role, admin areas, password and two-factor authentication.",
         adminAccountLabels,

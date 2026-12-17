@@ -1,0 +1,381 @@
+import {
+  ADMIN_MANIFEST_PATH,
+  type AdminManifest,
+  type AdminManifestPanel,
+  type AdminManifestRoute,
+  adminManifestSchema,
+} from "@noname/contracts";
+import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
+import type { Spec } from "@json-render/core";
+import { useSyncExternalStore } from "react";
+import { apiHeaders } from "../auth/session";
+import { assertAdminPanelSpec } from "./admin-layout";
+import { adminPanelCapabilitySpec } from "./admin-panel-capabilities";
+
+/**
+ * The signed-in caller's admin manifest — the only source of admin paths, nav entries and panel
+ * definitions. There is deliberately no static route/nav fallback: a missing, empty or invalid
+ * manifest is an explicit error state, and an unmatched `/admin/...` path is "not available".
+ */
+export type AdminManifestErrorCode = "unauthorized" | "forbidden" | "http" | "invalid" | "empty";
+
+export class AdminManifestError extends Error {
+  readonly code: AdminManifestErrorCode;
+  constructor(code: AdminManifestErrorCode, message: string) {
+    super(message);
+    this.name = "AdminManifestError";
+    this.code = code;
+  }
+}
+
+export type AdminManifestState =
+  | { status: "idle"; manifest: null; error: null }
+  | { status: "loading"; manifest: AdminManifest | null; error: null }
+  | { status: "ready"; manifest: AdminManifest; error: null }
+  | { status: "error"; manifest: AdminManifest | null; error: AdminManifestError };
+
+let state: AdminManifestState = { status: "idle", manifest: null, error: null };
+let inflight: Promise<AdminManifest> | null = null;
+const listeners = new Set<() => void>();
+
+function emit(next: AdminManifestState): void {
+  state = next;
+  for (const listener of listeners) listener();
+}
+
+export function getAdminManifestState(): AdminManifestState {
+  return state;
+}
+
+export function subscribeAdminManifest(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useAdminManifest(): AdminManifestState {
+  return useSyncExternalStore(subscribeAdminManifest, getAdminManifestState, getAdminManifestState);
+}
+
+/** Login/logout or a role change: the cached manifest belongs to a different authority. */
+export function resetAdminManifest(): void {
+  inflight = null;
+  emit({ status: "idle", manifest: null, error: null });
+}
+
+function manifestErrorForStatus(status: number): AdminManifestError {
+  if (status === 401) return new AdminManifestError("unauthorized", "Your session has ended. Sign in again.");
+  if (status === 403) return new AdminManifestError("forbidden", "Your account cannot load the admin manifest.");
+  return new AdminManifestError("http", `The admin manifest could not be loaded (HTTP ${status}).`);
+}
+
+/**
+ * Fetch/validate the manifest. Concurrent callers join one request; `fresh:true` replaces a ready
+ * manifest after a publication change or authority change. A valid but empty manifest is kept
+ * (the resolver then reports the explicit empty-manifest error for every admin path).
+ */
+export async function loadAdminManifest(options: { fresh?: boolean } = {}): Promise<AdminManifest> {
+  if (!options.fresh && state.manifest) return state.manifest;
+  if (!options.fresh && inflight) return inflight;
+  emit({ status: "loading", manifest: state.manifest, error: null });
+  const request = (async () => {
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(
+        ADMIN_MANIFEST_PATH,
+        { headers: apiHeaders() },
+        HTTP_BUDGETS.prefetch,
+      );
+    } catch (cause) {
+      const error = new AdminManifestError(
+        "http",
+        cause instanceof Error ? cause.message : "The admin manifest could not be loaded.",
+      );
+      throw error;
+    }
+    if (!res.ok) throw manifestErrorForStatus(res.status);
+    let payload: unknown;
+    try {
+      payload = ((await res.json()) as { data?: unknown }).data;
+    } catch {
+      throw new AdminManifestError("invalid", "The admin manifest response was not valid JSON.");
+    }
+    const parsed = adminManifestSchema.safeParse(payload);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new AdminManifestError(
+        "invalid",
+        `The admin manifest is invalid${issue?.path.length ? ` (${issue.path.join(".")})` : ""}.`,
+      );
+    }
+    if (parsed.data.routes.length === 0) {
+      throw new AdminManifestError(
+        "empty",
+        "No admin routes are published for this account yet. Ask a platform operator to publish the admin manifest.",
+      );
+    }
+    return parsed.data;
+  })().then(
+    (manifest) => {
+      if (inflight === request) inflight = null;
+      emit({ status: "ready", manifest, error: null });
+      return manifest;
+    },
+    (cause: unknown) => {
+      if (inflight === request) inflight = null;
+      const error =
+        cause instanceof AdminManifestError
+          ? cause
+          : new AdminManifestError(
+              "http",
+              cause instanceof Error ? cause.message : "The admin manifest could not be loaded.",
+            );
+      emit({ status: "error", manifest: null, error });
+      throw error;
+    },
+  );
+  inflight = request;
+  return request;
+}
+
+export interface AdminRouteMatch {
+  route: AdminManifestRoute;
+  panel: AdminManifestPanel;
+  params: Record<string, string>;
+  /** Concrete normalized pathname the route matched. */
+  pathname: string;
+}
+
+export class AdminRouteResolutionError extends Error {
+  readonly code: "no-route" | "missing-panel" | "missing-panel-definition";
+  constructor(code: "no-route" | "missing-panel" | "missing-panel-definition", message: string) {
+    super(message);
+    this.name = "AdminRouteResolutionError";
+    this.code = code;
+  }
+}
+
+/**
+ * Turn a manifest panel definition into the JSON-render spec the admin renderer consumes.
+ * `renderMode:"spec"` is pure validated JSON; `"capability"` must name a code-registered panel
+ * implementation (never evaluated as code). An unknown capability is an explicit error.
+ */
+export function adminPanelSpecForRender(panel: AdminManifestPanel): Spec {
+  if (panel.renderMode === "spec") {
+    if (!panel.spec) {
+      throw new AdminRouteResolutionError(
+        "missing-panel-definition",
+        `The admin manifest panel '${panel.title}' has no spec.`,
+      );
+    }
+    return assertAdminPanelSpec(panel.spec);
+  }
+  if (!panel.panelKey) {
+    throw new AdminRouteResolutionError(
+      "missing-panel-definition",
+      `The admin manifest panel '${panel.title}' has no capability key.`,
+    );
+  }
+  const capability = adminPanelCapabilitySpec(panel);
+  if (!capability) {
+    throw new AdminRouteResolutionError(
+      "missing-panel-definition",
+      `The admin panel capability '${panel.panelKey}' is not registered in this client build.`,
+    );
+  }
+  return assertAdminPanelSpec(capability);
+}
+
+export function normalizeAdminPathname(pathname: string): string {
+  const withoutQuery = pathname.split("?")[0]?.split("#")[0] ?? "/";
+  if (withoutQuery.length > 1 && withoutQuery.endsWith("/")) return withoutQuery.replace(/\/+$/, "");
+  return withoutQuery || "/";
+}
+
+function pathSegments(path: string): string[] {
+  return path === "/" ? [] : path.replace(/^\/+/, "").split("/");
+}
+
+function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/**
+ * Match one concrete pathname against a route pattern. Patterns come from validated
+ * `admin_route` records: literal lowercase segments and `:param` segments only — this is string
+ * segment matching, never `new RegExp` over arbitrary record input and never code evaluation.
+ * Returns decoded params, or null when the pattern does not match.
+ */
+export function matchAdminPathPattern(
+  pattern: string,
+  pathname: string,
+): Record<string, string> | null {
+  const patternSegments = pathSegments(normalizeAdminPathname(pattern));
+  const pathSegmentsValue = pathSegments(normalizeAdminPathname(pathname));
+  if (patternSegments.length !== pathSegmentsValue.length) return null;
+  const params: Record<string, string> = {};
+  for (let index = 0; index < patternSegments.length; index += 1) {
+    const patternSegment = patternSegments[index] as string;
+    const segment = pathSegmentsValue[index] as string;
+    if (patternSegment.startsWith(":")) {
+      if (!segment) return null;
+      params[patternSegment.slice(1)] = safeDecode(segment);
+    } else if (patternSegment !== segment) {
+      return null;
+    }
+  }
+  return params;
+}
+
+/**
+ * Specificity for overlapping patterns (the registry rejects overlapping live routes, but a
+ * deterministic order still matters for a defensive client). Literal segments beat parameters,
+ * then the longer/more-literal pattern wins; ids break a complete tie. No declaration order is
+ * trusted.
+ */
+function routeSpecificity(route: AdminManifestRoute): readonly [number, number, number, string] {
+  const segments = pathSegments(route.path);
+  const literalSegments = segments.filter((segment) => !segment.startsWith(":")).length;
+  const literalChars = segments
+    .filter((segment) => !segment.startsWith(":"))
+    .reduce((total, segment) => total + segment.length, 0);
+  return [literalSegments, literalChars, route.path.length, route.id];
+}
+
+function compareSpecificity(a: AdminManifestRoute, b: AdminManifestRoute): number {
+  const left = routeSpecificity(a);
+  const right = routeSpecificity(b);
+  for (let index = 0; index < 3; index += 1) {
+    const delta = (right[index] as number) - (left[index] as number);
+    if (delta !== 0) return delta;
+  }
+  return (left[3] as string) < (right[3] as string) ? -1 : 1;
+}
+
+/** Resolve one concrete admin URL to its manifest route + panel. */
+export function resolveAdminRoute(
+  manifest: AdminManifest,
+  pathname: string,
+): AdminRouteMatch {
+  const concrete = normalizeAdminPathname(pathname);
+  const matches: Array<{ route: AdminManifestRoute; params: Record<string, string> }> = [];
+  for (const route of manifest.routes) {
+    const params = matchAdminPathPattern(route.path, concrete);
+    if (params) matches.push({ route, params });
+  }
+  if (matches.length === 0) {
+    throw new AdminRouteResolutionError(
+      "no-route",
+      "This admin page is not available for your account.",
+    );
+  }
+  matches.sort((left, right) => compareSpecificity(left.route, right.route));
+  const winner = matches[0] as { route: AdminManifestRoute; params: Record<string, string> };
+  const panel = manifest.panels.find((candidate) => candidate.id === winner.route.panelRef);
+  if (!panel) {
+    throw new AdminRouteResolutionError(
+      "missing-panel",
+      "The admin manifest is inconsistent: the route's panel definition is missing.",
+    );
+  }
+  return { route: winner.route, panel, params: winner.params, pathname: concrete };
+}
+
+export interface AdminNavLink {
+  id: string;
+  label: string;
+  href: string;
+}
+
+export interface AdminNavSection {
+  label: string;
+  items: AdminNavLink[];
+}
+
+function isNavRoute(route: AdminManifestRoute): boolean {
+  return route.nav !== false && !route.path.includes(":");
+}
+
+/**
+ * Sidebar sections derived from manifest routes. Section order is the minimum route order in that
+ * section, then label; route order is `order` then title/path. `nav:false` routes (detail pages and
+ * aliases) stay resolvable but are not links. The first section is rendered unlabeled by AdminNav.
+ */
+export function adminNavSections(manifest: AdminManifest): AdminNavSection[] {
+  const groups = new Map<string, { minOrder: number; items: Array<AdminNavLink & { order: number }> }>();
+  for (const route of manifest.routes) {
+    if (!isNavRoute(route)) continue;
+    const group = groups.get(route.section) ?? { minOrder: Number.POSITIVE_INFINITY, items: [] };
+    group.minOrder = Math.min(group.minOrder, route.order);
+    group.items.push({ id: route.id, label: route.title, href: route.path, order: route.order });
+    groups.set(route.section, group);
+  }
+  return [...groups.entries()]
+    .sort(([leftLabel, left], [rightLabel, right]) =>
+      left.minOrder !== right.minOrder
+        ? left.minOrder - right.minOrder
+        : leftLabel < rightLabel
+          ? -1
+          : leftLabel > rightLabel
+            ? 1
+            : 0,
+    )
+    .map(([label, group]) => ({
+      label,
+      items: group.items
+        .sort((left, right) =>
+          left.order !== right.order
+            ? left.order - right.order
+            : left.label !== right.label
+              ? left.label < right.label
+                ? -1
+                : 1
+              : left.href < right.href
+                ? -1
+                : left.href > right.href
+                  ? 1
+                  : 0,
+        )
+        .map(({ id, label: itemLabel, href }) => ({ id, label: itemLabel, href })),
+    }))
+    .filter((section) => section.items.length > 0);
+}
+
+/** Flat "what you can open" entries for the account page, straight from the manifest nav. */
+export function adminNavLinks(manifest: AdminManifest): AdminNavLink[] {
+  return adminNavSections(manifest).flatMap((section) => section.items);
+}
+
+/**
+ * Which sidebar entry lights up for a resolved route? A nav route is itself. A hidden detail/alias
+ * route highlights the nav route with the same panel, else the longest literal nav path that is a
+ * segment prefix of the concrete URL. Purely manifest-derived — no hardcoded nav map.
+ */
+export function activeAdminNavId(
+  manifest: AdminManifest,
+  match: Pick<AdminRouteMatch, "route" | "pathname">,
+): string | null {
+  if (match.route.nav !== false && !match.route.path.includes(":")) return match.route.id;
+  const navRoutes = manifest.routes.filter(isNavRoute);
+  const samePanel = navRoutes
+    .filter((route) => route.panelRef === match.route.panelRef)
+    .sort((left, right) =>
+      left.order !== right.order ? left.order - right.order : left.path.length - right.path.length,
+    )[0];
+  if (samePanel) return samePanel.id;
+  const concreteSegments = pathSegments(match.pathname);
+  const prefix = navRoutes
+    .filter((route) => {
+      const segments = pathSegments(route.path);
+      return (
+        segments.length > 0 &&
+        segments.length < concreteSegments.length &&
+        segments.every((segment, index) => segment === concreteSegments[index])
+      );
+    })
+    .sort((left, right) => right.path.length - left.path.length)[0];
+  return prefix?.id ?? null;
+}

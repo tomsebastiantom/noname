@@ -11,7 +11,8 @@ import { describe, expect, it } from "vitest";
  * The guarantees are kept, now read from the data:
  *   1. every routed path belongs to a layout that exists (it is declared by that layout, by construction);
  *   2. every layout is routed or explicitly routeless;
- *   3. every `/admin/settings/<segment>` path renders the layout named for that segment (one documented alias).
+ *   3. no static admin path remains: admin URLs are seeded `admin_route` records now, and the
+ *      seed test owns their panel/path parity.
  */
 
 /** Layouts a visitor reaches without a route of their own: shells, the editor host, and the fallback. */
@@ -50,25 +51,7 @@ describe("route table and layout catalogue agree", () => {
     }
   });
 
-  it("makes every settings route name its own surface (CLI-01)", () => {
-    // The drift this catches: `/admin/settings/auth` resolved to `admin_dashboard`, so that URL rendered another surface's layout.
-    const aliases: Record<string, string> = {
-      // The legacy account-security URL is an alias to the merged account page.
-      security: "admin_account",
-      // The login-appearance URL is an alias to the merged auth settings page.
-      login: "admin_auth",
-      // The site-domain panel is named for the object it edits, not the URL segment.
-      domain: "admin_site_domain",
-    };
-    const settings = allPaths
-      .map((route) => ({ ...route, match: /^\/admin\/settings\/([^/]+)$/.exec(route.path) }))
-      .filter((route) => route.match !== null);
-
-    expect(settings.length).toBeGreaterThan(5);
-    for (const route of settings) {
-      const segment = route.match?.[1] as string;
-      const expected = aliases[segment] ?? `admin_${segment}`;
-      expect(route.template, `${route.path} should render ${expected}`).toBe(expected);
-    }
+  it("has no static admin path left for the runtime route table", () => {
+    expect(allPaths.filter((route) => route.path === "/admin" || route.path.startsWith("/admin/"))).toEqual([]);
   });
 });

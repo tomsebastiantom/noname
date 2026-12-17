@@ -8,7 +8,6 @@ import {
   listActivityTypes,
   validateAudienceVersion,
 } from "../data/audiences";
-import { platformTemplateFromPath } from "../platform-routes";
 import {
   audienceListViewState,
   buildAudienceCondition,
@@ -51,7 +50,8 @@ describe("Audience admin surface", () => {
     expect(can(analyst.permissions, "audiences")).toBe(false);
     expect(can(tenantManager.permissions, "analytics")).toBe(false);
     expect(can(analyst.permissions, "analytics")).toBe(true);
-    expect(platformTemplateFromPath("/admin/settings/audiences")).toBe("admin_audiences");
+    // The audience route is a seeded manifest record; the code route table has no admin fallback.
+    expect(ADMIN_ROUTE_PERMISSIONS.audiences).toBeDefined();
   });
 
   it("renders loading, empty and populated-list states distinctly", () => {

@@ -185,14 +185,10 @@ export function createEdgeService(
         locale,
         pageKey,
       } = await resolvePageRequest(routes, settings, siteId, options);
-      // The tenant dashboard (`admin_home`, which `/admin` routes to) is tenant-only, so the platform org has no
-      // home template of its own. Until the admin route manifest owns that route (RFC-PLATFORM-ADMIN-PANELS-AND-
-      // ROUTES §7 phase 4), the platform surface's home is the existing platform panel. The surface comes from the
-      // org here; the client never guesses it from the host.
-      const template =
-        surface === "platform" && requestedTemplate === "admin_home"
-          ? "admin_platform"
-          : requestedTemplate;
+      // Admin routes/panels are resolved from the signed-in caller's manifest on the client now; the
+      // edge no longer rewrites or resolves admin templates. The org's surface still governs any
+      // remaining layout resolve (public/storefront and the admin shell fallback).
+      const template = requestedTemplate;
       const verifiedUserId = options.verifiedUserId?.trim() || null;
       const sessionId = validSessionId(options.sessionId);
       const memberships = verifiedUserId

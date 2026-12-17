@@ -184,6 +184,14 @@ export interface PlatformAdminSaveRouteInput {
   actor: WriteAudit;
 }
 
+/**
+ * Server/seed-only metadata for create calls. `seedKey` is stored on the definition as its stable
+ * bootstrap identity. It is deliberately absent from the HTTP draft/save schemas.
+ */
+export interface PlatformAdminSeedOptions {
+  seedKey?: string;
+}
+
 export interface PlatformAdminManifestInput {
   /** Org that owns the admin definitions (the platform org). */
   platformOrgId: string;
@@ -208,7 +216,12 @@ export interface PlatformAdminService {
     page: PlatformAdminListPageParams,
   ): Promise<AdminPanelPageDto>;
   getPanel(orgId: string, id: string): Promise<AdminPanelDto | null>;
-  createPanel(orgId: string, input: AdminPanelDraft, actor: WriteAudit): Promise<AdminPanelDto>;
+  createPanel(
+    orgId: string,
+    input: AdminPanelDraft,
+    actor: WriteAudit,
+    seed?: PlatformAdminSeedOptions,
+  ): Promise<AdminPanelDto>;
   savePanel(input: PlatformAdminSavePanelInput): Promise<AdminPanelDto>;
   publishPanel(
     orgId: string,
@@ -234,12 +247,18 @@ export interface PlatformAdminService {
     page: PlatformAdminListPageParams,
   ): Promise<AdminRoutePageDto>;
   getRoute(orgId: string, id: string): Promise<AdminRouteDto | null>;
-  createRoute(orgId: string, input: AdminRouteDraft, actor: WriteAudit): Promise<AdminRouteDto>;
+  createRoute(
+    orgId: string,
+    input: AdminRouteDraft,
+    actor: WriteAudit,
+    seed?: PlatformAdminSeedOptions,
+  ): Promise<AdminRouteDto>;
   /** Server/seed-only system designation; there is no HTTP route that lets a caller set `system`. */
   createSystemRoute(
     orgId: string,
     input: AdminRouteDraft,
     actor: WriteAudit,
+    seed?: PlatformAdminSeedOptions,
   ): Promise<AdminRouteDto>;
   saveRoute(input: PlatformAdminSaveRouteInput): Promise<AdminRouteDto>;
   publishRoute(

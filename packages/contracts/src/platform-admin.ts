@@ -58,6 +58,12 @@ export const adminPanelDataSchema = z
     spec: adminPanelSpecSchema.optional(),
     panelKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).optional(),
     contentRefs: z.array(z.string().uuid()).max(50),
+    /**
+     * Server/seed-only stable identity. HTTP create/save bodies never accept it (strict schemas
+     * below omit it) and the service preserves a stored value across saves; it is how a bootstrap
+     * or seed can update one definition without depending on its editable title. Never rendered.
+     */
+    seedKey: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.renderMode === "spec") {
@@ -253,7 +259,21 @@ export const adminRouteDataSchema = z.strictObject({
   icon: adminIconSchema.nullable(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
+  /**
+   * Disjunctive requirement: when present/non-empty the caller must hold at least one of these in
+   * addition to satisfying `requiredPermissions`. `requiredPermissions: []` alone means "no
+   * requirement", so an OR rule (e.g. any staff permission for the dashboard) needs its own field.
+   */
+  requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
+  /**
+   * `false` keeps a route resolvable by direct URL but out of the generated sidebar. Detail and
+   * alias routes (workflow editor, agent review/policy, settings aliases) use it so the manifest
+   * remains the single source of both route resolution and navigation membership.
+   */
+  nav: z.boolean().optional(),
   system: z.boolean(),
+  /** Server/seed-only stable identity; see the panel field of the same name. */
+  seedKey: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/).optional(),
 });
 export type AdminRouteData = z.infer<typeof adminRouteDataSchema>;
 
@@ -267,6 +287,8 @@ export const adminRouteDraftSchema = z.strictObject({
   icon: adminIconSchema.nullable().optional(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
+  requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
+  nav: z.boolean().optional(),
 });
 export type AdminRouteDraft = z.infer<typeof adminRouteDraftSchema>;
 
@@ -280,6 +302,8 @@ export const adminRouteSaveSchema = z.strictObject({
   icon: adminIconSchema.nullable().optional(),
   surface: adminRouteSurfaceSchema,
   requiredPermissions: adminRoutePermissionListSchema,
+  requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
+  nav: z.boolean().optional(),
   expectedRevision: z.number().int().positive(),
 });
 export type AdminRouteSaveInput = z.infer<typeof adminRouteSaveSchema>;

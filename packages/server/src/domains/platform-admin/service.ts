@@ -219,7 +219,7 @@ function routeDto(row: DocumentDTO, publishedRevision: number | null): AdminRout
   };
 }
 
-function normalizePanel(input: AdminPanelDraft): AdminPanelData {
+function normalizePanel(input: AdminPanelDraft, seedKey?: string): AdminPanelData {
   const candidate = {
     title: input.title.trim(),
     description: input.description?.trim() ? input.description.trim() : null,
@@ -228,13 +228,21 @@ function normalizePanel(input: AdminPanelDraft): AdminPanelData {
       ? { spec: input.spec }
       : { panelKey: input.panelKey }),
     contentRefs: [...new Set(input.contentRefs ?? [])],
+    ...(seedKey ? { seedKey } : {}),
   };
   const parsed = adminPanelDataSchema.safeParse(candidate);
   if (!parsed.success) throw issueFromZod(parsed.error, "panel");
   return parsed.data;
 }
 
-function normalizeRoute(input: AdminRouteDraft, system: boolean): AdminRouteData {
+function normalizeRoute(
+  input: AdminRouteDraft,
+  system: boolean,
+  options: { nav?: boolean; seedKey?: string } = {},
+): AdminRouteData {
+  const requiredAny = input.requiredAnyPermissions
+    ? [...new Set(input.requiredAnyPermissions)]
+    : undefined;
   const candidate = {
     path: input.path.trim(),
     panelRef: input.panelRef,
@@ -244,7 +252,10 @@ function normalizeRoute(input: AdminRouteDraft, system: boolean): AdminRouteData
     icon: input.icon ?? null,
     surface: input.surface,
     requiredPermissions: [...new Set(input.requiredPermissions)],
+    ...(requiredAny && requiredAny.length > 0 ? { requiredAnyPermissions: requiredAny } : {}),
+    ...(options.nav === false ? { nav: false } : {}),
     system,
+    ...(options.seedKey ? { seedKey: options.seedKey } : {}),
   };
   const parsed = adminRouteDataSchema.safeParse(candidate);
   if (!parsed.success) throw issueFromZod(parsed.error, "route");
@@ -260,6 +271,16 @@ function surfacesOverlap(a: AdminRouteSurface, b: AdminRouteSurface): boolean {
 
 function isPlatformVisible(surface: AdminRouteSurface): boolean {
   return surface !== "tenant";
+}
+
+function satisfiesRoutePermissions(
+  data: AdminRouteData,
+  granted: ReadonlySet<string>,
+): boolean {
+  if (!data.requiredPermissions.every((permission) => granted.has(permission))) return false;
+  const any = data.requiredAnyPermissions;
+  if (any && any.length > 0 && !any.some((permission) => granted.has(permission))) return false;
+  return true;
 }
 
 function stringifyAnnotation(value: unknown): string {
@@ -400,7 +421,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
   function isOperatorVisible(data: AdminRouteData, panelIds: ReadonlySet<string>): boolean {
     return (
       isPlatformVisible(data.surface) &&
-      data.requiredPermissions.every((permission) => operatorPermissions.has(permission)) &&
+      satisfiesRoutePermissions(data, operatorPermissions) &&
       panelIds.has(data.panelRef)
     );
   }
@@ -504,6 +525,14 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         );
       }
     }
+    for (const permission of data.requiredAnyPermissions ?? []) {
+      if (!isKnownPermissionKey(permission)) {
+        throw new ValidationError(
+          "requiredAnyPermissions",
+          `unknown permission '${permission}'; a route only declares a permission, it never grants one`,
+        );
+      }
+    }
     const panel = await reads.findDocumentById(orgId, data.panelRef);
     if (
       !panel ||
@@ -547,6 +576,14 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       if (!isKnownPermissionKey(permission)) {
         throw new ValidationError(
           "requiredPermissions",
+          `unknown permission '${permission}'; a route only declares a permission, it never grants one`,
+        );
+      }
+    }
+    for (const permission of data.requiredAnyPermissions ?? []) {
+      if (!isKnownPermissionKey(permission)) {
+        throw new ValidationError(
+          "requiredAnyPermissions",
           `unknown permission '${permission}'; a route only declares a permission, it never grants one`,
         );
       }
@@ -667,7 +704,13 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         );
       }
       if (previous.system) {
-        for (const field of ["path", "panelRef", "surface", "requiredPermissions"] as const) {
+        for (const field of [
+          "path",
+          "panelRef",
+          "surface",
+          "requiredPermissions",
+          "requiredAnyPermissions",
+        ] as const) {
           if (stringifyAnnotation(previous[field]) !== stringifyAnnotation(input.data[field])) {
             throw new DomainError(
               `System route field '${field}' is reserved and cannot be changed; only its presentation may be edited.`,
@@ -709,10 +752,14 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     rawInput: AdminRouteDraft,
     actor: WriteAudit,
     system: boolean,
+    seed?: { seedKey?: string },
   ): Promise<AdminRouteDto> {
     const parsed = adminRouteDraftSchema.safeParse(rawInput);
     if (!parsed.success) throw issueFromZod(parsed.error, "route");
-    const data = normalizeRoute(parsed.data, system);
+    const data = normalizeRoute(parsed.data, system, {
+      nav: parsed.data.nav,
+      seedKey: seed?.seedKey,
+    });
     return store.withPlatformAdminTransaction(orgId, async (tx) => {
       await validateRouteDraft(tx, orgId, data);
       const row = await tx.insertPlatformAdminDraft({
@@ -776,10 +823,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       return panelDto(row, snapshot?.revision ?? null);
     },
 
-    async createPanel(orgId, rawInput, actor) {
+    async createPanel(orgId, rawInput, actor, seed) {
       const parsed = adminPanelDraftSchema.safeParse(rawInput);
       if (!parsed.success) throw issueFromZod(parsed.error, "panel");
-      const data = normalizePanel(parsed.data);
+      const data = normalizePanel(parsed.data, seed?.seedKey);
       return store.withPlatformAdminTransaction(orgId, async (tx) => {
         await validatePanelReferences(tx, orgId, data, "draft");
         const row = await tx.insertPlatformAdminDraft({
@@ -799,7 +846,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     async savePanel({ orgId, id, input, actor }) {
       const parsed = adminPanelSaveSchema.safeParse(input);
       if (!parsed.success) throw issueFromZod(parsed.error, "panel");
-      const data = normalizePanel(parsed.data);
+      const existing = await lookupRow(store, orgId, id, ADMIN_PANEL_DOCUMENT_TYPE);
+      if (!existing) throw new NotFoundError("AdminPanel", id);
+      const previous = storedPanelData(existing);
+      const data = normalizePanel(parsed.data, previous.seedKey);
       return savePanel({
         orgId,
         id,
@@ -930,12 +980,12 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       return routeDto(row, snapshot?.revision ?? null);
     },
 
-    async createRoute(orgId, rawInput, actor) {
-      return createRouteWithSystem(orgId, rawInput, actor, false);
+    async createRoute(orgId, rawInput, actor, seed) {
+      return createRouteWithSystem(orgId, rawInput, actor, false, seed);
     },
 
-    async createSystemRoute(orgId, rawInput, actor) {
-      return createRouteWithSystem(orgId, rawInput, actor, true);
+    async createSystemRoute(orgId, rawInput, actor, seed) {
+      return createRouteWithSystem(orgId, rawInput, actor, true, seed);
     },
 
     async saveRoute({ orgId, id, input, actor }) {
@@ -944,7 +994,13 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       const existing = await lookupRow(store, orgId, id, ADMIN_ROUTE_DOCUMENT_TYPE);
       if (!existing) throw new NotFoundError("AdminRoute", id);
       const previousData = storedRouteData(existing);
-      const data = normalizeRoute(parsed.data, previousData.system);
+      const data = normalizeRoute(parsed.data, previousData.system, {
+        nav: parsed.data.nav ?? previousData.nav,
+        seedKey: previousData.seedKey,
+      });
+      if (parsed.data.requiredAnyPermissions === undefined && previousData.requiredAnyPermissions) {
+        data.requiredAnyPermissions = previousData.requiredAnyPermissions;
+      }
       return saveRoute({
         orgId,
         id,
@@ -1073,7 +1129,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         const visible =
           orgType === "platform" ? isPlatformVisible(data.surface) : data.surface !== "platform";
         if (!visible) continue;
-        if (!data.requiredPermissions.every((permission) => granted.has(permission))) continue;
+        if (!satisfiesRoutePermissions(data, granted)) continue;
         const panel = livePanels.get(data.panelRef);
         if (!panel) {
           throw registryInvalid("published_admin_route_dangling_panel", {

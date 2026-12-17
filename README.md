@@ -40,7 +40,18 @@ pnpm --filter @noname/server db:migrate
 
 # 6. Seed demo layout (requires the API running — start it per "Dev setup" below, then re-run this)
 pnpm seed:demo
+
+# 7. Seed the platform-owned admin panel/route registry (no API needed; needs DATABASE_URL + PLATFORM_ORG_ID)
+pnpm seed:admin-registry
 ```
+
+**Admin panels and routes are data, not code.** `pnpm seed:admin-registry` writes the canonical
+`admin_panel` / `admin_route` records into the platform org through the same registry service the
+manager API uses (validation, drafts, publication snapshots, audit). It is idempotent: re-running
+updates changed seed definitions and creates no duplicates. To reset, start from a fresh database
+(or `podman compose down -v`), run `pnpm --filter @noname/server db:migrate`, then
+`pnpm seed:admin-registry` again; there is no static admin route fallback. The reserved manager
+route (`/admin/platform/admin-routes`, system route) is part of this seed and cannot be archived.
 
 ### Dev setup — start order (every day)
 

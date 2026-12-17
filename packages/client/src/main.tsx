@@ -126,7 +126,7 @@ function App() {
           key="admin"
           baseShellProps={adminBaseShellProps}
           panelSpec={adminPanelSpec}
-          panelKey={template}
+          panelKey={layoutTemplateName || template}
           registry={registry}
           actionHandlerFactories={actionHandlerFactories}
         />
