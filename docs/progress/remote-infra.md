@@ -1,7 +1,7 @@
 # remote-infra-2026-12-17 — Debian k3s infrastructure shift
 
 **State:** done
-**Branch / SHA:** main @ 8a6be92d (remote-only helper commit; old Rancher files restored)
+**Branch / SHA:** main @ 33d63ac5 (remote-only helper + Nango initialization)
 **Owns:** new remote-only helper scripts, remote overlay and runbook; marker notices on old docs
 **Updated:** 2026-12-17
 
@@ -69,5 +69,5 @@
 
 ## Resume here
 
-> Start from main @ 8a6be92d or later. Read `docs/2026-12-17/REMOTE-K3S-INFRA.md`. Run `pnpm infra status`. If the Debian host
+> Start from main @ 33d63ac5 or later. Read `docs/2026-12-17/REMOTE-K3S-INFRA.md`. Run `pnpm infra status`. If the Debian host
 > is unreachable, wake it; do not start Rancher Desktop by default.
