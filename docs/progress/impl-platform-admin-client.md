@@ -1,7 +1,7 @@
 # impl-platform-admin-client — manifest-driven admin router/nav + registry seed
 
 **State:** review P1 fixes + final delta pending-draft retry complete on branch; scoped tests/typechecks green; awaiting re-review/merge/live gates (coordinator)
-**Branch / SHA:** lane/platform-admin-client @ `f48cae1c10f15014a0996e02ae6eb531ddd8de5a` (review P1 fixes + affordance gating + UI seam alignment; previous code `2ff389d1`, `d9785c27`, `709c7ee3`, `070364b4`; this ledger update follows on top)
+**Branch / SHA:** lane/platform-admin-client @ `b91765c5f07c87b5fb8d37fdf89c4c7dd2c3e2eb` (final delta pending-draft retry; previous code `f48cae1c`, `2ff389d1`, `d9785c27`, `709c7ee3`, `070364b4`; this ledger update follows on top)
 **Wave:** 2 — 2026-12-17 platform-admin
 **Owns:** client admin routing/nav/loader, layout-defaults admin catalogue removal, platform-admin seed data/runner, minimal manifest contract/service extensions, docs for this lane.
 **Updated:** 2026-12-17T21:20:00Z
@@ -181,7 +181,7 @@
 
 ## Resume here
 
-> Start from `f48cae1c10f15014a0996e02ae6eb531ddd8de5a` on `lane/platform-admin-client` (ledger update is the following commit; implementation commit `070364b4`). The UI lane's finalized `admin-panel-capabilities.ts` (same exported signature) should replace ours at merge; manifest now carries effective `permissions` for its access check.
+> Start from `b91765c5f07c87b5fb8d37fdf89c4c7dd2c3e2eb` on `lane/platform-admin-client` (ledger update is the following commit; implementation commit `070364b4`). The UI lane's finalized `admin-panel-capabilities.ts` (same exported signature) should replace ours at merge; manifest now carries effective `permissions` for its access check.
 > Read `docs/2026-12-17/PLATFORM-ADMIN-CLIENT-CUTOVER.md` and this file. Coordinator: run scoped tests
 > again after merge resolution, apply `pnpm --filter @noname/server db:migrate` with `DATABASE_URL`,
 > then `pnpm seed:admin-registry` with `DATABASE_URL`+`PLATFORM_ORG_ID`; merge L31's
