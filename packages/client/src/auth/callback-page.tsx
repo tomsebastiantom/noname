@@ -1,9 +1,5 @@
 import { authCallbackLabels } from "@noname/layout-defaults";
 import { useEffect, useState } from "react";
-import {
-  initBrowserObservability,
-  syncObservabilityUserFromSession,
-} from "../platform/browser-observability";
 import { completeOAuthCallback } from "./idp-login";
 
 export function AuthCallbackPage() {
@@ -25,9 +21,10 @@ export function AuthCallbackPage() {
     }
 
     void completeOAuthCallback(code)
-      .then(async (redirectPath) => {
-        await initBrowserObservability();
-        syncObservabilityUserFromSession();
+      .then((redirectPath) => {
+        // Telemetry must not gate auth completion: navigating first lets the next document initialise
+        // observability and sync its user from the session, instead of leaving the visitor on "Completing
+        // sign-in…" for as long as a host lookup or the replay recorder's rrweb import takes.
         window.location.href = redirectPath || "/";
       })
       .catch((err: unknown) => {

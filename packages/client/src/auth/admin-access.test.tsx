@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useAdminRouteState } from "./admin-access";
+import { routeAccessState, useAdminRouteState } from "./admin-access";
 import { invalidateSessionSnapshot } from "./session-snapshot";
 import type { AuthSessionStatus } from "./team-users";
 
@@ -177,5 +177,15 @@ describe("useAdminRouteState", () => {
       await Promise.resolve();
     });
     expect(latest?.state).toBe("allowed");
+  });
+});
+
+describe("platform route affordance", () => {
+  it("does not grant the platform route from a tenant admin's permissions", () => {
+    // Platform authority is a platform-project grant, not a tenant permission. A tenant admin session must not
+    // satisfy the platform route rule even if it guesses the URL. The server's projection and the platform guard
+    // are the enforcement; this is the client affordance reading the same route table.
+    expect(routeAccessState("platform", false, GRANTED)).toBe("denied");
+    expect(routeAccessState("platform", false, DENIED)).toBe("denied");
   });
 });
