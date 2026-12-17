@@ -102,7 +102,7 @@
 
 - Final combined vitest: 22 files, 222 tests passed, exit 0.
 - Seed runner test: 4 tests passed; first run created `ADMIN_PANEL_SEEDS.length` panels
-  (24, including manager capability record) and `ADMIN_ROUTE_SEEDS.length` routes (32), all
+  (24, including manager capability record) and `ADMIN_ROUTE_SEEDS.length` routes (31), all
   published with `publishedRevision === revision`; second run created/updated/published 0, same
   revisions and one version snapshot for the manager route; draft edit then re-seed republished
   canonical title; manager route archive/path change rejected `SYSTEM_ROUTE_LOCKED`.
@@ -132,7 +132,7 @@
   with L31's `adminPanelCapabilitySpec(panel)` signature; keep L31's implementation at merge.
   Seed manager route resolves route but shows explicit "capability not registered" until that lands.
 - **Seed CLI untested against real Postgres** (memory-store service tests only); DB apply/`seed:admin-registry`
-  run is coordinator-owned. Seed runner lists one page of 200 (current seed is 24 panels/32 routes).
+  run is coordinator-owned. Seed runner lists one page of 200 (current seed is 24 panels/31 routes).
 - **Operator `/session` still returns empty roles/permissions** (pre-existing boot residual); manifest
   filtering is server-side from the verified actor, not `/session`; platform nav now comes from the
   manifest, so this no longer blocks rendering. Live walk still owed.
