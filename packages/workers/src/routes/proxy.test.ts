@@ -521,18 +521,9 @@ describe("API proxy auth-flow upstream timeout", () => {
   });
 
   it("applies the configured auth-flow budget to a login POST", async () => {
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const fetchMock = vi.fn(
-      (_input: RequestInfo | URL, init?: RequestInit) =>
-        new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () =>
-            reject(new DOMException("The operation was aborted", "AbortError")),
-          );
-        }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
+    const fetchMock = mockOrigin();
+    const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
     const app = createApiProxyRoutes();
-    const started = Date.now();
     const response = await app.request(
       "http://store.test/api/auth/yogastore/login",
       {
@@ -540,14 +531,34 @@ describe("API proxy auth-flow upstream timeout", () => {
         headers: { "content-type": "application/json" },
         body: "{}",
       },
-      { ...env, AUTH_FLOW_UPSTREAM_TIMEOUT_MS: "50" },
+      { ...env, AUTH_FLOW_UPSTREAM_TIMEOUT_MS: "45000" },
     );
 
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ code: "origin_timeout" });
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(response.status).toBe(200);
+    expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 45_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    errorSpy.mockRestore();
+    timeoutSpy.mockRestore();
+  });
+
+  it("keeps an ordinary POST on the generic origin budget", async () => {
+    const fetchMock = mockOrigin();
+    const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      "http://store.test/api/analytics/track",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ event: "page.view" }),
+      },
+      { ...env, AUTH_FLOW_UPSTREAM_TIMEOUT_MS: "45000" },
+    );
+
+    expect(response.status).toBe(200);
+    expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 10_000);
+    expect(timeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 45_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    timeoutSpy.mockRestore();
   });
 });
 
