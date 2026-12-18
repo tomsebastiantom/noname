@@ -261,4 +261,19 @@ describe("route manifest", () => {
       expect(policy.pattern.test("/api/signup/extra/deep")).toBe(false);
     }
   });
+
+  it("marks only credential/session auth-flow routes for the longer upstream budget", () => {
+    for (const [method, pathname] of [
+      ["POST", "/api/auth/yogastore/login"],
+      ["POST", "/api/auth/yogastore/register"],
+      ["POST", "/api/auth/yogastore/password-reset/request"],
+      ["POST", "/api/auth/yogastore/password-reset/confirm"],
+      ["POST", "/api/auth/yogastore/mfa/verify"],
+      ["POST", "/api/auth/yogastore/callback"],
+    ] as const) {
+      expect(policyFor(method, pathname)?.authFlow, `${method} ${pathname}`).toBe(true);
+    }
+    expect(policyFor("GET", "/api/auth/yogastore/config")?.authFlow).toBeUndefined();
+    expect(policyFor("POST", "/api/analytics/track")?.authFlow).toBeUndefined();
+  });
 });

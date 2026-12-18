@@ -19,6 +19,11 @@ export const HTTP_BUDGETS = {
   prefetch: 20_000,
   /** Ordinary outbound calls. */
   default: DEFAULT_FETCH_TIMEOUT_MS,
+  /**
+   * Browser auth flows that wait on a remote identity provider, which may itself delay a failed
+   * password for up to 10 seconds. The edge overrides this per deployment.
+   */
+  authFlow: 30_000,
   /** JWKS/discovery: a few kilobytes from an IdP that is either there or not. */
   jwks: 5_000,
   /** Provider APIs (email, payments): slower than our own services, faster than a user's patience. */

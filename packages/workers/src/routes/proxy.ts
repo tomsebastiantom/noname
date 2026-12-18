@@ -14,6 +14,7 @@ import { logLine, requestContextOf } from "../request-context";
 import { EDGE_TOKEN_POLICY } from "../token-policy";
 import type { EdgeContext, Env } from "../types";
 import { classifyUpstreamFailure, upstreamUnavailableResponse } from "../upstream";
+import { authFlowUpstreamTimeoutMs } from "./auth-flow-timeout";
 import { forwardedCookieHeader } from "./cookie-forward";
 import { refusesCrossSitePreviewMutation } from "./preview-exit-guard";
 import {
@@ -48,14 +49,19 @@ import {
  * only GET/HEAD retry, only on a thrown network error, and never on an HTTP response (a 500 from the origin is an
  * answer, not a transport failure).
  */
-async function fetchUpstream(target: string, init: RequestInit, method: string): Promise<Response> {
+async function fetchUpstream(
+  target: string,
+  init: RequestInit,
+  method: string,
+  timeoutMs?: number,
+): Promise<Response> {
   const retryable = method === "GET" || method === "HEAD";
   // Reads use the shared policy with a short base delay: the usual cause is the dev API restarting under a page load (SRV-EX-06).
   const policy = retryable ? { ...DEFAULT_RETRY_POLICY, delayMs: 150 } : SINGLE_ATTEMPT_POLICY;
   let lastError: unknown;
   for (let attempt = 1; attempt <= policy.attempts; attempt += 1) {
     try {
-      return await fetchWithTimeout(target, init);
+      return await fetchWithTimeout(target, init, timeoutMs);
     } catch (error) {
       lastError = error;
       if (!retryable || attempt === policy.attempts) throw error;
@@ -381,7 +387,9 @@ export function createApiProxyRoutes() {
         }
       }
 
-      const response = await fetchUpstream(target, init, c.req.method);
+      const policy = policyFor(c.req.method, pathname);
+      const timeoutMs = policy?.authFlow ? authFlowUpstreamTimeoutMs(c.env) : undefined;
+      const response = await fetchUpstream(target, init, c.req.method, timeoutMs);
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,

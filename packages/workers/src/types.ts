@@ -22,6 +22,14 @@ export interface Env {
   // The edge deliberately has no ZITADEL_ALLOW_PROJECT_ID_FALLBACK: it has no NODE_ENV production fence to
   // gate it on, so it must never scan every project-role claim. See `parseToken` in auth.ts (D-001c).
   WORKER_SERVER_SECRET: string;
+  /**
+   * Deadline for auth-flow calls into the origin (`POST /api/auth/:siteId/login`, MFA, password reset,
+   * registration). The origin runs several sequential ZITADEL session calls, and ZITADEL intentionally
+   * delays a failed password for up to 10 seconds; the generic 10-second edge budget aborts both slow
+   * successes and the intentional failure response. A positive number of milliseconds; Wrangler vars
+   * are strings. Defaults to `HTTP_BUDGETS.authFlow` and is capped at 60 seconds.
+   */
+  AUTH_FLOW_UPSTREAM_TIMEOUT_MS?: string;
   /** Reported by /health so an incident can name the deployment (WRK-10). */
   EDGE_BUILD_ID?: string;
   /**

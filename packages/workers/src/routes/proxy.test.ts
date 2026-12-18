@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseToken } from "../auth";
+import type { Env } from "../types";
 import { createApiProxyRoutes } from "./proxy";
 import { ROUTE_POLICIES } from "./route-manifest";
 
@@ -17,7 +18,7 @@ const env = {
   WORKER_SERVER_SECRET: "worker-secret",
   ZITADEL_ISSUER: "https://issuer.test",
   ZITADEL_CLIENT_ID: "client-id",
-} as never;
+} as unknown as Env;
 
 function mockOrigin() {
   const fetchMock = vi.fn(async (..._args: [RequestInfo | URL, RequestInit?]) =>
@@ -509,6 +510,43 @@ describe("API proxy upstream retry", () => {
     // The line is structured now: the message is a field, and the request id comes with it (WRK-10).
     expect(String(errorSpy.mock.calls[0]?.[0])).toContain('"message":"upstream request failed"');
     expect(String(errorSpy.mock.calls[0]?.[0])).toContain('"requestId"');
+    errorSpy.mockRestore();
+  });
+});
+
+describe("API proxy auth-flow upstream timeout", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(parseToken).mockResolvedValue({ kind: "none" });
+  });
+
+  it("applies the configured auth-flow budget to a login POST", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("The operation was aborted", "AbortError")),
+          );
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const app = createApiProxyRoutes();
+    const started = Date.now();
+    const response = await app.request(
+      "http://store.test/api/auth/yogastore/login",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      },
+      { ...env, AUTH_FLOW_UPSTREAM_TIMEOUT_MS: "50" },
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "origin_timeout" });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     errorSpy.mockRestore();
   });
 });

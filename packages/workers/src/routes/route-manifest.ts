@@ -35,6 +35,12 @@ export interface RoutePolicy {
   resolveSlug: boolean;
   /** Forward the browser session id to the origin (schema reads and render attribution). */
   forwardSessionId: boolean;
+  /**
+   * The origin performs a multi-step identity-provider flow for this lane. Use the auth-upstream
+   * budget instead of the generic origin budget so a slow credential check is not cut off by the
+   * edge before the IdP answers (including its intentional delay for failed passwords).
+   */
+  authFlow?: boolean;
 }
 
 const GET = "GET" as const;
@@ -116,6 +122,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     stripOrg: "none",
     resolveSlug: false,
     forwardSessionId: false,
+    authFlow: true,
   },
   {
     method: POST,
@@ -126,6 +133,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     stripOrg: "none",
     resolveSlug: false,
     forwardSessionId: false,
+    authFlow: true,
   },
   {
     method: POST,
@@ -136,6 +144,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     stripOrg: "none",
     resolveSlug: false,
     forwardSessionId: false,
+    authFlow: true,
   },
   {
     method: POST,
@@ -146,6 +155,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     stripOrg: "none",
     resolveSlug: false,
     forwardSessionId: false,
+    authFlow: true,
   },
   {
     method: POST,
@@ -156,6 +166,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     stripOrg: "none",
     resolveSlug: false,
     forwardSessionId: false,
+    authFlow: true,
   },
   {
     method: POST,
@@ -166,6 +177,7 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     stripOrg: "none",
     resolveSlug: false,
     forwardSessionId: false,
+    authFlow: true,
   },
   /**
    * The stable avatar read (L60, RFC D4/D12).

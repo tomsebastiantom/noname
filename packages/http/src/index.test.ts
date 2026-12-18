@@ -50,6 +50,7 @@ describe("fetchWithTimeout", () => {
     expect(HTTP_BUDGETS).toEqual({
       prefetch: 20_000,
       default: 10_000,
+      authFlow: 30_000,
       jwks: 5_000,
       provider: 15_000,
     });
