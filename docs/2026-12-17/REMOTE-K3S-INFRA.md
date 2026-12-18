@@ -90,9 +90,20 @@ documented `@zitadel.localhost` logins.
 ```powershell
 pnpm infra status            # endpoints, k3s node, any noname pod not Ready
 pnpm infra status --brief    # failure-only mode
+pnpm infra wait              # after a reboot: wait for infra, then start/reuse the local stack
 pnpm dev:stack               # local API + edge + client against the configured infra
 pnpm seed:demo:full          # demo users, layouts, products, checkout workflows
 ```
+
+### After a host reboot
+
+Run `pnpm infra wait`. It prints a "Waiting for connection to come back..." line and polls every 5 seconds
+(default timeout 900 seconds) until the k3s node is Ready, all 12 service probes answer, and every noname pod is
+Ready. It then prints the full status. If the local stack is not running, it invokes the existing `pnpm dev:stack`
+and leaves an already-running stack alone. If only some local app ports are open (a partial stack), it reports
+that and does not start another stack; run `pnpm dev:stack` to repair it. Use `--timeout=<seconds>` to change the
+wait limit or `--no-stack` to check only. It does not auto-repair; if it times out, inspect the printed DOWN
+pods/services and use `pnpm infra up` after the host is reachable. It never starts Rancher.
 
 `pnpm infra env <host>` rewrites the infra URLs in `.env` for another Debian k3s host. It does not rotate
 Zitadel client IDs or keys.

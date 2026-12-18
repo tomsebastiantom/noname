@@ -12,6 +12,7 @@
  *   node scripts/remote-infra.mjs migrate
  *   node scripts/remote-infra.mjs sync-edge
  *   node scripts/remote-infra.mjs nango-init
+ *   node scripts/remote-infra.mjs wait [--timeout=seconds] [--no-stack]
  *
  * `env` rewrites the infra URLs in the root `.env`; `up` applies the new remote overlay to the remote cluster, parks
  * the host-run app deployments and exposes Zitadel on the LAN as a NodePort. `sync-edge` copies the Zitadel settings
@@ -25,6 +26,7 @@ import { request as httpsRequest } from "node:https";
 import { connect } from "node:net";
 import { homedir, networkInterfaces } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { config as loadEnv } from "dotenv";
 
@@ -285,11 +287,12 @@ async function checkServices() {
   );
 }
 
-function kubeSummary() {
+function kubeSummary(timeoutMs = 0) {
   if (!existsSync(KUBECONFIG)) return null;
   try {
-    const nodes = kubectl(["get", "nodes", "--no-headers"]);
-    const pods = kubectl(["-n", NS, "get", "pods", "--no-headers"]);
+    const opts = timeoutMs > 0 ? { timeout: timeoutMs } : {};
+    const nodes = kubectl(["get", "nodes", "--no-headers"], opts);
+    const pods = kubectl(["-n", NS, "get", "pods", "--no-headers"], opts);
     const unready = pods
       .split(/\r?\n/)
       .filter(Boolean)
@@ -303,6 +306,125 @@ function kubeSummary() {
     return { nodes, unready };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function clusterNodeReady(kube) {
+  if (!kube || kube.error || !kube.nodes) return false;
+  return kube.nodes.split(/\r?\n/).some((line) => line.trim().split(/\s+/)[1] === "Ready");
+}
+
+function podNames(lines, limit = 4) {
+  const names = lines.map((line) => line.trim().split(/\s+/)[0]).filter(Boolean);
+  if (names.length <= limit) return names.join(", ");
+  return `${names.slice(0, limit).join(", ")} +${names.length - limit} more`;
+}
+
+async function localStackReady() {
+  const apiPort = process.env.PORT?.trim() || "3100";
+  const checks = await Promise.all([
+    probeHttp(`http://127.0.0.1:${apiPort}`, "/health"),
+    probeHttp("http://127.0.0.1:8787", "/health"),
+    probeHttp("http://127.0.0.1:5173", "/"),
+  ]);
+  return checks.every((check) => check.up);
+}
+
+async function localStackPortsOpen() {
+  const apiPort = process.env.PORT?.trim() || "3100";
+  const results = await Promise.all(
+    [apiPort, "8787", "5173"].map((port) => probeTcp(`http://127.0.0.1:${port}`, 800)),
+  );
+  return results.some((result) => result.up);
+}
+
+function startDevStack() {
+  const viaShell = IS_WIN;
+  const result = spawnSync(
+    viaShell ? (process.env.ComSpec ?? "cmd.exe") : "pnpm",
+    viaShell ? ["/d", "/s", "/c", "pnpm", "dev:stack"] : ["dev:stack"],
+    { cwd: ROOT, stdio: "inherit" },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`pnpm dev:stack exited with ${result.status ?? "no status"}`);
+  }
+}
+
+async function waitForInfrastructure({ timeoutSeconds, startStack }) {
+  if (!existsSync(KUBECONFIG)) {
+    throw new Error(
+      `remote kubeconfig not found at ${KUBECONFIG} — see docs/2026-12-17/REMOTE-K3S-INFRA.md`,
+    );
+  }
+  const startedAt = Date.now();
+  console.log(
+    `Waiting for connection to come back — polling until the Debian k3s host, node, all 12 services and all noname pods are ready (timeout ${timeoutSeconds}s). Do not start Rancher Desktop; it is fallback only.`,
+  );
+  let lastLine = "";
+  let lastPrintedAt = 0;
+  for (;;) {
+    const [results, kube] = await Promise.all([
+      checkServices(),
+      Promise.resolve(kubeSummary(8000)),
+    ]);
+    const failed = results.filter((result) => !result.up);
+    const nodeReady = clusterNodeReady(kube);
+    const unready = kube && !kube.error ? kube.unready : null;
+    const podsReady = Boolean(kube && !kube.error && unready && unready.length === 0);
+    const elapsed = Math.round((Date.now() - startedAt) / 1000);
+
+    if (failed.length === 0 && nodeReady && podsReady) {
+      console.log(`Remote infrastructure is ready after ${elapsed}s.`);
+      await status();
+      if (startStack) {
+        if (await localStackReady()) {
+          console.log("Local stack is already running; leaving it alone.");
+        } else if (await localStackPortsOpen()) {
+          console.log(
+            "Local app ports are occupied but the local stack is not fully healthy; not starting another stack. Run `pnpm dev:stack` to repair it.",
+          );
+        } else {
+          console.log("Starting the local stack with the existing pnpm dev:stack...");
+          startDevStack();
+        }
+      } else {
+        console.log(
+          "Local app processes are not managed here. Use `pnpm dev:stack` if they are not running.",
+        );
+      }
+      return;
+    }
+
+    const parts = [];
+    if (!kube) parts.push("kubernetes unreachable");
+    else if (kube.error) parts.push(`kubernetes unreachable: ${kube.error.split(/\r?\n/)[0]}`);
+    else {
+      parts.push(`node ${nodeReady ? "Ready" : "not Ready"}`);
+      parts.push(
+        unready && unready.length > 0
+          ? `${unready.length} pod(s) not Ready: ${podNames(unready)}`
+          : "pods Ready",
+      );
+    }
+    if (failed.length > 0) {
+      parts.push(`services DOWN: ${failed.map((result) => result.name).join(", ")}`);
+    }
+    const line = `still waiting (${elapsed}s): ${parts.join("; ")}`;
+    if (line !== lastLine || Date.now() - lastPrintedAt >= 30_000) {
+      console.log(line);
+      lastLine = line;
+      lastPrintedAt = Date.now();
+    }
+    if (Date.now() - startedAt >= timeoutSeconds * 1000) {
+      console.error(
+        `Timed out after ${timeoutSeconds}s — remote infrastructure is not fully ready.`,
+      );
+      await status();
+      process.exitCode = 1;
+      return;
+    }
+    await delay(5000);
   }
 }
 
@@ -442,7 +564,21 @@ function migrate() {
 const { command, flags, positional } = parseArgs();
 try {
   if (command === "status") await status({ brief: flags.has("--brief") });
-  else if (command === "env") {
+  else if (command === "wait") {
+    const timeoutFlag = [...flags].find((flag) => flag.startsWith("--timeout="));
+    const timeoutRaw =
+      timeoutFlag?.slice("--timeout=".length) ??
+      process.env.REMOTE_INFRA_WAIT_TIMEOUT_SECONDS ??
+      "900";
+    const timeoutSeconds = Number(timeoutRaw);
+    if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
+      throw new Error("--timeout must be a positive number of seconds");
+    }
+    await waitForInfrastructure({
+      timeoutSeconds,
+      startStack: !flags.has("--no-stack"),
+    });
+  } else if (command === "env") {
     const host = positional[0] || process.env.REMOTE_INFRA_HOST?.trim();
     if (!host) throw new Error("usage: pnpm infra env <host>");
     rewriteEnv(host);
@@ -452,7 +588,7 @@ try {
   else if (command === "nango-init") nangoInit();
   else {
     console.error(
-      "usage: pnpm infra status [--brief] | env <host> | up | migrate | sync-edge | nango-init",
+      "usage: pnpm infra status [--brief] | wait [--timeout=seconds] [--no-stack] | env <host> | up | migrate | sync-edge | nango-init",
     );
     process.exit(2);
   }

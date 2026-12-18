@@ -12,7 +12,7 @@
   remain local (API `:3300`, edge `:8787`, client `:5173`).
 - Postgres + ClickHouse migrations, Zitadel init, platform identities and `pnpm seed:demo:full` completed against
   the remote cluster.
-- Added `pnpm infra status|env|up|migrate|sync-edge|nango-init` (`scripts/remote-infra.mjs`). The old `scripts/dev.mjs`,
+- Added `pnpm infra status|env|up|migrate|sync-edge|nango-init|wait` (`scripts/remote-infra.mjs`). The old `scripts/dev.mjs`,
   `dev.cmd`, seeding code and `deploy/overlays/local` were restored to their pre-change state; Rancher remains the
   untouched fallback.
 - Remote edge identity now syncs from `.env` into the gitignored `packages/workers/.dev.vars` (`pnpm infra sync-edge`).
@@ -52,6 +52,7 @@
 | `pnpm exec biome check scripts/remote-infra.mjs scripts/init/remote-admin.ts` | exit 0 |
 | `pnpm check` | exit 1: 231 diagnostics, unrelated existing files (e.g. `packages/client/src/admin/components/shared/PagerButtons.tsx`); changed code files pass targeted Biome |
 | Post-reboot check (2026-12-18) | host/k3s up; pods recovered Ready; `pnpm infra status` exit 0; Nango 200 with 19 records migrations/520 tables/lock 0; local API health 200; admin login 200 |
+| `pnpm infra wait` | exit 0 on healthy cluster; it printed waiting status, full status, then "Local stack is already running; leaving it alone." |
 
 ## Decisions
 

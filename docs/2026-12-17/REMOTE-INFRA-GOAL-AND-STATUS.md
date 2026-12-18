@@ -167,7 +167,7 @@ If the **k3s host** IP changes, update the three Nango URLs in `deploy/remote/ku
 
 ### New remote-only files
 
-- [scripts/remote-infra.mjs](../../scripts/remote-infra.mjs) — `pnpm infra status|env|up|migrate|sync-edge|nango-init`.
+- [scripts/remote-infra.mjs](../../scripts/remote-infra.mjs) — `pnpm infra status|env|up|migrate|sync-edge|nango-init|wait`.
 - [deploy/remote/kustomization.yaml](../../deploy/remote/kustomization.yaml) — extends the untouched local overlay
   with remote-only Nango timeout and LAN URL settings.
 - [scripts/init/remote-admin.ts](../../scripts/init/remote-admin.ts) — creates the stable
@@ -253,6 +253,7 @@ If the **k3s host** IP changes, update the three Nango URLs in `deploy/remote/ku
 ## 9. Quick start / day-to-day
 
 ```powershell
+pnpm infra wait                   # after reboot: wait for infra, start the local stack if needed
 pnpm infra status                 # remote services + Kubernetes node/pods
 pnpm dev:stack                    # API + edge + client locally
 pnpm seed:demo:full               # only when a fresh demo seed is needed
@@ -294,3 +295,6 @@ The owner rebooted the Debian k3s host. Checks after it came back:
 - Admin login through the edge returns 200 with an access token; Nango API reports 1 integration and 1 connection
   (`yogastore-stripe-test`).
 - No Rancher process was started.
+- A post-reboot helper is available: `pnpm infra wait` waits for the node, all service probes and all pods, prints
+  full status, then starts the existing `pnpm dev:stack` only if the local stack is not already running. Use
+  `--timeout=<seconds>` or `--no-stack` as needed.

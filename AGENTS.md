@@ -31,6 +31,8 @@ binding: full autonomy, root-cause fixes, decisions recorded, review and live ve
   unreachable, wake the Debian host first.
 - Runbook, host layout, ports, re-bootstrap and fallback rules:
   [docs/2026-12-17/REMOTE-K3S-INFRA.md](docs/2026-12-17/REMOTE-K3S-INFRA.md).
+- After a host reboot, `pnpm infra wait` waits for the remote node/services/pods and starts the existing
+  `pnpm dev:stack` only if the local stack is not already running.
 - On the Debian host never disable VMD (Windows stops booting) and never touch `nvme0n1` (Windows) or
   `sda1` (owner's DATA volume).
 
