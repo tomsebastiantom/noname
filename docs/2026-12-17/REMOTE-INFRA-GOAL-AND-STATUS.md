@@ -281,3 +281,16 @@ or `pnpm rancher up`.** Rancher is a fallback only when the owner explicitly cho
 - [Agent operating instructions](../../AGENTS.md)
 - [Rancher fallback environment](../2026-11-11/LOCAL-RANCHER-ENV.md)
 - [Rancher restart checklist](../2026-11-11/RESTART-CHECKLIST.md)
+
+## 11. Post-reboot check — 2026-12-18
+
+The owner rebooted the Debian k3s host. Checks after it came back:
+
+- SSH works, host up ~4 minutes, IP still `192.168.2.16`, k3s service active, node Ready.
+- Some pods were still `Unknown`/restarting immediately after boot; after a few minutes every noname pod was Ready.
+- `pnpm infra status` exit 0; all 12 service probes reachable; k3s node Ready; all noname pods Ready.
+- Nango `/health` 200; records DB still has 19 migrations, 520 tables, lock 0; one connection remains.
+- Local API/edge/client ports still listening; local API `/health` 200.
+- Admin login through the edge returns 200 with an access token; Nango API reports 1 integration and 1 connection
+  (`yogastore-stripe-test`).
+- No Rancher process was started.

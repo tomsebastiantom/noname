@@ -51,6 +51,7 @@
 | `pnpm test:deploy` | 93 tests passed |
 | `pnpm exec biome check scripts/remote-infra.mjs scripts/init/remote-admin.ts` | exit 0 |
 | `pnpm check` | exit 1: 231 diagnostics, unrelated existing files (e.g. `packages/client/src/admin/components/shared/PagerButtons.tsx`); changed code files pass targeted Biome |
+| Post-reboot check (2026-12-18) | host/k3s up; pods recovered Ready; `pnpm infra status` exit 0; Nango 200 with 19 records migrations/520 tables/lock 0; local API health 200; admin login 200 |
 
 ## Decisions
 
