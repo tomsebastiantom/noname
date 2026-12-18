@@ -1,7 +1,7 @@
 # remote-infra-2026-12-17 — Debian k3s infrastructure shift
 
 **State:** done
-**Branch / SHA:** main @ c7cae53b (remote helper, Nango initialization, comprehensive status doc)
+**Branch / SHA:** main @ 7769a333 (adds post-reboot `pnpm infra wait`)
 **Owns:** new remote-only helper scripts, remote overlay and runbook; marker notices on old docs
 **Updated:** 2026-12-17
 
@@ -72,6 +72,6 @@
 
 ## Resume here
 
-> Start from main @ c7cae53b or later. Read `docs/2026-12-17/REMOTE-INFRA-GOAL-AND-STATUS.md`, then the runbook.
+> Start from main @ 7769a333 or later. Read `docs/2026-12-17/REMOTE-INFRA-GOAL-AND-STATUS.md`, then the runbook.
 > Run `pnpm infra status`. If the Debian host
 > is unreachable, wake it; do not start Rancher Desktop by default.
