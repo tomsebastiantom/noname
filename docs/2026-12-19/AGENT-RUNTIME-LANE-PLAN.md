@@ -21,7 +21,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 
 | ID | Workstream | Deliverable | Write scope (expected; lane may not stray) | Depends on | Status |
 |---|---|---|---|---|---|
-| **AR-A1** | A | Shared run tree, authority snapshot, budget envelopes: contract types, migration, helpers (`createRunRef`, grant derivation/snapshot, budget reserve/consume/release), tests | new shared run module, `agent` schema/adapter for run refs/actor, `workflows` schema for root/depth/actor fields, migration + meta, relevant tests | — | **OPEN (first lane)** |
+| **AR-A1** | A | Shared run tree, authority snapshot, budget envelopes: contract types, migration, helpers (`createRunRef`, grant derivation/snapshot, budget reserve/consume/release), tests | new shared run module, `agent` schema/adapter for run refs/actor, `workflows` schema for root/depth/actor fields, migration + meta, relevant tests | — | **BUILT (walk owed — W-AR-A1/shared Postgres)**; merged at `76cc0935`; ephemeral PG 24/24; full tests 6527 pass; `pnpm verify` blocked by pre-existing check:contracts |
 | AR-B1 | B | Capability catalogue + `invokeCapability` actor context for the first-slice domains (domain-owned definitions, exposure/effect metadata, derived Mastra tool adapter); default-deny external grant fields/enforcement | capabilities domain/registry, verticals capability definitions, agent tool adapter, capability tests | AR-A1 | OPEN (blocked) |
 | AR-B2 | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | capabilities/mcp/auth-facing tables + routes, tests | AR-B1 | OPEN (blocked; must pass before any new MCP exposure) |
 | AR-E1 | E | One trace store: ClickHouse observations tables + Postgres refs; trace context API (`RunRef`/spans); write path; tests | trace module/tables, ClickHouse migrations, telemetry adapters, tests | AR-A1 | OPEN (blocked) |
@@ -84,3 +84,11 @@ evidence exists. Dual review (standards + spec/DDD) and coordinator merge are ma
   `2026-12-09-admin-access` and `2026-12-16-platform-upgrade` are stale/closed, `.dsh/current-run`
   was empty. Start fresh; do not reuse.
 - State and scratch stay untracked; tracked evidence goes in this dated folder or `docs/progress`.
+
+**Run update 2026-12-19 (after wave 1):** AR-A1 implemented in lane L61, reviewed twice (first
+FAIL, fixes, delta PASS), merged at `baa2a69e` + silent-catch fix `76cc0935`, tag `l61-merged`.
+Evidence: [WALK-AR-A1.md](./WALK-AR-A1.md). Shared Postgres unreachable (Debian host down), so
+AR-A1 stays BUILT (walk owed) until the migration + DB-gated suite run there; ephemeral PG 17
+walk on the merged tree passed 24/24. Full tests pass (6527/101 skipped); workspace typecheck
+exit 0; `pnpm verify` cannot be green because pre-existing `check:contracts` (42 vs baseline
+18) and biome (293 errors) fail identically on base. Handler wiring remains AR-B1 ownership.

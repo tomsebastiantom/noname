@@ -162,6 +162,34 @@ operator-only E4 steps and EXT-02. Nothing is started or half-merged.
 walk is recorded there from the merged SHA; a failed walk reopens the row as a fix task. Nothing is retired as
 "partial forever": each row either passes its walk or becomes a named fix.
 
+## Agent runtime run — 2026-12-19 (`2026-12-19-agent-runtime`)
+
+**Plan/backlog:** `docs/2026-12-19/AGENT-RUNTIME-LANE-PLAN.md`; live state
+`.dsh/runs/2026-12-19-agent-runtime/state.json`; worktree `C:\Workspace\noname-lane-L61`; scratch
+`.dsh/scratch/2026-12-19-agent-runtime/`. Previous runs 2026-12-09 / 2026-12-16 are closed/stale;
+this is a fresh run.
+
+**Wave 1 (AR-A1 — shared run tree, authority snapshot, budget envelopes):** lane L61 pushed
+`363b1ec3` + silent-catch fix `86892a47`; merged main at `76cc0935` (merge `baa2a69e`), tag
+`l61-merged`. Dual review: first FAIL (maxDepth widening, backfill test on shared DB, child grant
+override, partial agent identity, missing edge tests, tx composability, backfill cycle/orphan),
+fixes `363b1ec3`, both delta reviews PASS; full test then found a silent catch (fixed
+`86892a47`). No production handler calls `createRunRef` yet — AR-B1 owns wiring; new runs stay
+old/fail-closed until then.
+
+**Coordinator evidence on merged `76cc0935`:** scoped unit/contract tests 31 passed / 24 skipped;
+ephemeral Postgres 17 walk (`.dsh/scratch/pgtest/run.mjs` from main, fresh DB) — migrate exit 0,
+run-tree integration **24/24 passed**; `pnpm -r typecheck` 0; `pnpm check:deploy` 0;
+`pnpm test:deploy` 0; full `pnpm test` **968 files passed | 23 skipped; 6527 tests passed | 101
+skipped; exit 0**; `pnpm verify` blocked at pre-existing `check:contracts` (42 vs baseline 18,
+same on base `80b63b0e`); `pnpm check` pre-existing 293 errors (0 run-tree). Shared Postgres
+`192.168.2.16:30432` TCP unreachable (Debian host down) — shared-DB migration/walk owed,
+see `docs/2026-12-19/WALK-AR-A1.md`; do not use Rancher fallback. AR-A1 is BUILT (walk owed).
+
+**Next:** bring Debian host up or wait for owner, apply migration + DB-gated suite to shared DB,
+flip AR-A1 VERIFIED; then wave 2 — AR-B1 (capability catalogue + handler wiring) and AR-E1
+(ClickHouse trace store) after contracts; no C/D before A/B/E foundations.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
