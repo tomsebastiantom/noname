@@ -16,6 +16,7 @@ import * as notificationsSchema from "./domains/notifications/schema";
 import * as previewSchema from "./domains/preview/schema";
 import * as releaseSchema from "./domains/release/schema";
 import * as reportsSchema from "./domains/reports/schema";
+import * as runTreeSchema from "./domains/run-tree/schema";
 import * as runtimeSchema from "./domains/runtime/schema";
 import * as schedulesSchema from "./domains/schedules/schema";
 import * as seedRunsSchema from "./domains/seed/schema";
@@ -58,6 +59,7 @@ export function createDatabase(connectionString: string, maxConnections = 10) {
       ...tenantSignupSchema,
       ...schedulesSchema,
       ...reportsSchema,
+      ...runTreeSchema,
       ...workflowsSchema,
     },
   });

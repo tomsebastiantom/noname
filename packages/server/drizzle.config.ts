@@ -25,6 +25,7 @@ export default defineConfig({
     "./src/domains/webhooks/schema.ts",
     "./src/domains/forms/schema.ts",
     "./src/domains/reports/schema.ts",
+    "./src/domains/run-tree/schema.ts",
     "./src/domains/workflows/schema.ts",
     "./src/domains/tenant/schema.ts",
     "./src/domains/seed/schema.ts",

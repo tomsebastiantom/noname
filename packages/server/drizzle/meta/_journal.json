@@ -127,6 +127,13 @@
       "when": 1797532112571,
       "tag": "0017_platform_admin_registry_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797717999203,
+      "tag": "0018_run_tree_budget_envelopes",
+      "breakpoints": true
     }
   ]
 }

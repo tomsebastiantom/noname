@@ -36,6 +36,16 @@ lanes concurrently with conflicting schema or capability contracts. After A1 mer
 contracts are frozen in main, re-plan the next wave from evidence (likely B1 + E1 in parallel if
 write scopes stay disjoint). Do not jump to C/D before A/B/E foundations.
 
+**AR-A1 handoff — handler wiring ownership (recorded 2026-12-19 after dual review):** AR-A1 ships
+the shared helpers and migration but no production handler calls `createRunRef` yet.
+**AR-B1 owns wiring the pre-existing handlers**: workflow start (root run and nested-workflow
+child creation) and agent task creation (`createAgentService.create`) call `createRunRef` with the
+real capability catalogue/user permissions/channel. **AR-D1/AR-C1 use the shared helpers for new
+runs**: the workflow `agent` step and agent child runs use `createRunRefTx` + `reserveBudgetTx`
+for atomic creation + first reservation; C calls reserve/consume/release around gateway usage.
+Neither takes a separate parent pre-create hold: a child per-call reserve already rolls up the
+ancestor chain. This is part of B1's deliverable, not dropped after A1.
+
 ## Lane AR-A1 brief (first worker)
 
 Read the contract, this plan, build-plan §4 (contracts 4.1–4.4), §4.9 (what A builds, reuse map),
