@@ -17,6 +17,7 @@ describe("run-tree schema invariants", () => {
     expect(indexNames(budgetEnvelopes)).toEqual(
       expect.arrayContaining(["budget_envelopes_run_unique", "budget_envelopes_parent_idx"]),
     );
+    expect(indexNames(budgetEnvelopes)).not.toContain("budget_envelopes_org_run_idx");
     expect(checkNames(budgetEnvelopes)).toEqual(
       expect.arrayContaining([
         "budget_envelopes_token_totals_check",
@@ -29,7 +30,9 @@ describe("run-tree schema invariants", () => {
     expect(indexNames(budgetReservations)).toContain(
       "budget_reservations_envelope_idempotency_unique",
     );
+    expect(indexNames(budgetReservations)).not.toContain("budget_reservations_envelope_idx");
     expect(indexNames(budgetLedger)).toContain("budget_ledger_reservation_kind_unique");
+    expect(indexNames(budgetLedger)).toContain("budget_ledger_org_reservation_idx");
   });
 
   it("keeps the run snapshot nullable but type-checked, and constrains the tree vocabulary", () => {

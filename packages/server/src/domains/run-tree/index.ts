@@ -4,6 +4,7 @@ export {
   type DeriveEffectiveCapabilitiesInput,
   type DeriveEffectiveCapabilitiesResult,
   deriveEffectiveCapabilities,
+  type LiveRevocationCheck,
   type LiveRevocationCheckInput,
   runSnapshotAllows,
 } from "./authority";
@@ -20,13 +21,20 @@ export {
 export {
   checkRunCapability,
   consumeBudget,
+  consumeBudgetTx,
   createChildBudgetEnvelope,
+  createChildBudgetEnvelopeTx,
   createRootBudgetEnvelope,
+  createRootBudgetEnvelopeTx,
   createRunRef,
+  createRunRefTx,
   getBudgetEnvelope,
   getRunRef,
+  type RunTreeTransaction,
   releaseBudget,
+  releaseBudgetTx,
   reserveBudget,
+  reserveBudgetTx,
 } from "./service";
 export {
   ACTOR_AGENT_KINDS,
@@ -39,7 +47,6 @@ export {
   type CreateChildBudgetEnvelopeInput,
   type CreateRootBudgetEnvelopeInput,
   type CreateRunRefInput,
-  type LiveRevocationCheck,
   type ReleaseBudgetInput,
   type ReserveBudgetInput,
   RUN_CHANNELS,

@@ -94,7 +94,6 @@ export const budgetEnvelopes = pgTable(
   },
   (table) => [
     uniqueIndex("budget_envelopes_run_unique").on(table.runId),
-    index("budget_envelopes_org_run_idx").on(table.orgId, table.runId),
     index("budget_envelopes_parent_idx").on(table.parentEnvelopeId),
     check("budget_envelopes_token_limit_check", sql`${table.tokenLimit} >= 0`),
     check(
@@ -148,7 +147,6 @@ export const budgetReservations = pgTable(
       table.idempotencyKey,
     ),
     index("budget_reservations_org_run_idx").on(table.orgId, table.runId),
-    index("budget_reservations_envelope_idx").on(table.envelopeId),
     check(
       "budget_reservations_status_check",
       sql`${table.status} IN ('held', 'consumed', 'released')`,
@@ -187,6 +185,7 @@ export const budgetLedger = pgTable(
   },
   (table) => [
     index("budget_ledger_org_run_idx").on(table.orgId, table.runId),
+    index("budget_ledger_org_reservation_idx").on(table.orgId, table.reservationId),
     index("budget_ledger_envelope_idx").on(table.envelopeId),
     uniqueIndex("budget_ledger_reservation_kind_unique")
       .on(table.envelopeId, table.reservationId, table.kind)

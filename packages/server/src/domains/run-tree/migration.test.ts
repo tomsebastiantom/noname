@@ -14,6 +14,9 @@ describe("0018 run-tree migration", () => {
     expect(migration).toContain("budget_envelopes_token_totals_check");
     expect(migration).toContain("budget_ledger_reservation_kind_unique");
     expect(migration).toContain("budget_reservations_envelope_idempotency_unique");
+    expect(migration).toContain("budget_ledger_org_reservation_idx");
+    expect(migration).not.toContain("budget_envelopes_org_run_idx");
+    expect(migration).not.toContain("budget_reservations_envelope_idx");
   });
 
   it("backfills existing workflow and agent ids without inventing an authority snapshot", () => {
@@ -25,5 +28,7 @@ describe("0018 run-tree migration", () => {
     );
     expect(migration).toContain("effective_caps stays NULL");
     expect(migration).toContain("workflow_runs.actor_permissions is deliberately left untouched");
+    expect(migration).toContain("cycle_min");
+    expect(migration).toContain("topmost reachable same-org ancestor");
   });
 });

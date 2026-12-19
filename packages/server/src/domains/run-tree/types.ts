@@ -114,13 +114,6 @@ export interface BudgetReservationResult {
   replayed: boolean;
 }
 
-export type LiveRevocationCheck = (input: {
-  orgId: string;
-  runId: string;
-  capability: string;
-  run: import("./schema").RunRefRow;
-}) => Promise<boolean>;
-
 export type RunCapabilityDenialReason =
   | "run_not_found"
   | "authority_snapshot_missing"

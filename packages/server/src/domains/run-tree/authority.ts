@@ -1,11 +1,14 @@
 import type { RunRefRow } from "./schema";
-import type { RunAuthorityInput, RunCapabilityDecision } from "./types";
+import type { RunAuthorityInput } from "./types";
 
 /**
  * The shared depth cap. It mirrors the workflow engine's existing nested-workflow guard
  * (`MAX_SUB_WORKFLOW_DEPTH = 5`), so adopting the shared tree does not change how deep an existing
  * chain may be. A narrower call (for example `callAgent`, whose default is 1) passes its own
  * `maxDepth` when creating the child run.
+ *
+ * Keep in sync with `MAX_SUB_WORKFLOW_DEPTH` in `domains/workflows/service.ts`; it is intentionally
+ * not imported here so the shared run tree does not depend on the workflow domain.
  */
 export const DEFAULT_MAX_RUN_DEPTH = 5;
 
@@ -75,4 +78,4 @@ export type LiveRevocationCheckInput = {
   run: RunRefRow;
 };
 
-export type { RunCapabilityDecision };
+export type LiveRevocationCheck = (input: LiveRevocationCheckInput) => Promise<boolean>;

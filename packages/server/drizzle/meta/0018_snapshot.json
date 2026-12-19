@@ -1,5 +1,5 @@
 {
-  "id": "3e001e9a-3492-4bce-9852-469290a5cf84",
+  "id": "c6577d2c-0281-47c5-9be2-c2d3b71f586b",
   "prevId": "756e1b1a-1514-43a9-a6c6-daae15fb61c0",
   "version": "7",
   "dialect": "postgresql",
@@ -12078,27 +12078,6 @@
           "method": "btree",
           "with": {}
         },
-        "budget_envelopes_org_run_idx": {
-          "name": "budget_envelopes_org_run_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "budget_envelopes_parent_idx": {
           "name": "budget_envelopes_parent_idx",
           "columns": [
@@ -12259,6 +12238,27 @@
             },
             {
               "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "budget_ledger_org_reservation_idx": {
+          "name": "budget_ledger_org_reservation_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "reservation_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -12518,21 +12518,6 @@
             },
             {
               "expression": "run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "budget_reservations_envelope_idx": {
-          "name": "budget_reservations_envelope_idx",
-          "columns": [
-            {
-              "expression": "envelope_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
