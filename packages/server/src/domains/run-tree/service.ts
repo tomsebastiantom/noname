@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { DomainError } from "../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 import {
   DEFAULT_MAX_RUN_DEPTH,
   deriveEffectiveCapabilities,
@@ -1068,8 +1069,9 @@ export async function checkRunCapability(
         run: attributedRun,
       });
       if (!allowed) return { allowed: false, reason: "revoked", run };
-    } catch {
+    } catch (cause) {
       // A revocation lookup that fails is not permission: fail closed.
+      noteSwallowed("run-tree.checkRunCapability#revocation", cause);
       return { allowed: false, reason: "revocation_check_failed", run };
     }
   }
