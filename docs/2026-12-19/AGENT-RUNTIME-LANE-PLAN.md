@@ -22,19 +22,49 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | ID | Workstream | Deliverable | Write scope (expected; lane may not stray) | Depends on | Status |
 |---|---|---|---|---|---|
 | **AR-A1** | A | Shared run tree, authority snapshot, budget envelopes: contract types, migration, helpers (`createRunRef`, grant derivation/snapshot, budget reserve/consume/release), tests | new shared run module, `agent` schema/adapter for run refs/actor, `workflows` schema for root/depth/actor fields, migration + meta, relevant tests | — | **BUILT (walk owed — W-AR-A1/shared Postgres)**; merged at `76cc0935`; ephemeral PG 24/24; full tests 6527 pass; `pnpm verify` blocked by pre-existing check:contracts |
-| AR-B1 | B | Capability catalogue + `invokeCapability` actor context for the first-slice domains (domain-owned definitions, exposure/effect metadata, derived Mastra tool adapter); default-deny external grant fields/enforcement | capabilities domain/registry, verticals capability definitions, agent tool adapter, capability tests | AR-A1 | OPEN (blocked) |
-| AR-B2 | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | capabilities/mcp/auth-facing tables + routes, tests | AR-B1 | OPEN (blocked; must pass before any new MCP exposure) |
-| AR-E1 | E | One trace store: ClickHouse observations tables + Postgres refs; trace context API (`RunRef`/spans); write path; tests | trace module/tables, ClickHouse migrations, telemetry adapters, tests | AR-A1 | OPEN (blocked) |
+| **AR-B1** | B | Capability contract + `invokeCapability` actor/run context; wire run-tree creation into pre-existing workflow start and agent task creation (real user permissions/catalogue/channel); capability test seam | capabilities domain/registry/invoke/audit, verticals capability types, workflows start/nested create, agent task create/adapters, bootstrap/DI, run-tree, tests | AR-A1 | **OPEN (wave 2, lane L62)** |
+| AR-B2 | B | First-slice capabilities: convert the tools needed by `site_builder` + `localization` to domain-owned capability definitions; capability-derived Mastra tool adapter (no hand-written parallel tool path); tests | capabilities/verticals definitions for documents/layout/content/translation + agent tool adapter, tests | AR-B1 | OPEN (blocked; wave 2/3) |
+| AR-B3 | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | capabilities/mcp/auth-facing tables + routes, tests | AR-B1, AR-B2 | OPEN (blocked; must pass before any new MCP exposure) |
+| **AR-E1** | E | One trace store: ClickHouse observations tables + Postgres refs if needed; trace context API (run/step/model/tool/approval spans); write path; retention/redaction contract; tests | new trace module, ClickHouse migrations/adapters, telemetry wiring, tests | AR-A1 | **OPEN (wave 2, lane L63)** |
 | AR-E2 | E | Golden eval harness: corpus layout, fixture mode, live mode adapter, outcome assertions, metrics; CI fixture invocation | agent eval harness/corpus/tests, CI config | AR-E1, AR-B1 | OPEN (blocked) |
 | AR-D1 | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1 | OPEN (blocked) |
 | AR-C1 | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-E1 | OPEN (blocked) |
 | AR-C2 | C | Eval parity Mastra vs native loop; switch and remove `@mastra/core` | agent domain tool adapters/wiring, tests | AR-C1, AR-D1 (eval slice) | OPEN (blocked) |
 | AR-F1 | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep wiring, load tests, docs | AR-A1, AR-E1 | OPEN (blocked) |
 
-**First wave = AR-A1 only.** Its contracts are shared vocabulary for B/C/D/E/F; do not run writing
-lanes concurrently with conflicting schema or capability contracts. After A1 merges and its
-contracts are frozen in main, re-plan the next wave from evidence (likely B1 + E1 in parallel if
-write scopes stay disjoint). Do not jump to C/D before A/B/E foundations.
+**Waves:** wave 1 = AR-A1 (merged `76cc0935`; walk owed on shared Postgres). **Wave 2 = AR-B1
+(lane L62) + AR-E1 (lane L63) in parallel** — write scopes are disjoint (capability/authority/
+wiring vs trace module/ClickHouse). Do not jump to C/D before A/B/E foundations are merged and
+reviewed. After wave 2, re-plan from evidence: first-slice capabilities B2, external grants B3,
+golden eval E2, then D1/C1.
+
+### Wave 2 briefs (2026-12-19)
+
+**AR-B1 (capability contract + actor/run context + handler wiring).** Read build-plan §4.1–4.4,
+§4.9, synthesis C-9/C-10, A1 contract (`docs/2026-12-19/AR-A1-RUN-TREE-CONTRACT.md`). Deliver:
+1) extend `CapabilityContext` / definitions with actor (`userId/public`, agent kind+id, grantId,
+channel) and run (`runId`, `rootRunId`, `parentRunId`, depth) fields plus optional effect/exposure/
+approval metadata needed by the first slice (defaults that do not break existing commerce/forms
+capabilities); 2) make the shared `invokeCapability` path accept a prepared internal run/actor
+context (or equivalent single seam) and carry it to handlers/audit/idempotency without breaking
+HTTP/MCP callers; 3) wire run-tree creation into existing workflow start (root + nested child) and
+agent task creation, deriving a real authority snapshot (current catalogue ∩ user permissions ∩
+channel; existing capabilities are the ceiling until B2 adds more) and creating per-run budget
+envelopes from policy; old rows stay fail-closed. Do not convert the first-slice tools to
+capabilities or build external connection grants (B2/B3). Tests + ledger `docs/progress/L62.md`.
+
+**AR-E1 (trace store).** Read build-plan §4.5/§E, synthesis trace decisions and the research notes
+(C groups + D-5), `docs/2026-12-19/WORKFLOW-ENGINE-COMPARISON.md` storage context. Deliver a new
+shared trace module: `TraceContext {traceId, spanId, parentSpanId?, runId, rootRunId, parentRunId?}`;
+wide append-only observation schema for `run → step → model_attempt → tool_call → approval` spans
+(org-scoped, real timings, model/provider, prompt hash/version, tokens incl. unknown flags,
+finish/stop reason, tool name/args/results refs, capability/grant/approval/idempotency refs, parent
+span); ClickHouse migration(s) under `packages/server/clickhouse/migrations` (new dedicated table,
+not `analytics_events`), storage/write API with batching/queue pattern from analytics if needed,
+large payload refs instead of inline blobs, redaction/retention policy fields; tests. Do NOT wire
+the agent loop/executor/worker/tool calls yet (C/D will call the module), do not touch capabilities,
+workflows or agent schema; keep changes in new trace module + ClickHouse migrations + its tests/
+contract + ledger `docs/progress/L63.md`. Do not modify the release eval domain or Evidence. 
 
 **AR-A1 handoff — handler wiring ownership (recorded 2026-12-19 after dual review):** AR-A1 ships
 the shared helpers and migration but no production handler calls `createRunRef` yet.
