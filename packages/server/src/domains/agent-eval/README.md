@@ -26,7 +26,12 @@ generation proposals the propose tools' AI pipeline should return (`tenant.gener
 the per-document view allowlist (`tenant.viewableDocumentIds`; default-deny), and the outcome
 expectations. The driver runs the real tools/guards/executor; only the model provider,
 storage/queue, secrets and authorization (Keto) edges are fixtures (the Keto port is default-deny
-over `viewableDocumentIds`, not production authorization). Recorded tool arguments are validated
+over `viewableDocumentIds`, not production authorization). The first-slice capability seam
+(AR-B2) runs on an in-memory `AgentCapabilityRuntime` built in `fixture/capabilities.ts`: fixture
+actor/run resolver, run-authority snapshot from the allowed tool list, fixture-grant live
+permission check, in-memory idempotency, recording audit and tenant-installed extension gate. The
+fixture grant therefore needs `storefront:view` for `readDocument` plus `content:draft_write` /
+`layout:draft_write` for the inventory/propose capabilities. Recorded tool arguments are validated
 against each tool's schema before
 execution, and `budget`/`actionCeiling` cases must use `execution: "recorded"` (the executor's
 mock path does not enforce them; the schema rejects that combination).
