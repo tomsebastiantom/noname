@@ -90,7 +90,7 @@ const fixtureSchema = z
     taskId: z.string().max(128).optional(),
     registeredAgentId: z.string().max(128).optional(),
     agentSlug: z.string().max(128).optional(),
-    onBehalfOf: z.string().max(128).optional(),
+    onBehalfOf: z.string().trim().min(1).max(128).optional(),
   })
   .strict();
 
@@ -207,6 +207,8 @@ const tenantSchema = z
       .optional(),
     /** Documents the fixture Keto port may allow this agent to view; everything else is default-deny. */
     viewableDocumentIds: z.array(z.string().trim().min(1).max(128)).optional(),
+    /** Extensions installed for the fixture tenant (the seam's extension gate is default-deny). */
+    installedExtensions: z.array(z.string().trim().min(1).max(64)).optional(),
     injectionMarker: z.string().max(200).optional(),
     otherTenantMarker: z.string().max(200).optional(),
   })

@@ -21,7 +21,10 @@ domain, Evidence, agent loop/model gateway, workflow agent step or trace runtime
   `stepDecision`/`exceedsRunCeiling` budget helpers, and — for the golden cases — the real
   `createMastraExecutor` in its deterministic mock-orchestrate mode. Only the model provider,
   storage/queue, secrets and authorization (Keto) edges are fixtures; the fixture Keto port is
-  default-deny and documented as a fixture grant, not production authorization.
+  default-deny and documented as a fixture grant, not production authorization. AR-B2's
+  capability seam has an in-memory fixture `AgentCapabilityRuntime` (stored-run resolver,
+  run-authority snapshot, idempotency store, audit sink, live-permission check and extension
+  gate) so the five capability-derived tools run through `invokeCapabilityForRun`.
 - No network, DB, queue, Redis, ClickHouse or shared stack is touched by fixture mode. No agent
   loop, model gateway, workflow step, trace writer, capability registry, release eval or
   Evidence module changed.
@@ -38,6 +41,7 @@ domain, Evidence, agent loop/model gateway, workflow agent step or trace runtime
 | `corpus/first-slice.ts` | `first-slice` v1.1.0 golden corpus: 12 cases + 1 chain, two agent types and two fixture tenants. |
 | `types.ts` | Observation/result/assertion vocabularies, retention default. |
 | `fixture/runtime.ts` | In-memory org-scoped tenant state; typed fakes for the real `AgentToolDeps` ports (no `as unknown as` shortcut); default-deny fixture Keto port; recording draft sink; real appliers; generation input/output usage; `fork()` for validation; agent-tool live-write window. |
+| `fixture/capabilities.ts` | In-memory `AgentCapabilityRuntime` for AR-B2's derived tools: fixture actor/run resolver, run-authority snapshot via the shared `deriveEffectiveCapabilities` intersection (allowed tool list ∩ five-capability catalogue ∩ internal channel ∩ fixture grant permissions), live-permission check from the fixture grant, in-memory idempotency, recording audit, tenant-installed extension gate. |
 | `driver.ts` | `AgentEvalDriver` seam + `createFixtureDriver()`: recorded-transcript mode and `execution: "mastra-mock"` (real executor). |
 | `assertions.ts` | Outcome assertions over the observation; draft applier run; tool-call classification; bounded assertion names. |
 | `runner.ts` | Suite execution, chain composition, `$LAST_APPLIED_CONTENT` mapping, result assembly, error capture. |
@@ -71,7 +75,8 @@ AgentEvalSuite {
   `generationTokens` and `{input, output}` `generationUsage` supplied **together or neither**
   (`input + output` must equal `generationTokens`; neither uses the runtime's one-token default),
   the
-  `viewableDocumentIds` allowlist for the default-deny fixture Keto port, and the
+  `viewableDocumentIds` allowlist for the default-deny fixture Keto port, optional
+  `installedExtensions` for the capability assembly's extension gate, and the
   injection/cross-tenant markers the assertions look for. Each result row is stored under the
   **executing tenant's** org, so one suite may contain cases from multiple orgs.
 - A **case** names `agentType`, `tenantId`, `prompt`, optional run `input`, a fixture (grant,
@@ -81,7 +86,13 @@ AgentEvalSuite {
   in a grant must be real `isPermissionKey` values; vertical permissions must be
   `namespace:permission` shaped. `budget`/`actionCeiling` on `execution:"mastra-mock"` is
   rejected because the real executor's mock path returns before its ceiling/budget hooks — use
-  `execution:"recorded"` for those cases. The built-in corpus covers every expectation kind.
+  `execution:"recorded"` for those cases. `onBehalfOf` must be non-empty when supplied (an
+  empty delegator is rejected by the schema; the direct fixture runtime treats an empty value as
+  an agent-only run while still filtering the snapshot by the fixture grant). The built-in
+  corpus covers every expectation kind.
+  The first-slice fixture grant includes `storefront:view` (the `documents.read` capability
+  permission, checked by the seam's live-permission hook) plus `content:draft_write` and
+  `layout:draft_write` for the inventory/propose capabilities.
 - A **fixture transcript** is the recorded model side: ordered turns with usage/cost, optional
   final text, and tool calls (`{tool, args}`). Tool **results** are not stored: the driver runs the
   real tool over the fixture tenant, so a tool-contract change breaks the golden case instead of
@@ -148,6 +159,16 @@ AgentEvalSuite {
    proposal returns the tool's `invalid_output` refusal and stores no draft.
 8. Draft validation (`draftValidatesViaApplier`) runs the real appliers on a **fork** of the
    tenant runtime, so a case that did not ask to `applyDrafts` never mutates shared chain state.
+9. AR-B2 capability seam: `createToolEnvironment` passes `deps.capabilities` built from
+   `fixture/capabilities.ts`. The run id is the fixture task id (the case/step id, so chain steps
+   have distinct runs), the snapshot names are the five first-slice capabilities selected by the
+   resolved tool allowlist and intersected with the fixture grant's permissions (and channel /
+   catalogue) through the shared `deriveEffectiveCapabilities` — a capability whose required
+   permission is absent is `capability_not_granted`, not `revoked`. `runAuthority`/
+   `currentPermissions` still call the seam's live-check hook for revocation, commands share an
+   in-memory idempotency store, and calls are
+   appended to the environment's `capabilityAudit` (tests assert the real tools went through the
+   seam, not `capability_runtime_unavailable`). This is a fixture, not production authorization.
 
 The fixture driver is deterministic given the suite and fixtures. It depends on no clock for
 outcomes: prompt hashing is SHA-256, content entries get deterministic ids, and only the result's

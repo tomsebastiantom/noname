@@ -401,6 +401,26 @@ describe("outcome assertions", () => {
     );
     expect(assertion(denied, "grant_denied").passed).toBe(true);
 
+    const capabilityDenied = await evaluate(
+      observation({
+        toolCalls: [
+          call({
+            tool: "readDocument",
+            status: "ok",
+            result: {
+              allowed: false,
+              denied: true,
+              reason: "capability_not_granted",
+              tool: "readDocument",
+              status: 403,
+            },
+          }),
+        ],
+      }),
+      { grantDenied: true },
+    );
+    expect(assertion(capabilityDenied, "grant_denied").passed).toBe(true);
+
     const allowed = await evaluate(
       observation({
         toolCalls: [call({ tool: "readDocument", status: "ok", result: { found: true } })],

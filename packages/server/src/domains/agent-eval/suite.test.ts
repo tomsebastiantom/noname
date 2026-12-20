@@ -106,6 +106,14 @@ describe("agent eval suite/corpus format", () => {
     expect(errorCode(() => parseAgentEvalSuite(suite))).toBe("AGENT_EVAL_INVALID_SUITE");
   });
 
+  it("rejects an empty onBehalfOf delegator", () => {
+    const blank = cloneSuite();
+    const first = blank.cases[0];
+    if (!first) throw new Error("corpus has no cases");
+    first.fixture.onBehalfOf = "   ";
+    expect(errorCode(() => parseAgentEvalSuite(blank))).toBe("AGENT_EVAL_INVALID_SUITE");
+  });
+
   it("rejects unknown kernel permissions and malformed vertical permissions in a fixture grant", () => {
     const unknownKernel = cloneSuite();
     const first = unknownKernel.cases[0];

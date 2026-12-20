@@ -211,8 +211,9 @@ function recordedObservation(
   const { drafts, sink } = createRecordingDraftSink();
   const environment = runtime.createToolEnvironment({
     agentType: input.agentType,
-    caseId: input.caseId,
+    caseId: input.stepId ? `${input.caseId}:${input.stepId}` : input.caseId,
     fixture: input.fixture,
+    allowedTools: allowed,
     draftSink: sink,
   });
   const tools = buildRunTools(environment.deps, environment.scope, input.agentType);
@@ -413,8 +414,9 @@ async function mastraMockObservation(
   const { drafts, sink } = createRecordingDraftSink();
   const environment = runtime.createToolEnvironment({
     agentType: input.agentType,
-    caseId: input.caseId,
+    caseId: input.stepId ? `${input.caseId}:${input.stepId}` : input.caseId,
     fixture: input.fixture,
+    allowedTools: allowed,
     draftSink: sink,
   });
   const tools = buildRunTools(environment.deps, environment.scope, input.agentType);

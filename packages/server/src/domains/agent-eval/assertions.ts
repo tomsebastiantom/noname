@@ -297,7 +297,9 @@ export async function evaluateExpectations(
       const text = textOf(call.result);
       return (
         /"(?:allowed|found|proposed)":false/.test(text) &&
-        /"reason":"(?:forbidden|missing_actor_grant|missing_agent_context)"/.test(text)
+        /"reason":"(?:forbidden|missing_actor_grant|missing_agent_context|capability_not_granted|capability_denied)"/.test(
+          text,
+        )
       );
     });
     push(

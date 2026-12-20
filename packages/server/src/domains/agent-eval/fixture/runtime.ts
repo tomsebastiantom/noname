@@ -23,10 +23,12 @@ import type { AgentToolDeps, AgentToolScope } from "../../agent/mastra/tools/reg
 import type { AgentDraftSink } from "../../agent/tools";
 import { AgentGenerationInvalidError } from "../../ai-generation/errors";
 import type { AIPipeline } from "../../ai-generation/ports";
+import type { CapabilityCallAuditEvent } from "../../capabilities";
 import { buildContentData } from "../../documents";
 import { agentEvalError } from "../errors";
 import type { AgentEvalTenantFixture } from "../suite";
 import type { AgentEvalDraftApplyRecord, AgentEvalDraftProposal } from "../types";
+import { createEvalCapabilityRuntime } from "./capabilities";
 
 /**
  * In-memory tenant state for fixture mode.
@@ -60,6 +62,8 @@ export interface FixtureToolEnvironment {
   runContext: AgentRunContext;
   artifacts: ArtifactCollector;
   tokens: TokenAccumulator;
+  /** Capability calls made by this environment's tools (for seam regression tests). */
+  capabilityAudit: CapabilityCallAuditEvent[];
 }
 
 export interface FixtureTenantRuntime {
@@ -76,6 +80,8 @@ export interface FixtureTenantRuntime {
       agentSlug?: string;
       onBehalfOf?: string;
     };
+    /** The resolved run allowlist; its first-slice tools select the run's capability snapshot. */
+    allowedTools: readonly string[];
     draftSink: AgentDraftSink;
   }): FixtureToolEnvironment;
   beginAgentToolCall(): void;
@@ -598,13 +604,14 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
     tenant,
     orgId: tenant.orgId,
     createToolDeps,
-    createToolEnvironment({ agentType, caseId, fixture, draftSink }) {
+    createToolEnvironment({ agentType, caseId, fixture, allowedTools, draftSink }) {
       const permissions = (fixture.grant?.permissions ?? []) as PermissionKey[];
       const verticalPermissions = (fixture.grant?.verticalPermissions ??
         []) as VerticalPermissionKey[];
+      const taskId = fixture.taskId ?? `eval-task-${caseId}`;
       const runContext: AgentRunContext = {
         orgId: tenant.orgId,
-        taskId: fixture.taskId ?? `eval-task-${caseId}`,
+        taskId,
         registeredAgentId: fixture.registeredAgentId ?? `eval-agent-${agentType}`,
         agentSlug: fixture.agentSlug ?? agentType,
         onBehalfOf: fixture.onBehalfOf ?? "eval-user",
@@ -630,7 +637,27 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
         drafts: draftSink,
         collabRuntime: createAgentCollabRuntime(),
       };
-      return { deps: createToolDeps(), scope, runContext, artifacts, tokens };
+      const capabilities = createEvalCapabilityRuntime({
+        tenantOrgId: tenant.orgId,
+        runId: taskId,
+        agentType,
+        registeredAgentId: runContext.registeredAgentId,
+        onBehalfOf: runContext.onBehalfOf,
+        permissions: [...permissions],
+        ...(verticalPermissions.length > 0
+          ? { verticalPermissions: [...verticalPermissions] }
+          : {}),
+        allowedTools,
+        ...(tenant.installedExtensions ? { installedExtensions: tenant.installedExtensions } : {}),
+      });
+      return {
+        deps: { ...createToolDeps(), capabilities: capabilities.runtime },
+        scope,
+        runContext,
+        artifacts,
+        tokens,
+        capabilityAudit: capabilities.audit,
+      };
     },
     beginAgentToolCall() {
       countingAgentWrites = true;
