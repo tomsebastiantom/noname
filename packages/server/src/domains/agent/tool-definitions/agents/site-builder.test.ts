@@ -295,7 +295,7 @@ describe("the site builder proposes drafts and never writes them", () => {
     expect(layoutCreate).not.toHaveBeenCalled();
   });
 
-  it("proposes one content draft per requested locale, and never calls content.create", async () => {
+  it("proposes one content draft per explicitly requested locale, and never calls content.create", async () => {
     const { proposals, sink } = recordingDrafts();
     const contentCreate = vi.fn(async () => ({ id: "content-live" }));
     const deps = depsWithSpies({
@@ -314,7 +314,8 @@ describe("the site builder proposes drafts and never writes them", () => {
       expect(result, locale).toMatchObject({ kind: "content", contentType: "page", locale });
     }
 
-    // The plan's §6.7 unit acceptance: exactly one layout plus N content drafts for N locales — here, N content drafts.
+    // When a caller explicitly asks for two locales, the tool proposes one content draft for each; the typed
+    // prompt only asks for that set when the user requests translations, otherwise for one requested/default locale.
     expect(proposals.map((proposal) => proposal.kind)).toEqual(["content", "content"]);
     expect(proposals.map((proposal) => (proposal.payload as { locale?: string }).locale)).toEqual([
       "en-US",
@@ -427,21 +428,36 @@ describe("the site builder's instructions state its job and the bounds the tools
     });
   }
 
-  it("states the job: one layout and one content draft per locale", () => {
+  it("states the job: one layout and one content draft in the requested or default locale", () => {
     expect(prompt()).toMatch(/landing page/i);
     expect(prompt()).toMatch(/one layout draft/i);
-    expect(prompt()).toMatch(/one content draft per requested locale/i);
+    expect(prompt()).toMatch(
+      /one content draft in the requested locale or, when none is requested, the tenant default locale/i,
+    );
+    expect(prompt()).toMatch(/do not propose one content draft per enabled locale/i);
     // The proposal vocabulary comes from the catalogue, so prompt and ceiling cannot disagree.
     expect(prompt()).toMatch(/PROPOSE exactly these kinds of draft: content, layout/i);
   });
 
-  it("tells it to read the inventory first, and constrains template names and locales", () => {
-    // Each sentence is an enforced rule: `validateTemplateName` accepts lowercase/dash/underscore, `readContentInventory`
-    // returns `enabledLocales`, and `generateContentDraft` validates against the tenant's locales.
+  it("tells it to read the inventory first for a registered type, and constrains template names and locales", () => {
+    // Each sentence is an enforced rule: `validateTemplateName` accepts lowercase letters and dashes,
+    // `readContentInventory` takes one registered type and reports `enabledLocales`, and `generateContentDraft`
+    // validates against the tenant's locales. The type names come from the prompt's vocabulary block, not the tool.
     expect(prompt()).toMatch(/read the content inventory first/i);
+    expect(prompt()).toMatch(/read the content inventory first for a registered content type/i);
+    expect(prompt()).toMatch(/first tool call is readContentInventory/i);
     expect(prompt()).toMatch(/kebab-case/i);
     expect(prompt()).toMatch(/locale the inventory reports as enabled/i);
     expect(prompt()).toMatch(/never propose a locale this tenant does not enable/i);
+    // The old false claim: the inventory names neither content types nor locales on its own.
+    expect(prompt()).not.toMatch(/inventory[^.]*names the content types/i);
+    expect(prompt()).not.toMatch(/inventory[^.]*lists the content types/i);
+  });
+
+  it("points at the tenant vocabulary in the prompt for the registered type and locale names", () => {
+    expect(prompt()).toMatch(
+      /tenant vocabulary block in this prompt lists the registered content types and the enabled locales/i,
+    );
   });
 
   it("gives it the proposing prompt, not the editor's patch prompt", () => {

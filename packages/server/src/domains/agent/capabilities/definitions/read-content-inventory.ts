@@ -21,7 +21,7 @@ export const READ_CONTENT_INVENTORY_CAPABILITY = {
   exposure: "internal",
   approval: "none",
   description:
-    "List this tenant's content entries of one type (ids, keys, status, locales), optionally filtered by a text query, so you can see what exists and which locale is missing",
+    "List this tenant's content entries of one registered content type (ids, keys, status, locales), optionally filtered by a text query or a locale, so you can see what exists and which locale is missing. It takes the type as input and does not enumerate content types; use the tenant vocabulary for the registered type names and enabled locales",
 } as const;
 
 export const readContentInventoryInput = z.object({

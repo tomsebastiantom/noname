@@ -3,16 +3,17 @@ import { agentModule } from "../registry";
 /**
  * The **site_builder** agent (F4 §6, lane L40).
  *
- * The concrete job, in the plan's words: *"a spring promo landing page for the yoga store, French and English"* → one
- * `layout` draft (`operation: "create"`, a `templateName`) plus one `content` draft **per requested locale**
- * (`operation: "create"`, a `contentType`, a `locale`), reviewed and applied through the draft path, published through
- * the normal publish gate. It is the fastest F4 demo because every part except the composition already exists (§6.1).
+ * The concrete job is one page in one requested locale: a `layout` draft (`operation: "create"`, a `templateName`)
+ * plus one `content` draft (`operation: "create"`, a `contentType`, a `locale`), reviewed and applied through the
+ * draft path, published through the normal publish gate. A per-enabled-locale set of drafts is a translation request
+ * the user has to make explicitly; without it the content draft uses the requested locale or the tenant default.
  *
  * Four tools, and this declaration is the whole wiring:
  *
- * - `readContentInventory` — the tenant's real vocabulary: which content types exist, which locales are enabled, and
- *   which entries already carry the target locale. The agent reads it before proposing instead of inventing a content
- *   type or a locale (`generateContentDraft`'s validator uses the same tenant locales, §5.6).
+ * - `readContentInventory` — entries of **one** registered content type, labelled with the locales each entry
+ *   carries. It takes its `type` as input and never enumerates content types; the tenant vocabulary block in the
+ *   typed prompt lists the registered types and enabled locales, and the agent reads this tool before proposing
+ *   instead of inventing a type or a locale (`generateContentDraft`'s validator uses the same tenant locales, §5.6).
  * - `readDocument` — one entry or layout by id, when the prompt names an existing page. Its result arrives inside the
  *   untrusted-data envelope (§5.5), and no input schema here carries an `orgId` (D9).
  * - `generateLayoutDraft` — proposes the page. L36 hardened it to validate with `validateSpec`/`validateTemplateName`

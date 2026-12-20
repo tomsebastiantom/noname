@@ -7,6 +7,7 @@ import {
 import { noteSwallowed } from "../../../platform/swallowed";
 import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
+import { resolveTenantVocabulary } from "../../ai-generation/prompts/tenant-vocabulary";
 import {
   createTraceContext,
   normalizeTraceContext,
@@ -365,6 +366,11 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
               (name) => name !== "readDocument" && name !== "listFolderDocuments",
             )
           : offeredToolIds;
+        // The typed prompt carries the tenant's real names before any tool runs. Reads are bounded
+        // and degrade to an absent block (logged) when storage is unavailable; a run still starts.
+        const tenantVocabulary = agentType
+          ? await resolveTenantVocabulary(deps.documents, orgId)
+          : null;
         const instructions = agentType
           ? agentSystemPrompt({
               orgId,
@@ -374,6 +380,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
               ...(runContext?.agentLabel ? { agentLabel: runContext.agentLabel } : {}),
               tools: effectiveToolIds,
               draftKinds: agentCatalogueEntry(agentType)?.draftKinds ?? [],
+              ...(tenantVocabulary ? { tenantVocabulary } : {}),
               ...(layoutSpecJson
                 ? { untrusted: [{ label: "layout-spec", value: layoutSpecJson }] }
                 : {}),

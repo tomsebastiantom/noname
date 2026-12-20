@@ -233,6 +233,14 @@ describe("the localization module is its catalogue line", () => {
     expect(prompt).toContain("target locale");
     expect(prompt).toContain("localizable fields");
     expect(prompt).toContain("an update, never a copy");
+    // The target language maps to an enabled locale from the tenant vocabulary; it never invents one.
+    expect(prompt).toMatch(/map the target language in the request to an enabled locale/i);
+    expect(prompt).toMatch(/French to fr-CA/);
+    expect(prompt).toMatch(/one translated update per missing entry/i);
+    // The inventory takes a registered type; it does not enumerate content types.
+    expect(prompt).toMatch(
+      /tenant vocabulary block in this prompt lists the registered content types/i,
+    );
     // Legal pages are flagged for a person rather than translated (§9.1), and recorded as such in the summary (§9.4).
     expect(prompt).toMatch(/legal pages .*for a person instead of translating them/i);
     // Propose, never apply, and the tools it names are the three above.
