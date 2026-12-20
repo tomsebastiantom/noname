@@ -32,6 +32,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-C2** | C | Complete native coverage: convert remaining tool wrappers to framework-neutral definitions; make native the only loop for every catalogue agent type + untyped; wire agent-eval live adapter using ModelGateway + parity against golden expectations/recorded baseline; **remove `@mastra/core`, all Mastra dependencies/wrappers/executor/types completely — no fallback/switch/backward compatibility** | remaining agent tool modules/native tools/selection/executor/composition, agent-eval live/parity, delete mastra/**, package.json/lockfile, tests | AR-C1, AR-D1, AR-E2 | **VERIFIED (Mastra removed; fixture 13/13; live golden 2/2 via L77; chain fixture-only)**; merged `6f3021a6`; full test 6962 pass |
 | **AR-F1** | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume + external/MCP calls), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep/external wiring, metrics, load tests, docs | AR-A1, AR-E1 | **BUILT (SLO tuning owed — SLO-F1-4 FAIL, SLO-F1-1 unstable; BullMQ gauges not live)**; merged `cb81b30e`; full test 7008 pass; shared infra 19 tests pass |
 | **AR-C2-live** | C | Live-model eval parity: tenant vocabulary in typed agent prompts (content types/locales from storage), correct agent briefs (no invented types/locales; one content draft in requested/default locale), bounded live smoke runs; fixture 13/13 unchanged | agent prompt/executor context vocabulary, tool definitions/briefs, tests, live eval evidence | AR-C2, AR-E2 | **VERIFIED (live golden 2/2 on merged main with gpt-4o-mini; chain fixture-only; live browser workflow walk separate)**; merged `3928e347`; full test 7031 pass |
+| **AR-T1** | E/D | Trace acceptance completion: workflow run-level root `run` span across park/resume + approval spans with real approvalId/toolCallId/decision/timing; no duplicate spans; trace failure never affects run/approval | workflow runner facts/spans, agent park persistence/toolCallIds, approval route trace emission, agent route trace store wiring, tests | AR-E1, AR-D1, AR-C2 | **OPEN (wave 11, lane L78)** |
 
 **Waves:** wave 1 = AR-A1 (merged `76cc0935`; walk owed on shared Postgres). **Wave 2 = AR-B1
 (lane L64) + AR-E1 (lane L65) in parallel** — write scopes are disjoint (capability/authority/
@@ -580,3 +581,39 @@ golden eval produced valid drafts 2/2. Remaining acceptance boundaries: approval
 run-level span deferred, live chain fixture-only, cost unknown, F1 SLOs not met (SLO-F1-4 fail,
 SLO-F1-1 unstable) with no scale claim, pre-existing repo-wide verify blockers. Evidence:
 `WALK-AR-WORKFLOW-LIVE.md`, `WALK-AR-LIVE-2026-12-20.md`, `ACCEPTANCE-MATRIX.md`.
+
+**Wave 11 = AR-T1 only (lane L78)** — close the two trace acceptance gaps observed in the live
+walk: workflow run-level root span and approval spans. No new trace store/schema; use E1.
+
+### Wave 11 brief (2026-12-20) — AR-T1 workflow run span + approval spans
+
+Read `domains/traces` E1 contract/types/observation validation, `workflows/runner.ts` RUN_TRACE_FACT
+and agent-step step/wake span pattern, native executor approval park (`approvalRequired.toolCalls`
+with real toolCallIds), `AgentTaskStorage.parkForApproval`/tool-approvals route, agent route deps,
+bootstrap traceStore wiring, and live evidence `WALK-AR-WORKFLOW-LIVE.md`.
+
+1. **Workflow run-level root `run` span:** create one E1 run span per workflow run (context from
+   `createTraceContext`, persisted in run facts) when the run first starts; end it exactly once when
+   the run reaches terminal (`done`/failed/cancelled/timeout) with real start/end, status and run
+   attributes; no duplicate on park/resume; no span on un-wired trace store; trace failures are
+   swallowed/logged and never change the run outcome. Test start→park→resume→done, failure,
+   duplicate resume, no-store, failing-store.
+2. **Approval spans:** persist the parked model tool calls (tool name + real provider toolCallId;
+   at minimum the loop approval park path) on the task without a second approval model/schema; on
+   human decision in the tool-approvals route emit an E1 `approval` span with the actual approval
+   row id as approvalId, real toolCallId and decision approved/rejected, real waiting duration
+   (park time → decision; e.g. persisted TraceSpanRef/resumeSpan), trace context from the task's
+   run/workflow trace; rejected and approved both; timeouts emit expired if the existing timeout
+   path can call trace, otherwise record the boundary. Patch toolCallIds (pre-model blocked path)
+   may use an explicit synthetic marker or be skipped with documented reason; never fabricate a
+   provider id silently. Wire trace store to agent routes via composition/bootstrap (keep
+   bootstrap ≤985 ratchet; composition helper if needed). No approval span may block/deny a
+   decision; trace failure is observational only. Tests with fake store asserting approvalId,
+   toolCallId, decision, timing/parent context; duplicate decision already CAS/no-op should not
+   duplicate the span.
+3. **Live re-check:** after merge the coordinator re-runs the two-agent workflow approval walk and
+   verifies ClickHouse has a workflow `run` span for the parent plus `approval` spans for actual
+   decisions (approved; reject one if feasible without weakening the walk). Fixture tests/guards/
+   typecheck/biome green; no B3/F1/loop semantics changes, no Evidence/eval coupling.
+Commit on `lane/L78` in `C:\Workspace\noname-lane-L61`, ledger `docs/progress/L78.md`; report SHA,
+design (how toolCallIds/timings persisted), tests/gates, residual boundaries.
