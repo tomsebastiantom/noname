@@ -27,7 +27,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | AR-B3 | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | capabilities/mcp/auth-facing tables + routes, tests | AR-B1, AR-B2 | OPEN (blocked; must pass before any new MCP exposure) |
 | **AR-E1** | E | One trace store: ClickHouse observations tables + Postgres refs if needed; trace context API (run/step/model/tool/approval spans); write path; retention/redaction contract; tests | new trace module, ClickHouse migrations/adapters, telemetry wiring, tests | AR-A1 | **BUILT (walk owed — W-AR-E1/shared ClickHouse)**; merged `945716ca`; traces 73 tests; full test 6643 pass |
 | **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **BUILT (walk owed — W-AR-E2/shared ClickHouse)**; merged `3f5ce78d`; fixture 13/13; 72 eval tests; full test 6742 pass |
-| **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **OPEN (wave 4, lane L71)** |
+| **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-D1/shared Postgres+ClickHouse)**; merged `a09b03b1`; ephemeral PG 44/44; full test 6809 pass |
 | AR-C1 | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | OPEN (blocked; wave 5) |
 | AR-C2 | C | Eval parity Mastra vs native loop; switch and remove `@mastra/core` | agent domain tool adapters/wiring, tests | AR-C1, AR-D1 (eval slice) | OPEN (blocked) |
 | AR-F1 | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep wiring, load tests, docs | AR-A1, AR-E1 | OPEN (blocked) |
@@ -196,6 +196,18 @@ noteSwallowed) and L70 (`424c7c54`, UTF-8/BOM restoration). Final merged main `4
 skipped; exit 0**; `pnpm agent:eval` **13/0/0**; embedded PG 17 B1/B2 walk **43/43**, migration
 exit 0. Shared Postgres/ClickHouse still unreachable (host down): B2/E2 remain BUILT (walk
 owed); AR-E2 live adapter awaits C1; D1 next after B2. Evidence: WALK-AR-B2.md, WALK-AR-E2.md.
+
+**Run update 2026-12-20 (after wave 4):** AR-D1 (lane L71 -> merged `a09b03b1`, tag `l71-merged`)
+implemented workflow `agent` step, explicit durable wake, CAS task transitions, approval/resume
+semantics, timeout/cancel/failure mapping, authority delegation, trace propagation and tests.
+Reviews: spec first FAIL (5 P1) → fixes `8b78668b`; delta FAIL (retry result facts, parkForApproval
+CAS, dropped task events) → fix `25b4220b`; final deltas PASS after kill-switch CAS/rejection
+re-read/ledger cleanup `439f4f80`. Coordinator: full `pnpm test` **1000 files passed | 24 skipped
+(1024); 6809 tests passed | 108 skipped (6917); exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval`
+13/0/0; embedded PG 17 run-tree+handler-wiring **44/44**, migration exit 0. AR-D1 remains BUILT
+(walk owed shared PG/CH; run-level span and approval spans deferred to C/toolCallId). Next wave:
+AR-C1 native loop/model gateway + AR-B3 external grants (after D1; disjoint scopes if possible);
+shared infra walks when Debian host returns. Evidence: WALK-AR-D1.md.
 
 **Wave 4 = AR-D1 only (lane L71)** — the workflow `agent` step touches shared workflow/agent wake
 vocabulary and the first-slice value-slice semantics. B3 external grants and C1 native loop wait

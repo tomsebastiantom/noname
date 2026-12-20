@@ -247,6 +247,29 @@ Shared Postgres/ClickHouse walks still owed (Debian host unreachable); AR-B2 and
 BUILT (walk owed). `WALK-AR-B2.md`, `WALK-AR-E2.md`. Next: AR-D1 workflow `agent` step + wake/
 approval/trace wiring (depends B2/E1); AR-C1 native loop; AR-B3 external grants; shared infra when back.
 
+### Wave 4 — 2026-12-20 (AR-D1 workflow `agent` step; lane L71)
+
+**AR-D1 (lane L71 -> merged `a09b03b1`, tag `l71-merged`; lane tip `ba6f120e`, code `439f4f80`):**
+workflow grammar/manifest/SDK `agent` step, real child creation through B1/A1 helpers, deterministic
+child identity, park/waitingOn, durable deduped `agent-wake` job + CAS/event worker, existing
+approvals (rejection resumes child; unguarded/unauthorized refused), CAS task state (`claimPending`,
+`updateRunning`, `parkForApproval` running→awaiting, `failActive`, `cancelActive`), failure/timeout/
+cancel mapping, workflow→agent capability delegation, trace context/step+wake spans via E1 store
+constructed in bootstrap. Dual review: spec first FAIL (workflow child caps, late deadline, transient
+read, duplicate claim, approval rejection) → fixes; second delta FAIL (retry result facts overwritten,
+parkForApproval CAS, dropped task events) → fixes; final delta PASS after kill-switch failActive CAS,
+rejection re-read, ledger cleanup. Standards first FAIL (silent catch, raw Error ratchet, CAS/wake/etc.)
+→ final PASS. No migration.
+
+**Coordinator on merged `a09b03b1`:** full `pnpm test` **1000 files passed | 24 skipped (1024);
+6809 tests passed | 108 skipped (6917); exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval`
+**13 passed / 0 failed / 0 error**; embedded Postgres 17 walk (`run-b1.mjs`) migration exit 0 +
+**44/44** run-tree/handler-wiring tests (includes D1 workflow→agent authority delegation).
+Shared Postgres/ClickHouse live walks still owed (Debian host unreachable). AR-D1 recorded BUILT
+(walk owed) — `WALK-AR-D1.md`. Deferred explicitly: run-level workflow span, approval spans (need
+C/toolCallId), per-call budget enforcement (C). Next: wave 5 — AR-C1 native loop/model gateway
+(AI SDK adapter) + AR-B3 external connection grants/filtered `tools/list` when scopes can stay disjoint.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
