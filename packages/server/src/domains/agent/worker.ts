@@ -126,8 +126,17 @@ function failureOutcome(err: unknown, message: string): AgentTaskOutcome {
     if (err.code === "AGENT_CANCELLED") {
       return { status: "failed", code: "cancelled", reason: message };
     }
+    if (err.code === "AGENT_KILLED") {
+      return { status: "failed", code: "killed", reason: message };
+    }
     if (err.details?.field === "budget") {
       return { status: "failed", code: "budget_exhausted", reason: message };
+    }
+    if (err.code === "AGENT_INVALID_OUTPUT") {
+      return { status: "failed", code: "failed", reason: message };
+    }
+    if (err.code === "AGENT_RUN_FAILED") {
+      return { status: "failed", code: "failed", reason: message };
     }
   }
   return { status: "failed", code: "failed", reason: message };

@@ -2,6 +2,7 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
+import { createAgentExecutorsForServer } from "./composition/agent-executors";
 import { createWorkflowAgentStep } from "./composition/agent-step";
 import { createAgentTaskCompletedHook } from "./composition/agent-task-notify";
 import { createAgentTerminalWakeHook } from "./composition/agent-wake";
@@ -18,9 +19,6 @@ import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
 import { createPostgresAgentTaskStorage } from "./domains/agent/adapters/postgres";
 import { createAgentRegistryStorage } from "./domains/agent/adapters/registry-postgres";
-import { createCompositeAgentExecutor } from "./domains/agent/composite-executor";
-import { createLegacyAgentExecutor } from "./domains/agent/legacy-executor";
-import { createMastraExecutor } from "./domains/agent/mastra/executor";
 import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
 import { createAIGenerationRoutes, createAIPipelineDomain } from "./domains/ai-generation";
 import { createAIGenerationStorage } from "./domains/ai-generation/adapters/postgres";
@@ -497,13 +495,14 @@ export async function createApp(): Promise<Hono> {
 
   // One storage instance serves the agent domain and the executor's approval gate (SRV-EX-08).
   const agentTaskStorage = createPostgresAgentTaskStorage(db);
+  const traceStore = createTraceStoreForServer();
 
-  const agentExecutor = createCompositeAgentExecutor({
-    legacy: createLegacyAgentExecutor({
-      aiPipeline: aiPipeline.service,
-      analytics: analytics.service,
-    }),
-    mastra: createMastraExecutor({
+  const agentExecutor = createAgentExecutorsForServer({
+    db,
+    taskStorage: agentTaskStorage,
+    secrets: secrets.service,
+    ...(traceStore ? { trace: traceStore } : {}),
+    toolDeps: {
       secrets: secrets.service,
       authorization,
       documents: storage,
@@ -516,7 +515,7 @@ export async function createApp(): Promise<Hono> {
       layoutCollabRooms: collab.rooms,
       // F4/L36: the shared read tools' ports. `datasets` is a thunk because reports (and the registry the console
       // reads) is composed below, after forms; the tools resolve it per run, so they read the same registry the
-      // reports route does rather than a second one. This is the one composition line L36 adds to bootstrap.
+      // reports route does rather than a second one.
       reads: {
         orders: createPostgresOrderRowSource(db),
         deliveries: createPostgresDeliveryRowSource(db),
@@ -524,14 +523,10 @@ export async function createApp(): Promise<Hono> {
         flags: flags.service,
         activityTypes: audiences.service.activityTypes,
       },
-      // The gate opens only through this store: a recorded approval, never a caller's claim (SRV-EX-08).
-      approvals: agentTaskStorage,
-      // Parking and resuming a run that waits for a person (SRV-EX-08).
-      taskStatus: agentTaskStorage,
       // AR-B2: the first-slice agent tools execute through the shared internal capability seam
       // (stored run_refs actor/run, shared authority read, idempotency and audit).
       capabilities: capabilityWiring.agent,
-    }),
+    },
   });
 
   const agent = createAgentDomain({
@@ -848,7 +843,7 @@ export async function createApp(): Promise<Hono> {
     documentAudit: workflowDefinitionAudit,
     runTree: handlerRunTree,
     agentStep,
-    traces: createTraceStoreForServer(),
+    traces: traceStore,
   });
   app.route("/api/workflows", workflows.routes);
 

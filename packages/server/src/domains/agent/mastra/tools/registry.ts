@@ -17,11 +17,11 @@ import type { DeliveryRowSource } from "../../../notifications/read-delivery-row
 import type { DatasetRegistry } from "../../../reports/ports";
 import type { StateMachineRuntime } from "../../../runtime/ports";
 import type { SecretsService } from "../../../secrets/ports";
-import { agentCapabilityTool } from "../../capabilities/first-slice";
 import type { AgentCapabilityRuntime } from "../../capabilities/runtime";
 import type { AgentCollabRuntime } from "../../collab/agent-collab-runtime";
 import type { AgentDraftSink } from "../../tools";
 import type { ArtifactCollector } from "../artifacts";
+import { agentCapabilityTool } from "../capability-tool";
 import type { AgentRunContext, TokenAccumulator } from "../context";
 import {
   createGenerateAudienceDraftTool,

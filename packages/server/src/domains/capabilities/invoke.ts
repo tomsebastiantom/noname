@@ -151,6 +151,39 @@ export type CapabilityInvocationDeps = {
   currentPermissions?: CapabilityCurrentPermissions;
 };
 
+/**
+ * AR-C1: the live revocation hook used by `invokeCapabilityForRun` and by the native loop's
+ * pre-model grant check. One implementation so "the next tool call sees a revoked grant" and
+ * "the next model call sees it" cannot disagree about the stored run's actor or permission.
+ */
+export function capabilityLiveCheck(
+  orgId: string,
+  requiredPermission: string,
+  deps: Pick<CapabilityInvocationDeps, "currentPermissions"> = {},
+): LiveRevocationCheck {
+  return async (input) => {
+    // Use the stored run's actor for the lookup (not the caller-supplied context): a system/agent
+    // run with no delegating user has only its grant/snapshot; a user's current permissions are
+    // re-read from the IdP so revocation is effective on the next step (bounded by the role cache).
+    const userId = input.run.actorUserId ?? undefined;
+    if (!userId) return true;
+    const permissions = await (deps.currentPermissions ?? projectAuthorizationPermissions)(orgId, {
+      userId,
+      ...(input.run.actorAgentKind
+        ? {
+            agent: {
+              kind: input.run.actorAgentKind,
+              id: input.run.actorAgentId ?? undefined,
+            },
+          }
+        : {}),
+      ...(input.run.grantId ? { grantId: input.run.grantId } : {}),
+      channel: input.run.channel,
+    });
+    return permissions.includes(requiredPermission);
+  };
+}
+
 export type CapabilityInvocationRequest = {
   /** The capability name exactly as the registry holds it. */
   name: string;
@@ -632,30 +665,11 @@ export async function invokeCapabilityForRun(
     return deny(scope, request.name, 403, "Capability policy is incomplete");
   }
   const requiredPermission = definition.permission;
-  const liveCheck: LiveRevocationCheck = async (input) => {
-    // Use the stored run's actor for the lookup (not the caller-supplied context): a system/agent
-    // run with no delegating user has only its grant/snapshot; a user's current permissions are
-    // re-read from the IdP so revocation is effective on the next step (bounded by the role cache).
-    const userId = input.run.actorUserId ?? undefined;
-    if (!userId) return true;
-    const permissions = await (deps.currentPermissions ?? projectAuthorizationPermissions)(
-      request.orgId,
-      {
-        userId,
-        ...(input.run.actorAgentKind
-          ? {
-              agent: {
-                kind: input.run.actorAgentKind,
-                id: input.run.actorAgentId ?? undefined,
-              },
-            }
-          : {}),
-        ...(input.run.grantId ? { grantId: input.run.grantId } : {}),
-        channel: input.run.channel,
-      },
-    );
-    return permissions.includes(requiredPermission);
-  };
+  const liveCheck: LiveRevocationCheck = capabilityLiveCheck(
+    request.orgId,
+    requiredPermission,
+    deps,
+  );
 
   let decision: RunCapabilityDecision;
   try {
