@@ -10,9 +10,8 @@ import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { layoutCollabSessionOptions } from "../collab/layout-collab-session-options";
-import type { AgentTaskStorage } from "../ports";
-import { type AgentBudgetPolicy, exceedsRunCeiling, periodStart, stepDecision } from "../spend";
-
+import type { AgentExecutorLifecycleDeps } from "../executor-deps";
+import { exceedsRunCeiling, periodStart, stepDecision } from "../spend";
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
 import { createArtifactCollector } from "./artifacts";
 import { type AgentRunContext, createTokenAccumulator, parseAgentRunContext } from "./context";
@@ -22,7 +21,6 @@ import { runMockOrchestrate, shouldUseMockOrchestrate } from "./mock-orchestrate
 import { assertOrchestrateOutput, parseOrchestrateOutput } from "./orchestrate-output";
 import { buildOrchestrateUserPrompt, parseConversationHistory } from "./orchestrate-prompt";
 import { resolvePlannerModel } from "./resolve-planner-model";
-import type { AgentToolDeps } from "./tools/registry";
 import "./tools/modules";
 import { buildRunTools } from "./tools/registry";
 import type { OrchestrateOutput } from "./types";
@@ -87,21 +85,7 @@ function pushAgentTaskActivity(
  * The executor's dependencies: the tool surface (`AgentToolDeps`, owned by the seam) plus the run-lifecycle ports this
  * file is the only reader of (approvals, spend, parking).
  */
-export interface MastraExecutorDeps extends AgentToolDeps {
-  /** Human tool approvals for this run (SRV-EX-08). Absent → no approval-guarded tool may run. */
-  approvals?: Pick<AgentTaskStorage, "approvedTools"> &
-    Partial<Pick<AgentTaskStorage, "rejectedTools">>;
-  /** The tenant's spend policy, so the per-run ceiling is the tenant's own (SRV-EX-09). */
-  budget?: {
-    policy(orgId: string): Promise<AgentBudgetPolicy>;
-    /** Tokens the org spent since an instant; the step hook asks this rather than caching a total (SRV-EX-09). */
-    spendSince?(orgId: string, since: Date): Promise<number>;
-  };
-  /** Parking a run that is waiting for a human decision, and the resume that follows (SRV-EX-08). */
-  taskStatus?: {
-    parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<boolean>;
-  };
-}
+export interface MastraExecutorDeps extends AgentExecutorLifecycleDeps {}
 
 export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
   return {

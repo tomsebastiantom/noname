@@ -1,28 +1,7 @@
 import type { ToolsInput } from "@mastra/core/agent";
-import type { AuthorizationPort } from "../../../../kernel/auth/ports";
-import type {
-  ContentDocumentService,
-  DocumentStorage,
-  LayoutDocumentService,
-} from "../../../../kernel/documents/ports";
 import { ContractError } from "../../../../kernel/errors/domain-error";
-import type { AIPipeline } from "../../../ai-generation/ports";
-import type { AnalyticsService } from "../../../analytics/ports";
-import type { ActivityTypeRegistry } from "../../../audiences/activity-rules";
-import type { LayoutCollabRoomManager } from "../../../collab";
-import type { OrderRowSource } from "../../../commerce/read-order-rows";
-import type { FlagService } from "../../../flags/ports";
-import type { IntegrationsService } from "../../../integrations/ports";
-import type { DeliveryRowSource } from "../../../notifications/read-delivery-rows";
-import type { DatasetRegistry } from "../../../reports/ports";
-import type { StateMachineRuntime } from "../../../runtime/ports";
-import type { SecretsService } from "../../../secrets/ports";
-import { agentCapabilityTool } from "../../capabilities/first-slice";
-import type { AgentCapabilityRuntime } from "../../capabilities/runtime";
-import type { AgentCollabRuntime } from "../../collab/agent-collab-runtime";
-import type { AgentDraftSink } from "../../tools";
-import type { ArtifactCollector } from "../artifacts";
-import type { AgentRunContext, TokenAccumulator } from "../context";
+import type { AgentToolDeps, AgentToolScope } from "../../tool-deps";
+import { agentCapabilityTool } from "../capability-tool";
 import {
   createGenerateAudienceDraftTool,
   createGenerateRedirectMapDraftTool,
@@ -53,65 +32,7 @@ import { createUpdateDraftFieldTool } from "./update-draft-field";
  * the recorded approvals, so no module can widen a run by being registered (F4 §13 item 1).
  */
 
-/** What a tool needs from the rest of the system: resolved once per executor, not once per call. */
-export interface AgentToolDeps {
-  secrets: Pick<SecretsService, "resolveLlmApiKey">;
-  authorization: AuthorizationPort;
-  /** The full storage: reads and the content write validator both go through it (org-scoped in SQL). */
-  documents: DocumentStorage;
-  analytics: AnalyticsService;
-  integrations: Pick<IntegrationsService, "triggerOAuthAction">;
-  aiPipeline: AIPipeline;
-  layout: Pick<LayoutDocumentService, "create" | "update" | "get">;
-  content: Pick<
-    ContentDocumentService,
-    "create" | "updateById" | "findById" | "findByType" | "search"
-  >;
-  runtime: Pick<StateMachineRuntime, "define">;
-  layoutCollabRooms: Pick<
-    LayoutCollabRoomManager,
-    "getSpec" | "applySpec" | "flushPersist" | "broadcastAgentTask"
-  >;
-  /**
-   * The read surface (F4 gap G2). Optional so a test can build the seam without the reports domain; a read tool whose
-   * port is missing refuses with `read_port_unavailable` rather than pretending to read nothing.
-   */
-  reads?: AgentToolReadPorts;
-  /**
-   * AR-B2: the shared capability invocation seam (authority read, idempotency, audit, extension
-   * gate) plus the stored-run resolver for the five first-slice agent tools. Absent, those tools
-   * refuse with `capability_runtime_unavailable` and execute no handler — never a bypass path.
-   */
-  capabilities?: AgentCapabilityRuntime;
-}
-
-/** Ports the shared read tools draw on. Every one is already org-scoped at the call. */
-export interface AgentToolReadPorts {
-  orders: OrderRowSource;
-  deliveries: DeliveryRowSource;
-  /**
-   * The dataset registry, as a thunk.
-   *
-   * Reports is composed **after** the agent domain in `bootstrap.ts` (forms must exist first, and reports owns the
-   * registry over the row sources and forms submissions). A thunk resolves the same instance the console reads instead
-   * of building a second registry that could drift — the late-binding shape this file's neighbours already use
-   * (`siteDomain` in `bootstrap.ts`, `setAgentIdentityResolver`).
-   */
-  datasets: () => DatasetRegistry;
-  flags: Pick<FlagService, "list" | "get">;
-  activityTypes: ActivityTypeRegistry;
-}
-
-/** Everything one run contributes to its tools: the sink, its artifacts, its token meter, its context. */
-export interface AgentToolScope {
-  orgId: string;
-  artifacts: ArtifactCollector;
-  tokens: TokenAccumulator;
-  runContext: AgentRunContext | null;
-  /** The worker's draft sink. Absent → a propose tool refuses (`draft_sink_unavailable`), never writes live. */
-  drafts?: AgentDraftSink;
-  collabRuntime: AgentCollabRuntime;
-}
+export type { AgentToolDeps, AgentToolReadPorts, AgentToolScope } from "../../tool-deps";
 
 /** One tool's factory. `ToolsInput[string]` is Mastra's tool type, so nothing downstream needs a cast. */
 export type AgentToolFactory = (deps: AgentToolDeps, scope: AgentToolScope) => ToolsInput[string];

@@ -1,15 +1,13 @@
-import type { ToolsInput } from "@mastra/core/agent";
 import { agentCatalogueEntry } from "@noname/contracts";
 import type { z } from "zod";
-import { ContractError, ServiceUnavailableError } from "../../../kernel/errors/domain-error";
+import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import {
   type CapabilityDeclaration,
   type CapabilityHandler,
   type CapabilityRegistry,
   createCapabilityRegistry,
 } from "../../capabilities";
-import type { AgentToolDeps, AgentToolScope } from "../mastra/tools/registry";
-import { createCapabilityDerivedTool } from "./capability-tool";
+import type { AgentToolDeps, AgentToolScope } from "../tool-deps";
 import { type AgentCapabilityMetadata, agentCapabilityDeclaration } from "./declaration";
 import {
   createGenerateContentDraftCapability,
@@ -220,31 +218,4 @@ export function firstSliceCatalogueForRun(
   const catalogue = { registry, entries: byTool };
   runCatalogues.set(scope, catalogue);
   return catalogue;
-}
-
-/** The capability-derived Mastra tool for one legacy agent tool id. */
-export function agentCapabilityTool(
-  toolId: FirstSliceAgentToolId,
-  deps: AgentToolDeps,
-  scope: AgentToolScope,
-): ToolsInput[string] {
-  const { registry, entries } = firstSliceCatalogueForRun(deps, scope);
-  const entry = entries[toolId];
-  const definition = registry.definition(entry.capabilityName);
-  if (!definition) {
-    throw new ContractError(`agent capability ${entry.capabilityName}`, [
-      `is missing from the run-local catalogue for tool ${toolId}`,
-    ]);
-  }
-  return createCapabilityDerivedTool({
-    toolId,
-    capabilityName: entry.capabilityName,
-    schema: entry.schema,
-    definition,
-    registry,
-    invocation: deps.capabilities,
-    orgId: scope.orgId,
-    runContext: scope.runContext,
-    ...(entry.authorizationRefusal ? { authorizationRefusal: entry.authorizationRefusal } : {}),
-  });
 }

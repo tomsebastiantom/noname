@@ -22,6 +22,8 @@
     "db:check": "drizzle-kit check"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "4.0.125",
+    "@ai-sdk/openai": "4.0.141",
     "@anthropic-ai/sdk": "^0.50.0",
     "@automerge/automerge": "^3.4.0",
     "@automerge/automerge-repo": "^2.5.6",
@@ -68,6 +70,7 @@
     "@tiptap/extension-underline": "^3.29.2",
     "@tiptap/starter-kit": "^3.29.2",
     "@tiptap/y-tiptap": "^3.0.8",
+    "ai": "7.1.15",
     "bullmq": "^5.0.0",
     "dotenv": "^17.2.3",
     "drizzle-orm": "^0.45.0",

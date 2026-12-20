@@ -22,6 +22,7 @@ export {
   type CapabilityInvocationResult,
   type CapabilityRunAuthority,
   type CapabilityRunInvocationRequest,
+  capabilityLiveCheck,
   invokeCapability,
   invokeCapabilityForRun,
   type OrgMembership,

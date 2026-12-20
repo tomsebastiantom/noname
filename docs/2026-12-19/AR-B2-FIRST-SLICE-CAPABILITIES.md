@@ -33,6 +33,12 @@ and the run-catalogue builder are the only capability code that import Mastra; t
 files under `mastra/tools/` are the unmigrated tool wrappers. The framework-free agent context,
 scope, artifact and type helpers moved out of `mastra/` to `domains/agent/` with re-export shims.
 
+**AR-C1 update (2026-12-20):** the Mastra tool adapter (`agentCapabilityTool`) moved to
+`domains/agent/mastra/capability-tool.ts`; the run-catalogue builder
+(`capabilities/first-slice.ts`) and the shared tool deps/guards (`domains/agent/tool-deps.ts`,
+`tool-guards.ts`) are now framework-free and consumed by the native loop as well. The native
+loop's capability adapter dispatches through the same `invokeCapabilityForRun` seam.
+
 `readDocument` uses the tenant-wide `storefront:view` baseline because the old tool had no
 static permission and its real gate is the per-document Keto check (`agentCanViewDocument`).
 Requiring `content:draft_write` would have removed the read from analyst/read-only runs that

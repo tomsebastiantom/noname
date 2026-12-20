@@ -1,10 +1,15 @@
-// The table lives in @noname/contracts so the admin can render a decision surface from the same facts the executor gates on (SRV-EX-08).
-import { AGENT_TOOL_GUARDS, type AgentToolGuard } from "@noname/contracts";
+// The guard table lives in @noname/contracts so the admin can render a decision surface from the same facts the executor gates on (SRV-EX-08).
+import { type ApprovalContext, isToolDenied, requiresHumanApproval } from "../tool-guards";
 import { REGISTERED_AGENT_TOOL_IDS } from "./tools/registry";
 
-export type ToolGuard = AgentToolGuard;
-
-export const TOOL_GUARDS: Record<string, ToolGuard> = AGENT_TOOL_GUARDS;
+export {
+  type ApprovalContext,
+  blockedApprovalTools,
+  isToolDenied,
+  requiresHumanApproval,
+  TOOL_GUARDS,
+  type ToolGuard,
+} from "../tool-guards";
 
 /**
  * Every tool the seam registers — **derived**, not maintained.
@@ -19,39 +24,6 @@ export type OrchestrateToolId = string;
 
 export function isRegisteredOrchestrateTool(name: string): name is OrchestrateToolId {
   return ORCHESTRATE_TOOL_IDS.includes(name);
-}
-
-export function isToolDenied(name: string): boolean {
-  return TOOL_GUARDS[name] === "denied";
-}
-
-/**
- * Whether a tool may only run with a human decision behind it (SRV-EX-08).
- *
- * The label existed and nothing read it: `resolveActiveTools` filtered `denied` only, so the five `human_approval` tools ran like any other — a gate that gates nothing.
- */
-export function requiresHumanApproval(name: string): boolean {
-  return TOOL_GUARDS[name] === "human_approval";
-}
-
-export interface ApprovalContext {
-  /** Tools a person has approved for this run. Empty means none, which is the safe default. */
-  approved?: readonly string[];
-}
-
-/**
- * Requested tools that still need a human decision before the run may start.
- *
- * One implementation for the executor's pre-model gate and the agent-eval harness's
- * park decision: an approval-guarded tool is blocked until `agent_approvals` names
- * it approved. An empty result means the run may proceed.
- */
-export function blockedApprovalTools(
-  requested: readonly string[],
-  approved: readonly string[],
-): string[] {
-  const approvedSet = new Set(approved);
-  return requested.filter((tool) => requiresHumanApproval(tool) && !approvedSet.has(tool));
 }
 
 /**
