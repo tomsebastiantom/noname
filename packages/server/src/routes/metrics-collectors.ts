@@ -40,8 +40,10 @@ export function registerQueueDepthCollector(): void {
     const now = Date.now();
     for (const queueName of new Set(Object.values(BULLMQ_QUEUES))) {
       try {
-        // Bounded page: the oldest job of the first waiting/delayed page is enough for the gauge.
-        const jobs = await getBullmqQueue(queueName).getJobs(["waiting", "delayed"], 0, 49);
+        // Ascending by job timestamp: the first bounded page contains the oldest waiting/delayed
+        // jobs. `delayed` jobs are included, and their `timestamp` is creation time, so the gauge
+        // measures how long the oldest queued/delayed job has waited, not how long until it is due.
+        const jobs = await getBullmqQueue(queueName).getJobs(["waiting", "delayed"], 0, 49, true);
         const oldest = jobs.reduce<number>(
           (min, job) => Math.min(min, typeof job.timestamp === "number" ? job.timestamp : now),
           now,

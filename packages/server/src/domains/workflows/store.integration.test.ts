@@ -348,3 +348,74 @@ describe.skipIf(!databaseUrl)("workflow store: scoped event delivery", () => {
     expect(otherTenant).toEqual([]);
   });
 });
+
+/**
+ * Two sweepers run concurrently: one transaction holds the top-N due rows, so the other worker's
+ * claim must skip those locked rows and still take the next N. A nested `LIMIT` before
+ * `FOR UPDATE SKIP LOCKED` would make the second worker skip the same top-N and miss that work.
+ */
+describe.skipIf(!databaseUrl)("workflow store: concurrent claim locking", () => {
+  const ORG = `e2e-workflows-claim-${randomUUID()}`;
+  const T0 = new Date("2026-12-08T12:00:00.000Z");
+  let db: Database;
+  let store: ReturnType<typeof createWorkflowPostgresStore>;
+
+  beforeAll(() => {
+    db = createDatabase(databaseUrl as string);
+    store = createWorkflowPostgresStore(db);
+  });
+
+  afterAll(async () => {
+    await db.execute(
+      `delete from workflow_run_events where run_id in (select id from workflow_runs where org_id = '${ORG}')`,
+    );
+    await db.execute(`delete from workflow_runs where org_id = '${ORG}'`);
+    await db.execute(`delete from workflow_documents where org_id = '${ORG}'`);
+    await db.execute(`delete from workflows where org_id = '${ORG}'`);
+  });
+
+  it("skips rows locked by another sweeper and still claims beyond the top-N", async () => {
+    const owned = await store.createWorkflow({
+      orgId: ORG,
+      name: "claim-locking",
+      document: {
+        name: "claim-locking",
+        trigger: { event: "order.paid" },
+        steps: [{ id: "done", kind: "end", params: {} }],
+      },
+      createdBy: "e2e",
+    });
+    const definition = owned.versions[0];
+    if (!definition) throw new Error("createWorkflow returned no draft");
+    const ids: string[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const created = await store.createRun({
+        orgId: ORG,
+        workflowId: owned.id,
+        definitionId: definition.id,
+        name: "claim-locking",
+        version: 1,
+        driver: "durable",
+        currentStep: "done",
+        input: {},
+      });
+      const due = new Date(T0.getTime() + index * 1_000);
+      await store.saveRun({ ...created, status: "waiting", nextStepAt: due });
+      ids.push(created.id);
+    }
+
+    await db.transaction(async (tx) => {
+      // Another sweeper holds the ten oldest due rows while the claim runs.
+      await tx.execute(`
+        select id from workflow_runs
+        where org_id = '${ORG}' and status = 'waiting'
+        order by next_step_at asc, started_at asc
+        limit 10
+        for update
+      `);
+      const claimed = await store.claimDueRuns(new Date(T0.getTime() + 60_000), 10, 60_000, 50);
+      expect(claimed).toHaveLength(10);
+      expect(claimed.map((run) => run.id).sort()).toEqual(ids.slice(10).sort());
+    });
+  });
+});

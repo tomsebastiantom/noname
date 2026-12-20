@@ -194,6 +194,35 @@ describe("AR-F1 agent worker permit / deny / release", () => {
     expect(storage.row.status).toBe("pending");
   });
 
+  it("keeps the retry delay bounded across repeated denials without relying on attemptsMade", async () => {
+    const acquire = vi.fn(async () => ({
+      ok: false as const,
+      reason: "concurrency" as const,
+      retryAfterMs: 2_000,
+    }));
+    wire({ runtime: { acquire } as never });
+    const first = makeJob();
+    const second = { ...makeJob(), attemptsMade: 10 };
+    await expect(processor?.(first, "token-1")).rejects.toBeInstanceOf(DelayedError);
+    await expect(processor?.(second, "token-1")).rejects.toBeInstanceOf(DelayedError);
+    const firstDelay = Number(first.moveToDelayed.mock.calls[0]?.[0]) - Date.now();
+    const secondDelay = Number(second.moveToDelayed.mock.calls[0]?.[0]) - Date.now();
+    // Delayed jobs do not advance BullMQ's attemptsMade; a dead multiplier would either grow
+    // without bound or have no effect. Both delays stay in the documented bounded window.
+    for (const delay of [firstDelay, secondDelay]) {
+      expect(delay).toBeGreaterThanOrEqual(1_500);
+      expect(delay).toBeLessThanOrEqual(60_000);
+    }
+  });
+
+  it("pins the configured primary model's provider in the limiter scope", async () => {
+    const { acquire } = wire({
+      configuredModels: { primary: "openai/gpt-4o-mini", fallbacks: [] },
+    });
+    await processor?.(makeJob(), "token-1");
+    expect(acquire).toHaveBeenCalledWith(expect.objectContaining({ provider: "openai" }));
+  });
+
   it("delays a job when the limiter is unavailable (fail closed, no spin)", async () => {
     const acquire = vi.fn(async () => ({
       ok: false as const,

@@ -30,8 +30,12 @@ Resolution (`packages/server/src/kernel/runtime/runtime-policy.ts`) is field by 
 
 `burst` is inherited unless the layer naming a rate also names a burst, in which case the burst
 defaults to that new rate. `allowedModels`/`allowedProviders` are `null` (no extra ceiling) or a
-non-empty allow list; comparison is case-insensitive and model strings are `provider/model`
-(bare model = `openai`). The agent worker checks **every configured model** the native executor
+non-empty allow list; comparison is case-insensitive. Model strings are `provider/model` and a
+bare tenant entry is normalized to the gateway's default provider (`gpt-4o-mini` matches
+`openai/gpt-4o-mini`), rather than silently never matching. The budget endpoint's per-agent
+`runsPerMinute` is resolved through this same resolver for channel `worker` (including org root,
+channel and enterprise overrides), so the console and the limiter cannot show different rates.
+The agent worker checks **every configured model** the native executor
 can select (primary + fallbacks) against the tenant policy before claiming; a disallowed model
 fails the run closed with a clear row error, never a silent fallback. The platform gateway
 allowlist remains the outer ceiling. No native-loop code changed.
@@ -76,8 +80,9 @@ that, never widen it.
 
 - **Agent worker** (`domains/agent/worker.ts`): resolves the policy once for
   `{org, agentType, channel:"worker"}`, checks configured models/providers, then acquires
-  `{org, agentType, channel:"worker", ttlMs}` **before `claimPending`**. Denied → bounded
-  `job.moveToDelayed(now + min(60s, max(0.5s, retryAfter) × (1 + attemptsMade≤3)))` +
+  `{org, agentType, channel:"worker", provider:<primary>, ttlMs}` **before `claimPending`** (the
+  pinned provider is the configured primary model's provider). Denied → bounded
+  `job.moveToDelayed(now + min(60s, max(0.5s, retryAfter)))` +
   `DelayedError`; the task stays `pending` and unclaimed. The lease is released in `finally` on
   completion, failure, park and cancel; `onProgress` renews it. The pre-enqueue service check is
   read-only (`checkRate`, consumes nothing) so the HTTP 429 signal survives without double
@@ -85,10 +90,14 @@ that, never widen it.
 - **Workflow resume sweep** (`domains/workflows/service.ts`, `store.ts`): `claimDueRuns` ranks
   each org's due runs by oldest `next_step_at` and orders the batch by `tenant_rank` first, so
   rank-1 of each org is interleaved before rank-2 of any org (per-org cap still applies). The
-  memory and Postgres stores share the order. Each claimed run acquires
+  Postgres locking select applies `LIMIT ... FOR UPDATE OF r SKIP LOCKED` after the rank join, so
+  a second sweeper skips locked rows and still claims the next ones; a DB-gated two-sweeper test
+  covers that. The memory and Postgres stores share the order (rank, due, start, org, id). Each
+  claimed run acquires
   `{org, channel:"workflow"}` (TTL 120 s) before `advanceAndView` and releases in `finally`.
   Denied runs are returned to `waiting` through a lease-token CAS (`releaseClaim`) at
   `now + min(300s, max(1s, retryAfter))`; they are not counted as failures and are not dropped.
+  If the release CAS loses, the outcome is counted as failed rather than denied.
 - **MCP (B3) `tools/call`** (`domains/mcp/http/routes.ts`): after the existing connection/grant/
   perms decision and before `invokeCapabilityForRun`, acquires `{org, channel:"mcp"}` (TTL 60 s)
   and releases in `finally`. Denied → HTTP **429** + `Retry-After` and JSON-RPC error
@@ -104,9 +113,12 @@ internal agent tool calls ride on the already-acquired run lease.
 New families in `kernel/runtime/metrics.ts`:
 
 - `noname_runtime_limiter_decisions_total{scope,decision,reason}`
-- `noname_runtime_backoff_total{scope,reason}`
+- `noname_runtime_backoff_total{scope,reason}` (agent-worker delay, workflow-sweep release/retry,
+  MCP 429/503)
 - `noname_bullmq_queue_oldest_job_age_seconds{queue}` (collector in `routes/metrics-collectors.ts`)
-  beside the existing `noname_bullmq_queue_depth{queue,state}`
+  beside the existing `noname_bullmq_queue_depth{queue,state}`. The collector reads the first
+  ascending page (`getJobs(["waiting","delayed"], 0, 49, true)`); `delayed` jobs are included and
+  their timestamp is creation time, so the gauge is queue age since creation, not time until due.
 - `noname_workflow_resume_sweep_seconds`
 - `noname_workflow_resume_advance_seconds{outcome}`
 - `noname_workflow_resume_claims_total{org}`
@@ -145,11 +157,14 @@ corepack pnpm exec tsx scripts/ar-f1-load.mts
 ```
 
 The harness (`packages/server/src/domains/workflows/testing/load-harness.ts`) defaults to one
-heavy tenant (60 due workflow runs, limiter policy max 2 concurrent) and three light tenants
-(8 due runs each, limiter max 4 concurrent), plus 60 bounded agent-simulation acquire attempts per
-limiter org, an isolated synthetic run id for every Redis key and Postgres org, and ClickHouse
-`SELECT 1`. It deletes its Postgres rows, Redis keys and any queue state in `finally`. Small smoke:
-`packages/server/src/domains/workflows/load-harness.test.ts` (DB/Redis/ClickHouse-gated).
+heavy workflow tenant (60 due runs, sweep policy max 2 concurrent) and three light workflow
+tenants (8 due runs each, sweep policy max 4 concurrent). Its limiter-only phase separately uses
+60 bounded agent-simulation acquire attempts per org; the heavy limiter tenant is max 2
+concurrent and each light limiter tenant is max 8 concurrent (not the sweep cap). Every Redis
+key and Postgres org uses one isolated synthetic run id, and it runs ClickHouse `SELECT 1`. It
+deletes its Postgres rows and Redis keys in `finally` (remaining limiter keys are TTL-bound).
+Small smoke: `packages/server/src/domains/workflows/load-harness.test.ts`
+(DB/Redis/ClickHouse-gated).
 
 Measured on 2026-12-20 against the shared dev infrastructure (result committed at
 [AR-F1-LOAD-RESULT.json](./AR-F1-LOAD-RESULT.json)):
@@ -158,15 +173,15 @@ Measured on 2026-12-20 against the shared dev infrastructure (result committed a
 |---|---|
 | Limiter acquire attempts / allowed / denied | 240 / 52 / 188 (all denials `concurrency`) |
 | Limiter allowed by org | heavy 4; light-1 16; light-2 16; light-3 16 |
-| Limiter acquire latency p50 / p95 / max | 70.14 ms / 806.28 ms / 847.88 ms |
+| Limiter acquire latency p50 / p95 / max | 44.03 ms / 2,286.89 ms / 2,356.84 ms |
 | Limiter crash TTL recovery / idempotent release | true / true |
 | Workflow runs / claimed / resumed / failed | 84 / heavy 60 + 8 each light / 14 / 0 |
 | Workflow advanced by org | heavy 2; light 12 total (4 each) |
-| Sweep duration | 4,000.64 ms |
-| Advance latency p50 / p95 (bucket-approx) | 0.4688 ms / 1.45 ms |
+| Sweep duration | 6,621.8 ms |
+| Advance latency p50 / p95 (bucket-approx) | 0.9 ms / 4.65 ms |
 | Queue before sweep | 84 waiting, 84 due, oldest-due age 0.42 s |
 | Backlog after sweep | heavy 58 waiting; each light 4 waiting; 0 due |
-| ClickHouse `SELECT 1` | ok, 373.63 ms |
+| ClickHouse `SELECT 1` | ok, 85.67 ms |
 | Cleanup | Postgres rows remaining 0; 8 existing Redis keys deleted (the rest had TTL-expired) |
 
 The full harness script's wall time was dominated by creating/publishing/starting the 84 workflow
@@ -174,26 +189,28 @@ runs over the shared Postgres (minutes, not a product-throughput measurement).
 
 ### SLO result
 
-- SLO-F1-1 **FAIL** (806.28 ms > 250 ms). The first full harness run measured 130.49 ms,
-  but the committed rerun (the result JSON) measured p50 70.14 ms / p95 806.28 ms / max 847.88 ms;
-  the target is not consistently met on the shared dev Redis. The limiter client serialises all
-  commands over one connection, and the shared dev Redis showed high tail latency under 32-way
-  synthetic concurrency. This is recorded as an SLO failure and a tuning item, not hidden; no
-  scale claim is made. Candidate tuning (before partitioning/sharding): a small dedicated
-  connection pool per replica, reconnect/command-timeout tuning, and re-running the harness
-  after the shared Redis is isolated from other workloads.
+- SLO-F1-1 **FAIL** (2,286.89 ms > 250 ms). Three full harness runs on the shared dev Redis
+  measured p95 130.49 ms, 806.28 ms and (the committed result) 2,286.89 ms; the target is not
+  consistently met and the tail is unstable. The limiter client serialises all commands over
+  one connection, and the shared dev Redis showed high tail latency under 32-way synthetic
+  concurrency. This is recorded as an SLO failure and a tuning item, not hidden; no scale claim
+  is made. Candidate tuning (before partitioning/sharding): a small dedicated connection pool per
+  replica, reconnect/command-timeout tuning, and re-running the harness after the shared Redis
+  is isolated from other workloads.
 - SLO-F1-2 **pass**: every light tenant's 8 due runs were claimed; each advanced 4/8 (50 %); heavy
   advanced 2 of 60, with its remaining 58 returned to backlog (not failing the light tenants).
 - SLO-F1-3 **pass**: 0 workflow failures; denied heavy runs are `waiting` with a future due time.
-- SLO-F1-4 **pass** (1.45 ms ≤ 25 ms; bucket approximation, 14 resumed samples).
+- SLO-F1-4 **pass** (4.65 ms ≤ 25 ms; bucket approximation, 14 resumed samples).
 - SLO-F1-5 **pass** (TTL crash recovery and duplicate release both observed; real-Redis integration
   test also proves atomicity, TTL, renew and idempotent release).
 - SLO-F1-6 **pass** by tests (Redis outage fail-closed unit + worker unavailable delay tests).
 - SLO-F1-7 **pass** for the measured tick: 0 due after; queue depth/oldest-due reported before.
 
-No target failed in this run. The numbers are a bounded dev-infra baseline only; **no scale claim
-beyond these measurements** is made (no multi-replica API/worker soak, no model provider, no
-production dataset). Partitioning/sharding was not added because the measured targets passed.
+**SLO-F1-1 failed in this run**; the other measured targets passed. The numbers are a bounded
+dev-infra baseline only; **no scale claim beyond these measurements** is made (no multi-replica
+API/worker soak, no model provider, no production dataset). Partitioning/sharding was not added:
+the measured failure is admission tail latency on the shared Redis, so the next step is limiter
+tuning (connection pool/timeouts/isolation) and a fresh harness run, not a partition/shard claim.
 
 ## 7. Open issues / honest limits
 
@@ -212,3 +229,14 @@ production dataset). Partitioning/sharding was not added because the measured ta
   1 ms), not exact per-run timestamps; the sample is 14 resumed runs.
 - The harness's 84-run setup dominates wall time; it is a bounded correctness/fairness baseline,
   not a throughput benchmark.
+- Bounded exemption: the two crash-recovery passes in `resumeDue` (stranded workflow parents and
+  stranded agent parents) settle only already-stranded runs, are each capped at `SWEEP_BATCH`
+  per tick, and do not acquire the limiter; normal due-run advances always do. This is an
+  explicit bounded exception, not a second quota path.
+- Provider keying: the agent worker pins the configured primary model's provider in the limiter
+  scope; `allowedProviders` is the tenant's provider allowlist (checked for every configured
+  model). The model gateway may still fall back to another configured provider, so provider
+  scope is a quota attribution key, not a per-provider allow/deny decision.
+- `noname_agent_spend_tokens_total`/`noname_agent_run_tokens` are emitted for completed runs only;
+  failed/parked runs remain accounted in the A1 budget ledger even though they do not emit this
+  metric.

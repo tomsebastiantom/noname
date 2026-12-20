@@ -1,5 +1,9 @@
 import { allowProjectIdFallbackFromEnv, resolveAuthContextFromVerifiedPayload } from "@noname/auth";
-import { type AgentPolicies, agentCatalogueEntry } from "@noname/contracts";
+import {
+  type AgentPolicies,
+  type AgentRuntimePolicy,
+  agentCatalogueEntry,
+} from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import { verifyTokenPayload } from "../../kernel/auth/verified-token";
 import type {
@@ -8,6 +12,7 @@ import type {
   LayoutDocumentService,
 } from "../../kernel/documents/ports";
 import type { TenantRuntimeLimiter } from "../../kernel/runtime/redis-limiter";
+import { enterpriseRuntimeOverridesFromEnv } from "../../kernel/runtime/runtime-policy";
 import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../kernel/runtime/zitadel-project-id";
 import type { AudienceRuleService } from "../audiences/activity-rules";
@@ -74,6 +79,7 @@ export interface AgentDomainDeps {
     get(orgId: string): Promise<{
       agentBudget?: AgentBudgetPolicyLike | null;
       agentPolicies?: AgentPolicies | null;
+      agentRuntimePolicy?: AgentRuntimePolicy | null;
     } | null>;
   };
   /** Evidence audit, for spend warnings, kill-switch decisions and draft transitions. */
@@ -93,6 +99,7 @@ export interface AgentDomainDeps {
 export function createAgentDomain(deps: AgentDomainDeps) {
   const registryStorage = deps.registryStorage;
   const taskStorage = deps.taskStorage;
+  const enterpriseRuntimeOverrides = enterpriseRuntimeOverridesFromEnv();
 
   /**
    * The kill-switch audit: a blocked run is `system`, a human flipping a switch is that person.
@@ -186,6 +193,10 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       agentType,
       stored: settings?.agentPolicies ?? null,
       orgPolicy: resolveBudgetPolicy(settings?.agentBudget ?? null),
+      agentRuntimePolicy: settings?.agentRuntimePolicy ?? null,
+      enterprise: enterpriseRuntimeOverrides[orgId] ?? null,
+      // Agent runs are enforced on the worker channel; the budget projection shows the same rate.
+      channel: "worker",
     });
   };
   /** The catalogue type a registered agent runs as; null for a legacy/untyped agent. */
@@ -284,6 +295,9 @@ export function createAgentDomain(deps: AgentDomainDeps) {
           return resolveAgentPolicies({
             stored: settings?.agentPolicies ?? null,
             orgPolicy: resolveBudgetPolicy(settings?.agentBudget ?? null),
+            agentRuntimePolicy: settings?.agentRuntimePolicy ?? null,
+            enterprise: enterpriseRuntimeOverrides[orgId] ?? null,
+            channel: "worker",
           });
         },
         /** The catalogue type a registered agent runs as; null for a legacy/untyped agent. */

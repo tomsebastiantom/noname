@@ -1,5 +1,6 @@
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { resolveRuntimePolicy } from "../../kernel/runtime/runtime-policy";
 
 // `create` enqueues; the queue is Redis-backed and irrelevant to the policy decision under test.
 vi.mock("./queue", () => ({ enqueueAgentTask: vi.fn(async () => {}) }));
@@ -69,6 +70,44 @@ describe("resolveAgentPolicy", () => {
     }
     // Every catalogue type has a resolved policy, so the budget endpoint can publish the whole map.
     expect(Object.keys(policies).sort()).toEqual(AGENT_CATALOGUE.map((e) => e.type).sort());
+  });
+
+  it("reports the same rate the shared limiter resolves (org root, channel, enterprise)", () => {
+    const agentRuntimePolicy = {
+      runsPerMinute: 20,
+      channels: { worker: { runsPerMinute: 15 } },
+    };
+    const resolved = resolveAgentPolicy({
+      agentType: "analyst",
+      stored: {},
+      orgPolicy,
+      agentRuntimePolicy,
+      channel: "worker",
+    });
+    const limiter = resolveRuntimePolicy({
+      settings: { agentPolicies: {}, agentRuntimePolicy },
+      agentType: "analyst",
+      channel: "worker",
+    });
+    expect(resolved.runsPerMinute).toBe(15);
+    expect(resolved.runsPerMinute).toBe(limiter.runsPerMinute);
+
+    const withEnterprise = resolveAgentPolicy({
+      agentType: "analyst",
+      stored: {},
+      orgPolicy,
+      agentRuntimePolicy,
+      enterprise: { runsPerMinute: 30 },
+      channel: "worker",
+    });
+    const enterpriseLimiter = resolveRuntimePolicy({
+      settings: { agentPolicies: {}, agentRuntimePolicy },
+      agentType: "analyst",
+      channel: "worker",
+      enterprise: { runsPerMinute: 30 },
+    });
+    expect(withEnterprise.runsPerMinute).toBe(enterpriseLimiter.runsPerMinute);
+    expect(withEnterprise.runsPerMinute).toBe(30);
   });
 });
 

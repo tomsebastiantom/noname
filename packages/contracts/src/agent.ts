@@ -414,6 +414,15 @@ export const agentRuntimePolicySchema = agentRuntimeOverridesSchema.extend({
 export type AgentRuntimePolicy = z.infer<typeof agentRuntimePolicySchema>;
 
 /**
+ * The PUT body shape for the runtime-policy block: root/channel entries may be explicitly `null`
+ * to clear them, while an omitted block preserves the stored policy. Validating with this schema
+ * before the merge is what keeps an invalid value from being persisted and failing the response.
+ */
+export const agentRuntimePolicyUpdateSchema = agentRuntimeOverridesSchema.extend({
+  channels: z.record(z.string().trim().min(1), agentRuntimeOverridesSchema.nullable()).optional(),
+});
+
+/**
  * One agent's own policy, over and above the tenant's org-wide one (F4 D5), plus the AR-F1 runtime fields.
  *
  * Stored in `tenant_settings.agentPolicies`, keyed by catalogue type — `tenant_settings` is a documents row, so a
@@ -430,6 +439,12 @@ export const agentPolicySchema = agentRuntimeOverridesSchema.extend({
 });
 
 export type AgentPolicy = z.infer<typeof agentPolicySchema>;
+
+/** The PUT body shape for per-agent policy entries; a `null` entry clears that agent's overrides. */
+export const agentPoliciesUpdateSchema = z.record(
+  z.string().trim().min(1),
+  agentPolicySchema.nullable(),
+);
 
 /** The stored per-type policy map: catalogue type → that type's overrides. */
 export const agentPoliciesSchema = z.record(z.string(), agentPolicySchema);

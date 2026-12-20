@@ -17,7 +17,11 @@ import {
   recordWorkflowResumeClaim,
   recordWorkflowResumeSweep,
 } from "../../kernel/runtime/metrics";
-import type { RuntimeLease, TenantRuntimeLimiter } from "../../kernel/runtime/redis-limiter";
+import {
+  noteRuntimeBackoff,
+  type RuntimeLease,
+  type TenantRuntimeLimiter,
+} from "../../kernel/runtime/redis-limiter";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { HandlerRunTree } from "../run-tree/handler";
 import type { RunActor } from "../run-tree/types";
@@ -1727,6 +1731,9 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // between the child's terminal write and the parent's advance, that push never happened and the parent would sit
       // parked forever. One bounded batch per tick is settled through the same claim CAS the push path uses, so this
       // cannot double-advance a parent the push path already took (the loser's claim returns no row).
+      // AR-F1 bounded exemption: this recovery pass (and the agent-parent pass below) settles only
+      // already-stranded parents, is capped at SWEEP_BATCH per tick, and never claims ordinary due
+      // work. Normal due-run advances in the loop below acquire/release the shared tenant limiter.
       const stranded = await deps.store.listParkedParentsOfTerminalChildren(
         Math.min(limit, SWEEP_BATCH),
       );
@@ -1821,6 +1828,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
                 ttlMs: 120_000,
               });
               if (!acquired.ok) {
+                noteRuntimeBackoff("workflow_resume", acquired.reason);
                 const backoff = Math.min(300_000, Math.max(1_000, acquired.retryAfterMs));
                 const released = run.leaseToken
                   ? await deps.store.releaseClaim(
@@ -1830,11 +1838,17 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
                       new Date(now().getTime() + backoff),
                     )
                   : false;
+                if (released) {
+                  recordWorkflowResumeAdvance(
+                    "denied",
+                    (performance.now() - advanceStartedAt) / 1000,
+                  );
+                  return "denied";
+                }
                 recordWorkflowResumeAdvance(
-                  "denied",
+                  "failed",
                   (performance.now() - advanceStartedAt) / 1000,
                 );
-                if (released) return "denied";
                 return "failed";
               }
               lease = acquired.lease;

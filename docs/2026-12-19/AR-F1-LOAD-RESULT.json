@@ -1,110 +1,109 @@
 {
-  "runId": "ar-f1-1797783381773-1fafafb6",
+  "runId": "ar-f1-1797787421433-17b875c3",
   "limiter": {
     "orgs": [
-      "ar-f1-1797783381773-1fafafb6-limiter-heavy",
-      "ar-f1-1797783381773-1fafafb6-limiter-light-1",
-      "ar-f1-1797783381773-1fafafb6-limiter-light-2",
-      "ar-f1-1797783381773-1fafafb6-limiter-light-3"
+      "ar-f1-1797787421433-17b875c3-limiter-heavy",
+      "ar-f1-1797787421433-17b875c3-limiter-light-1",
+      "ar-f1-1797787421433-17b875c3-limiter-light-2",
+      "ar-f1-1797787421433-17b875c3-limiter-light-3"
     ],
     "tasks": 240,
     "allowed": 52,
     "denied": 188,
     "allowedByOrg": {
-      "ar-f1-1797783381773-1fafafb6-limiter-heavy": 4,
-      "ar-f1-1797783381773-1fafafb6-limiter-light-1": 16,
-      "ar-f1-1797783381773-1fafafb6-limiter-light-2": 16,
-      "ar-f1-1797783381773-1fafafb6-limiter-light-3": 16
+      "ar-f1-1797787421433-17b875c3-limiter-heavy": 4,
+      "ar-f1-1797787421433-17b875c3-limiter-light-1": 16,
+      "ar-f1-1797787421433-17b875c3-limiter-light-2": 16,
+      "ar-f1-1797787421433-17b875c3-limiter-light-3": 16
     },
     "deniedByOrg": {
-      "ar-f1-1797783381773-1fafafb6-limiter-heavy": 56,
-      "ar-f1-1797783381773-1fafafb6-limiter-light-1": 44,
-      "ar-f1-1797783381773-1fafafb6-limiter-light-2": 44,
-      "ar-f1-1797783381773-1fafafb6-limiter-light-3": 44
+      "ar-f1-1797787421433-17b875c3-limiter-heavy": 56,
+      "ar-f1-1797787421433-17b875c3-limiter-light-1": 44,
+      "ar-f1-1797787421433-17b875c3-limiter-light-2": 44,
+      "ar-f1-1797787421433-17b875c3-limiter-light-3": 44
     },
     "denialReasons": {
       "concurrency": 188
     },
     "acquireLatency": {
-      "p50Ms": 70.14,
-      "p95Ms": 806.28,
-      "maxMs": 847.88,
+      "p50Ms": 44.03,
+      "p95Ms": 2286.89,
+      "maxMs": 2356.84,
       "samples": 240
     },
     "crashRecoveryAfterTtl": true,
     "idempotentRelease": true
   },
   "workflow": {
-    "heavyOrg": "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy",
+    "heavyOrg": "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy",
     "lightOrgs": [
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1",
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2",
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3"
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1",
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2",
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3"
     ],
     "totalRuns": 84,
     "claimedByOrg": {
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy": 60,
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1": 8,
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2": 8,
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3": 8
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy": 60,
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1": 8,
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2": 8,
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3": 8
     },
     "advancedByOrg": {
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy": 2,
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1": 4,
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2": 4,
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3": 4
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy": 2,
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1": 4,
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2": 4,
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3": 4
     },
     "resumed": 14,
     "failed": 0,
-    "sweepMs": 4000.64,
+    "sweepMs": 6621.8,
     "advanceLatency": {
-      "p50Ms": 0.4688,
-      "p95Ms": 1.45,
-      "maxMs": 1.45,
+      "p50Ms": 0.9,
+      "p95Ms": 4.65,
       "samples": 14
     },
     "backlogBefore": {
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy": {
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy": {
         "waiting": 60,
         "due": 60,
-        "oldestWaitingAt": "2026-12-20T13:59:59.700Z"
+        "oldestWaitingAt": "2026-12-20T19:23:48.885Z"
       },
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1": {
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1": {
         "waiting": 8,
         "due": 8,
-        "oldestWaitingAt": "2026-12-20T13:59:59.660Z"
+        "oldestWaitingAt": "2026-12-20T19:23:48.845Z"
       },
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2": {
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2": {
         "waiting": 8,
         "due": 8,
-        "oldestWaitingAt": "2026-12-20T13:59:59.620Z"
+        "oldestWaitingAt": "2026-12-20T19:23:48.805Z"
       },
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3": {
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3": {
         "waiting": 8,
         "due": 8,
-        "oldestWaitingAt": "2026-12-20T13:59:59.580Z"
+        "oldestWaitingAt": "2026-12-20T19:23:48.765Z"
       }
     },
     "backlogAfter": {
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy": {
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy": {
         "waiting": 58,
         "due": 0,
-        "oldestWaitingAt": "2026-12-20T14:00:07.228Z"
+        "oldestWaitingAt": "2026-12-20T19:23:59.185Z"
       },
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1": {
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1": {
         "waiting": 4,
         "due": 0,
-        "oldestWaitingAt": "2026-12-20T14:01:59.555Z"
+        "oldestWaitingAt": "2026-12-20T19:25:49.185Z"
       },
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2": {
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2": {
         "waiting": 4,
         "due": 0,
-        "oldestWaitingAt": "2026-12-20T14:01:59.747Z"
+        "oldestWaitingAt": "2026-12-20T19:25:49.185Z"
       },
-      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3": {
+      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3": {
         "waiting": 4,
         "due": 0,
-        "oldestWaitingAt": "2026-12-20T14:01:59.942Z"
+        "oldestWaitingAt": "2026-12-20T19:25:49.185Z"
       }
     }
   },
@@ -115,7 +114,7 @@
   },
   "clickhouse": {
     "ok": true,
-    "latencyMs": 373.63
+    "latencyMs": 85.67
   },
   "cleanup": {
     "workflowRowsRemaining": 0,

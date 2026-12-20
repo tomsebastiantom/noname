@@ -413,4 +413,39 @@ describe("AR-F1 agent runtime policy settings", () => {
     const after = (await unrelated.json()) as { data: { agentRuntimePolicy: unknown } };
     expect(after.data.agentRuntimePolicy).toEqual(written.data.agentRuntimePolicy);
   });
+
+  it("clears the runtime policy with PUT null and reads it back as null", async () => {
+    const tenantSettings = realTenantSettings({
+      agentRuntimePolicy: { maxConcurrentRuns: 3, runsPerMinute: 12 },
+    });
+    const routes = app(tenantSettings);
+
+    const cleared = await put(routes, { agentRuntimePolicy: null });
+    expect(cleared.status).toBe(200);
+    const written = (await cleared.json()) as { data: { agentRuntimePolicy: unknown } };
+    expect(written.data.agentRuntimePolicy).toBeNull();
+
+    const read = await routes.request("/tenant_settings/default", { method: "GET" });
+    expect(
+      ((await read.json()) as { data: { agentRuntimePolicy: unknown } }).data.agentRuntimePolicy,
+    ).toBeNull();
+  });
+
+  it("rejects invalid runtime policy values before writing and leaves the stored policy alone", async () => {
+    const tenantSettings = settings({
+      agentRuntimePolicy: { maxConcurrentRuns: 3, runsPerMinute: 12 },
+    });
+    const routes = app(tenantSettings);
+
+    const invalid = await put(routes, { agentRuntimePolicy: { maxConcurrentRuns: 0 } });
+    expect(invalid.status).toBe(400);
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
+    expect(tenantSettings.get).not.toHaveBeenCalled();
+
+    const invalidAgent = await put(routes, {
+      agentPolicies: { analyst: { runsPerMinute: -2 } },
+    });
+    expect(invalidAgent.status).toBe(400);
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
+  });
 });

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@clickhouse/client";
 import { sql } from "drizzle-orm";
 import { createDatabase, type Database } from "../../../drizzle";
-import { renderMetrics, resetMetricsForTests } from "../../../kernel/runtime/metrics";
+import { renderMetrics } from "../../../kernel/runtime/metrics";
 import {
   createRedisLimiterClient,
   createTenantRuntimeLimiter,
@@ -53,6 +53,12 @@ export interface LatencySummary {
   samples: number;
 }
 
+export interface AdvanceLatencySummary {
+  p50Ms: number;
+  p95Ms: number;
+  samples: number;
+}
+
 export interface ArF1LoadResult {
   runId: string;
   limiter: {
@@ -76,7 +82,7 @@ export interface ArF1LoadResult {
     resumed: number;
     failed: number;
     sweepMs: number;
-    advanceLatency: LatencySummary;
+    advanceLatency: AdvanceLatencySummary;
     backlogBefore: Record<string, { waiting: number; due: number; oldestWaitingAt: string | null }>;
     backlogAfter: Record<string, { waiting: number; due: number; oldestWaitingAt: string | null }>;
   };
@@ -114,22 +120,35 @@ function summarize(samples: number[]): LatencySummary {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Parse an approximate quantile from a prom-client histogram's cumulative buckets. */
+/**
+ * Parse an approximate quantile from a prom-client histogram's cumulative buckets. When a
+ * `baseline` scrape is supplied, only the counter delta since that scrape is used, so the harness
+ * never needs the test-only `resetMetricsForTests` helper.
+ */
 export function histogramQuantile(
   body: string,
   metric: string,
   labels: string,
   quantile: number,
+  baseline?: string,
 ): number {
-  const buckets: Array<{ le: number; count: number }> = [];
-  for (const line of body.split("\n")) {
-    if (!line.startsWith(`${metric}_bucket{`)) continue;
-    if (!labels.split(",").every((label) => line.includes(label))) continue;
-    const le = /le="([^"]+)"/.exec(line)?.[1];
-    const count = Number(line.trim().split(" ").at(-1));
-    if (!le || !Number.isFinite(count)) continue;
-    buckets.push({ le: le === "+Inf" ? Number.POSITIVE_INFINITY : Number(le), count });
-  }
+  const read = (text: string): Map<number, number> => {
+    const found = new Map<number, number>();
+    for (const line of text.split("\n")) {
+      if (!line.startsWith(`${metric}_bucket{`)) continue;
+      if (!labels.split(",").every((label) => line.includes(label))) continue;
+      const le = /le="([^"]+)"/.exec(line)?.[1];
+      const count = Number(line.trim().split(" ").at(-1));
+      if (!le || !Number.isFinite(count)) continue;
+      found.set(le === "+Inf" ? Number.POSITIVE_INFINITY : Number(le), count);
+    }
+    return found;
+  };
+  const after = read(body);
+  const before = baseline ? read(baseline) : new Map<number, number>();
+  const buckets = [...after.entries()]
+    .map(([le, count]) => ({ le, count: count - (before.get(le) ?? 0) }))
+    .filter((bucket) => bucket.count > 0);
   buckets.sort((a, b) => a.le - b.le);
   const total = buckets.at(-1)?.count ?? 0;
   if (total === 0) return 0;
@@ -403,9 +422,9 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
     });
 
     // 2. Real workflow sweep against shared Postgres.
-    const T0 = new Date("2026-12-20T12:00:00.000Z");
+    // One wall clock for the workflow rows and the workflow limiter; no synthetic-date/real-clock mix.
+    const T0 = new Date();
     let harnessNow = T0;
-    resetMetricsForTests();
     const sweepPolicies = new Map<string, Record<string, unknown>>([
       [heavyOrg, { maxConcurrentRuns: 2, runsPerMinute: 6, burst: 2 }],
       ...lightOrgs.map(
@@ -418,6 +437,7 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
     ]);
     const sweepLimiter = createTenantRuntimeLimiter({
       redis: limiterRedisClient,
+      clock: () => harnessNow.getTime(),
       prefix: `ar-f1-load:${runId}:workflow`,
       settings: {
         get: async (orgId) => ({
@@ -470,7 +490,6 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
     const backlogBefore: ArF1LoadResult["workflow"]["backlogBefore"] = {};
     let queueWaiting = 0;
     let queueDue = 0;
-    let oldestDueAgeSeconds = 0;
     for (const orgId of [heavyOrg, ...lightOrgs]) {
       const backlog = await store.backlog(orgId, sweepAt);
       backlogBefore[orgId] = {
@@ -480,24 +499,29 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
       };
       queueWaiting += backlog.waiting;
       queueDue += backlog.due;
-      if (backlog.oldestWaitingAt) {
-        oldestDueAgeSeconds = Math.max(
-          oldestDueAgeSeconds,
-          (sweepAt.getTime() - backlog.oldestWaitingAt.getTime()) / 1000,
-        );
-      }
     }
+    const oldestDueRows = (await db.execute(sql`
+      select min(next_step_at)::text as oldest
+      from workflow_runs
+      where org_id like ${`${workflowPrefix}%`}
+        and status = 'waiting'
+        and next_step_at is not null
+        and next_step_at <= ${sweepAt.toISOString()}
+    `)) as unknown as Array<{ oldest?: string | null }>;
+    const oldestDue = oldestDueRows[0]?.oldest ? new Date(oldestDueRows[0].oldest) : null;
+    const oldestDueAgeSeconds = oldestDue
+      ? Math.max(0, (sweepAt.getTime() - oldestDue.getTime()) / 1000)
+      : 0;
+    const metricsBefore = await renderMetrics();
     const sweepStarted = performance.now();
     const sweepResult = await service.resumeDue(500, 8);
     const sweepMs = Number((performance.now() - sweepStarted).toFixed(2));
     const metrics = await renderMetrics();
     const claimedByOrg: Record<string, number> = {};
     for (const orgId of [heavyOrg, ...lightOrgs]) {
-      claimedByOrg[orgId] = metricValue(
-        metrics,
-        "noname_workflow_resume_claims_total",
-        `org="${orgId}"`,
-      );
+      claimedByOrg[orgId] =
+        metricValue(metrics, "noname_workflow_resume_claims_total", `org="${orgId}"`) -
+        metricValue(metricsBefore, "noname_workflow_resume_claims_total", `org="${orgId}"`);
     }
     const backlogAfter: ArF1LoadResult["workflow"]["backlogAfter"] = {};
     for (const orgId of [heavyOrg, ...lightOrgs]) {
@@ -524,12 +548,14 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
       "noname_workflow_resume_advance_seconds",
       'outcome="resumed"',
       0.5,
+      metricsBefore,
     );
     const advanceP95 = histogramQuantile(
       metrics,
       "noname_workflow_resume_advance_seconds",
       'outcome="resumed"',
       0.95,
+      metricsBefore,
     );
 
     // 3. ClickHouse round-trip (connectivity + a bounded query; no analytics/evidence rows written).
@@ -569,8 +595,7 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
         advanceLatency: {
           p50Ms: Number(advanceP50.toFixed(4)),
           p95Ms: Number(advanceP95.toFixed(4)),
-          maxMs: Number(advanceP95.toFixed(4)),
-          samples: sweepResult.resumed + sweepResult.failed,
+          samples: sweepResult.resumed,
         },
         backlogBefore,
         backlogAfter,

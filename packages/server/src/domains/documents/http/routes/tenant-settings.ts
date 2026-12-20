@@ -2,6 +2,8 @@ import { PERMISSIONS } from "@noname/auth";
 import {
   type AgentRuntimeOverrides,
   type AgentRuntimePolicy,
+  agentPoliciesUpdateSchema,
+  agentRuntimePolicyUpdateSchema,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
 import type { Hono } from "hono";
@@ -167,6 +169,26 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
         };
       };
     }>();
+    // Validate the AR-F1 fields before merging/writing: a rejected write leaves stored settings
+    // untouched and answers 400 instead of persisting a value that breaks the response contract.
+    let incomingAgentPolicies = body.agentPolicies;
+    if (incomingAgentPolicies !== undefined) {
+      const parsed = agentPoliciesUpdateSchema.safeParse(incomingAgentPolicies);
+      if (!parsed.success) {
+        return error(c, "Invalid agentPolicies payload", 400, "validation_error");
+      }
+      incomingAgentPolicies = parsed.data;
+    }
+    let incomingAgentRuntimePolicy = body.agentRuntimePolicy;
+    if (incomingAgentRuntimePolicy !== undefined) {
+      const parsed = agentRuntimePolicyUpdateSchema
+        .nullable()
+        .safeParse(incomingAgentRuntimePolicy);
+      if (!parsed.success) {
+        return error(c, "Invalid agentRuntimePolicy payload", 400, "validation_error");
+      }
+      incomingAgentRuntimePolicy = parsed.data;
+    }
     const current = await tenantSettings.get(orgId);
     // Extensions are installs now; this document must not be a second writer.
     if ("extensions" in (body as Record<string, unknown>)) {
@@ -202,11 +224,11 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
         : (current.agentBudget ?? null),
       // Two levels of merge (F4 D5): an agent type's entry merges over the stored one, so a panel editing `analyst`
       // cannot erase `ops`, and editing `runsPerMinute` cannot erase `monthlyBudget`. A `null` entry clears one type.
-      agentPolicies: mergeAgentPolicies(current.agentPolicies ?? null, body.agentPolicies),
+      agentPolicies: mergeAgentPolicies(current.agentPolicies ?? null, incomingAgentPolicies),
       // AR-F1: root + per-channel runtime policy merge field by field; omitted preserves, null clears.
       agentRuntimePolicy: mergeAgentRuntimePolicy(
         current.agentRuntimePolicy,
-        body.agentRuntimePolicy,
+        incomingAgentRuntimePolicy,
       ),
       auth: body.auth
         ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)

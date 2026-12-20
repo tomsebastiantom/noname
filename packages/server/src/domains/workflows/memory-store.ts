@@ -412,10 +412,19 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
         );
       }
       for (let rank = 0; rank < perTenantCap && claimed.length < limit; rank += 1) {
-        for (const orgId of orgs) {
+        const batch = orgs
+          .map((orgId) => byOrg.get(orgId)?.[rank])
+          .filter((entry): entry is WorkflowRunRow => entry !== undefined);
+        // Match the Postgres order inside one rank: due time, start time, org, id.
+        batch.sort(
+          (a, b) =>
+            (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0) ||
+            a.startedAt.getTime() - b.startedAt.getTime() ||
+            a.orgId.localeCompare(b.orgId) ||
+            a.id.localeCompare(b.id),
+        );
+        for (const entry of batch) {
           if (claimed.length >= limit) break;
-          const entry = byOrg.get(orgId)?.[rank];
-          if (!entry) continue;
           entry.status = "running";
           entry.leaseToken = randomUUID();
           entry.leaseExpiresAt = new Date(now.getTime() + leaseMs);

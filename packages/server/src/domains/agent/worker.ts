@@ -14,6 +14,7 @@ import {
 } from "../../kernel/runtime/redis-limiter";
 import {
   isModelAllowedByPolicy,
+  providerOfModelSpec,
   type ResolvedRuntimeLimits,
 } from "../../kernel/runtime/runtime-policy";
 import { flushEvents } from "../../platform/aggregate-root";
@@ -70,13 +71,16 @@ export interface AgentWorkerDeps extends AgentWorkerHooks {
 const LIMITER_MIN_BACKOFF_MS = 500;
 const LIMITER_MAX_BACKOFF_MS = 60_000;
 
-/** Bounded backoff for a limiter denial; grows with prior attempts and never spins. */
-export function limiterBackoffMs(retryAfterMs: number, attemptsMade = 0): number {
-  const base = Math.min(
+/**
+ * Bounded backoff for a limiter denial. Delayed jobs do not advance BullMQ's `attemptsMade`, so
+ * the delay is the limiter's retry-after (clamped), never multiplied by a counter that would stay
+ * at zero forever; the clamp still guarantees no spin.
+ */
+export function limiterBackoffMs(retryAfterMs: number): number {
+  return Math.min(
     LIMITER_MAX_BACKOFF_MS,
     Math.max(LIMITER_MIN_BACKOFF_MS, Number.isFinite(retryAfterMs) ? retryAfterMs : 5_000),
   );
-  return Math.min(LIMITER_MAX_BACKOFF_MS, base * (1 + Math.min(3, Math.max(0, attemptsMade))));
 }
 
 export interface AgentTaskCompletedContext {
@@ -396,7 +400,7 @@ export function startAgentWorker(
                 });
               } catch (cause) {
                 noteSwallowed("agent.worker#runtime-policy", cause);
-                const delay = limiterBackoffMs(5_000, job.attemptsMade ?? 0);
+                const delay = limiterBackoffMs(5_000);
                 noteRuntimeBackoff("agent_worker", "unavailable");
                 if (typeof job.moveToDelayed === "function") {
                   await job.moveToDelayed(Date.now() + delay, token);
@@ -431,11 +435,14 @@ export function startAgentWorker(
                 orgId,
                 agentType,
                 channel: "worker",
+                // The primary configured model's provider; the deployment gateway can still fall back
+                // to another configured provider, so this is the pinned scope for the run's quota key.
+                ...(configured ? { provider: providerOfModelSpec(configured.primary) } : {}),
                 scope: "agent_worker",
                 limits,
               });
               if (!acquired.ok) {
-                const delay = limiterBackoffMs(acquired.retryAfterMs, job.attemptsMade ?? 0);
+                const delay = limiterBackoffMs(acquired.retryAfterMs);
                 noteRuntimeBackoff("agent_worker", acquired.reason);
                 if (typeof job.moveToDelayed === "function") {
                   await job.moveToDelayed(Date.now() + delay, token);

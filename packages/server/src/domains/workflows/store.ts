@@ -537,36 +537,36 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       // Raw SQL parameters go over the wire as-is, so timestamps are ISO strings (Postgres casts them).
       const nowIso = now.toISOString();
       const leaseIso = new Date(now.getTime() + leaseMs).toISOString();
-      // One statement, so the claim is atomic: SKIP LOCKED lets N workers take disjoint batches.
-      // The window ranks each tenant's due runs (oldest-due within a tenant) and the claim orders
-      // by rank then due time, so a heavy tenant's backlog interleaves with every other tenant's
-      // instead of owning the batch. The outer select locks base rows (Postgres refuses FOR UPDATE
-      // on a windowed query).
+      // One statement, so the claim is atomic. The window ranks each tenant's due runs (oldest-due
+      // within a tenant); the locking select joins the base rows, orders by rank then due time,
+      // then applies LIMIT with FOR UPDATE SKIP LOCKED. Locking in the same select is what lets a
+      // second worker skip rows the first worker holds and still take the next ones — a LIMIT
+      // inside a nested id-list would make both workers skip the same top-N and miss that work.
       const result = await db.execute(sql`
         update workflow_runs set
           status = 'running',
           lease_token = ${token},
           lease_expires_at = ${leaseIso}
         where id in (
-          select id from workflow_runs
-          where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
-            and id in (
-              select id from (
-                select id,
-                       row_number() over (
-                         partition by org_id order by next_step_at asc, started_at asc
-                       ) as tenant_rank,
-                       next_step_at,
-                       started_at
-                from workflow_runs
-                where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
-              ) ranked
-              where ranked.tenant_rank <= ${perTenantCap}
-              order by ranked.tenant_rank asc, ranked.next_step_at asc, ranked.started_at asc
-              limit ${limit}
-            )
-          order by next_step_at asc
-          for update skip locked
+          select r.id
+          from (
+            select id,
+                   org_id,
+                   row_number() over (
+                     partition by org_id order by next_step_at asc, started_at asc
+                   ) as tenant_rank
+            from workflow_runs
+            where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
+          ) ranked
+          join workflow_runs r on r.id = ranked.id
+          where ranked.tenant_rank <= ${perTenantCap}
+          order by ranked.tenant_rank asc,
+                   r.next_step_at asc,
+                   r.started_at asc,
+                   ranked.org_id asc,
+                   r.id asc
+          limit ${limit}
+          for update of r skip locked
         )
         returning *
       `);

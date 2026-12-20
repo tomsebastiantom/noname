@@ -103,8 +103,12 @@ export function mergeTenantSettingsData(
     // Same rule as `agentBudget` (F4 D5): an unrelated settings write that omits the key must not delete a tenant's
     // per-agent caps. Stored in this document's jsonb — no migration.
     agentPolicies: data.agentPolicies ?? existingData.agentPolicies ?? null,
-    // AR-F1: same preserve rule — an unrelated writer must not erase the org's runtime policy.
-    agentRuntimePolicy: data.agentRuntimePolicy ?? existingData.agentRuntimePolicy ?? null,
+    // AR-F1: omitted preserves; an explicit null is the clear primitive and must not fall back to the
+    // stored row (the route's PUT null means "clear", not "unchanged").
+    agentRuntimePolicy:
+      data.agentRuntimePolicy === undefined
+        ? (existingData.agentRuntimePolicy ?? null)
+        : data.agentRuntimePolicy,
     // Same preserve rule as the key: an unrelated writer (auth, branding, integrations) that
     // omits `extensions` must not silently disable the tenant's extensions.
     extensions: data.extensions ?? existingData.extensions ?? [],

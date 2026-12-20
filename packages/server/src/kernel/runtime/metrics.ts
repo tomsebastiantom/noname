@@ -257,7 +257,7 @@ new client.Gauge({
 
 new client.Gauge({
   name: "noname_bullmq_queue_oldest_job_age_seconds",
-  help: "Age of the oldest waiting/delayed job in a BullMQ queue.",
+  help: "Age since creation of the oldest waiting/delayed job in a BullMQ queue (delayed age is queue age, not time until due).",
   labelNames: ["queue"] as const,
   registers: [registry],
   async collect() {
@@ -588,6 +588,8 @@ const agentRunTokens = new client.Histogram({
 });
 
 export function recordAgentRunSpend(input: { orgId: string; tokens: number }): void {
+  // Completed runs only: failed/parked runs still have their actual usage in the A1 budget ledger,
+  // but this product metric is the spend of runs that completed.
   const tokens = Math.max(0, input.tokens);
   agentSpendTokens.inc({ org: input.orgId }, tokens);
   agentRunTokens.observe(tokens);

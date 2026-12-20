@@ -20,7 +20,11 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { bearerToken } from "../../../kernel/auth/http/token-source";
 import { DomainError } from "../../../kernel/errors/domain-error";
 import { recordUnauditedCapabilityDenial } from "../../../kernel/runtime/metrics";
-import type { RuntimeLease, TenantRuntimeLimiter } from "../../../kernel/runtime/redis-limiter";
+import {
+  noteRuntimeBackoff,
+  type RuntimeLease,
+  type TenantRuntimeLimiter,
+} from "../../../kernel/runtime/redis-limiter";
 import { requestOrigin } from "../../../platform/http/request-origin";
 import { logLine } from "../../../platform/logger";
 import { getOrgId } from "../../../platform/org";
@@ -399,6 +403,7 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
           ttlMs: 60_000,
         });
         if (!acquired.ok) {
+          noteRuntimeBackoff("mcp", acquired.reason);
           const status = acquired.reason === "unavailable" ? 503 : 429;
           await emitExternalDenial({
             orgId,

@@ -159,6 +159,20 @@ describe("model/provider policy", () => {
         "openai/other",
       ),
     ).toBe(false);
+    // A bare tenant entry uses the gateway's default provider, so it matches the configured spec
+    // instead of silently never matching it.
+    expect(
+      isModelAllowedByPolicy(
+        { allowedModels: ["gpt-4o-mini"], allowedProviders: null },
+        "openai/gpt-4o-mini",
+      ),
+    ).toBe(true);
+    expect(
+      isModelAllowedByPolicy(
+        { allowedModels: ["gpt-4o-mini"], allowedProviders: null },
+        "openai/other",
+      ),
+    ).toBe(false);
     expect(providerOfModelSpec("gpt-4o-mini")).toBe("openai");
   });
 });

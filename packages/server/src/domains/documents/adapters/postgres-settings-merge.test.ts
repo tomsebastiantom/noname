@@ -82,4 +82,15 @@ describe("tenant settings merge (single slug writer)", () => {
     );
     expect(merged.agentPolicies).toEqual({ ops: { actionsPerRun: 4 } });
   });
+
+  it("preserves an omitted runtime policy but lets an explicit null clear it", () => {
+    const stored = {
+      agentRuntimePolicy: { maxConcurrentRuns: 3, channels: { worker: { runsPerMinute: 2 } } },
+    };
+    const omitted = mergeTenantSettingsData(stored, write({ branding: { displayName: "New" } }));
+    expect(omitted.agentRuntimePolicy).toEqual(stored.agentRuntimePolicy);
+
+    const cleared = mergeTenantSettingsData(stored, write({ agentRuntimePolicy: null }));
+    expect(cleared.agentRuntimePolicy).toBeNull();
+  });
 });

@@ -206,6 +206,23 @@ function normalizedSet(values: readonly string[]): Set<string> {
   return new Set(values.map((value) => value.trim().toLowerCase()).filter(Boolean));
 }
 
+/**
+ * Allowed model entries may be written bare (`gpt-4o-mini`) or provider-qualified
+ * (`openai/gpt-4o-mini`); bare entries use the gateway's own default provider (`openai`), so a
+ * tenant's list matches the configured `provider/model` spec instead of never matching it.
+ */
+function normalizedModelSet(values: readonly string[]): Set<string> {
+  return new Set(
+    values
+      .map((value) => {
+        const trimmed = value.trim().toLowerCase();
+        if (!trimmed) return "";
+        return trimmed.includes("/") ? trimmed : `openai/${trimmed}`;
+      })
+      .filter(Boolean),
+  );
+}
+
 /** Parse `provider/model` the same way the model gateway does (bare model = openai). */
 export function providerOfModelSpec(spec: string): string {
   const trimmed = spec.trim();
@@ -223,7 +240,7 @@ export function isModelAllowedByPolicy(
   if (policy.allowedProviders && !normalizedSet(policy.allowedProviders).has(provider)) {
     return false;
   }
-  if (policy.allowedModels && !normalizedSet(policy.allowedModels).has(spec)) {
+  if (policy.allowedModels && !normalizedModelSet(policy.allowedModels).has(spec)) {
     return false;
   }
   return true;
