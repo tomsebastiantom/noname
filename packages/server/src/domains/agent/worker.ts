@@ -16,6 +16,7 @@ import type { AgentDraftProposal } from "./draft/ports";
 import type { AgentDraftService } from "./draft/service";
 import { AgentTask } from "./entity";
 import type { AgentRunStop } from "./kill-switch/ports";
+import { nativeLoopSelectionFromEnv, shouldUseNativeLoop } from "./native/selection";
 import { mergeOrchestrateProgress } from "./orchestrate-progress";
 import type { AgentTaskDTO, AgentTaskOutcome, AgentTaskStorage } from "./ports";
 import type { AgentJobData } from "./queue";
@@ -96,11 +97,27 @@ async function notifyTaskTerminal(
   }
 }
 
-function completionOutcome(output: Record<string, unknown>): AgentTaskOutcome {
+export function completionOutcome(output: Record<string, unknown>): AgentTaskOutcome {
+  const stopCause = typeof output.stopCause === "string" ? output.stopCause : undefined;
   const stoppedReason =
     typeof output.stoppedReason === "string" ? output.stoppedReason : "completed";
-  const code: AgentTaskOutcome["code"] =
-    stoppedReason === "token_ceiling"
+  const code: AgentTaskOutcome["code"] = stopCause
+    ? stopCause === "model_finished"
+      ? "completed"
+      : stopCause === "max_steps"
+        ? "max_steps"
+        : stopCause === "budget_exhausted"
+          ? "budget_exhausted"
+          : stopCause === "stop_condition"
+            ? stoppedReason === "action_ceiling"
+              ? "action_ceiling"
+              : "failed"
+            : stopCause === "cancelled"
+              ? "cancelled"
+              : stopCause === "approval_required"
+                ? "approval_rejected"
+                : "failed"
+    : stoppedReason === "token_ceiling"
       ? "budget_exhausted"
       : stoppedReason === "denied"
         ? "approval_rejected"
@@ -114,29 +131,39 @@ function completionOutcome(output: Record<string, unknown>): AgentTaskOutcome {
   return {
     status: code === "failed" ? "failed" : "completed",
     code,
-    stoppedReason,
+    stoppedReason: stopCause ?? stoppedReason,
   };
 }
 
-function failureOutcome(err: unknown, message: string): AgentTaskOutcome {
+export function failureOutcome(err: unknown, message: string): AgentTaskOutcome {
   if (err instanceof DomainError) {
+    const stopCause =
+      typeof err.details?.stopCause === "string" ? err.details.stopCause : undefined;
+    const outcome = (code: AgentTaskOutcome["code"]): AgentTaskOutcome => ({
+      status: "failed",
+      code,
+      reason: message,
+      ...(stopCause ? { stoppedReason: stopCause } : {}),
+    });
     if (err.code === "AGENT_APPROVAL_REJECTED") {
-      return { status: "failed", code: "approval_rejected", reason: message };
+      return outcome("approval_rejected");
     }
     if (err.code === "AGENT_CANCELLED") {
-      return { status: "failed", code: "cancelled", reason: message };
+      return outcome("cancelled");
     }
     if (err.code === "AGENT_KILLED") {
-      return { status: "failed", code: "killed", reason: message };
+      return outcome("killed");
     }
     if (err.details?.field === "budget") {
-      return { status: "failed", code: "budget_exhausted", reason: message };
+      return outcome("budget_exhausted");
     }
-    if (err.code === "AGENT_INVALID_OUTPUT") {
-      return { status: "failed", code: "failed", reason: message };
-    }
-    if (err.code === "AGENT_RUN_FAILED") {
-      return { status: "failed", code: "failed", reason: message };
+    if (
+      err.code === "AGENT_INVALID_OUTPUT" ||
+      err.code === "AGENT_RUN_FAILED" ||
+      err.code === "AGENT_BLOCKED" ||
+      err.code === "AGENT_STOPPED"
+    ) {
+      return outcome("failed");
     }
   }
   return { status: "failed", code: "failed", reason: message };
@@ -410,6 +437,8 @@ export function startAgentWorker(
               return;
             }
             const agentPolicy = runPolicy.policy;
+            let executorLabel: "native" | "mastra" | "legacy" =
+              type === "orchestrate" ? "mastra" : "legacy";
 
             try {
               let executorInput: Record<string, unknown> = { ...input, taskId };
@@ -455,6 +484,15 @@ export function startAgentWorker(
                   };
                 }
                 if (agentType) executorInput = { ...executorInput, agentType };
+              }
+
+              if (type === "orchestrate") {
+                executorLabel = shouldUseNativeLoop(nativeLoopSelectionFromEnv(), {
+                  type,
+                  input: executorInput,
+                })
+                  ? "native"
+                  : "mastra";
               }
 
               const result = await executor.execute(orgId, type, prompt, executorInput, {
@@ -557,6 +595,10 @@ export function startAgentWorker(
               }
 
               const phase = inferAgentFailurePhase(entity.output, rawMessage);
+              const failureStopCause =
+                err instanceof DomainError && typeof err.details?.stopCause === "string"
+                  ? err.details.stopCause
+                  : null;
               entity.output = mergeOrchestrateProgress(entity.output ?? {}, {
                 summary: `Failed during ${phase}`,
                 steps: [],
@@ -566,7 +608,8 @@ export function startAgentWorker(
                   phase,
                   rawError: rawMessage,
                   traceId,
-                  executor: "mastra",
+                  executor: executorLabel,
+                  ...(failureStopCause ? { stopCause: failureStopCause } : {}),
                   queue: BULLMQ_QUEUES.AGENT,
                 },
               });

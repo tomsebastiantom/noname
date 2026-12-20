@@ -130,6 +130,8 @@ export interface ModelAttemptOutcome {
   spec: string;
   attempt: number;
   status: "ok" | "error";
+  /** True once the provider transport was called, even if usage was unknown or the call failed. */
+  reachedModel?: boolean;
   usage: TokenUsage;
   finishReason?: string;
   rawFinishReason?: string;
@@ -157,6 +159,8 @@ export interface ModelCallErrorInfo {
   auth?: boolean;
   quota?: boolean;
   retryAfterMs?: number;
+  /** Provider-reported usage that arrived with an error response, if any. */
+  usage?: unknown;
 }
 
 export interface ModelResponse {
@@ -238,6 +242,8 @@ export interface LoopSpanEnd {
   args?: unknown;
   result?: unknown;
   error?: { type: string; message: string } | string | null;
+  grantId?: string;
+  idempotencyKey?: string;
   metadata?: Record<string, unknown>;
 }
 

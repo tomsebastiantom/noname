@@ -2,7 +2,7 @@ import type { ToolsInput } from "@mastra/core/agent";
 import { ContractError } from "../../../kernel/errors/domain-error";
 import { createCapabilityDerivedTool } from "../capabilities/capability-tool";
 import { type FirstSliceAgentToolId, firstSliceCatalogueForRun } from "../capabilities/first-slice";
-import type { AgentToolDeps, AgentToolScope } from "./tools/registry";
+import type { AgentToolDeps, AgentToolScope } from "../tool-deps";
 
 /**
  * AR-C1: the Mastra adapter for a first-slice capability tool.

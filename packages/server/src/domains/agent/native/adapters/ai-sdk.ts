@@ -29,6 +29,31 @@ interface AiSdkPrompt {
   messages: ModelMessage[];
 }
 
+type AssistantModelMessage = Extract<ModelMessage, { role: "assistant" }>;
+type ToolModelMessage = Extract<ModelMessage, { role: "tool" }>;
+type AssistantContentPart = Exclude<AssistantModelMessage["content"], string>[number];
+type ToolContentPart = ToolModelMessage["content"][number];
+type ProviderOptions = NonNullable<AssistantModelMessage["providerOptions"]>;
+type JsonValue = Extract<
+  Extract<ToolContentPart, { type: "tool-result" }>["output"],
+  { type: "json" }
+>["value"];
+type JsonSchemaInput = Parameters<typeof jsonSchema>[0];
+
+/** Round-trip through JSON: provider options must be plain JSON and keep their wire shape. */
+function providerOptionsOf(
+  value: Record<string, unknown> | undefined,
+): ProviderOptions | undefined {
+  if (!value) return undefined;
+  return JSON.parse(JSON.stringify(value)) as ProviderOptions;
+}
+
+function jsonValueOf(value: unknown): JsonValue {
+  if (value === undefined) return null;
+  const serialized = JSON.stringify(value);
+  return (serialized === undefined ? null : JSON.parse(serialized)) as JsonValue;
+}
+
 /** Extract the system prompt and map our canonical transcript to AI SDK messages. */
 export function toAiSdkPrompt(messages: readonly CanonicalMessage[]): AiSdkPrompt {
   const systemParts: string[] = [];
@@ -51,19 +76,21 @@ export function toAiSdkPrompt(messages: readonly CanonicalMessage[]): AiSdkPromp
       continue;
     }
     if (message.role === "assistant") {
-      const content: unknown[] = [];
+      const content: AssistantContentPart[] = [];
+      const messageProviderOptions = providerOptionsOf(message.providerOptions);
       for (const part of message.content) {
+        const partProviderOptions = providerOptionsOf(part.providerOptions);
         if (part.type === "text") {
           content.push({
             type: "text",
             text: part.text,
-            ...(part.providerOptions ? { providerOptions: part.providerOptions } : {}),
+            ...(partProviderOptions ? { providerOptions: partProviderOptions } : {}),
           });
         } else if (part.type === "reasoning") {
           content.push({
             type: "reasoning",
             text: part.text,
-            ...(part.providerOptions ? { providerOptions: part.providerOptions } : {}),
+            ...(partProviderOptions ? { providerOptions: partProviderOptions } : {}),
           });
         } else if (part.type === "tool_call") {
           content.push({
@@ -71,21 +98,23 @@ export function toAiSdkPrompt(messages: readonly CanonicalMessage[]): AiSdkPromp
             toolCallId: part.toolCallId,
             toolName: part.toolName,
             input: part.args,
-            ...(part.providerOptions ? { providerOptions: part.providerOptions } : {}),
+            ...(partProviderOptions ? { providerOptions: partProviderOptions } : {}),
           });
         }
       }
       mapped.push({
         role: "assistant",
-        content: content as never,
-        ...(message.providerOptions ? { providerOptions: message.providerOptions as never } : {}),
+        content,
+        ...(messageProviderOptions ? { providerOptions: messageProviderOptions } : {}),
       });
       continue;
     }
     if (message.role === "tool") {
-      const content: unknown[] = [];
+      const content: ToolContentPart[] = [];
+      const messageProviderOptions = providerOptionsOf(message.providerOptions);
       for (const part of message.content) {
         if (part.type !== "tool_result") continue;
+        const partProviderOptions = providerOptionsOf(part.providerOptions);
         const value = part.error
           ? { error: { type: part.error.type, message: part.error.message } }
           : part.result;
@@ -93,14 +122,14 @@ export function toAiSdkPrompt(messages: readonly CanonicalMessage[]): AiSdkPromp
           type: "tool-result",
           toolCallId: part.toolCallId,
           toolName: part.toolName,
-          output: { type: "json", value: value === undefined ? null : value },
-          ...(part.providerOptions ? { providerOptions: part.providerOptions } : {}),
+          output: { type: "json", value: jsonValueOf(value) },
+          ...(partProviderOptions ? { providerOptions: partProviderOptions } : {}),
         });
       }
       mapped.push({
         role: "tool",
-        content: content as never,
-        ...(message.providerOptions ? { providerOptions: message.providerOptions as never } : {}),
+        content,
+        ...(messageProviderOptions ? { providerOptions: messageProviderOptions } : {}),
       });
     }
   }
@@ -115,7 +144,7 @@ function toAiSdkTools(tools: readonly ModelToolDescriptor[]): ToolSet {
   for (const descriptor of tools) {
     result[descriptor.name] = tool({
       description: descriptor.description,
-      inputSchema: jsonSchema(descriptor.inputSchema as Parameters<typeof jsonSchema>[0]),
+      inputSchema: jsonSchema(descriptor.inputSchema as unknown as JsonSchemaInput),
     });
   }
   return result;
@@ -188,7 +217,11 @@ export async function runAiSdkStep(input: AiSdkStepOptions): Promise<TransportRe
       : {}),
     ...(input.request.toolChoice ? { toolChoice: input.request.toolChoice } : {}),
     ...(input.request.providerOptions
-      ? { providerOptions: input.request.providerOptions as never }
+      ? {
+          providerOptions: input.request.providerOptions as unknown as Parameters<
+            typeof generateText
+          >[0]["providerOptions"],
+        }
       : {}),
   });
 
@@ -242,14 +275,18 @@ function transportErrorOf(cause: unknown): ModelTransportError {
     const quota = quotaError(status, cause.data);
     const auth = status === 401 || (status === 403 && !quota);
     const headers = cause.responseHeaders;
+    const usage = usageFromApiError(cause);
+    const retryable =
+      cause.isRetryable === true ? true : cause.isRetryable === false ? false : undefined;
     const info: ModelCallErrorInfo = {
-      type: "provider_error",
+      type: status === undefined && retryable ? "network" : "provider_error",
       message: "Provider request failed",
       ...(status !== undefined ? { status } : {}),
       ...(auth ? { auth: true, retryable: false } : {}),
       ...(quota ? { quota: true, retryable: false } : {}),
       ...(parseRetryAfter(headers) !== undefined ? { retryAfterMs: parseRetryAfter(headers) } : {}),
-      ...(cause.isRetryable === false ? { retryable: false } : {}),
+      ...(retryable !== undefined ? { retryable } : {}),
+      ...(usage !== undefined ? { usage } : {}),
     };
     return new ModelTransportError("Provider request failed", info);
   }
@@ -271,12 +308,36 @@ function transportErrorOf(cause: unknown): ModelTransportError {
   });
 }
 
+function usageFromApiError(cause: APICallError): unknown {
+  const bodies: unknown[] = [cause.data];
+  if (typeof cause.responseBody === "string") {
+    try {
+      bodies.push(JSON.parse(cause.responseBody));
+    } catch (parseCause) {
+      noteSwallowed("agent.native.ai-sdk#error-body", parseCause);
+    }
+  }
+  for (const body of bodies) {
+    if (typeof body === "object" && body !== null && "usage" in body) {
+      return (body as { usage?: unknown }).usage;
+    }
+  }
+  return undefined;
+}
+
+export type AiSdkFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
 /** The AI SDK-backed transport used in production composition; credentials come from the gateway. */
-export function createAiSdkTransport(): ModelTransport {
+export function createAiSdkTransport(options: { fetch?: AiSdkFetch } = {}): ModelTransport {
   return {
     async generate(request: TransportRequest): Promise<TransportResponse> {
       try {
-        const model = createProviderModel(request.provider, request.model, request.apiKey);
+        const model = createProviderModel(
+          request.provider,
+          request.model,
+          request.apiKey,
+          options.fetch,
+        );
         return await runAiSdkStep({ model, request });
       } catch (cause) {
         throw transportErrorOf(cause);
@@ -285,11 +346,20 @@ export function createAiSdkTransport(): ModelTransport {
   };
 }
 
-function createProviderModel(provider: ModelProviderName, modelId: string, apiKey: string) {
+function createProviderModel(
+  provider: ModelProviderName,
+  modelId: string,
+  apiKey: string,
+  fetchImpl?: AiSdkFetch,
+) {
   if (provider === "openai") {
     const baseURL = openAiCompatibleBaseUrl();
-    const client = createOpenAI({ apiKey, ...(baseURL ? { baseURL } : {}) });
+    const client = createOpenAI({
+      apiKey,
+      ...(baseURL ? { baseURL } : {}),
+      ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    });
     return client.chat(modelId);
   }
-  return createAnthropic({ apiKey })(modelId);
+  return createAnthropic({ apiKey, ...(fetchImpl ? { fetch: fetchImpl } : {}) })(modelId);
 }

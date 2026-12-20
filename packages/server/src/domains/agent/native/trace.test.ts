@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   createTraceContext,
   createTraceStore,
@@ -6,7 +7,7 @@ import {
   type TraceSpanHandle,
   type TraceStore,
 } from "../../traces";
-import type { LoopTool } from "./loop";
+import type { AgentLoopOptions, LoopTool } from "./loop";
 import { runAgentLoop } from "./loop";
 import { createNativeLoopTracer } from "./trace";
 import type { ModelGateway, TokenUsage } from "./types";
@@ -81,11 +82,55 @@ function tool(): LoopTool {
     effect: "read",
     approval: "none",
     validate: (args) => ({ ok: true, value: args }),
-    execute: async () => ({ kind: "result", result: { found: true } }),
+    execute: async () => ({
+      kind: "result",
+      result: { found: true },
+      trace: { grantId: "grant-1", idempotencyKey: "idem-1" },
+    }),
   };
 }
 
-function loopOptions(store: TraceStore) {
+function textGateway(texts: string[]): ModelGateway {
+  let call = 0;
+  return {
+    async generate(request) {
+      const text = texts[call] ?? "done";
+      call += 1;
+      const startedAt = Date.now();
+      await request.lifecycle?.beforeAttempt?.({
+        attempt: 1,
+        maxAttempts: 1,
+        provider: "openai",
+        model: "gpt-test",
+        spec: "openai/gpt-test",
+        startedAt,
+      });
+      const normalized = usage();
+      const outcome = {
+        provider: "openai" as const,
+        model: "gpt-test",
+        spec: "openai/gpt-test",
+        attempt: 1,
+        status: "ok" as const,
+        usage: normalized,
+        finishReason: "stop",
+        durationMs: 1,
+      };
+      await request.lifecycle?.afterAttempt?.(outcome);
+      return {
+        provider: "openai" as const,
+        model: "gpt-test",
+        spec: "openai/gpt-test",
+        message: { role: "assistant" as const, content: [{ type: "text" as const, text }] },
+        finishReason: "stop",
+        usage: normalized,
+        attempts: [outcome],
+      };
+    },
+  };
+}
+
+function loopOptions(store: TraceStore, overrides: Partial<AgentLoopOptions> = {}) {
   return {
     orgId: "org-1",
     runId: RUN_ID,
@@ -102,6 +147,7 @@ function loopOptions(store: TraceStore) {
       agentType: "site_builder",
       registeredAgentId: AGENT_ID,
     }),
+    ...overrides,
   };
 }
 
@@ -141,6 +187,8 @@ describe("AR-C1 E1 trace wiring", () => {
     expect(toolCall?.toolName).toBe("readDocument");
     expect(toolCall?.toolCallId).toBe("call_trace_1");
     expect(toolCall?.capabilityId).toBe("documents.read");
+    expect(toolCall?.grantId).toBe("grant-1");
+    expect(toolCall?.idempotencyKey).toBe("idem-1");
     const stepIds = new Set(
       observations.filter((entry) => entry.kind === "step").map((entry) => entry.spanId),
     );
@@ -170,5 +218,56 @@ describe("AR-C1 E1 trace wiring", () => {
     const ended = await runAgentLoop(loopOptions(endFails));
     expect(ended.stopCause).toBe("model_finished");
     expect(ended.finalText).toBe("done");
+  });
+
+  it("closes the step span before the structured-output repair turn", async () => {
+    const observations: TraceObservation[] = [];
+    const store = createTraceStore({
+      sink: {
+        async append(batch) {
+          observations.push(...batch);
+        },
+      },
+      flushIntervalMs: 0,
+    });
+    const result = await runAgentLoop(
+      loopOptions(store, {
+        tools: [],
+        gateway: textGateway(["not json", '{"answer":"ok"}']),
+        output: { schema: z.object({ answer: z.string() }) },
+      }),
+    );
+    await store.flush();
+    await store.close();
+    expect(result.stopCause).toBe("model_finished");
+    expect(observations.filter((entry) => entry.kind === "step")).toHaveLength(2);
+    expect(observations.filter((entry) => entry.kind === "model_attempt")).toHaveLength(2);
+  });
+
+  it("closes the tool span when a before-tool guard throws", async () => {
+    const observations: TraceObservation[] = [];
+    const store = createTraceStore({
+      sink: {
+        async append(batch) {
+          observations.push(...batch);
+        },
+      },
+      flushIntervalMs: 0,
+    });
+    const result = await runAgentLoop(
+      loopOptions(store, {
+        hooks: {
+          beforeTool: () => {
+            throw new Error("guardrail crashed");
+          },
+        },
+      }),
+    );
+    await store.flush();
+    await store.close();
+    expect(result.stopCause).toBe("failed");
+    const toolCall = observations.find((entry) => entry.kind === "tool_call");
+    expect(toolCall?.toolName).toBe("readDocument");
+    expect(toolCall?.status).toBe("error");
   });
 });

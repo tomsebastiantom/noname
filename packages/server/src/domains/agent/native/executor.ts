@@ -1,4 +1,4 @@
-import { AGENT_TOOL_GUARDS, agentCatalogueEntry } from "@noname/contracts";
+import { agentCatalogueEntry } from "@noname/contracts";
 import {
   DomainError,
   ServiceUnavailableError,
@@ -8,25 +8,26 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import {
-  createChildRunContext,
   createTraceContext,
+  normalizeTraceContext,
   type TraceContext,
   type TraceStore,
 } from "../../traces";
+import { createArtifactCollector } from "../artifacts";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
-import { createArtifactCollector } from "../mastra/artifacts";
-import { createTokenAccumulator, parseAgentRunContext } from "../mastra/context";
-import type { MastraExecutorDeps } from "../mastra/executor";
-import { assertOrchestrateOutput } from "../mastra/orchestrate-output";
-import { buildOrchestrateUserPrompt, parseConversationHistory } from "../mastra/orchestrate-prompt";
+import { createTokenAccumulator, parseAgentRunContext } from "../context";
+import type { AgentExecutorLifecycleDeps } from "../executor-deps";
+import { assertOrchestrateOutput } from "../orchestrate-output";
+import { buildOrchestrateUserPrompt, parseConversationHistory } from "../orchestrate-prompt";
 import { DEFAULT_ACTIONS_PER_RUN } from "../spend";
+import { isToolDenied, requiresHumanApproval } from "../tool-guards";
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
 import type { AgentStepRecord } from "../types";
 import type { AgentLoopResult } from "./loop";
-import { type LoopBudget, type LoopTool, runAgentLoop } from "./loop";
+import { type AgentLoopHooks, type LoopBudget, type LoopTool, runAgentLoop } from "./loop";
 import { createNativeCapabilityTools } from "./tools";
 import { createNativeLoopTracer } from "./trace";
-import type { AgentLoopTracer, AgentStopCause, ModelGateway } from "./types";
+import type { AgentLoopTracer, ModelGateway } from "./types";
 
 /**
  * AR-C1 native executor behind the existing `AgentExecutor`.
@@ -40,14 +41,6 @@ import type { AgentLoopTracer, AgentStopCause, ModelGateway } from "./types";
 function orchestrateEnabled(): boolean {
   const flag = process.env.AGENT_ORCHESTRATE_ENABLED?.trim().toLowerCase();
   return flag !== "false" && flag !== "0";
-}
-
-function requiresHumanApproval(tool: string): boolean {
-  return AGENT_TOOL_GUARDS[tool] === "human_approval";
-}
-
-function isDenied(tool: string): boolean {
-  return AGENT_TOOL_GUARDS[tool] === "denied";
 }
 
 function positiveInt(value: unknown, fallback: number): number {
@@ -68,6 +61,20 @@ function readWorkflowTrace(input: Record<string, unknown>): TraceContext | null 
     : null;
 }
 
+export function resolveNativeRunTraceContext(input: {
+  taskId: string;
+  workflowTrace: TraceContext | null;
+}): TraceContext | null {
+  if (input.workflowTrace) {
+    // D1 carries the child run's own TraceContext in `__workflowTrace` (runId === child task id,
+    // parentSpanId === workflow step span, parentRunId === workflow run). It is the run context,
+    // not a parent to derive another child from.
+    if (input.workflowTrace.runId !== input.taskId) return null;
+    return normalizeTraceContext(input.workflowTrace);
+  }
+  return createTraceContext({ runId: input.taskId, rootRunId: input.taskId });
+}
+
 function traceTracer(input: {
   store?: TraceStore;
   orgId: string;
@@ -78,9 +85,17 @@ function traceTracer(input: {
 }): AgentLoopTracer | undefined {
   if (!input.store) return undefined;
   try {
-    const context = input.workflowTrace
-      ? createChildRunContext(input.workflowTrace, input.taskId)
-      : createTraceContext({ runId: input.taskId, rootRunId: input.taskId });
+    const context = resolveNativeRunTraceContext({
+      taskId: input.taskId,
+      workflowTrace: input.workflowTrace,
+    });
+    if (!context) {
+      noteSwallowed(
+        "agent.native.executor#trace-context-mismatch",
+        new Error("__workflowTrace runId does not match the agent task id"),
+      );
+      return undefined;
+    }
     return createNativeLoopTracer({
       store: input.store,
       context,
@@ -94,7 +109,7 @@ function traceTracer(input: {
   }
 }
 
-export interface NativeAgentExecutorDeps extends MastraExecutorDeps {
+export interface NativeAgentExecutorDeps extends AgentExecutorLifecycleDeps {
   gateway: ModelGateway;
   /** A1 budget ledger; absent in unit tests/some compositions, where usage is still reported. */
   budgetLedger?: LoopBudget;
@@ -111,16 +126,19 @@ export interface NativeAgentExecutorDeps extends MastraExecutorDeps {
     runId: string;
     capabilityNames: readonly string[];
   }) => Promise<{ ok: boolean; reason?: string }>;
+  /** The run's stored capability snapshot; narrows offered tools so never-granted ones are not offered. */
+  resolveGrantedCapabilities?: (input: {
+    orgId: string;
+    runId: string;
+  }) => Promise<readonly string[] | null>;
   trace?: TraceStore;
   modelSpec?: string;
   fallbackModelSpecs?: readonly string[];
+  /** Hooks are injectable for tests/composition; production has no default hook stack. */
+  hooks?: AgentLoopHooks;
   reserveTokensPerAttempt?: number;
   maxSteps?: number;
   cancellationPollMs?: number;
-}
-
-function stopCauseOf(stop: AgentStopCause): string {
-  return stop;
 }
 
 export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentExecutor {
@@ -240,17 +258,40 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           `The native loop cannot serve: ${toolset.unsupportedTools.join(", ")}`,
         );
       }
+      let grantedCapabilities: readonly string[] | null | undefined;
+      if (deps.resolveGrantedCapabilities) {
+        try {
+          grantedCapabilities = await deps.resolveGrantedCapabilities({
+            orgId,
+            runId: taskId,
+          });
+        } catch (cause) {
+          noteSwallowed("agent.native.executor#granted-capabilities", cause);
+          throw new DomainError(
+            "The agent run authority could not be resolved",
+            "AGENT_RUN_FAILED",
+            500,
+            { cause: "authority_resolution_failed", stopCause: "failed" },
+          );
+        }
+      }
+      // A capability the run never held is not offered; a held capability lost later is caught by
+      // the loop's grant re-check and aborts. Denied tools are never offered to the model.
+      const activeTools = toolset.tools.filter(
+        (tool) =>
+          !isToolDenied(tool.name) &&
+          (grantedCapabilities == null || grantedCapabilities.includes(tool.capabilityName)),
+      );
+      const activeCapabilityNames = [
+        ...new Set(activeTools.map((tool) => tool.capabilityName)),
+      ].sort();
 
       try {
         // Model-facing tool list: only tools actually offered (denied removed, approval-gated
         // calls not offered until approved). The loop still receives the full allowed set so it
         // can distinguish a rejected/unknown call without leaking a hidden tool.
-        const offeredToolIds = toolset.tools
-          .filter(
-            (tool) =>
-              !isDenied(tool.name) &&
-              (tool.approval !== "human" || approvedNow.includes(tool.name)),
-          )
+        const offeredToolIds = activeTools
+          .filter((tool) => tool.approval !== "human" || approvedNow.includes(tool.name))
           .map((tool) => tool.name);
 
         let layoutSpecJson: string | undefined;
@@ -318,10 +359,10 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
             });
 
         const loopTools: LoopTool[] = layoutSpecJson
-          ? toolset.tools.filter(
+          ? activeTools.filter(
               (tool) => tool.name !== "readDocument" && tool.name !== "listFolderDocuments",
             )
-          : toolset.tools;
+          : activeTools;
         const maxSteps = positiveInt(
           deps.maxSteps ?? input.maxSteps ?? process.env.AGENT_MAX_STEPS,
           10,
@@ -342,6 +383,10 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           agentType,
           registeredAgentId,
         });
+        // The A1 envelope reserves/charges gateway (planner) attempts only. Tool-side generation
+        // tokens are counted in the run's total below and checked against the tenant run ceiling at
+        // completion; they are not retro-reserved on the parent envelope (recorded boundary).
+        const budgetPolicy = deps.budget ? await deps.budget.policy(orgId) : null;
 
         await options?.onProgress?.(
           assertOrchestrateOutput({
@@ -383,21 +428,26 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
                   deps.checkGrant?.({
                     orgId,
                     runId: taskId,
-                    capabilityNames: toolset.capabilityNames,
+                    capabilityNames: activeCapabilityNames,
                   }) ?? Promise.resolve({ ok: true }),
               }
             : {}),
           ...(options?.isCancelled ? { isCancelled: options.isCancelled } : {}),
           ...(deps.cancellationPollMs ? { cancellationPollMs: deps.cancellationPollMs } : {}),
+          ...(deps.hooks ? { hooks: deps.hooks } : {}),
           ...(tracer ? { tracer } : {}),
         });
 
         const stopCause = result.stopCause;
         if (stopCause === "cancelled") {
           if (result.reason?.startsWith("kill_switch")) {
-            throw new DomainError("Agent run was stopped by the kill switch", "AGENT_KILLED", 409);
+            throw new DomainError("Agent run was stopped by the kill switch", "AGENT_KILLED", 409, {
+              stopCause: "cancelled",
+            });
           }
-          throw new DomainError("Agent run was cancelled", "AGENT_CANCELLED", 409);
+          throw new DomainError("Agent run was cancelled", "AGENT_CANCELLED", 409, {
+            stopCause: "cancelled",
+          });
         }
         if (stopCause === "approval_required") {
           const blockedTools = [
@@ -421,10 +471,15 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           );
         }
         if (stopCause === "budget_exhausted") {
-          throw new ValidationError(
-            "budget",
+          throw new DomainError(
             result.reason ??
               "The agent budget was exhausted mid-run; the run stopped before a model call",
+            "VALIDATION_ERROR",
+            400,
+            {
+              field: "budget",
+              stopCause: "budget_exhausted",
+            },
           );
         }
         if (stopCause === "failed" || stopCause === "invalid_output") {
@@ -436,10 +491,27 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
                 : "The agent run failed"),
             code,
             500,
-            result.error
-              ? { cause: result.error.type, setup: stopCauseOf(stopCause) }
-              : { setup: stopCauseOf(stopCause) },
+            {
+              stopCause,
+              ...(result.error ? { cause: result.error.type } : {}),
+              ...(result.error?.type === "hook_blocked" ? { blockedBy: "hook" } : {}),
+            },
           );
+        }
+        if (stopCause === "stop_condition") {
+          if (!result.reason?.startsWith("The run reached its tool-call limit")) {
+            const blocked = result.error?.type === "hook_blocked";
+            throw new DomainError(
+              result.reason ?? (blocked ? "The run was blocked by a hook" : "The run stopped"),
+              blocked ? "AGENT_BLOCKED" : "AGENT_STOPPED",
+              409,
+              {
+                stopCause: "stop_condition",
+                ...(blocked ? { blockedBy: "hook" } : {}),
+                ...(result.reason ? { reason: result.reason } : {}),
+              },
+            );
+          }
         }
 
         const steps: AgentStepRecord[] = result.steps.map((step) => ({
@@ -453,17 +525,21 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         }));
         const pipelineTokens = tokens.total();
         const totalTokens = result.chargedTokens + pipelineTokens;
-        const model =
-          deps.modelSpec ??
-          (result.attempts.length > 0
-            ? `${result.attempts[result.attempts.length - 1]?.provider}/${result.attempts[result.attempts.length - 1]?.model}`
-            : "native");
-        const stoppedReason: "completed" | "max_steps" | "action_ceiling" =
-          stopCause === "max_steps"
-            ? "max_steps"
-            : result.reason?.startsWith("The run reached its tool-call limit")
-              ? "action_ceiling"
-              : "completed";
+        const attributionAttempt =
+          [...result.attempts].reverse().find((attempt) => attempt.status === "ok") ??
+          result.attempts[result.attempts.length - 1];
+        const model = attributionAttempt
+          ? `${attributionAttempt.provider}/${attributionAttempt.model}`
+          : (deps.modelSpec ?? "native");
+        const overCeiling = budgetPolicy ? totalTokens > budgetPolicy.runCeiling : false;
+        const stoppedReason: "completed" | "max_steps" | "action_ceiling" | "token_ceiling" =
+          overCeiling
+            ? "token_ceiling"
+            : stopCause === "max_steps"
+              ? "max_steps"
+              : result.reason?.startsWith("The run reached its tool-call limit")
+                ? "action_ceiling"
+                : "completed";
         const summary =
           (result.usedFallback && result.output !== undefined
             ? typeof result.output === "string"
@@ -478,8 +554,13 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
             : "") ||
           result.reason ||
           "Run completed";
+        const finalStopCause = overCeiling ? "budget_exhausted" : result.stopCause;
+        const finalSummary = overCeiling
+          ? result.finalText.trim() ||
+            `This run hit its cost ceiling (${totalTokens} of ${budgetPolicy?.runCeiling} tokens).`
+          : summary;
         const base = assertOrchestrateOutput({
-          summary,
+          summary: finalSummary,
           steps,
           artifacts: artifacts.list(),
           stoppedReason,
@@ -487,7 +568,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         return {
           output: {
             ...base,
-            stopCause: result.stopCause,
+            stopCause: finalStopCause,
             ...(result.reason ? { stopReason: result.reason } : {}),
             ...(result.output !== undefined ? { structuredOutput: result.output } : {}),
             ...(result.usedFallback ? { usedFallback: true } : {}),

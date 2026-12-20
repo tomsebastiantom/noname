@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { createArtifactCollector } from "../artifacts";
 import type { AgentCapabilityRuntime } from "../capabilities/runtime";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { createTokenAccumulator } from "../context";
-import { createArtifactCollector } from "../mastra/artifacts";
 import { createNativeCapabilityTools } from "./tools";
 
 const RUN_ID = "33333333-3333-4333-8333-333333333333";
@@ -114,6 +114,28 @@ describe("AR-C1 capability-derived native tools", () => {
     });
     const outcome = await result.tools[0]?.execute({ documentId: "d1" });
     expect(outcome).toMatchObject({ kind: "abort", error: { type: "authorization" } });
+  });
+
+  it("treats a never-granted capability as a denied result but an unknown reason as fail-closed", async () => {
+    const notGranted = toolset({
+      invocation: runtime({
+        runAuthority: async () => ({ allowed: false, reason: "capability_not_granted" }) as never,
+      }),
+    });
+    expect(await notGranted.tools[0]?.execute({ documentId: "d1" })).toMatchObject({
+      kind: "denied",
+      result: { allowed: false, denied: true, reason: "capability_not_granted" },
+    });
+
+    const unknown = toolset({
+      invocation: runtime({
+        runAuthority: async () => ({ allowed: false, reason: "mystery_denial" }) as never,
+      }),
+    });
+    expect(await unknown.tools[0]?.execute({ documentId: "d1" })).toMatchObject({
+      kind: "abort",
+      error: { type: "authorization" },
+    });
   });
 
   it("turns a policy denial into a payload-free denied result", async () => {

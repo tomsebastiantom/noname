@@ -142,6 +142,7 @@ describe("internal run invocation seam (AR-B1)", () => {
 
     expect(result).toEqual({
       ok: true,
+      idempotencyKey: "idem-1",
       result: {
         input: { title: "Hello" },
         actor: actor(),

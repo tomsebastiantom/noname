@@ -107,13 +107,17 @@ export interface TruncationResult {
   messages: CanonicalMessage[];
   truncated: boolean;
   removed: number;
+  /** True when the newest turn plus system prompt cannot fit the bound; the caller must fail closed. */
+  overflow: boolean;
 }
 
 /**
- * Explicit, bounded truncation: drop the oldest non-system turn groups until the serialised
- * transcript fits `maxChars`, then prepend a deterministic marker. The newest turn is never split
- * from its tool results. Because the marker records the omission, a truncated transcript never
- * masquerades as the complete conversation.
+ * Explicit, bounded truncation. Drop the oldest non-system turn groups, keeping each assistant
+ * tool call with its tool results, until the serialised transcript (including the marker) fits
+ * `maxChars`. If even the newest turn does not fit, replace its oversized payloads (text, tool
+ * arguments/results, reasoning) with explicit truncation markers. If the bound still cannot be
+ * met (for example a huge system prompt), return `overflow: true`; the loop then fails closed
+ * instead of sending an unbounded transcript.
  */
 export function truncateTranscript(
   messages: readonly CanonicalMessage[],
@@ -122,28 +126,125 @@ export function truncateTranscript(
   const limit = Math.max(1, Math.floor(options.maxChars));
   const current = cloneTranscript(messages);
   if (serializedSize(current) <= limit) {
-    return { messages: current, truncated: false, removed: 0 };
+    return { messages: current, truncated: false, removed: 0, overflow: false };
   }
 
   const systemMessages = current.filter((entry) => entry.role === "system");
   const rest = current.filter((entry) => entry.role !== "system");
   const groups = turnGroups(rest);
+  const marker = (removed: number, compacted: boolean): CanonicalMessage =>
+    message(
+      "user",
+      `[transcript truncated: ${removed} earlier turn group(s) omitted${
+        compacted ? "; newest payload abbreviated" : ""
+      }]`,
+    );
+  const build = (removed: number, groupList: CanonicalMessage[][], compacted = false) => [
+    ...systemMessages,
+    marker(removed, compacted),
+    ...groupList.flat(),
+  ];
+
   let removed = 0;
   while (groups.length > 1) {
-    const candidate = [...systemMessages, ...groups.slice(1).flat()];
-    if (serializedSize(candidate) <= limit) break;
     groups.shift();
     removed += 1;
+    if (serializedSize(build(removed, groups)) <= limit) break;
   }
-  // If even the newest group is over the limit, keep it: a tool result must not be cut in half.
-  const kept = [...systemMessages, ...groups.flat()];
-  if (removed === 0) {
-    return { messages: kept, truncated: true, removed: 0 };
+
+  const kept = groups.flat();
+  let next = [...systemMessages, marker(removed, false), ...kept];
+  let compacted = false;
+  let steps = 0;
+  while (serializedSize(next) > limit) {
+    if (steps >= 200) return { messages: next, truncated: true, removed, overflow: true };
+    steps += 1;
+    const changed = shrinkLargestPayload(kept, 0);
+    if (!changed) return { messages: next, truncated: true, removed, overflow: true };
+    compacted = true;
+    next = [...systemMessages, marker(removed, compacted), ...kept];
   }
-  const marker: CanonicalMessage = message(
-    "user",
-    `[transcript truncated: ${removed} earlier turn group(s) omitted]`,
+  return { messages: next, truncated: true, removed, overflow: false };
+}
+
+function payloadSize(value: unknown): number {
+  try {
+    return JSON.stringify(value)?.length ?? 0;
+  } catch (cause) {
+    void cause;
+    return 0;
+  }
+}
+
+const TRUNCATED_MARKER = { __transcript_truncated: true } as const;
+
+function alreadyTruncated(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "__transcript_truncated" in (value as Record<string, unknown>)
   );
-  const next = [...systemMessages, marker, ...groups.flat()];
-  return { messages: next, truncated: true, removed };
+}
+
+/** Shrink the largest shrinkable non-system part by half (or replace it with a marker). */
+function shrinkLargestPayload(messages: CanonicalMessage[], firstNonSystem: number): boolean {
+  let best: { messageIndex: number; partIndex: number; size: number } | undefined;
+  for (let messageIndex = firstNonSystem; messageIndex < messages.length; messageIndex += 1) {
+    const entry = messages[messageIndex];
+    if (!entry) continue;
+    for (let partIndex = 0; partIndex < entry.content.length; partIndex += 1) {
+      const part = entry.content[partIndex];
+      if (!part) continue;
+      let size = 0;
+      let shrinkable = false;
+      if (part.type === "text") {
+        size = part.text.length;
+        shrinkable = part.text.length > 32 && part.text !== "[transcript payload truncated]";
+      } else if (part.type === "tool_result") {
+        if (!alreadyTruncated(part.result)) {
+          size = payloadSize(part.result);
+          shrinkable = size > 64;
+        }
+      } else if (part.type === "tool_call") {
+        if (!alreadyTruncated(part.args)) {
+          size = payloadSize(part.args);
+          shrinkable = size > 64;
+        }
+      } else if (part.type === "reasoning") {
+        size = part.text.length;
+        shrinkable = part.text.length > 0 || part.providerOptions !== undefined;
+      }
+      if (shrinkable && (!best || size > best.size)) {
+        best = { messageIndex, partIndex, size };
+      }
+    }
+  }
+  if (!best) return false;
+  const entry = messages[best.messageIndex];
+  const part = entry?.content[best.partIndex];
+  if (!entry || !part) return false;
+  if (part.type === "text") {
+    part.text = `${part.text.slice(0, Math.max(0, Math.floor(part.text.length / 2)))}…[truncated]`;
+    return true;
+  }
+  if (part.type === "tool_result") {
+    part.result = {
+      ...TRUNCATED_MARKER,
+      originalChars: payloadSize(part.result),
+    };
+    return true;
+  }
+  if (part.type === "tool_call") {
+    part.args = {
+      ...TRUNCATED_MARKER,
+      originalChars: payloadSize(part.args),
+    };
+    return true;
+  }
+  if (part.type === "reasoning") {
+    // A truncated thinking block with its original signature would be invalid; drop it instead.
+    entry.content.splice(best.partIndex, 1);
+    return true;
+  }
+  return false;
 }

@@ -5,7 +5,7 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import { invokeCapabilityForRun } from "../../capabilities";
 import { firstSliceCatalogueForRun } from "../capabilities/first-slice";
 import type { AgentCapabilityRuntime } from "../capabilities/runtime";
-import type { AgentToolDeps, AgentToolScope } from "../mastra/tools/registry";
+import type { AgentToolDeps, AgentToolScope } from "../tool-deps";
 import type { LoopTool, LoopToolEffect, LoopToolOutcome } from "./loop";
 
 /**
@@ -17,20 +17,24 @@ import type { LoopTool, LoopToolEffect, LoopToolOutcome } from "./loop";
  * capability's `authorize`/idempotency/live-revocation tail is the same one HTTP/MCP use.
  */
 
-const AUTHORITY_FAILURE_REASONS = new Set([
-  "run authority not configured",
-  "run authority lookup failed",
-  "run_not_found",
-  "authority_snapshot_missing",
+const POLICY_DENIAL_REASONS = new Set([
+  "capability scopes are not bound to a stored grant",
+  "public actor is not valid for a run",
+  "capability policy is incomplete",
   "capability_not_granted",
-  "revoked",
-  "revocation_check_failed",
-  "run context does not match the stored run",
+  "unknown capability",
+  "resource authorization failed",
+  "missing idempotency key",
+  "derived idempotency key refused for anonymous caller",
+  "idempotency key too long",
+  "Idempotency-Key was already used for a different request",
+  "A request with this Idempotency-Key is already in progress",
 ]);
 
 /** Seam denials that mean the run's authority itself is gone — these abort, never feed the model. */
 export function isAuthorityFailure(reason: string | undefined): boolean {
-  return reason !== undefined && AUTHORITY_FAILURE_REASONS.has(reason);
+  if (reason === undefined) return false;
+  return !POLICY_DENIAL_REASONS.has(reason);
 }
 
 function refusal(toolId: string, reason: string, status?: number) {
@@ -163,7 +167,20 @@ export function createNativeCapabilityTools(input: {
             },
           };
         }
-        if (result.ok) return { kind: "result", result: result.result };
+        if (result.ok) {
+          const trace =
+            resolved.actor.grantId || result.idempotencyKey
+              ? {
+                  ...(resolved.actor.grantId ? { grantId: resolved.actor.grantId } : {}),
+                  ...(result.idempotencyKey ? { idempotencyKey: result.idempotencyKey } : {}),
+                }
+              : undefined;
+          return {
+            kind: "result" as const,
+            result: result.result,
+            ...(trace ? { trace } : {}),
+          };
+        }
         const reason = result.denial.reason;
         if (isAuthorityFailure(reason)) {
           return {
@@ -175,12 +192,17 @@ export function createNativeCapabilityTools(input: {
           };
         }
         if (reason === "resource authorization failed" && entry.authorizationRefusal) {
-          return { kind: "denied", result: entry.authorizationRefusal(args) };
+          return {
+            kind: "denied",
+            result: entry.authorizationRefusal(args),
+            ...(resolved.actor.grantId ? { trace: { grantId: resolved.actor.grantId } } : {}),
+          };
         }
         // Policy/extension/idempotency denial: payload-free model-visible refusal, loop continues.
         return {
           kind: "denied",
           result: refusal(toolId, reason ?? "capability_denied", result.denial.status),
+          ...(resolved.actor.grantId ? { trace: { grantId: resolved.actor.grantId } } : {}),
         };
       },
     });

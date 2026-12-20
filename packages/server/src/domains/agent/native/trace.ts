@@ -45,6 +45,10 @@ function safeHandle(fn: () => TraceSpanHandle | undefined, where: string): LoopS
                 ...(input.args !== undefined ? { args: input.args } : {}),
                 ...(input.result !== undefined ? { result: input.result } : {}),
                 ...(input.error !== undefined ? { error: input.error } : {}),
+                ...(input.grantId !== undefined ? { grantId: input.grantId } : {}),
+                ...(input.idempotencyKey !== undefined
+                  ? { idempotencyKey: input.idempotencyKey }
+                  : {}),
                 ...(input.metadata ? { metadata: input.metadata } : {}),
               }
             : {};

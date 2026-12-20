@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createAiSdkTransport } from "./adapters/ai-sdk";
 import {
   backoffDelay,
   createModelGateway,
@@ -146,11 +147,15 @@ describe("AR-C1 model gateway", () => {
           retryAfterMs: 60_000,
         }),
       },
-      { text: "should not happen" },
+      { text: "after backoff" },
     ]);
-    await expect(longRetryAfter.gw.generate(request())).rejects.toBeInstanceOf(ModelGatewayError);
-    expect(longRetryAfter.requests).toHaveLength(1);
-    expect(longRetryAfter.sleeps).toEqual([]);
+    const afterLongRetryAfter = await longRetryAfter.gw.generate(request());
+    expect(afterLongRetryAfter.message.content[0]).toEqual({
+      type: "text",
+      text: "after backoff",
+    });
+    expect(longRetryAfter.requests).toHaveLength(2);
+    expect(longRetryAfter.sleeps).toEqual([100]);
   });
 
   it("respects the attempt cap and records every failed attempt", async () => {
@@ -348,5 +353,55 @@ describe("AR-C1 model gateway", () => {
     );
     expect(parseModelSpec("openai/gpt-test")).toEqual({ provider: "openai", model: "gpt-test" });
     expect(backoffDelay(2, { ...DEFAULT_RETRY_POLICY, jitterRatio: 0 }, () => 0)).toBe(1000);
+    expect(isRetryableError({ type: "provider_error", message: "x", status: 501 })).toBe(true);
+    expect(isRetryableError({ type: "provider_error", message: "x", status: 599 })).toBe(true);
+    expect(
+      isRetryableError({ type: "provider_error", message: "x", status: 418, retryable: true }),
+    ).toBe(true);
+    expect(
+      isRetryableError({ type: "provider_error", message: "x", status: 400, retryable: true }),
+    ).toBe(false);
+    expect(isRetryableError({ type: "network", message: "x", retryable: true })).toBe(true);
+  });
+
+  it("surfaces usage that arrives with a transport error and charges it to the attempt", async () => {
+    const { gw } = flatGateway([
+      {
+        error: new ModelTransportError("500", {
+          type: "provider_error",
+          message: "500",
+          status: 500,
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        }),
+      },
+      { text: "ok" },
+    ]);
+    const response = await gw.generate(request());
+    expect(response.attempts).toHaveLength(2);
+    expect(response.attempts[0]?.usage).toMatchObject({ input: 10, output: 5, total: 15 });
+  });
+
+  it("retries a real AI SDK transport network failure (ECONNREFUSED) for maxAttempts", async () => {
+    let fetchCalls = 0;
+    const transport = createAiSdkTransport({
+      fetch: async () => {
+        fetchCalls += 1;
+        const error = new TypeError("fetch failed");
+        (error as Error & { cause?: unknown }).cause = { code: "ECONNREFUSED" };
+        throw error;
+      },
+    });
+    const gw = createModelGateway({
+      allowedModels: ["openai/gpt-4o-mini"],
+      defaultModel: "openai/gpt-4o-mini",
+      transport,
+      retry: { maxAttempts: 3, baseDelayMs: 1, jitterRatio: 0 },
+      sleep: async () => undefined,
+      resolveCredential: async () => ({ apiKey: "test-key" }),
+    });
+    await expect(gw.generate(request())).rejects.toMatchObject({
+      attempts: expect.any(Array),
+    });
+    expect(fetchCalls).toBe(3);
   });
 });

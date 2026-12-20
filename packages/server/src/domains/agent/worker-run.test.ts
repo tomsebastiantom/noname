@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ValidationError } from "../../kernel/errors/domain-error";
+import { DomainError, ValidationError } from "../../kernel/errors/domain-error";
 import { eventBus } from "../../kernel/runtime/event-bus";
 import type { AgentTaskDTO } from "./ports";
 import { startAgentWorker } from "./worker";
@@ -419,5 +419,31 @@ describe("agent worker run plan", () => {
     );
     expect(execute).not.toHaveBeenCalled();
     expect(terminal).not.toHaveBeenCalled();
+  });
+
+  it("labels a native executor failure and carries the native stop cause", async () => {
+    const { storage } = wire({
+      agent: registeredAgent(),
+      execute: async () => {
+        throw new DomainError("bad output", "AGENT_INVALID_OUTPUT", 500, {
+          stopCause: "invalid_output",
+        });
+      },
+    });
+    await processor?.(job);
+    expect(storage.row.status).toBe("failed");
+    const output = storage.row.output as {
+      diagnostics?: { executor?: string; stopCause?: string };
+      __agentOutcome?: { status?: string; code?: string; stoppedReason?: string };
+    };
+    expect(output.diagnostics).toMatchObject({
+      executor: "native",
+      stopCause: "invalid_output",
+    });
+    expect(output.__agentOutcome).toMatchObject({
+      status: "failed",
+      code: "failed",
+      stoppedReason: "invalid_output",
+    });
   });
 });

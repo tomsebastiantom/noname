@@ -1,4 +1,4 @@
-import { Agent } from "@mastra/core/agent";
+﻿import { Agent } from "@mastra/core/agent";
 import { agentCatalogueEntry } from "@noname/contracts";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import {
@@ -10,9 +10,8 @@ import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { layoutCollabSessionOptions } from "../collab/layout-collab-session-options";
-import type { AgentTaskStorage } from "../ports";
-import { type AgentBudgetPolicy, exceedsRunCeiling, periodStart, stepDecision } from "../spend";
-
+import type { AgentExecutorLifecycleDeps } from "../executor-deps";
+import { exceedsRunCeiling, periodStart, stepDecision } from "../spend";
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
 import { createArtifactCollector } from "./artifacts";
 import { type AgentRunContext, createTokenAccumulator, parseAgentRunContext } from "./context";
@@ -22,13 +21,12 @@ import { runMockOrchestrate, shouldUseMockOrchestrate } from "./mock-orchestrate
 import { assertOrchestrateOutput, parseOrchestrateOutput } from "./orchestrate-output";
 import { buildOrchestrateUserPrompt, parseConversationHistory } from "./orchestrate-prompt";
 import { resolvePlannerModel } from "./resolve-planner-model";
-import type { AgentToolDeps } from "./tools/registry";
 import "./tools/modules";
 import { buildRunTools } from "./tools/registry";
 import type { OrchestrateOutput } from "./types";
 
 /**
- * The step-boundary failure that stops a run at its action ceiling (F4 §5.4).
+ * The step-boundary failure that stops a run at its action ceiling (F4 Â§5.4).
  *
  * A dedicated type, not a generic `ValidationError`: the executor must tell "the tools ran out of allowance" (a normal
  * stop, recorded as `action_ceiling`) from "the model output was wrong" (a failure).
@@ -87,21 +85,7 @@ function pushAgentTaskActivity(
  * The executor's dependencies: the tool surface (`AgentToolDeps`, owned by the seam) plus the run-lifecycle ports this
  * file is the only reader of (approvals, spend, parking).
  */
-export interface MastraExecutorDeps extends AgentToolDeps {
-  /** Human tool approvals for this run (SRV-EX-08). Absent → no approval-guarded tool may run. */
-  approvals?: Pick<AgentTaskStorage, "approvedTools"> &
-    Partial<Pick<AgentTaskStorage, "rejectedTools">>;
-  /** The tenant's spend policy, so the per-run ceiling is the tenant's own (SRV-EX-09). */
-  budget?: {
-    policy(orgId: string): Promise<AgentBudgetPolicy>;
-    /** Tokens the org spent since an instant; the step hook asks this rather than caching a total (SRV-EX-09). */
-    spendSince?(orgId: string, since: Date): Promise<number>;
-  };
-  /** Parking a run that is waiting for a human decision, and the resume that follows (SRV-EX-08). */
-  taskStatus?: {
-    parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<boolean>;
-  };
-}
+export interface MastraExecutorDeps extends AgentExecutorLifecycleDeps {}
 
 export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
   return {
@@ -141,7 +125,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         ...(options?.onDraft ? { drafts: options.onDraft } : {}),
       };
 
-      // F4 §5.1: the tools come from the seam, selected by the run's catalogue type. `scope` carries what one run
+      // F4 Â§5.1: the tools come from the seam, selected by the run's catalogue type. `scope` carries what one run
       // contributes (its sink, artifacts, token meter, context); `deps` carries what the deployment contributes.
       const agentType =
         typeof input.agentType === "string" && input.agentType.trim()
@@ -174,7 +158,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
       }
 
       // Park rather than proceed without the tools the caller asked for: a run told it may draft that cannot draft is a run whose output is misleading (SRV-EX-08).
-      // The trigger is the *requested* allowlist, not a guess mid-model — "this run was created to draft" is known before it starts.
+      // The trigger is the *requested* allowlist, not a guess mid-model â€” "this run was created to draft" is known before it starts.
       // Re-read immediately before the park decision so a decision that landed while the run was
       // being set up is honoured (the narrow race between this read and the park CAS is an
       // accepted residual recorded in docs/progress/L71.md).
@@ -276,7 +260,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
 
         let effectiveActiveTools = activeTools;
         if (layoutSpecJson) {
-          // Spec is in the system prompt — skip discovery tools so the planner patches immediately.
+          // Spec is in the system prompt â€” skip discovery tools so the planner patches immediately.
           effectiveActiveTools = activeTools.filter(
             (name) => name !== "readDocument" && name !== "listFolderDocuments",
           );
@@ -326,14 +310,14 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
 
         await options?.onProgress?.(
           assertOrchestrateOutput({
-            summary: `Planning with ${modelSpec}…`,
+            summary: `Planning with ${modelSpec}â€¦`,
             steps: [],
             artifacts: [],
             stoppedReason: "completed",
           }) as unknown as Record<string, unknown>,
         );
 
-        // F4 §5.4, enforcement point 3: the per-agent action cap. The worker resolved the ceiling once (point 2) and
+        // F4 Â§5.4, enforcement point 3: the per-agent action cap. The worker resolved the ceiling once (point 2) and
         // recorded it on the run; counting happens here because this is the only place that sees every tool call.
         const actionCeiling =
           typeof input.actionCeiling === "number" && Number.isFinite(input.actionCeiling)
@@ -412,7 +396,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
             summary = `This run hit its cost ceiling (${tokensSoFar} of ${budgetPolicy.runCeiling} tokens). Clear chat and send a smaller edit.`;
           } else if (stoppedReason === "max_steps") {
             summary =
-              "Reached the step limit before applying the edit. Clear chat and try again — the layout spec is already loaded.";
+              "Reached the step limit before applying the edit. Clear chat and try again â€” the layout spec is already loaded.";
           } else if (!patchedLayout && prompt.toLowerCase().includes("sale")) {
             summary =
               "Could not apply the layout change this run. Clear chat and send the edit again.";

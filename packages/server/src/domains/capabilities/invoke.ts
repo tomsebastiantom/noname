@@ -55,7 +55,7 @@ export type CapabilityDenial = {
 };
 
 export type CapabilityInvocationResult =
-  | { ok: true; result: unknown }
+  | { ok: true; result: unknown; idempotencyKey?: string }
   | { ok: false; denial: CapabilityDenial };
 
 /** Is this actor a member of this resolved organization? Injected so tests need no IdP. */
@@ -488,7 +488,11 @@ async function executeCapability(
     );
     if (claim.kind === "replay") {
       void emitOutcome(scope, name, "allowed", 200);
-      return { ok: true, result: claim.result };
+      return {
+        ok: true,
+        result: claim.result,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      };
     }
     if (claim.kind === "conflict") {
       return deny(scope, name, 409, "Idempotency-Key was already used for a different request");
@@ -505,7 +509,7 @@ async function executeCapability(
       await scope.deps.idempotency.complete(scope.orgId, name, idempotencyKey, claimToken, result);
     }
     void emitOutcome(scope, name, "allowed", 200);
-    return { ok: true, result };
+    return { ok: true, result, ...(idempotencyKey ? { idempotencyKey } : {}) };
   } catch (cause) {
     if (usesIdempotency && claimToken && scope.deps.idempotency) {
       await scope.deps.idempotency.fail(scope.orgId, name, idempotencyKey, claimToken, {

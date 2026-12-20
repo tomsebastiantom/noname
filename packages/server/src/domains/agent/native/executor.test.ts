@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import { createNativeAgentExecutor, type NativeAgentExecutorDeps } from "./executor";
+import { createTraceStore, type TraceObservation } from "../../traces";
+import {
+  createNativeAgentExecutor,
+  type NativeAgentExecutorDeps,
+  resolveNativeRunTraceContext,
+} from "./executor";
+import { createModelGateway } from "./gateway";
 import {
   type ModelCallRequest,
   type ModelGateway,
   ModelGatewayError,
   type ModelResponse,
+  ModelTransportError,
 } from "./types";
 import { normalizeProviderUsage } from "./usage";
 
@@ -88,6 +95,79 @@ function runInput(overrides: Record<string, unknown> = {}) {
 }
 
 describe("AR-C1 native executor", () => {
+  it("uses the D1-carried workflow child trace as the run context, not as a parent", () => {
+    const childRun = "33333333-3333-4333-8333-333333333333";
+    const parentRun = "44444444-4444-4444-8444-444444444444";
+    const carried = {
+      traceId: "a".repeat(32),
+      spanId: "b".repeat(16),
+      parentSpanId: "c".repeat(16),
+      runId: childRun,
+      rootRunId: parentRun,
+      parentRunId: parentRun,
+    };
+    const resolved = resolveNativeRunTraceContext({ taskId: childRun, workflowTrace: carried });
+    expect(resolved).toMatchObject({
+      traceId: carried.traceId,
+      spanId: carried.spanId,
+      parentSpanId: carried.parentSpanId,
+      runId: childRun,
+      rootRunId: parentRun,
+      parentRunId: parentRun,
+    });
+    expect(
+      resolveNativeRunTraceContext({
+        taskId: "55555555-5555-4555-8555-555555555555",
+        workflowTrace: carried,
+      }),
+    ).toBeNull();
+    const root = resolveNativeRunTraceContext({ taskId: childRun, workflowTrace: null });
+    expect(root?.runId).toBe(childRun);
+    expect(root?.rootRunId).toBe(childRun);
+  });
+
+  it("writes workflow-child spans under the carried D1 trace instead of failing parent validation", async () => {
+    const childRun = "33333333-3333-4333-8333-333333333333";
+    const parentRun = "44444444-4444-4444-8444-444444444444";
+    const carried = {
+      traceId: "a".repeat(32),
+      spanId: "b".repeat(16),
+      parentSpanId: "c".repeat(16),
+      runId: childRun,
+      rootRunId: parentRun,
+      parentRunId: parentRun,
+    };
+    const observations: TraceObservation[] = [];
+    const store = createTraceStore({
+      sink: {
+        async append(batch) {
+          observations.push(...batch);
+        },
+      },
+      flushIntervalMs: 0,
+    });
+    const executor = createNativeAgentExecutor(
+      deps({ gateway: gatewayReturning("done"), trace: store }),
+    );
+    await executor.execute(
+      "org-1",
+      "orchestrate",
+      "build it",
+      runInput({
+        taskId: childRun,
+        registeredAgentId: "66666666-6666-4666-8666-666666666666",
+        __workflowTrace: carried,
+      }),
+    );
+    await store.flush();
+    await store.close();
+    const runSpan = observations.find((entry) => entry.kind === "run");
+    expect(runSpan?.traceId).toBe(carried.traceId);
+    expect(runSpan?.runId).toBe(childRun);
+    expect(runSpan?.parentRunId).toBe(parentRun);
+    expect(runSpan?.parentSpanId).toBe(carried.parentSpanId);
+  });
+
   it("declares orchestrate only and returns the worker's AgentToolResult shape with stop cause", async () => {
     const gateway = gatewayReturning("Built the page");
     const executor = createNativeAgentExecutor(deps({ gateway }));
@@ -167,7 +247,7 @@ describe("AR-C1 native executor", () => {
         gateway,
         budgetLedger: {
           reserve: async () => ({ ok: false, reason: "budget_exhausted" }),
-          consume: async () => undefined,
+          consume: async () => ({ ok: true as const }),
           release: async () => undefined,
         },
       }),
@@ -231,5 +311,105 @@ describe("AR-C1 native executor", () => {
       if (previous === undefined) process.env.AGENT_ORCHESTRATE_ENABLED = "";
       else process.env.AGENT_ORCHESTRATE_ENABLED = previous;
     }
+  });
+
+  it("offers only capabilities the run holds and passes only those to the grant re-check", async () => {
+    const gateway = gatewayReturning("done");
+    const checkGrant = vi.fn(async () => ({ ok: true }));
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        resolveGrantedCapabilities: async () => ["documents.read"],
+        checkGrant,
+      }),
+    );
+    const result = await executor.execute(
+      "org-1",
+      "orchestrate",
+      "build it",
+      runInput({ allowedTools: ["readDocument", "readContentInventory"] }),
+    );
+    expect(result.tokens).toBe(7);
+    expect(gateway.requests[0]?.tools.map((tool) => tool.name)).toEqual(["readDocument"]);
+    expect(checkGrant).toHaveBeenCalledWith(
+      expect.objectContaining({ capabilityNames: ["documents.read"] }),
+    );
+  });
+
+  it("attributes a fallback model success to the successful attempt, not the primary spec", async () => {
+    let calls = 0;
+    const gateway = createModelGateway({
+      allowedModels: ["openai/gpt-primary", "anthropic/claude-fallback"],
+      defaultModel: "openai/gpt-primary",
+      retry: { maxAttempts: 1, baseDelayMs: 1 },
+      sleep: async () => undefined,
+      resolveCredential: async () => ({ apiKey: "test-key" }),
+      transport: {
+        async generate(request) {
+          calls += 1;
+          if (request.provider === "openai") {
+            throw new ModelTransportError("primary down", {
+              type: "provider_error",
+              message: "500",
+              status: 500,
+            });
+          }
+          return {
+            message: { role: "assistant", content: [{ type: "text", text: "from fallback" }] },
+            finishReason: "stop",
+            usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+          };
+        },
+      },
+    });
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        modelSpec: "openai/gpt-primary",
+        fallbackModelSpecs: ["anthropic/claude-fallback"],
+      }),
+    );
+    const result = await executor.execute("org-1", "orchestrate", "build it", runInput());
+    expect(calls).toBe(2);
+    expect(result.model).toBe("anthropic/claude-fallback");
+    expect(result.output.summary).toBe("from fallback");
+  });
+
+  it("reports a total-token run over the tenant ceiling as token_ceiling/budget_exhausted", async () => {
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayReturning("done", { input: 4, output: 3, total: 7 }),
+        budget: {
+          policy: async () => ({
+            runCeiling: 5,
+            monthlyBudget: 100,
+            warnAtPercent: 80,
+            inflightOnExhaustion: "stop",
+          }),
+        },
+      }),
+    );
+    const result = await executor.execute("org-1", "orchestrate", "build it", runInput());
+    expect(result.output).toMatchObject({
+      stoppedReason: "token_ceiling",
+      stopCause: "budget_exhausted",
+    });
+  });
+
+  it("maps a hook block to AGENT_BLOCKED with the explicit stop cause", async () => {
+    const gateway = gatewayReturning("must not run");
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        hooks: { beforeRun: () => ({ action: "block", reason: "input refused" }) },
+      }),
+    );
+    await expect(
+      executor.execute("org-1", "orchestrate", "build it", runInput()),
+    ).rejects.toMatchObject({
+      code: "AGENT_BLOCKED",
+      details: { stopCause: "stop_condition", blockedBy: "hook" },
+    });
+    expect(gateway.requests).toHaveLength(0);
   });
 });

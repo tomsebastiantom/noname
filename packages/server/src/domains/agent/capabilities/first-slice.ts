@@ -7,7 +7,7 @@ import {
   type CapabilityRegistry,
   createCapabilityRegistry,
 } from "../../capabilities";
-import type { AgentToolDeps, AgentToolScope } from "../mastra/tools/registry";
+import type { AgentToolDeps, AgentToolScope } from "../tool-deps";
 import { type AgentCapabilityMetadata, agentCapabilityDeclaration } from "./declaration";
 import {
   createGenerateContentDraftCapability,

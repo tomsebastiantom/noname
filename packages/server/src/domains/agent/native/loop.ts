@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { sanitizeModelErrorMessage } from "./gateway";
@@ -15,6 +15,7 @@ import {
   type AgentLoopTracer,
   type AgentStopCause,
   type CanonicalMessage,
+  type CanonicalPart,
   type LoopSpan,
   type LoopSpanEnd,
   type ModelAttemptLifecycle,
@@ -65,8 +66,16 @@ export const LOOP_TOOL_EFFECTS = ["read", "propose", "apply"] as const;
 export type LoopToolEffect = (typeof LOOP_TOOL_EFFECTS)[number];
 
 export type LoopToolOutcome =
-  | { kind: "result"; result: unknown }
-  | { kind: "denied"; result: unknown }
+  | {
+      kind: "result";
+      result: unknown;
+      trace?: { grantId?: string; idempotencyKey?: string };
+    }
+  | {
+      kind: "denied";
+      result: unknown;
+      trace?: { grantId?: string; idempotencyKey?: string };
+    }
   | { kind: "error"; error: { type: string; message: string } }
   | { kind: "abort"; error: { type: string; message: string } };
 
@@ -193,7 +202,7 @@ export interface LoopBudget {
   reserve(
     input: LoopBudgetReserveInput,
   ): Promise<
-    | { ok: true; reservationId: string }
+    | { ok: true; reservationId: string; tokens?: number }
     | { ok: false; reason: "budget_exhausted" | "unavailable"; message?: string }
   >;
   consume(input: {
@@ -204,8 +213,13 @@ export interface LoopBudget {
     provider: string;
     model: string;
     ref?: string;
-  }): Promise<void>;
+  }): Promise<
+    | { ok: true }
+    | { ok: false; reason: "budget_exhausted" | "unavailable" | "error"; message?: string }
+  >;
   release(input: { orgId: string; reservationId: string }): Promise<void>;
+  /** Release held reservations left by a crashed/reclaimed execution before reserving anew. */
+  releaseRunHolds?(input: { orgId: string; runId: string }): Promise<void>;
 }
 
 export interface StructuredOutputSpec {
@@ -218,6 +232,8 @@ export interface StructuredOutputSpec {
 export interface AgentLoopOptions {
   orgId: string;
   runId: string;
+  /** Unique per execution; keeps model reservation keys from colliding with prior settled keys. */
+  executionId?: string;
   agentType?: string | null;
   registeredAgentId?: string | null;
   gateway: ModelGateway;
@@ -308,6 +324,56 @@ function normalizeVerdict(raw: unknown): NormalizedVerdict | null {
     ...(typeof record.reason === "string" ? { reason: record.reason } : {}),
     value: record.value,
   };
+}
+
+function isProviderOptions(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isCanonicalPart(value: unknown): value is CanonicalPart {
+  if (!isProviderOptions(value)) return false;
+  const part = value as Record<string, unknown>;
+  if (part.providerOptions !== undefined && !isProviderOptions(part.providerOptions)) {
+    return false;
+  }
+  if (part.type === "text" || part.type === "reasoning") {
+    return typeof part.text === "string";
+  }
+  if (part.type === "tool_call") {
+    return typeof part.toolCallId === "string" && typeof part.toolName === "string";
+  }
+  if (part.type === "tool_result") {
+    if (typeof part.toolCallId !== "string" || typeof part.toolName !== "string") return false;
+    if (part.error !== undefined) {
+      if (!isProviderOptions(part.error)) return false;
+      const error = part.error as Record<string, unknown>;
+      if (typeof error.type !== "string" || typeof error.message !== "string") return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function isCanonicalMessage(value: unknown): value is CanonicalMessage {
+  if (!isProviderOptions(value)) return false;
+  const entry = value as Record<string, unknown>;
+  if (
+    entry.role !== "system" &&
+    entry.role !== "user" &&
+    entry.role !== "assistant" &&
+    entry.role !== "tool"
+  ) {
+    return false;
+  }
+  if (!Array.isArray(entry.content) || !entry.content.every(isCanonicalPart)) return false;
+  if (entry.providerOptions !== undefined && !isProviderOptions(entry.providerOptions)) {
+    return false;
+  }
+  return true;
+}
+
+function isCanonicalMessages(value: unknown): value is CanonicalMessage[] {
+  return Array.isArray(value) && value.every(isCanonicalMessage);
 }
 
 function summarize(value: unknown, max = 160): string | undefined {
@@ -435,6 +501,7 @@ function startSpan(
 
 interface PendingAttempt {
   reservationId?: string;
+  reservedTokens?: number;
   span?: LoopSpan;
 }
 
@@ -459,6 +526,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   const maxTranscriptChars = Math.max(1, options.maxTranscriptChars ?? 200_000);
   const reserveTokensPerAttempt = Math.max(1, options.reserveTokensPerAttempt ?? 4096);
   const cancellationPollMs = Math.max(1, options.cancellationPollMs ?? 250);
+  const executionId = options.executionId ?? randomUUID();
   const approved = new Set(options.approvedTools ?? []);
   const rejected = new Set(options.rejectedTools ?? []);
   const toolsByName = new Map(options.tools.map((tool) => [tool.name, tool]));
@@ -486,6 +554,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   let truncated = false;
   let pendingRepair = false;
   let reentry = false;
+  let reentryRetries = 0;
+  let chargedTotal = 0;
   let lastFinishReason: string | undefined;
   let lastAssistantText = "";
   let finalText = "";
@@ -513,6 +583,30 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     return new LoopStopError("failed", `Hook ${stage} failed closed: ${reason}`, {
       type: "hook_fail_closed",
       message: `Hook ${stage} failed closed`,
+    });
+  };
+
+  const releaseHold = async (reservationId: string, where: string): Promise<void> => {
+    try {
+      await options.budget?.release({ orgId: options.orgId, reservationId });
+    } catch (cause) {
+      noteSwallowed(where, cause);
+    }
+  };
+
+  const hasKnownChargeableUsage = (usage: TokenUsage): boolean =>
+    usage.total !== null || (usage.input !== null && usage.output !== null);
+
+  const budgetStopFor = (reason: string, message: string | undefined): LoopStopError => {
+    if (reason === "budget_exhausted") {
+      return new LoopStopError("budget_exhausted", message ?? "The run budget is exhausted", {
+        type: "budget_exhausted",
+        message: "The run budget is exhausted",
+      });
+    }
+    return new LoopStopError("failed", message ?? "The run budget could not be settled", {
+      type: "budget_settlement_failed",
+      message: "The run budget could not be settled",
     });
   };
 
@@ -638,9 +732,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     async beforeAttempt(context) {
       await guardBeforeCall();
       let reservationId: string | undefined;
+      let reservedTokens: number | undefined;
       if (options.budget) {
         reservationSequence += 1;
-        const idempotencyKey = `model:${options.runId}:${reservationSequence}`;
+        const idempotencyKey = `model:${options.runId}:${executionId}:${reservationSequence}`;
         let reserved: Awaited<ReturnType<LoopBudget["reserve"]>>;
         try {
           reserved = await options.budget.reserve({
@@ -675,6 +770,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           );
         }
         reservationId = reserved.reservationId;
+        reservedTokens = reserved.tokens ?? reserveTokensPerAttempt;
       }
       const span = startSpan(
         options.tracer?.startModelAttempt
@@ -695,6 +791,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       );
       pendingAttempts.set(`${context.spec}:${context.attempt}`, {
         ...(reservationId ? { reservationId } : {}),
+        ...(reservedTokens !== undefined ? { reservedTokens } : {}),
         ...(span ? { span } : {}),
       });
     },
@@ -704,6 +801,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       const key = `${outcome.spec}:${outcome.attempt}`;
       const pending = pendingAttempts.get(key);
       pendingAttempts.delete(key);
+      const knownUsage = hasKnownChargeableUsage(outcome.usage);
+      const reached = outcome.reachedModel ?? outcome.status === "ok";
+      const tokensToCharge = knownUsage
+        ? chargeableTokens(outcome.usage)
+        : reached
+          ? (pending?.reservedTokens ?? reserveTokensPerAttempt)
+          : 0;
       await safeEnd(
         pending?.span,
         {
@@ -713,29 +817,51 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           ...(outcome.error
             ? { error: { type: outcome.error.type, message: outcome.error.message } }
             : {}),
+          metadata: {
+            usageKnown: knownUsage,
+            reachedModel: reached,
+            chargedTokens: tokensToCharge,
+            chargedEstimate: !knownUsage && reached,
+          },
         },
         "agent.native.loop#model-span-end",
       );
-      if (!pending?.reservationId || !options.budget) return;
+      if (!pending?.reservationId || !options.budget) {
+        chargedTotal += chargeableTokens(outcome.usage);
+        return;
+      }
       try {
-        const tokens = chargeableTokens(outcome.usage);
-        if (outcome.status === "ok" || tokens > 0) {
-          await options.budget.consume({
+        if (outcome.status === "ok" || reached || tokensToCharge > 0) {
+          const settled = await options.budget.consume({
             orgId: options.orgId,
             reservationId: pending.reservationId,
-            tokens,
+            tokens: tokensToCharge,
             costMicros: 0,
             provider: outcome.provider,
             model: outcome.model,
             ref: `iteration:${activeIteration}:attempt:${outcome.attempt}:${outcome.status}`,
           });
+          if (!settled.ok) {
+            await releaseHold(
+              pending.reservationId,
+              "agent.native.loop#budget-release-after-consume",
+            );
+            throw budgetStopFor(settled.reason, settled.message);
+          }
+          chargedTotal += tokensToCharge;
         } else {
-          await options.budget.release({
-            orgId: options.orgId,
-            reservationId: pending.reservationId,
-          });
+          await releaseHold(pending.reservationId, "agent.native.loop#budget-release");
         }
       } catch (cause) {
+        if (cause instanceof LoopStopError) throw cause;
+        const code =
+          typeof cause === "object" && cause !== null && "code" in cause
+            ? String((cause as { code?: unknown }).code)
+            : "";
+        await releaseHold(pending.reservationId, "agent.native.loop#budget-release-after-error");
+        if (code === "BUDGET_EXCEEDED") {
+          throw budgetStopFor("budget_exhausted", undefined);
+        }
         noteSwallowed("agent.native.loop#budget-settle", cause);
         throw new LoopStopError("failed", "The run budget could not be settled", {
           type: "budget_settlement_failed",
@@ -802,7 +928,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     }
   };
 
-  const executeToolCall = async (call: ToolCall, _index: number): Promise<ToolCallResult> => {
+  const executeToolCall = async (call: ToolCall): Promise<ToolCallResult> => {
     const startedAt = now();
     const startedIso = new Date(startedAt).toISOString();
     const tool = toolsByName.get(call.toolName);
@@ -822,24 +948,31 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       "agent.native.loop#tool-span-start",
     );
 
+    let spanClosed = false;
+    const closeSpan = async (end: LoopSpanEnd): Promise<void> => {
+      if (spanClosed) return;
+      spanClosed = true;
+      await safeEnd(span, end, "agent.native.loop#tool-span-end");
+    };
     const finish = async (result: ToolCallResult): Promise<ToolCallResult> => {
-      await safeEnd(
-        span,
-        {
-          status: result.record.status === "ok" ? "ok" : "error",
-          args: call.args,
-          result:
-            result.outcome.kind === "result" || result.outcome.kind === "denied"
-              ? result.outcome.result
-              : undefined,
-          ...(result.outcome.kind === "error" || result.outcome.kind === "abort"
-            ? { error: result.outcome.error }
-            : {}),
-          ...(tool?.capabilityName ? { metadata: { capabilityId: tool.capabilityName } } : {}),
-        },
-        "agent.native.loop#tool-span-end",
-      );
-      steps.push(result.record);
+      const trace =
+        result.outcome.kind === "result" || result.outcome.kind === "denied"
+          ? result.outcome.trace
+          : undefined;
+      await closeSpan({
+        status: result.record.status === "ok" ? "ok" : "error",
+        args: call.args,
+        result:
+          result.outcome.kind === "result" || result.outcome.kind === "denied"
+            ? result.outcome.result
+            : undefined,
+        ...(result.outcome.kind === "error" || result.outcome.kind === "abort"
+          ? { error: result.outcome.error }
+          : {}),
+        ...(trace?.grantId ? { grantId: trace.grantId } : {}),
+        ...(trace?.idempotencyKey ? { idempotencyKey: trace.idempotencyKey } : {}),
+        ...(tool?.capabilityName ? { metadata: { capabilityId: tool.capabilityName } } : {}),
+      });
       return result;
     };
 
@@ -852,7 +985,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       ...(tool ? { tool } : {}),
       outcome,
       record: {
-        index: steps.length,
+        index: 0,
         tool: call.toolName,
         status,
         startedAt: startedIso,
@@ -866,94 +999,52 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       modelMessage,
     });
 
-    if (!tool) {
-      const outcome: LoopToolOutcome = {
-        kind: "error",
-        error: {
-          type: "unknown_tool",
-          message: `Tool "${call.toolName}" is not available. Available tools: ${
-            offeredNames.length > 0 ? offeredNames.join(", ") : "(none)"
-          }`,
-        },
-      };
-      return finish(
-        await Promise.resolve(
-          record("error", outcome, {
-            toolCallId: call.toolCallId,
-            toolName: call.toolName,
-            result: null,
-            error: outcome.error,
-          }),
-        ),
-      );
-    }
-
-    const offered = tool.approval !== "human" || approved.has(tool.name);
-    if (!offered) {
-      if (rejected.has(tool.name)) {
-        const outcome: LoopToolOutcome = {
-          kind: "denied",
-          result: { allowed: false, denied: true, reason: "approval_rejected", tool: tool.name },
-        };
-        return finish(
-          record("denied", outcome, {
-            toolCallId: call.toolCallId,
-            toolName: call.toolName,
-            result: outcome.result,
-          }),
-        );
-      }
-      throw new LoopStopError("approval_required", `Tool "${tool.name}" requires approval`);
-    }
-
-    let parsed = parseToolArguments(call.args);
-    if (!parsed.ok) {
-      const outcome: LoopToolOutcome = {
-        kind: "error",
-        error: { type: parsed.type, message: parsed.message },
-      };
-      return finish(
-        record("error", outcome, {
-          toolCallId: call.toolCallId,
-          toolName: call.toolName,
-          result: null,
-          error: outcome.error,
-        }),
-      );
-    }
-
-    // Before-tool hook (a retry re-invokes the hook, bounded; it never executes the tool twice).
-    let hookRetries = 0;
-    for (;;) {
-      const verdict = await evaluateHook("before-tool", options.hooks?.beforeTool, {
-        ...baseState(),
-        tool,
-        call,
-        args: parsed.args,
-        executionAttempt: hookRetries,
-      });
-      if (verdict.action === "allow" || verdict.action === "approve") break;
-      if (verdict.action === "retry") {
-        if (hookRetries >= maxHookRetries)
-          throw recordHookFailure("before-tool", "retry budget exhausted");
-        hookRetries += 1;
-        continue;
-      }
-      if (verdict.action === "block") {
-        throw new LoopStopError("stop_condition", verdict.reason ?? "Tool call blocked by hook");
-      }
-      const replacement = parsePlainObject(verdict.value);
-      if (!replacement || !("args" in replacement)) {
-        throw recordHookFailure("before-tool", "replace is missing args");
-      }
-      parsed = parseToolArguments(replacement.args);
-      if (!parsed.ok) throw recordHookFailure("before-tool", "replacement arguments are invalid");
-      // Re-validate after replacement before the tool sees anything.
-      const validated = tool.validate(parsed.args);
-      if (!validated.ok) {
+    const run = async (): Promise<ToolCallResult> => {
+      if (!tool) {
         const outcome: LoopToolOutcome = {
           kind: "error",
-          error: { type: "invalid_arguments", message: validated.message },
+          error: {
+            type: "unknown_tool",
+            message: `Tool "${call.toolName}" is not available. Available tools: ${
+              offeredNames.length > 0 ? offeredNames.join(", ") : "(none)"
+            }`,
+          },
+        };
+        return finish(
+          await Promise.resolve(
+            record("error", outcome, {
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              result: null,
+              error: outcome.error,
+            }),
+          ),
+        );
+      }
+
+      const offered = tool.approval !== "human" || approved.has(tool.name);
+      if (!offered) {
+        if (rejected.has(tool.name)) {
+          const outcome: LoopToolOutcome = {
+            kind: "denied",
+            result: { allowed: false, denied: true, reason: "approval_rejected", tool: tool.name },
+          };
+          return finish(
+            record("denied", outcome, {
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              result: outcome.result,
+            }),
+          );
+        }
+        throw new LoopStopError("approval_required", `Tool "${tool.name}" requires approval`);
+      }
+
+      let parsed = parseToolArguments(call.args);
+      if (!parsed.ok) {
+        const outcome: LoopToolOutcome = {
+          kind: "error",
+          error: { type: parsed.type, message: parsed.message },
         };
         return finish(
           record("error", outcome, {
@@ -964,124 +1055,198 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           }),
         );
       }
-      break;
-    }
 
-    const validatedArgs = tool.validate(parsed.args);
-    if (!validatedArgs.ok) {
-      const outcome: LoopToolOutcome = {
-        kind: "error",
-        error: { type: "invalid_arguments", message: validatedArgs.message },
-      };
-      return finish(
-        record("error", outcome, {
-          toolCallId: call.toolCallId,
-          toolName: call.toolName,
-          result: null,
-          error: outcome.error,
-        }),
-      );
-    }
+      // Before-tool hook (a retry re-invokes the hook, bounded; it never executes the tool twice).
+      let hookRetries = 0;
+      for (;;) {
+        const verdict = await evaluateHook("before-tool", options.hooks?.beforeTool, {
+          ...baseState(),
+          tool,
+          call,
+          args: parsed.args,
+          executionAttempt: hookRetries,
+        });
+        if (verdict.action === "allow" || verdict.action === "approve") break;
+        if (verdict.action === "retry") {
+          if (hookRetries >= maxHookRetries)
+            throw recordHookFailure("before-tool", "retry budget exhausted");
+          hookRetries += 1;
+          continue;
+        }
+        if (verdict.action === "block") {
+          const blocked = verdict.reason ?? "Tool call blocked by hook";
+          throw new LoopStopError("stop_condition", blocked, {
+            type: "hook_blocked",
+            message: blocked,
+          });
+        }
+        const replacement = parsePlainObject(verdict.value);
+        if (!replacement || !("args" in replacement)) {
+          throw recordHookFailure("before-tool", "replace is missing args");
+        }
+        parsed = parseToolArguments(replacement.args);
+        if (!parsed.ok) throw recordHookFailure("before-tool", "replacement arguments are invalid");
+        // Re-validate after replacement before the tool sees anything.
+        const validated = tool.validate(parsed.args);
+        if (!validated.ok) {
+          const outcome: LoopToolOutcome = {
+            kind: "error",
+            error: { type: "invalid_arguments", message: validated.message },
+          };
+          return finish(
+            record("error", outcome, {
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              result: null,
+              error: outcome.error,
+            }),
+          );
+        }
+        break;
+      }
 
-    await guardBeforeCall();
-
-    let outcome: LoopToolOutcome;
-    let executionAttempt = 0;
-    for (;;) {
-      try {
-        outcome = await tool.execute(validatedArgs.value);
-      } catch (cause) {
-        noteSwallowed("agent.native.loop#tool-execution", cause);
-        outcome = {
+      const validatedArgs = tool.validate(parsed.args);
+      if (!validatedArgs.ok) {
+        const outcome: LoopToolOutcome = {
           kind: "error",
-          error: { type: "tool_execution_failed", message: "Tool execution failed" },
+          error: { type: "invalid_arguments", message: validatedArgs.message },
         };
+        return finish(
+          record("error", outcome, {
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            result: null,
+            error: outcome.error,
+          }),
+        );
+      }
+
+      await guardBeforeCall();
+
+      let outcome: LoopToolOutcome;
+      let executionAttempt = 0;
+      for (;;) {
+        try {
+          outcome = await tool.execute(validatedArgs.value);
+        } catch (cause) {
+          noteSwallowed("agent.native.loop#tool-execution", cause);
+          outcome = {
+            kind: "error",
+            error: { type: "tool_execution_failed", message: "Tool execution failed" },
+          };
+        }
+        if (outcome.kind === "abort") {
+          throw new LoopStopError("failed", outcome.error.message, outcome.error);
+        }
+        if (outcome.kind === "result" && tool.outputSchema) {
+          const checked = tool.outputSchema.safeParse(outcome.result);
+          if (!checked.success) {
+            outcome = {
+              kind: "error",
+              error: {
+                type: "invalid_tool_output",
+                message: "The tool output did not match its declared schema",
+              },
+            };
+          }
+        }
+        const after = await evaluateHook("after-tool", options.hooks?.afterTool, {
+          ...baseState(),
+          tool,
+          call,
+          args: validatedArgs.value,
+          outcome,
+          executionAttempt,
+        });
+        if (after.action === "allow" || after.action === "approve") break;
+        if (after.action === "retry") {
+          if (tool.effect !== "read") {
+            const blocked = `Hook requested a retry of non-idempotent tool "${tool.name}"`;
+            throw new LoopStopError("stop_condition", blocked, {
+              type: "hook_blocked",
+              message: blocked,
+            });
+          }
+          if (executionAttempt >= maxHookRetries) {
+            throw recordHookFailure("after-tool", "retry budget exhausted");
+          }
+          executionAttempt += 1;
+          continue;
+        }
+        if (after.action === "block") {
+          const blocked = after.reason ?? "Tool result blocked by hook";
+          throw new LoopStopError("stop_condition", blocked, {
+            type: "hook_blocked",
+            message: blocked,
+          });
+        }
+        const replacement = parsePlainObject(after.value);
+        if (!replacement || (!("result" in replacement) && !("error" in replacement))) {
+          throw recordHookFailure("after-tool", "replace is missing result or error");
+        }
+        if ("error" in replacement) {
+          const error = parsePlainObject(replacement.error);
+          if (!error || typeof error.type !== "string" || typeof error.message !== "string") {
+            throw recordHookFailure("after-tool", "replacement error is malformed");
+          }
+          outcome = { kind: "error", error: { type: error.type, message: error.message } };
+        } else {
+          outcome = {
+            kind: outcome.kind === "denied" ? "denied" : "result",
+            result: replacement.result,
+          };
+        }
+        if (outcome.kind === "result" && tool.outputSchema) {
+          const checked = tool.outputSchema.safeParse(outcome.result);
+          if (!checked.success) {
+            throw recordHookFailure("after-tool", "replacement result failed output validation");
+          }
+        }
+        break;
+      }
+
+      if (outcome.kind === "error") {
+        return finish(
+          record("error", outcome, {
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            result: null,
+            error: outcome.error,
+          }),
+        );
       }
       if (outcome.kind === "abort") {
         throw new LoopStopError("failed", outcome.error.message, outcome.error);
       }
-      if (outcome.kind === "result" && tool.outputSchema) {
-        const checked = tool.outputSchema.safeParse(outcome.result);
-        if (!checked.success) {
-          outcome = {
-            kind: "error",
-            error: {
-              type: "invalid_tool_output",
-              message: "The tool output did not match its declared schema",
-            },
-          };
-        }
-      }
-      const after = await evaluateHook("after-tool", options.hooks?.afterTool, {
-        ...baseState(),
-        tool,
-        call,
-        args: validatedArgs.value,
-        outcome,
-        executionAttempt,
-      });
-      if (after.action === "allow" || after.action === "approve") break;
-      if (after.action === "retry") {
-        if (tool.effect !== "read") {
-          throw new LoopStopError(
-            "stop_condition",
-            `Hook requested a retry of non-idempotent tool "${tool.name}"`,
-          );
-        }
-        if (executionAttempt >= maxHookRetries) {
-          throw recordHookFailure("after-tool", "retry budget exhausted");
-        }
-        executionAttempt += 1;
-        continue;
-      }
-      if (after.action === "block") {
-        throw new LoopStopError("stop_condition", after.reason ?? "Tool result blocked by hook");
-      }
-      const replacement = parsePlainObject(after.value);
-      if (!replacement || (!("result" in replacement) && !("error" in replacement))) {
-        throw recordHookFailure("after-tool", "replace is missing result or error");
-      }
-      if ("error" in replacement) {
-        const error = parsePlainObject(replacement.error);
-        if (!error || typeof error.type !== "string" || typeof error.message !== "string") {
-          throw recordHookFailure("after-tool", "replacement error is malformed");
-        }
-        outcome = { kind: "error", error: { type: error.type, message: error.message } };
-      } else {
-        outcome = {
-          kind: outcome.kind === "denied" ? "denied" : "result",
-          result: replacement.result,
-        };
-      }
-      if (outcome.kind === "result" && tool.outputSchema) {
-        const checked = tool.outputSchema.safeParse(outcome.result);
-        if (!checked.success) {
-          throw recordHookFailure("after-tool", "replacement result failed output validation");
-        }
-      }
-      break;
-    }
-
-    if (outcome.kind === "error") {
       return finish(
-        record("error", outcome, {
+        record(outcome.kind === "denied" ? "denied" : "ok", outcome, {
           toolCallId: call.toolCallId,
           toolName: call.toolName,
-          result: null,
-          error: outcome.error,
+          result: outcome.result,
         }),
       );
+    };
+    try {
+      return await run();
+    } catch (cause) {
+      const stop = cause instanceof LoopStopError ? cause : undefined;
+      await closeSpan({
+        status: stop?.stopCause === "cancelled" ? "cancelled" : "error",
+        args: call.args,
+        error: stop?.info
+          ? { type: stop.info.type, message: stop.info.message }
+          : {
+              type:
+                stop?.stopCause === "approval_required" ? "approval_required" : "tool_call_stopped",
+              message:
+                cause instanceof Error
+                  ? sanitizeModelErrorMessage(cause.message)
+                  : "Tool call stopped",
+            },
+        ...(tool?.capabilityName ? { metadata: { capabilityId: tool.capabilityName } } : {}),
+      });
+      throw cause;
     }
-    if (outcome.kind === "abort") {
-      throw new LoopStopError("failed", outcome.error.message, outcome.error);
-    }
-    return finish(
-      record(outcome.kind === "denied" ? "denied" : "ok", outcome, {
-        toolCallId: call.toolCallId,
-        toolName: call.toolName,
-        result: outcome.result,
-      }),
-    );
   };
 
   const executeBatch = async (calls: readonly ToolCall[]): Promise<ToolCallResult[]> => {
@@ -1090,11 +1255,19 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       return Boolean(tool && (tool.approval === "human" || tool.effect !== "read"));
     });
     const results = new Array<ToolCallResult | undefined>(calls.length);
+    let firstError: unknown;
+    let failed = false;
     if (needsSequential || maxParallelTools === 1) {
       for (let index = 0; index < calls.length; index += 1) {
         const call = calls[index];
         if (!call) continue;
-        results[index] = await executeToolCall(call, index);
+        try {
+          results[index] = await executeToolCall(call);
+        } catch (cause) {
+          firstError = cause;
+          failed = true;
+          break;
+        }
       }
     } else {
       let cursor = 0;
@@ -1107,11 +1280,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           const call = calls[index];
           if (!call) return;
           try {
-            const result = await executeToolCall(call, index);
-            results[index] = result;
+            results[index] = await executeToolCall(call);
           } catch (cause) {
             stopped = true;
-            throw cause;
+            if (!failed) {
+              firstError = cause;
+              failed = true;
+            }
           }
         }
       };
@@ -1120,13 +1295,33 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       );
       await Promise.all(workers);
     }
-    const completed = results.filter((result): result is ToolCallResult => Boolean(result));
+    // Flush records and transcript entries in the original tool-call order, regardless of the
+    // order in which parallel reads happened to finish.
+    const completed: ToolCallResult[] = [];
+    for (const result of results) {
+      if (!result) continue;
+      result.record.index = steps.length;
+      steps.push(result.record);
+      completed.push(result);
+    }
     const entries = completed.map((result) => result.modelMessage);
     if (entries.length > 0) transcript.push(toolResultMessage(entries));
+    if (failed) throw firstError;
     return completed;
   };
 
   try {
+    if (options.budget?.releaseRunHolds) {
+      try {
+        await options.budget.releaseRunHolds({ orgId: options.orgId, runId: options.runId });
+      } catch (cause) {
+        noteSwallowed("agent.native.loop#budget-reconcile", cause);
+        throw new LoopStopError("failed", "The run's prior budget holds could not be reconciled", {
+          type: "budget_reconcile_failed",
+          message: "The run's prior budget holds could not be reconciled",
+        });
+      }
+    }
     runSpan = startSpan(
       options.tracer?.startRun
         ? () =>
@@ -1161,14 +1356,15 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       if (verdict.action === "block") {
         stopCause = "stop_condition";
         stopReason = verdict.reason ?? "Input blocked by hook";
+        runError = { type: "hook_blocked", message: stopReason };
         break;
       }
       if (verdict.action === "replace") {
         const replacement = parsePlainObject(verdict.value);
-        if (!replacement || !Array.isArray(replacement.messages)) {
+        if (!replacement || !isCanonicalMessages(replacement.messages)) {
           throw recordHookFailure("before-run", "replace is missing messages");
         }
-        transcript = cloneTranscript(replacement.messages as CanonicalMessage[]);
+        transcript = cloneTranscript(replacement.messages);
       }
       break;
     }
@@ -1202,7 +1398,6 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         openStepSpan = stepSpan;
 
         let response: ModelResponse | undefined;
-        let modelRetries = 0;
         try {
           for (;;) {
             await guardBeforeCall();
@@ -1220,20 +1415,21 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
                 continue;
               }
               if (verdict.action === "block") {
-                throw new LoopStopError(
-                  "stop_condition",
-                  verdict.reason ?? "Model call blocked by hook",
-                );
+                const blocked = verdict.reason ?? "Model call blocked by hook";
+                throw new LoopStopError("stop_condition", blocked, {
+                  type: "hook_blocked",
+                  message: blocked,
+                });
               }
               if (verdict.action === "replace") {
                 const replacement = parsePlainObject(verdict.value);
                 if (!replacement)
                   throw recordHookFailure("before-model", "replace value is malformed");
                 if ("messages" in replacement) {
-                  if (!Array.isArray(replacement.messages)) {
+                  if (!isCanonicalMessages(replacement.messages)) {
                     throw recordHookFailure("before-model", "replacement messages are malformed");
                   }
-                  transcript = cloneTranscript(replacement.messages as CanonicalMessage[]);
+                  transcript = cloneTranscript(replacement.messages);
                 }
                 if ("modelSpec" in replacement) {
                   if (typeof replacement.modelSpec !== "string" || !replacement.modelSpec.trim()) {
@@ -1243,7 +1439,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
                 }
                 if ("providerOptions" in replacement) {
                   const optionsValue = parsePlainObject(replacement.providerOptions);
-                  if (!optionsValue) {
+                  if (!optionsValue || !Object.values(optionsValue).every(isProviderOptions)) {
                     throw recordHookFailure(
                       "before-model",
                       "replacement providerOptions is malformed",
@@ -1256,6 +1452,16 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             }
 
             const truncation = truncateTranscript(transcript, { maxChars: maxTranscriptChars });
+            if (truncation.overflow) {
+              throw new LoopStopError(
+                "failed",
+                "The transcript could not be bounded to the configured context limit",
+                {
+                  type: "transcript_overflow",
+                  message: "The transcript could not be bounded to the configured context limit",
+                },
+              );
+            }
             if (truncation.truncated) {
               transcript = truncation.messages;
               truncated = true;
@@ -1269,27 +1475,26 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
               modelToolCalls: toolCallsOf(response.message),
             });
             if (afterModel.action === "retry") {
-              if (modelRetries >= maxHookRetries) {
+              if (reentryRetries >= maxHookRetries) {
                 throw recordHookFailure("after-model", "retry budget exhausted");
               }
-              modelRetries += 1;
+              reentryRetries += 1;
               reentry = true;
               continue;
             }
             if (afterModel.action === "block") {
-              throw new LoopStopError(
-                "stop_condition",
-                afterModel.reason ?? "Model output blocked by hook",
-              );
+              const blocked = afterModel.reason ?? "Model output blocked by hook";
+              throw new LoopStopError("stop_condition", blocked, {
+                type: "hook_blocked",
+                message: blocked,
+              });
             }
             if (afterModel.action === "replace") {
               const replacement = parsePlainObject(afterModel.value);
-              const replacementMessage = replacement
-                ? (replacement.message as CanonicalMessage | undefined)
-                : undefined;
+              const replacementMessage: unknown = replacement ? replacement.message : undefined;
               if (
-                replacementMessage?.role !== "assistant" ||
-                !Array.isArray(replacementMessage.content)
+                !isCanonicalMessage(replacementMessage) ||
+                replacementMessage.role !== "assistant"
               ) {
                 throw recordHookFailure("after-model", "replace is missing an assistant message");
               }
@@ -1326,6 +1531,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         const toolCalls = toolCallsOf(assistant);
 
         let stopThisIteration = false;
+        let repairRestart = false;
         let toolOutcomes: { call: ToolCall; outcome: LoopToolOutcome }[] = [];
 
         if (toolCalls.length === 0) {
@@ -1357,6 +1563,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             stopCause = "stop_condition";
             stopReason =
               typeof stop === "object" && stop.reason ? stop.reason : "Stop condition matched";
+            runError = { type: "stop_condition", message: stopReason };
             stopThisIteration = true;
           } else if (options.output) {
             const validated = validateStructuredOutput(lastAssistantText, options.output.schema);
@@ -1374,7 +1581,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
                 ),
               );
               pendingRepair = true;
-              continue;
+              repairRestart = true;
             } else if (options.output.fallback) {
               output = options.output.fallback();
               outputSource = "fallback";
@@ -1465,6 +1672,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         openStepSpan = undefined;
 
         if (stopThisIteration) break;
+        if (repairRestart) continue;
 
         try {
           const stop = await options.stopCondition?.({
@@ -1479,6 +1687,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             stopCause = "stop_condition";
             stopReason =
               typeof stop === "object" && stop.reason ? stop.reason : "Stop condition matched";
+            runError = { type: "stop_condition", message: stopReason };
             break;
           }
           const afterIteration = await evaluateHook(
@@ -1493,6 +1702,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           if (afterIteration.action === "block") {
             stopCause = "stop_condition";
             stopReason = afterIteration.reason ?? "Iteration blocked by hook";
+            runError = { type: "hook_blocked", message: stopReason };
             break;
           }
           if (afterIteration.action === "retry") {
@@ -1504,18 +1714,23 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             if (!allRead) {
               stopCause = "stop_condition";
               stopReason = "Hook requested a retry of an iteration with non-idempotent tools";
+              runError = { type: "hook_blocked", message: stopReason };
               break;
             }
-            if (modelRetries >= maxHookRetries) {
+            if (reentryRetries >= maxHookRetries) {
               throw recordHookFailure("after-iteration", "retry budget exhausted");
             }
-            modelRetries += 1;
+            reentryRetries += 1;
             reentry = true;
             continue;
           }
           if (afterIteration.action === "replace") {
             const replacement = parsePlainObject(afterIteration.value);
-            if (!replacement || typeof replacement.stop !== "boolean") {
+            if (
+              !replacement ||
+              typeof replacement.stop !== "boolean" ||
+              (replacement.reason !== undefined && typeof replacement.reason !== "string")
+            ) {
               throw recordHookFailure("after-iteration", "replace is missing stop");
             }
             if (replacement.stop) {
@@ -1524,6 +1739,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
                 typeof replacement.reason === "string"
                   ? replacement.reason
                   : "Iteration stopped by hook";
+              runError = { type: "hook_blocked", message: stopReason };
               break;
             }
           }
@@ -1583,10 +1799,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   }
 
   const usage = usageNow();
-  const chargedTokens = attempts.reduce(
-    (total, attempt) => total + chargeableTokens(attempt.usage),
-    0,
-  );
+  const chargedTokens = chargedTotal;
   return {
     stopCause,
     ...(stopReason ? { reason: stopReason } : {}),

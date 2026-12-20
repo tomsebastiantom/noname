@@ -1,3 +1,4 @@
+import { and, eq } from "drizzle-orm";
 import { firstSliceAgentCapabilityAuthorityRegistry } from "../domains/agent/capabilities/first-slice";
 import { createCompositeAgentExecutor } from "../domains/agent/composite-executor";
 import type { AgentKillSwitchStorage } from "../domains/agent/kill-switch/ports";
@@ -14,6 +15,7 @@ import type { AgentExecutor } from "../domains/agent/tools";
 import { envOpenAiApiKey } from "../domains/ai-generation/llm-env";
 import { type CapabilityInvocationDeps, capabilityLiveCheck } from "../domains/capabilities";
 import {
+  budgetReservations,
   checkRunCapability,
   consumeBudget,
   getBudgetEnvelope,
@@ -25,6 +27,7 @@ import type { SecretsService } from "../domains/secrets/ports";
 import type { TraceStore } from "../domains/traces";
 import type { Database } from "../drizzle";
 import { DomainError } from "../kernel/errors/domain-error";
+import { noteSwallowed } from "../platform/swallowed";
 
 function envPositive(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
   const raw = env[key]?.trim();
@@ -66,54 +69,55 @@ export interface AgentExecutorCompositionDeps {
 export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps): AgentExecutor {
   const env = deps.env ?? process.env;
   const selection = nativeLoopSelectionFromEnv(env);
-  const modelSpec = (
-    env.AGENT_NATIVE_MODEL?.trim() ||
-    env.MASTRA_PLANNER_MODEL?.trim() ||
-    "openai/gpt-4o-mini"
-  ).trim();
-  const parsedModel = parseModelSpec(modelSpec);
-  const primarySpec = `${parsedModel.provider}/${parsedModel.model}`;
-  const fallbackSpecs = envSpecs(env, "AGENT_NATIVE_FALLBACK_MODELS");
-  const configuredAllowlist = envSpecs(env, "AGENT_ALLOWED_MODELS");
-  const allowedModels =
-    configuredAllowlist.length > 0
-      ? configuredAllowlist
-      : [...new Set([primarySpec, ...fallbackSpecs])];
+  const nativeUsable =
+    selection.enabled && (selection.agentTypes.length > 0 || selection.includeUntyped);
 
-  const gateway = createModelGateway({
-    allowedModels,
-    defaultModel: primarySpec,
-    transport: createAiSdkTransport(),
-    resolveCredential: async ({ orgId, provider }) => {
-      const resolved = await deps.secrets.resolveLlmApiKey(orgId, provider);
-      if (resolved) return { apiKey: resolved.apiKey, source: resolved.source };
-      const envKey =
-        provider === "openai" ? envOpenAiApiKey() : env.ANTHROPIC_API_KEY?.trim() || null;
-      return envKey ? { apiKey: envKey, source: "env" } : null;
-    },
-    retry: {
-      maxAttempts: envPositive(env, "AGENT_MODEL_MAX_ATTEMPTS", 3),
-      attemptTimeoutMs: envPositive(env, "AGENT_MODEL_ATTEMPT_TIMEOUT_MS", 60_000),
-      totalDeadlineMs: envPositive(env, "AGENT_MODEL_TOTAL_DEADLINE_MS", 300_000),
-    },
-  });
+  let native: AgentExecutor | undefined;
+  if (nativeUsable) {
+    const modelSpec = (
+      env.AGENT_NATIVE_MODEL?.trim() ||
+      env.MASTRA_PLANNER_MODEL?.trim() ||
+      "openai/gpt-4o-mini"
+    ).trim();
+    const parsedModel = parseModelSpec(modelSpec);
+    const primarySpec = `${parsedModel.provider}/${parsedModel.model}`;
+    const fallbackSpecs = envSpecs(env, "AGENT_NATIVE_FALLBACK_MODELS");
+    const configuredAllowlist = envSpecs(env, "AGENT_ALLOWED_MODELS");
+    const allowedModels =
+      configuredAllowlist.length > 0
+        ? configuredAllowlist
+        : [...new Set([primarySpec, ...fallbackSpecs])];
 
-  const killSwitch = createAgentKillSwitchService({ storage: deps.taskStorage });
+    const gateway = createModelGateway({
+      allowedModels,
+      defaultModel: primarySpec,
+      transport: createAiSdkTransport(),
+      resolveCredential: createLlmCredentialResolver({ secrets: deps.secrets, env }),
+      retry: {
+        maxAttempts: envPositive(env, "AGENT_MODEL_MAX_ATTEMPTS", 3),
+        attemptTimeoutMs: envPositive(env, "AGENT_MODEL_ATTEMPT_TIMEOUT_MS", 60_000),
+        totalDeadlineMs: envPositive(env, "AGENT_MODEL_TOTAL_DEADLINE_MS", 300_000),
+      },
+    });
 
-  const native = createNativeAgentExecutor({
-    ...deps.toolDeps,
-    approvals: deps.taskStorage,
-    taskStatus: deps.taskStorage,
-    gateway,
-    budgetLedger: createRunTreeBudgetLedger(deps.db),
-    killSwitch,
-    checkGrant: createRunGrantCheck(deps.db),
-    ...(deps.trace ? { trace: deps.trace } : {}),
-    modelSpec: primarySpec,
-    ...(fallbackSpecs.length > 0 ? { fallbackModelSpecs: fallbackSpecs } : {}),
-    reserveTokensPerAttempt: envPositive(env, "AGENT_MODEL_ATTEMPT_RESERVE_TOKENS", 4096),
-    ...(env.AGENT_MAX_STEPS ? { maxSteps: envPositive(env, "AGENT_MAX_STEPS", 10) } : {}),
-  });
+    const killSwitch = createAgentKillSwitchService({ storage: deps.taskStorage });
+
+    native = createNativeAgentExecutor({
+      ...deps.toolDeps,
+      approvals: deps.taskStorage,
+      taskStatus: deps.taskStorage,
+      gateway,
+      budgetLedger: createRunTreeBudgetLedger(deps.db),
+      killSwitch,
+      checkGrant: createRunGrantCheck(deps.db),
+      resolveGrantedCapabilities: (input) => resolveRunGrantedCapabilities(deps.db, input),
+      ...(deps.trace ? { trace: deps.trace } : {}),
+      modelSpec: primarySpec,
+      ...(fallbackSpecs.length > 0 ? { fallbackModelSpecs: fallbackSpecs } : {}),
+      reserveTokensPerAttempt: envPositive(env, "AGENT_MODEL_ATTEMPT_RESERVE_TOKENS", 4096),
+      ...(env.AGENT_MAX_STEPS ? { maxSteps: envPositive(env, "AGENT_MAX_STEPS", 10) } : {}),
+    });
+  }
 
   return createCompositeAgentExecutor({
     legacy: createLegacyAgentExecutor({
@@ -125,9 +129,57 @@ export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps
       approvals: deps.taskStorage,
       taskStatus: deps.taskStorage,
     }),
-    native,
-    useNative: (request) => shouldUseNativeLoop(selection, request),
+    ...(native
+      ? {
+          native,
+          useNative: (request: { type: string; input: Record<string, unknown> }) =>
+            shouldUseNativeLoop(selection, request),
+        }
+      : {}),
   });
+}
+
+/**
+ * Resolve the run's stored capability snapshot for tool narrowing. A never-granted capability is
+ * not offered (model-visible refusal if guessed); only authority that was held and is later lost
+ * aborts the run.
+ */
+export async function resolveRunGrantedCapabilities(
+  db: Database,
+  input: { orgId: string; runId: string },
+): Promise<readonly string[] | null> {
+  const row = await getRunRef(db, input.orgId, input.runId);
+  return row?.effectiveCaps ?? null;
+}
+
+export function createLlmCredentialResolver(input: {
+  secrets: Pick<SecretsService, "resolveLlmApiKey">;
+  env?: NodeJS.ProcessEnv;
+}): (input: {
+  orgId: string;
+  provider: "openai" | "anthropic";
+}) => Promise<{ apiKey: string; source?: string } | null> {
+  const env = input.env ?? process.env;
+  return async ({ orgId, provider }) => {
+    const resolved = await input.secrets.resolveLlmApiKey(orgId, provider);
+    if (resolved) {
+      if (resolved.provider !== provider) {
+        noteSwallowed(
+          "composition.agent-executors#credential-provider-mismatch",
+          new Error(
+            `resolveLlmApiKey returned ${resolved.provider} when ${provider} was requested`,
+          ),
+        );
+        return null;
+      }
+      return { apiKey: resolved.apiKey, source: resolved.source };
+    }
+    const envKey =
+      provider === "openai"
+        ? env.OPENAI_API_KEY?.trim() || (env === process.env ? envOpenAiApiKey() : null)
+        : env.ANTHROPIC_API_KEY?.trim() || null;
+    return envKey ? { apiKey: envKey, source: "env" } : null;
+  };
 }
 
 /** The A1 reserve → consume → release ledger as the loop's per-attempt budget port. */
@@ -156,7 +208,7 @@ export function createRunTreeBudgetLedger(db: Database): LoopBudget {
           model: input.model,
           ...(input.ref ? { ref: input.ref } : {}),
         });
-        return { ok: true, reservationId: result.reservation.id };
+        return { ok: true, reservationId: result.reservation.id, tokens };
       } catch (cause) {
         if (cause instanceof DomainError && cause.code === "BUDGET_EXCEEDED") {
           return { ok: false, reason: "budget_exhausted", message: "The run budget is exhausted" };
@@ -176,18 +228,58 @@ export function createRunTreeBudgetLedger(db: Database): LoopBudget {
       }
     },
     async consume(input) {
-      await consumeBudget(db, {
-        orgId: input.orgId,
-        reservationId: input.reservationId,
-        tokens: input.tokens,
-        costMicros: input.costMicros,
-        provider: input.provider,
-        model: input.model,
-        ...(input.ref ? { ref: input.ref } : {}),
-      });
+      try {
+        await consumeBudget(db, {
+          orgId: input.orgId,
+          reservationId: input.reservationId,
+          tokens: input.tokens,
+          costMicros: input.costMicros,
+          provider: input.provider,
+          model: input.model,
+          ...(input.ref ? { ref: input.ref } : {}),
+        });
+        return { ok: true as const };
+      } catch (cause) {
+        if (cause instanceof DomainError && cause.code === "BUDGET_EXCEEDED") {
+          return {
+            ok: false as const,
+            reason: "budget_exhausted" as const,
+            message: "The run budget is exhausted",
+          };
+        }
+        if (
+          cause instanceof DomainError &&
+          (cause.code === "BUDGET_ENVELOPE_NOT_FOUND" ||
+            cause.code === "BUDGET_RESERVATION_NOT_FOUND")
+        ) {
+          return {
+            ok: false as const,
+            reason: "unavailable" as const,
+            message: "The run budget ledger is unavailable",
+          };
+        }
+        throw cause;
+      }
     },
     async release(input) {
       await releaseBudget(db, { orgId: input.orgId, reservationId: input.reservationId });
+    },
+    async releaseRunHolds(input) {
+      // A crashed/reclaimed execution can leave held reservations. Release every held reservation
+      // for this run through the same A1 release helper before the new execution reserves again.
+      const held = await db
+        .select({ id: budgetReservations.id })
+        .from(budgetReservations)
+        .where(
+          and(
+            eq(budgetReservations.orgId, input.orgId),
+            eq(budgetReservations.runId, input.runId),
+            eq(budgetReservations.status, "held"),
+          ),
+        );
+      for (const row of held) {
+        await releaseBudget(db, { orgId: input.orgId, reservationId: row.id });
+      }
     },
   };
 }

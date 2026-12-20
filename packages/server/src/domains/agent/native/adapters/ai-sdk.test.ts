@@ -123,7 +123,7 @@ describe("AR-C1 AI SDK adapter", () => {
       },
     });
     const response = await runAiSdkStep({
-      model: model as never,
+      model,
       request: baseRequest(),
     });
     expect((received as { tools?: unknown[] }).tools).toHaveLength(1);
@@ -165,9 +165,9 @@ describe("AR-C1 AI SDK adapter", () => {
         });
       },
     });
-    await expect(
-      runAiSdkStep({ model: model as never, request: baseRequest() }),
-    ).rejects.toBeInstanceOf(APICallError);
+    await expect(runAiSdkStep({ model, request: baseRequest() })).rejects.toBeInstanceOf(
+      APICallError,
+    );
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 
@@ -189,9 +189,7 @@ describe("AR-C1 AI SDK adapter", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     };
-    const model = createOpenAI({ apiKey: "test-key", fetch: fakeFetch as never }).chat(
-      "gpt-4o-mini",
-    );
+    const model = createOpenAI({ apiKey: "test-key", fetch: fakeFetch }).chat("gpt-4o-mini");
     await runAiSdkStep({ model, request: baseRequest() });
     const sent = (body?.messages ?? []) as Array<Record<string, unknown>>;
     const assistant = sent.find((message) => message.role === "assistant");
@@ -219,7 +217,7 @@ describe("AR-C1 AI SDK adapter", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       );
     };
-    const model = createAnthropic({ apiKey: "test-key", fetch: fakeFetch as never })(
+    const model = createAnthropic({ apiKey: "test-key", fetch: fakeFetch })(
       "claude-sonnet-4-20250514",
     );
     await runAiSdkStep({

@@ -8,11 +8,17 @@ const mocks = vi.hoisted(() => ({
   getBudgetEnvelope: vi.fn(),
   checkRunCapability: vi.fn(),
   getRunRef: vi.fn(),
+  budgetReservations: { id: "id", orgId: "orgId", runId: "runId", status: "status" },
 }));
 
 vi.mock("../domains/run-tree", () => mocks);
 
-import { createRunGrantCheck, createRunTreeBudgetLedger } from "./agent-executors";
+import {
+  createAgentExecutorsForServer,
+  createLlmCredentialResolver,
+  createRunGrantCheck,
+  createRunTreeBudgetLedger,
+} from "./agent-executors";
 
 describe("AR-C1 composition budget ledger", () => {
   it("wraps A1 reserve → consume → release and keeps the provider/model/ref attribution", async () => {
@@ -33,7 +39,7 @@ describe("AR-C1 composition budget ledger", () => {
       model: "gpt-test",
       ref: "iteration:1:attempt:1",
     });
-    expect(reserved).toEqual({ ok: true, reservationId: "res-1" });
+    expect(reserved).toEqual({ ok: true, reservationId: "res-1", tokens: 4096 });
     expect(mocks.reserveBudget).toHaveBeenCalledWith(
       {},
       expect.objectContaining({
@@ -104,6 +110,100 @@ describe("AR-C1 composition budget ledger", () => {
         model: "gpt-test",
       }),
     ).toMatchObject({ ok: false, reason: "unavailable" });
+
+    mocks.consumeBudget.mockRejectedValueOnce(
+      new DomainError("Actual usage exceeds the token limit", "BUDGET_EXCEEDED", 409),
+    );
+    expect(
+      await ledger.consume({
+        orgId: "org-1",
+        reservationId: "res-1",
+        tokens: 50,
+        costMicros: 0,
+        provider: "openai",
+        model: "gpt-test",
+      }),
+    ).toEqual({
+      ok: false,
+      reason: "budget_exhausted",
+      message: "The run budget is exhausted",
+    });
+    mocks.consumeBudget.mockResolvedValueOnce(undefined);
+    expect(
+      await ledger.consume({
+        orgId: "org-1",
+        reservationId: "res-2",
+        tokens: 5,
+        costMicros: 0,
+        provider: "openai",
+        model: "gpt-test",
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  it("releases prior held reservations for a reclaimed execution", async () => {
+    const where = vi.fn(async () => [{ id: "res-held" }]);
+    const from = vi.fn(() => ({ where }));
+    const select = vi.fn(() => ({ from }));
+    const fakeDb = { select };
+    const ledger = createRunTreeBudgetLedger(fakeDb as never);
+    await ledger.releaseRunHolds?.({ orgId: "org-1", runId: "run-1" });
+    expect(select).toHaveBeenCalled();
+    expect(mocks.releaseBudget).toHaveBeenCalledWith(fakeDb, {
+      orgId: "org-1",
+      reservationId: "res-held",
+    });
+  });
+});
+
+describe("AR-C1 composition credentials and native switch", () => {
+  it("refuses a credential whose provider does not match the requested provider", async () => {
+    const mismatched = createLlmCredentialResolver({
+      secrets: {
+        resolveLlmApiKey: async () => ({ provider: "openai", apiKey: "wrong-key", source: "org" }),
+      },
+      env: {},
+    });
+    expect(await mismatched({ orgId: "org-1", provider: "anthropic" })).toBeNull();
+
+    const matching = createLlmCredentialResolver({
+      secrets: {
+        resolveLlmApiKey: async () => ({
+          provider: "anthropic",
+          apiKey: "right-key",
+          source: "org",
+        }),
+      },
+      env: {},
+    });
+    expect(await matching({ orgId: "org-1", provider: "anthropic" })).toEqual({
+      apiKey: "right-key",
+      source: "org",
+    });
+
+    const envFallback = createLlmCredentialResolver({
+      secrets: { resolveLlmApiKey: async () => null },
+      env: { OPENAI_API_KEY: "env-key" },
+    });
+    expect(await envFallback({ orgId: "org-1", provider: "openai" })).toEqual({
+      apiKey: "env-key",
+      source: "env",
+    });
+  });
+
+  it("does not parse native model configuration when the native loop is disabled", () => {
+    const executor = createAgentExecutorsForServer({
+      db: {} as never,
+      taskStorage: {} as never,
+      secrets: {} as never,
+      toolDeps: {} as never,
+      env: {
+        AGENT_NATIVE_LOOP: "off",
+        AGENT_NATIVE_MODEL: "bogus/invalid-config",
+        AGENT_NATIVE_LOOP_AGENT_TYPES: "site_builder",
+      },
+    });
+    expect(executor.handles("orchestrate")).toBe(true);
   });
 });
 

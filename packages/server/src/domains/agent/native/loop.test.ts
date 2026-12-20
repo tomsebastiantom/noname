@@ -19,6 +19,7 @@ interface FakeAttempt {
   finishReason?: string;
   usage?: Partial<TokenUsage>;
   error?: ModelCallErrorInfo;
+  reachedModel?: boolean;
 }
 
 function usageOf(partial: Partial<TokenUsage> = {}): TokenUsage {
@@ -88,6 +89,7 @@ function scriptedGateway(
             spec: "openai/gpt-test",
             attempt: index + 1,
             status: "error",
+            reachedModel: attempt.reachedModel ?? true,
             usage: emptyUsage(),
             error: attempt.error,
             durationMs: 1,
@@ -106,6 +108,7 @@ function scriptedGateway(
           spec: "openai/gpt-test",
           attempt: index + 1,
           status: "ok",
+          reachedModel: attempt.reachedModel ?? true,
           usage: usageOf(attempt.usage),
           finishReason: attempt.finishReason ?? (attempt.toolCalls?.length ? "tool-calls" : "stop"),
           durationMs: 1,
@@ -476,6 +479,37 @@ describe("AR-C1 native loop", () => {
     expect(maxActive).toBe(1);
   });
 
+  it("C-4: parallel read records keep the original tool-call order", async () => {
+    const first = fakeTool("slowRead", {
+      effect: "read",
+      execute: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { kind: "result", result: { name: "slowRead" } };
+      },
+    });
+    const second = fakeTool("fastRead", {
+      effect: "read",
+      execute: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        return { kind: "result", result: { name: "fastRead" } };
+      },
+    });
+    const gateway = scriptedGateway([
+      [
+        {
+          toolCalls: [
+            { id: "slow", name: "slowRead" },
+            { id: "fast", name: "fastRead" },
+          ],
+        },
+      ],
+      [{ text: "done" }],
+    ]);
+    const result = await runAgentLoop(baseOptions(gateway, [first.tool, second.tool]));
+    expect(result.steps.map((step) => step.tool)).toEqual(["slowRead", "fastRead"]);
+    expect(result.steps.map((step) => step.index)).toEqual([0, 1]);
+  });
+
   it("C-5: every provider attempt is reserved/settled; a failed attempt is released and recorded", async () => {
     const ledgerCalls: string[] = [];
     const budget: LoopBudget = {
@@ -485,6 +519,7 @@ describe("AR-C1 native loop", () => {
       },
       async consume(input) {
         ledgerCalls.push(`consume:${input.reservationId}:${input.tokens}`);
+        return { ok: true as const };
       },
       async release(input) {
         ledgerCalls.push(`release:${input.reservationId}`);
@@ -492,7 +527,10 @@ describe("AR-C1 native loop", () => {
     };
     const gateway = scriptedGateway([
       [
-        { error: { type: "provider_error", message: "429", status: 429 } },
+        {
+          error: { type: "provider_error", message: "429", status: 429 },
+          reachedModel: false,
+        },
         { text: "done", usage: { input: 10, output: 5, total: 15 } },
       ],
     ]);
@@ -515,12 +553,117 @@ describe("AR-C1 native loop", () => {
       ...baseOptions(gateway),
       budget: {
         reserve: async () => ({ ok: false, reason: "budget_exhausted" }),
-        consume: async () => undefined,
+        consume: async () => ({ ok: true as const }),
         release: async () => undefined,
       },
     });
     expect(result.stopCause).toBe("budget_exhausted");
     expect(gateway.attempts).toHaveLength(0);
+  });
+
+  it("C-5: consume overage releases the hold and stops budget_exhausted", async () => {
+    const released: string[] = [];
+    const consumed: number[] = [];
+    const result = await runAgentLoop({
+      ...baseOptions(
+        scriptedGateway([[{ text: "done", usage: { input: 10, output: 5, total: 15 } }]]),
+      ),
+      budget: {
+        reserve: async () => ({ ok: true, reservationId: "res-overage", tokens: 100 }),
+        consume: async (input) => {
+          consumed.push(input.tokens);
+          return {
+            ok: false as const,
+            reason: "budget_exhausted" as const,
+            message: "Actual usage exceeds the token limit",
+          };
+        },
+        release: async (input) => {
+          released.push(input.reservationId);
+        },
+      },
+    });
+    expect(result.stopCause).toBe("budget_exhausted");
+    expect(consumed).toEqual([15]);
+    expect(released).toEqual(["res-overage"]);
+  });
+
+  it("C-5: reached-but-unknown usage charges the reserved estimate and flags unknown", async () => {
+    const consumed: number[] = [];
+    const released: string[] = [];
+    const result = await runAgentLoop({
+      ...baseOptions(scriptedGateway([[{ text: "done" }]])),
+      reserveTokensPerAttempt: 500,
+      budget: {
+        reserve: async () => ({ ok: true, reservationId: "res-unknown", tokens: 500 }),
+        consume: async (input) => {
+          consumed.push(input.tokens);
+          return { ok: true as const };
+        },
+        release: async (input) => {
+          released.push(input.reservationId);
+        },
+      },
+    });
+    expect(result.stopCause).toBe("model_finished");
+    expect(consumed).toEqual([500]);
+    expect(released).toEqual([]);
+    expect(result.chargedTokens).toBe(500);
+    expect(result.usage.unknown).toEqual(expect.arrayContaining(["input", "output", "total"]));
+  });
+
+  it("C-5: a reached transport error with unknown usage charges the estimate", async () => {
+    const consumed: number[] = [];
+    const gateway = scriptedGateway([
+      [{ error: { type: "network", message: "socket", retryable: false } }],
+    ]);
+    const result = await runAgentLoop({
+      ...baseOptions(gateway),
+      reserveTokensPerAttempt: 300,
+      budget: {
+        reserve: async () => ({ ok: true, reservationId: "res-net", tokens: 300 }),
+        consume: async (input) => {
+          consumed.push(input.tokens);
+          return { ok: true as const };
+        },
+        release: async () => undefined,
+      },
+    });
+    expect(result.stopCause).toBe("failed");
+    expect(consumed).toEqual([300]);
+  });
+
+  it("C-5/C-8: reservation keys are execution-unique and stale holds are reconciled on resume", async () => {
+    const seenKeys = new Set<string>();
+    let releaseHoldsCalls = 0;
+    const budget: LoopBudget = {
+      async releaseRunHolds() {
+        releaseHoldsCalls += 1;
+      },
+      async reserve(input) {
+        if (seenKeys.has(input.idempotencyKey)) {
+          throw new Error("BUDGET_RESERVATION_ALREADY_SETTLED: reused key");
+        }
+        seenKeys.add(input.idempotencyKey);
+        return { ok: true, reservationId: `res-${seenKeys.size}`, tokens: input.tokens };
+      },
+      async consume() {
+        return { ok: true as const };
+      },
+      async release() {},
+    };
+    const first = await runAgentLoop({
+      ...baseOptions(scriptedGateway([[{ text: "first" }]])),
+      budget,
+    });
+    const second = await runAgentLoop({
+      ...baseOptions(scriptedGateway([[{ text: "second" }]])),
+      budget,
+    });
+    expect(first.stopCause).toBe("model_finished");
+    expect(second.stopCause).toBe("model_finished");
+    expect(releaseHoldsCalls).toBe(2);
+    expect(seenKeys.size).toBe(2);
   });
 
   it("C-2/C-7: cancellation stops before the next model/tool call and keeps completed steps", async () => {
@@ -650,6 +793,54 @@ describe("AR-C1 native loop", () => {
     expect(result.finalText).toBe("second");
     expect(gateway.requests).toHaveLength(2);
     expect(result.iterations).toBe(1);
+  });
+
+  it("C-7: after-iteration retry is bounded across re-entries", async () => {
+    const read = fakeTool("readDocument");
+    const gateway = scriptedGateway([
+      [{ toolCalls: [{ id: "call_1", name: "readDocument" }] }],
+      [{ toolCalls: [{ id: "call_2", name: "readDocument" }] }],
+      [{ text: "never" }],
+    ]);
+    const result = await runAgentLoop({
+      ...baseOptions(gateway, [read.tool]),
+      maxHookRetries: 1,
+      hooks: { afterIteration: () => ({ action: "retry" }) },
+    });
+    expect(result.stopCause).toBe("failed");
+    expect(result.error?.type).toBe("hook_fail_closed");
+    expect(result.hookFailures).toEqual([
+      { stage: "after-iteration", reason: "retry budget exhausted" },
+    ]);
+    expect(gateway.requests).toHaveLength(2);
+  });
+
+  it("C-7: rejects malformed hook replacement messages and fails closed", async () => {
+    const gateway = scriptedGateway([[{ text: "must not run" }]]);
+    const result = await runAgentLoop({
+      ...baseOptions(gateway),
+      hooks: {
+        beforeModel: () => ({
+          action: "replace",
+          value: { messages: [{ role: "user", content: "not-an-array" }] },
+        }),
+      },
+    });
+    expect(result.stopCause).toBe("failed");
+    expect(result.error?.type).toBe("hook_fail_closed");
+    expect(gateway.requests).toHaveLength(0);
+  });
+
+  it("C-10: an unbounded transcript fails closed without calling the model", async () => {
+    const gateway = scriptedGateway([[{ text: "must not run" }]]);
+    const result = await runAgentLoop({
+      ...baseOptions(gateway),
+      system: "s".repeat(2000),
+      maxTranscriptChars: 100,
+    });
+    expect(result.stopCause).toBe("failed");
+    expect(result.error?.type).toBe("transcript_overflow");
+    expect(gateway.requests).toHaveLength(0);
   });
 
   it("C-7: after-tool retry is refused for a non-idempotent tool", async () => {

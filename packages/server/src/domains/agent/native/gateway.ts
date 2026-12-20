@@ -16,7 +16,7 @@ import {
   type TokenUsage,
   type TransportRequest,
 } from "./types";
-import { emptyUsage, normalizeProviderUsage, sumUsage } from "./usage";
+import { normalizeProviderUsage, sumUsage } from "./usage";
 
 /**
  * AR-C1 model gateway (synthesis C-8/C-10).
@@ -32,7 +32,12 @@ import { emptyUsage, normalizeProviderUsage, sumUsage } from "./usage";
  * attempt lifecycle, including failed/discarded ones, so budget and trace see the real calls.
  */
 
-export const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504, 507, 508, 509]);
+export const RETRYABLE_STATUSES = new Set([
+  408,
+  425,
+  429,
+  ...Array.from({ length: 100 }, (_value, index) => 500 + index),
+]);
 
 export interface RetryPolicy {
   maxAttempts: number;
@@ -118,7 +123,12 @@ function modelTargets(request: ModelCallRequest, config: ModelGatewayConfig): Mo
 export function isRetryableError(info: ModelCallErrorInfo): boolean {
   if (info.cancelled) return false;
   if (info.auth || info.quota) return false;
-  if (info.status !== undefined) return RETRYABLE_STATUSES.has(info.status);
+  if (info.status !== undefined) {
+    if ([400, 401, 403, 404, 409].includes(info.status)) return false;
+    if (RETRYABLE_STATUSES.has(info.status)) return true;
+    // An unusual status may still be an explicitly retryable provider/network error.
+    return info.retryable === true;
+  }
   if (info.timeout) return true;
   if (info.retryable !== undefined) return info.retryable;
   return info.type === "network" || info.type === "transport_error";
@@ -296,13 +306,14 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
         info.message = info.message || "the model attempt timed out";
         info.retryable = !deadlineExpired;
       }
-      const usage = emptyUsage();
+      const usage = normalizeProviderUsage(info.usage ?? null);
       const outcome: ModelAttemptOutcome = {
         provider: target.provider,
         model: target.model,
         spec: target.spec,
         attempt,
         status: "error",
+        reachedModel: true,
         usage,
         error: info,
         durationMs: now() - startedAt,
@@ -325,6 +336,7 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
       spec: target.spec,
       attempt,
       status: "ok",
+      reachedModel: true,
       usage,
       finishReason: transportResult.finishReason,
       ...(transportResult.rawFinishReason !== undefined
@@ -424,13 +436,7 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
             lastMessage = cause.message;
             attempts.push(...cause.attempts);
             if (cause.info.cancelled) throw cause;
-            const canRetry =
-              isRetryableError(cause.info) &&
-              attempt < retry.maxAttempts &&
-              !(
-                cause.info.retryAfterMs !== undefined &&
-                cause.info.retryAfterMs >= retry.retryAfterMaxMs
-              );
+            const canRetry = isRetryableError(cause.info) && attempt < retry.maxAttempts;
             if (!canRetry) {
               if (isRetryableError(cause.info) && attempt >= retry.maxAttempts) break;
               throw cause;
