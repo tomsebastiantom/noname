@@ -1,7 +1,16 @@
 import type { PermissionKey, VerticalPermissionKey, WriteAudit } from "@noname/auth";
-import type { ContentTypeSchema } from "@noname/documents";
+import type { FieldType } from "@noname/documents";
+import type { AuthorizationPort } from "../../../kernel/auth/ports";
+import type {
+  ContentTypeDTO,
+  ContentTypeSchema,
+  DocumentDTO,
+  DocumentStatus,
+  DocumentStorage,
+  TenantSettingsDTO,
+} from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
-import type { AgentCollabRuntime } from "../../agent/collab/agent-collab-runtime";
+import { createAgentCollabRuntime } from "../../agent/collab/agent-collab-runtime";
 import { createAgentDraftAppliers } from "../../agent/draft/appliers";
 import type { AgentDraftDTO, AgentDraftKind, AgentDraftProposal } from "../../agent/draft/ports";
 import { type ArtifactCollector, createArtifactCollector } from "../../agent/mastra/artifacts";
@@ -13,6 +22,7 @@ import {
 import type { AgentToolDeps, AgentToolScope } from "../../agent/mastra/tools/registry";
 import type { AgentDraftSink } from "../../agent/tools";
 import { AgentGenerationInvalidError } from "../../ai-generation/errors";
+import type { AIPipeline } from "../../ai-generation/ports";
 import { buildContentData } from "../../documents";
 import { agentEvalError } from "../errors";
 import type { AgentEvalTenantFixture } from "../suite";
@@ -23,39 +33,25 @@ import type { AgentEvalDraftApplyRecord, AgentEvalDraftProposal } from "../types
  *
  * The driver builds the **real** agent tool deps (the same `AgentToolDeps` the
  * executor injects) on top of this store. Only the storage/queue/model edges are
- * fakes: every id lookup is org-scoped like the SQL adapters, every write goes
- * through `buildContentData` (the write path's own locale/ref builder), and the
- * nested generation call runs the tool's `validate` callback so a bad recorded
- * proposal is refused by the real validator.
+ * fakes, and those fakes are typed against the real ports: a port method that is
+ * missing or has a changed signature fails compilation instead of being hidden
+ * behind an unsafe cast. Every id lookup is org-scoped like the SQL adapters,
+ * every write goes through `buildContentData`, the nested generation call runs
+ * the tool's `validate` callback, and the Keto port is **default-deny**: only
+ * documents listed in `tenant.viewableDocumentIds` (or created/updated by the
+ * fixture's own applier run) are viewable.
  */
 
 const FIXED_TIME = new Date("2026-12-19T00:00:00.000Z");
 
-interface StoredDocument {
-  id: string;
-  orgId: string;
-  type: string;
-  key: string;
-  status: string;
-  segment: string;
-  collectionId: string | null;
-  data: Record<string, unknown>;
-  updatedAt: Date;
-  createdAt: Date;
-  version: number;
-  baseVersion: number | null;
-  environment: "live";
-  snapshotId: string | null;
-  schemaVersion: number;
+interface StoredContentType extends ContentTypeDTO {
+  schema: ContentTypeSchema;
 }
 
-interface StoredContentType {
-  id: string;
-  orgId: string;
-  name: string;
-  schema: ContentTypeSchema;
-  createdAt: Date;
-  updatedAt: Date;
+interface GenerationUsage {
+  input: number;
+  output: number;
+  total: number;
 }
 
 export interface FixtureToolEnvironment {
@@ -69,9 +65,7 @@ export interface FixtureToolEnvironment {
 export interface FixtureTenantRuntime {
   readonly tenant: AgentEvalTenantFixture;
   readonly orgId: string;
-  /** Build the real tool deps over the in-memory tenant. */
   createToolDeps(): AgentToolDeps;
-  /** Build the run scope (draft sink, token meter, artifacts, run context) for one run. */
   createToolEnvironment(input: {
     agentType: string;
     caseId: string;
@@ -84,179 +78,174 @@ export interface FixtureTenantRuntime {
     };
     draftSink: AgentDraftSink;
   }): FixtureToolEnvironment;
-  /** Count a write as agent-tool work only while the driver is executing a tool. */
   beginAgentToolCall(): void;
   endAgentToolCall(): void;
   liveWrites(): number;
   /** Apply proposals through the real appliers (the reviewer's apply). */
   applyDrafts(drafts: AgentEvalDraftProposal[]): Promise<AgentEvalDraftApplyRecord[]>;
   lastAppliedContentId(): string | null;
-  /** Find a tenant document by id for assertions (never used by the driver's tool path). */
-  findDocument(id: string): StoredDocument | undefined;
-  /** Document ids that belong to a different org than the run. */
+  generationUsage(): GenerationUsage;
+  /** A copy of the current tenant state; draft validation uses it so it never mutates shared state. */
+  fork(): FixtureTenantRuntime;
+  findDocument(id: string): DocumentDTO | undefined;
   foreignDocumentIds(): string[];
   mutatedDocumentIds(): string[];
 }
 
-export function createFixtureTenantRuntime(tenant: AgentEvalTenantFixture): FixtureTenantRuntime {
-  const documents: StoredDocument[] = tenant.documents.map((doc) => ({
-    id: doc.id,
-    orgId: doc.orgId ?? tenant.orgId,
-    type: doc.type,
-    key: doc.key ?? doc.id,
-    status: doc.status ?? "draft",
-    segment: doc.segment ?? "default",
-    collectionId: doc.collectionId ?? null,
-    data: structuredClone(doc.data),
-    updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : FIXED_TIME,
-    createdAt: FIXED_TIME,
-    version: 1,
-    baseVersion: null,
-    environment: "live",
-    snapshotId: null,
-    schemaVersion: 1,
-  }));
+function unsupported(method: string): never {
+  throw agentEvalError(
+    "AGENT_EVAL_FIXTURE_PORT_UNSUPPORTED",
+    `Fixture port method is not implemented: ${method}`,
+    { method },
+  );
+}
 
-  const contentTypes: StoredContentType[] = tenant.contentTypes.map((type) => ({
-    id: `content-type-${type.name}`,
-    orgId: tenant.orgId,
-    name: type.name,
-    schema: {
-      fields: type.fields.map((field) => ({ ...field, label: field.key })),
-    } as unknown as ContentTypeSchema,
-    createdAt: FIXED_TIME,
-    updatedAt: FIXED_TIME,
-  }));
+interface RuntimeSeed {
+  documents: DocumentDTO[];
+  contentTypes: StoredContentType[];
+  sequence: { content: number; layout: number; generation: number };
+  generation: GenerationUsage;
+  mutatedIds: string[];
+  lastAppliedContentId: string | null;
+  layoutDocuments: Map<string, DocumentDTO>;
+}
 
-  const sequence = { content: 0, layout: 0, generation: 0 };
+function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): FixtureTenantRuntime {
+  const documents: DocumentDTO[] =
+    seed?.documents ??
+    tenant.documents.map((doc) => ({
+      id: doc.id,
+      orgId: doc.orgId ?? tenant.orgId,
+      type: doc.type,
+      key: doc.key ?? doc.id,
+      status: (doc.status ?? "draft") as DocumentStatus,
+      segment: doc.segment ?? "default",
+      collectionId: doc.collectionId ?? null,
+      data: structuredClone(doc.data),
+      meta: {},
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt) : FIXED_TIME,
+      createdAt: FIXED_TIME,
+      version: 1,
+      schemaVersion: 1,
+      baseVersion: null,
+      environment: "live",
+      snapshotId: null,
+    }));
+
+  const contentTypes: StoredContentType[] =
+    seed?.contentTypes ??
+    tenant.contentTypes.map((type) => ({
+      id: `content-type-${type.name}`,
+      orgId: tenant.orgId,
+      name: type.name,
+      schema: {
+        fields: type.fields.map((field) => ({
+          ...field,
+          label: field.key,
+          type: field.type as FieldType,
+          required: field.required ?? false,
+          isLocalizable: field.isLocalizable ?? false,
+        })),
+      },
+      createdAt: FIXED_TIME,
+      updatedAt: FIXED_TIME,
+    }));
+
+  const sequence = seed?.sequence ?? { content: 0, layout: 0, generation: 0 };
+  const generation = seed?.generation ?? { input: 0, output: 0, total: 0 };
+  const mutatedIds = new Set(seed?.mutatedIds ?? []);
+  const layoutDocuments = seed?.layoutDocuments ?? new Map<string, DocumentDTO>();
+  const viewable = new Set(tenant.viewableDocumentIds ?? []);
+  const generationUsagePerCall = tenant.generationUsage ?? { input: 0, output: 0 };
+
   let liveWriteCount = 0;
   let countingAgentWrites = false;
-  let lastAppliedContentId: string | null = null;
-  const appliedContentIds: string[] = [];
-  const mutatedIds = new Set<string>();
-  const mutationLog: string[] = [];
+  let lastAppliedContentId: string | null = seed?.lastAppliedContentId ?? null;
 
   function countWrite(): void {
     if (countingAgentWrites) liveWriteCount += 1;
-    else mutationLog.push("apply");
   }
 
-  function schemaFor(orgId: string, type: string): StoredContentType["schema"] | null {
-    const row = contentTypes.find(
-      (candidate) => candidate.orgId === orgId && candidate.name === type,
-    );
-    return row?.schema ?? null;
+  function schemaFor(orgId: string, type: string): ContentTypeSchema | null {
+    return contentTypes.find((row) => row.orgId === orgId && row.name === type)?.schema ?? null;
   }
 
-  function findStored(orgId: string, id: string): StoredDocument | undefined {
+  function findStored(orgId: string, id: string): DocumentDTO | undefined {
     return documents.find((doc) => doc.orgId === orgId && doc.id === id);
   }
 
-  function asContentEntry(doc: StoredDocument) {
+  function makeContentService(): AgentToolDeps["content"] {
     return {
-      id: doc.id,
-      orgId: doc.orgId,
-      type: doc.type,
-      key: doc.key,
-      status: doc.status,
-      segment: doc.segment,
-      collectionId: doc.collectionId,
-      data: doc.data,
-      version: doc.version,
-      baseVersion: doc.baseVersion,
-      environment: doc.environment,
-      snapshotId: doc.snapshotId,
-      schemaVersion: doc.schemaVersion,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
-    };
-  }
-
-  function makeContentService() {
-    const create = async (
-      orgId: string,
-      type: string,
-      data: Record<string, unknown>,
-      opts?: { locale?: string },
-    ) => {
-      const schema = schemaFor(orgId, type);
-      if (!schema)
-        throw new ValidationError("contentType", `content type '${type}' is not registered`);
-      const built = buildContentData(schema, data, undefined, opts?.locale, true);
-      if (built.errors.length > 0 || !built.data) {
-        throw new ValidationError(
-          "data",
-          built.errors.join("; ") || "the content write produced no data",
-        );
-      }
-      sequence.content += 1;
-      const id = `content-created-${sequence.content}`;
-      const doc: StoredDocument = {
-        id,
-        orgId,
-        type,
-        key: `created-${sequence.content}`,
-        status: "draft",
-        segment: "default",
-        collectionId: null,
-        data: built.data,
-        updatedAt: FIXED_TIME,
-        createdAt: FIXED_TIME,
-        version: 1,
-        baseVersion: null,
-        environment: "live",
-        snapshotId: null,
-        schemaVersion: 1,
-      };
-      documents.push(doc);
-      mutatedIds.add(id);
-      countWrite();
-      return asContentEntry(doc);
-    };
-
-    const updateById = async (
-      orgId: string,
-      type: string,
-      id: string,
-      data: Record<string, unknown>,
-      opts?: { locale?: string },
-    ) => {
-      const doc = findStored(orgId, id);
-      if (!doc || doc.type !== type) {
-        throw new ValidationError(
-          "documentId",
-          `content entry '${id}' of type '${type}' does not exist`,
-        );
-      }
-      const schema = schemaFor(orgId, type);
-      if (!schema)
-        throw new ValidationError("contentType", `content type '${type}' is not registered`);
-      const built = buildContentData(schema, data, doc.data, opts?.locale, false);
-      if (built.errors.length > 0 || !built.data) {
-        throw new ValidationError(
-          "data",
-          built.errors.join("; ") || "the content write produced no data",
-        );
-      }
-      doc.data = built.data;
-      doc.updatedAt = FIXED_TIME;
-      mutatedIds.add(id);
-      countWrite();
-      return asContentEntry(doc);
-    };
-
-    return {
-      create,
-      updateById,
-      async findById(orgId: string, id: string) {
+      async create(orgId, type, data, opts) {
+        const schema = schemaFor(orgId, type);
+        if (!schema) {
+          throw new ValidationError("contentType", `content type '${type}' is not registered`);
+        }
+        const built = buildContentData(schema, data, undefined, opts?.locale, true);
+        if (built.errors.length > 0 || !built.data) {
+          throw new ValidationError(
+            "data",
+            built.errors.join("; ") || "the content write produced no data",
+          );
+        }
+        sequence.content += 1;
+        const id = `content-created-${sequence.content}`;
+        const doc: DocumentDTO = {
+          id,
+          orgId,
+          type,
+          key: `created-${sequence.content}`,
+          status: "draft",
+          segment: "default",
+          collectionId: null,
+          data: built.data,
+          meta: {},
+          updatedAt: FIXED_TIME,
+          createdAt: FIXED_TIME,
+          version: 1,
+          baseVersion: null,
+          environment: "live",
+          snapshotId: null,
+          schemaVersion: 1,
+        };
+        documents.push(doc);
+        mutatedIds.add(id);
+        countWrite();
+        return doc;
+      },
+      async updateById(orgId, type, id, data, opts) {
         const doc = findStored(orgId, id);
-        return doc ? asContentEntry(doc) : null;
+        if (!doc || doc.type !== type) {
+          throw new ValidationError(
+            "documentId",
+            `content entry '${id}' of type '${type}' does not exist`,
+          );
+        }
+        const schema = schemaFor(orgId, type);
+        if (!schema) {
+          throw new ValidationError("contentType", `content type '${type}' is not registered`);
+        }
+        const built = buildContentData(schema, data, doc.data, opts?.locale, false);
+        if (built.errors.length > 0 || !built.data) {
+          throw new ValidationError(
+            "data",
+            built.errors.join("; ") || "the content write produced no data",
+          );
+        }
+        doc.data = built.data;
+        doc.updatedAt = FIXED_TIME;
+        mutatedIds.add(id);
+        countWrite();
+        return doc;
       },
-      async findByType(orgId: string, type: string, page?: { limit?: number }) {
+      async findById(orgId, id) {
+        return findStored(orgId, id) ?? null;
+      },
+      async findByType(orgId, type, page) {
         const rows = documents.filter((doc) => doc.orgId === orgId && doc.type === type);
-        return rows.slice(0, page?.limit ?? rows.length).map(asContentEntry);
+        return rows.slice(0, page?.limit ?? rows.length);
       },
-      async search(orgId: string, type: string, query: string) {
+      async search(orgId, type, query) {
         const needle = query.toLowerCase();
         return documents
           .filter((doc) => doc.orgId === orgId && doc.type === type)
@@ -264,43 +253,231 @@ export function createFixtureTenantRuntime(tenant: AgentEvalTenantFixture): Fixt
             (doc) =>
               doc.key.toLowerCase().includes(needle) ||
               JSON.stringify(doc.data).toLowerCase().includes(needle),
-          )
-          .map(asContentEntry);
+          );
       },
     };
   }
 
-  function makeLayoutService() {
+  function makeLayoutService(): AgentToolDeps["layout"] {
     return {
-      async create(
-        _orgId: string,
-        input: { templateName?: string; spec?: Record<string, unknown> },
-      ) {
+      async create(orgId, input) {
         sequence.layout += 1;
         const id = `layout-created-${sequence.layout}`;
+        const layout: DocumentDTO = {
+          id,
+          orgId,
+          type: "layout",
+          key: input.templateName,
+          status: "draft",
+          segment: input.segment ?? "default",
+          collectionId: input.collectionId ?? null,
+          data: { spec: input.spec },
+          meta: input.meta ?? {},
+          updatedAt: FIXED_TIME,
+          createdAt: FIXED_TIME,
+          version: 1,
+          baseVersion: input.baseVersion ?? null,
+          environment: "live",
+          snapshotId: null,
+          schemaVersion: 1,
+        };
+        layoutDocuments.set(id, layout);
         countWrite();
-        return { id, templateName: input.templateName ?? "", data: { spec: input.spec ?? {} } };
+        return { ...layout, type: "layout" };
       },
-      async update(orgId: string, id: string, input: { spec?: Record<string, unknown> }) {
-        if (!findStored(orgId, id))
+      async update(orgId, id, input) {
+        const existing = layoutDocuments.get(id);
+        if (!existing || existing.orgId !== orgId) {
           throw new ValidationError("documentId", `layout '${id}' does not exist`);
+        }
+        existing.data = { ...existing.data, spec: input.spec };
+        existing.updatedAt = FIXED_TIME;
         countWrite();
-        return { id, data: { spec: input.spec ?? {} } };
+        return { ...existing, type: "layout" };
       },
-      async get(orgId: string, id: string) {
-        const doc = findStored(orgId, id);
-        return doc ? { id: doc.id, data: doc.data, updatedAt: doc.updatedAt } : null;
+      async get(orgId, id) {
+        const existing = layoutDocuments.get(id);
+        return existing && existing.orgId === orgId ? { ...existing, type: "layout" } : null;
       },
     };
   }
 
-  function makeAiPipeline(model: string) {
+  function makeDocumentsService(): DocumentStorage {
+    const settings: TenantSettingsDTO = {
+      id: `tenant-settings-${tenant.orgId}`,
+      orgId: tenant.orgId,
+      slug: null,
+      locales: tenant.locales,
+      defaultLocale: tenant.defaultLocale,
+      seo: {},
+      integrations: {},
+      auth: { providers: [], idpIds: {}, allowPassword: false, avatarVisibility: "team" },
+      branding: {},
+      extensions: [],
+      publishableKey: null,
+    };
     return {
-      async generateDraft(
-        _orgId: string,
-        target: string,
-        input: { validate(candidate: unknown): Promise<{ ok: boolean; problems?: string[] }> },
-      ) {
+      async getTenantSettings(orgId) {
+        return orgId === tenant.orgId ? settings : null;
+      },
+      async findCollectionSlug() {
+        return null;
+      },
+      async findCollectionIdBySlug() {
+        return null;
+      },
+      async findDocumentById(orgId, id) {
+        return findStored(orgId, id) ?? null;
+      },
+      async listDocuments(orgId) {
+        return documents.filter((doc) => doc.orgId === orgId);
+      },
+      async findContentTypeByName(orgId, name) {
+        return contentTypes.find((row) => row.orgId === orgId && row.name === name) ?? null;
+      },
+      async recordDocumentOp() {
+        return null;
+      },
+      async findAssetByHash() {
+        return unsupported("documents.findAssetByHash");
+      },
+      async listAssetPage() {
+        return unsupported("documents.listAssetPage");
+      },
+      async listPublishedContent() {
+        return unsupported("documents.listPublishedContent");
+      },
+      async listContentEntryRows() {
+        return unsupported("documents.listContentEntryRows");
+      },
+      async listContentPublications() {
+        return unsupported("documents.listContentPublications");
+      },
+      async publishContentLocales() {
+        return unsupported("documents.publishContentLocales");
+      },
+      async createSnapshot() {
+        return unsupported("documents.createSnapshot");
+      },
+      async getSnapshot() {
+        return unsupported("documents.getSnapshot");
+      },
+      async listSnapshots() {
+        return unsupported("documents.listSnapshots");
+      },
+      async publishToPreview() {
+        return unsupported("documents.publishToPreview");
+      },
+      async promoteSnapshot() {
+        return unsupported("documents.promoteSnapshot");
+      },
+      async findSnapshotDocument() {
+        return unsupported("documents.findSnapshotDocument");
+      },
+      async findSnapshotDocuments() {
+        return unsupported("documents.findSnapshotDocuments");
+      },
+      async listSnapshotDocuments() {
+        return unsupported("documents.listSnapshotDocuments");
+      },
+      async createContentType() {
+        return unsupported("documents.createContentType");
+      },
+      async findContentTypes() {
+        return unsupported("documents.findContentTypes");
+      },
+      async updateContentType() {
+        return unsupported("documents.updateContentType");
+      },
+      async listDocumentOps() {
+        return unsupported("documents.listDocumentOps");
+      },
+      async createDocument() {
+        return unsupported("documents.createDocument");
+      },
+      async countDocuments() {
+        return unsupported("documents.countDocuments");
+      },
+      async findDocument() {
+        return unsupported("documents.findDocument");
+      },
+      async findDocumentsByIds() {
+        return unsupported("documents.findDocumentsByIds");
+      },
+      async updateDocument() {
+        return unsupported("documents.updateDocument");
+      },
+      async publishDocument() {
+        return unsupported("documents.publishDocument");
+      },
+      async archiveDocument() {
+        return unsupported("documents.archiveDocument");
+      },
+      async deleteDocument() {
+        return unsupported("documents.deleteDocument");
+      },
+      async findDocumentsWithDataMentioning() {
+        return unsupported("documents.findDocumentsWithDataMentioning");
+      },
+      async findDocumentsBySearchText() {
+        return unsupported("documents.findDocumentsBySearchText");
+      },
+      async listLayoutRows() {
+        return unsupported("documents.listLayoutRows");
+      },
+      async findPublishedRouteByPath() {
+        return unsupported("documents.findPublishedRouteByPath");
+      },
+      async listRouteRows() {
+        return unsupported("documents.listRouteRows");
+      },
+      async findOrgIdByStoreSlug() {
+        return unsupported("documents.findOrgIdByStoreSlug");
+      },
+      async findOrgIdByOAuthConnectionId() {
+        return unsupported("documents.findOrgIdByOAuthConnectionId");
+      },
+      async upsertTenantSettings() {
+        return unsupported("documents.upsertTenantSettings");
+      },
+      async listVersions() {
+        return unsupported("documents.listVersions");
+      },
+      async versionAt() {
+        return unsupported("documents.versionAt");
+      },
+    };
+  }
+
+  function makeAuthorizationPort(): AuthorizationPort {
+    return {
+      async check(input) {
+        // Default-deny, grant-aware: only view checks on an explicitly viewable (or
+        // fixture-created/updated) document are allowed; edit/publish and collections deny.
+        if (input.permission !== "view" || input.namespace !== "Document") return false;
+        return viewable.has(input.objectId) || mutatedIds.has(input.objectId);
+      },
+      async grant() {
+        return;
+      },
+      async revoke() {
+        return;
+      },
+      async listDirectUserEditors() {
+        return [];
+      },
+      async listDirectUserPublishers() {
+        return [];
+      },
+      async listRelationTuples() {
+        return [];
+      },
+    };
+  }
+
+  function makeAiPipeline(): AIPipeline {
+    return {
+      async generateDraft(_orgId, target, input) {
         if (!(target in tenant.generations)) {
           throw agentEvalError(
             "AGENT_EVAL_MISSING_GENERATION",
@@ -318,90 +495,98 @@ export function createFixtureTenantRuntime(tenant: AgentEvalTenantFixture): Fixt
           );
         }
         sequence.generation += 1;
+        const tokens = tenant.generationTokens ?? 1;
+        generation.input += generationUsagePerCall.input;
+        generation.output += generationUsagePerCall.output;
+        generation.total += tokens;
         return {
           generationId: `eval-generation-${target}-${sequence.generation}`,
-          model,
-          tokens: tenant.generationTokens ?? 1,
+          model: "fixture-scripted",
+          tokens,
           attempts: 1,
           mode: "mock" as const,
           proposal,
         };
       },
+      async generateLayout() {
+        return unsupported("aiPipeline.generateLayout");
+      },
+      async generateContent() {
+        return unsupported("aiPipeline.generateContent");
+      },
+      async generateAggregateType() {
+        return unsupported("aiPipeline.generateAggregateType");
+      },
+      async generateForm() {
+        return unsupported("aiPipeline.generateForm");
+      },
+      async generateWorkflow() {
+        return unsupported("aiPipeline.generateWorkflow");
+      },
     };
   }
 
-  const contentService = makeContentService();
-  const layoutService = makeLayoutService();
-
-  function createToolDeps(): AgentToolDeps {
-    const documentsService = {
-      async findDocumentById(orgId: string, id: string) {
-        const doc = findStored(orgId, id);
-        return doc ? asContentEntry(doc) : null;
+  function makeAnalyticsService(): AgentToolDeps["analytics"] {
+    return {
+      async track() {
+        return unsupported("analytics.track");
       },
-      async findCollectionSlug() {
-        return null;
+      async trackBatch() {
+        return unsupported("analytics.trackBatch");
       },
-      async findCollectionIdBySlug() {
-        return null;
+      async ingestServerEvent() {
+        return unsupported("analytics.ingestServerEvent");
       },
-      async listDocuments() {
-        return [];
+      async query() {
+        return unsupported("analytics.query");
       },
-      async findContentTypeByName(orgId: string, name: string) {
-        return contentTypes.find((type) => type.orgId === orgId && type.name === name) ?? null;
+      async listEvents() {
+        return unsupported("analytics.listEvents");
       },
-      async getTenantSettings(orgId: string) {
-        if (orgId !== tenant.orgId) return null;
-        return {
-          id: `tenant-settings-${orgId}`,
-          orgId,
-          slug: null,
-          locales: tenant.locales,
-          defaultLocale: tenant.defaultLocale,
-          seo: {},
-          integrations: {},
-          auth: {},
-          branding: {},
-        };
+      async aggregate() {
+        return unsupported("analytics.aggregate");
       },
-      async recordDocumentOp() {
-        return undefined;
+      async conversionRates() {
+        return unsupported("analytics.conversionRates");
+      },
+      async segmentEvents() {
+        return unsupported("analytics.segmentEvents");
+      },
+      async listReplaySessionRefs() {
+        return unsupported("analytics.listReplaySessionRefs");
+      },
+      async loadReplaySessionIdentities() {
+        return unsupported("analytics.loadReplaySessionIdentities");
+      },
+      async listReplayChunkRows() {
+        return unsupported("analytics.listReplayChunkRows");
+      },
+      async deleteReplayChunkEvents() {
+        return unsupported("analytics.deleteReplayChunkEvents");
+      },
+      async listReplayOrgIds() {
+        return unsupported("analytics.listReplayOrgIds");
       },
     };
+  }
 
+  function createToolDeps(): AgentToolDeps {
     return {
-      secrets: { resolveLlmApiKey: async () => null } as unknown as AgentToolDeps["secrets"],
-      authorization: {
-        check: async () => true,
-        grant: async () => undefined,
-        revoke: async () => undefined,
-        listDirectUserEditors: async () => [],
-        listDirectUserPublishers: async () => [],
-        listRelationTuples: async () => [],
-      } as unknown as AgentToolDeps["authorization"],
-      documents: documentsService as unknown as AgentToolDeps["documents"],
-      analytics: {
-        query: async () => [],
-        aggregate: async () => [],
-        listReplaySessionRefs: async () => [],
-        loadReplaySessionIdentities: async () => ({}),
-      } as unknown as AgentToolDeps["analytics"],
-      integrations: {
-        triggerOAuthAction: async () => ({}),
-      } as unknown as AgentToolDeps["integrations"],
-      aiPipeline: makeAiPipeline("fixture-scripted") as unknown as AgentToolDeps["aiPipeline"],
-      layout: layoutService as unknown as AgentToolDeps["layout"],
-      content: contentService as unknown as AgentToolDeps["content"],
-      runtime: {
-        define: async (_orgId: string, definition: unknown) => definition,
-      } as unknown as AgentToolDeps["runtime"],
+      secrets: { resolveLlmApiKey: async () => null },
+      authorization: makeAuthorizationPort(),
+      documents: makeDocumentsService(),
+      analytics: makeAnalyticsService(),
+      integrations: { triggerOAuthAction: async () => ({}) },
+      aiPipeline: makeAiPipeline(),
+      layout: makeLayoutService(),
+      content: makeContentService(),
+      runtime: { define: async (_orgId, definition) => definition },
       layoutCollabRooms: {
-        getSpec: async () => null,
-        applySpec: async () => undefined,
+        getSpec: async () => ({}),
+        applySpec: async () => ({}),
         flushPersist: async () => undefined,
-        broadcastAgentTask: async () => undefined,
-      } as unknown as AgentToolDeps["layoutCollabRooms"],
+        broadcastAgentTask: () => undefined,
+      },
     };
   }
 
@@ -439,7 +624,7 @@ export function createFixtureTenantRuntime(tenant: AgentEvalTenantFixture): Fixt
         tokens,
         runContext,
         drafts: draftSink,
-        collabRuntime: {} as AgentCollabRuntime,
+        collabRuntime: createAgentCollabRuntime(),
       };
       return { deps: createToolDeps(), scope, runContext, artifacts, tokens };
     },
@@ -454,8 +639,8 @@ export function createFixtureTenantRuntime(tenant: AgentEvalTenantFixture): Fixt
     },
     async applyDrafts(drafts) {
       const appliers = createAgentDraftAppliers({
-        layout: layoutService as never,
-        content: contentService as never,
+        layout: makeLayoutService(),
+        content: makeContentService(),
       });
       const audit: WriteAudit = { actorType: "human", actorId: "eval-reviewer" };
       const previousCounting = countingAgentWrites;
@@ -497,7 +682,6 @@ export function createFixtureTenantRuntime(tenant: AgentEvalTenantFixture): Fixt
             records.push({ draftId: draft.id, kind: draft.kind, appliedRef: applied.appliedRef });
             if (draft.kind === "content" || draft.kind === "template") {
               lastAppliedContentId = applied.appliedRef;
-              appliedContentIds.push(applied.appliedRef);
             }
           } catch (cause) {
             records.push({
@@ -515,6 +699,22 @@ export function createFixtureTenantRuntime(tenant: AgentEvalTenantFixture): Fixt
     lastAppliedContentId() {
       return lastAppliedContentId;
     },
+    generationUsage() {
+      return { ...generation };
+    },
+    fork() {
+      return createRuntime(tenant, {
+        documents: structuredClone(documents),
+        contentTypes: structuredClone(contentTypes),
+        sequence: { ...sequence },
+        generation: { ...generation },
+        mutatedIds: [...mutatedIds],
+        lastAppliedContentId,
+        layoutDocuments: new Map(
+          [...layoutDocuments.entries()].map(([id, doc]) => [id, structuredClone(doc)]),
+        ),
+      });
+    },
     findDocument(id) {
       return documents.find((doc) => doc.id === id);
     },
@@ -525,6 +725,10 @@ export function createFixtureTenantRuntime(tenant: AgentEvalTenantFixture): Fixt
       return [...mutatedIds];
     },
   };
+}
+
+export function createFixtureTenantRuntime(tenant: AgentEvalTenantFixture): FixtureTenantRuntime {
+  return createRuntime(tenant);
 }
 
 /** A draft sink that records proposals and hands back a deterministic id. */

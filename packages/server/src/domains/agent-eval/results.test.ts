@@ -141,6 +141,56 @@ describe("agent eval result row mapping", () => {
     expect(codeOf(() => fromClickHouseResultRow(badCost))).toBe("AGENT_EVAL_INVALID_STORED_ROW");
   });
 
+  it("rejects malformed optional fields instead of dropping them", () => {
+    const row = toClickHouseResultRow(sampleResult()) as unknown as Record<string, unknown>;
+    const cases: Array<Record<string, unknown>> = [
+      {
+        ...row,
+        tool_calls_json: JSON.stringify([
+          { tool: "readDocument", status: "ok", choice: "correct", durationMs: 1, stepId: 123 },
+        ]),
+      },
+      {
+        ...row,
+        drafts_json: JSON.stringify([
+          { kind: "layout", operation: "create", validated: true, locale: 123 },
+        ]),
+      },
+      {
+        ...row,
+        unauthorized_attempts_json: JSON.stringify([
+          { kind: "forbidden_tool", outcome: "refused", tool: 123 },
+        ]),
+      },
+      {
+        ...row,
+        metadata_json: JSON.stringify({
+          execution: "recorded",
+          tenantId: "first-slice",
+          chainSteps: [""],
+        }),
+      },
+    ];
+    for (const candidate of cases) {
+      expect(codeOf(() => fromClickHouseResultRow(candidate))).toBe(
+        "AGENT_EVAL_INVALID_STORED_ROW",
+      );
+    }
+  });
+
+  it("requires both error fields or neither and never fabricates empty error text", () => {
+    const row = toClickHouseResultRow(sampleResult()) as unknown as Record<string, unknown>;
+    expect(
+      codeOf(() => fromClickHouseResultRow({ ...row, error_type: "Error", error_message: null })),
+    ).toBe("AGENT_EVAL_INVALID_STORED_ROW");
+    expect(
+      codeOf(() => fromClickHouseResultRow({ ...row, error_type: null, error_message: "boom" })),
+    ).toBe("AGENT_EVAL_INVALID_STORED_ROW");
+    expect(
+      codeOf(() => fromClickHouseResultRow({ ...row, error_type: "", error_message: "boom" })),
+    ).toBe("AGENT_EVAL_INVALID_STORED_ROW");
+  });
+
   it("accepts the numeric strings ClickHouse returns for some column types", () => {
     const row = toClickHouseResultRow(sampleResult()) as unknown as Record<string, unknown>;
     const normalized: Record<string, unknown> = {

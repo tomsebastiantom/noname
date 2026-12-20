@@ -82,7 +82,7 @@ describe("0004 agent_eval_results migration", () => {
     expect(sql).toContain("TTL expires_at");
     expect(sql).toContain("INDEX run_id_idx run_id TYPE bloom_filter(0.01) GRANULARITY 4");
     expect(sql).toContain("started_at                DateTime64(3, 'UTC')");
-    expect(sql).toContain("tool_selection_accuracy   Float32");
+    expect(sql).toContain("tool_selection_accuracy   Float64");
     expect(sql).toContain("cost_micros               Nullable(UInt64)");
     expect(sql).toContain("offered_tools             Array(String)");
     expect(sql).toContain("approval_label            LowCardinality(String)");

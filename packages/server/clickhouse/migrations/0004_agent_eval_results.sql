@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS agent_eval_results (
   tool_calls_json           String,
   offered_tools             Array(String),
   drafts_json               String,
-  tool_selection_accuracy   Float32,
+  tool_selection_accuracy   Float64,
   invalid_tool_calls        UInt16,
   unauthorized_attempts     UInt16,
   unauthorized_attempts_json String,

@@ -18,11 +18,15 @@ Tests: `corepack pnpm exec vitest run packages/server/src/domains/agent-eval`.
 
 ## Add a case
 
-Edit `corpus/first-slice.ts` (or add a corpus file exporting `AgentEvalSuite`). A case records
+Edit `corpus/first-slice.ts` (v1.1.0; or add a corpus file exporting `AgentEvalSuite`). A case records
 model turns (`fixture.transcript.steps: [{usage, toolCalls: [{tool, args}]}]`), the nested
-generation proposals the propose tools' AI pipeline should return (`tenant.generations`), the
-approval rows (`fixture.approvals`, `agent_approvals` labels), and the outcome expectations. The
-driver runs the real tools/guards/executor; only the model and storage/queue edges are fixtures.
+generation proposals the propose tools' AI pipeline should return (`tenant.generations`, with
+optional `generationUsage`), the approval rows (`fixture.approvals`, `agent_approvals` labels),
+the per-document view allowlist (`tenant.viewableDocumentIds`; default-deny), and the outcome
+expectations. The driver runs the real tools/guards/executor; only the model and storage/queue
+edges are fixtures. Recorded tool arguments are validated against each tool's schema before
+execution, and `budget`/`actionCeiling` cases must use `execution: "recorded"` (the executor's
+mock path does not enforce them; the schema rejects that combination).
 `execution: "mastra-mock"` goes through the real `createMastraExecutor` deterministic mock
 script instead of a recorded transcript. Bump `suiteVersion` when case content changes.
 
@@ -35,6 +39,8 @@ script instead of a recorded transcript. Bump `suiteVersion` when case content c
   approval, budget, injection, cross-tenant, live writes).
 - `runner.ts` — suite/chain execution and result assembly; `results.ts` + `adapters/clickhouse.ts`
   — wide append-only result row and strict ClickHouse adapter.
-- `metrics.ts` — `noname_agent_eval_*` Prometheus counters/histogram with bounded labels.
+- `metrics.ts` — `noname_agent_eval_*` Prometheus counters/histogram with bounded labels;
+  registered for `/metrics` via `routes/health.ts` (the CLI's own process is short-lived; CI
+  uploads `agent-eval-report.json`).
 - `live.ts` — `AgentEvalLiveAdapter` seam for AR-C1 (unavailable by default).
 - `cli.ts` — CI entry point; `migration.test.ts` pins `0004_agent_eval_results.sql`.

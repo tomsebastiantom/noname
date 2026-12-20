@@ -102,9 +102,7 @@ export function createClickHouseAgentEvalResultStorage(
       if (results.length === 0) return;
       await client.insert({
         table: AGENT_EVAL_RESULTS_TABLE,
-        values: results.map(
-          (result) => toClickHouseResultRow(result) as unknown as Record<string, unknown>,
-        ),
+        values: results.map((result) => toClickHouseResultRow(result)),
         format: "JSONEachRow",
       });
     },

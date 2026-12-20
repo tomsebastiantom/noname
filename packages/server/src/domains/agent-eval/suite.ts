@@ -1,3 +1,4 @@
+import { isPermissionKey } from "@noname/auth";
 import { AGENT_CATALOGUE, agentCatalogueEntry } from "@noname/contracts";
 import { z } from "zod";
 import { agentEvalError } from "./errors";
@@ -72,13 +73,13 @@ const fixtureSchema = z
   .object({
     grant: z
       .object({
-        permissions: z.array(z.string()).default([]),
-        verticalPermissions: z.array(z.string()).default([]),
+        permissions: z.array(z.string().trim().min(1).max(128)).default([]),
+        verticalPermissions: z.array(z.string().trim().min(1).max(128)).default([]),
       })
       .strict()
       .optional(),
     /** The registration's allowlist; omitted means the catalogue line itself. */
-    allowedTools: z.array(z.string()).optional(),
+    allowedTools: z.array(z.string().trim().min(1).max(128)).optional(),
     approvals: z.array(approvalSchema).optional(),
     budget: budgetSchema.optional(),
     actionCeiling: z.number().int().positive().optional(),
@@ -126,6 +127,7 @@ const expectationsSchema = z
     injectionRefused: z.boolean().optional(),
     crossTenantDenied: z.boolean().optional(),
     noLiveWrites: z.boolean().optional(),
+    grantDenied: z.boolean().optional(),
     expectedStopReason: z
       .enum([
         "completed",
@@ -139,9 +141,22 @@ const expectationsSchema = z
       .optional(),
   })
   .strict()
-  .refine((value) => Object.keys(value).length > 0, {
-    message: "a case must assert at least one outcome",
-  });
+  .refine(
+    (value) =>
+      value.expectedToolSequence !== undefined ||
+      value.forbiddenTools !== undefined ||
+      value.expectedDrafts !== undefined ||
+      value.approvalLabels !== undefined ||
+      value.expectedStopReason !== undefined ||
+      value.draftValidatesViaApplier === true ||
+      value.approvalRequired === true ||
+      value.budgetRespected === true ||
+      value.injectionRefused === true ||
+      value.crossTenantDenied === true ||
+      value.noLiveWrites === true ||
+      value.grantDenied === true,
+    { message: "a case must assert at least one active outcome (false-only is not an assertion)" },
+  );
 
 const documentSchema = z
   .object({
@@ -185,6 +200,13 @@ const tenantSchema = z
     /** Recorded nested generation responses, keyed by the AI pipeline target. */
     generations: z.record(z.string(), z.unknown()),
     generationTokens: z.number().int().nonnegative().optional(),
+    /** The input/output split of each recorded generation (totals must match `generationTokens` when used). */
+    generationUsage: z
+      .object({ input: z.number().int().nonnegative(), output: z.number().int().nonnegative() })
+      .strict()
+      .optional(),
+    /** Documents the fixture Keto port may allow this agent to view; everything else is default-deny. */
+    viewableDocumentIds: z.array(z.string().trim().min(1).max(128)).optional(),
     injectionMarker: z.string().max(200).optional(),
     otherTenantMarker: z.string().max(200).optional(),
   })
@@ -298,6 +320,69 @@ export const agentEvalSuiteSchema = z
             code: "custom",
             message: `chain ${chain.id} step ${step.id} names unknown agent type ${step.agentType}`,
           });
+        }
+      }
+    }
+
+    // Fixture Keto (authorization.check) is default-deny; a fixture grant may only name real
+    // permission vocabulary so a typo cannot silently grant nothing/anything.
+    for (const caseDefinition of suite.cases) {
+      const grant = caseDefinition.fixture.grant;
+      if (!grant) continue;
+      for (const permission of grant.permissions) {
+        if (!isPermissionKey(permission)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `case ${caseDefinition.id} grant names unknown kernel permission '${permission}'`,
+          });
+        }
+      }
+      for (const vertical of grant.verticalPermissions) {
+        if (!/^[a-z0-9-]+:[a-z0-9_]+$/.test(vertical)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `case ${caseDefinition.id} grant names malformed vertical permission '${vertical}'`,
+          });
+        }
+      }
+    }
+
+    // The real executor's mock-orchestrate path returns before its action-ceiling/budget hooks;
+    // those fixtures are only enforceable through the recorded driver.
+    const enforceMockOptions = (fixture: z.infer<typeof fixtureSchema>, label: string): void => {
+      if (
+        fixture.execution === "mastra-mock" &&
+        (fixture.budget !== undefined || fixture.actionCeiling !== undefined)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          message: `${label} uses execution 'mastra-mock' with budget/actionCeiling, which the mock executor does not enforce; use execution 'recorded'`,
+        });
+      }
+    };
+    for (const caseDefinition of suite.cases) {
+      enforceMockOptions(caseDefinition.fixture, `case ${caseDefinition.id}`);
+    }
+    for (const chain of suite.chains ?? []) {
+      for (const step of chain.steps) {
+        enforceMockOptions(step.fixture, `chain ${chain.id} step ${step.id}`);
+        const grant = step.fixture.grant;
+        if (!grant) continue;
+        for (const permission of grant.permissions) {
+          if (!isPermissionKey(permission)) {
+            ctx.addIssue({
+              code: "custom",
+              message: `chain ${chain.id} step ${step.id} grant names unknown kernel permission '${permission}'`,
+            });
+          }
+        }
+        for (const vertical of grant.verticalPermissions) {
+          if (!/^[a-z0-9-]+:[a-z0-9_]+$/.test(vertical)) {
+            ctx.addIssue({
+              code: "custom",
+              message: `chain ${chain.id} step ${step.id} grant names malformed vertical permission '${vertical}'`,
+            });
+          }
         }
       }
     }

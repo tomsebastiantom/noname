@@ -1,5 +1,5 @@
 import { Agent } from "@mastra/core/agent";
-import { APPROVAL_GUARDED_TOOLS, agentCatalogueEntry } from "@noname/contracts";
+import { agentCatalogueEntry } from "@noname/contracts";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { ServiceUnavailableError, ValidationError } from "../../../kernel/errors/domain-error";
 import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
@@ -9,16 +9,11 @@ import { layoutCollabSessionOptions } from "../collab/layout-collab-session-opti
 import type { AgentTaskStorage } from "../ports";
 import { type AgentBudgetPolicy, exceedsRunCeiling, periodStart, stepDecision } from "../spend";
 
-/** Whether a tool needs a person before use — the same table the admin renders (SRV-EX-08). */
-function requiresApproval(tool: string): boolean {
-  return APPROVAL_GUARDED_TOOLS.includes(tool);
-}
-
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
 import { createArtifactCollector } from "./artifacts";
 import { type AgentRunContext, createTokenAccumulator, parseAgentRunContext } from "./context";
 import { mapMastraSteps, stoppedReasonFromFinish } from "./format-steps";
-import { resolveActiveTools } from "./guards";
+import { blockedApprovalTools, resolveActiveTools } from "./guards";
 import { runMockOrchestrate, shouldUseMockOrchestrate } from "./mock-orchestrate";
 import { assertOrchestrateOutput, parseOrchestrateOutput } from "./orchestrate-output";
 import { buildOrchestrateUserPrompt, parseConversationHistory } from "./orchestrate-prompt";
@@ -157,9 +152,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
 
       // Park rather than proceed without the tools the caller asked for: a run told it may draft that cannot draft is a run whose output is misleading (SRV-EX-08).
       // The trigger is the *requested* allowlist, not a guess mid-model — "this run was created to draft" is known before it starts.
-      const blocked = (allowedTools ?? []).filter(
-        (tool) => requiresApproval(tool) && !approved.includes(tool),
-      );
+      const blocked = blockedApprovalTools(allowedTools ?? [], approved);
       if (blocked.length > 0 && deps.taskStatus) {
         await deps.taskStatus.parkForApproval(orgId, taskId, blocked);
         throw new ValidationError(

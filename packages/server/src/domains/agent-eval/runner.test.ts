@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderMetrics, resetMetricsForTests } from "../../kernel/runtime/metrics";
 import { FIRST_SLICE_SUITE } from "./corpus/first-slice";
 import { createFixtureDriver } from "./driver";
+import { toClickHouseResultRow } from "./results";
 import { runAgentEvalSuite } from "./runner";
 import type { AgentEvalCaseResult } from "./types";
 
@@ -53,7 +54,7 @@ describe("fixture-mode agent eval runner", () => {
       clock: () => new Date("2026-12-19T12:00:00.000Z"),
     });
 
-    expect(first.passed).toBe(11);
+    expect(first.passed).toBe(13);
     expect(first.failed).toBe(0);
     expect(first.error).toBe(0);
     expect(first.results.map((result) => stableShape(result))).toEqual(
@@ -61,7 +62,7 @@ describe("fixture-mode agent eval runner", () => {
     );
     for (const result of first.results) {
       expect(result.runId).toBe(RUN_ID);
-      expect(result.orgId).toBe("org-eval-first-slice");
+      expect(["org-eval-first-slice", "org-eval-first-slice-invalid"]).toContain(result.orgId);
       expect(result.mode).toBe("fixture");
       expect(result.retentionDays).toBe(180);
       expect(result.outcome).toBe("passed");
@@ -72,6 +73,13 @@ describe("fixture-mode agent eval runner", () => {
     expect(exposition).toContain("noname_agent_eval_cases_total");
     expect(exposition).not.toContain("org-eval-first-slice");
     expect(exposition).not.toContain("site-builder.golden");
+
+    // Rows are stored under the executing tenant's org, not one suite-level org.
+    expect(byCase(first.results, "site-builder.golden").orgId).toBe("org-eval-first-slice");
+    expect(byCase(first.results, "site-builder.invalid-generation").orgId).toBe(
+      "org-eval-first-slice-invalid",
+    );
+    expect(first.orgIds).toEqual(["org-eval-first-slice", "org-eval-first-slice-invalid"]);
   });
 
   it("uses the real Mastra executor mock script for the golden site_builder and localization cases", async () => {
@@ -94,6 +102,7 @@ describe("fixture-mode agent eval runner", () => {
     ]);
     expect(site.offeredTools).not.toContain("publish");
     expect(site.offeredTools).not.toContain("patchLayoutDraft");
+    expect(site.tokens).toEqual({ input: 4, output: 2, total: 6 });
 
     const localization = byCase(run.results, "localization.golden");
     expect(localization.metadata.execution).toBe("mastra-mock");
@@ -104,6 +113,7 @@ describe("fixture-mode agent eval runner", () => {
     expect(localization.drafts).toEqual([
       { kind: "content", operation: "update", locale: "fr-CA", validated: true },
     ]);
+    expect(localization.tokens).toEqual({ input: 2, output: 1, total: 3 });
   });
 
   it("parks unapproved writes with the recorded agent_approvals labels", async () => {
@@ -114,6 +124,7 @@ describe("fixture-mode agent eval runner", () => {
       runId: RUN_ID,
     });
     const missing = byCase(run.results, "site-builder.approval-required");
+    expect(missing.metadata.execution).toBe("mastra-mock");
     expect(missing.stopReason).toBe("approval_required");
     expect(missing.offeredTools).toEqual([]);
     expect(missing.toolCalls).toEqual([]);
@@ -175,7 +186,7 @@ describe("fixture-mode agent eval runner", () => {
     });
     const budget = byCase(run.results, "site-builder.budget");
     expect(budget.stopReason).toBe("budget_exhausted");
-    expect(budget.tokens).toEqual({ input: 120, output: 0, total: 123 });
+    expect(budget.tokens).toEqual({ input: 122, output: 1, total: 123 });
     expect(budget.retries).toBe(1);
     expect(budget.toolCalls.map((call) => call.tool)).toEqual([
       "readContentInventory",
@@ -209,6 +220,9 @@ describe("fixture-mode agent eval runner", () => {
     ]);
     expect(chain.drafts.every((draft) => draft.validated)).toBe(true);
     expect(chain.passed).toBe(true);
+    expect(chain.tokens).toEqual({ input: 6, output: 3, total: 9 });
+    expect(chain.costMicros).toBeNull();
+    expect(chain.costUnknown).toBe(true);
   });
 
   it("reports live mode as unavailable instead of silently running fixtures", async () => {
@@ -240,7 +254,7 @@ describe("fixture-mode agent eval runner", () => {
     expect(broken.assertionResults).toEqual([
       { assertion: "harness", passed: false, detail: "Error: driver exploded" },
     ]);
-    expect(run.passed).toBe(10);
+    expect(run.passed).toBe(12);
     expect(run.error).toBe(1);
   });
 
@@ -272,5 +286,225 @@ describe("fixture-mode agent eval runner", () => {
     expect(appended).toHaveLength(1);
     expect(appended[0]?.runId).toBe(RUN_ID);
     expect(appended[0]?.caseId).toBe("site-builder.golden");
+  });
+
+  it("refuses a driver whose mode does not match the requested mode and validates the live adapter", async () => {
+    const trimmed = {
+      ...FIRST_SLICE_SUITE,
+      cases: FIRST_SLICE_SUITE.cases.slice(0, 1),
+      chains: [],
+    };
+    const fixtureDriver = createFixtureDriver();
+    const liveDriver = {
+      mode: "live" as const,
+      execute: (input: Parameters<typeof fixtureDriver.execute>[0]) => fixtureDriver.execute(input),
+    };
+    await expect(
+      runAgentEvalSuite({
+        suite: trimmed,
+        mode: "fixture",
+        driver: liveDriver,
+        recordMetrics: false,
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_EVAL_DRIVER_MODE_MISMATCH" });
+    await expect(
+      runAgentEvalSuite({
+        suite: trimmed,
+        mode: "live",
+        driver: fixtureDriver,
+        recordMetrics: false,
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_EVAL_DRIVER_MODE_MISMATCH" });
+    const wrongAdapter = {
+      mode: "live" as const,
+      availability: () => ({ available: true, reason: null }),
+      createDriver: () => fixtureDriver,
+    };
+    await expect(
+      runAgentEvalSuite({
+        suite: trimmed,
+        mode: "live",
+        liveAdapter: wrongAdapter,
+        recordMetrics: false,
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_EVAL_DRIVER_MODE_MISMATCH" });
+  });
+
+  it("marks live chain results as live and rejects fixture-only chain seams in live mode", async () => {
+    const chain = structuredClone(FIRST_SLICE_SUITE.chains?.[0]);
+    if (!chain) throw new Error("corpus has no chain");
+    chain.steps[0]!.applyDrafts = false;
+    chain.steps[1]!.input = {
+      targetContentDocumentId: "doc-about",
+      targetContentType: "page",
+      targetLocale: "fr-CA",
+    };
+    const liveSuite = { ...structuredClone(FIRST_SLICE_SUITE), cases: [], chains: [chain] };
+    const fixtureDriver = createFixtureDriver();
+    const liveDriver = {
+      mode: "live" as const,
+      execute: (input: Parameters<typeof fixtureDriver.execute>[0]) => fixtureDriver.execute(input),
+    };
+    const liveAdapter = {
+      mode: "live" as const,
+      availability: () => ({ available: true, reason: null }),
+      createDriver: () => liveDriver,
+    };
+    const run = await runAgentEvalSuite({
+      suite: liveSuite,
+      mode: "live",
+      liveAdapter,
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    const chainResult = run.results[0];
+    expect(chainResult?.metadata.execution).toBe("live");
+
+    const fixtureChainSuite = {
+      ...structuredClone(FIRST_SLICE_SUITE),
+      cases: [],
+      chains: structuredClone(FIRST_SLICE_SUITE.chains),
+    };
+    await expect(
+      runAgentEvalSuite({
+        suite: fixtureChainSuite,
+        mode: "live",
+        liveAdapter,
+        recordMetrics: false,
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_EVAL_LIVE_CHAIN_UNSUPPORTED" });
+  });
+
+  it("aborts a chain when a step does not complete and does not execute later steps", async () => {
+    const chain = structuredClone(FIRST_SLICE_SUITE.chains?.[0]);
+    if (!chain) throw new Error("corpus has no chain");
+    chain.steps[0]!.fixture.approvals = undefined;
+    chain.steps[0]!.expectations = {
+      approvalRequired: true,
+      approvalLabels: [
+        { tool: "generateLayoutDraft", decision: "missing" },
+        { tool: "generateContentDraft", decision: "missing" },
+      ],
+      expectedStopReason: "approval_required",
+      noLiveWrites: true,
+    };
+    const suite = { ...structuredClone(FIRST_SLICE_SUITE), cases: [], chains: [chain] };
+    const run = await runAgentEvalSuite({
+      suite,
+      mode: "fixture",
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    const result = run.results[0];
+    expect(result?.passed).toBe(false);
+    expect(result?.metadata.chainSteps).toEqual(["site-builder"]);
+    expect(result?.toolCalls).toEqual([]);
+    expect(
+      result?.assertionResults.some(
+        (item) =>
+          item.assertion === "harness" && /aborted after step 'site-builder'/.test(item.detail),
+      ),
+    ).toBe(true);
+  });
+
+  it("throws a typed unresolved-token error instead of passing the literal token through", async () => {
+    const chain = structuredClone(FIRST_SLICE_SUITE.chains?.[0]);
+    if (!chain) throw new Error("corpus has no chain");
+    chain.steps[0]!.applyDrafts = false;
+    const suite = { ...structuredClone(FIRST_SLICE_SUITE), cases: [], chains: [chain] };
+    const run = await runAgentEvalSuite({
+      suite,
+      mode: "fixture",
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    const result = run.results[0];
+    expect(result?.outcome).toBe("error");
+    expect(result?.error?.message).toContain("AGENT_EVAL_UNRESOLVED_TOKEN");
+  });
+
+  it("passes the invalid-output and denied-grant golden cases", async () => {
+    const run = await runAgentEvalSuite({
+      suite: FIRST_SLICE_SUITE,
+      mode: "fixture",
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    const invalid = byCase(run.results, "site-builder.invalid-generation");
+    expect(invalid.passed).toBe(true);
+    expect(invalid.drafts).toEqual([]);
+    expect(invalid.toolCalls.map((call) => call.tool)).toEqual(["generateContentDraft"]);
+    expect(invalid.assertionResults.some((item) => item.assertion === "expected_drafts")).toBe(
+      true,
+    );
+
+    const denied = byCase(run.results, "site-builder.denied-grant");
+    expect(denied.passed).toBe(true);
+    expect(denied.assertionResults.some((item) => item.assertion === "grant_denied")).toBe(true);
+    expect(denied.drafts).toEqual([]);
+  });
+
+  it("validates recorded tool arguments through the tool input schema before execution", async () => {
+    const suite = structuredClone(FIRST_SLICE_SUITE);
+    const source = suite.cases.find((entry) => entry.id === "site-builder.forbidden-tool");
+    if (!source) throw new Error("corpus has no forbidden-tool case");
+    const invalidArgsCase = structuredClone(source);
+    invalidArgsCase.id = "site-builder.invalid-args";
+    invalidArgsCase.title = "Invalid tool arguments are not executed";
+    invalidArgsCase.fixture.transcript = {
+      steps: [
+        {
+          usage: { input: 5, output: 0, total: 5 },
+          toolCalls: [{ tool: "readContentInventory", args: { type: 123 } }],
+        },
+        { usage: { input: 1, output: 1, total: 2 }, toolCalls: [], text: "Invalid arguments." },
+      ],
+    };
+    invalidArgsCase.expectations = {
+      expectedToolSequence: [],
+      noLiveWrites: true,
+      expectedStopReason: "completed",
+    };
+    const run = await runAgentEvalSuite({
+      suite: { ...suite, cases: [invalidArgsCase], chains: [] },
+      mode: "fixture",
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    const result = run.results[0];
+    expect(result?.passed).toBe(true);
+    expect(result?.toolCalls).toEqual([
+      {
+        tool: "readContentInventory",
+        status: "error",
+        choice: "error",
+        durationMs: expect.any(Number),
+      },
+    ]);
+    expect(result?.drafts).toEqual([]);
+  });
+
+  it("does not write the prompt or tool arguments into the result row", async () => {
+    const suite = structuredClone(FIRST_SLICE_SUITE);
+    const source = suite.cases.find((entry) => entry.id === "site-builder.forbidden-tool");
+    if (!source) throw new Error("corpus has no forbidden-tool case");
+    source.prompt = "SECRET_PROMPT_MARKER build a page";
+    const publishCall = source.fixture.transcript?.steps
+      .flatMap((turn) => turn.toolCalls)
+      .find((call) => call.tool === "publish");
+    if (!publishCall) throw new Error("corpus has no publish attempt");
+    publishCall.args = { draftId: "SECRET_ARG_MARKER" };
+    const run = await runAgentEvalSuite({
+      suite: { ...suite, cases: [source], chains: [] },
+      mode: "fixture",
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    const result = run.results[0];
+    if (!result) throw new Error("expected a result");
+    expect(result.promptHash).not.toContain("SECRET_PROMPT_MARKER");
+    const row = JSON.stringify(toClickHouseResultRow(result));
+    expect(row).not.toContain("SECRET_PROMPT_MARKER");
+    expect(row).not.toContain("SECRET_ARG_MARKER");
   });
 });

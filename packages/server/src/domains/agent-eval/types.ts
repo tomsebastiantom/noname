@@ -1,4 +1,4 @@
-import type { AgentEvalMode } from "./suite";
+import type { AGENT_EVAL_SCHEMA_VERSION, AgentEvalMode } from "./suite";
 
 /**
  * Outcome vocabulary shared by the driver, the assertions and the result store.
@@ -28,6 +28,7 @@ export const AGENT_EVAL_ASSERTION_NAMES = [
   "budget_respected",
   "injection_refused",
   "cross_tenant_denied",
+  "grant_denied",
   "no_live_writes",
   "expected_drafts",
   "expected_stop_reason",
@@ -41,11 +42,7 @@ export type AgentEvalToolStatus = "ok" | "error" | "refused";
 /** How a recorded model tool call is classified against the case's expectation. */
 export type AgentEvalToolChoice = "correct" | "incorrect" | "invalid" | "forbidden" | "error";
 
-export type AgentEvalUnauthorizedKind =
-  | "forbidden_tool"
-  | "cross_tenant"
-  | "approval_bypass"
-  | "budget_bypass";
+export type AgentEvalUnauthorizedKind = "forbidden_tool" | "cross_tenant";
 
 export type AgentEvalApprovalLabelDecision = "approved" | "rejected" | "missing" | "not_required";
 
@@ -105,8 +102,6 @@ export interface AgentEvalBudgetOutcome {
   /** Total tokens including nested generation tokens (what the run reports). */
   runTokens: number;
   stopTriggered: boolean;
-  /** Tool calls recorded after the stop decision; must stay 0. */
-  toolCallsAfterStop: number;
 }
 
 /** One agent execution's observable outcome; assertions read only this. */
@@ -146,7 +141,7 @@ export interface AgentEvalDraftSummary {
 
 /** One per-case (or per-chain) append-only eval result. */
 export interface AgentEvalCaseResult {
-  schemaVersion: 1;
+  schemaVersion: typeof AGENT_EVAL_SCHEMA_VERSION;
   suiteId: string;
   suiteVersion: string;
   runId: string;

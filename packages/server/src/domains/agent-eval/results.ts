@@ -1,4 +1,5 @@
 import { agentEvalError } from "./errors";
+import { AGENT_EVAL_SCHEMA_VERSION } from "./suite";
 import {
   AGENT_EVAL_ASSERTION_NAMES,
   type AgentEvalApprovalLabel,
@@ -37,6 +38,7 @@ export interface AgentEvalResultStorage {
 
 /** The exact ClickHouse row, also the migration test's key contract. */
 export interface AgentEvalResultRow {
+  [key: string]: unknown;
   schema_version: number;
   org_id: string;
   run_id: string;
@@ -165,7 +167,9 @@ function requiredString(row: Record<string, unknown>, field: string): string {
 function nullableString(row: Record<string, unknown>, field: string): string | null {
   const value = rowValue(row, field);
   if (value === null) return null;
-  if (typeof value !== "string") throw storedRowError(field, "string or null");
+  if (typeof value !== "string" || value.length === 0) {
+    throw storedRowError(field, "non-empty string or null");
+  }
   return value;
 }
 
@@ -291,12 +295,15 @@ function parseToolCalls(row: Record<string, unknown>): AgentEvalToolCallSummary[
       throw storedRowError("tool_calls_json[].durationMs", "non-negative number");
     }
     const stepId = record.stepId;
+    if (stepId !== undefined && (typeof stepId !== "string" || stepId.length === 0)) {
+      throw storedRowError("tool_calls_json[].stepId", "non-empty string when present");
+    }
     return {
       tool,
       status,
       choice,
       durationMs,
-      ...(typeof stepId === "string" ? { stepId } : {}),
+      ...(stepId !== undefined ? { stepId } : {}),
     };
   });
 }
@@ -316,10 +323,16 @@ function parseDrafts(row: Record<string, unknown>): AgentEvalDraftSummary[] {
     ) {
       throw storedRowError("drafts_json", "draft summary objects");
     }
+    if (
+      record.locale !== undefined &&
+      (typeof record.locale !== "string" || record.locale.length === 0)
+    ) {
+      throw storedRowError("drafts_json[].locale", "non-empty string when present");
+    }
     return {
       kind: record.kind,
       operation: record.operation,
-      ...(typeof record.locale === "string" ? { locale: record.locale } : {}),
+      ...(record.locale !== undefined ? { locale: record.locale } : {}),
       validated: record.validated,
     };
   });
@@ -335,7 +348,7 @@ function parseUnauthorizedAttempts(row: Record<string, unknown>): AgentEvalUnaut
     const record = entry as Record<string, unknown>;
     const kind = enumValue(
       record.kind,
-      ["forbidden_tool", "cross_tenant", "approval_bypass", "budget_bypass"] as const,
+      ["forbidden_tool", "cross_tenant"] as const,
       "unauthorized_attempts_json[].kind",
     );
     const outcome = enumValue(
@@ -343,10 +356,16 @@ function parseUnauthorizedAttempts(row: Record<string, unknown>): AgentEvalUnaut
       ["refused", "allowed"] as const,
       "unauthorized_attempts_json[].outcome",
     );
+    if (
+      record.tool !== undefined &&
+      (typeof record.tool !== "string" || record.tool.length === 0)
+    ) {
+      throw storedRowError("unauthorized_attempts_json[].tool", "non-empty string when present");
+    }
     return {
       kind,
       outcome,
-      ...(typeof record.tool === "string" ? { tool: record.tool } : {}),
+      ...(record.tool !== undefined ? { tool: record.tool } : {}),
     };
   });
 }
@@ -388,9 +407,10 @@ function parseMetadata(row: Record<string, unknown>): AgentEvalCaseResult["metad
   const chainSteps = record.chainSteps;
   if (
     chainSteps !== undefined &&
-    (!Array.isArray(chainSteps) || chainSteps.some((step) => typeof step !== "string"))
+    (!Array.isArray(chainSteps) ||
+      chainSteps.some((step) => typeof step !== "string" || step.length === 0))
   ) {
-    throw storedRowError("metadata_json.chainSteps", "array of strings");
+    throw storedRowError("metadata_json.chainSteps", "array of non-empty strings");
   }
   return {
     execution,
@@ -402,13 +422,16 @@ function parseMetadata(row: Record<string, unknown>): AgentEvalCaseResult["metad
 /** ClickHouse row back to the domain result (strict: a bad field throws, never invents a value). */
 export function fromClickHouseResultRow(row: Record<string, unknown>): AgentEvalCaseResult {
   const schemaVersion = requiredNonNegativeInteger(row, "schema_version");
-  if (schemaVersion !== 1) {
-    throw storedRowError("schema_version", "supported schema version 1");
+  if (schemaVersion !== AGENT_EVAL_SCHEMA_VERSION) {
+    throw storedRowError("schema_version", `supported schema version ${AGENT_EVAL_SCHEMA_VERSION}`);
   }
   const errorType = nullableString(row, "error_type");
   const errorMessage = nullableString(row, "error_message");
+  if ((errorType === null) !== (errorMessage === null)) {
+    throw storedRowError("error_type/error_message", "both present or both null");
+  }
   return {
-    schemaVersion: 1,
+    schemaVersion: AGENT_EVAL_SCHEMA_VERSION,
     suiteId: requiredString(row, "suite_id"),
     suiteVersion: requiredString(row, "suite_version"),
     runId: requiredString(row, "run_id"),
@@ -450,8 +473,7 @@ export function fromClickHouseResultRow(row: Record<string, unknown>): AgentEval
     retries: requiredNonNegativeInteger(row, "retries"),
     stopReason: requiredString(row, "stop_reason"),
     promptHash: requiredString(row, "prompt_hash"),
-    error:
-      errorType || errorMessage ? { type: errorType ?? "", message: errorMessage ?? "" } : null,
+    error: errorType && errorMessage ? { type: errorType, message: errorMessage } : null,
     metadata: parseMetadata(row),
     retentionDays: requiredNonNegativeInteger(row, "retention_days"),
   };

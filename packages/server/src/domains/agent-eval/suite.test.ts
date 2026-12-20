@@ -26,7 +26,7 @@ describe("agent eval suite/corpus format", () => {
     const suite = parseAgentEvalSuite(FIRST_SLICE_SUITE);
     expect(suite.schemaVersion).toBe(AGENT_EVAL_SCHEMA_VERSION);
     expect(suite.suiteId).toBe("first-slice");
-    expect(suite.suiteVersion).toBe("1.0.0");
+    expect(suite.suiteVersion).toBe("1.1.0");
     expect(new Set(suite.cases.map((entry) => entry.agentType))).toEqual(
       new Set(["site_builder", "localization"]),
     );
@@ -37,6 +37,8 @@ describe("agent eval suite/corpus format", () => {
     for (const entry of suite.cases) {
       expect(AGENT_CATALOGUE.some((candidate) => candidate.type === entry.agentType)).toBe(true);
     }
+    const parked = suite.cases.find((entry) => entry.id === "site-builder.approval-required");
+    expect(parked?.fixture.execution).toBe("mastra-mock");
   });
 
   it("round-trips the corpus through JSON without losing cases or versions", () => {
@@ -93,5 +95,46 @@ describe("agent eval suite/corpus format", () => {
     const suite = cloneSuite();
     suite.suiteVersion = "1.0";
     expect(errorCode(() => parseAgentEvalSuite(suite))).toBe("AGENT_EVAL_INVALID_SUITE");
+  });
+
+  it("rejects false-only expectations", () => {
+    const suite = cloneSuite() as unknown as Record<string, unknown>;
+    const cases = suite.cases as Array<Record<string, unknown>>;
+    const first = cases[0];
+    if (!first) throw new Error("corpus has no cases");
+    first.expectations = { noLiveWrites: false };
+    expect(errorCode(() => parseAgentEvalSuite(suite))).toBe("AGENT_EVAL_INVALID_SUITE");
+  });
+
+  it("rejects unknown kernel permissions and malformed vertical permissions in a fixture grant", () => {
+    const unknownKernel = cloneSuite();
+    const first = unknownKernel.cases[0];
+    if (!first?.fixture.grant) throw new Error("corpus has no granted case");
+    first.fixture.grant.permissions = ["not_a_real_permission"];
+    expect(errorCode(() => parseAgentEvalSuite(unknownKernel))).toBe("AGENT_EVAL_INVALID_SUITE");
+
+    const malformedVertical = cloneSuite();
+    const granted = malformedVertical.cases[0];
+    if (!granted?.fixture.grant) throw new Error("corpus has no granted case");
+    granted.fixture.grant.verticalPermissions = ["not a vertical permission"];
+    expect(errorCode(() => parseAgentEvalSuite(malformedVertical))).toBe(
+      "AGENT_EVAL_INVALID_SUITE",
+    );
+  });
+
+  it("rejects budget/actionCeiling on the mastra-mock execution path", () => {
+    const budget = cloneSuite();
+    const first = budget.cases[0];
+    if (!first) throw new Error("corpus has no cases");
+    first.fixture.execution = "mastra-mock";
+    first.fixture.budget = { monthlyBudget: 100 };
+    expect(errorCode(() => parseAgentEvalSuite(budget))).toBe("AGENT_EVAL_INVALID_SUITE");
+
+    const ceiling = cloneSuite();
+    const caseWithCeiling = ceiling.cases[0];
+    if (!caseWithCeiling) throw new Error("corpus has no cases");
+    caseWithCeiling.fixture.execution = "mastra-mock";
+    caseWithCeiling.fixture.actionCeiling = 2;
+    expect(errorCode(() => parseAgentEvalSuite(ceiling))).toBe("AGENT_EVAL_INVALID_SUITE");
   });
 });

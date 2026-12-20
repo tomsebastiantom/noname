@@ -23,12 +23,7 @@ const ASSERTION_LABELS = new Set<string>([...AGENT_EVAL_ASSERTION_NAMES]);
 const CHOICE_LABELS = new Set(["correct", "incorrect", "invalid", "forbidden", "error"]);
 const OUTCOME_LABELS = new Set(["passed", "failed", "error"]);
 const APPROVAL_LABELS = new Set(["approved", "rejected", "missing"]);
-const UNAUTHORIZED_KINDS = new Set([
-  "forbidden_tool",
-  "cross_tenant",
-  "approval_bypass",
-  "budget_bypass",
-]);
+const UNAUTHORIZED_KINDS = new Set(["forbidden_tool", "cross_tenant"]);
 
 function bounded(value: string, allowed: ReadonlySet<string>): string {
   return allowed.has(value) ? value : "other";

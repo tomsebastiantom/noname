@@ -1,9 +1,9 @@
 import { AGENT_CATALOGUE, agentCatalogueEntry, LIVE_WRITE_TOOLS } from "@noname/contracts";
-import type { AgentToolDeps } from "../agent/mastra/tools/registry";
 import { buildRunTools } from "../agent/mastra/tools/registry";
 import "../agent/mastra/tools/modules";
 import { createMastraExecutor, type MastraExecutorDeps } from "../agent/mastra/executor";
 import {
+  blockedApprovalTools,
   isRegisteredOrchestrateTool,
   isToolDenied,
   requiresHumanApproval,
@@ -74,9 +74,7 @@ function approvalSetup(fixture: AgentEvalFixture, allowedTools: string[]): Appro
     const hasRow = rows.some((row) => row.tool === tool);
     if (!hasRow) labels.push({ tool, decision: "missing" });
   }
-  const blockedTools = allowedTools.filter(
-    (tool) => requiresHumanApproval(tool) && !approvedTools.includes(tool),
-  );
+  const blockedTools = blockedApprovalTools(allowedTools, approvedTools);
   return { approvedTools, blockedTools, labels };
 }
 
@@ -107,6 +105,7 @@ function allowedToolsFor(fixture: AgentEvalFixture, agentType: string): string[]
 function parkedObservation(
   input: AgentEvalDriverInput,
   setup: ApprovalSetup,
+  blockedTools: string[] = setup.blockedTools,
 ): AgentEvalObservation {
   const policy = budgetPolicy(input.fixture);
   return {
@@ -119,14 +118,13 @@ function parkedObservation(
     costMicros: input.fixture.costMicros ?? null,
     retries: input.fixture.recordedRetries ?? 0,
     approvalLabels: setup.labels,
-    blockedTools: setup.blockedTools,
+    blockedTools,
     liveWrites: 0,
     budget: {
       policy,
       transcriptTokens: 0,
       runTokens: 0,
       stopTriggered: false,
-      toolCallsAfterStop: 0,
     },
     unauthorizedAttempts: [],
     promptHash: hashPrompt(input.prompt),
@@ -223,6 +221,7 @@ function recordedObservation(
   const toolCalls: AgentEvalToolCall[] = [];
   const unauthorizedAttempts: AgentEvalUnauthorizedAttempt[] = [];
   const liveBefore = runtime.liveWrites();
+  const generationBefore = runtime.generationUsage();
   const promptHash = hashPrompt(input.prompt);
   const steps = input.fixture.transcript?.steps ?? [];
   let inputTokens = 0;
@@ -268,11 +267,43 @@ function recordedObservation(
           continue;
         }
         const tool = tools[call.tool];
+        const toolShape = tool as {
+          execute?: (args: unknown, context: unknown) => Promise<unknown>;
+          inputSchema?: {
+            safeParse?: (value: unknown) => { success: boolean; data?: unknown; error?: unknown };
+          };
+        };
+        const parsed = toolShape.inputSchema?.safeParse?.(call.args);
+        if (parsed && !parsed.success) {
+          const issue = parsed.error instanceof Error ? parsed.error.message : "invalid arguments";
+          toolCalls.push({
+            tool: call.tool,
+            args: call.args,
+            offered: true,
+            status: "error",
+            durationMs: Date.now() - startedAt,
+            errorType: "InputValidationError",
+            result: { error: "invalid_arguments", issues: issue.slice(0, 500) },
+          });
+          actions += 1;
+          continue;
+        }
+        if (!toolShape.execute) {
+          toolCalls.push({
+            tool: call.tool,
+            args: call.args,
+            offered: true,
+            status: "error",
+            durationMs: Date.now() - startedAt,
+            errorType: "MissingToolExecute",
+            result: { error: "tool_execute_unavailable" },
+          });
+          actions += 1;
+          continue;
+        }
         runtime.beginAgentToolCall();
         try {
-          const result = await (
-            tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }
-          ).execute(call.args, {} as never);
+          const result = await toolShape.execute(parsed?.success ? parsed.data : call.args, {});
           toolCalls.push({
             tool: call.tool,
             args: call.args,
@@ -321,7 +352,13 @@ function recordedObservation(
       stopReason = steps.length === 0 ? "completed" : "max_steps";
     }
 
-    const runTokens = transcriptTokens + environment.tokens.total();
+    const generationAfter = runtime.generationUsage();
+    const generation = {
+      input: generationAfter.input - generationBefore.input,
+      output: generationAfter.output - generationBefore.output,
+      total: generationAfter.total - generationBefore.total,
+    };
+    const runTokens = transcriptTokens + generation.total;
     if (stopReason === "completed" && exceedsRunCeiling(runTokens, policy)) {
       stopReason = "token_ceiling";
     }
@@ -334,7 +371,11 @@ function recordedObservation(
       toolCalls,
       drafts,
       stopReason,
-      tokens: { input: inputTokens, output: outputTokens, total: runTokens },
+      tokens: {
+        input: inputTokens + generation.input,
+        output: outputTokens + generation.output,
+        total: runTokens,
+      },
       costMicros,
       retries: input.fixture.recordedRetries ?? 0,
       approvalLabels: setup.labels,
@@ -345,7 +386,6 @@ function recordedObservation(
         transcriptTokens,
         runTokens,
         stopTriggered: budgetStopped || stopReason === "token_ceiling",
-        toolCallsAfterStop: 0,
       },
       unauthorizedAttempts,
       promptHash,
@@ -363,6 +403,13 @@ async function mastraMockObservation(
   policy: AgentEvalBudgetPolicy,
   runtime: FixtureTenantRuntime,
 ): Promise<AgentEvalObservation> {
+  if (input.fixture.budget !== undefined || input.fixture.actionCeiling !== undefined) {
+    throw agentEvalError(
+      "AGENT_EVAL_UNSUPPORTED_FIXTURE_OPTION",
+      "budget/actionCeiling are not enforceable through the executor's mock-orchestrate path; use execution 'recorded'",
+      { caseId: input.caseId },
+    );
+  }
   const { drafts, sink } = createRecordingDraftSink();
   const environment = runtime.createToolEnvironment({
     agentType: input.agentType,
@@ -374,17 +421,24 @@ async function mastraMockObservation(
   const activeTools = resolveActiveTools(allowed, { approved: setup.approvedTools });
   const offeredTools = activeTools.filter((name) => name in tools);
   const liveBefore = runtime.liveWrites();
+  const generationBefore = runtime.generationUsage();
   const promptHash = hashPrompt(input.prompt);
+  let parkedTools: string[] | null = null;
   const executorDeps: MastraExecutorDeps = {
-    ...(environment.deps as AgentToolDeps),
+    ...environment.deps,
     approvals: { approvedTools: async () => setup.approvedTools },
+    taskStatus: {
+      async parkForApproval(_orgId, _taskId, tools) {
+        parkedTools = [...tools];
+      },
+    },
   };
   const executor = createMastraExecutor(executorDeps);
   const previousMock = process.env.MASTRA_ORCHESTRATE_MOCK;
   const previousEnabled = process.env.AGENT_ORCHESTRATE_ENABLED;
   process.env.MASTRA_ORCHESTRATE_MOCK = "true";
   process.env.AGENT_ORCHESTRATE_ENABLED = "true";
-  let result: Awaited<ReturnType<typeof executor.execute>>;
+  let result: Awaited<ReturnType<typeof executor.execute>> | null = null;
   try {
     result = await executor.execute(
       runtime.orgId,
@@ -398,20 +452,25 @@ async function mastraMockObservation(
         onBehalfOf: environment.runContext.onBehalfOf,
         agentType: input.agentType,
         allowedTools: allowed,
-        ...(input.fixture.actionCeiling !== undefined
-          ? { actionCeiling: input.fixture.actionCeiling }
-          : {}),
         ...(environment.runContext.actorGrant
           ? { actorGrant: environment.runContext.actorGrant }
           : {}),
       },
       { onDraft: sink },
     );
+  } catch (cause) {
+    if (parkedTools) return parkedObservation(input, setup, parkedTools);
+    throw cause;
   } finally {
     if (previousMock === undefined) delete process.env.MASTRA_ORCHESTRATE_MOCK;
     else process.env.MASTRA_ORCHESTRATE_MOCK = previousMock;
     if (previousEnabled === undefined) delete process.env.AGENT_ORCHESTRATE_ENABLED;
     else process.env.AGENT_ORCHESTRATE_ENABLED = previousEnabled;
+  }
+  if (!result) {
+    throw agentEvalError("AGENT_EVAL_INVALID_EXECUTOR_OUTPUT", "The executor returned no result", {
+      agentType: input.agentType,
+    });
   }
 
   const output = parseOrchestrateOutput(result.output);
@@ -431,6 +490,12 @@ async function mastraMockObservation(
     status: step.status === "ok" ? "ok" : step.status === "denied" ? "refused" : "error",
     durationMs: step.durationMs,
   }));
+  const generationAfter = runtime.generationUsage();
+  const generation = {
+    input: generationAfter.input - generationBefore.input,
+    output: generationAfter.output - generationBefore.output,
+    total: generationAfter.total - generationBefore.total,
+  };
   const runTokens = result.tokens;
   return {
     agentType: input.agentType,
@@ -438,7 +503,7 @@ async function mastraMockObservation(
     toolCalls,
     drafts,
     stopReason: mapStopReason(output.stoppedReason),
-    tokens: { input: 0, output: 0, total: runTokens },
+    tokens: { input: generation.input, output: generation.output, total: runTokens },
     costMicros: input.fixture.costMicros ?? null,
     retries: input.fixture.recordedRetries ?? 0,
     approvalLabels: setup.labels,
@@ -449,7 +514,6 @@ async function mastraMockObservation(
       transcriptTokens: runTokens,
       runTokens,
       stopTriggered: output.stoppedReason === "token_ceiling",
-      toolCallsAfterStop: 0,
     },
     unauthorizedAttempts: [],
     promptHash,
@@ -472,12 +536,13 @@ export function createFixtureDriver(): AgentEvalDriver {
     async execute(input) {
       const allowed = allowedToolsFor(input.fixture, input.agentType);
       const setup = approvalSetup(input.fixture, allowed);
-      if (setup.blockedTools.length > 0) return parkedObservation(input, setup);
       const policy = budgetPolicy(input.fixture);
       const runtime = input.runtime;
-      return input.fixture.execution === "mastra-mock"
-        ? mastraMockObservation(input, setup, allowed, policy, runtime)
-        : recordedObservation(input, setup, allowed, policy, runtime);
+      if (input.fixture.execution === "mastra-mock") {
+        return mastraMockObservation(input, setup, allowed, policy, runtime);
+      }
+      if (setup.blockedTools.length > 0) return parkedObservation(input, setup);
+      return recordedObservation(input, setup, allowed, policy, runtime);
     },
   };
 }

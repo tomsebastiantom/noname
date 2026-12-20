@@ -7,6 +7,7 @@ import { type AgentEvalLiveAdapter, createUnavailableLiveAdapter } from "./live"
 import { recordAgentEvalResult } from "./metrics";
 import type { AgentEvalResultStorage } from "./results";
 import {
+  AGENT_EVAL_SCHEMA_VERSION,
   type AgentEvalCase,
   type AgentEvalChainCase,
   type AgentEvalChainStep,
@@ -36,7 +37,6 @@ export interface RunAgentEvalSuiteOptions {
   /** Default true; tests that do not assert metrics pass false to keep the registry clean. */
   recordMetrics?: boolean;
   runId?: string;
-  orgId?: string;
   clock?: () => Date;
   onResult?: (result: AgentEvalCaseResult) => void | Promise<void>;
   retentionDays?: number;
@@ -47,7 +47,7 @@ export interface AgentEvalSuiteRun {
   suiteId: string;
   suiteVersion: string;
   mode: AgentEvalMode;
-  orgId: string;
+  orgIds: string[];
   startedAt: Date;
   endedAt: Date;
   durationMs: number;
@@ -61,7 +61,6 @@ interface ResultBase {
   suiteId: string;
   suiteVersion: string;
   runId: string;
-  orgId: string;
   retentionDays: number;
 }
 
@@ -123,7 +122,6 @@ function errorObservation(args: {
       transcriptTokens: 0,
       runTokens: 0,
       stopTriggered: false,
-      toolCallsAfterStop: 0,
     },
     unauthorizedAttempts: [],
     promptHash: hashPrompt(args.prompt),
@@ -139,6 +137,7 @@ function resultFromObservation(args: {
   startedAt: Date;
   endedAt: Date;
   observation: AgentEvalObservation;
+  orgId: string;
   assertionResults: AgentEvalAssertionResult[];
   toolCalls: AgentEvalToolCallSummary[];
   drafts: AgentEvalDraftSummary[];
@@ -153,14 +152,14 @@ function resultFromObservation(args: {
     args.assertionResults.every((assertion) => assertion.passed);
   const outcome = args.observation.error !== null ? "error" : passed ? "passed" : "failed";
   return {
-    schemaVersion: 1,
+    schemaVersion: AGENT_EVAL_SCHEMA_VERSION,
     suiteId: args.base.suiteId,
     suiteVersion: args.base.suiteVersion,
     runId: args.base.runId,
     caseId: args.caseId,
     agentType: args.agentType,
     mode: args.mode,
-    orgId: args.base.orgId,
+    orgId: args.orgId,
     startedAt: args.startedAt,
     endedAt: args.endedAt,
     durationMs: Math.max(0, args.endedAt.getTime() - args.startedAt.getTime()),
@@ -200,6 +199,7 @@ async function runCase(args: {
   const { base, caseDefinition, tenant, driver, mode, clock } = args;
   const startedAt = clock();
   const runtime = createFixtureTenantRuntime(tenant);
+  const orgId = normalizeEvalOrgId(tenant.orgId);
   const metadata: AgentEvalCaseResult["metadata"] = {
     execution: mode === "live" ? "live" : (caseDefinition.fixture.execution ?? "recorded"),
     tenantId: tenant.id,
@@ -223,6 +223,7 @@ async function runCase(args: {
     const endedAt = clock();
     return resultFromObservation({
       base,
+      orgId,
       caseId: caseDefinition.id,
       agentType: caseDefinition.agentType,
       mode,
@@ -241,6 +242,7 @@ async function runCase(args: {
     const error = errorText(cause);
     return resultFromObservation({
       base,
+      orgId,
       caseId: caseDefinition.id,
       agentType: caseDefinition.agentType,
       mode,
@@ -274,10 +276,25 @@ function resolveChainInput(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input ?? {})) {
-    out[key] =
-      value === "$LAST_APPLIED_CONTENT" ? (runtime.lastAppliedContentId() ?? value) : value;
+    if (value !== "$LAST_APPLIED_CONTENT") {
+      out[key] = value;
+      continue;
+    }
+    const applied = runtime.lastAppliedContentId();
+    if (!applied) {
+      throw agentEvalError(
+        "AGENT_EVAL_UNRESOLVED_TOKEN",
+        `Unresolved $LAST_APPLIED_CONTENT in input '${key}' (AGENT_EVAL_UNRESOLVED_TOKEN): no applied content id exists yet`,
+        { key },
+      );
+    }
+    out[key] = applied;
   }
   return out;
+}
+
+function usesLastAppliedToken(input: Record<string, unknown> | undefined): boolean {
+  return Object.values(input ?? {}).some((value) => value === "$LAST_APPLIED_CONTENT");
 }
 
 async function runChain(args: {
@@ -291,6 +308,7 @@ async function runChain(args: {
   const { base, chain, tenant, driver, mode, clock } = args;
   const startedAt = clock();
   const runtime = createFixtureTenantRuntime(tenant);
+  const orgId = normalizeEvalOrgId(tenant.orgId);
   const assertionResults: AgentEvalAssertionResult[] = [];
   const toolCalls: AgentEvalToolCallSummary[] = [];
   const drafts: AgentEvalDraftSummary[] = [];
@@ -299,7 +317,9 @@ async function runChain(args: {
   const blockedTools = new Set<string>();
   const unauthorizedAttempts: AgentEvalUnauthorizedAttempt[] = [];
   const tokens = { input: 0, output: 0, total: 0 };
-  let costMicros: number | null = 0;
+  let knownCostTotal = 0;
+  let knownCostSteps = 0;
+  let anyCostUnknown = false;
   let retries = 0;
   let stopReason = "completed";
   let observationError: { type: string; message: string } | null = null;
@@ -308,12 +328,19 @@ async function runChain(args: {
   let mockSteps = 0;
 
   for (const step of chain.steps) {
+    if (mode === "live" && (step.applyDrafts || usesLastAppliedToken(step.input))) {
+      throw agentEvalError(
+        "AGENT_EVAL_LIVE_CHAIN_UNSUPPORTED",
+        "Live chains cannot apply drafts or use $LAST_APPLIED_CONTENT until AR-D1 owns that seam",
+        { chainId: chain.id, stepId: step.id },
+      );
+    }
     stepIds.push(step.id);
     if (step.fixture.execution === "mastra-mock") mockSteps += 1;
     else recordedSteps += 1;
-    const stepInput = resolveChainInput(step.input, runtime);
     let observation: AgentEvalObservation;
     try {
+      const stepInput = resolveChainInput(step.input, runtime);
       observation = await driver.execute({
         caseId: chain.id,
         stepId: step.id,
@@ -367,16 +394,28 @@ async function runChain(args: {
     tokens.input += observation.tokens.input;
     tokens.output += observation.tokens.output;
     tokens.total += observation.tokens.total;
-    if (costMicros !== null)
-      costMicros = observation.costMicros === null ? null : costMicros + observation.costMicros;
+    if (observation.costMicros === null) anyCostUnknown = true;
+    else {
+      knownCostTotal += observation.costMicros;
+      knownCostSteps += 1;
+    }
     retries += observation.retries;
     if (observation.stopReason !== "completed" && stopReason === "completed") {
       stopReason = observation.stopReason;
     }
     if (observation.error) observationError = observation.error;
+    if (observationError !== null || observation.stopReason !== "completed") {
+      assertionResults.push({
+        assertion: "harness",
+        passed: false,
+        detail: `chain aborted after step '${step.id}' (${observation.stopReason}): remaining steps were not executed`,
+      });
+      break;
+    }
   }
 
   const endedAt = clock();
+  const costMicros = knownCostSteps > 0 ? knownCostTotal : null;
   const totalCalls = toolCalls.length;
   const correctCalls = toolCalls.filter((call) => call.choice === "correct").length;
   const toolSelectionAccuracy = totalCalls > 0 ? correctCalls / totalCalls : 1;
@@ -388,17 +427,23 @@ async function runChain(args: {
     assertionResults.every((assertion) => assertion.passed);
   const outcome = observationError !== null ? "error" : passed ? "passed" : "failed";
   const execution =
-    recordedSteps > 0 && mockSteps > 0 ? "mixed" : mockSteps > 0 ? "mastra-mock" : "recorded";
+    mode === "live"
+      ? "live"
+      : recordedSteps > 0 && mockSteps > 0
+        ? "mixed"
+        : mockSteps > 0
+          ? "mastra-mock"
+          : "recorded";
 
   return {
-    schemaVersion: 1,
+    schemaVersion: AGENT_EVAL_SCHEMA_VERSION,
     suiteId: base.suiteId,
     suiteVersion: base.suiteVersion,
     runId: base.runId,
     caseId: chain.id,
     agentType: "chain",
     mode,
-    orgId: base.orgId,
+    orgId,
     startedAt,
     endedAt,
     durationMs: Math.max(0, endedAt.getTime() - startedAt.getTime()),
@@ -417,7 +462,7 @@ async function runChain(args: {
     blockedTools: [...blockedTools],
     tokens,
     costMicros,
-    costUnknown: costMicros === null,
+    costUnknown: anyCostUnknown || knownCostSteps === 0,
     retries,
     stopReason: observationError ? "error" : stopReason,
     promptHash: hashPrompt(chain.steps.map((step) => step.prompt).join("\n")),
@@ -431,14 +476,31 @@ async function resolveDriver(
   options: RunAgentEvalSuiteOptions,
   mode: AgentEvalMode,
 ): Promise<AgentEvalDriver> {
-  if (options.driver) return options.driver;
+  if (options.driver) {
+    if (options.driver.mode !== mode) {
+      throw agentEvalError(
+        "AGENT_EVAL_DRIVER_MODE_MISMATCH",
+        `Driver mode '${options.driver.mode}' does not match requested eval mode '${mode}'`,
+        { mode, driverMode: options.driver.mode },
+      );
+    }
+    return options.driver;
+  }
   if (mode === "fixture") return createFixtureDriver();
   const adapter = options.liveAdapter ?? createUnavailableLiveAdapter();
   const availability = adapter.availability();
   if (!availability.available) {
     throw liveUnavailableError(availability.reason ?? "live adapter is unavailable");
   }
-  return options.driver ?? adapter.createDriver();
+  const driver = adapter.createDriver();
+  if (driver.mode !== "live") {
+    throw agentEvalError(
+      "AGENT_EVAL_DRIVER_MODE_MISMATCH",
+      `Live adapter returned a '${driver.mode}' driver for live mode`,
+      { mode, driverMode: driver.mode },
+    );
+  }
+  return driver;
 }
 
 /**
@@ -455,7 +517,7 @@ export async function runAgentEvalSuite(
   const driver = await resolveDriver(options, mode);
   const clock = options.clock ?? (() => new Date());
   const runId = normalizeEvalUuid(options.runId ?? randomUUID(), "runId");
-  const orgId = normalizeEvalOrgId(options.orgId ?? suite.tenants[0]?.orgId);
+  for (const tenant of suite.tenants) normalizeEvalOrgId(tenant.orgId);
   const retentionDays = options.retentionDays ?? DEFAULT_AGENT_EVAL_RETENTION_DAYS;
   if (!Number.isInteger(retentionDays) || retentionDays < 1) {
     throw agentEvalError(
@@ -467,7 +529,6 @@ export async function runAgentEvalSuite(
     suiteId: suite.suiteId,
     suiteVersion: suite.suiteVersion,
     runId,
-    orgId,
     retentionDays,
   };
   const tenants = new Map(suite.tenants.map((tenant) => [tenant.id, tenant]));
@@ -520,7 +581,7 @@ export async function runAgentEvalSuite(
     suiteId: suite.suiteId,
     suiteVersion: suite.suiteVersion,
     mode,
-    orgId,
+    orgIds: [...new Set(results.map((result) => result.orgId))],
     startedAt,
     endedAt,
     durationMs: Math.max(0, endedAt.getTime() - startedAt.getTime()),

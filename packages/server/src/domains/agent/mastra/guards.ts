@@ -40,6 +40,21 @@ export interface ApprovalContext {
 }
 
 /**
+ * Requested tools that still need a human decision before the run may start.
+ *
+ * One implementation for the executor's pre-model gate and the agent-eval harness's
+ * park decision: an approval-guarded tool is blocked until `agent_approvals` names
+ * it approved. An empty result means the run may proceed.
+ */
+export function blockedApprovalTools(
+  requested: readonly string[],
+  approved: readonly string[],
+): string[] {
+  const approvedSet = new Set(approved);
+  return requested.filter((tool) => requiresHumanApproval(tool) && !approvedSet.has(tool));
+}
+
+/**
  * Effective Mastra tools for an orchestrate run.
  *
  * Denied tools are never included. An approval-guarded tool is included only when `approved` names it, so the run cannot use it merely because it was registered —
