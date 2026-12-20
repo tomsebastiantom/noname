@@ -24,7 +24,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-A1** | A | Shared run tree, authority snapshot, budget envelopes: contract types, migration, helpers (`createRunRef`, grant derivation/snapshot, budget reserve/consume/release), tests | new shared run module, `agent` schema/adapter for run refs/actor, `workflows` schema for root/depth/actor fields, migration + meta, relevant tests | — | **BUILT (walk owed — W-AR-A1/shared Postgres)**; merged at `76cc0935`; ephemeral PG 24/24; full tests 6527 pass; `pnpm verify` blocked by pre-existing check:contracts |
 | **AR-B1** | B | Capability contract + `invokeCapability` actor/run context; wire run-tree creation into pre-existing workflow start and agent task creation (real user permissions/catalogue/channel); capability test seam | capabilities domain/registry/invoke/audit, verticals capability types, workflows start/nested create, agent task create/adapters, bootstrap/DI, run-tree, tests | AR-A1 | **BUILT (walk owed — W-AR-B1/shared Postgres)**; merged `74b59c59`; ephemeral PG 43/43; full test 6643 pass |
 | **AR-B2** | B | First-slice capabilities: convert the tools needed by `site_builder` + `localization` to domain-owned capability definitions; capability-derived Mastra tool adapter (no hand-written parallel tool path); tests | capabilities/verticals definitions for documents/layout/content/translation + agent tool adapter, tests | AR-B1 | **BUILT (walk owed — W-AR-B2/shared Postgres)**; merged `d65e80ff`; ephemeral PG 43/43; full test 6742 pass |
-| **AR-B3** | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | new external-connections module/schema/routes, MCP auth/tools filtering, capabilities seam, bootstrap/DI, migration, tests | AR-B1, AR-B2 | **OPEN (wave 6, lane L74)** |
+| **AR-B3** | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | new external-connections module/schema/routes, MCP auth/tools filtering, capabilities seam, bootstrap/DI, migration, tests | AR-B1, AR-B2 | **BUILT (walk owed — W-AR-B3/shared Postgres+live MCP)**; merged `be64f260`; full test 6946 pass; embedded PG 4/4 |
 | **AR-E1** | E | One trace store: ClickHouse observations tables + Postgres refs if needed; trace context API (run/step/model/tool/approval spans); write path; retention/redaction contract; tests | new trace module, ClickHouse migrations/adapters, telemetry wiring, tests | AR-A1 | **BUILT (walk owed — W-AR-E1/shared ClickHouse)**; merged `945716ca`; traces 73 tests; full test 6643 pass |
 | **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **BUILT (walk owed — W-AR-E2/shared ClickHouse)**; merged `3f5ce78d`; fixture 13/13; 72 eval tests; full test 6742 pass |
 | **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-D1/shared Postgres+ClickHouse)**; merged `a09b03b1`; ephemeral PG 44/44; full test 6809 pass |
@@ -384,3 +384,15 @@ bootstrap/DI + migration + tests. Keep bootstrap under 985 ratchet (extract comp
 Run scoped tests/typecheck/biome/migration checks; no full verify/shared stack/push. Commit on
 `lane/L74` in worktree `C:\Workspace\noname-lane-L61`, ledger `docs/progress/L74.md`. Report SHA,
 design/alternatives, tests/exit codes, open issues, coordinator commands.
+
+**Run update 2026-12-20 (after wave 6):** AR-B3 (lane L74 -> merged `807f5454`, route-contract fix
+merged `be64f260`, tag `l74-merged`) implemented external connections/grants, hashed one-time
+credentials, live exposure/user-permission validation, connection-only MCP filtered tools/list,
+default-deny calls, external_call run row/audit/idempotency, revoke/expiry/race CAS. Reviews:
+standards/spec FAIL (stale mcpExposed snapshot rejected late forms capabilities; malformed tool
+name non-JSON-RPC; revoke-vs-replace-grants race) → fixed `a1436b98` → both delta PASS. Full suite
+then caught unvalidated 4 HTTP route responders → contracts/fix `7c0b72ad` → route-contracts green.
+Coordinator final `be64f260`: full `pnpm test` **1016 files passed | 25 skipped; 6946 tests
+passed | 112 skipped; exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval` 13/0/0; embedded PG B3
+4/4 migration exit 0. Shared Postgres/live MCP walk owed. Next wave: AR-C2 parity/cutover/removal
+of Mastra or AR-F1 fairness; remaining objective includes live infra walks when Debian host returns.

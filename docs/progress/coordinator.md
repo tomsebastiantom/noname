@@ -301,6 +301,29 @@ No live provider call/shared Postgres/ClickHouse walk (Debian host unreachable);
 (walk owed) — `WALK-AR-C1.md`. Next: wave 6 — AR-B3 external connection grants/filtered `tools/list`
 and AR-C2 parity/cutover/removal of Mastra (or F1) once scopes allow; shared infra walks when host up.
 
+### Wave 6 — 2026-12-20 (AR-B3 external connections, grants, filtered MCP; lane L74)
+
+**AR-B3 (lane L74 -> merged `807f5454`, route-contract fix merged `be64f260`, tag `l74-merged`;
+lane tip `0c64e138`, fixes `a1436b98`/`7c0b72ad`):** new `external-connections` domain/tables
+(migration `0019_external_connections.sql`), hash-only one-time `nmec_` tokens, explicit named
+grants validated against live registry exposure + user permissions + extensions, self-service
+HTTP create/list/replace/revoke routes, connection-only MCP default-deny filtered `tools/list`/
+`tools/call` via `invokeCapabilityForRun` with external actor + external_call run/audit/
+idempotency attribution, revoke/expiry/permission-loss next-request enforcement, revoke/grant
+race CAS, HTTP `/api/capabilities` unchanged. Reviews: standards/spec first FAIL (boot-time
+`mcpExposed` snapshot rejected late forms public capabilities; malformed tool name non-JSON-RPC;
+replaceGrants vs revoke race + CAS audit) → fixed `a1436b98` → both delta PASS. Full suite then
+caught 4 unvalidated new HTTP responders (`route-contracts.test.ts`) → response contracts +
+CONTRACTED_DOMAINS `7c0b72ad` → green. (One forms password throttle test failed only in the first
+full run and passed alone and on full rerun — pre-existing timing flake, untouched.)
+
+**Coordinator on final `be64f260`:** full `pnpm test` **1016 files passed | 25 skipped (1041);
+6946 tests passed | 112 skipped (7058); exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval`
+13/0/0; embedded Postgres 17 B3 walk migration exit 0 + external-connections integration
+**4/4 passed**. Shared Postgres migration 0019 + live MCP browser walk still owed (Debian host
+unreachable). AR-B3 recorded BUILT (walk owed) — `WALK-AR-B3.md`. Next wave: AR-C2 parity/cutover/
+removal of Mastra and/or AR-F1 fairness/SLO harness; remaining objective includes live infra walks.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
