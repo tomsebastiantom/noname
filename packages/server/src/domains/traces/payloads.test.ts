@@ -174,6 +174,10 @@ describe("trace payload redaction and offload", () => {
       (error) => errors.push(error),
     );
     expect(errors[0]?.operation).toBe("offload");
+    expect(errors[0]?.cause).toMatchObject({
+      code: "TRACE_INVALID_OFFLOAD_REF",
+      httpStatus: 502,
+    });
     expect(parseInline(payload)).toMatchObject({ _trace_omitted: "offload_failed" });
   });
 

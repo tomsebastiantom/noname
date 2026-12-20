@@ -185,7 +185,12 @@ export async function prepareTracePayload(
     });
     const storageKey = typeof ref?.storageKey === "string" ? ref.storageKey.trim() : "";
     if (!storageKey) {
-      throw new Error("Trace payload offload returned no storageKey");
+      throw traceError(
+        "TRACE_INVALID_OFFLOAD_REF",
+        "Trace payload offload returned no storageKey",
+        { orgId: context.orgId, traceId: context.traceId, spanId: context.spanId },
+        502,
+      );
     }
     const stored: TracePayloadRef = {
       storageKey,
