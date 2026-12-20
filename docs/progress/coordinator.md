@@ -221,6 +221,32 @@ AR-B2 first-slice capability conversions (site_builder + localization tools → 
 with derived Mastra adapter). D1/C1 follow B2/E1. When host is back: apply 0018 + B1 DB suite;
 ClickHouse migrate 0003 + schema/readback; flip A1/B1/E1 VERIFIED.
 
+### Wave 3 — 2026-12-19 (AR-B2, AR-E2 + L68/L69/L70 integration fixes)
+
+**AR-B2 (lane L66):** five first-slice tools converted to framework-free capability definitions with
+derived Mastra tools via `invokeCapabilityForRun`; per-document `authorize` before idempotency replay;
+registered allowlist folded into authority snapshot; internal-only not in HTTP/MCP registry. First
+reviews FAIL (authorization replay, definitions in Mastra modules, allowlist snapshot, raw Error
+ratchet) → fixed `9499fce3` → both deltas PASS. Merged `d65e80ff` (tag `l66-merged`).
+
+**AR-E2 (lane L67):** standalone `domains/agent-eval` (versioned corpus first-slice@1.1.0, fixture
+driver using real tools/appliers/executor mock path, live adapter stub, own ClickHouse table
+`0004_agent_eval_results.sql`, metrics via `/metrics`, CLI/CI). First reviews FAIL (multi-tenant
+org attribution, mode mismatch, metrics not scraped, assertion soundness) → rounds fixed; final
+delta PASS at `31f40ade`. Merged `3f5ce78d` (tag `l67-merged`). No Evidence/release-eval coupling.
+
+**Cross-lane:** merging revealed `pnpm agent:eval` 7 passed/5 failed/1 error — E2 fixture lacked
+B2 `deps.capabilities`. L68 (`2a1991fa`, `l68-merged`) added in-memory fixture capability runtime
+(authority/idempotency/audit/grant ∩ permissions) with delta reviews PASS. Full suite then caught
+3 silent catches and mojibake/BOM from B2: L69 (`7094c452`) reported swallowed causes; L70
+(`424c7c54`) restored UTF-8/BOM. Final main `424c7c54`: `pnpm -r typecheck` 0; full `pnpm test`
+**995 files passed | 24 skipped (1019), 6742 tests passed | 107 skipped (6849), exit 0**;
+`pnpm agent:eval` **13 passed / 0 failed / 0 error**; encoding/silent-catch guard+eval 13 files /
+77 tests pass; embedded Postgres B1/B2 walk migration exit 0 + **43/43** tests pass.
+Shared Postgres/ClickHouse walks still owed (Debian host unreachable); AR-B2 and AR-E2 remain
+BUILT (walk owed). `WALK-AR-B2.md`, `WALK-AR-E2.md`. Next: AR-D1 workflow `agent` step + wake/
+approval/trace wiring (depends B2/E1); AR-C1 native loop; AR-B3 external grants; shared infra when back.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;

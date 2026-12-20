@@ -23,10 +23,10 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 |---|---|---|---|---|---|
 | **AR-A1** | A | Shared run tree, authority snapshot, budget envelopes: contract types, migration, helpers (`createRunRef`, grant derivation/snapshot, budget reserve/consume/release), tests | new shared run module, `agent` schema/adapter for run refs/actor, `workflows` schema for root/depth/actor fields, migration + meta, relevant tests | — | **BUILT (walk owed — W-AR-A1/shared Postgres)**; merged at `76cc0935`; ephemeral PG 24/24; full tests 6527 pass; `pnpm verify` blocked by pre-existing check:contracts |
 | **AR-B1** | B | Capability contract + `invokeCapability` actor/run context; wire run-tree creation into pre-existing workflow start and agent task creation (real user permissions/catalogue/channel); capability test seam | capabilities domain/registry/invoke/audit, verticals capability types, workflows start/nested create, agent task create/adapters, bootstrap/DI, run-tree, tests | AR-A1 | **BUILT (walk owed — W-AR-B1/shared Postgres)**; merged `74b59c59`; ephemeral PG 43/43; full test 6643 pass |
-| **AR-B2** | B | First-slice capabilities: convert the tools needed by `site_builder` + `localization` to domain-owned capability definitions; capability-derived Mastra tool adapter (no hand-written parallel tool path); tests | capabilities/verticals definitions for documents/layout/content/translation + agent tool adapter, tests | AR-B1 | **OPEN (wave 3, lane L66)** |
+| **AR-B2** | B | First-slice capabilities: convert the tools needed by `site_builder` + `localization` to domain-owned capability definitions; capability-derived Mastra tool adapter (no hand-written parallel tool path); tests | capabilities/verticals definitions for documents/layout/content/translation + agent tool adapter, tests | AR-B1 | **BUILT (walk owed — W-AR-B2/shared Postgres)**; merged `d65e80ff`; ephemeral PG 43/43; full test 6742 pass |
 | AR-B3 | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | capabilities/mcp/auth-facing tables + routes, tests | AR-B1, AR-B2 | OPEN (blocked; must pass before any new MCP exposure) |
 | **AR-E1** | E | One trace store: ClickHouse observations tables + Postgres refs if needed; trace context API (run/step/model/tool/approval spans); write path; retention/redaction contract; tests | new trace module, ClickHouse migrations/adapters, telemetry wiring, tests | AR-A1 | **BUILT (walk owed — W-AR-E1/shared ClickHouse)**; merged `945716ca`; traces 73 tests; full test 6643 pass |
-| **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **OPEN (wave 3, lane L67)** |
+| **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **BUILT (walk owed — W-AR-E2/shared ClickHouse)**; merged `3f5ce78d`; fixture 13/13; 72 eval tests; full test 6742 pass |
 | AR-D1 | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1 | OPEN (blocked) |
 | AR-C1 | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-E1 | OPEN (blocked) |
 | AR-C2 | C | Eval parity Mastra vs native loop; switch and remove `@mastra/core` | agent domain tool adapters/wiring, tests | AR-C1, AR-D1 (eval slice) | OPEN (blocked) |
@@ -183,3 +183,16 @@ tests passed | 107 skipped, exit 0**; `pnpm -r typecheck` exit 0. Shared Postgre
 walks still owed (Debian host down). Evidence: WALK-AR-B1.md, WALK-AR-E1.md. Next wave: AR-E2
 (golden eval harness) and AR-B2 (first-slice capability conversions) — B2/B3 can proceed once
 shared DB walk is done; D1/C1 after B2.
+
+**Run update 2026-12-19 (after wave 3):** AR-B2 (lane L66 -> merged `d65e80ff`, tag `l66-merged`)
+and AR-E2 (lane L67 -> merged `3f5ce78d`, tag `l67-merged`) both dual-reviewed after first FAIL
+findings; B2 fixes `9499fce3`; E2 fixes through `ea070cc0`/`31f40ade`. Merging both surfaced a
+cross-lane integration break: E2 fixture runtime lacked B2 `deps.capabilities` → golden eval
+7/5/1; fixed by L68 fixture reconciliation (`2a1991fa`), which itself passed dual delta review
+after permission-intersection fidelity fix (`a2c89e11`). Full `pnpm test` then found E2
+silent-catch guard (3) and B2 encoding/mojibake regressions; fixed by L69 (`7094c452`, catch →
+noteSwallowed) and L70 (`424c7c54`, UTF-8/BOM restoration). Final merged main `424c7c54`:
+`pnpm -r typecheck` 0; full `pnpm test` **995 files passed | 24 skipped; 6742 tests passed | 107
+skipped; exit 0**; `pnpm agent:eval` **13/0/0**; embedded PG 17 B1/B2 walk **43/43**, migration
+exit 0. Shared Postgres/ClickHouse still unreachable (host down): B2/E2 remain BUILT (walk
+owed); AR-E2 live adapter awaits C1; D1 next after B2. Evidence: WALK-AR-B2.md, WALK-AR-E2.md.
