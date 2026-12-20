@@ -2,16 +2,6 @@ import { describe, expect, it } from "vitest";
 import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
 import type { AgentDraftDTO, AgentDraftStorage } from "./draft/ports";
 import { createAgentDraftService } from "./draft/service";
-import {
-  AGENT_DRAFTS_CURSOR_KIND,
-  AGENT_TASKS_CURSOR_KIND,
-  type AgentListCursorPosition,
-  type AgentListPageRequest,
-  agentDraftsFingerprint,
-  agentTasksFingerprint,
-} from "./pagination";
-import type { AgentTaskDTO, AgentTaskListRow, AgentTaskStorage } from "./ports";
-import { createAgentService } from "./service";
 import type {
   AgentKillSwitchDTO,
   AgentKillSwitchListRow,
@@ -19,11 +9,19 @@ import type {
 } from "./kill-switch/ports";
 import { createAgentKillSwitchService } from "./kill-switch/service";
 import {
+  AGENT_DRAFTS_CURSOR_KIND,
   AGENT_KILL_SWITCHES_CURSOR_KIND,
+  AGENT_TASKS_CURSOR_KIND,
   type AgentKillSwitchCursorPosition,
   type AgentKillSwitchPageRequest,
+  type AgentListCursorPosition,
+  type AgentListPageRequest,
+  agentDraftsFingerprint,
   agentKillSwitchesFingerprint,
+  agentTasksFingerprint,
 } from "./pagination";
+import type { AgentTaskDTO, AgentTaskListRow, AgentTaskStorage } from "./ports";
+import { createAgentService } from "./service";
 
 /**
  * Service-level cursor paging over an in-memory store shaped like the Postgres adapter: exact
@@ -122,18 +120,13 @@ describe("agent list cursor pages", () => {
       undefined,
       () => new Date(),
       undefined,
-      undefined,
       CODEC,
     );
 
     const seen: string[] = [];
     let position: AgentListCursorPosition | null = null;
     for (let guard = 0; guard < 10; guard += 1) {
-      const page = await service.list(
-        "org-1",
-        {},
-        { limit: 1, position },
-      );
+      const page = await service.list("org-1", {}, { limit: 1, position });
       seen.push(...page.items.map((row) => row.id));
       if (page.nextCursor === null) break;
       position = CODEC.decode<AgentListCursorPosition>(page.nextCursor, {
@@ -150,7 +143,10 @@ describe("agent list cursor pages", () => {
       kind: AGENT_TASKS_CURSOR_KIND,
       fingerprint: agentTasksFingerprint({}),
     });
-    rows.splice(rows.findIndex((row) => row.id === B), 1);
+    rows.splice(
+      rows.findIndex((row) => row.id === B),
+      1,
+    );
     const next = await service.list("org-1", {}, { limit: 1, position: nextPosition });
     expect(next.items.map((row) => row.id)).toEqual([A]);
   });
@@ -162,7 +158,6 @@ describe("agent list cursor pages", () => {
       } as unknown as AgentTaskStorage,
       undefined,
       () => new Date(),
-      undefined,
       undefined,
       CODEC,
     );

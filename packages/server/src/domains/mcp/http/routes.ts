@@ -20,6 +20,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { bearerToken } from "../../../kernel/auth/http/token-source";
 import { DomainError } from "../../../kernel/errors/domain-error";
 import { recordUnauditedCapabilityDenial } from "../../../kernel/runtime/metrics";
+import type { RuntimeLease, TenantRuntimeLimiter } from "../../../kernel/runtime/redis-limiter";
 import { requestOrigin } from "../../../platform/http/request-origin";
 import { logLine } from "../../../platform/logger";
 import { getOrgId } from "../../../platform/org";
@@ -73,6 +74,12 @@ export type McpRouteDeps = {
   currentPermissions?: CapabilityCurrentPermissions;
   /** AR-B3: A1's stored run authority read, required by the shared run seam. Absent denies calls (503). */
   runAuthority?: CapabilityRunAuthority;
+  /**
+   * AR-F1: the shared tenant runtime limiter. Every `tools/call` for a B3 connection acquires the
+   * org's MCP-channel lease + rate token before the capability seam; a denial answers 429 with
+   * `Retry-After` and never executes the capability.
+   */
+  runtime?: Pick<TenantRuntimeLimiter, "acquire">;
 };
 
 const INSTRUCTIONS =
@@ -80,7 +87,7 @@ const INSTRUCTIONS =
   "granted to that connection and permitted for its user. Call tools/call with the capability name and its " +
   `arguments. Commands accept \`_meta["${MCP_IDEMPOTENCY_META_KEY}"]\`; an identical retried call otherwise replays.`;
 
-type JsonStatus = 200 | 400 | 401 | 403 | 404 | 405 | 409 | 415 | 503;
+type JsonStatus = 200 | 400 | 401 | 403 | 404 | 405 | 409 | 415 | 429 | 503;
 
 function answer(c: Context, id: string | number, value: unknown): Response {
   return c.json(
@@ -382,6 +389,46 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
         return denialFailure(c, id, decision);
       }
 
+      let lease: RuntimeLease | null = null;
+      if (deps.runtime) {
+        const acquired = await deps.runtime.acquire({
+          orgId,
+          channel: "mcp",
+          scope: "mcp",
+          // A capability call is bounded by the request edge; the TTL only cleans up a crashed process.
+          ttlMs: 60_000,
+        });
+        if (!acquired.ok) {
+          const status = acquired.reason === "unavailable" ? 503 : 429;
+          await emitExternalDenial({
+            orgId,
+            requestId,
+            connection,
+            capability,
+            status,
+            reason: `runtime_${acquired.reason}`,
+          });
+          if (acquired.reason === "unavailable") {
+            return fail(
+              c,
+              id,
+              MCP_ERROR_CODES.unavailable,
+              "Capability runtime quota is unavailable",
+              503,
+            );
+          }
+          c.header("Retry-After", String(Math.max(1, Math.ceil(acquired.retryAfterMs / 1000))));
+          return fail(
+            c,
+            id,
+            MCP_ERROR_CODES.rateLimited,
+            "Tenant runtime quota exceeded; retry later",
+            429,
+          );
+        }
+        lease = acquired.lease;
+      }
+
       try {
         const outcome = await invokeCapabilityForRun(
           deps.registry,
@@ -437,6 +484,8 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
             isError: true,
           }),
         );
+      } finally {
+        if (lease) await lease.release();
       }
     }
 

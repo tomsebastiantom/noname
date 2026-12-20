@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { requestIdMiddleware } from "../../../kernel/http/request-id";
+import type { TenantRuntimeLimiter } from "../../../kernel/runtime/redis-limiter";
 import {
   type CapabilityCallAuditEvent,
   type CapabilityIdempotencyStore,
@@ -141,6 +142,7 @@ type AppOptions = {
   noConnection?: boolean;
   expiresAt?: Date;
   extensionInstalled?: (orgId: string, extension: string) => Promise<boolean>;
+  runtime?: Pick<TenantRuntimeLimiter, "acquire">;
 };
 
 function externalToken(token: string, extra: Record<string, string> = {}): Record<string, string> {
@@ -225,6 +227,7 @@ async function createApp(options: AppOptions = {}) {
       externalConnections: service,
       currentPermissions,
       runAuthority,
+      ...(options.runtime ? { runtime: options.runtime } : {}),
     }),
   );
   return {
@@ -836,5 +839,72 @@ describe("capability audit parity between transports", () => {
     // A public endpoint must not let anyone append to a tenant's chain: the denial is counted
     // (`noname_capability_denials_total`) instead of audited.
     expect(events).toEqual([]);
+  });
+});
+
+describe("AR-F1: MCP capability calls share the tenant runtime quota", () => {
+  it("answers 429 with Retry-After and never runs the capability when the limiter denies", async () => {
+    const seen: SeenCall[] = [];
+    const events: CapabilityCallAuditEvent[] = [];
+    const acquire = vi.fn(async () => ({
+      ok: false as const,
+      reason: "rate" as const,
+      retryAfterMs: 1_500,
+    }));
+    const { app, token } = await createApp({
+      seen,
+      grants: ["commerce.orders.get"],
+      audit: (event) => events.push(event),
+      runtime: { acquire } as never,
+    });
+    const response = await rpc(
+      app,
+      toolCall("commerce.orders.get", { orderId: "order-1" }),
+      externalToken(token ?? ""),
+    );
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("2");
+    expect(await json(response)).toMatchObject({ error: { code: -32029 } });
+    expect(seen).toEqual([]);
+    expect(acquire).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: ORG, channel: "mcp", scope: "mcp" }),
+    );
+    expect(events).toEqual([
+      expect.objectContaining({
+        surface: "mcp",
+        outcome: "denied",
+        status: 429,
+        reason: "runtime_rate",
+      }),
+    ]);
+  });
+
+  it("acquires and releases the org MCP lease around an allowed call", async () => {
+    const seen: SeenCall[] = [];
+    const release = vi.fn(async () => {});
+    const acquire = vi.fn(async () => ({
+      ok: true as const,
+      lease: {
+        id: "lease-1",
+        release,
+        renew: vi.fn(async () => true),
+      },
+      limits: {} as never,
+      policy: {} as never,
+    }));
+    const { app, token } = await createApp({
+      seen,
+      grants: ["commerce.orders.get"],
+      runtime: { acquire } as never,
+    });
+    const response = await rpc(
+      app,
+      toolCall("commerce.orders.get", { orderId: "order-1" }),
+      externalToken(token ?? ""),
+    );
+    expect(response.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
   });
 });

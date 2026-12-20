@@ -112,6 +112,7 @@ export const MCP_ERROR_CODES = {
   forbidden: -32002,
   unavailable: -32003,
   conflict: -32009,
+  rateLimited: -32029,
 } as const;
 
 export const mcpInitializeParamsSchema = z.object({

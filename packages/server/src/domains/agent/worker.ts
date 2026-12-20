@@ -1,11 +1,21 @@
 import type { WriteAudit } from "@noname/auth";
 import { agentCatalogueEntry } from "@noname/contracts";
 import { context, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
-import { Worker } from "bullmq";
+import { DelayedError, Worker } from "bullmq";
 import { DomainError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
+import { recordAgentRunSpend } from "../../kernel/runtime/metrics";
 import { getRedisConnection } from "../../kernel/runtime/redis";
+import {
+  noteRuntimeBackoff,
+  type RuntimeLease,
+  type TenantRuntimeLimiter,
+} from "../../kernel/runtime/redis-limiter";
+import {
+  isModelAllowedByPolicy,
+  type ResolvedRuntimeLimits,
+} from "../../kernel/runtime/runtime-policy";
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
@@ -47,6 +57,26 @@ export interface AgentWorkerDeps extends AgentWorkerHooks {
   killSwitch: AgentKillSwitchGuard;
   /** F1: required for the same reason — without it the generation tools refuse to propose anything. */
   drafts: Pick<AgentDraftService, "create">;
+  /**
+   * AR-F1: the shared tenant runtime limiter. The worker resolves the policy once, checks the
+   * deployment's configured models against it, then acquires the org concurrency lease + rate
+   * token before claiming the task; the lease is released in `finally` on every exit.
+   */
+  runtime?: Pick<TenantRuntimeLimiter, "resolveLimits" | "acquire">;
+  /** The model specs the executor can select; every one must be allowed by the tenant policy. */
+  configuredModels?: { primary: string; fallbacks?: readonly string[] };
+}
+
+const LIMITER_MIN_BACKOFF_MS = 500;
+const LIMITER_MAX_BACKOFF_MS = 60_000;
+
+/** Bounded backoff for a limiter denial; grows with prior attempts and never spins. */
+export function limiterBackoffMs(retryAfterMs: number, attemptsMade = 0): number {
+  const base = Math.min(
+    LIMITER_MAX_BACKOFF_MS,
+    Math.max(LIMITER_MIN_BACKOFF_MS, Number.isFinite(retryAfterMs) ? retryAfterMs : 5_000),
+  );
+  return Math.min(LIMITER_MAX_BACKOFF_MS, base * (1 + Math.min(3, Math.max(0, attemptsMade))));
 }
 
 export interface AgentTaskCompletedContext {
@@ -286,7 +316,7 @@ export function startAgentWorker(
 
   const worker = new Worker<AgentJobData>(
     BULLMQ_QUEUES.AGENT,
-    async (job) => {
+    async (job, token) => {
       const { taskId, orgId, type, prompt, input, traceparent, tracestate } = job.data;
 
       const parentContext = traceparent
@@ -331,19 +361,10 @@ export function startAgentWorker(
               return;
             }
 
-            // AR-D1: an agent child has one job per attempt. The claim is an atomic
-            // `pending → running` UPDATE: of two duplicate jobs only one gets the row, so the
-            // loser must not run the same child a second time.
-            const row = await storage.claimPending(orgId, taskId);
-            if (!row) {
-              span.setAttribute("agent.skipped_status", "not-pending");
-              return;
-            }
-
             // The registered agent is loaded once: the executor needs its identity, the catalogue constrains its
             // tools, and a draft records its type.
-            const registeredAgent = row.registeredAgentId
-              ? ((await deps.registryStorage?.findById(orgId, row.registeredAgentId)) ?? null)
+            const registeredAgent = initial.registeredAgentId
+              ? ((await deps.registryStorage?.findById(orgId, initial.registeredAgentId)) ?? null)
               : null;
             const catalogue = registeredAgent
               ? agentCatalogueEntry(registeredAgent.agentType ?? registeredAgent.slug)
@@ -360,301 +381,389 @@ export function startAgentWorker(
               catalogue?.type ??
               (inputAgentType ? (agentCatalogueEntry(inputAgentType)?.type ?? null) : null);
 
-            // F1: a registered agent may only propose through a catalogue entry. A legacy agent with neither a type
-            // nor a catalogue slug gets no sink — the tools then refuse to write anything, which is the deny.
-            const drafts = deps.drafts;
-            const draftSink =
-              !registeredAgent || catalogue
-                ? async (proposal: AgentDraftProposal) => {
-                    const audit: WriteAudit = {
-                      actorType: row.registeredAgentId ? "agent" : "service",
-                      actorId: row.registeredAgentId ?? `agent-task:${row.id}`,
-                      ...(row.createdBy?.actorType === "human" && row.createdBy.actorId
-                        ? { onBehalfOf: row.createdBy.actorId }
-                        : {}),
-                      taskId: row.id,
-                    };
-                    const draft = await drafts.create(
-                      orgId,
-                      {
-                        taskId: row.id,
-                        registeredAgentId: row.registeredAgentId,
-                        agentType,
-                        kind: proposal.kind,
-                        summary: proposal.summary,
-                        payload: proposal.payload,
-                      },
-                      audit,
-                    );
-                    return { id: draft.id };
-                  }
-                : undefined;
-
-            const entity = AgentTask.fromDTO(row);
-            entity.start();
-            // The claim already wrote `running` + heartbeat; only the STARTED event remains.
-            flushEvents(entity);
-
-            // F4 §5.4, enforcement point 2: resolve this agent type's policy **once** at run start, record it on the
-            // row, and hand the action ceiling to the executor. Resolving it once is what makes "what the console shows"
-            // and "what stopped this run" the same number even if the tenant edits the policy mid-run.
-            const runPolicy = await resolveRunStartPolicy({
-              storage,
-              ...(deps.budget ? { budget: deps.budget } : {}),
-              orgId,
-              taskId,
-              agentType,
-            });
-            if (!runPolicy.ok) {
-              entity.fail(runPolicy.reason);
-              entity.output = {
-                ...(entity.output ?? {}),
-                __agentOutcome: {
-                  status: "failed",
-                  code: "budget_exhausted",
-                  reason: runPolicy.reason,
-                  finishedAt: new Date().toISOString(),
-                } satisfies AgentTaskOutcome,
-              };
-              const saved = await storage.updateRunning(orgId, taskId, {
-                status: "failed",
-                error: entity.error,
-                output: entity.output,
-              });
-              if (!saved) {
-                span.setAttribute("agent.skipped_status", "not-running");
-                return;
+            // AR-F1: resolve the tenant runtime policy once for this run, check the configured
+            // model(s) against it, then acquire the shared org concurrency lease + rate token
+            // **before** claiming. A denied job is delayed with bounded backoff and never claims
+            // the task; the lease is released in `finally` on every exit below.
+            let lease: RuntimeLease | null = null;
+            if (deps.runtime) {
+              let limits: ResolvedRuntimeLimits;
+              try {
+                limits = await deps.runtime.resolveLimits({
+                  orgId,
+                  agentType,
+                  channel: "worker",
+                });
+              } catch (cause) {
+                noteSwallowed("agent.worker#runtime-policy", cause);
+                const delay = limiterBackoffMs(5_000, job.attemptsMade ?? 0);
+                noteRuntimeBackoff("agent_worker", "unavailable");
+                if (typeof job.moveToDelayed === "function") {
+                  await job.moveToDelayed(Date.now() + delay, token);
+                  throw new DelayedError("Runtime limiter unavailable");
+                }
+                throw new Error("Runtime limiter unavailable");
               }
-              flushEvents(entity);
-              span.setAttribute("agent.policy_blocked", agentType as string);
-              await notifyTaskTerminal(deps, {
+              const configured = deps.configuredModels;
+              if (configured) {
+                const specs = [configured.primary, ...(configured.fallbacks ?? [])].filter(
+                  (spec) => spec.trim() !== "",
+                );
+                const blocked = specs.find((spec) => !isModelAllowedByPolicy(limits.scope, spec));
+                if (blocked) {
+                  const reason = `The tenant's runtime policy does not allow model ${blocked}; the run was refused before it started`;
+                  const written = Boolean(
+                    await storage.failActive(orgId, taskId, { status: "failed", error: reason }),
+                  );
+                  span.setAttribute("agent.policy_blocked", "model");
+                  if (written) {
+                    await notifyTaskTerminal(deps, {
+                      orgId,
+                      taskId,
+                      status: "failed",
+                      error: reason,
+                    });
+                  }
+                  return;
+                }
+              }
+              const acquired = await deps.runtime.acquire({
                 orgId,
-                taskId,
-                status: "failed",
-                error: runPolicy.reason,
+                agentType,
+                channel: "worker",
+                scope: "agent_worker",
+                limits,
               });
-              return;
+              if (!acquired.ok) {
+                const delay = limiterBackoffMs(acquired.retryAfterMs, job.attemptsMade ?? 0);
+                noteRuntimeBackoff("agent_worker", acquired.reason);
+                if (typeof job.moveToDelayed === "function") {
+                  await job.moveToDelayed(Date.now() + delay, token);
+                  throw new DelayedError(`Runtime limiter denied: ${acquired.reason}`);
+                }
+                throw new Error(`Runtime limiter denied: ${acquired.reason}`);
+              }
+              lease = acquired.lease;
+              span.setAttribute("agent.runtime_lease", acquired.lease.id);
             }
-            const agentPolicy = runPolicy.policy;
-            const executorLabel: "native" | "legacy" = type === "orchestrate" ? "native" : "legacy";
 
             try {
-              let executorInput: Record<string, unknown> = { ...input, taskId };
-              // A task without a registration row (a catalogue-typed workflow child) must never
-              // take identity or policy fields from its stored input: those are reserved for the
-              // trusted marker/policy below. This closes forged registeredAgentId/agentLabel/
-              // maxSteps/actionCeiling/onBehalfOf values from request.input.
-              if (!row.registeredAgentId) {
-                delete executorInput.registeredAgentId;
-                delete executorInput.agentSlug;
-                delete executorInput.agentLabel;
-                delete executorInput.agentType;
-                delete executorInput.allowedTools;
-                delete executorInput.maxSteps;
-                delete executorInput.actionCeiling;
-                delete executorInput.onBehalfOf;
-                if (row.createdBy?.actorType === "human" && row.createdBy.actorId) {
-                  executorInput.onBehalfOf = row.createdBy.actorId;
-                }
-              }
-              if (row.registeredAgentId) {
-                executorInput.registeredAgentId = row.registeredAgentId;
-              }
-              if (registeredAgent) {
-                const delegatorUserId =
-                  row.createdBy?.actorType === "human" && row.createdBy.actorId
-                    ? row.createdBy.actorId
-                    : registeredAgent.ownerUserId;
-                // P1-4: the catalogue is the tool ceiling. A slug is not a security boundary; the entry is.
-                const allowedTools = resolveRunAllowedTools({
-                  registeredTools: registeredAgent.allowedTools,
-                  catalogueTools: catalogue?.tools ?? null,
-                  catalogueType: catalogue?.type ?? null,
-                });
-                executorInput = {
-                  ...executorInput,
-                  agentSlug: registeredAgent.slug,
-                  agentLabel: registeredAgent.label,
-                  onBehalfOf: delegatorUserId,
-                  ...(catalogue ? { agentType: catalogue.type } : {}),
-                  ...(agentPolicy ? { actionCeiling: agentPolicy.actionsPerRun } : {}),
-                  // Always present, including `[]`: an empty allowlist means "no tools", never "the default set".
-                  allowedTools,
-                };
-              }
-              // AR-D1: a workflow child names its catalogue type without a registration; the
-              // per-agent action ceiling still applies to it (the policy was resolved above).
-              if (agentPolicy) {
-                executorInput = { ...executorInput, actionCeiling: agentPolicy.actionsPerRun };
-              }
-              // The workflow child's reserved marker is written by the internal adapter (never by
-              // the HTTP route): it is the trusted agent type/allowlist for an unregistered child.
-              if (workflowMarker) {
-                if (Array.isArray(workflowMarker.allowedTools)) {
-                  executorInput = {
-                    ...executorInput,
-                    allowedTools: workflowMarker.allowedTools.filter(
-                      (tool): tool is string => typeof tool === "string",
-                    ),
-                  };
-                }
-                if (agentType) {
-                  // The child has no registration row; the catalogue type is its slug/identity
-                  // for the tool context and collab/audit fallbacks.
-                  executorInput = { ...executorInput, agentType, agentSlug: agentType };
-                }
-              }
-
-              const result = await executor.execute(orgId, type, prompt, executorInput, {
-                onProgress: async (partialOutput) => {
-                  entity.setProgressOutput(partialOutput);
-                  const saved = await storage.updateRunning(orgId, taskId, {
-                    output: entity.output,
-                  });
-                  if (!saved) {
-                    throw new DomainError("Agent run is no longer active", "AGENT_CANCELLED", 409);
-                  }
-                },
-                isCancelled: async () => {
-                  let current: AgentTaskDTO | null;
-                  try {
-                    current = await storage.findById(orgId, taskId);
-                  } catch (cause) {
-                    noteSwallowed("agent.worker#cancel-check", cause);
-                    return false;
-                  }
-                  return current?.status !== "running";
-                },
-                ...(draftSink ? { onDraft: draftSink } : {}),
-              });
-              span.setAttribute("agent.model", result.model);
-              span.setAttribute("agent.tokens", result.tokens);
-              entity.complete(result.output, result.model, result.tokens);
-              const outcome = {
-                ...completionOutcome(entity.output ?? {}),
-                finishedAt: new Date().toISOString(),
-              };
-              entity.output = {
-                ...(entity.output ?? {}),
-                __agentOutcome: outcome,
-              };
-              // The run's spend outcome (SRV-EX-09): the ceiling stopped it, or the org crossed a threshold once this spend landed.
-              let usageBudgetState: AgentTaskDTO["usageBudgetState"] | undefined;
-              if (deps.budget) {
-                const policy = await deps.budget.policy(orgId);
-                const stopReason = (result.output as { stoppedReason?: unknown }).stoppedReason;
-                const stopped = stopReason === "token_ceiling" || stopReason === "action_ceiling";
-                const spend = await storage.sumTokensSince(orgId, periodStart(new Date()));
-                usageBudgetState = stopped ? "stopped" : budgetStateFor(spend, policy);
-              }
-              const saved = await storage.updateRunning(orgId, taskId, {
-                status: "completed",
-                output: entity.output,
-                model: entity.model,
-                tokens: entity.tokens,
-                ...(usageBudgetState ? { usageBudgetState } : {}),
-              });
-              if (!saved) {
-                span.setAttribute("agent.skipped_status", "not-running");
+              // AR-D1: an agent child has one job per attempt. The claim is an atomic
+              // `pending → running` UPDATE: of two duplicate jobs only one gets the row, so the
+              // loser must not run the same child a second time.
+              const row = await storage.claimPending(orgId, taskId);
+              if (!row) {
+                span.setAttribute("agent.skipped_status", "not-pending");
                 return;
               }
+
+              // F1: a registered agent may only propose through a catalogue entry. A legacy agent with neither a type
+              // nor a catalogue slug gets no sink — the tools then refuse to write anything, which is the deny.
+              const drafts = deps.drafts;
+              const draftSink =
+                !registeredAgent || catalogue
+                  ? async (proposal: AgentDraftProposal) => {
+                      const audit: WriteAudit = {
+                        actorType: row.registeredAgentId ? "agent" : "service",
+                        actorId: row.registeredAgentId ?? `agent-task:${row.id}`,
+                        ...(row.createdBy?.actorType === "human" && row.createdBy.actorId
+                          ? { onBehalfOf: row.createdBy.actorId }
+                          : {}),
+                        taskId: row.id,
+                      };
+                      const draft = await drafts.create(
+                        orgId,
+                        {
+                          taskId: row.id,
+                          registeredAgentId: row.registeredAgentId,
+                          agentType,
+                          kind: proposal.kind,
+                          summary: proposal.summary,
+                          payload: proposal.payload,
+                        },
+                        audit,
+                      );
+                      return { id: draft.id };
+                    }
+                  : undefined;
+
+              const entity = AgentTask.fromDTO(row);
+              entity.start();
+              // The claim already wrote `running` + heartbeat; only the STARTED event remains.
               flushEvents(entity);
-              await notifyTaskTerminal(deps, {
+
+              // F4 §5.4, enforcement point 2: resolve this agent type's policy **once** at run start, record it on the
+              // row, and hand the action ceiling to the executor. Resolving it once is what makes "what the console shows"
+              // and "what stopped this run" the same number even if the tenant edits the policy mid-run.
+              const runPolicy = await resolveRunStartPolicy({
+                storage,
+                ...(deps.budget ? { budget: deps.budget } : {}),
                 orgId,
                 taskId,
-                status: "completed",
-                at: saved.updatedAt,
-                outcome,
+                agentType,
               });
-              if (deps.onTaskCompleted) {
-                await deps.onTaskCompleted({
+              if (!runPolicy.ok) {
+                entity.fail(runPolicy.reason);
+                entity.output = {
+                  ...(entity.output ?? {}),
+                  __agentOutcome: {
+                    status: "failed",
+                    code: "budget_exhausted",
+                    reason: runPolicy.reason,
+                    finishedAt: new Date().toISOString(),
+                  } satisfies AgentTaskOutcome,
+                };
+                const saved = await storage.updateRunning(orgId, taskId, {
+                  status: "failed",
+                  error: entity.error,
+                  output: entity.output,
+                });
+                if (!saved) {
+                  span.setAttribute("agent.skipped_status", "not-running");
+                  return;
+                }
+                flushEvents(entity);
+                span.setAttribute("agent.policy_blocked", agentType as string);
+                await notifyTaskTerminal(deps, {
                   orgId,
                   taskId,
-                  type,
-                  prompt,
-                  input,
-                  output: result.output,
-                  model: result.model,
-                  tokens: result.tokens,
+                  status: "failed",
+                  error: runPolicy.reason,
+                });
+                return;
+              }
+              const agentPolicy = runPolicy.policy;
+              const executorLabel: "native" | "legacy" =
+                type === "orchestrate" ? "native" : "legacy";
+
+              try {
+                let executorInput: Record<string, unknown> = { ...input, taskId };
+                // A task without a registration row (a catalogue-typed workflow child) must never
+                // take identity or policy fields from its stored input: those are reserved for the
+                // trusted marker/policy below. This closes forged registeredAgentId/agentLabel/
+                // maxSteps/actionCeiling/onBehalfOf values from request.input.
+                if (!row.registeredAgentId) {
+                  delete executorInput.registeredAgentId;
+                  delete executorInput.agentSlug;
+                  delete executorInput.agentLabel;
+                  delete executorInput.agentType;
+                  delete executorInput.allowedTools;
+                  delete executorInput.maxSteps;
+                  delete executorInput.actionCeiling;
+                  delete executorInput.onBehalfOf;
+                  if (row.createdBy?.actorType === "human" && row.createdBy.actorId) {
+                    executorInput.onBehalfOf = row.createdBy.actorId;
+                  }
+                }
+                if (row.registeredAgentId) {
+                  executorInput.registeredAgentId = row.registeredAgentId;
+                }
+                if (registeredAgent) {
+                  const delegatorUserId =
+                    row.createdBy?.actorType === "human" && row.createdBy.actorId
+                      ? row.createdBy.actorId
+                      : registeredAgent.ownerUserId;
+                  // P1-4: the catalogue is the tool ceiling. A slug is not a security boundary; the entry is.
+                  const allowedTools = resolveRunAllowedTools({
+                    registeredTools: registeredAgent.allowedTools,
+                    catalogueTools: catalogue?.tools ?? null,
+                    catalogueType: catalogue?.type ?? null,
+                  });
+                  executorInput = {
+                    ...executorInput,
+                    agentSlug: registeredAgent.slug,
+                    agentLabel: registeredAgent.label,
+                    onBehalfOf: delegatorUserId,
+                    ...(catalogue ? { agentType: catalogue.type } : {}),
+                    ...(agentPolicy ? { actionCeiling: agentPolicy.actionsPerRun } : {}),
+                    // Always present, including `[]`: an empty allowlist means "no tools", never "the default set".
+                    allowedTools,
+                  };
+                }
+                // AR-D1: a workflow child names its catalogue type without a registration; the
+                // per-agent action ceiling still applies to it (the policy was resolved above).
+                if (agentPolicy) {
+                  executorInput = { ...executorInput, actionCeiling: agentPolicy.actionsPerRun };
+                }
+                // The workflow child's reserved marker is written by the internal adapter (never by
+                // the HTTP route): it is the trusted agent type/allowlist for an unregistered child.
+                if (workflowMarker) {
+                  if (Array.isArray(workflowMarker.allowedTools)) {
+                    executorInput = {
+                      ...executorInput,
+                      allowedTools: workflowMarker.allowedTools.filter(
+                        (tool): tool is string => typeof tool === "string",
+                      ),
+                    };
+                  }
+                  if (agentType) {
+                    // The child has no registration row; the catalogue type is its slug/identity
+                    // for the tool context and collab/audit fallbacks.
+                    executorInput = { ...executorInput, agentType, agentSlug: agentType };
+                  }
+                }
+
+                const result = await executor.execute(orgId, type, prompt, executorInput, {
+                  onProgress: async (partialOutput) => {
+                    // AR-F1: a long run renews its concurrency lease as it progresses; a stalled
+                    // process is reclaimed by the TTL instead of holding a tenant slot forever.
+                    if (lease) void lease.renew();
+                    entity.setProgressOutput(partialOutput);
+                    const saved = await storage.updateRunning(orgId, taskId, {
+                      output: entity.output,
+                    });
+                    if (!saved) {
+                      throw new DomainError(
+                        "Agent run is no longer active",
+                        "AGENT_CANCELLED",
+                        409,
+                      );
+                    }
+                  },
+                  isCancelled: async () => {
+                    let current: AgentTaskDTO | null;
+                    try {
+                      current = await storage.findById(orgId, taskId);
+                    } catch (cause) {
+                      noteSwallowed("agent.worker#cancel-check", cause);
+                      return false;
+                    }
+                    return current?.status !== "running";
+                  },
+                  ...(draftSink ? { onDraft: draftSink } : {}),
+                });
+                span.setAttribute("agent.model", result.model);
+                span.setAttribute("agent.tokens", result.tokens);
+                entity.complete(result.output, result.model, result.tokens);
+                const outcome = {
+                  ...completionOutcome(entity.output ?? {}),
+                  finishedAt: new Date().toISOString(),
+                };
+                entity.output = {
+                  ...(entity.output ?? {}),
+                  __agentOutcome: outcome,
+                };
+                // The run's spend outcome (SRV-EX-09): the ceiling stopped it, or the org crossed a threshold once this spend landed.
+                let usageBudgetState: AgentTaskDTO["usageBudgetState"] | undefined;
+                if (deps.budget) {
+                  const policy = await deps.budget.policy(orgId);
+                  const stopReason = (result.output as { stoppedReason?: unknown }).stoppedReason;
+                  const stopped = stopReason === "token_ceiling" || stopReason === "action_ceiling";
+                  const spend = await storage.sumTokensSince(orgId, periodStart(new Date()));
+                  usageBudgetState = stopped ? "stopped" : budgetStateFor(spend, policy);
+                }
+                const saved = await storage.updateRunning(orgId, taskId, {
+                  status: "completed",
+                  output: entity.output,
+                  model: entity.model,
+                  tokens: entity.tokens,
+                  ...(usageBudgetState ? { usageBudgetState } : {}),
+                });
+                if (!saved) {
+                  span.setAttribute("agent.skipped_status", "not-running");
+                  return;
+                }
+                recordAgentRunSpend({ orgId, tokens: result.tokens });
+                flushEvents(entity);
+                await notifyTaskTerminal(deps, {
+                  orgId,
+                  taskId,
+                  status: "completed",
+                  at: saved.updatedAt,
+                  outcome,
+                });
+                if (deps.onTaskCompleted) {
+                  await deps.onTaskCompleted({
+                    orgId,
+                    taskId,
+                    type,
+                    prompt,
+                    input,
+                    output: result.output,
+                    model: result.model,
+                    tokens: result.tokens,
+                  });
+                }
+              } catch (err) {
+                span.recordException(err as Error);
+                span.setStatus({ code: SpanStatusCode.ERROR });
+                const rawMessage = err instanceof Error ? err.message : String(err);
+                const traceId = span.spanContext().traceId;
+
+                // P1-3: a run parked for a human decision is not a failed run. The executor called
+                // `parkForApproval` before throwing, so the row is `awaiting_approval`; overwriting it with `failed`
+                // is what made park → approve → resume impossible.
+                let current: AgentTaskDTO | null = null;
+                try {
+                  current = await storage.findById(orgId, taskId);
+                } catch (cause) {
+                  noteSwallowed("agent.worker#catch-status-read", cause);
+                }
+                if (current?.status === "awaiting_approval") {
+                  span.setAttribute("agent.parked", true);
+                  return;
+                }
+                if (current && current.status !== "running") {
+                  // Cancelled/timed out (or otherwise terminal) while the executor was running: the
+                  // winner owns the outcome; this worker must not overwrite it with `failed`.
+                  span.setAttribute("agent.skipped_status", current.status);
+                  return;
+                }
+
+                const phase = inferAgentFailurePhase(entity.output, rawMessage);
+                const failureStopCause =
+                  err instanceof DomainError && typeof err.details?.stopCause === "string"
+                    ? err.details.stopCause
+                    : null;
+                entity.output = mergeOrchestrateProgress(entity.output ?? {}, {
+                  summary: `Failed during ${phase}`,
+                  steps: [],
+                  artifacts: [],
+                  stoppedReason: "error",
+                  diagnostics: {
+                    phase,
+                    rawError: rawMessage,
+                    traceId,
+                    executor: executorLabel,
+                    ...(failureStopCause ? { stopCause: failureStopCause } : {}),
+                    queue: BULLMQ_QUEUES.AGENT,
+                  },
+                });
+                console.error(`[agent-worker] task ${taskId} failed during ${phase}`, {
+                  traceId,
+                  error: rawMessage,
+                });
+                const humanized = humanizeAgentTaskErrorFromUnknown(err);
+                const outcome = {
+                  ...failureOutcome(err, humanized),
+                  finishedAt: new Date().toISOString(),
+                };
+                entity.output = {
+                  ...(entity.output ?? {}),
+                  __agentOutcome: outcome,
+                };
+                entity.fail(humanized);
+                const saved = await storage.updateRunning(orgId, taskId, {
+                  status: "failed",
+                  error: entity.error,
+                  output: entity.output,
+                });
+                if (!saved) {
+                  span.setAttribute("agent.skipped_status", "not-running");
+                  return;
+                }
+                flushEvents(entity);
+                await notifyTaskTerminal(deps, {
+                  orgId,
+                  taskId,
+                  status: "failed",
+                  error: entity.error,
+                  at: saved.updatedAt,
+                  outcome,
                 });
               }
-            } catch (err) {
-              span.recordException(err as Error);
-              span.setStatus({ code: SpanStatusCode.ERROR });
-              const rawMessage = err instanceof Error ? err.message : String(err);
-              const traceId = span.spanContext().traceId;
-
-              // P1-3: a run parked for a human decision is not a failed run. The executor called
-              // `parkForApproval` before throwing, so the row is `awaiting_approval`; overwriting it with `failed`
-              // is what made park → approve → resume impossible.
-              let current: AgentTaskDTO | null = null;
-              try {
-                current = await storage.findById(orgId, taskId);
-              } catch (cause) {
-                noteSwallowed("agent.worker#catch-status-read", cause);
-              }
-              if (current?.status === "awaiting_approval") {
-                span.setAttribute("agent.parked", true);
-                return;
-              }
-              if (current && current.status !== "running") {
-                // Cancelled/timed out (or otherwise terminal) while the executor was running: the
-                // winner owns the outcome; this worker must not overwrite it with `failed`.
-                span.setAttribute("agent.skipped_status", current.status);
-                return;
-              }
-
-              const phase = inferAgentFailurePhase(entity.output, rawMessage);
-              const failureStopCause =
-                err instanceof DomainError && typeof err.details?.stopCause === "string"
-                  ? err.details.stopCause
-                  : null;
-              entity.output = mergeOrchestrateProgress(entity.output ?? {}, {
-                summary: `Failed during ${phase}`,
-                steps: [],
-                artifacts: [],
-                stoppedReason: "error",
-                diagnostics: {
-                  phase,
-                  rawError: rawMessage,
-                  traceId,
-                  executor: executorLabel,
-                  ...(failureStopCause ? { stopCause: failureStopCause } : {}),
-                  queue: BULLMQ_QUEUES.AGENT,
-                },
-              });
-              console.error(`[agent-worker] task ${taskId} failed during ${phase}`, {
-                traceId,
-                error: rawMessage,
-              });
-              const humanized = humanizeAgentTaskErrorFromUnknown(err);
-              const outcome = {
-                ...failureOutcome(err, humanized),
-                finishedAt: new Date().toISOString(),
-              };
-              entity.output = {
-                ...(entity.output ?? {}),
-                __agentOutcome: outcome,
-              };
-              entity.fail(humanized);
-              const saved = await storage.updateRunning(orgId, taskId, {
-                status: "failed",
-                error: entity.error,
-                output: entity.output,
-              });
-              if (!saved) {
-                span.setAttribute("agent.skipped_status", "not-running");
-                return;
-              }
-              flushEvents(entity);
-              await notifyTaskTerminal(deps, {
-                orgId,
-                taskId,
-                status: "failed",
-                error: entity.error,
-                at: saved.updatedAt,
-                outcome,
-              });
+            } finally {
+              if (lease) await lease.release();
             }
           } finally {
             span.end();

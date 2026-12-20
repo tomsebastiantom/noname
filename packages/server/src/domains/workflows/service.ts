@@ -10,7 +10,14 @@ import {
   pageFromRows,
 } from "../../kernel/http/pagination";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
-import { recordAgentChildWake } from "../../kernel/runtime/metrics";
+import {
+  recordAgentChildWake,
+  recordRuntimeLeaseReclaims,
+  recordWorkflowResumeAdvance,
+  recordWorkflowResumeClaim,
+  recordWorkflowResumeSweep,
+} from "../../kernel/runtime/metrics";
+import type { RuntimeLease, TenantRuntimeLimiter } from "../../kernel/runtime/redis-limiter";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { HandlerRunTree } from "../run-tree/handler";
 import type { RunActor } from "../run-tree/types";
@@ -363,6 +370,11 @@ export interface WorkflowServiceDeps {
    * the parent's snapshot. Absent keeps the pre-B1 old-style behaviour (used by unit tests).
    */
   runTree?: HandlerRunTree;
+  /**
+   * AR-F1: the shared tenant runtime limiter. Every resume-sweep advance acquires the org's
+   * concurrency lease + rate token; a denial releases the claim with bounded backoff.
+   */
+  runtime?: Pick<TenantRuntimeLimiter, "acquire">;
 }
 
 /**
@@ -1704,7 +1716,9 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
      * runs — which is what makes "add more workers" a real scaling answer.
      */
     async resumeDue(limit = WORKFLOW_SWEEP_LIMIT, concurrency = SWEEP_CONCURRENCY) {
-      await deps.store.reclaimExpiredLeases(now());
+      const sweepStartedAt = performance.now();
+      const reclaimed = await deps.store.reclaimExpiredLeases(now());
+      recordRuntimeLeaseReclaims("workflow_run", reclaimed);
       let resumed = 0;
       let failed = 0;
 
@@ -1791,31 +1805,71 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         );
         if (batch.length === 0) break;
         processed += batch.length;
+        for (const run of batch) recordWorkflowResumeClaim(run.orgId);
 
         const outcomes = await mapWithConcurrency(batch, concurrency, async (run) => {
+          const advanceStartedAt = performance.now();
           // Per-run isolation: one bad definition must not stop the sweep.
           try {
-            const view = await withTimeout(
-              (signal) =>
-                advanceAndView(run.orgId, run, { resume: { reason: "deadline" }, signal }),
-              SWEEP_ITEM_TIMEOUT_MS,
-            );
-            if (view === "timeout") {
-              // The lease is left in place; when it expires, reclaim + another tick retries the run.
-              console.error(`[workflows] advance timed out for run ${run.id}`);
-              return "failed";
+            let lease: RuntimeLease | null = null;
+            if (deps.runtime) {
+              const acquired = await deps.runtime.acquire({
+                orgId: run.orgId,
+                channel: "workflow",
+                scope: "workflow_resume",
+                // The item timeout is 30s; the lease outlives a slow advance and is released in finally.
+                ttlMs: 120_000,
+              });
+              if (!acquired.ok) {
+                const backoff = Math.min(300_000, Math.max(1_000, acquired.retryAfterMs));
+                const released = run.leaseToken
+                  ? await deps.store.releaseClaim(
+                      run.orgId,
+                      run.id,
+                      run.leaseToken,
+                      new Date(now().getTime() + backoff),
+                    )
+                  : false;
+                recordWorkflowResumeAdvance(
+                  "denied",
+                  (performance.now() - advanceStartedAt) / 1000,
+                );
+                if (released) return "denied";
+                return "failed";
+              }
+              lease = acquired.lease;
             }
-            return view.run.status === "failed" ? "failed" : "resumed";
+            try {
+              const view = await withTimeout(
+                (signal) =>
+                  advanceAndView(run.orgId, run, { resume: { reason: "deadline" }, signal }),
+                SWEEP_ITEM_TIMEOUT_MS,
+              );
+              recordWorkflowResumeAdvance(
+                view === "timeout" ? "failed" : view.run.status === "failed" ? "failed" : "resumed",
+                (performance.now() - advanceStartedAt) / 1000,
+              );
+              if (view === "timeout") {
+                // The lease is left in place; when it expires, reclaim + another tick retries the run.
+                console.error(`[workflows] advance timed out for run ${run.id}`);
+                return "failed";
+              }
+              return view.run.status === "failed" ? "failed" : "resumed";
+            } finally {
+              if (lease) await lease.release();
+            }
           } catch (cause) {
             console.error(`[workflows] resume failed for run ${run.id}: ${String(cause)}`);
+            recordWorkflowResumeAdvance("failed", (performance.now() - advanceStartedAt) / 1000);
             return "failed";
           }
         });
         for (const outcome of outcomes) {
           if (outcome === "failed") failed += 1;
-          else resumed += 1;
+          else if (outcome !== "denied") resumed += 1;
         }
       }
+      recordWorkflowResumeSweep((performance.now() - sweepStartedAt) / 1000);
       return { resumed, failed };
     },
 

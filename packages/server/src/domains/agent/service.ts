@@ -4,6 +4,7 @@ import {
   ValidationError,
 } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
+import type { RuntimeRateCheck } from "../../kernel/runtime/redis-limiter";
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { taskAuditRecord } from "../../platform/task-audit";
@@ -20,7 +21,6 @@ import {
 } from "./pagination";
 import type { AgentService, AgentTaskStorage } from "./ports";
 import { enqueueAgentTask } from "./queue";
-import { createFixedWindowLimiter } from "./rate-limit";
 import {
   type AgentBudgetPolicy,
   budgetStateFor,
@@ -46,6 +46,19 @@ export interface AgentBudgetDeps {
    * catalogue). Null for an untyped/legacy agent — those keep the org policy only.
    */
   agentTypeOf?(orgId: string, registeredAgentId: string | null): Promise<string | null>;
+  /**
+   * AR-F1: read-only admission check against the shared Redis limiter. The worker's acquire is the
+   * authoritative consumption; this keeps the pre-enqueue 429 signal without double-counting a run.
+   */
+  runtime?: {
+    checkRate(input: {
+      orgId: string;
+      agentType?: string | null;
+      channel?: string | null;
+      provider?: string | null;
+      scope: string;
+    }): Promise<RuntimeRateCheck>;
+  };
 }
 
 /** The pre-run half of F2: asked before anything is written or queued. */
@@ -85,8 +98,6 @@ export function createAgentService(
   budget?: AgentBudgetDeps,
   now: () => Date = () => new Date(),
   killSwitch?: AgentKillSwitchGuard,
-  /** F4 §5.4's `runsPerMinute` window. Injected so a test does not have to wait a minute for the second refusal. */
-  runLimiter: ReturnType<typeof createFixedWindowLimiter> = createFixedWindowLimiter(),
   /** Shared opaque cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
   cursorCodec?: CursorCodec,
   /**
@@ -162,15 +173,6 @@ export function createAgentService(
             ? await budget.policyForAgentType(orgId, agentType)
             : null;
           if (agentPolicy) {
-            const burst = runLimiter.take(`${orgId}:${agentType}`, agentPolicy.runsPerMinute);
-            if (!burst.ok) {
-              throw new DomainError(
-                `The ${agentType} agent is limited to ${agentPolicy.runsPerMinute} runs per minute; retry after ${Math.ceil(burst.retryAfterMs / 1000)}s`,
-                "AGENT_RATE_LIMITED",
-                429,
-                { agentType, retryAfterMs: burst.retryAfterMs },
-              );
-            }
             const agentSpend = await storage.sumTokensSinceForAgentType(orgId, since, agentType);
             if (agentSpend >= agentPolicy.monthlyBudget) {
               throw new ValidationError(
@@ -178,6 +180,33 @@ export function createAgentService(
                 `The ${agentType} agent's budget for this period is exhausted (${agentSpend} of ${agentPolicy.monthlyBudget} tokens used); new ${agentType} runs are refused until it resets`,
               );
             }
+          }
+        }
+
+        // AR-F1, enforcement point 1 (admission signal): the shared limiter owns rate/concurrency;
+        // this check consumes nothing, because the worker's acquire is the single consumption.
+        if (budget.runtime) {
+          const verdict = await budget.runtime.checkRate({
+            orgId,
+            agentType,
+            channel: "worker",
+            scope: "agent_enqueue",
+          });
+          if (!verdict.ok) {
+            if (verdict.reason === "unavailable") {
+              throw new ServiceUnavailableError(
+                "Agent run admission is unavailable: the shared runtime limiter is unreachable (fail closed)",
+              );
+            }
+            throw new DomainError(
+              `The tenant's agent run rate limit is exhausted; retry after ${Math.ceil(verdict.retryAfterMs / 1000)}s`,
+              "AGENT_RATE_LIMITED",
+              429,
+              {
+                ...(agentType ? { agentType } : {}),
+                retryAfterMs: verdict.retryAfterMs,
+              },
+            );
           }
         }
       }

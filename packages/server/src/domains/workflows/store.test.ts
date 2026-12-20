@@ -52,6 +52,48 @@ describe("workflow store: claim fairness and retention", () => {
     expect(claimed).toHaveLength(5);
   });
 
+  it("interleaves tenant rank so a heavy tenant cannot take the batch while a light tenant is due", async () => {
+    const store = createMemoryWorkflowStore();
+    const due = new Date("2026-01-01T00:00:00Z");
+    for (let index = 0; index < 50; index += 1) await waitingRun(store, "org-heavy", due);
+    await waitingRun(store, "org-light", due);
+
+    const claimed = await store.claimDueRuns(new Date("2026-01-02T00:00:00Z"), 10, 60_000, 20);
+    const byOrg = claimed.reduce<Record<string, number>>((totals, run) => {
+      totals[run.orgId] = (totals[run.orgId] ?? 0) + 1;
+      return totals;
+    }, {});
+
+    expect(claimed).toHaveLength(10);
+    // Rank 1 of each tenant comes first: the light tenant's only due run is in the batch.
+    expect(byOrg["org-light"]).toBe(1);
+    expect(byOrg["org-heavy"]).toBe(9);
+    // Oldest-due within the org is selected first (all same due here, so order is creation).
+    const heavyOrder = claimed
+      .filter((run) => run.orgId === "org-heavy")
+      .map((run) => run.startedAt.getTime());
+    expect(heavyOrder).toEqual([...heavyOrder].sort((a, b) => a - b));
+  });
+
+  it("releases a limiter-denied claim back to waiting with the CAS lease token", async () => {
+    const store = createMemoryWorkflowStore();
+    const due = new Date("2026-01-01T00:00:00Z");
+    await waitingRun(store, "org-a", due);
+    const [claimed] = await store.claimDueRuns(new Date("2026-01-02T00:00:00Z"), 1, 60_000, 3);
+    if (!claimed) throw new Error("expected a claim");
+    const resumeAt = new Date("2026-01-02T00:00:30Z");
+    expect(await store.releaseClaim("org-a", claimed.id, "wrong-token", resumeAt)).toBe(false);
+    expect(await store.releaseClaim("org-a", claimed.id, claimed.leaseToken ?? "", resumeAt)).toBe(
+      true,
+    );
+    const released = await store.getRun("org-a", claimed.id);
+    expect(released).toMatchObject({
+      status: "waiting",
+      nextStepAt: resumeAt,
+      leaseToken: null,
+    });
+  });
+
   it("reports the waiting backlog with the oldest deadline", async () => {
     const store = createMemoryWorkflowStore();
     const past = new Date("2026-01-01T00:00:00Z");

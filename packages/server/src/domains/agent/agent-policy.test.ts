@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("./queue", () => ({ enqueueAgentTask: vi.fn(async () => {}) }));
 
 import type { AgentTaskStorage } from "./ports";
-import { createFixedWindowLimiter } from "./rate-limit";
 import { createAgentService } from "./service";
 import {
   budgetStateFor,
@@ -103,21 +102,35 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
         runsPerMinute: 2,
       }),
       agentTypeOf: async () => "analyst",
+      runtime: { checkRate: vi.fn(async () => ({ ok: true as const })) },
       ...overrides,
     } as never;
   }
 
-  it("refuses the third run in the same minute for one agent type with a 429", async () => {
+  it("refuses a run the shared runtime limiter denies, with a 429 and the retry-after", async () => {
     const storage = storageSpy();
-    // A limiter whose window never resets, so the second and third calls are inside the same minute.
-    const limiter = createFixedWindowLimiter(60_000, () => 1_000);
-    const service = createAgentService(storage, budgetDeps(), () => new Date(), undefined, limiter);
-
-    await service.create("org-1", { type: "orchestrate", prompt: "a", registeredAgentId: "a-1" });
-    await service.create("org-1", { type: "orchestrate", prompt: "b", registeredAgentId: "a-1" });
+    const checkRate = vi.fn(async () => ({
+      ok: false as const,
+      reason: "rate" as const,
+      retryAfterMs: 2_500,
+    }));
+    const service = createAgentService(
+      storage,
+      budgetDeps({ runtime: { checkRate } }),
+      () => new Date(),
+    );
     await expect(
-      service.create("org-1", { type: "orchestrate", prompt: "c", registeredAgentId: "a-1" }),
-    ).rejects.toMatchObject({ code: "AGENT_RATE_LIMITED", httpStatus: 429 });
+      service.create("org-1", { type: "orchestrate", prompt: "a", registeredAgentId: "a-1" }),
+    ).rejects.toMatchObject({
+      code: "AGENT_RATE_LIMITED",
+      httpStatus: 429,
+      details: { agentType: "analyst", retryAfterMs: 2_500 },
+    });
+    // The admission check is read-only: the worker's acquire is the one consumption.
+    expect(checkRate).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "org-1", agentType: "analyst", channel: "worker" }),
+    );
+    expect(storage.create).not.toHaveBeenCalled();
   });
 
   it("refuses a run of a type whose own monthly budget is spent, even when the org has room", async () => {

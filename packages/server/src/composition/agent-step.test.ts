@@ -171,7 +171,6 @@ function setup() {
     () => new Date("2026-12-20T00:00:00.000Z"),
     undefined,
     undefined,
-    undefined,
     { runTree: recordingTree(createdTree) },
   );
   const drafts = {
@@ -376,7 +375,6 @@ describe("AR-D1 production agent-step adapter", () => {
       () => new Date("2026-12-20T00:00:00.000Z"),
       undefined,
       undefined,
-      undefined,
       {
         runTree: {
           async create() {
@@ -413,7 +411,6 @@ describe("AR-D1 production agent-step adapter", () => {
       storage,
       undefined,
       () => new Date("2026-12-20T00:00:00.000Z"),
-      undefined,
       undefined,
       undefined,
       { runTree: recordingTree(createdTree) },

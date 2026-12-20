@@ -538,8 +538,10 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       const nowIso = now.toISOString();
       const leaseIso = new Date(now.getTime() + leaseMs).toISOString();
       // One statement, so the claim is atomic: SKIP LOCKED lets N workers take disjoint batches.
-      // The window ranks each tenant's due runs, so one tenant's backfill cannot own the batch; the
-      // outer select locks base rows (Postgres refuses FOR UPDATE on a windowed query).
+      // The window ranks each tenant's due runs (oldest-due within a tenant) and the claim orders
+      // by rank then due time, so a heavy tenant's backlog interleaves with every other tenant's
+      // instead of owning the batch. The outer select locks base rows (Postgres refuses FOR UPDATE
+      // on a windowed query).
       const result = await db.execute(sql`
         update workflow_runs set
           status = 'running',
@@ -553,19 +555,36 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
                 select id,
                        row_number() over (
                          partition by org_id order by next_step_at asc, started_at asc
-                       ) as tenant_rank
+                       ) as tenant_rank,
+                       next_step_at,
+                       started_at
                 from workflow_runs
                 where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
               ) ranked
               where ranked.tenant_rank <= ${perTenantCap}
+              order by ranked.tenant_rank asc, ranked.next_step_at asc, ranked.started_at asc
+              limit ${limit}
             )
           order by next_step_at asc
-          limit ${limit}
           for update skip locked
         )
         returning *
       `);
       return rawRows(result).map(toRunFromRaw);
+    },
+
+    async releaseClaim(orgId, id, leaseToken, resumeAt) {
+      const result = await db.execute(sql`
+        update workflow_runs set
+          status = 'waiting',
+          lease_token = null,
+          lease_expires_at = null,
+          next_step_at = ${resumeAt.toISOString()}
+        where id = ${id} and org_id = ${orgId}
+          and status = 'running' and lease_token = ${leaseToken}
+        returning id
+      `);
+      return rawRows(result).length > 0;
     },
 
     async claimRun(orgId, id, now, leaseMs) {

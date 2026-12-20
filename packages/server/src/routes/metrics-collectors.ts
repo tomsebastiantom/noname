@@ -1,6 +1,6 @@
 import { getBullmqQueue } from "../kernel/runtime/bullmq-queue";
 import { BULLMQ_QUEUES } from "../kernel/runtime/bullmq-queues";
-import { setQueueDepthCollector } from "../kernel/runtime/metrics";
+import { setQueueDepthCollector, setQueueOldestAgeCollector } from "../kernel/runtime/metrics";
 import { noteSwallowed } from "../platform/swallowed";
 import { workersEnabled } from "../platform/worker-runtime";
 
@@ -34,5 +34,24 @@ export function registerQueueDepthCollector(): void {
       }
     }
     return depths;
+  });
+  setQueueOldestAgeCollector(async () => {
+    const ages: Record<string, number | null> = {};
+    const now = Date.now();
+    for (const queueName of new Set(Object.values(BULLMQ_QUEUES))) {
+      try {
+        // Bounded page: the oldest job of the first waiting/delayed page is enough for the gauge.
+        const jobs = await getBullmqQueue(queueName).getJobs(["waiting", "delayed"], 0, 49);
+        const oldest = jobs.reduce<number>(
+          (min, job) => Math.min(min, typeof job.timestamp === "number" ? job.timestamp : now),
+          now,
+        );
+        ages[queueName] = jobs.length > 0 ? Math.max(0, (now - oldest) / 1000) : null;
+      } catch (cause) {
+        noteSwallowed("bootstrap.queue-oldest-age", cause);
+        ages[queueName] = null;
+      }
+    }
+    return ages;
   });
 }

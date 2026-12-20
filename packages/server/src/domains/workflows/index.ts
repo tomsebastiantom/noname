@@ -1,4 +1,5 @@
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
+import type { TenantRuntimeLimiter } from "../../kernel/runtime/redis-limiter";
 import type { HandlerRunTree } from "../run-tree/handler";
 import type { TraceStore } from "../traces";
 import type { WorkflowDocumentAudit } from "./definition-audit";
@@ -338,6 +339,8 @@ export interface WorkflowsDomainOptions {
    * absent, the service behaves as before (old-style, fail-closed runs).
    */
   runTree?: HandlerRunTree;
+  /** AR-F1: shared tenant runtime limiter for the resume sweep. */
+  runtime?: Pick<TenantRuntimeLimiter, "acquire">;
 }
 
 /**
@@ -358,6 +361,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
       ? { stateMachineInstances: options.stateMachineInstances }
       : {}),
     ...(options.runTree ? { runTree: options.runTree } : {}),
+    ...(options.runtime ? { runtime: options.runtime } : {}),
   } satisfies WorkflowServiceDeps);
   // The event worker lives with the service it drives: the route enqueues, this drains (SRV-EX-12).
   const eventWorker = startWorkflowEventWorker(service);

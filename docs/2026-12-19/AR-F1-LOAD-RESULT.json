@@ -1,0 +1,124 @@
+{
+  "runId": "ar-f1-1797783381773-1fafafb6",
+  "limiter": {
+    "orgs": [
+      "ar-f1-1797783381773-1fafafb6-limiter-heavy",
+      "ar-f1-1797783381773-1fafafb6-limiter-light-1",
+      "ar-f1-1797783381773-1fafafb6-limiter-light-2",
+      "ar-f1-1797783381773-1fafafb6-limiter-light-3"
+    ],
+    "tasks": 240,
+    "allowed": 52,
+    "denied": 188,
+    "allowedByOrg": {
+      "ar-f1-1797783381773-1fafafb6-limiter-heavy": 4,
+      "ar-f1-1797783381773-1fafafb6-limiter-light-1": 16,
+      "ar-f1-1797783381773-1fafafb6-limiter-light-2": 16,
+      "ar-f1-1797783381773-1fafafb6-limiter-light-3": 16
+    },
+    "deniedByOrg": {
+      "ar-f1-1797783381773-1fafafb6-limiter-heavy": 56,
+      "ar-f1-1797783381773-1fafafb6-limiter-light-1": 44,
+      "ar-f1-1797783381773-1fafafb6-limiter-light-2": 44,
+      "ar-f1-1797783381773-1fafafb6-limiter-light-3": 44
+    },
+    "denialReasons": {
+      "concurrency": 188
+    },
+    "acquireLatency": {
+      "p50Ms": 70.14,
+      "p95Ms": 806.28,
+      "maxMs": 847.88,
+      "samples": 240
+    },
+    "crashRecoveryAfterTtl": true,
+    "idempotentRelease": true
+  },
+  "workflow": {
+    "heavyOrg": "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy",
+    "lightOrgs": [
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1",
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2",
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3"
+    ],
+    "totalRuns": 84,
+    "claimedByOrg": {
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy": 60,
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1": 8,
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2": 8,
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3": 8
+    },
+    "advancedByOrg": {
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy": 2,
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1": 4,
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2": 4,
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3": 4
+    },
+    "resumed": 14,
+    "failed": 0,
+    "sweepMs": 4000.64,
+    "advanceLatency": {
+      "p50Ms": 0.4688,
+      "p95Ms": 1.45,
+      "maxMs": 1.45,
+      "samples": 14
+    },
+    "backlogBefore": {
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy": {
+        "waiting": 60,
+        "due": 60,
+        "oldestWaitingAt": "2026-12-20T13:59:59.700Z"
+      },
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1": {
+        "waiting": 8,
+        "due": 8,
+        "oldestWaitingAt": "2026-12-20T13:59:59.660Z"
+      },
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2": {
+        "waiting": 8,
+        "due": 8,
+        "oldestWaitingAt": "2026-12-20T13:59:59.620Z"
+      },
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3": {
+        "waiting": 8,
+        "due": 8,
+        "oldestWaitingAt": "2026-12-20T13:59:59.580Z"
+      }
+    },
+    "backlogAfter": {
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-heavy": {
+        "waiting": 58,
+        "due": 0,
+        "oldestWaitingAt": "2026-12-20T14:00:07.228Z"
+      },
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-1": {
+        "waiting": 4,
+        "due": 0,
+        "oldestWaitingAt": "2026-12-20T14:01:59.555Z"
+      },
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-2": {
+        "waiting": 4,
+        "due": 0,
+        "oldestWaitingAt": "2026-12-20T14:01:59.747Z"
+      },
+      "ar-f1-load-ar-f1-1797783381773-1fafafb6-light-3": {
+        "waiting": 4,
+        "due": 0,
+        "oldestWaitingAt": "2026-12-20T14:01:59.942Z"
+      }
+    }
+  },
+  "workflowQueue": {
+    "waiting": 84,
+    "due": 84,
+    "oldestDueAgeSeconds": 0.42
+  },
+  "clickhouse": {
+    "ok": true,
+    "latencyMs": 373.63
+  },
+  "cleanup": {
+    "workflowRowsRemaining": 0,
+    "redisKeysDeleted": 8
+  }
+}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentPoliciesSchema } from "./agent";
+import { agentPoliciesSchema, agentRuntimePolicySchema } from "./agent";
 import { layoutRenderAsSchema } from "./edge";
 import { cursorPageSchema, pageQueryFields } from "./pagination";
 
@@ -217,12 +217,10 @@ export const inboundRefHitDtoSchema = z.object({
 export const inboundRefHitsDtoSchema = z.array(inboundRefHitDtoSchema);
 /** One standard page of inbound references for `GET /api/documents/ref-backrefs`. */
 export const inboundRefHitsPageDtoSchema = cursorPageSchema(inboundRefHitDtoSchema);
-export const documentRefBackrefsQuerySchema = z.strictObject(
-  {
-    documentId: z.string().min(1),
-    ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
-  },
-);
+export const documentRefBackrefsQuerySchema = z.strictObject({
+  documentId: z.string().min(1),
+  ...pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
+});
 
 /** A reference resolved to its target document's display fields; null when the target is gone. */
 export const resolvedDocumentRefDtoSchema = z.object({
@@ -339,6 +337,12 @@ export const tenantSettingsDtoSchema = z.object({
    * is: a tenant that never capped one agent sends nothing, and the guard falls back to the org policy.
    */
   agentPolicies: agentPoliciesSchema.nullable().optional(),
+  /**
+   * AR-F1: the tenant's org-wide runtime limits (concurrency, rate, allowed models/providers) and optional
+   * per-channel overrides. Read through the tenant settings service and resolved once by the runtime-policy
+   * resolver; the limiter is rate/concurrency only, spend stays in `agentBudget`/`agentPolicies`.
+   */
+  agentRuntimePolicy: agentRuntimePolicySchema.nullable().optional(),
 });
 
 /** One storefront content item: its id and the public fields the caller may read. */
@@ -378,7 +382,12 @@ export const documentRefRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /** Preview snapshots (mounted at `/api/documents`). */
@@ -401,7 +410,12 @@ export const documentSnapshotRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /** The append-only edit log (mounted at `/api/documents`). */
@@ -413,7 +427,12 @@ export const documentOpRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /** Tenant settings (mounted at `/api/documents`). */
@@ -430,7 +449,12 @@ export const tenantSettingsRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /** The public storefront content API: `:type` is the tenant's content type. */
@@ -442,7 +466,12 @@ export const storefrontContentRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /** The assets API (mounted at `/api/documents`), as descriptors. */
@@ -464,7 +493,12 @@ export const documentAssetRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 export type DocumentDto = z.infer<typeof documentDtoSchema>;
@@ -523,8 +557,8 @@ export const contentTypeListQuerySchema = z.strictObject(
 /** `GET /api/documents/:type` is a standard cursor page; there is no offset/limit-array shape. */
 export const CONTENT_ENTRY_LIST_DEFAULT_LIMIT = 50;
 export const CONTENT_ENTRY_LIST_MAX_LIMIT = 200;
-export const contentEntriesQuerySchema = z.strictObject(
-  {
+export const contentEntriesQuerySchema = z
+  .strictObject({
     ...pageQueryFields({
       defaultLimit: CONTENT_ENTRY_LIST_DEFAULT_LIMIT,
       maxLimit: CONTENT_ENTRY_LIST_MAX_LIMIT,
@@ -541,16 +575,16 @@ export const contentEntriesQuerySchema = z.strictObject(
       .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "dataField must be a top-level field name")
       .optional(),
     dataValue: z.string().min(1).max(512).optional(),
-  },
-).superRefine((value, ctx) => {
-  if ((value.dataField === undefined) !== (value.dataValue === undefined)) {
-    ctx.addIssue({
-      code: "custom",
-      message: "dataField and dataValue must be provided together",
-      path: [value.dataField === undefined ? "dataField" : "dataValue"],
-    });
-  }
-});
+  })
+  .superRefine((value, ctx) => {
+    if ((value.dataField === undefined) !== (value.dataValue === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "dataField and dataValue must be provided together",
+        path: [value.dataField === undefined ? "dataField" : "dataValue"],
+      });
+    }
+  });
 export const contentEntriesPageDtoSchema = cursorPageSchema(contentEntryDtoSchema);
 export type ContentEntriesPageDto = z.infer<typeof contentEntriesPageDtoSchema>;
 
@@ -684,7 +718,12 @@ export const adminContentRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /** A resolved content entry: the stored row merged with its locale/variant resolution, so the payload is schema-driven. */
@@ -717,7 +756,12 @@ export const contentTypeRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /** The content entries API (mounted at `/api/documents`; `:type` is the tenant's content type). */
@@ -747,7 +791,12 @@ export const contentRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /** A layout document: a platform row whose payload is the spec. */
@@ -945,7 +994,12 @@ export const layoutRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /**
@@ -971,7 +1025,12 @@ export const routeRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 /**
@@ -991,5 +1050,10 @@ export const redirectRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;

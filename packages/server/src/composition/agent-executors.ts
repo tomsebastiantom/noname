@@ -49,6 +49,24 @@ function envSpecs(env: NodeJS.ProcessEnv, key: string): string[] {
     });
 }
 
+/**
+ * The model specs the native executor may select (the same list its gateway is built with).
+ *
+ * The worker's tenant allowed-model gate reads this so a tenant policy that does not permit one
+ * of the deployment's configured models fails the run closed instead of silently falling back.
+ */
+export function agentModelSpecs(env: NodeJS.ProcessEnv = process.env): {
+  primary: string;
+  fallbacks: string[];
+} {
+  const modelSpec = (env.AGENT_PLANNER_MODEL?.trim() || "openai/gpt-4o-mini").trim();
+  const parsedModel = parseModelSpec(modelSpec);
+  return {
+    primary: `${parsedModel.provider}/${parsedModel.model}`,
+    fallbacks: envSpecs(env, "AGENT_NATIVE_FALLBACK_MODELS"),
+  };
+}
+
 export interface AgentExecutorCompositionDeps {
   db: Database;
   taskStorage: AgentTaskStorage & AgentKillSwitchStorage;
@@ -105,10 +123,7 @@ export function agentExecutorBudget(
 export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps): AgentExecutor {
   const env = deps.env ?? process.env;
   const executorBudget = deps.budget ?? deps.toolDeps.budget;
-  const modelSpec = (env.AGENT_PLANNER_MODEL?.trim() || "openai/gpt-4o-mini").trim();
-  const parsedModel = parseModelSpec(modelSpec);
-  const primarySpec = `${parsedModel.provider}/${parsedModel.model}`;
-  const fallbackSpecs = envSpecs(env, "AGENT_NATIVE_FALLBACK_MODELS");
+  const { primary: primarySpec, fallbacks: fallbackSpecs } = agentModelSpecs(env);
   const configuredAllowlist = envSpecs(env, "AGENT_ALLOWED_MODELS");
   const allowedModels =
     configuredAllowlist.length > 0

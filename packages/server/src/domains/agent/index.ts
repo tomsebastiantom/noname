@@ -7,6 +7,7 @@ import type {
   DocumentStorage,
   LayoutDocumentService,
 } from "../../kernel/documents/ports";
+import type { TenantRuntimeLimiter } from "../../kernel/runtime/redis-limiter";
 import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../kernel/runtime/zitadel-project-id";
 import type { AudienceRuleService } from "../audiences/activity-rules";
@@ -83,6 +84,10 @@ export interface AgentDomainDeps {
   >;
   /** AR-B1: the shared run-tree writer for newly created tasks (composition wires the authority). */
   runTree?: HandlerRunTree;
+  /** AR-F1: the tenant runtime limiter shared by enqueue admission, worker, sweep and MCP. */
+  runtimeLimits?: TenantRuntimeLimiter;
+  /** AR-F1: the deployment's configured model specs, for the tenant allowed-model gate. */
+  configuredModels?: { primary: string; fallbacks?: readonly string[] };
 }
 
 export function createAgentDomain(deps: AgentDomainDeps) {
@@ -234,6 +239,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
           // the same resolvers also feed the worker and console.
           policyForAgentType,
           agentTypeOf,
+          ...(deps.runtimeLimits ? { runtime: deps.runtimeLimits } : {}),
         }
       : undefined;
 
@@ -242,7 +248,6 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     budgetCfg,
     () => new Date(),
     killSwitch,
-    undefined,
     undefined,
     { ...(deps.runTree ? { runTree: deps.runTree, runToolsOf } : {}), agentTypeOf },
   );
@@ -314,6 +319,8 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     registryStorage,
     killSwitch,
     drafts: draftService,
+    ...(deps.runtimeLimits ? { runtime: deps.runtimeLimits } : {}),
+    ...(deps.configuredModels ? { configuredModels: deps.configuredModels } : {}),
     ...deps.workerHooks,
   });
 
