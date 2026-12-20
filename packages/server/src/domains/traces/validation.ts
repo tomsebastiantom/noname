@@ -10,7 +10,7 @@ export function traceError(
   code: string,
   message: string,
   details?: Record<string, unknown>,
-  httpStatus: 400 | 409 = 400,
+  httpStatus: 400 | 409 | 502 = 400,
 ): DomainError {
   return new DomainError(message, code, httpStatus, details);
 }
