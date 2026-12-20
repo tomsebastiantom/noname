@@ -28,7 +28,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-E1** | E | One trace store: ClickHouse observations tables + Postgres refs if needed; trace context API (run/step/model/tool/approval spans); write path; retention/redaction contract; tests | new trace module, ClickHouse migrations/adapters, telemetry wiring, tests | AR-A1 | **BUILT (walk owed — W-AR-E1/shared ClickHouse)**; merged `945716ca`; traces 73 tests; full test 6643 pass |
 | **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **BUILT (walk owed — W-AR-E2/shared ClickHouse)**; merged `3f5ce78d`; fixture 13/13; 72 eval tests; full test 6742 pass |
 | **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-D1/shared Postgres+ClickHouse)**; merged `a09b03b1`; ephemeral PG 44/44; full test 6809 pass |
-| AR-C1 | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | OPEN (blocked; wave 5) |
+| **AR-C1** | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **OPEN (wave 5, lane L72)** |
 | AR-C2 | C | Eval parity Mastra vs native loop; switch and remove `@mastra/core` | agent domain tool adapters/wiring, tests | AR-C1, AR-D1 (eval slice) | OPEN (blocked) |
 | AR-F1 | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep wiring, load tests, docs | AR-A1, AR-E1 | OPEN (blocked) |
 
@@ -259,3 +259,68 @@ workflow step kind `agent` to the grammar/step variants/manifest and the runner:
   tests/typecheck/biome; no full verify/shared stack/push. Commit on `lane/L71` in worktree
   `C:\Workspace\noname-lane-L61`, ledger `docs/progress/L71.md`. Report SHA, decisions,
   tests/exit codes, open items, coordinator commands.
+
+**Wave 5 = AR-C1 only (lane L72)** — native loop + model gateway. B3 external grants waits for
+C1 (both would edit bootstrap/DI; keep one writer). Wave 6: AR-B3 + AR-F1 in parallel; then AR-C2
+parity/removal and remaining value-slice walk. Shared infra walks remain owed.
+
+### Wave 5 brief (2026-12-20) — AR-C1 model gateway + native loop
+
+Read build-plan §5 (C primitives), Stage 0 synthesis C-1…C-11, the R1/R2 research notes (latest
+Mastra/OpenAI Agents SDK/Vercel AI SDK/LangGraph; PydanticAI/AG-2 etc.), B1/B2/E1/D1 contracts,
+the B2 capability definitions and the golden eval harness. Implement:
+
+- **ModelGateway** on Vercel AI SDK provider packages (`ai` + `@ai-sdk/openai` + `@ai-sdk/anthropic`,
+  Apache-2.0) as the single-step provider adapter (C-10): we own credential/model resolution (reuse the
+  existing Vault/provider-key path), model allowlist, budget, usage normalisation (missing vs zero,
+  unknown cost), finish/stop-reason normalisation, retry policy and attempt accounting. Use only the
+  library's single-step model call — NOT its agent loop/ToolLoopAgent/tool execution/state. Disable or
+  align internal SDK retries so our gateway is the single retry owner. Pin versions in package.json and
+  lockfile; record exact versions. No live network in tests; fixtures/fakes.
+- **Native loop** behind the existing `AgentExecutor` for the first-slice agent types (`site_builder`
+  / `localization`, plus untyped/legacy where applicable). Keep Mastra available as the fallback for
+  other types; make native selection real in production composition via a config/env/dependency switch
+  (do not remove `@mastra/core`; C2 does parity/cutover). Do not let another agent type regress.
+- Implement C-1…C-11 contract: one pure iteration = one model call + validated tool batch + one
+  continuation decision; explicit stop causes (`model_finished`, `max_steps`, `stop_condition`,
+  `budget_exhausted`, `cancelled`, `approval_required`, `failed`, `invalid_output`) separate from
+  provider finish reason; model-visible redacted tool errors for invalid args/unknown tool/execution
+  error/output validation/rejection, while authorization/revocation failures abort; batch atomic
+  against limits and parallel-safe bounded (sequential when approval/suspend/side effects); reserved
+  args stripped; active tool set enforced; typed dependencies/context excluded from model schema.
+- Usage/budget: gateway returns normalised per-attempt usage; charge every provider attempt that
+  reached the model; reserve → consume actual → release unused against the A1 budget envelope
+  (`reserveBudget`/`consumeBudget`/`releaseBudget`; `*Tx` only where composing); check budget, kill
+  switch, grant revocation and cancellation before model/tool calls; suspended-step usage counted once.
+- Structured output: deterministic JSON-schema validation + at most one bounded repair turn; then
+  `invalid_output`; no LLM judge/authorization; output/tool retry budgets separate. Canonical
+  transcript owned by us (role, tool_call_id, result/error, content parts), provider adapters map;
+  preserve signed thinking blocks across resume; truncation explicit/bounded; tool_call_id round-trip
+  tests for both providers.
+- Hooks: explicit before-run/model, after-model, before/after-tool, after-iteration; allow/block/
+  replace/retry/approve verdicts; fail closed; budget/kill/approval/trace enforcement lives in the
+  loop, not swallowed callbacks.
+- Gateway retry: retry only 408/425/429/5xx/network; not 400/401/403/404/409/quota/abort; honour
+  Retry-After < 60 s; capped exponential backoff + jitter; per-attempt timeout vs total deadline; failed
+  attempt discards pending tool calls/approvals; attempts charged/recorded; no non-idempotent tool
+  retry. Single retry owner.
+- Tools: consume the B2 framework-free capability definitions/catalogue; dispatch through the single
+  `invokeCapabilityForRun` seam with stored actor/run; no second tool handler path. Preserve agent
+  allowlists, approvals (`agent_approvals`/parking semantics from worker/D1), drafts/artifacts/tokens,
+  per-document auth; do not auto-approve; model-authored resume data cannot grant consent.
+- Traces via E1 `TraceStore`: real run/step/model_attempt/tool_call spans (approval spans where
+  toolCallId available), prompt hashes/usage/status/stop reason; trace failures must not replace a
+  run result (wrap/log per E1 contract); no second trace schema; workflow D1 run/trace refs stay.
+- Tests: fixture model gateway (recorded tool calls/usage/finish/errors) covering every C-1…C-11
+  item from synthesis test list; tool schema/validation; retries/usage; structured output repair;
+  budgets/stop causes/cancel/kill/approval; transcript/tool_call_id round-trip; adapter normalisation;
+  worker/executor selection; existing agent, capability, agent-eval, workflows and platform guard
+  suites stay green. Golden eval fixture 13/13 must remain green (native mode may be added as another
+  suite after C2 parity; at minimum no regression).
+
+Scope: new gateway/loop module + minimal agent worker/executor/index/composition/bootstrap wiring
+(bootstrap 985-line ratchet — extract helpers to composition as D1 did). No B3 external grants, no
+removal of Mastra, no workflow grammar changes, no UI, no new run store. No shared stack/browser;
+scoped tests/typecheck/biome; no full verify/push. Commit on `lane/L72` in worktree
+`C:\Workspace\noname-lane-L61`, ledger `docs/progress/L72.md`. Report SHA, design/alternatives,
+versions/gates, open issues, coordinator commands.
