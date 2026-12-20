@@ -24,7 +24,7 @@ describe("tenant vocabulary resolution", () => {
         id: "type-1",
         orgId: "org-1",
         name: "page",
-        schema: { fields: [{ key: "title", type: "text" }] },
+        schema: { fields: [{ key: "SCHEMA_SECRET_FIELD", type: "text" }] },
         data: { body: "CONTENT_BODY_SECRET" },
       },
       {
@@ -58,6 +58,7 @@ describe("tenant vocabulary resolution", () => {
     // Names/locales only: a schema, branding or content body has no path into the vocabulary.
     expect(JSON.stringify(vocabulary)).not.toContain("CONTENT_BODY_SECRET");
     expect(JSON.stringify(vocabulary)).not.toContain("SECRET_BRAND");
+    expect(JSON.stringify(vocabulary)).not.toContain("SCHEMA_SECRET_FIELD");
   });
 
   it("degrades to locales when the content-type read fails and records the swallowed failure", async () => {
@@ -166,6 +167,25 @@ describe("tenant vocabulary bounds", () => {
     expect(renderedChars).toBeLessThanOrEqual(TENANT_VOCABULARY_CHAR_BUDGET);
     expect(vocabulary?.truncated).toBe(true);
     expect(vocabulary?.contentTypes.length).toBeLessThan(TENANT_VOCABULARY_CONTENT_TYPE_LIMIT);
+  });
+
+  it("keeps the locales and default when long content-type names exhaust their own budget", () => {
+    const contentTypes = Array.from(
+      { length: TENANT_VOCABULARY_CONTENT_TYPE_LIMIT },
+      (_, index) => `t${String(index).padStart(2, "0")}_${"x".repeat(55)}`,
+    );
+
+    const vocabulary = boundTenantVocabulary({
+      contentTypes,
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "en-US",
+    });
+
+    // The type list is truncated (partial), but the locale reserve was never available to it.
+    expect(vocabulary?.contentTypes.length).toBeLessThan(TENANT_VOCABULARY_CONTENT_TYPE_LIMIT);
+    expect(vocabulary?.locales).toEqual(["en-US", "fr-CA"]);
+    expect(vocabulary?.defaultLocale).toBe("en-US");
+    expect(vocabulary?.truncated).toBe(true);
   });
 
   it("filters names and locale tags that are not in the storage vocabularies", () => {

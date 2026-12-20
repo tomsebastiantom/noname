@@ -203,7 +203,7 @@ describe("AR-C1 native executor", () => {
               id: "type-1",
               orgId: "org-1",
               name: "page",
-              schema: { fields: [{ key: "title", type: "text" }] },
+              schema: { fields: [{ key: "SCHEMA_SECRET_FIELD", type: "text" }] },
               data: { body: "CONTENT_BODY_SECRET" },
             },
           ]),
@@ -227,6 +227,7 @@ describe("AR-C1 native executor", () => {
     expect(system).toContain("defaultLocale");
     // Content-type schemas and content bodies are never part of the prompt vocabulary.
     expect(system).not.toContain("CONTENT_BODY_SECRET");
+    expect(system).not.toContain("SCHEMA_SECRET_FIELD");
   });
 
   it("starts the run when tenant vocabulary storage is unavailable", async () => {

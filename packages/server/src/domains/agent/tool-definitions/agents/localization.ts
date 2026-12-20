@@ -17,9 +17,11 @@ import { agentModule } from "../registry";
  * The agent's job (§9.1) is an **update of one existing entry in one locale, not a copy**: `generateTranslatedContentDraft`
  * reads the live entry, merges the model's proposal into the target locale with the write path's own builder, validates
  * the document that merge would produce, and only then proposes. The read pair (`readContentInventory` for one
- * registered content type with a `locale` filter is the tenant's "what is untranslated" query; `readDocument` reads
- * one entry) is how the model chooses entries. The typed prompt's tenant vocabulary block supplies the registered
- * type names and enabled locales; the target language in the request maps to one of those enabled locales.
+ * registered content type with a `locale` argument that annotates `hasLocale` is the tenant's "what is untranslated"
+ * query; `readDocument` reads one entry) is how the model chooses entries. The typed prompt's tenant vocabulary block,
+ * when present, supplies
+ * the registered type names and enabled locales (the target language maps to one of those enabled locales); when
+ * it is absent or incomplete the brief tells the model to say so and ask instead of inventing.
  * Nothing in this file writes live state; apply belongs to the human content route and publishing stays the separate
  * publish gate.
  *

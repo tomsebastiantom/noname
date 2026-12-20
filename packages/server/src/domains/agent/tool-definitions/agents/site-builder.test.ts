@@ -1,7 +1,10 @@
 import { AGENT_CATALOGUE, AGENT_TOOL_GUARDS, LIVE_WRITE_TOOLS } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { LLMProvider, LLMRequest } from "../../../ai-generation/ports";
-import { agentSystemPrompt } from "../../../ai-generation/prompts/agent-system";
+import {
+  type AgentSystemPromptContext,
+  agentSystemPrompt,
+} from "../../../ai-generation/prompts/agent-system";
 import { createAIPipeline } from "../../../ai-generation/service";
 import { runMockOrchestrate, scriptForCatalogueType } from "../../native/testing/mock-runner";
 import { parseOrchestrateOutput } from "../../orchestrate-output";
@@ -418,13 +421,17 @@ describe("the site builder's per-type mock script runs the real tools (F4 §5.7)
 });
 
 describe("the site builder's instructions state its job and the bounds the tools enforce", () => {
-  function prompt(tools: readonly string[] = SITE_BUILDER_TOOLS) {
+  function prompt(
+    tools: readonly string[] = SITE_BUILDER_TOOLS,
+    tenantVocabulary?: AgentSystemPromptContext["tenantVocabulary"],
+  ) {
     return agentSystemPrompt({
       orgId: FIXTURE_ORG_ID,
       taskId: "task-site-builder-1",
       agentType: "site_builder",
       tools,
       draftKinds: expectedDraftKindsFor("site_builder"),
+      ...(tenantVocabulary ? { tenantVocabulary } : {}),
     });
   }
 
@@ -444,7 +451,6 @@ describe("the site builder's instructions state its job and the bounds the tools
     // `readContentInventory` takes one registered type and reports `enabledLocales`, and `generateContentDraft`
     // validates against the tenant's locales. The type names come from the prompt's vocabulary block, not the tool.
     expect(prompt()).toMatch(/read the content inventory first/i);
-    expect(prompt()).toMatch(/read the content inventory first for a registered content type/i);
     expect(prompt()).toMatch(/first tool call is readContentInventory/i);
     expect(prompt()).toMatch(/kebab-case/i);
     expect(prompt()).toMatch(/locale the inventory reports as enabled/i);
@@ -454,10 +460,46 @@ describe("the site builder's instructions state its job and the bounds the tools
     expect(prompt()).not.toMatch(/inventory[^.]*lists the content types/i);
   });
 
-  it("points at the tenant vocabulary in the prompt for the registered type and locale names", () => {
+  it("refers to the tenant vocabulary conditionally and handles an absent block", () => {
+    // The block is omitted when both storage reads fail: the brief must not tell the model to use a
+    // block that is not there. It names what to do instead (ask; never invent).
     expect(prompt()).toMatch(
-      /tenant vocabulary block in this prompt lists the registered content types and the enabled locales/i,
+      /if a tenant vocabulary block is present in this prompt, it lists the tenant's registered content types and enabled locales/i,
     );
+    expect(prompt()).toMatch(
+      /if it is absent or incomplete, say which names or locales could not be loaded/i,
+    );
+    expect(prompt()).toMatch(/ask instead of inventing one/i);
+    expect(prompt()).not.toContain('label="tenant-vocabulary"');
+  });
+
+  it("handles a types-only vocabulary without inventing locales", () => {
+    const partial = prompt(SITE_BUILDER_TOOLS, {
+      contentTypes: ["page"],
+      locales: [],
+      defaultLocale: null,
+      truncated: false,
+    });
+    expect(partial).toContain('label="tenant-vocabulary"');
+    expect(partial).toContain('"contentTypes"');
+    expect(partial).toContain('"page"');
+    expect(partial).toContain('"locales": []');
+    expect(partial).toContain('"defaultLocale": null');
+    expect(partial).toMatch(/if it is absent or incomplete/i);
+  });
+
+  it("handles a locales-only vocabulary without inventing content types", () => {
+    const partial = prompt(SITE_BUILDER_TOOLS, {
+      contentTypes: [],
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "en-US",
+      truncated: false,
+    });
+    expect(partial).toContain('label="tenant-vocabulary"');
+    expect(partial).toContain('"locales"');
+    expect(partial).toContain('"fr-CA"');
+    expect(partial).toContain('"contentTypes": []');
+    expect(partial).toMatch(/if it is absent or incomplete/i);
   });
 
   it("gives it the proposing prompt, not the editor's patch prompt", () => {

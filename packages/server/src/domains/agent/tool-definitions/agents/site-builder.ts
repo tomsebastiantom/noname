@@ -11,9 +11,10 @@ import { agentModule } from "../registry";
  * Four tools, and this declaration is the whole wiring:
  *
  * - `readContentInventory` — entries of **one** registered content type, labelled with the locales each entry
- *   carries. It takes its `type` as input and never enumerates content types; the tenant vocabulary block in the
- *   typed prompt lists the registered types and enabled locales, and the agent reads this tool before proposing
- *   instead of inventing a type or a locale (`generateContentDraft`'s validator uses the same tenant locales, §5.6).
+ *   carries. It takes its `type` as input and never enumerates content types; the typed prompt's tenant vocabulary
+ *   block, when present, lists the registered types and enabled locales (and the brief tells the agent to ask when
+ *   it is absent/incomplete), so the agent reads this tool before proposing instead of inventing a type or a locale
+ *   (`generateContentDraft`'s validator uses the same tenant locales, §5.6).
  * - `readDocument` — one entry or layout by id, when the prompt names an existing page. Its result arrives inside the
  *   untrusted-data envelope (§5.5), and no input schema here carries an `orgId` (D9).
  * - `generateLayoutDraft` — proposes the page. L36 hardened it to validate with `validateSpec`/`validateTemplateName`

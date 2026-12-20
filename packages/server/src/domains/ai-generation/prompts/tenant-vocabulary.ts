@@ -13,6 +13,7 @@ import { noteSwallowed } from "../../../platform/swallowed";
  *
  * Only names and locale tags cross this seam — never a content type schema or a content body.
  * Both reads are bounded (the port is asked for at most the limit + 1 rows it documents), the
+ * lists have separate character budgets so a long content-type list cannot starve locales, and the
  * rendered values are capped by count and characters and filtered to the storage vocabularies
  * (`validateContentTypeName`'s `[a-z0-9_]+`, BCP-47-shaped tags), and a failed read is recorded as
  * swallowed instead of stopping the run: an agent with no vocabulary still starts and can use its
@@ -23,6 +24,10 @@ export const TENANT_VOCABULARY_CONTENT_TYPE_LIMIT = 20;
 export const TENANT_VOCABULARY_LOCALE_LIMIT = 20;
 /** Serialized values are capped below the prompt envelope budget so one tenant cannot crowd the instructions. */
 export const TENANT_VOCABULARY_CHAR_BUDGET = 1_000;
+/** Per-list share of the total budget: types can never consume the locale reserve (or vice versa). */
+export const TENANT_VOCABULARY_CONTENT_TYPE_CHAR_BUDGET = 750;
+export const TENANT_VOCABULARY_LOCALE_CHAR_BUDGET =
+  TENANT_VOCABULARY_CHAR_BUDGET - TENANT_VOCABULARY_CONTENT_TYPE_CHAR_BUDGET;
 
 const CONTENT_TYPE_NAME = /^[a-z0-9_]{1,64}$/;
 const LOCALE_TAG = /^[A-Za-z0-9-]{1,16}$/;
@@ -34,7 +39,10 @@ export interface TenantVocabulary {
   locales: string[];
   /** The tenant default locale, when one is configured and valid. */
   defaultLocale: string | null;
-  /** True when more names/locales exist than the prompt lists. */
+  /**
+   * True when more names/locales exist than the prompt lists. The block is then a partial list:
+   * unlisted values may still exist, so a caller must not treat them as absent or invent them.
+   */
   truncated: boolean;
 }
 
@@ -75,14 +83,20 @@ function takeBounded(
  * hands the prompt an unbounded or hostile object still gets a small, envelope-safe vocabulary.
  */
 export function boundTenantVocabulary(input: TenantVocabularyInput): TenantVocabulary | null {
-  const remaining = { value: TENANT_VOCABULARY_CHAR_BUDGET };
+  const contentTypesBudget = { value: TENANT_VOCABULARY_CONTENT_TYPE_CHAR_BUDGET };
+  const localesBudget = { value: TENANT_VOCABULARY_LOCALE_CHAR_BUDGET };
   const contentTypes = takeBounded(
     input.contentTypes,
     CONTENT_TYPE_NAME,
     TENANT_VOCABULARY_CONTENT_TYPE_LIMIT,
-    remaining,
+    contentTypesBudget,
   );
-  const locales = takeBounded(input.locales, LOCALE_TAG, TENANT_VOCABULARY_LOCALE_LIMIT, remaining);
+  const locales = takeBounded(
+    input.locales,
+    LOCALE_TAG,
+    TENANT_VOCABULARY_LOCALE_LIMIT,
+    localesBudget,
+  );
   const rawDefault = typeof input.defaultLocale === "string" ? input.defaultLocale.trim() : "";
   const defaultLocale = LOCALE_TAG.test(rawDefault) ? rawDefault : null;
   const truncated = input.truncated === true || contentTypes.truncated || locales.truncated;
@@ -90,9 +104,11 @@ export function boundTenantVocabulary(input: TenantVocabularyInput): TenantVocab
     return null;
   }
   return {
-    contentTypes: contentTypes.names,
-    locales: locales.names,
+    // Render the default and enabled locales before the longer type list: if anything downstream
+    // truncates the serialized block, the locale tags (needed to avoid a wrong locale) survive.
     defaultLocale,
+    locales: locales.names,
+    contentTypes: contentTypes.names,
     truncated,
   };
 }

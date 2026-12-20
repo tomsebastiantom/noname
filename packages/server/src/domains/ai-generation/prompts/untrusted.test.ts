@@ -153,6 +153,25 @@ describe("the two prompts that splice tenant content", () => {
     expect(prompt).toContain("target locale");
   });
 
+  it("tells the model a truncated vocabulary is partial, not permission to invent", () => {
+    const prompt = agentSystemPrompt({
+      orgId: "org-1",
+      taskId: "task-1",
+      agentType: "site_builder",
+      tools: ["readContentInventory", "generateLayoutDraft", "generateContentDraft"],
+      draftKinds: ["content", "layout"],
+      tenantVocabulary: {
+        contentTypes: ["page"],
+        locales: ["en-US"],
+        defaultLocale: "en-US",
+        truncated: true,
+      },
+    });
+    expect(prompt).toContain('"truncated": true');
+    expect(prompt).toMatch(/partial list/i);
+    expect(prompt).toMatch(/never invent one/i);
+  });
+
   it("bounds an oversized tenant vocabulary and never lets a value close the envelope", () => {
     const prompt = agentSystemPrompt({
       orgId: "org-1",
