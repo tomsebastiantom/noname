@@ -31,6 +31,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-C1** | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-C1/live provider+shared infra)**; merged `e846a751`; full test 6920 pass; L73 follow-up `0e0207dd` |
 | **AR-C2** | C | Complete native coverage: convert remaining tool wrappers to framework-neutral definitions; make native the only loop for every catalogue agent type + untyped; wire agent-eval live adapter using ModelGateway + parity against golden expectations/recorded baseline; **remove `@mastra/core`, all Mastra dependencies/wrappers/executor/types completely — no fallback/switch/backward compatibility** | remaining agent tool modules/native tools/selection/executor/composition, agent-eval live/parity, delete mastra/**, package.json/lockfile, tests | AR-C1, AR-D1, AR-E2 | **BUILT (walk owed — live provider smoke/parity not passing; fixture 13/13, live 3 failures recorded)**; merged `6f3021a6`; full test 6962 pass; Mastra removed |
 | **AR-F1** | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume + external/MCP calls), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep/external wiring, metrics, load tests, docs | AR-A1, AR-E1 | **BUILT (SLO tuning owed — SLO-F1-4 FAIL, SLO-F1-1 unstable; BullMQ gauges not live)**; merged `cb81b30e`; full test 7008 pass; shared infra 19 tests pass |
+| **AR-C2-live** | C | Live-model eval parity: tenant vocabulary in typed agent prompts (content types/locales from storage), correct agent briefs (no invented types/locales; one content draft in requested/default locale), bounded live smoke runs; fixture 13/13 unchanged | agent prompt/executor context vocabulary, tool definitions/briefs, tests, live eval evidence | AR-C2, AR-E2 | **OPEN (wave 9, lane L77)** |
 
 **Waves:** wave 1 = AR-A1 (merged `76cc0935`; walk owed on shared Postgres). **Wave 2 = AR-B1
 (lane L64) + AR-E1 (lane L65) in parallel** — write scopes are disjoint (capability/authority/
@@ -521,3 +522,46 @@ metrics + load harness + docs/tests + bootstrap/composition/migration if needed 
 Run scoped/affected tests, typecheck, biome, guard checks; run load harness against shared infra;
 commit on `lane/L76` in `C:\Workspace\noname-lane-L61`, ledger `docs/progress/L76.md`. Report SHA,
 design/fairness algorithm, policy fields, test/load numbers, SLO results, open issues.
+
+**Wave 9 = AR-C2-live only (lane L77)** — live-model eval parity. The live smoke on 2026-12-20
+ran real provider calls but failed golden assertions: site_builder invented content type
+`landing-page`/`Yoga Studio Landing Content` and proposed extra content drafts (per enabled locale)
+because the typed prompt promised an inventory that lists content types while the
+`readContentInventory` tool requires a type and does not enumerate them; localization read twice
+without translating for the same vocabulary reason. Wave 9 supplies real tenant vocabulary to the
+typed prompt, corrects the briefs, and re-runs bounded live smoke without weakening the fixture.
+
+### Wave 9 brief (2026-12-20) — AR-C2-live live-model parity
+
+Read `agentSystemPrompt`/`orchestrateSystemPrompt`, native executor prompt assembly, capability
+`readContentInventory` input/output, site_builder/localization briefs and agent prompt tests,
+`docs/2026-12-19/AGENT-EVAL...`/E2 contract, C2 live driver and `docs/progress/L75.md` live smoke
+results. Do not change golden assertions/corpus to fit a model; do not reintroduce Mastra or a
+fallback.
+
+1. **Tenant vocabulary in typed prompts:** before building the typed system prompt, resolve the
+   tenant's registered content type names (`documents.findContentTypes` bounded page, or an
+   equivalent existing port) and enabled/default locales (`getTenantSettings`); expose them in
+   `agentSystemPrompt` as an explicit, envelope-safe tenant vocabulary (names/locales only; no
+   content bodies), with bounded size and a safe fallback if storage/read fails (log per
+   swallowed convention, run still starts). Keep the untrusted-data envelope rules and prompt
+   injection tests. Test prompt includes types/locales and excludes arbitrary content data.
+2. **Correct agent briefs/tool guidance:** site_builder must read inventory for a registered
+   content type (the prompt vocabulary lists them), propose exactly one layout draft plus one
+   content draft in the requested locale or tenant default (do not create one per enabled locale
+   unless the user explicitly asks for translations), and never invent types/locales; localization
+   must use the target locale from the request mapped to an enabled locale (e.g. French→fr-CA),
+   one updated draft per missing entry, legal pages flagged not translated. Remove the false
+   claim that `readContentInventory` names all content types. Keep generic behavior, not
+   fixture-specific names.
+3. **Live smoke:** run bounded live evals (at least site-builder.golden and localization.golden,
+   and the chain if feasible) against the real provider configured in `.env` (old
+   `MASTRA_PLANNER_MODEL` is ignored; use `AGENT_PLANNER_MODEL`/`--model`; `gpt-4o-mini`/`gpt-4o`
+   small token cap). Record exact model, tokens, latency, tool calls, assertions and pass/fail in
+   `docs/progress/L77.md`; do not fake live or weaken assertions. If a case still fails, try a
+   stronger available model once, then record honestly what remains (no claiming parity).
+4. Tests: prompt vocabulary injected/absent/oversized, injection-safe, site/localization prompt
+   content, no change to fixture 13/13, typecheck/biome/guards. No Mastra, no B3/F1 changes, no
+   Evidence/release-eval coupling. Commit on `lane/L77` in `C:\Workspace\noname-lane-L61`, ledger
+   `docs/progress/L77.md`; report SHA, prompt/tool changes, live results/cost/latency, gates, open
+   issues.
