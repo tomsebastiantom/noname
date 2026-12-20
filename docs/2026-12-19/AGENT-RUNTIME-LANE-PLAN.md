@@ -27,8 +27,8 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | AR-B3 | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | capabilities/mcp/auth-facing tables + routes, tests | AR-B1, AR-B2 | OPEN (blocked; must pass before any new MCP exposure) |
 | **AR-E1** | E | One trace store: ClickHouse observations tables + Postgres refs if needed; trace context API (run/step/model/tool/approval spans); write path; retention/redaction contract; tests | new trace module, ClickHouse migrations/adapters, telemetry wiring, tests | AR-A1 | **BUILT (walk owed — W-AR-E1/shared ClickHouse)**; merged `945716ca`; traces 73 tests; full test 6643 pass |
 | **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **BUILT (walk owed — W-AR-E2/shared ClickHouse)**; merged `3f5ce78d`; fixture 13/13; 72 eval tests; full test 6742 pass |
-| AR-D1 | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1 | OPEN (blocked) |
-| AR-C1 | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-E1 | OPEN (blocked) |
+| **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **OPEN (wave 4, lane L71)** |
+| AR-C1 | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | OPEN (blocked; wave 5) |
 | AR-C2 | C | Eval parity Mastra vs native loop; switch and remove `@mastra/core` | agent domain tool adapters/wiring, tests | AR-C1, AR-D1 (eval slice) | OPEN (blocked) |
 | AR-F1 | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep wiring, load tests, docs | AR-A1, AR-E1 | OPEN (blocked) |
 
@@ -196,3 +196,54 @@ noteSwallowed) and L70 (`424c7c54`, UTF-8/BOM restoration). Final merged main `4
 skipped; exit 0**; `pnpm agent:eval` **13/0/0**; embedded PG 17 B1/B2 walk **43/43**, migration
 exit 0. Shared Postgres/ClickHouse still unreachable (host down): B2/E2 remain BUILT (walk
 owed); AR-E2 live adapter awaits C1; D1 next after B2. Evidence: WALK-AR-B2.md, WALK-AR-E2.md.
+
+**Wave 4 = AR-D1 only (lane L71)** — the workflow `agent` step touches shared workflow/agent wake
+vocabulary and the first-slice value-slice semantics. B3 external grants and C1 native loop wait
+for D1 to merge (then may run in parallel if scopes remain disjoint). Shared Postgres/ClickHouse
+walks remain owed; no new schema is expected for D1 (use existing `workflow_runs` facts/link
+columns and A1 helpers; if a migration proves required, coordinate before writing it).
+
+### Wave 4 brief (2026-12-19) — AR-D1 workflow `agent` step
+
+Read build-plan §4.6, §4.8, §4.9, D-1…D-8 in the synthesis, the D research note
+`docs/2026-12-19/research/workflow-agent-step-patterns.md`, the A1/B1/B2 contracts, and the
+existing workflow child-run machinery (`runSubWorkflow`, `findChildRun`, `decideChildRun`,
+`settleParentOf` + `claimRun` CAS, `cancelDescendants`, stranded-parent recovery). Add the new
+workflow step kind `agent` to the grammar/step variants/manifest and the runner:
+
+- Input: `agentType`, prompt/input data reference, optional output mapping and timeout; result
+  `{runId, output, draftIds}`. Parent facts hold references/summaries only, never transcripts.
+- Execute: validate/allow agent type → find-or-create child agent task by `(orgId,parentRunId,
+  stepId)` → create/link child with A1 authority grant + budget envelope (use the shared
+  `*Tx`/handler helpers; do not take a separate parent pre-hold — per-call reserves roll up) →
+  persist link before returning → park parent `waiting` (wait reason derived from child, no
+  polling). First slice is sync-wait for parent. D1 must create the child through the same
+  agent task + run-tree path as production, not a fake row.
+- Explicit push wake: child terminal transition (completed/failed/cancelled) settles parent once
+  via `claimRun` CAS; approval decision wakes the parked child (existing `resumeFromApproval`
+  CAS + enqueue), parent advances only on child terminal. Use/write outbox or existing queue/
+  event so a crash between terminal write and wake recovers; recovery sweep is safety net only,
+  never primary. Duplicate wake/late wake is a no-op. No `pollIntervalSeconds`.
+- Approvals: reuse `agent_approvals` + existing review UI/routes; no workflow approval table.
+  Rejection/timeout/cancel/late/duplicate semantics per D-3/D-6; default deny/fail for timeout
+  (`agent_timeout`/`agent_approval_timeout`, catchable), optional continue-on-denial; never
+  auto-approve; approval identity bound as far as existing `agent_approvals` permits; no
+  cross-child/run carry.
+- Failure semantics: started child never auto-retried by parent; only pre-child dispatch may
+  retry; explicit retry creates new child + new reservation. Child failed/cancelled/timeout/
+  budget/killed map to explicit parent outcomes/catch branches; cancel cascades to child;
+  crash/lost wake re-reads child/approval and settles once.
+- Authority/budget: child grant is the A1 intersection snapshot (parent ∩ agent catalogue ∩
+  user permissions ∩ channel); reserved from parent remaining; approvals/cancel propagate;
+  retained run-tree contract. Do not modify B3 external grants or C's loop/gateway.
+- Trace: propagate one `TraceContext` from workflow step → child agent run → wake; record
+  `traceId`/`spanId` references in facts/events and, using E1's trace module where practical,
+  write workflow step/wake/approval spans (provider/model/tool spans remain C's wiring). Facts
+  store refs only; trace store owns detail.
+- Reuse existing child-run/lease/CAS machinery; do not add a second run store or approval model.
+  Tests: grammar/validation, find-or-create/retry/idempotency, park/wake/duplicate wake, approval
+  approved/rejected/timeout/cancel/late, failure/cancel/timeout/budget, authority/budget,
+  cross-org, trace propagation, existing `subworkflow-park`/`cancel-race` green. Run scoped
+  tests/typecheck/biome; no full verify/shared stack/push. Commit on `lane/L71` in worktree
+  `C:\Workspace\noname-lane-L61`, ledger `docs/progress/L71.md`. Report SHA, decisions,
+  tests/exit codes, open items, coordinator commands.
