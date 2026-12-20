@@ -161,6 +161,8 @@ export interface ModelCallErrorInfo {
   retryAfterMs?: number;
   /** Provider-reported usage that arrived with an error response, if any. */
   usage?: unknown;
+  /** False for pre-send/pre-inference failures (connect failure, 4xx/429); true when unclear. */
+  reachedModel?: boolean;
 }
 
 export interface ModelResponse {

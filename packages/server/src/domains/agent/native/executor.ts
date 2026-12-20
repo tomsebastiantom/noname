@@ -14,6 +14,7 @@ import {
   type TraceStore,
 } from "../../traces";
 import { createArtifactCollector } from "../artifacts";
+import { firstSliceCapabilityNamesForToolIds } from "../capabilities/first-slice";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { createTokenAccumulator, parseAgentRunContext } from "../context";
 import type { AgentExecutorLifecycleDeps } from "../executor-deps";
@@ -182,11 +183,45 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         );
       }
 
+      let grantedCapabilities: readonly string[] | null | undefined;
+      if (deps.resolveGrantedCapabilities) {
+        try {
+          grantedCapabilities = await deps.resolveGrantedCapabilities({
+            orgId,
+            runId: taskId,
+          });
+        } catch (cause) {
+          noteSwallowed("agent.native.executor#granted-capabilities", cause);
+          throw new DomainError(
+            "The agent run authority could not be resolved",
+            "AGENT_RUN_FAILED",
+            500,
+            { cause: "authority_resolution_failed", stopCause: "failed" },
+          );
+        }
+        if (grantedCapabilities === null) {
+          throw new DomainError(
+            "The agent run has no capability snapshot",
+            "AGENT_RUN_FAILED",
+            500,
+            { cause: "authority_snapshot_missing", stopCause: "failed" },
+          );
+        }
+      }
+      // Approval pre-park is computed only from tools the run's snapshot actually grants: a
+      // never-granted guarded tool must not park the run waiting for a human.
+      const grantedTools = requestedTools.filter((tool) => {
+        if (isToolDenied(tool)) return false;
+        if (grantedCapabilities == null) return true;
+        const names = firstSliceCapabilityNamesForToolIds([tool]);
+        return names.length > 0 && names.every((name) => grantedCapabilities.includes(name));
+      });
+
       const approved =
         deps.approvals && taskId !== "unknown"
           ? await deps.approvals.approvedTools(orgId, taskId)
           : [];
-      const requestedGuarded = requestedTools.filter(requiresHumanApproval);
+      const requestedGuarded = grantedTools.filter(requiresHumanApproval);
       const rejected =
         deps.approvals?.rejectedTools && taskId !== "unknown" && requestedGuarded.length > 0
           ? await deps.approvals.rejectedTools(orgId, taskId, requestedGuarded)
@@ -214,7 +249,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           409,
         );
       }
-      const blocked = requestedTools.filter(
+      const blocked = grantedTools.filter(
         (tool) => requiresHumanApproval(tool) && !approvedNow.includes(tool),
       );
       if (blocked.length > 0 && deps.taskStatus) {
@@ -257,23 +292,6 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           "allowedTools",
           `The native loop cannot serve: ${toolset.unsupportedTools.join(", ")}`,
         );
-      }
-      let grantedCapabilities: readonly string[] | null | undefined;
-      if (deps.resolveGrantedCapabilities) {
-        try {
-          grantedCapabilities = await deps.resolveGrantedCapabilities({
-            orgId,
-            runId: taskId,
-          });
-        } catch (cause) {
-          noteSwallowed("agent.native.executor#granted-capabilities", cause);
-          throw new DomainError(
-            "The agent run authority could not be resolved",
-            "AGENT_RUN_FAILED",
-            500,
-            { cause: "authority_resolution_failed", stopCause: "failed" },
-          );
-        }
       }
       // A capability the run never held is not offered; a held capability lost later is caught by
       // the loop's grant re-check and aborts. Denied tools are never offered to the model.

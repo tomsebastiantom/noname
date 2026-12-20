@@ -274,7 +274,7 @@ export interface AgentLoopResult {
   messages: CanonicalMessage[];
   steps: LoopToolStep[];
   usage: TokenUsage;
-  /** Tokens actually charged across all provider attempts (unknown usage contributes 0 + flag). */
+  /** Tokens charged: known usage actual, reached-but-unknown the reserved estimate, never-reached 0. */
   chargedTokens: number;
   attempts: readonly ModelAttemptOutcome[];
   iterations: number;
@@ -746,7 +746,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             costMicros: 0,
             provider: context.provider,
             model: context.model,
-            ref: `iteration:${activeIteration}:attempt:${context.attempt}`,
+            ref: `execution:${executionId}:iteration:${activeIteration}:attempt:${context.attempt}`,
           });
         } catch (cause) {
           noteSwallowed("agent.native.loop#budget-reserve", cause);

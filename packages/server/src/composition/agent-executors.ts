@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import { firstSliceAgentCapabilityAuthorityRegistry } from "../domains/agent/capabilities/first-slice";
 import { createCompositeAgentExecutor } from "../domains/agent/composite-executor";
 import type { AgentKillSwitchStorage } from "../domains/agent/kill-switch/ports";
@@ -11,6 +11,7 @@ import { createModelGateway, parseModelSpec } from "../domains/agent/native/gate
 import type { LoopBudget } from "../domains/agent/native/loop";
 import { nativeLoopSelectionFromEnv, shouldUseNativeLoop } from "../domains/agent/native/selection";
 import type { AgentTaskStorage } from "../domains/agent/ports";
+import { type AgentBudgetPolicy, resolveBudgetPolicy } from "../domains/agent/spend";
 import type { AgentExecutor } from "../domains/agent/tools";
 import { envOpenAiApiKey } from "../domains/ai-generation/llm-env";
 import { type CapabilityInvocationDeps, capabilityLiveCheck } from "../domains/capabilities";
@@ -55,8 +56,44 @@ export interface AgentExecutorCompositionDeps {
   secrets: Pick<SecretsService, "resolveLlmApiKey">;
   /** The same deployment tool deps the Mastra executor receives (B2 run-local capabilities included). */
   toolDeps: MastraExecutorDeps;
+  /** The tenant's spend policy, resolved by composition and passed to both executors. */
+  budget?: AgentExecutorBudgetDeps;
   trace?: TraceStore;
   env?: NodeJS.ProcessEnv;
+}
+
+export interface AgentExecutorBudgetDeps {
+  policy(orgId: string): Promise<AgentBudgetPolicy>;
+  spendSince?(orgId: string, since: Date): Promise<number>;
+}
+
+/** Resolve the tenant's agent budget from tenant settings for the executors' run-ceiling checks. */
+export function createAgentBudgetExecutorDeps(input: {
+  tenantSettings?: {
+    get(orgId: string): Promise<{ agentBudget?: Partial<AgentBudgetPolicy> | null } | null>;
+  };
+  taskStorage?: Pick<AgentTaskStorage, "sumTokensSince">;
+}): AgentExecutorBudgetDeps {
+  return {
+    async policy(orgId) {
+      const settings = await input.tenantSettings?.get(orgId);
+      return resolveBudgetPolicy(settings?.agentBudget ?? null);
+    },
+    ...(input.taskStorage
+      ? {
+          spendSince: (orgId: string, since: Date) =>
+            input.taskStorage ? input.taskStorage.sumTokensSince(orgId, since) : Promise.resolve(0),
+        }
+      : {}),
+  };
+}
+
+/** Positional wrapper for the composition root; keeps the bootstrap call on one line. */
+export function agentExecutorBudget(
+  tenantSettings: Parameters<typeof createAgentBudgetExecutorDeps>[0]["tenantSettings"],
+  taskStorage: Parameters<typeof createAgentBudgetExecutorDeps>[0]["taskStorage"],
+): AgentExecutorBudgetDeps {
+  return createAgentBudgetExecutorDeps({ tenantSettings, taskStorage });
 }
 
 /**
@@ -69,6 +106,7 @@ export interface AgentExecutorCompositionDeps {
 export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps): AgentExecutor {
   const env = deps.env ?? process.env;
   const selection = nativeLoopSelectionFromEnv(env);
+  const executorBudget = deps.budget ?? deps.toolDeps.budget;
   const nativeUsable =
     selection.enabled && (selection.agentTypes.length > 0 || selection.includeUntyped);
 
@@ -104,6 +142,7 @@ export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps
 
     native = createNativeAgentExecutor({
       ...deps.toolDeps,
+      ...(executorBudget ? { budget: executorBudget } : {}),
       approvals: deps.taskStorage,
       taskStatus: deps.taskStorage,
       gateway,
@@ -126,6 +165,7 @@ export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps
     }),
     mastra: createMastraExecutor({
       ...deps.toolDeps,
+      ...(executorBudget ? { budget: executorBudget } : {}),
       approvals: deps.taskStorage,
       taskStatus: deps.taskStorage,
     }),
@@ -183,7 +223,12 @@ export function createLlmCredentialResolver(input: {
 }
 
 /** The A1 reserve → consume → release ledger as the loop's per-attempt budget port. */
-export function createRunTreeBudgetLedger(db: Database): LoopBudget {
+export function createRunTreeBudgetLedger(
+  db: Database,
+  options: { staleHoldMs?: number; now?: () => Date } = {},
+): LoopBudget {
+  const staleHoldMs = Math.max(1, options.staleHoldMs ?? 600_000);
+  const now = options.now ?? (() => new Date());
   return {
     async reserve(input) {
       // Reserve at most what the run's envelope has left: a per-attempt estimate larger than a
@@ -265,8 +310,10 @@ export function createRunTreeBudgetLedger(db: Database): LoopBudget {
       await releaseBudget(db, { orgId: input.orgId, reservationId: input.reservationId });
     },
     async releaseRunHolds(input) {
-      // A crashed/reclaimed execution can leave held reservations. Release every held reservation
-      // for this run through the same A1 release helper before the new execution reserves again.
+      // A crashed/reclaimed execution can leave held reservations. Release only holds older than
+      // the stale threshold so a concurrent duplicate execution's fresh hold is never stolen; the
+      // worker's single-flight claim already prevents normal overlap.
+      const cutoff = new Date(now().getTime() - staleHoldMs);
       const held = await db
         .select({ id: budgetReservations.id })
         .from(budgetReservations)
@@ -275,6 +322,7 @@ export function createRunTreeBudgetLedger(db: Database): LoopBudget {
             eq(budgetReservations.orgId, input.orgId),
             eq(budgetReservations.runId, input.runId),
             eq(budgetReservations.status, "held"),
+            lt(budgetReservations.updatedAt, cutoff),
           ),
         );
       for (const row of held) {

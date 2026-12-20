@@ -268,6 +268,38 @@ function quotaError(status: number | undefined, body: unknown): boolean {
   return /quota|billing|insufficient[_-]?quota|credit/i.test(text);
 }
 
+function connectFailure(cause: unknown): boolean {
+  const codes = new Set<string>();
+  const messages: string[] = [];
+  let current: unknown = cause;
+  for (let depth = 0; depth < 6 && current; depth += 1) {
+    if (typeof current === "object") {
+      const record = current as {
+        code?: unknown;
+        errno?: unknown;
+        message?: unknown;
+        cause?: unknown;
+      };
+      if (typeof record.code === "string") codes.add(record.code.toUpperCase());
+      if (typeof record.errno === "string") codes.add(record.errno.toUpperCase());
+      if (typeof record.message === "string") messages.push(record.message);
+      if ("cause" in record) {
+        current = record.cause;
+        continue;
+      }
+    }
+    break;
+  }
+  if (
+    ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "ECONNABORTED"].some(
+      (code) => codes.has(code),
+    )
+  ) {
+    return true;
+  }
+  return codes.size === 0 && /fetch failed/i.test(messages.join(" "));
+}
+
 function transportErrorOf(cause: unknown): ModelTransportError {
   if (cause instanceof ModelTransportError) return cause;
   if (cause instanceof APICallError) {
@@ -278,6 +310,7 @@ function transportErrorOf(cause: unknown): ModelTransportError {
     const usage = usageFromApiError(cause);
     const retryable =
       cause.isRetryable === true ? true : cause.isRetryable === false ? false : undefined;
+    const reachedModel = status !== undefined ? status >= 500 : !connectFailure(cause);
     const info: ModelCallErrorInfo = {
       type: status === undefined && retryable ? "network" : "provider_error",
       message: "Provider request failed",
@@ -287,6 +320,7 @@ function transportErrorOf(cause: unknown): ModelTransportError {
       ...(parseRetryAfter(headers) !== undefined ? { retryAfterMs: parseRetryAfter(headers) } : {}),
       ...(retryable !== undefined ? { retryable } : {}),
       ...(usage !== undefined ? { usage } : {}),
+      reachedModel,
     };
     return new ModelTransportError("Provider request failed", info);
   }
@@ -305,6 +339,7 @@ function transportErrorOf(cause: unknown): ModelTransportError {
     type: network ? "network" : "transport_error",
     message: network ? "Provider network failure" : "Provider transport failure",
     retryable: network,
+    reachedModel: network ? !connectFailure(cause) : false,
   });
 }
 

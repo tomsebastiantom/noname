@@ -1,4 +1,4 @@
-﻿import type { ToolsInput } from "@mastra/core/agent";
+import type { ToolsInput } from "@mastra/core/agent";
 import { ContractError } from "../../../../kernel/errors/domain-error";
 import type { AgentToolDeps, AgentToolScope } from "../../tool-deps";
 import { agentCapabilityTool } from "../capability-tool";
@@ -17,19 +17,19 @@ import { createReadAnalyticsTool } from "./read-analytics";
 import { createUpdateDraftFieldTool } from "./update-draft-field";
 
 /**
- * The tool-module seam (F4 Â§5.1, D3).
+ * The tool-module seam (F4 §5.1, D3).
  *
  * Before this file, "the orchestrate tool set" was one 50-line object literal in `executor.ts`: six agent lanes adding a
  * tool each would have edited the same object and conflicted on the fourth merge. The seam has three parts:
  *
- * 1. **One implementation catalogue** â€” {@link AGENT_TOOL_IMPLEMENTATIONS}: tool id â†’ factory. A tool exists exactly
+ * 1. **One implementation catalogue** — {@link AGENT_TOOL_IMPLEMENTATIONS}: tool id → factory. A tool exists exactly
  *    once, and the drift test can ask "is every catalogue tool implemented?" of one map.
- * 2. **Modules** â€” a module declares the catalogue types it serves and the tool ids it provides. `tools()` is derived
+ * 2. **Modules** — a module declares the catalogue types it serves and the tool ids it provides. `tools()` is derived
  *    from those ids, so a module cannot drift from its own declaration.
- * 3. **One composition** â€” {@link buildRunTools}: the union of the modules that serve this run's catalogue type.
+ * 3. **One composition** — {@link buildRunTools}: the union of the modules that serve this run's catalogue type.
  *
- * The ceiling is **not** here: `resolveActiveTools` still narrows the union to the catalogue entry âˆ© the registration âˆ©
- * the recorded approvals, so no module can widen a run by being registered (F4 Â§13 item 1).
+ * The ceiling is **not** here: `resolveActiveTools` still narrows the union to the catalogue entry ∩ the registration ∩
+ * the recorded approvals, so no module can widen a run by being registered (F4 §13 item 1).
  */
 
 export type { AgentToolDeps, AgentToolReadPorts, AgentToolScope } from "../../tool-deps";
@@ -138,13 +138,13 @@ export const REGISTERED_AGENT_TOOL_IDS: readonly string[] = Object.keys(
 /**
  * A tool module: the catalogue types it serves, and the tool ids a run of those types gets from it.
  *
- * `forAgentTypes: ["*"]` means "every run, typed or not" â€” the shared modules. A per-agent module (L38â€“L43) declares
+ * `forAgentTypes: ["*"]` means "every run, typed or not" — the shared modules. A per-agent module (L38–L43) declares
  * its own type, so its file **is** its catalogue line: `agentModule(["analyst"], [...ids])`.
  */
 export interface AgentToolModule {
   /** Catalogue types this module serves; `*` serves every run. */
   readonly forAgentTypes: readonly string[];
-  /** The tool ids this module provides â€” the declaration. `tools()` is its realisation. */
+  /** The tool ids this module provides — the declaration. `tools()` is its realisation. */
   readonly ids: readonly string[];
   tools(deps: AgentToolDeps, scope: AgentToolScope): ToolsInput;
 }
@@ -153,7 +153,7 @@ export interface AgentToolModule {
  * Build a module from tool ids.
  *
  * The module builds its tools from {@link AGENT_TOOL_IMPLEMENTATIONS}, so "the ids a module declares" and "the tools a
- * run gets" cannot disagree â€” the alternative (each module constructing its tools inline) is how a lane's file drifts
+ * run gets" cannot disagree — the alternative (each module constructing its tools inline) is how a lane's file drifts
  * from its catalogue line.
  */
 export function agentModule(
@@ -188,7 +188,7 @@ export function agentModule(
 }
 
 /**
- * The untyped/editor run's tools â€” the pre-F4 set, unchanged.
+ * The untyped/editor run's tools — the pre-F4 set, unchanged.
  *
  * This is what keeps the editor's live-patch path working: a run with no catalogue type (or an unknown/legacy agent)
  * gets exactly these, the same tools it had before the seam existed.
@@ -228,7 +228,7 @@ export const sharedProposeModule = agentModule(
 /**
  * The registry: every module a run may draw from.
  *
- * **L38â€“L43 add one import and one array entry each** (the wiring request in the plan's Â§12.4, merged by the
+ * **L38–L43 add one import and one array entry each** (the wiring request in the plan's §12.4, merged by the
  * integrator). A per-agent module narrows what its runs can draw from, and `tools/agents/fixtures.ts` asserts its ids
  * equal the catalogue line exactly.
  */
@@ -239,10 +239,10 @@ export const AGENT_TOOL_MODULES: readonly AgentToolModule[] = [
 ];
 
 /**
- * Register a per-agent module (L38â€“L43) from `tools/modules.ts`.
+ * Register a per-agent module (L38–L43) from `tools/modules.ts`.
  *
  * Why registration instead of an import list here: a per-agent module imports `agentModule` from this file, so a static
- * import of that module from here closes the cycle `registry â†’ analyst â†’ registry`; ESM then evaluates the module body
+ * import of that module from here closes the cycle `registry → analyst → registry`; ESM then evaluates the module body
  * before `AGENT_TOOL_IMPLEMENTATIONS` initialises and `agentModule()` throws a TDZ `ReferenceError` at import. The
  * aggregator (`tools/modules.ts`) imports this file **first** and the per-agent modules second, which keeps the
  * evaluation order one-way and lets a lane's file stay the one-line catalogue assertion the plan promises.
@@ -271,8 +271,8 @@ export function moduleServes(module: AgentToolModule, agentType: string | null):
 /**
  * The tools a run of this catalogue type starts from, **before** the ceiling.
  *
- * The union is deliberately generous for a typed run: `resolveActiveTools` narrows it to the catalogue entry âˆ© the
- * registration âˆ© the recorded approvals in one place, so "what the run may use" has exactly one answer.
+ * The union is deliberately generous for a typed run: `resolveActiveTools` narrows it to the catalogue entry ∩ the
+ * registration ∩ the recorded approvals in one place, so "what the run may use" has exactly one answer.
  */
 export function buildRunTools(
   deps: AgentToolDeps,
@@ -287,7 +287,7 @@ export function buildRunTools(
   return tools;
 }
 
-/** Every tool id the modules provide for a run of this type â€” the fixture's and the drift test's input. */
+/** Every tool id the modules provide for a run of this type — the fixture's and the drift test's input. */
 export function toolIdsForAgentType(agentType: string | null): string[] {
   const ids = new Set<string>();
   for (const module of AGENT_TOOL_MODULES) {

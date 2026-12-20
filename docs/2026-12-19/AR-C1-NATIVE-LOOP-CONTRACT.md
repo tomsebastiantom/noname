@@ -53,14 +53,17 @@ Single-step model calls use Vercel AI SDK (`ai@7.1.15`, `@ai-sdk/openai@4.0.141`
 The gateway owns credential/model resolution, allowlist, usage normalisation, retry policy, fallback
 targets and per-attempt accounting. Retry only 408/425/429, any 5xx and network/per-attempt timeout;
 never 400/401/403/404/409, quota, auth or caller abort. Retry-After under 60 s is honoured; a longer
-or absent value falls back to capped exponential backoff with jitter. Attempts are capped explicitly;
-each attempt has its own timeout distinct from the total deadline. A failed attempt never executes
-tool calls.
+value is not retried on that target (the gateway moves to a configured fallback target, else fails).
+Attempts are capped explicitly; each attempt has its own timeout distinct from the total deadline.
+A failed attempt never executes tool calls.
 
 Usage is normalised per attempt from AI SDK/provider shapes: missing details are `null` +
 `unknown`, reported zero is known zero, cost is unknown unless supplied. Usage attached to a transport
 error is preserved. `reachedModel` distinguishes attempts that reached the transport from
-never-reached attempts.
+never-reached attempts: pre-send/pre-inference failures (connect/DNS failure, 4xx/429) are
+`reachedModel: false` and release their hold; timeout/5xx/unknown failures with no usage are
+reached-unknown and charge the reserved estimate (flagged unknown). A successful response with
+unknown usage is also charged the estimate.
 
 ## Budget accounting (A1)
 
@@ -72,11 +75,18 @@ never-reached attempts.
   fail with `budget_settlement_failed`.
 - Reservation idempotency keys are execution-unique (`model:{runId}:{executionId}:{seq}`) so a
   reclaimed run never reuses a settled key. Before reserving, `releaseRunHolds` releases held
-  reservations left by a crashed execution of the same run.
+  reservations left by a crashed execution of the same run, but only holds older than the stale
+  threshold (default 10 minutes) so a concurrent duplicate execution's fresh hold is not stolen;
+  the worker's single-flight claim prevents normal overlap. Reservation `ref` carries the
+  execution id.
 - **Envelope scope:** the A1 envelope covers gateway (planner) attempts only. Tool-side capability
   generation tokens are added to the run's reported tokens and checked against the tenant run
   ceiling at completion (`token_ceiling` / `budget_exhausted`), but are not retro-reserved on the
   parent envelope. Routing capability generation through the ledger is a named follow-up.
+- **Production wiring:** `createAgentExecutorsForServer` receives the tenant budget policy
+  (`createAgentBudgetExecutorDeps`/`agentExecutorBudget` from `tenant_settings.agentBudget`,
+  `resolveBudgetPolicy`) and passes it to both the Mastra and native executors, so the native
+  run-ceiling check is live in production rather than an inert dependency.
 
 ## Executor / worker mapping
 
@@ -99,11 +109,11 @@ Model attribution prefers the last successful provider attempt, so a fallback mo
 ## Approvals, grant and authority
 
 Approval truth remains `agent_approvals` (`approvedTools`/`rejectedTools`), read by the executor.
-Pre-flight parking/rejection and CAS behaviour match Mastra/D1; no auto-approve, no new approval
-model, no model-authored consent. A capability the run's stored snapshot never granted is not offered
-(the model sees an unknown-tool refusal if it guesses); authority that was held and is later
-revoked/removed aborts the run through the loop's pre-model/tool grant re-check and the capability
-seam's live revocation.
+The stored capability snapshot is resolved before the approval gate, so a never-granted guarded
+tool is not offered and cannot park the run; a missing snapshot fails closed. Pre-flight
+parking/rejection and CAS behaviour match Mastra/D1; no auto-approve, no new approval model, no
+model-authored consent. Authority that was held and is later revoked/removed aborts the run through
+the loop's pre-model/tool grant re-check and the capability seam's live revocation.
 
 ## Trace (E1)
 

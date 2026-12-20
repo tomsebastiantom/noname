@@ -242,8 +242,9 @@ function shrinkLargestPayload(messages: CanonicalMessage[], firstNonSystem: numb
     return true;
   }
   if (part.type === "reasoning") {
-    // A truncated thinking block with its original signature would be invalid; drop it instead.
-    entry.content.splice(best.partIndex, 1);
+    // A truncated thinking block with its original signature would be invalid. Replace it with
+    // a plain text marker rather than deleting the only part and leaving an empty message.
+    entry.content[best.partIndex] = { type: "text", text: "[reasoning omitted]" };
     return true;
   }
   return false;

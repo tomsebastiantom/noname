@@ -100,4 +100,23 @@ describe("AR-C1 canonical transcript truncation", () => {
     expect(result.overflow).toBe(true);
     expect(result.truncated).toBe(true);
   });
+
+  it("replaces a shrunk reasoning part instead of leaving an empty assistant message", () => {
+    const messages = [
+      message("system", "sys"),
+      assistantMessage([
+        {
+          type: "reasoning",
+          text: "r".repeat(500),
+          providerOptions: { anthropic: { signature: "s" } },
+        },
+      ]),
+    ];
+    const result = truncateTranscript(messages, { maxChars: 300 });
+    expect(result.overflow).toBe(false);
+    const assistant = result.messages.find((entry) => entry.role === "assistant");
+    expect(assistant?.content.length).toBeGreaterThan(0);
+    expect(assistant?.content[0]).toMatchObject({ type: "text", text: "[reasoning omitted]" });
+    expect(JSON.stringify(result.messages).length).toBeLessThanOrEqual(300);
+  });
 });

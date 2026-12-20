@@ -125,13 +125,13 @@ export function isRetryableError(info: ModelCallErrorInfo): boolean {
   if (info.auth || info.quota) return false;
   if (info.status !== undefined) {
     if ([400, 401, 403, 404, 409].includes(info.status)) return false;
-    if (RETRYABLE_STATUSES.has(info.status)) return true;
-    // An unusual status may still be an explicitly retryable provider/network error.
-    return info.retryable === true;
+    return RETRYABLE_STATUSES.has(info.status);
   }
   if (info.timeout) return true;
-  if (info.retryable !== undefined) return info.retryable;
-  return info.type === "network" || info.type === "transport_error";
+  if (info.type === "network" || info.type === "transport_error") {
+    return info.retryable !== false;
+  }
+  return false;
 }
 
 export function backoffDelay(
@@ -313,7 +313,7 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
         spec: target.spec,
         attempt,
         status: "error",
-        reachedModel: true,
+        reachedModel: info.reachedModel ?? true,
         usage,
         error: info,
         durationMs: now() - startedAt,
@@ -372,7 +372,7 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
       let lastError: ModelCallErrorInfo | undefined;
       let lastMessage = "Model call failed";
 
-      for (const target of targets) {
+      for (const [targetIndex, target] of targets.entries()) {
         const credential = await config.resolveCredential({
           orgId: request.orgId,
           provider: target.provider,
@@ -436,10 +436,17 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
             lastMessage = cause.message;
             attempts.push(...cause.attempts);
             if (cause.info.cancelled) throw cause;
-            const canRetry = isRetryableError(cause.info) && attempt < retry.maxAttempts;
+            const retryable = isRetryableError(cause.info);
+            const longRetryAfter =
+              cause.info.retryAfterMs !== undefined &&
+              cause.info.retryAfterMs >= retry.retryAfterMaxMs;
+            const canRetry = retryable && attempt < retry.maxAttempts && !longRetryAfter;
             if (!canRetry) {
-              if (isRetryableError(cause.info) && attempt >= retry.maxAttempts) break;
-              throw cause;
+              const exhausted = attempt >= retry.maxAttempts;
+              if (retryable && (exhausted || longRetryAfter) && targetIndex < targets.length - 1) {
+                break;
+              }
+              throw new ModelGatewayError(cause.message, cause.info, attempts);
             }
             let delay: number;
             if (

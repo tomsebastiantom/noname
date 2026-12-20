@@ -2,7 +2,7 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
-import { createAgentExecutorsForServer } from "./composition/agent-executors";
+import { agentExecutorBudget, createAgentExecutorsForServer } from "./composition/agent-executors";
 import { createWorkflowAgentStep } from "./composition/agent-step";
 import { createAgentTaskCompletedHook } from "./composition/agent-task-notify";
 import { createAgentTerminalWakeHook } from "./composition/agent-wake";
@@ -501,6 +501,7 @@ export async function createApp(): Promise<Hono> {
     db,
     taskStorage: agentTaskStorage,
     secrets: secrets.service,
+    budget: agentExecutorBudget(docs.service.tenantSettings, agentTaskStorage),
     ...(traceStore ? { trace: traceStore } : {}),
     toolDeps: {
       secrets: secrets.service,

@@ -147,15 +147,33 @@ describe("AR-C1 model gateway", () => {
           retryAfterMs: 60_000,
         }),
       },
-      { text: "after backoff" },
+      { text: "should not happen" },
     ]);
-    const afterLongRetryAfter = await longRetryAfter.gw.generate(request());
-    expect(afterLongRetryAfter.message.content[0]).toEqual({
-      type: "text",
-      text: "after backoff",
+    await expect(longRetryAfter.gw.generate(request())).rejects.toBeInstanceOf(ModelGatewayError);
+    expect(longRetryAfter.requests).toHaveLength(1);
+    expect(longRetryAfter.sleeps).toEqual([]);
+
+    const longRetryWithFallback = flatGateway([
+      {
+        error: new ModelTransportError("retry later", {
+          type: "provider_error",
+          message: "429",
+          status: 429,
+          retryAfterMs: 60_000,
+        }),
+      },
+      { text: "from fallback" },
+    ]);
+    const fallbackResponse = await longRetryWithFallback.gw.generate({
+      ...request(),
+      fallbackSpecs: ["openai/gpt-fallback"],
     });
-    expect(longRetryAfter.requests).toHaveLength(2);
-    expect(longRetryAfter.sleeps).toEqual([100]);
+    expect(fallbackResponse.message.content[0]).toEqual({
+      type: "text",
+      text: "from fallback",
+    });
+    expect(longRetryWithFallback.requests).toHaveLength(2);
+    expect(longRetryWithFallback.sleeps).toEqual([]);
   });
 
   it("respects the attempt cap and records every failed attempt", async () => {
@@ -357,7 +375,7 @@ describe("AR-C1 model gateway", () => {
     expect(isRetryableError({ type: "provider_error", message: "x", status: 599 })).toBe(true);
     expect(
       isRetryableError({ type: "provider_error", message: "x", status: 418, retryable: true }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isRetryableError({ type: "provider_error", message: "x", status: 400, retryable: true }),
     ).toBe(false);
@@ -399,9 +417,42 @@ describe("AR-C1 model gateway", () => {
       sleep: async () => undefined,
       resolveCredential: async () => ({ apiKey: "test-key" }),
     });
-    await expect(gw.generate(request())).rejects.toMatchObject({
-      attempts: expect.any(Array),
-    });
+    const failure = await gw.generate(request()).then(
+      () => undefined,
+      (cause: unknown) => cause as ModelGatewayError,
+    );
+    expect(failure?.attempts).toHaveLength(3);
+    expect(failure?.attempts.every((attempt) => attempt.reachedModel === false)).toBe(true);
     expect(fetchCalls).toBe(3);
+  });
+
+  it("marks a pre-generation 429 as never reached", async () => {
+    let fetchCalls = 0;
+    const transport = createAiSdkTransport({
+      fetch: async () => {
+        fetchCalls += 1;
+        return new Response(
+          JSON.stringify({ error: { message: "rate limit", type: "rate_limit_exceeded" } }),
+          {
+            status: 429,
+            headers: { "content-type": "application/json", "retry-after": "1" },
+          },
+        );
+      },
+    });
+    const gw = createModelGateway({
+      allowedModels: ["openai/gpt-4o-mini"],
+      defaultModel: "openai/gpt-4o-mini",
+      transport,
+      retry: { maxAttempts: 1, baseDelayMs: 1, jitterRatio: 0 },
+      sleep: async () => undefined,
+      resolveCredential: async () => ({ apiKey: "test-key" }),
+    });
+    const failure = await gw.generate(request()).then(
+      () => undefined,
+      (cause: unknown) => cause as ModelGatewayError,
+    );
+    expect(fetchCalls).toBe(1);
+    expect(failure?.attempts[0]).toMatchObject({ status: "error", reachedModel: false });
   });
 });

@@ -217,6 +217,31 @@ describe("AR-C1 native executor", () => {
     expect(gateway.requests).toHaveLength(0);
   });
 
+  it("does not park for a never-granted guarded tool", async () => {
+    const gateway = gatewayReturning("done");
+    const parkForApproval = vi.fn(async () => true);
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        approvals: {
+          approvedTools: vi.fn(async () => []),
+          rejectedTools: vi.fn(async () => []),
+        },
+        taskStatus: { parkForApproval },
+        resolveGrantedCapabilities: async () => ["documents.read"],
+      }),
+    );
+    const result = await executor.execute(
+      "org-1",
+      "orchestrate",
+      "build it",
+      runInput({ allowedTools: ["generateLayoutDraft"] }),
+    );
+    expect(result.output.summary).toBe("done");
+    expect(parkForApproval).not.toHaveBeenCalled();
+    expect(gateway.requests[0]?.tools).toEqual([]);
+  });
+
   it("consumes a recorded rejection as a typed terminal outcome without calling the model", async () => {
     const gateway = gatewayReturning("must not run");
     const executor = createNativeAgentExecutor(
