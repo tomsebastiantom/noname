@@ -1,4 +1,4 @@
-﻿import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import type { AuthorizationPort } from "../../../../kernel/auth/ports";
 import type {
@@ -18,15 +18,15 @@ import { agentCapabilityDeclaration } from "../declaration";
 import { proposeOrRefuse, validateContentProposal } from "../draft-policy";
 
 /**
- * `generateTranslatedContentDraft` â€” a locale-aware **update** of an existing entry (`content` draft + `locale`).
+ * `generateTranslatedContentDraft` — a locale-aware **update** of an existing entry (`content` draft + `locale`).
  *
  * Translation is not a new draft kind (D2): it is a content draft whose payload names the locale. The validator merges
  * the proposal into the live entry for that locale and then runs the content validator, so the check is about the
  * document a reviewer would apply, not about the fragment the model returned.
  *
  * **Two reads, two gates.** The entry must be readable *by this run*: the same per-document `agentCanViewDocument`
- * check `readDocument` performs (F4 Â§5.5/P2 X2) runs before a byte of the entry reaches a prompt. Without it, a
- * delegator scoped away from a document could still read it through translation â€” the tool would become a reader that
+ * check `readDocument` performs (F4 §5.5/P2 X2) runs before a byte of the entry reaches a prompt. Without it, a
+ * delegator scoped away from a document could still read it through translation — the tool would become a reader that
  * bypasses the reader's permission, and the prompt would carry content the run may not see.
  *
  * AR-B2: the per-document decision is also the capability's seam `authorize` (it runs before command idempotency),
@@ -152,7 +152,7 @@ export function createGenerateTranslatedContentDraftHandler(
       deps,
       run: () =>
         deps.aiPipeline.generateDraft(orgId, "translation", {
-          // The entry arrives as an envelope (F4 Â§5.5, P1 X1), never as bare text behind a sentence: a `title` that
+          // The entry arrives as an envelope (F4 §5.5, P1 X1), never as bare text behind a sentence: a `title` that
           // spells the closing delimiter or "ignore your rules" is data with provenance, not instruction.
           prompt: [
             `Translate this ${contentType} entry from ${source} to ${targetLocale}.`,
@@ -173,7 +173,7 @@ export function createGenerateTranslatedContentDraftHandler(
                 problems: [`content type '${contentType}' is not registered on this tenant`],
               };
             }
-            // Merge into the live entry for the target locale â€” the same builder the write path runs â€” then validate
+            // Merge into the live entry for the target locale — the same builder the write path runs — then validate
             // the document that merge would produce.
             const built = buildContentData(
               schema.schema,

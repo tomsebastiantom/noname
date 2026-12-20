@@ -1,4 +1,4 @@
-﻿import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import type { AIPipeline } from "../../../ai-generation";
 import { AgentGenerationInvalidError } from "../../../ai-generation";

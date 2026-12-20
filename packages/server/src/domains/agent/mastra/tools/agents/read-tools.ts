@@ -1,4 +1,4 @@
-﻿import type { ToolsInput } from "@mastra/core/agent";
+import type { ToolsInput } from "@mastra/core/agent";
 import { createTool } from "@mastra/core/tools";
 import { PERMISSIONS, type PermissionName } from "@noname/auth";
 import { z } from "zod";
@@ -14,19 +14,19 @@ import { grantHasPermission } from "../../scope";
 import type { AgentToolDeps, AgentToolScope } from "../registry";
 
 /**
- * The seven shared read tools (F4 gap G2, Â§13 item 5) â€” the analyst/ops/audience agents' eyes.
+ * The seven shared read tools (F4 gap G2, §13 item 5) — the analyst/ops/audience agents' eyes.
  *
  * Three rules hold for every one of them, and each is a drift test rather than a comment:
  *
  * 1. **Org-scoped by construction (D9).** `orgId` comes from the run context, never from a tool argument. No input
  *    schema here has an `orgId` field, and `agent-tool-org-scoping.test.ts` scans every registered tool's schema to
- *    keep it that way â€” an id from another tenant resolves to "not found", which is also the only existence answer.
+ *    keep it that way — an id from another tenant resolves to "not found", which is also the only existence answer.
  * 2. **The row cap is the tool's, not the model's.** A read tool with an unbounded `limit` lets an analyst run scan a
  *    tenant's whole order history; every one here clamps to {@link AGENT_READ_ROW_CAP} and to the dataset's declared
  *    `maxRows` where a dataset is the source.
  * 3. **Reads carry the delegator's permissions (least privilege).** A run reads with the grant of the person who
  *    started it: the task route records that grant, and a dataset/domain the delegator could not read through the
- *    console is refused here rather than exported through an agent. No grant at all â†’ refuse (fail closed).
+ *    console is refused here rather than exported through an agent. No grant at all → refuse (fail closed).
  */
 
 function iso(value: Date | null | undefined): string | null {
@@ -37,7 +37,7 @@ export function createReadActivityTypesTool(deps: AgentToolDeps, scope: AgentToo
   return createTool({
     id: "readActivityTypes",
     description:
-      "List the activity types this tenant registers (type, version, rule fields and the operators each field allows) â€” the vocabulary an audience rule must be written in",
+      "List the activity types this tenant registers (type, version, rule fields and the operators each field allows) — the vocabulary an audience rule must be written in",
     inputSchema: z.object({}),
     execute: async () => {
       const denied = authorizeRead(scope, PERMISSIONS.TENANT_MANAGE, "readActivityTypes");
@@ -89,7 +89,7 @@ export function createReadReportDatasetTool(deps: AgentToolDeps, scope: AgentToo
 
       const declaration = registry.get(dataset);
       if (!declaration) return refuse("unknown_dataset", { dataset });
-      // The dataset's own permission is checked per call (F4 Â§13 item 5): the registry names it from both
+      // The dataset's own permission is checked per call (F4 §13 item 5): the registry names it from both
       // vocabularies, and the delegator's grant is read with the same rule the console uses.
       if (!grantHasPermission(scope.runContext?.actorGrant, declaration.permission)) {
         return refuse("forbidden", { dataset, permission: declaration.permission });
@@ -113,7 +113,7 @@ export function createReadReportDatasetTool(deps: AgentToolDeps, scope: AgentToo
         };
       } catch (error) {
         // A dataset refusing its filters is information for the model (it must ask for a narrower range), so a
-        // `ValidationError` from the domain becomes `dataset_refused` â€” and nothing else does. A driver, network or
+        // `ValidationError` from the domain becomes `dataset_refused` — and nothing else does. A driver, network or
         // programming error used to be flattened into that same refusal *with the driver's message*, which told the
         // model "your filters were refused" when the read was simply broken, and echoed schema/SQL detail into the
         // model's context. It propagates instead: a failed read is a failed run, not an answer.
@@ -129,7 +129,7 @@ export function createReadOrdersTool(deps: AgentToolDeps, scope: AgentToolScope)
   return createTool({
     id: "readOrders",
     description:
-      "Read this tenant's paid orders in a date window â€” the same order projection the orders console and the commerce.orders export use (payment state, fulfilment state, amount, currency)",
+      "Read this tenant's paid orders in a date window — the same order projection the orders console and the commerce.orders export use (payment state, fulfilment state, amount, currency)",
     inputSchema: z.object({
       from: z.string().trim().min(1).max(40).optional(),
       to: z.string().trim().min(1).max(40).optional(),
@@ -184,7 +184,7 @@ export function createReadDeliveriesTool(deps: AgentToolDeps, scope: AgentToolSc
   return createTool({
     id: "readDeliveries",
     description:
-      "Read this tenant's comms deliveries in a date window (channel, provider, purpose, status, attempt count, when queued/sent) â€” what was sent, and what happened to it",
+      "Read this tenant's comms deliveries in a date window (channel, provider, purpose, status, attempt count, when queued/sent) — what was sent, and what happened to it",
     inputSchema: z.object({
       from: z.string().trim().min(1).max(40).optional(),
       to: z.string().trim().min(1).max(40).optional(),
@@ -283,7 +283,7 @@ export function createReadFeatureFlagsTool(deps: AgentToolDeps, scope: AgentTool
   return createTool({
     id: "readFeatureFlags",
     description:
-      "List this tenant's feature flags with their status and default value â€” 'did a rollout explain this change'",
+      "List this tenant's feature flags with their status and default value — 'did a rollout explain this change'",
     inputSchema: z.object({
       status: z.enum(["active", "inactive", "archived"]).optional(),
       type: z.string().trim().min(1).max(32).optional(),

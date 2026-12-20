@@ -21,14 +21,14 @@ import type { ArtifactCollector } from "../../artifacts";
 import type { TokenAccumulator } from "../../context";
 
 /**
- * The four draft-producing tools the catalogue names but no tool could propose (F4 gap G1, Â§5.2).
+ * The four draft-producing tools the catalogue names but no tool could propose (F4 gap G1, §5.2).
  *
  * Each follows one shape, and the shape is the decision (D4):
  *
- *   generate â†’ **validate what applying would produce** â†’ one bounded retry â†’ propose, or propose **nothing**.
+ *   generate → **validate what applying would produce** → one bounded retry → propose, or propose **nothing**.
  *
  * The validator is the applier's own (`prepareContentWrite` / `validateDefinitionVersion` / `parseNotificationEmailEntry`
- * / the redirect rule schema), not a weaker agent copy. A reviewer must never be handed output that could not apply â€”
+ * / the redirect rule schema), not a weaker agent copy. A reviewer must never be handed output that could not apply —
  * that is gap G4, and it is the reason the retry lives in `AIPipeline.generateDraft` rather than in each tool.
  *
  * Nothing in this file writes live state. The only output of a successful call is an `agent_drafts` row.
@@ -49,7 +49,7 @@ export const REDIRECT_CONTENT_TYPE = REDIRECT_DOCUMENT_TYPE;
 export { redirectMapSchema, redirectRuleSchema } from "@noname/documents";
 
 /**
- * `generateAudienceDraft` â€” a rule a person reviews, validated by the audience service's own version validator.
+ * `generateAudienceDraft` — a rule a person reviews, validated by the audience service's own version validator.
  *
  * The activity-type registry is the vocabulary: the rule's fields and operators must be the ones that type registers,
  * which is why the tool refuses without it rather than proposing a rule nobody can apply.
@@ -115,7 +115,7 @@ export function createGenerateAudienceDraftTool(
 }
 
 /**
- * `generateTemplateDraft` â€” a notification email template, as a `template` draft.
+ * `generateTemplateDraft` — a notification email template, as a `template` draft.
  *
  * Two validators, in this order: the notification loader's own parser (subject + a renderable email spec + a legal
  * template key) and, when the tenant has the `notification_email` content type registered, the content write pipeline.
@@ -208,7 +208,7 @@ export function createGenerateTemplateDraftTool(
 }
 
 /**
- * `generateRedirectMapDraft` â€” a redirect map as a `content` draft of the reserved `redirect` documents type (D7).
+ * `generateRedirectMapDraft` — a redirect map as a `content` draft of the reserved `redirect` documents type (D7).
  *
  * The rule schema is here rather than in L44's documents type because the tool must validate **now**: a redirect map
  * with an external target is an open redirect, and a reviewer should not be the first thing to notice. When L44
@@ -226,7 +226,7 @@ export function createGenerateRedirectMapDraftTool(
   return createTool({
     id: "generateRedirectMapDraft",
     description:
-      "Propose a redirect map (old path â†’ new path, 301/308) as a content draft for human review. Every target is a same-origin path; external targets are refused before the proposal exists",
+      "Propose a redirect map (old path → new path, 301/308) as a content draft for human review. Every target is a same-origin path; external targets are refused before the proposal exists",
     inputSchema: z.object({
       prompt: z.string().trim().min(1).max(4000),
       sources: z.array(z.string().trim().min(1).max(2048)).max(AGENT_READ_ROW_CAP).optional(),

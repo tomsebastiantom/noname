@@ -1,4 +1,4 @@
-﻿import type { WriteAudit } from "@noname/auth";
+import type { WriteAudit } from "@noname/auth";
 import { type AgentActorGrant, parseActorGrant } from "./actor-grant";
 
 export type { AgentActorGrant } from "./actor-grant";

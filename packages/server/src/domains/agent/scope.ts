@@ -1,4 +1,4 @@
-﻿import { hasPermission, isPermissionKey, type PermissionName } from "@noname/auth";
+import { hasPermission, isPermissionKey, type PermissionName } from "@noname/auth";
 import type { AuthorizationPort, AuthSubject } from "../../kernel/auth/ports";
 import type { AgentActorGrant, AgentRunContext } from "./context";
 
@@ -6,7 +6,7 @@ import type { AgentActorGrant, AgentRunContext } from "./context";
  * Does a run's delegating grant hold this permission?
  *
  * The rule is the shared reader's, not a copy of it: a kernel key is checked against the kernel set, a vertical key
- * (`commerce:orders_view`) against the vertical set â€” the two vocabularies are separate on purpose, and merging them
+ * (`commerce:orders_view`) against the vertical set — the two vocabularies are separate on purpose, and merging them
  * would let a kernel claim carrying a vertical-shaped string pass as a real vertical grant.
  *
  * A run with **no** grant is refused by the caller (`read-tools.ts`), never defaulted to "allowed": an internal run that

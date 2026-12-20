@@ -1,10 +1,10 @@
-﻿import type { PermissionName } from "@noname/auth";
+import type { PermissionName } from "@noname/auth";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import type { AgentActorGrant } from "../actor-grant";
 import { grantHasPermission } from "../scope";
 
 /**
- * The shared read policy for agent read capabilities (F4 gap G2, Â§13 item 5).
+ * The shared read policy for agent read capabilities (F4 gap G2, §13 item 5).
  *
  * Kept framework-free so domain capability definitions can use it without importing the Mastra
  * adapter modules. The same policy is still used by the remaining direct read tools.
@@ -63,7 +63,7 @@ export function refuse(...reasons: [string, Record<string, unknown>?]): Record<s
 /**
  * The delegator's grant, or null when the run has none (an internal/scheduled run).
  *
- * Returning the refusal object keeps every read's failure shape identical â€” a model reading
+ * Returning the refusal object keeps every read's failure shape identical — a model reading
  * `allowed:false` learns "not permitted", not "call again with a different argument".
  */
 export function authorizeRead(

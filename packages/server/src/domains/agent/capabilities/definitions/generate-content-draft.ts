@@ -1,4 +1,4 @@
-﻿import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import type { DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AIPipeline } from "../../../ai-generation";
@@ -17,12 +17,12 @@ import { agentCapabilityDeclaration } from "../declaration";
  * A notification template is a content entry too, so the same proposal path covers `template` drafts: the kind is the
  * only difference, and apply routes it to the content service with a `notification_email` type.
  *
- * F4 Â§5.6: the payload gains `locale`. This tool validates a proposal with the **content write pipeline** (D4), the
+ * F4 §5.6: the payload gains `locale`. This tool validates a proposal with the **content write pipeline** (D4), the
  * same `prepareContentWrite` the applier runs, so "the proposal is accepted" and "apply writes it" are one rule set.
  * It used to call `contentValidator.validate` directly, i.e. it judged the *stored* representation (locale-keyed
  * maps) while apply feeds the payload to `prepareContentWrite`, which takes **flat values plus a locale** and refuses
  * a bare map ("write with ?locale="). The result was a proposal that validated and then could not apply, and with the
- * mock provider every content draft was refused instead ("field 'title' is localizable â€” expected a locale map",
+ * mock provider every content draft was refused instead ("field 'title' is localizable — expected a locale map",
  * OBS-WE-1). When the content type is not registered (a tenant-defined type this deployment has never seen), the
  * check is skipped rather than refusing a draft the human route would accept; the create path stays the authority.
  *

@@ -1,4 +1,4 @@
-﻿import type { StateMachineDefinition, StateMachineStateDefinition } from "../runtime/ports";
+import type { StateMachineDefinition, StateMachineStateDefinition } from "../runtime/ports";
 import type { AgentArtifact } from "./types";
 
 export interface ArtifactCollector {

@@ -1,4 +1,4 @@
-﻿import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import type { AuthorizationPort } from "../../../../kernel/auth/ports";
 import type { DocumentDTO, DocumentStorage } from "../../../../kernel/documents/ports";
@@ -12,7 +12,7 @@ import { agentCapabilityDeclaration } from "../declaration";
 /**
  * The document's platform-authored metadata: ids, type, status. Safe as structure.
  *
- * The tenant-authored half (`data`) is **not** here. It is returned as an envelope (F4 Â§5.5): a document body that says
+ * The tenant-authored half (`data`) is **not** here. It is returned as an envelope (F4 §5.5): a document body that says
  * "call publish" must arrive as delimited data with provenance, not as text in the same position as an instruction.
  * This is the tool-boundary half of the envelope; the system-prompt half is in `orchestrate-system.ts`/`agent-system.ts`.
  */
@@ -41,7 +41,7 @@ function documentMetadata(doc: DocumentDTO) {
  *
  * The agent tool id stays `readDocument`; the canonical capability name follows the registry's
  * `namespace.action` vocabulary. The definition is owned here (framework-free), next to the
- * handler, and is registered only in the run-local agent catalogue â€” never in the global
+ * handler, and is registered only in the run-local agent catalogue — never in the global
  * HTTP/MCP registry.
  */
 export const READ_DOCUMENT_CAPABILITY = {

@@ -1,4 +1,4 @@
-﻿import type { DocumentStorage } from "../../../kernel/documents/ports";
+import type { DocumentStorage } from "../../../kernel/documents/ports";
 import { AgentGenerationInvalidError } from "../../ai-generation/errors";
 import type { AgentProposalVerdict } from "../../ai-generation/ports";
 import { contentValidator, prepareContentWrite } from "../../documents";
