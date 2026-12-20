@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../platform/swallowed";
 import { agentEvalError } from "./errors";
 import { AGENT_EVAL_SCHEMA_VERSION } from "./suite";
 import {
@@ -232,7 +233,8 @@ function parseJson(row: Record<string, unknown>, field: string): unknown {
   if (typeof raw !== "string") throw storedRowError(field, "JSON string");
   try {
     return JSON.parse(raw);
-  } catch {
+  } catch (cause) {
+    noteSwallowed("agent-eval.results#parse-json", cause);
     throw storedRowError(field, "valid JSON");
   }
 }
