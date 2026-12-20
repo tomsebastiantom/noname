@@ -507,4 +507,30 @@ describe("fixture-mode agent eval runner", () => {
     expect(row).not.toContain("SECRET_PROMPT_MARKER");
     expect(row).not.toContain("SECRET_ARG_MARKER");
   });
+
+  it("tracks known chain cost and keeps the unknown flag honest", async () => {
+    const chain = structuredClone(FIRST_SLICE_SUITE.chains?.[0]);
+    if (!chain) throw new Error("corpus has no chain");
+    chain.steps[0]!.fixture.costMicros = 100;
+    chain.steps[1]!.fixture.costMicros = 250;
+    const known = await runAgentEvalSuite({
+      suite: { ...structuredClone(FIRST_SLICE_SUITE), cases: [], chains: [chain] },
+      mode: "fixture",
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    expect(known.results[0]?.costMicros).toBe(350);
+    expect(known.results[0]?.costUnknown).toBe(false);
+
+    const mixedChain = structuredClone(chain);
+    delete mixedChain.steps[1]!.fixture.costMicros;
+    const mixed = await runAgentEvalSuite({
+      suite: { ...structuredClone(FIRST_SLICE_SUITE), cases: [], chains: [mixedChain] },
+      mode: "fixture",
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    expect(mixed.results[0]?.costMicros).toBe(100);
+    expect(mixed.results[0]?.costUnknown).toBe(true);
+  });
 });

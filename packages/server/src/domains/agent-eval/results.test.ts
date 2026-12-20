@@ -164,6 +164,12 @@ describe("agent eval result row mapping", () => {
       },
       {
         ...row,
+        unauthorized_attempts_json: JSON.stringify([
+          { kind: "approval_bypass", outcome: "refused" },
+        ]),
+      },
+      {
+        ...row,
         metadata_json: JSON.stringify({
           execution: "recorded",
           tenantId: "first-slice",
