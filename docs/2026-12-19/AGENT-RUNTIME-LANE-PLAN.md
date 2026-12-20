@@ -30,7 +30,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-D1/shared Postgres+ClickHouse)**; merged `a09b03b1`; ephemeral PG 44/44; full test 6809 pass |
 | **AR-C1** | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-C1/live provider+shared infra)**; merged `e846a751`; full test 6920 pass; L73 follow-up `0e0207dd` |
 | **AR-C2** | C | Complete native coverage: convert remaining tool wrappers to framework-neutral definitions; make native the only loop for every catalogue agent type + untyped; wire agent-eval live adapter using ModelGateway + parity against golden expectations/recorded baseline; **remove `@mastra/core`, all Mastra dependencies/wrappers/executor/types completely — no fallback/switch/backward compatibility** | remaining agent tool modules/native tools/selection/executor/composition, agent-eval live/parity, delete mastra/**, package.json/lockfile, tests | AR-C1, AR-D1, AR-E2 | **BUILT (walk owed — live provider smoke/parity not passing; fixture 13/13, live 3 failures recorded)**; merged `6f3021a6`; full test 6962 pass; Mastra removed |
-| AR-F1 | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep wiring, load tests, docs | AR-A1, AR-E1 | OPEN (blocked) |
+| **AR-F1** | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume + external/MCP calls), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep/external wiring, metrics, load tests, docs | AR-A1, AR-E1 | **OPEN (wave 8, lane L76)** |
 
 **Waves:** wave 1 = AR-A1 (merged `76cc0935`; walk owed on shared Postgres). **Wave 2 = AR-B1
 (lane L64) + AR-E1 (lane L65) in parallel** — write scopes are disjoint (capability/authority/
@@ -473,3 +473,51 @@ tokens/latency, cost unknown (AI SDK does not price), and failed golden assertio
 real-model tool-sequence divergence — recorded in `docs/progress/L75.md`. Remaining
 `check`/`check:contracts`/`check:surface` failures are pre-existing baseline budgets unrelated
 to this lane (the only new surface violation, adapter-factory naming, was removed).
+
+**Wave 8 = AR-F1 only (lane L76)** — tenant policy, shared Redis fairness/rate limiter,
+per-org concurrency for agent worker + workflow resume + external/MCP calls, SLO metrics and
+multi-tenant load harness. Shared Postgres/Redis/ClickHouse are reachable; no F0/UI work.
+
+### Wave 8 brief (2026-12-20) — AR-F1 tenant fairness, quota and scale
+
+Read build-plan `F in concrete terms` and `Scale path` (§6), A1 budget contract, B1/B3 external
+call/run authority, E1/E2 metrics/traces, D1 wake/recovery and current agent worker/scheduler,
+workflow resume sweep, external-connections/MCP, tenant settings and platform metrics/Redis code.
+
+1. **One tenant runtime policy source:** extend the existing tenant settings/agent policy source
+   (no second quota store) with org-level and optional per-agent/channel overrides for max
+   concurrent runs, runs/minute + burst, allowed models/providers where applicable, and reuse
+   existing token/cost budget policy. Resolve policy once with explicit defaults/enterprise
+   override semantics; document fields and read paths. Keep A1 budget reservation as spend limit;
+   F1 limiter is rate/concurrency only. Migration only if the existing settings storage requires
+   it (new migration, no old edits).
+2. **Shared Redis limiter:** distributed atomic token-bucket/rate + per-org concurrency leases
+   keyed by org/agent/channel/provider, using the shared Redis URL (no process-local limiter);
+   fail closed or conservative on Redis outage (no spin), TTL/release idempotent, lease cleanup
+   after crash; injectable clock/Redis for tests. Integrate before executing:
+   - agent worker (acquire org concurrency slot + rate token before claim/run; denied job
+     delayed/requeued with bounded backoff, not dropped or busy-looped; release on all exits);
+   - workflow resume sweep (per-org claim caps/fairness: one heavy org cannot consume a tick;
+     acquire/release limiter, round-robin/weighted or per-org quota, oldest-due within org);
+   - external/MCP capability calls (B3 connection channel) subject to the same org quota; no
+     separate quota system, no bypass via HTTP/MCP.
+   Per-org concurrency slots must prevent one tenant from filling workers/sweep; document exact
+   fairness algorithm and prove a synthetic heavy org cannot starve light orgs.
+3. **Metrics + SLOs + load test:** instrument queue depth/oldest job age, sweep duration, per-org
+   claimed shares, wake/advance latency p95, lease reclaims, 429/backoff counts, limiter denials,
+   spend per run/org (reuse existing metrics layer/Prometheus; no analytics_events reuse). Write
+   `AR-F1-FAIRNESS-SLO.md` with explicit SLO definitions/targets and measurement method. Add a
+   repeatable multi-tenant load harness (synthetic orgs, one heavy; bounded and isolated keys;
+   script + test) and run it against shared Redis/Postgres/ClickHouse; record measured
+   p50/p95, shares, denials, wake/sweep latency, queue depth, crash/release behavior and any SLO
+   failures. Do not claim scale beyond measurements; partitioning/sharding only if measurements
+   fail (document). Load test must not leave production data or long-running processes.
+4. Tests: limiter atomicity/TTL/release/fail-closed/conservative outage, policy resolution/overrides,
+   worker permit/deny/release/backoff, sweep per-org fairness, MCP/external quota enforcement,
+   metrics emission, load harness smoke; platform guards/typecheck/biome. No UI, no C2/native
+   changes, no Evidence/release-eval coupling.
+Scope: policy resolver + limiter module/platform Redis + agent worker/sweep/external-call wiring +
+metrics + load harness + docs/tests + bootstrap/composition/migration if needed (≤985 ratchet).
+Run scoped/affected tests, typecheck, biome, guard checks; run load harness against shared infra;
+commit on `lane/L76` in `C:\Workspace\noname-lane-L61`, ledger `docs/progress/L76.md`. Report SHA,
+design/fairness algorithm, policy fields, test/load numbers, SLO results, open issues.
