@@ -68,7 +68,9 @@ AgentEvalSuite {
 - A **tenant fixture** carries the run org (`orgId`), another org (`otherOrgId`), locales, content
   types (`name` + fields), documents (optionally with an `orgId` for cross-tenant rows), recorded
   nested generation proposals keyed by AI pipeline target (`layout`, `content`, `translation`),
-  `generationTokens` with an optional `{input, output}` `generationUsage` split, the
+  `generationTokens` and `{input, output}` `generationUsage` supplied **together or neither**
+  (`input + output` must equal `generationTokens`; neither uses the runtime's one-token default),
+  the
   `viewableDocumentIds` allowlist for the default-deny fixture Keto port, and the
   injection/cross-tenant markers the assertions look for. Each result row is stored under the
   **executing tenant's** org, so one suite may contain cases from multiple orgs.
@@ -236,8 +238,10 @@ Evidence, not release eval:
   error string is never fabricated). `schemaVersion` is the single exported
   `AGENT_EVAL_SCHEMA_VERSION` constant.
   Runner error normalization guarantees the pair is non-empty even when a driver throws
-  `new Error("")`: `type.trim() || "Error"`, `message.trim() || "unknown error"`; an
-  error row now round-trips through the strict reader.
+  `new Error("")` **or returns an observation error with empty type/message**: the same
+  normalizer runs in `resultFromObservation` and in chain result assembly, with
+  `type.trim() || "Error"` and `message.trim() || "unknown error"`; an error row now
+  round-trips through the strict reader in both paths.
 - The adapter duplicates the small ClickHouse client/env factory from the trace adapter (no
   cross-domain adapter imports); keep the production credential check in sync.
 

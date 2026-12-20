@@ -87,16 +87,25 @@ function approvalLabelOf(counts: {
   return "not_required";
 }
 
-function errorText(cause: unknown): { type: string; message: string } {
-  // Stored error fields must be non-empty (the strict reader rejects empty strings),
-  // so a thrown Error("") still round-trips: type/message get explicit fallbacks.
-  const type = cause instanceof Error ? cause.name.trim() || "Error" : "Error";
-  const message =
-    (cause instanceof Error ? cause.message : String(cause)).trim() || "unknown error";
+/** Stored error fields must be non-empty (the strict reader rejects empty strings). */
+function normalizeErrorFields(type: string, message: string): { type: string; message: string } {
   return {
-    type: type.slice(0, 128),
-    message: message.slice(0, 500),
+    type: type.trim().slice(0, 128) || "Error",
+    message: message.trim().slice(0, 500) || "unknown error",
   };
+}
+
+function normalizeObservationError(
+  error: { type: string; message: string } | null,
+): { type: string; message: string } | null {
+  return error ? normalizeErrorFields(error.type, error.message) : null;
+}
+
+function errorText(cause: unknown): { type: string; message: string } {
+  return normalizeErrorFields(
+    cause instanceof Error ? cause.name : "Error",
+    cause instanceof Error ? cause.message : String(cause),
+  );
 }
 
 function errorObservation(args: {
@@ -155,7 +164,8 @@ function resultFromObservation(args: {
     args.observation.error === null &&
     args.assertionResults.length > 0 &&
     args.assertionResults.every((assertion) => assertion.passed);
-  const outcome = args.observation.error !== null ? "error" : passed ? "passed" : "failed";
+  const observationError = normalizeObservationError(args.observation.error);
+  const outcome = observationError !== null ? "error" : passed ? "passed" : "failed";
   return {
     schemaVersion: AGENT_EVAL_SCHEMA_VERSION,
     suiteId: args.base.suiteId,
@@ -187,7 +197,7 @@ function resultFromObservation(args: {
     retries: args.observation.retries,
     stopReason: args.observation.stopReason,
     promptHash: args.observation.promptHash,
-    error: args.observation.error,
+    error: observationError,
     metadata: args.metadata,
     retentionDays: args.base.retentionDays,
   };
@@ -408,7 +418,7 @@ async function runChain(args: {
     if (observation.stopReason !== "completed" && stopReason === "completed") {
       stopReason = observation.stopReason;
     }
-    if (observation.error) observationError = observation.error;
+    if (observation.error) observationError = normalizeObservationError(observation.error);
     if (observationError !== null || observation.stopReason !== "completed") {
       assertionResults.push({
         assertion: "harness",
@@ -471,7 +481,7 @@ async function runChain(args: {
     retries,
     stopReason: observationError ? "error" : stopReason,
     promptHash: hashPrompt(chain.steps.map((step) => step.prompt).join("\n")),
-    error: observationError,
+    error: normalizeObservationError(observationError),
     metadata: { execution, tenantId: tenant.id, chainSteps: stepIds },
     retentionDays: base.retentionDays,
   };

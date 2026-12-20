@@ -20,8 +20,9 @@ Tests: `corepack pnpm exec vitest run packages/server/src/domains/agent-eval`.
 
 Edit `corpus/first-slice.ts` (v1.1.0; or add a corpus file exporting `AgentEvalSuite`). A case records
 model turns (`fixture.transcript.steps: [{usage, toolCalls: [{tool, args}]}]`), the nested
-generation proposals the propose tools' AI pipeline should return (`tenant.generations`, with
-optional `generationUsage`), the approval rows (`fixture.approvals`, `agent_approvals` labels),
+generation proposals the propose tools' AI pipeline should return (`tenant.generations`;
+`generationTokens` and `generationUsage` are supplied together or neither, with
+`input + output == generationTokens`), the approval rows (`fixture.approvals`, `agent_approvals` labels),
 the per-document view allowlist (`tenant.viewableDocumentIds`; default-deny), and the outcome
 expectations. The driver runs the real tools/guards/executor; only the model provider,
 storage/queue, secrets and authorization (Keto) edges are fixtures (the Keto port is default-deny

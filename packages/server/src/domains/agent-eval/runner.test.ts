@@ -560,4 +560,52 @@ describe("fixture-mode agent eval runner", () => {
     const row = toClickHouseResultRow(broken) as unknown as Record<string, unknown>;
     expect(fromClickHouseResultRow(row)).toEqual(broken);
   });
+
+  it("normalizes an observation-returned empty error for cases and chains", async () => {
+    const trimmed = {
+      ...FIRST_SLICE_SUITE,
+      cases: FIRST_SLICE_SUITE.cases.slice(0, 1),
+      chains: [],
+    };
+    const base = createFixtureDriver();
+    const returningDriver = {
+      mode: "fixture" as const,
+      async execute(input: Parameters<typeof base.execute>[0]) {
+        const observation = await base.execute(input);
+        return { ...observation, error: { type: " ", message: "" } };
+      },
+    };
+    const caseRun = await runAgentEvalSuite({
+      suite: trimmed,
+      mode: "fixture",
+      driver: returningDriver,
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    const broken = caseRun.results[0];
+    if (!broken) throw new Error("expected an error result");
+    expect(broken.outcome).toBe("error");
+    expect(broken.error).toEqual({ type: "Error", message: "unknown error" });
+    const row = toClickHouseResultRow(broken) as unknown as Record<string, unknown>;
+    expect(fromClickHouseResultRow(row)).toEqual(broken);
+
+    const chainSuite = {
+      ...structuredClone(FIRST_SLICE_SUITE),
+      cases: [],
+      chains: structuredClone(FIRST_SLICE_SUITE.chains),
+    };
+    const chainRun = await runAgentEvalSuite({
+      suite: chainSuite,
+      mode: "fixture",
+      driver: returningDriver,
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    const chain = chainRun.results[0];
+    if (!chain) throw new Error("expected a chain result");
+    expect(chain.outcome).toBe("error");
+    expect(chain.error).toEqual({ type: "Error", message: "unknown error" });
+    const chainRow = toClickHouseResultRow(chain) as unknown as Record<string, unknown>;
+    expect(fromClickHouseResultRow(chainRow)).toEqual(chain);
+  });
 });
