@@ -28,8 +28,9 @@ expectations. The driver runs the real tools/guards/executor; only the model pro
 storage/queue, secrets and authorization (Keto) edges are fixtures (the Keto port is default-deny
 over `viewableDocumentIds`, not production authorization). The first-slice capability seam
 (AR-B2) runs on an in-memory `AgentCapabilityRuntime` built in `fixture/capabilities.ts`: fixture
-actor/run resolver, run-authority snapshot from the allowed tool list, fixture-grant live
-permission check, in-memory idempotency, recording audit and tenant-installed extension gate. The
+actor/run resolver, run-authority snapshot from the allowed tool list intersected with the
+fixture grant permissions (shared `deriveEffectiveCapabilities`), fixture-grant live permission
+check, in-memory idempotency, recording audit and tenant-installed extension gate. The
 fixture grant therefore needs `storefront:view` for `readDocument` plus `content:draft_write` /
 `layout:draft_write` for the inventory/propose capabilities. Recorded tool arguments are validated
 against each tool's schema before

@@ -1,12 +1,16 @@
 import type { CapabilityActor, CapabilityRun } from "@noname/verticals";
-import { firstSliceCapabilityNamesForToolIds } from "../../agent/capabilities/first-slice";
+import {
+  firstSliceAgentCapabilityAuthorityRegistry,
+  firstSliceCapabilityNamesForToolIds,
+} from "../../agent/capabilities/first-slice";
 import type { AgentCapabilityRuntime } from "../../agent/capabilities/runtime";
 import type {
   CapabilityCallAuditEvent,
   CapabilityIdempotencyStore,
   IdempotencyClaim,
 } from "../../capabilities";
-import type { RunRefRow } from "../../run-tree";
+import { capabilityExposuresForChannel } from "../../capabilities";
+import { deriveEffectiveCapabilities, type RunRefRow } from "../../run-tree";
 
 /**
  * In-memory AgentCapabilityRuntime for eval fixture runs (AR-E2 × AR-B2).
@@ -113,9 +117,28 @@ export function createEvalCapabilityRuntime(
   input: EvalCapabilityRuntimeInput,
 ): EvalCapabilityRuntime {
   const audit: CapabilityCallAuditEvent[] = [];
-  const effectiveCaps = firstSliceCapabilityNamesForToolIds(input.allowedTools);
+  const permissions = [...input.permissions, ...(input.verticalPermissions ?? [])];
+  const authorityRegistry = firstSliceAgentCapabilityAuthorityRegistry();
+  const allowedNames = firstSliceCapabilityNamesForToolIds(input.allowedTools);
+  const channelExposures = capabilityExposuresForChannel("internal");
+  const channelCapabilities = allowedNames.filter((name) => {
+    const definition = authorityRegistry.definition(name);
+    if (!definition) return false;
+    return channelExposures.some((exposure) => exposure === definition.exposure);
+  });
+  // Same intersection as production: agent ceiling ∩ catalogue ∩ channel exposure ∩
+  // delegating fixture grant permissions. A missing permission is not granted, not revoked.
+  const derived = deriveEffectiveCapabilities({
+    grantCapabilities: allowedNames,
+    catalogueCapabilities: authorityRegistry.names(),
+    userPermissions: permissions,
+    channelCapabilities,
+    permissionOf: (capability) => authorityRegistry.definition(capability)?.permission ?? null,
+  });
+  const effectiveCaps = derived.ok ? derived.capabilities : [];
+  const onBehalfOf = input.onBehalfOf.trim();
   const actor: CapabilityActor = {
-    userId: input.onBehalfOf,
+    ...(onBehalfOf ? { userId: onBehalfOf } : {}),
     agent: { kind: "internal", id: input.registeredAgentId },
     channel: "internal",
   };
@@ -137,7 +160,6 @@ export function createEvalCapabilityRuntime(
     effectiveCaps: [...effectiveCaps],
     createdAt: input.createdAt ?? new Date("2026-12-19T00:00:00.000Z"),
   };
-  const permissions = [...input.permissions, ...(input.verticalPermissions ?? [])];
   const installedExtensions = new Set(input.installedExtensions ?? []);
   const idempotency = createEvalMemoryIdempotencyStore();
 
@@ -168,7 +190,10 @@ export function createEvalCapabilityRuntime(
       return { allowed: true, run: runRow };
     },
     currentPermissions: async (orgId, currentActor) =>
-      orgId === input.tenantOrgId && currentActor.userId === input.onBehalfOf ? permissions : [],
+      orgId === input.tenantOrgId &&
+      (onBehalfOf ? currentActor.userId === onBehalfOf : currentActor.userId === undefined)
+        ? permissions
+        : [],
     isExtensionInstalled: async (orgId, extension) =>
       orgId === input.tenantOrgId && installedExtensions.has(extension),
     audit: (event) => {

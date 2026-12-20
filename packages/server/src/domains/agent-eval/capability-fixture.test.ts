@@ -1,3 +1,4 @@
+import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import "../agent/mastra/tools/modules";
 import { buildRunTools } from "../agent/mastra/tools/registry";
@@ -28,13 +29,15 @@ async function execute(tool: unknown, args: unknown): Promise<unknown> {
   return (tool as Runnable).execute(args, {});
 }
 
-function environmentComputer(overrides: { allowedTools?: string[] } = {}) {
+function environmentComputer(
+  overrides: { allowedTools?: string[]; fixture?: typeof SITE_BUILDER_FIXTURE } = {},
+) {
   const runtime = createFixtureTenantRuntime(TENANT);
   const { drafts, sink } = createRecordingDraftSink();
   const environment = runtime.createToolEnvironment({
     agentType: "site_builder",
     caseId: "capability-seam-regression",
-    fixture: SITE_BUILDER_FIXTURE,
+    fixture: overrides.fixture ?? SITE_BUILDER_FIXTURE,
     allowedTools: overrides.allowedTools ?? SITE_BUILDER_TOOLS,
     draftSink: sink,
   });
@@ -97,5 +100,29 @@ describe("fixture capability runtime (AR-B2 seam)", () => {
     expect(second).toEqual(first);
     await vi.waitFor(() => expect(environment.capabilityAudit).toHaveLength(2));
     expect(environment.capabilityAudit.every((event) => event.outcome === "allowed")).toBe(true);
+  });
+
+  it("intersects the fixture snapshot with the grant permission (normal and empty delegator)", async () => {
+    const withoutStorefrontView = structuredClone(SITE_BUILDER_FIXTURE);
+    if (!withoutStorefrontView.grant) throw new Error("fixture has no grant");
+    withoutStorefrontView.grant.permissions = withoutStorefrontView.grant.permissions.filter(
+      (permission) => permission !== PERMISSIONS.STOREFRONT_VIEW,
+    );
+
+    for (const fixture of [withoutStorefrontView, { ...withoutStorefrontView, onBehalfOf: "" }]) {
+      const { environment, tools } = environmentComputer({ fixture });
+      const result = (await execute(tools.readDocument, { documentId: "doc-about" })) as {
+        denied?: boolean;
+        reason?: string;
+      };
+      expect(result.denied).toBe(true);
+      expect(result.reason).toBe("capability_not_granted");
+      await vi.waitFor(() => expect(environment.capabilityAudit).toHaveLength(1));
+      expect(environment.capabilityAudit[0]).toMatchObject({
+        capability: "documents.read",
+        outcome: "denied",
+        reason: "capability_not_granted",
+      });
+    }
   });
 });

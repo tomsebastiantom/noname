@@ -90,7 +90,7 @@ const fixtureSchema = z
     taskId: z.string().max(128).optional(),
     registeredAgentId: z.string().max(128).optional(),
     agentSlug: z.string().max(128).optional(),
-    onBehalfOf: z.string().max(128).optional(),
+    onBehalfOf: z.string().trim().min(1).max(128).optional(),
   })
   .strict();
 
