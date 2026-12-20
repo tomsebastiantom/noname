@@ -364,6 +364,32 @@ tests passed | 112 skipped; exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval` f
 `WALK-AR-C2.md`. Next: AR-F1 fairness/quota/SLO harness, then live app/browser walks and final
 closure gates; pre-existing repo-wide check/contracts/surface failures remain unchanged.
 
+### Wave 8 — 2026-12-20 (AR-F1 tenant fairness, quotas, SLO metrics and load harness; lane L76)
+
+**AR-F1 (lane L76 -> merged `39120ce2`, taxonomy fix merged `cb81b30e`, tag `l76-merged`; lane tip
+`18b4e6f7`, fixes `a200baba`/`1d91d2c0`/`3b210b69`, impl `35779093`):** one tenant runtime policy
+source (`agentRuntimePolicy` + agent/channel/enterprise overrides; budget stays A1), shared Redis
+atomic token-bucket + per-org concurrency lease limiter (fail-closed, TTL, idempotent release),
+worker acquire-before-claim/bounded delay/release, workflow sweep rank-interleave + per-org cap +
+claim SQL with waiting/due recheck + two-sweeper test, MCP quota 429/Retry-After/-32029, queue/sweep/
+advance/backoff/spend metrics, load harness + SLO doc. Reviews: standards/spec multiple FAIL→fix
+rounds (policy null clearing, SLO doc contradiction, claim LIMIT before SKIP LOCKED, newest-page queue
+age, missing backoff metrics, dead attemptsMade multiplier, unvalidated PUT, bare allowedModels,
+spend/limiter mismatch, SLO seconds-as-ms false pass, claim outer predicate) → final both delta PASS.
+One full-suite taxonomy failure (new raw Errors) fixed `a200baba` without raising the ratchet.
+
+**Coordinator on final `cb81b30e`:** full `pnpm test` **1022 files passed | 27 skipped; 7008 tests
+passed | 121 skipped; exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval` 13/0/0; F1 shared-infra
+tests **3 files/19 tests passed** (limiter integration, workflow store 12 incl. two-sweeper,
+load-harness smoke). Load result committed: limiter 240/52/188, heavy 4/light 16, acquire p50
+50.88/p95 182.58 ms; workflow 84/14/0, sweep 2,927.14 ms, advance p50 750/p95 2,325 ms;
+**SLO-F1-4 FAIL (2,325 ms > 25 ms)**; **SLO-F1-1 unstable** (passed this run, failed earlier runs);
+no scale claim. BullMQ gauges not live-exercised (shared Redis cluster-mode rejects scripts);
+harness measures Postgres due-queue. AR-F1 recorded BUILT (SLO tuning owed) — `WALK-AR-F1.md`.
+Main workspaces: waves 1–8 built. Remaining objective work: SLO tuning/rerun (or accept measured
+limits), live app/browser walks (workflow agent step, MCP connection flow, model provider parity),
+pre-existing repo-wide `verify`/check baseline decisions, final goal closure.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
