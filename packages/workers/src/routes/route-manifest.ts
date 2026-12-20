@@ -390,8 +390,9 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
     resolveSlug: false,
     forwardSessionId: false,
   },
-  // --- MCP endpoint: anonymous-capable (publishable-key tools); the caller's bearer token is forwarded so the
-  //     origin can enforce actor permissions and org membership. The path constant is the one source. ---
+  // --- MCP endpoint: the caller's bearer is forwarded so the origin can resolve an external connection credential
+  //     (`nmec_`, connection-only — never a user JWT or publishable key) and enforce its explicit grants. The path
+  //     constant is the one source. ---
   {
     method: POST,
     pattern: new RegExp(`^${MCP_ENDPOINT_PATH}/?$`),

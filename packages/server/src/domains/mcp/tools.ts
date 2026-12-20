@@ -16,9 +16,12 @@ export const GENERIC_TOOL_INPUT_SCHEMA: McpToolInputSchema = {
   additionalProperties: true,
 };
 
-export function capabilityTools(registry: CapabilityRegistry): McpTool[] {
+export function capabilityTools(
+  registry: CapabilityRegistry,
+  names: readonly string[] = registry.names(),
+): McpTool[] {
   const tools: McpTool[] = [];
-  for (const name of registry.names()) {
+  for (const name of names) {
     const definition = registry.definition(name);
     // `names()` and `definition()` read the same map: a missing definition is unreachable, and
     // skipping (rather than asserting) keeps the loop total if the registry ever changes that.
