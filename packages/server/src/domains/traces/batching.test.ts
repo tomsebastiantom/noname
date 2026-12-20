@@ -129,6 +129,100 @@ describe("trace store batching", () => {
     await store.close();
   });
 
+  it("close waits for an in-flight write and then flushes a buffered span", async () => {
+    let releaseFirst!: () => void;
+    const firstWrite = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let calls = 0;
+    const append = vi.fn(async (_observations: readonly TraceObservation[]) => {
+      calls += 1;
+      if (calls === 1) await firstWrite;
+    });
+    const store = createTraceStore({
+      sink: { append } satisfies TraceSink,
+      clock: clockAt("2026-12-19T12:00:00.000Z"),
+      batchSize: 1,
+      flushIntervalMs: 0,
+    });
+
+    await endStep(store); // starts append1 and holds it
+    await endStep(store); // buffered; its auto-flush waits for append1
+    const closing = store.close();
+    releaseFirst();
+    await closing;
+
+    expect(append).toHaveBeenCalledTimes(2);
+    const secondBatch = append.mock.calls[1] as [readonly TraceObservation[]] | undefined;
+    expect(secondBatch?.[0].length).toBe(1);
+    expect(store.pendingCount()).toBe(0);
+  });
+
+  it("makes concurrent flush callers wait for every queued batch", async () => {
+    let releaseFirst!: () => void;
+    const firstWrite = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let calls = 0;
+    const append = vi.fn(async (_observations: readonly TraceObservation[]) => {
+      calls += 1;
+      if (calls === 1) await firstWrite;
+    });
+    const store = createTraceStore({
+      sink: { append } satisfies TraceSink,
+      clock: clockAt("2026-12-19T12:00:00.000Z"),
+      batchSize: 100,
+      flushIntervalMs: 0,
+    });
+
+    const first = await endStep(store);
+    const firstFlush = store.flush();
+    const second = await endStep(store);
+    const secondFlush = store.flush();
+    releaseFirst();
+    await Promise.all([firstFlush, secondFlush]);
+
+    expect(append).toHaveBeenCalledTimes(2);
+    const firstBatch = append.mock.calls[0] as [readonly TraceObservation[]] | undefined;
+    const secondBatch = append.mock.calls[1] as [readonly TraceObservation[]] | undefined;
+    expect(firstBatch?.[0]).toEqual([first]);
+    expect(secondBatch?.[0]).toEqual([second]);
+    expect(store.pendingCount()).toBe(0);
+  });
+
+  it("retries a background flush failure while close waits and reports it once", async () => {
+    let rejectFirst!: (cause: Error) => void;
+    const firstWrite = new Promise<void>((_resolve, reject) => {
+      rejectFirst = reject;
+    });
+    let calls = 0;
+    const append = vi.fn(async (_observations: readonly TraceObservation[]) => {
+      calls += 1;
+      if (calls === 1) await firstWrite;
+    });
+    const errors = vi.fn();
+    const store = createTraceStore({
+      sink: { append } satisfies TraceSink,
+      clock: clockAt("2026-12-19T12:00:00.000Z"),
+      batchSize: 1,
+      flushIntervalMs: 0,
+      onError: errors,
+    });
+
+    const first = await endStep(store); // background append1 is in flight
+    const second = await endStep(store); // buffered; its auto-flush waits
+    const closing = store.close();
+    rejectFirst(new Error("clickhouse down"));
+    await closing;
+
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(errors.mock.calls[0]?.[0]).toMatchObject({ operation: "flush" });
+    expect(append).toHaveBeenCalledTimes(2);
+    const retriedBatch = append.mock.calls[1] as [readonly TraceObservation[]] | undefined;
+    expect(retriedBatch?.[0]).toEqual([first, second]);
+    expect(store.pendingCount()).toBe(0);
+  });
+
   it("closes by flushing the remainder and is idempotent", async () => {
     const append = vi.fn(async (_observations: readonly TraceObservation[]) => {});
     const store = createTraceStore({

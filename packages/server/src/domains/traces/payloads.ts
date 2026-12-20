@@ -71,7 +71,11 @@ export function validateTracePolicy(policy: TracePolicy): TracePolicy {
   ) {
     throw traceError("TRACE_INVALID_POLICY", "retentionDays must be an integer in 1..3650");
   }
-  if (!policy.retentionPolicy.trim() || policy.retentionPolicy.length > 64) {
+  if (
+    typeof policy.retentionPolicy !== "string" ||
+    !policy.retentionPolicy.trim() ||
+    policy.retentionPolicy.length > 64
+  ) {
     throw traceError("TRACE_INVALID_POLICY", "retentionPolicy must be 1..64 characters");
   }
   if (!Array.isArray(policy.redactKeys) || policy.redactKeys.length > 100) {
@@ -95,9 +99,10 @@ export function resolveTracePolicy(overrides?: Partial<TracePolicy>): TracePolic
     retentionPolicy:
       overrides?.retentionPolicy === undefined
         ? DEFAULT_TRACE_POLICY.retentionPolicy
-        : overrides.retentionPolicy.trim(),
+        : overrides.retentionPolicy,
   };
-  return validateTracePolicy(policy);
+  validateTracePolicy(policy);
+  return { ...policy, retentionPolicy: policy.retentionPolicy.trim() };
 }
 
 function payloadMarker(
@@ -215,6 +220,26 @@ export function prepareTraceMetadata(
   if (!metadata || Object.keys(metadata).length === 0) return "{}";
   if (policy.mode === "none") return payloadMarker("policy", null, null);
   const text = stringifyJsonSafe(metadata, {
+    redactKey:
+      policy.mode === "full" ? undefined : (key: string) => isSensitiveTraceKey(key, policy),
+  });
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > policy.maxInlineBytes) {
+    return payloadMarker("inline_limit", sha256Hex(text), bytes);
+  }
+  return text;
+}
+
+/**
+ * Usage `raw` is provider metadata, not an args/result blob, but it is still caller-supplied
+ * JSON. Apply the same redaction and byte bound so it cannot bypass the payload policy. There is
+ * no object-store reference column for usage raw, so oversized content becomes a hash/size
+ * marker (`inline_limit`) instead of an inline blob.
+ */
+export function prepareTraceUsageRaw(raw: unknown, policy: TracePolicy): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (policy.mode === "none") return payloadMarker("policy", null, null);
+  const text = stringifyJsonSafe(raw, {
     redactKey:
       policy.mode === "full" ? undefined : (key: string) => isSensitiveTraceKey(key, policy),
   });

@@ -41,6 +41,13 @@ export function normalizeTraceContext(context: TraceContext): TraceContext {
   if (parentRunId && parentRunId === runId) {
     throw traceError("TRACE_INVALID_PARENT_RUN", "A run cannot be its own parent", { runId });
   }
+  if (!parentRunId && runId !== rootRunId) {
+    throw traceError(
+      "TRACE_INVALID_CONTEXT",
+      "A root run must have runId equal to rootRunId; supply parentRunId for a child run",
+      { runId, rootRunId },
+    );
+  }
   return { traceId, spanId, parentSpanId, runId, rootRunId, parentRunId };
 }
 

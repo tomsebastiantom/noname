@@ -1,9 +1,10 @@
-import { stringifyJsonSafe } from "./json";
+import { DEFAULT_TRACE_POLICY, prepareTraceUsageRaw } from "./payloads";
 import {
   type NormalizedTokenUsage,
   TOKEN_USAGE_FIELDS,
   type TokenUsageField,
   type TokenUsageInput,
+  type TracePolicy,
 } from "./types";
 import { traceError } from "./validation";
 
@@ -38,7 +39,10 @@ function costMicros(value: unknown): number | null {
  * is not derived from input + output — providers differ on whether cached tokens are included,
  * and a derived total would silently disagree with the provider's accounting.
  */
-export function normalizeTokenUsage(input?: TokenUsageInput | null): NormalizedTokenUsage {
+export function normalizeTokenUsage(
+  input?: TokenUsageInput | null,
+  policy: TracePolicy = DEFAULT_TRACE_POLICY,
+): NormalizedTokenUsage {
   const source = input ?? {};
   const inputTokens = usageCount(source.input, "input");
   const outputTokens = usageCount(source.output, "output");
@@ -66,6 +70,6 @@ export function normalizeTokenUsage(input?: TokenUsageInput | null): NormalizedT
     unknownFields: [...unknownFields],
     costMicros: micros,
     costUnknown: source.costUnknown === true || micros === null,
-    rawJson: source.raw === null || source.raw === undefined ? null : stringifyJsonSafe(source.raw),
+    rawJson: prepareTraceUsageRaw(source.raw, policy),
   };
 }

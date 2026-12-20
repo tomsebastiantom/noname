@@ -39,6 +39,11 @@ interface StartedSpanState {
   startedAt: Date;
   attributes: ResolvedTraceAttributes;
   closing: boolean;
+  key: string;
+}
+
+function spanKey(orgId: string, context: TraceContext): string {
+  return `${orgId}:${context.traceId}:${context.spanId}`;
 }
 
 function validatePositiveInteger(
@@ -133,7 +138,11 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
     return resolveTracePolicy(undefined);
   };
 
-  const spans = new Map<TraceSpanHandle, StartedSpanState>();
+  // Handles are weakly held so a parked span (a handle the caller dropped after persisting its
+  // ref) can be collected instead of living forever in the store. Duplicate-open detection uses
+  // WeakRefs, so it never keeps a handle alive either.
+  const spans = new WeakMap<TraceSpanHandle, StartedSpanState>();
+  const activeSpanKeys = new Map<string, WeakRef<TraceSpanHandle>>();
   const closedHandles = new WeakSet<TraceSpanHandle>();
   const pending = new Set<Promise<unknown>>();
 
@@ -184,6 +193,13 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
     if (state.buffer.length >= triggerAt) triggerAutoFlush();
   }
 
+  function pruneDeadActiveKeys(): void {
+    if (activeSpanKeys.size <= 1024) return;
+    for (const [key, ref] of activeSpanKeys) {
+      if (ref.deref() === undefined) activeSpanKeys.delete(key);
+    }
+  }
+
   function makeHandle(
     orgId: string,
     context: TraceContext,
@@ -191,6 +207,16 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
     startedAt: Date,
     attributes: ResolvedTraceAttributes,
   ): TraceSpanHandle {
+    const key = spanKey(orgId, context);
+    if (activeSpanKeys.get(key)?.deref()) {
+      throw traceError(
+        "TRACE_SPAN_ALREADY_OPEN",
+        "A span with this traceId/spanId is already open in this store",
+        { traceId: context.traceId, spanId: context.spanId },
+        409,
+      );
+    }
+    pruneDeadActiveKeys();
     const stateForHandle: StartedSpanState = {
       orgId,
       context,
@@ -198,6 +224,7 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
       startedAt,
       attributes,
       closing: false,
+      key,
     };
     const handle: TraceSpanHandle = Object.freeze({
       orgId,
@@ -214,6 +241,7 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
       }),
     });
     spans.set(handle, stateForHandle);
+    activeSpanKeys.set(key, new WeakRef(handle));
     return handle;
   }
 
@@ -254,7 +282,8 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
     const attributes = resolveTraceAttributes(patch, started.attributes);
     assertTraceKindFields(started.kind, attributes, started.context.spanId);
     const policy = policyForOrg(started.orgId);
-    const outcome = outcomeFields(patch);
+    const error = normalizeSpanError(patch.error);
+    const outcome = outcomeFields(patch, error !== null);
     if (outcome.approvalDecision) {
       if (started.kind !== "approval") {
         throw traceError(
@@ -269,8 +298,7 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
         });
       }
     }
-    const usage = normalizeTokenUsage(patch.usage);
-    const error = normalizeSpanError(patch.error);
+    const usage = normalizeTokenUsage(patch.usage, policy);
     const base = {
       orgId: started.orgId,
       traceId: started.context.traceId,
@@ -334,10 +362,17 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
     started.closing = true;
     const promise = (async () => {
       try {
-        return await buildAndEnqueue(started, input ?? {});
-      } finally {
+        const observation = await buildAndEnqueue(started, input ?? {});
         spans.delete(handle);
+        const active = activeSpanKeys.get(started.key);
+        if (!active || active.deref() === handle) activeSpanKeys.delete(started.key);
         closedHandles.add(handle);
+        return observation;
+      } catch (cause) {
+        // A rejected build/enqueue is recoverable: the span stays open so the caller can fix
+        // the field and close it again. Only a successful close removes it.
+        started.closing = false;
+        throw cause;
       }
     })();
     pending.add(promise);
@@ -348,15 +383,9 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
     return promise;
   }
 
-  function flush(): Promise<void> {
-    const current = state.flushing;
-    if (current) {
-      return current.then(() => (state.buffer.length > 0 ? flush() : undefined));
-    }
-    const batch = state.buffer;
-    if (batch.length === 0) return Promise.resolve();
-    state.buffer = [];
-    const run = Promise.resolve()
+  function startFlush(batch: TraceObservation[]): Promise<void> {
+    let run!: Promise<void>;
+    run = Promise.resolve()
       .then(() => sink.append(batch))
       .catch((cause: unknown) => {
         const restored = batch.concat(state.buffer);
@@ -368,10 +397,43 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
         throw cause;
       })
       .finally(() => {
-        state.flushing = null;
+        if (state.flushing === run) state.flushing = null;
       });
     state.flushing = run;
     return run;
+  }
+
+  /**
+   * Drain until the buffer is empty and no write is in flight.
+   *
+   * A failure of a flush that was already in flight when this call arrived is retried here: the
+   * failed batch was restored, and the caller (close, or an explicit flush) waits for the retry.
+   * A failure of a write this call started propagates with its batch restored for the next call.
+   */
+  async function flush(): Promise<void> {
+    let unmetError: unknown;
+    for (;;) {
+      const active = state.flushing;
+      if (active) {
+        try {
+          await active;
+          unmetError = undefined;
+        } catch (cause) {
+          unmetError = cause;
+        }
+        continue;
+      }
+      if (state.buffer.length === 0) {
+        if (unmetError !== undefined) throw unmetError;
+        return;
+      }
+      // A fresh write will supersede the prior failure; do not report the recovered failure
+      // after the restored buffer lands.
+      unmetError = undefined;
+      const batch = state.buffer;
+      state.buffer = [];
+      await startFlush(batch);
+    }
   }
 
   function close(): Promise<void> {

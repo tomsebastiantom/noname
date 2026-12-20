@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveTracePolicy } from "./payloads";
 import { TOKEN_USAGE_FIELDS } from "./types";
 import { normalizeTokenUsage } from "./usage";
 
@@ -63,6 +64,44 @@ describe("normalized token usage", () => {
     const usage = normalizeTokenUsage({ raw: cyclic });
     expect(usage.rawJson).toContain('"tokens":"3"');
     expect(usage.rawJson).toContain('"self":"[Circular]"');
+  });
+
+  it("redacts sensitive raw usage keys like any other payload", () => {
+    const usage = normalizeTokenUsage({
+      raw: {
+        input_tokens: 10,
+        apiKey: "sk-secret",
+        access_token: "tok",
+        max_tokens: 500,
+      },
+    });
+    expect(JSON.parse(String(usage.rawJson))).toEqual({
+      input_tokens: 10,
+      apiKey: "[REDACTED]",
+      access_token: "[REDACTED]",
+      max_tokens: 500,
+    });
+  });
+
+  it("bounds oversized raw usage with a hash/size marker instead of inlining it", () => {
+    const usage = normalizeTokenUsage(
+      { raw: { detail: "x".repeat(200), password: "secret" } },
+      resolveTracePolicy({ maxInlineBytes: 64 }),
+    );
+    const raw = JSON.parse(String(usage.rawJson));
+    expect(raw).toMatchObject({ _trace_omitted: "inline_limit" });
+    expect(usage.rawJson).not.toContain("secret");
+    expect(usage.rawJson).not.toContain("xxxxxxxx");
+    expect(raw.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(raw.bytes).toBeGreaterThan(64);
+  });
+
+  it("respects a none-mode policy for raw usage", () => {
+    const usage = normalizeTokenUsage(
+      { raw: { input_tokens: 10 } },
+      resolveTracePolicy({ mode: "none" }),
+    );
+    expect(JSON.parse(String(usage.rawJson))).toEqual({ _trace_omitted: "policy" });
   });
 
   it("rejects negative, fractional and non-numeric counts", () => {

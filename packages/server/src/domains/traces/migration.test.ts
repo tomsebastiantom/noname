@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { readMigrations } from "../analytics/adapters/clickhouse-migrations";
+import { toClickHouseTraceRow } from "./adapters/clickhouse";
+import { createTraceContext } from "./context";
+import { createTraceStore } from "./store";
+import type { TraceObservation } from "./types";
 
 const sql = readFileSync(
   new URL("../../../clickhouse/migrations/0003_trace_observations.sql", import.meta.url),
@@ -17,6 +21,7 @@ const REQUIRED_COLUMNS = [
   "root_run_id",
   "parent_run_id",
   "kind",
+  "name",
   "status",
   "agent_type",
   "registered_agent_id",
@@ -36,6 +41,7 @@ const REQUIRED_COLUMNS = [
   "tokens_unknown",
   "usage_cost_micros",
   "usage_cost_unknown",
+  "usage_raw",
   "finish_reason",
   "stop_reason",
   "tool_name",
@@ -64,7 +70,43 @@ const REQUIRED_COLUMNS = [
   "retention_days",
   "expires_at",
   "metadata_json",
+  "ingested_at",
 ];
+
+const RUN = "11111111-1111-4111-8111-111111111111";
+
+function sqlColumns(): string[] {
+  return sql.split("\n").flatMap((line) => {
+    const match = /^ {2}([a-z_][a-z0-9_]*)\s+/.exec(line);
+    return match?.[1] ? [match[1]] : [];
+  });
+}
+
+async function writtenRowKeys(): Promise<Set<string>> {
+  const observations: TraceObservation[] = [];
+  const store = createTraceStore({
+    sink: {
+      append: async (items) => {
+        observations.push(...items);
+      },
+    },
+    clock: () => new Date("2026-12-19T12:00:00.000Z"),
+    flushIntervalMs: 0,
+  });
+  const context = createTraceContext({ runId: RUN, rootRunId: RUN });
+  const handle = store.startSpan({
+    orgId: "org-1",
+    context,
+    kind: "model_attempt",
+    provider: "openai",
+    model: "gpt-x",
+  });
+  await handle.end({ usage: { input: 1 }, args: { prompt: "hi" } });
+  await store.flush();
+  const observation = observations[0];
+  if (!observation) throw new Error("sample observation was not written");
+  return new Set(Object.keys(toClickHouseTraceRow(observation)));
+}
 
 describe("0003 trace observations migration", () => {
   it("creates a dedicated MergeTree table, never the 90-day analytics table", () => {
@@ -82,7 +124,7 @@ describe("0003 trace observations migration", () => {
   });
 
   it("uses org + trace/run + time in the sort key and an expiry-based TTL", () => {
-    expect(sql).toContain("ENGINE = MergeTree()");
+    expect(sql).toContain("ENGINE = ReplacingMergeTree(ingested_at)");
     expect(sql).toContain("PARTITION BY toYYYYMM(started_at)");
     expect(sql).toContain("ORDER BY (org_id, trace_id, run_id, started_at, span_id)");
     expect(sql).toContain("TTL expires_at");
@@ -90,6 +132,16 @@ describe("0003 trace observations migration", () => {
     expect(sql).toContain("started_at           DateTime64(3, 'UTC')");
     expect(sql).toContain("tokens_unknown       Array(String)");
     expect(sql).toContain("approval_id          Nullable(UUID)");
+  });
+
+  it("declares every key the adapter writes and no column without a writer or a server default", async () => {
+    const written = await writtenRowKeys();
+    const columns = new Set(sqlColumns());
+    expect([...written].filter((key) => !columns.has(key))).toEqual([]);
+    const serverDefaults = new Set(["ingested_at"]);
+    expect(
+      [...columns].filter((column) => !written.has(column) && !serverDefaults.has(column)),
+    ).toEqual([]);
   });
 
   it("is picked up by the deploy migration loader in lexical order", () => {

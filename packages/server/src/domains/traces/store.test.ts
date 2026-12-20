@@ -143,9 +143,11 @@ describe("trace span construction", () => {
       batchSize: 50,
       flushIntervalMs: 0,
     });
-    const context = rootContext();
-
-    const model = store.startSpan({ orgId: "org-1", context, kind: "model_attempt" });
+    const model = store.startSpan({
+      orgId: "org-1",
+      context: rootContext(),
+      kind: "model_attempt",
+    });
     const modelObservation = await model.end({
       provider: "openai",
       model: "gpt-x",
@@ -167,12 +169,20 @@ describe("trace span construction", () => {
     expect(modelObservation.usage).toMatchObject({ input: 10, output: 5, total: 15, cacheRead: 2 });
     expect(modelObservation.usage.unknownFields).toEqual(["cacheWrite", "reasoning"]);
 
-    const modelMissing = store.startSpan({ orgId: "org-1", context, kind: "model_attempt" });
+    const modelMissing = store.startSpan({
+      orgId: "org-1",
+      context: rootContext(),
+      kind: "model_attempt",
+    });
     await expect(modelMissing.end({ model: "gpt-x" })).rejects.toMatchObject({
       code: "TRACE_SPAN_FIELD_REQUIRED",
     });
 
-    const tool = store.startSpan({ orgId: "org-1", context, kind: "tool_call" });
+    const tool = store.startSpan({
+      orgId: "org-1",
+      context: rootContext(),
+      kind: "tool_call",
+    });
     const toolObservation = await tool.end({
       toolName: "documents.update",
       toolVersion: "1.2.0",
@@ -202,7 +212,7 @@ describe("trace span construction", () => {
 
     const approval = store.startSpan({
       orgId: "org-1",
-      context,
+      context: rootContext(),
       kind: "approval",
       approvalId: APPROVAL,
       toolCallId: "call_123",
@@ -213,15 +223,78 @@ describe("trace span construction", () => {
     });
     expect(approvalObservation.approvalDecision).toBe("approved");
 
-    const approvalMissing = store.startSpan({ orgId: "org-1", context, kind: "approval" });
+    const approvalMissing = store.startSpan({
+      orgId: "org-1",
+      context: rootContext(),
+      kind: "approval",
+    });
     await expect(approvalMissing.end({ status: "ok" })).rejects.toMatchObject({
       code: "TRACE_SPAN_FIELD_REQUIRED",
     });
 
-    const wrongKind = store.startSpan({ orgId: "org-1", context, kind: "step" });
+    const missingToolCall = store.startSpan({
+      orgId: "org-1",
+      context: rootContext(),
+      kind: "approval",
+      approvalId: APPROVAL,
+    });
+    await expect(missingToolCall.end({ status: "ok" })).rejects.toMatchObject({
+      code: "TRACE_SPAN_FIELD_REQUIRED",
+    });
+
+    const wrongKind = store.startSpan({
+      orgId: "org-1",
+      context: rootContext(),
+      kind: "step",
+    });
     await expect(wrongKind.end({ approvalDecision: "approved" })).rejects.toMatchObject({
       code: "TRACE_INVALID_APPROVAL_DECISION",
     });
+  });
+
+  it("keeps a span open after a rejected close so the caller can fix it and retry", async () => {
+    const clock = makeClock("2026-12-19T12:00:00.000Z");
+    const { sink } = makeSink();
+    const store = createTraceStore({
+      sink,
+      clock: clock.now,
+      batchSize: 50,
+      flushIntervalMs: 0,
+    });
+    const handle = store.startSpan({
+      orgId: "org-1",
+      context: rootContext(),
+      kind: "model_attempt",
+    });
+
+    await expect(handle.end({ model: "gpt-x" })).rejects.toMatchObject({
+      code: "TRACE_SPAN_FIELD_REQUIRED",
+    });
+    expect(store.pendingCount()).toBe(0);
+
+    clock.set("2026-12-19T12:00:02.000Z");
+    const observation = await handle.end({
+      provider: "openai",
+      model: "gpt-x",
+      status: "ok",
+    });
+    expect(observation.provider).toBe("openai");
+    expect(observation.durationMs).toBe(2000);
+    expect(store.pendingCount()).toBe(1);
+    await expect(handle.end()).rejects.toMatchObject({ code: "TRACE_SPAN_ALREADY_CLOSED" });
+  });
+
+  it("rejects opening the same span id twice in one store", async () => {
+    const clock = makeClock("2026-12-19T12:00:00.000Z");
+    const { sink } = makeSink();
+    const store = createTraceStore({ sink, clock: clock.now, flushIntervalMs: 0 });
+    const context = rootContext();
+    const first = store.startSpan({ orgId: "org-1", context, kind: "step" });
+
+    expect(() => store.startSpan({ orgId: "org-1", context, kind: "step" })).toThrowError(
+      /already open/,
+    );
+    await first.end();
   });
 
   it("rejects double close, foreign handles and use after close", async () => {
@@ -276,6 +349,17 @@ describe("trace span construction", () => {
     expect(observation.endedAt).toEqual(observation.startedAt);
   });
 
+  it("treats an empty error string as no error when choosing the status", async () => {
+    const clock = makeClock("2026-12-19T12:00:00.000Z");
+    const { sink } = makeSink();
+    const store = createTraceStore({ sink, clock: clock.now, flushIntervalMs: 0 });
+    const observation = await store
+      .startSpan({ orgId: "org-1", context: rootContext(), kind: "step" })
+      .end({ error: "" });
+    expect(observation.status).toBe("ok");
+    expect(observation.error).toBeNull();
+  });
+
   it("resumes a persisted span ref in another store with its real start time and identity", async () => {
     const clockA = makeClock("2026-12-19T12:00:00.000Z");
     const sinkA = makeSink();
@@ -306,6 +390,7 @@ describe("trace span construction", () => {
       flushIntervalMs: 0,
     });
     const resumed = storeB.resumeSpan(persisted);
+    expect(() => storeB.resumeSpan(persisted)).toThrowError(/already open/);
     expect(resumed.startedAt).toEqual(new Date("2026-12-19T12:00:00.000Z"));
     clockB.set("2026-12-19T12:00:07.000Z");
     const observation = await resumed.end({
@@ -338,12 +423,11 @@ describe("trace span construction", () => {
       flushIntervalMs: 0,
       policy: (orgId) => (orgId === "org-raw" ? { mode: "full" } : { mode: "redacted" }),
     });
-    const context = rootContext();
     const redacted = await store
-      .startSpan({ orgId: "org-safe", context, kind: "tool_call", toolName: "x" })
+      .startSpan({ orgId: "org-safe", context: rootContext(), kind: "tool_call", toolName: "x" })
       .end({ args: { password: "secret" } });
     const full = await store
-      .startSpan({ orgId: "org-raw", context, kind: "tool_call", toolName: "x" })
+      .startSpan({ orgId: "org-raw", context: rootContext(), kind: "tool_call", toolName: "x" })
       .end({ args: { password: "secret" } });
 
     expect(JSON.parse(redacted.args.inlineJson)).toEqual({ password: "[REDACTED]" });

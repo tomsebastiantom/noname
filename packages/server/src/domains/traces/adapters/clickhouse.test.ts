@@ -1,3 +1,4 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTraceStore } from "../store";
 import type { TraceObservation, TraceSink } from "../types";
@@ -25,6 +26,12 @@ const AGENT = "33333333-3333-4333-8333-333333333333";
 const APPROVAL = "44444444-4444-4444-8444-444444444444";
 const TRACE = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const PARENT_SPAN = "2222222222222222";
+
+function createStorage() {
+  return createClickHouseTraceStorage({
+    client: clickhouseClient as unknown as ClickHouseClient,
+  });
+}
 
 interface ClockState {
   current: Date;
@@ -213,7 +220,7 @@ describe("ClickHouse trace storage", () => {
 
   it("appends a batch with one insert and does no DDL", async () => {
     const observations = await buildSamples();
-    const storage = createClickHouseTraceStorage({ client: clickhouseClient as never });
+    const storage = createStorage();
     await storage.append(observations);
 
     expect(clickhouseClient.insert).toHaveBeenCalledTimes(1);
@@ -230,7 +237,7 @@ describe("ClickHouse trace storage", () => {
   });
 
   it("skips the insert for an empty batch", async () => {
-    const storage = createClickHouseTraceStorage({ client: clickhouseClient as never });
+    const storage = createStorage();
     await storage.append([]);
     expect(clickhouseClient.insert).not.toHaveBeenCalled();
   });
@@ -240,7 +247,7 @@ describe("ClickHouse trace storage", () => {
     clickhouseClient.query.mockResolvedValue({
       json: vi.fn(async () => observations.map(toClickHouseTraceRow)),
     });
-    const storage = createClickHouseTraceStorage({ client: clickhouseClient as never });
+    const storage = createStorage();
 
     const result = await storage.listTraceSpans("org-1", TRACE, { limit: 5 });
     expect(result).toEqual(observations);
@@ -250,6 +257,7 @@ describe("ClickHouse trace storage", () => {
       format: string;
     };
     expect(call.query).toContain("FROM trace_observations");
+    expect(call.query).toContain("FROM trace_observations FINAL");
     expect(call.query).toContain("WHERE org_id = {orgId:String} AND trace_id = {traceId:String}");
     expect(call.query).toContain("ORDER BY started_at ASC, span_id ASC");
     expect(call.query).toContain("LIMIT {limit:UInt32}");
@@ -263,13 +271,14 @@ describe("ClickHouse trace storage", () => {
     clickhouseClient.query.mockResolvedValue({
       json: vi.fn(async () => [toClickHouseTraceRow(observations[0] as TraceObservation)]),
     });
-    const storage = createClickHouseTraceStorage({ client: clickhouseClient as never });
+    const storage = createStorage();
 
     await expect(storage.listRunSpans("org-1", RUN)).resolves.toHaveLength(1);
     const call = clickhouseClient.query.mock.calls[0]?.[0] as {
       query: string;
       query_params: Record<string, unknown>;
     };
+    expect(call.query).toContain("FROM trace_observations FINAL");
     expect(call.query).toContain("WHERE org_id = {orgId:String} AND run_id = {runId:UUID}");
     expect(call.query_params).toEqual({
       orgId: "org-1",
@@ -282,7 +291,7 @@ describe("ClickHouse trace storage", () => {
   });
 
   it("rejects invalid ids, limits and stored schema versions", async () => {
-    const storage = createClickHouseTraceStorage({ client: clickhouseClient as never });
+    const storage = createStorage();
     await expect(storage.listTraceSpans("org-1", "bad")).rejects.toMatchObject({
       code: "TRACE_INVALID_ID",
     });
@@ -293,9 +302,36 @@ describe("ClickHouse trace storage", () => {
       code: "TRACE_INVALID_LIMIT",
     });
     expect(() => fromClickHouseTraceRow({ schema_version: 2, org_id: "org-1" })).toThrowError(
-      /Unsupported trace observation schema version/,
+      /schema_version/,
     );
     expect(clickhouseClient.query).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing or mistyped stored fields instead of inventing defaults", async () => {
+    const [observation] = await buildSamples();
+    const row = toClickHouseTraceRow(observation as TraceObservation);
+    const missingDuration = { ...row };
+    delete missingDuration.duration_ms;
+    const badRows: Record<string, Record<string, unknown>> = {
+      "missing duration": missingDuration,
+      "empty org": { ...row, org_id: "" },
+      "null attempt": { ...row, attempt: null },
+      "negative duration": { ...row, duration_ms: -1 },
+      "bad timestamp": { ...row, started_at: "not-a-timestamp" },
+      "null metadata": { ...row, metadata_json: null },
+      "unknown schema": { ...row, schema_version: 2 },
+      "bad token array": { ...row, tokens_unknown: ["nope"] },
+      "bad kind": { ...row, kind: "mystery" },
+    };
+    for (const [label, bad] of Object.entries(badRows)) {
+      let caught: unknown;
+      try {
+        fromClickHouseTraceRow(bad);
+      } catch (cause) {
+        caught = cause;
+      }
+      expect(caught, label).toMatchObject({ code: "TRACE_INVALID_STORED_ROW" });
+    }
   });
 
   it("treats ClickHouse's string booleans and numbers in rows correctly", () => {

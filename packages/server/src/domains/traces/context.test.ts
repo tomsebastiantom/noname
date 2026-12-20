@@ -29,7 +29,7 @@ describe("trace context", () => {
   });
 
   it("makes a child span inherit the trace and run and points at the parent span", () => {
-    const parent = createTraceContext({ runId: RUN, rootRunId: ROOT });
+    const parent = createTraceContext({ runId: RUN, rootRunId: RUN });
     const child = createChildSpanContext(parent);
 
     expect(child.traceId).toBe(parent.traceId);
@@ -121,5 +121,19 @@ describe("trace context", () => {
     expect(() => createChildRunContext(parent, ROOT)).toThrowError(
       /A child run must have a different runId/,
     );
+  });
+
+  it("rejects a non-root run without a parent run id", () => {
+    expect(() => createTraceContext({ runId: RUN, rootRunId: ROOT })).toThrowError(
+      /A root run must have runId equal to rootRunId/,
+    );
+    expect(() =>
+      normalizeTraceContext({
+        traceId: TRACE,
+        spanId: SPAN,
+        runId: RUN,
+        rootRunId: ROOT,
+      }),
+    ).toThrowError(/A root run must have runId equal to rootRunId/);
   });
 });

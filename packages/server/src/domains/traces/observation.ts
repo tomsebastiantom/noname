@@ -59,7 +59,11 @@ function uuidAttribute(
   previous: string | null,
 ): string | null {
   if (value === undefined) return previous;
-  if (value === null || value.trim() === "") return null;
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    throw traceError("TRACE_INVALID_ATTRIBUTE", `${field} must be a UUID string`, { field });
+  }
+  if (value.trim() === "") return null;
   return normalizeUuid(value, field);
 }
 
@@ -101,12 +105,21 @@ export function resolveTraceAttributes(
       field: "maxAttempts",
     });
   }
-  const retryOfSpanId =
-    input.retryOfSpanId === undefined
-      ? previous.retryOfSpanId
-      : input.retryOfSpanId === null || input.retryOfSpanId.trim() === ""
-        ? null
-        : normalizeSpanId(input.retryOfSpanId, "retryOfSpanId");
+  let retryOfSpanId: string | null;
+  const retryInput = input.retryOfSpanId;
+  if (retryInput === undefined) {
+    retryOfSpanId = previous.retryOfSpanId;
+  } else if (retryInput === null) {
+    retryOfSpanId = null;
+  } else if (typeof retryInput !== "string") {
+    throw traceError("TRACE_INVALID_ATTRIBUTE", "retryOfSpanId must be a span id string", {
+      field: "retryOfSpanId",
+    });
+  } else if (retryInput.trim() === "") {
+    retryOfSpanId = null;
+  } else {
+    retryOfSpanId = normalizeSpanId(retryInput, "retryOfSpanId");
+  }
   return {
     name: stringAttribute(input.name, "name", 256, previous.name),
     agentType: stringAttribute(input.agentType, "agentType", 128, previous.agentType),
@@ -152,10 +165,11 @@ export function normalizeSpanError(input: TraceSpanErrorInput | undefined): Trac
   if (input instanceof Error) {
     return {
       type: truncateText(input.name || "Error", 128),
-      message: truncateText(input.message, 4000),
+      message: input.message ? truncateText(input.message, 4000) : null,
     };
   }
   if (typeof input === "string") {
+    if (!input.trim()) return null;
     return { type: null, message: truncateText(input, 4000) };
   }
   if (typeof input === "object") {
@@ -167,7 +181,7 @@ export function normalizeSpanError(input: TraceSpanErrorInput | undefined): Trac
       typeof input.message === "string" && input.message.trim()
         ? truncateText(input.message, 4000)
         : null;
-    return { type, message };
+    return type === null && message === null ? null : { type, message };
   }
   return null;
 }
@@ -206,6 +220,12 @@ export function assertTraceKindFields(
   if (kind === "approval" && !attributes.approvalId) {
     throw traceError("TRACE_SPAN_FIELD_REQUIRED", "approvalId is required for approval", {
       field: "approvalId",
+      kind,
+    });
+  }
+  if (kind === "approval" && !attributes.toolCallId) {
+    throw traceError("TRACE_SPAN_FIELD_REQUIRED", "toolCallId is required for approval", {
+      field: "toolCallId",
       kind,
     });
   }
@@ -314,13 +334,16 @@ export function buildTraceObservation(input: BuildTraceObservationInput): TraceO
 }
 
 /** Fields that an end patch carries beyond span attributes. */
-export function outcomeFields(input: TraceSpanEndInput): {
+export function outcomeFields(
+  input: TraceSpanEndInput,
+  errorPresent: boolean,
+): {
   status: TraceSpanStatus;
   finishReason: string | null;
   stopReason: string | null;
   approvalDecision: TraceApprovalDecision | null;
 } {
-  const status = input.status ?? (input.error ? "error" : "ok");
+  const status = input.status ?? (errorPresent ? "error" : "ok");
   return {
     status,
     finishReason: optionalText(input.finishReason, "finishReason", 128),

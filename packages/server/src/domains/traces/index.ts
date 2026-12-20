@@ -1,4 +1,12 @@
 export {
+  createClickHouseTraceStorage,
+  DEFAULT_TRACE_READ_LIMIT,
+  fromClickHouseTraceRow,
+  MAX_TRACE_READ_LIMIT,
+  TRACE_OBSERVATIONS_TABLE,
+  toClickHouseTraceRow,
+} from "./adapters/clickhouse";
+export {
   type CreateTraceContextInput,
   createChildRunContext,
   createChildSpanContext,

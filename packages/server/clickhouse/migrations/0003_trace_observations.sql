@@ -7,6 +7,10 @@
 -- prompts/results are offloaded to the object store; these rows keep only the reference and hash.
 -- `expires_at` is computed from the tenant retention policy so TTL is per row, not one fixed window.
 -- `trace_id`/`span_id` are W3C Trace Context hex ids (32/16 chars); run ids are run_refs UUIDs.
+-- Retry/dedup: a redelivered insert has the same traceId/runId/startedAt/spanId key, so
+-- ReplacingMergeTree(ingested_at) keeps only the newest copy on merge; readers use FINAL to
+-- collapse redeliveries immediately. Real attempts and retries have distinct span ids, so their
+-- rows never collapse into one another.
 CREATE TABLE IF NOT EXISTS trace_observations (
   schema_version       UInt8 DEFAULT 1,
   org_id               String,
@@ -85,7 +89,7 @@ CREATE TABLE IF NOT EXISTS trace_observations (
   -- key; trace lookup is the leading prefix. The month partition plus row TTL bounds retention.
   INDEX run_id_idx run_id TYPE bloom_filter(0.01) GRANULARITY 4
 )
-ENGINE = MergeTree()
+ENGINE = ReplacingMergeTree(ingested_at)
 PARTITION BY toYYYYMM(started_at)
 ORDER BY (org_id, trace_id, run_id, started_at, span_id)
 TTL expires_at
