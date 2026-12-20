@@ -100,16 +100,12 @@ export function agentExecutorBudget(
  *
  * The native loop is the only execute path for `orchestrate` runs; there is no framework
  * fallback and no selection switch (owner decision 2026-12-20: the legacy framework was removed completely).
- * Model configuration is `AGENT_PLANNER_MODEL` (or the older `AGENT_NATIVE_MODEL` spelling).
+ * Model configuration is `AGENT_PLANNER_MODEL` only (the removed aliases are ignored).
  */
 export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps): AgentExecutor {
   const env = deps.env ?? process.env;
   const executorBudget = deps.budget ?? deps.toolDeps.budget;
-  const modelSpec = (
-    env.AGENT_PLANNER_MODEL?.trim() ||
-    env.AGENT_NATIVE_MODEL?.trim() ||
-    "openai/gpt-4o-mini"
-  ).trim();
+  const modelSpec = (env.AGENT_PLANNER_MODEL?.trim() || "openai/gpt-4o-mini").trim();
   const parsedModel = parseModelSpec(modelSpec);
   const primarySpec = `${parsedModel.provider}/${parsedModel.model}`;
   const fallbackSpecs = envSpecs(env, "AGENT_NATIVE_FALLBACK_MODELS");

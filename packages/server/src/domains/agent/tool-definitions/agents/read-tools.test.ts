@@ -9,7 +9,7 @@ import {
 } from "../../capabilities/read-policy";
 import {
   AGENT_TOOL_IMPLEMENTATIONS,
-  type AgentToolFactory,
+  type AgentToolDefinitionFactory,
   REGISTERED_AGENT_TOOL_IDS,
 } from "../registry";
 import {
@@ -38,7 +38,7 @@ import {
  * `possibly undefined` under this repo's strict indexing, and a typo in a tool id would fail as "cannot read properties
  * of undefined" instead of naming the id.
  */
-function toolFactory(id: string): AgentToolFactory {
+function toolFactory(id: string): AgentToolDefinitionFactory {
   const factory = AGENT_TOOL_IMPLEMENTATIONS[id];
   if (!factory) throw new Error(`no implementation for tool ${id}`);
   return factory;

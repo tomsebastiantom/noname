@@ -456,9 +456,16 @@ type and untyped runs; `AGENT_NATIVE_LOOP` selection, the Mastra wrapper folder
 (`domains/agent/mastra/**`), the Mastra capability adapter, `@mastra/core` and its lockfile entry
 were removed; `MASTRA_PLANNER_MODEL` became `AGENT_PLANNER_MODEL`; agent-eval runs both fixture
 execution modes through the real native executor and implements live mode over the C1
-ModelGateway. Scoped evidence: agent+agent-eval+composition+guard suites 94 files/636 passed
-(17 DB-gated skipped), `agent:eval` fixture **13/13**, `pnpm -r typecheck` exit 0, changed-file
-biome clean, platform/encoding/silent-catch/layering guards green. Live smoke used
+ModelGateway. Scoped evidence after the review-fix round: agent+agent-eval+composition+guard
+suites **96 files passed / 4 skipped; 658 tests passed / 17 DB-gated skipped**, `agent:eval`
+fixture **13/13** (`first-slice@1.2.0`), `pnpm -r typecheck` exit 0, changed-file biome clean,
+platform/encoding/silent-catch/layering guards green. Review fixes: live observations no longer
+read fixture cost/retry metadata (mode-aware, telemetry emitted for parked/failed runs), one
+capability outcome policy (`executeCapabilityTool`) shared by the native loop and definition
+wrapper (native loop builds capability tools once; authority aborts preserved), `AGENT_PLANNER_MODEL`
+is the only model env (legacy aliases tested as ignored), suite version bumped to `1.2.0` for
+the `native-script` label, untyped stale allowlist ids filtered, and dead guard/registry aliases
+removed. Live smoke used
 `openai/openai/gpt-4o-mini` through the OpenRouter base URL (the committed `.env` value
 `openai/stealth/ox-alpha` returned 404 from the provider); three bounded cases ran with real
 tokens/latency, cost unknown (AI SDK does not price), and failed golden assertions due to

@@ -29,7 +29,7 @@ import { agentModule } from "../registry";
  * ways, and asserts that a registration naming a live-write tool is dropped by the catalogue ceiling.
  *
  * **Where this file is registered:** `tools/modules.ts` imports it and calls
- * `registerAgentModule(siteBuilderModule)` — the entry points (`executor.ts`, `mock-orchestrate.ts`) import that
+ * `registerAgentModule(siteBuilderModule)` — the entry points (`composition/agent-executors.ts`, `native/testing/mock-runner.ts`) import that
  * aggregator for the side effect. This file must never be imported by `registry.ts`: that closes the cycle
  * `registry → site-builder → registry`, and a top-level `agentModule(...)` would then read
  * `AGENT_TOOL_IMPLEMENTATIONS` in its temporal dead zone and throw `ReferenceError: Cannot access

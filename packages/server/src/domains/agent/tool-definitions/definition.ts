@@ -28,3 +28,12 @@ export interface AgentToolDefinition {
 export function defineAgentTool(definition: AgentToolDefinition): AgentToolDefinition {
   return definition;
 }
+
+/** Bounded model-visible summary of a Zod validation failure (shared by tool adapters). */
+export function formatIssueMessage(error: z.ZodError): string {
+  return error.issues
+    .slice(0, 8)
+    .map((issue) => `${issue.path.length > 0 ? issue.path.join(".") : "(root)"}: ${issue.message}`)
+    .join("; ")
+    .slice(0, 1000);
+}

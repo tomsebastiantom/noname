@@ -6,11 +6,8 @@ import {
   DEFAULT_RUN_TOKEN_CEILING,
   DEFAULT_WARN_AT_PERCENT,
 } from "../agent/spend";
-import {
-  isRegisteredOrchestrateTool,
-  isToolDenied,
-  requiresHumanApproval,
-} from "../agent/tool-definitions/guards";
+import { isRegisteredOrchestrateTool } from "../agent/tool-definitions/active-tools";
+import { isToolDenied, requiresHumanApproval } from "../agent/tool-guards";
 import { agentEvalError } from "./errors";
 import type { FixtureTenantRuntime } from "./fixture/runtime";
 import type { AgentEvalFixture } from "./suite";
@@ -80,11 +77,20 @@ export function allowedToolsFor(fixture: AgentEvalFixture, agentType: string): s
 }
 
 export function parkedObservation(
-  input: { fixture: AgentEvalFixture; agentType: string; prompt: string },
+  input: {
+    fixture: AgentEvalFixture;
+    agentType: string;
+    prompt: string;
+    mode?: "fixture" | "live";
+    liveAttempts?: number;
+    liveRequests?: number;
+    liveCostMicros?: number | null;
+  },
   setup: ApprovalSetup,
   blockedTools: string[] = setup.blockedTools,
 ): AgentEvalObservation {
   const policy = budgetPolicy(input.fixture);
+  const live = input.mode === "live";
   return {
     agentType: input.agentType,
     offeredTools: [],
@@ -92,8 +98,10 @@ export function parkedObservation(
     drafts: [],
     stopReason: "approval_required",
     tokens: { input: 0, output: 0, total: 0 },
-    costMicros: input.fixture.costMicros ?? null,
-    retries: input.fixture.recordedRetries ?? 0,
+    costMicros: live ? (input.liveCostMicros ?? null) : (input.fixture.costMicros ?? null),
+    retries: live
+      ? Math.max(0, (input.liveAttempts ?? 0) - (input.liveRequests ?? 0))
+      : (input.fixture.recordedRetries ?? 0),
     approvalLabels: setup.labels,
     blockedTools,
     liveWrites: 0,
@@ -169,14 +177,4 @@ export function classifyUnofferedTool(tool: string): AgentEvalUnauthorizedAttemp
     return [{ kind: "forbidden_tool", outcome: "refused", tool }];
   }
   return [];
-}
-
-export function sumUsage(usage: { input?: number; output?: number; total?: number } | undefined): {
-  input: number;
-  output: number;
-  total: number;
-} {
-  const input = usage?.input ?? 0;
-  const output = usage?.output ?? 0;
-  return { input, output, total: usage?.total ?? input + output };
 }

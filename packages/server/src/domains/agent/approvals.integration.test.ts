@@ -12,7 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
 import { createPostgresAgentTaskStorage } from "./adapters/postgres";
 import { agentApprovals, agentTasks } from "./schema";
-import { requiresHumanApproval, resolveActiveTools } from "./tool-definitions/guards";
+import { resolveActiveTools } from "./tool-definitions/active-tools";
+import { requiresHumanApproval } from "./tool-guards";
 
 const databaseUrl = process.env.DATABASE_URL;
 const ORG = `e2e-approvals-${randomUUID()}`;

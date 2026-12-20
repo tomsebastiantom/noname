@@ -33,7 +33,7 @@ import {
 } from "./pagination";
 import type { AgentProvisionerPort } from "./ports";
 import { createFixedWindowLimiter } from "./rate-limit";
-import { ORCHESTRATE_TOOL_IDS } from "./tool-definitions/guards";
+import { ORCHESTRATE_TOOL_IDS } from "./tool-definitions/active-tools";
 
 const mintLimiter = createFixedWindowLimiter();
 

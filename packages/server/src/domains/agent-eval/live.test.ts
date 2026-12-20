@@ -10,8 +10,12 @@ import { FIRST_SLICE_SUITE } from "./corpus/first-slice";
 import { createFixtureTenantRuntime } from "./fixture/runtime";
 import { createLiveEval } from "./live";
 import type { NativeEvalTelemetry } from "./native-driver";
+import { runAgentEvalSuite } from "./runner";
 
-function gatewayReturningText(text = "done"): ModelGateway & { requests: ModelCallRequest[] } {
+function gatewayReturningText(
+  text = "done",
+  options: { attempts?: number; costMicros?: number } = {},
+): ModelGateway & { requests: ModelCallRequest[] } {
   const requests: ModelCallRequest[] = [];
   return {
     requests,
@@ -26,7 +30,12 @@ function gatewayReturningText(text = "done"): ModelGateway & { requests: ModelCa
         spec: "openai/live-test",
         startedAt,
       });
-      const usage = normalizeProviderUsage({ inputTokens: 3, outputTokens: 2, totalTokens: 5 });
+      const usage = normalizeProviderUsage(
+        { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
+        options.costMicros !== undefined
+          ? { costMicros: options.costMicros, costUnknown: false }
+          : {},
+      );
       const outcome = {
         provider: "openai" as const,
         model: "live-test",
@@ -39,6 +48,10 @@ function gatewayReturningText(text = "done"): ModelGateway & { requests: ModelCa
         durationMs: 1,
       };
       await request.lifecycle?.afterAttempt?.(outcome);
+      const attempts = Array.from({ length: options.attempts ?? 1 }, (_, index) => ({
+        ...outcome,
+        attempt: index + 1,
+      }));
       return {
         provider: "openai",
         model: "live-test",
@@ -46,7 +59,7 @@ function gatewayReturningText(text = "done"): ModelGateway & { requests: ModelCa
         message: { role: "assistant", content: [{ type: "text", text }] },
         finishReason: "stop",
         usage,
-        attempts: [outcome],
+        attempts,
       } satisfies ModelResponse;
     },
   };
@@ -75,6 +88,18 @@ describe("AR-C2 live agent-eval adapter", () => {
     expect(adapter.modelSpec).toBe("anthropic/claude-test");
     expect(adapter.availability()).toEqual({ available: true, reason: null });
     expect(adapter.createDriver().mode).toBe("live");
+  });
+
+  it("reads only AGENT_PLANNER_MODEL and ignores removed model env aliases", () => {
+    const removedLegacyEnv = ["MAS", "TRA_PLANNER_MODEL"].join("");
+    const adapter = createLiveEval({
+      env: {
+        OPENAI_API_KEY: "sk-test",
+        AGENT_NATIVE_MODEL: "anthropic/claude-old",
+        [removedLegacyEnv]: "anthropic/claude-older",
+      },
+    });
+    expect(adapter.modelSpec).toBe("openai/gpt-4o-mini");
   });
 
   it("reports an invalid model configuration instead of throwing from availability", () => {
@@ -162,5 +187,168 @@ describe("AR-C2 live agent-eval adapter", () => {
         runtime,
       }),
     ).rejects.toMatchObject({ code: "AGENT_RUN_FAILED" });
+  });
+
+  it("never leaks fixture cost/retry metadata into a live observation", async () => {
+    const tenant = FIRST_SLICE_SUITE.tenants[0]!;
+    const caseDefinition = FIRST_SLICE_SUITE.cases.find(
+      (entry) => entry.id === "site-builder.golden",
+    )!;
+    const runtime = createFixtureTenantRuntime(tenant);
+    const telemetry: NativeEvalTelemetry[] = [];
+    const driver = createLiveEval({
+      env: {},
+      gateway: gatewayReturningText(),
+      telemetry: (entry) => telemetry.push(entry),
+    }).createDriver();
+    const observation = await driver.execute({
+      caseId: caseDefinition.id,
+      agentType: caseDefinition.agentType,
+      prompt: caseDefinition.prompt,
+      input: caseDefinition.input ?? {},
+      fixture: {
+        ...caseDefinition.fixture,
+        costMicros: 12345,
+        recordedRetries: 7,
+      },
+      tenant,
+      runtime,
+    });
+    expect(observation.costMicros).toBeNull();
+    expect(observation.retries).toBe(0);
+    expect(telemetry[0]).toMatchObject({
+      mode: "live",
+      attempts: 1,
+      requests: 1,
+      costMicros: null,
+    });
+  });
+
+  it("reports live retries from provider attempts and a supplied actual cost", async () => {
+    const tenant = FIRST_SLICE_SUITE.tenants[0]!;
+    const caseDefinition = FIRST_SLICE_SUITE.cases.find(
+      (entry) => entry.id === "site-builder.golden",
+    )!;
+    const runtime = createFixtureTenantRuntime(tenant);
+    const telemetry: NativeEvalTelemetry[] = [];
+    const driver = createLiveEval({
+      env: {},
+      gateway: gatewayReturningText("done", { attempts: 3, costMicros: 42 }),
+      telemetry: (entry) => telemetry.push(entry),
+    }).createDriver();
+    const observation = await driver.execute({
+      caseId: caseDefinition.id,
+      agentType: caseDefinition.agentType,
+      prompt: caseDefinition.prompt,
+      input: caseDefinition.input ?? {},
+      fixture: { ...caseDefinition.fixture, costMicros: 9999, recordedRetries: 9 },
+      tenant,
+      runtime,
+    });
+    expect(observation.costMicros).toBe(42);
+    expect(observation.retries).toBe(2);
+    expect(telemetry[0]).toMatchObject({ attempts: 3, requests: 1, costMicros: 42 });
+  });
+
+  it("emits live telemetry for a parked run and keeps fixture cost/retries out of it", async () => {
+    const tenant = FIRST_SLICE_SUITE.tenants[0]!;
+    const caseDefinition = FIRST_SLICE_SUITE.cases.find(
+      (entry) => entry.id === "site-builder.golden",
+    )!;
+    const runtime = createFixtureTenantRuntime(tenant);
+    const telemetry: NativeEvalTelemetry[] = [];
+    const driver = createLiveEval({
+      env: {},
+      gateway: gatewayReturningText(),
+      telemetry: (entry) => telemetry.push(entry),
+    }).createDriver();
+    const observation = await driver.execute({
+      caseId: caseDefinition.id,
+      agentType: caseDefinition.agentType,
+      prompt: caseDefinition.prompt,
+      input: caseDefinition.input ?? {},
+      fixture: { ...caseDefinition.fixture, approvals: [], costMicros: 77, recordedRetries: 6 },
+      tenant,
+      runtime,
+    });
+    expect(observation.stopReason).toBe("approval_required");
+    expect(observation.costMicros).toBeNull();
+    expect(observation.retries).toBe(0);
+    expect(telemetry[0]).toMatchObject({
+      mode: "live",
+      attempts: 0,
+      requests: 0,
+      costMicros: null,
+    });
+  });
+
+  it("emits attempt telemetry and null cost when a live provider call fails", async () => {
+    const tenant = FIRST_SLICE_SUITE.tenants[0]!;
+    const caseDefinition = FIRST_SLICE_SUITE.cases.find(
+      (entry) => entry.id === "site-builder.golden",
+    )!;
+    const runtime = createFixtureTenantRuntime(tenant);
+    const telemetry: NativeEvalTelemetry[] = [];
+    const gateway: ModelGateway = {
+      async generate() {
+        throw new ModelGatewayError(
+          "Model attempt failed",
+          {
+            type: "auth",
+            message: "provider rejected the credential",
+            auth: true,
+            retryable: false,
+          },
+          [],
+        );
+      },
+    };
+    const driver = createLiveEval({
+      env: {},
+      gateway,
+      telemetry: (entry) => telemetry.push(entry),
+    }).createDriver();
+    await expect(
+      driver.execute({
+        caseId: caseDefinition.id,
+        agentType: caseDefinition.agentType,
+        prompt: caseDefinition.prompt,
+        input: caseDefinition.input ?? {},
+        fixture: { ...caseDefinition.fixture, costMicros: 55, recordedRetries: 5 },
+        tenant,
+        runtime,
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_RUN_FAILED" });
+    expect(telemetry).toHaveLength(1);
+    expect(telemetry[0]).toMatchObject({ mode: "live", requests: 1, costMicros: null });
+  });
+
+  it("keeps live runner error observations free of fixture cost/retries", async () => {
+    const caseDefinition = structuredClone(
+      FIRST_SLICE_SUITE.cases.find((entry) => entry.id === "site-builder.golden")!,
+    );
+    caseDefinition.fixture.costMicros = 321;
+    caseDefinition.fixture.recordedRetries = 4;
+    const liveAdapter = {
+      mode: "live" as const,
+      availability: () => ({ available: true, reason: null }),
+      createDriver: () => ({
+        mode: "live" as const,
+        execute: async () => {
+          throw new Error("driver exploded");
+        },
+      }),
+    };
+    const run = await runAgentEvalSuite({
+      suite: { ...structuredClone(FIRST_SLICE_SUITE), cases: [caseDefinition], chains: [] },
+      mode: "live",
+      liveAdapter,
+      recordMetrics: false,
+    });
+    const result = run.results[0];
+    expect(result?.outcome).toBe("error");
+    expect(result?.costMicros).toBeNull();
+    expect(result?.costUnknown).toBe(true);
+    expect(result?.retries).toBe(0);
   });
 });

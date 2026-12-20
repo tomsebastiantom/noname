@@ -7,7 +7,8 @@ import type { RunRefRow } from "../../run-tree";
 import { createArtifactCollector } from "../artifacts";
 import { createTokenAccumulator, parseAgentRunContext } from "../context";
 import { fixtureToolDeps, fixtureToolScope } from "../tool-definitions/agents/fixtures";
-import { AGENT_TOOL_IMPLEMENTATIONS } from "../tool-definitions/registry";
+import { executeCapabilityTool } from "../tool-definitions/capability";
+import type { FirstSliceAgentToolId } from "./first-slice";
 import {
   createMemoryCapabilityIdempotencyStore,
   createPermissiveAgentCapabilityRuntime,
@@ -24,8 +25,6 @@ import type { AgentCapabilityRuntime } from "./runtime";
  */
 
 const ORG = "org-1";
-type Runnable = { execute: (input: unknown, options: unknown) => Promise<unknown> };
-
 function strictRuntime(input: {
   actor: CapabilityActor;
   run: CapabilityRun;
@@ -105,6 +104,30 @@ function workflowChildScopeFor(
   return { ...base, runContext };
 }
 
+/** Production capability policy (executeCapabilityTool) exposed with the old test shape. */
+function productionTool(
+  id: FirstSliceAgentToolId,
+  deps: ReturnType<typeof fixtureToolDeps>,
+  scope: ReturnType<typeof scopeFor>,
+) {
+  const outcome = (args: unknown) =>
+    executeCapabilityTool({
+      toolId: id,
+      deps,
+      scope,
+      ...(deps.capabilities ? { invocation: deps.capabilities } : {}),
+      args,
+    });
+  return {
+    outcome,
+    async execute(args: unknown, _options?: unknown) {
+      const result = await outcome(args);
+      if (result.kind === "result" || result.kind === "denied") return result.result;
+      throw new Error(result.error.message);
+    },
+  };
+}
+
 const READ_ACTOR: CapabilityActor = {
   userId: "user-1",
   agent: { kind: "internal", id: "site_builder" },
@@ -127,7 +150,7 @@ describe("readDocument through the capability seam", () => {
       documents: { ...base.documents, findDocumentById, findCollectionSlug } as never,
       capabilities: runtime,
     });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.readDocument!(deps, scopeFor("run-read")) as Runnable;
+    const tool = productionTool("readDocument", deps, scopeFor("run-read"));
 
     const result = await tool.execute({ documentId: "doc-1" }, {});
 
@@ -163,7 +186,7 @@ describe("readDocument through the capability seam", () => {
       documents: { ...base.documents, findDocumentById } as never,
       capabilities: runtime,
     });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.readDocument!(deps, scopeFor("run-deny")) as Runnable;
+    const tool = productionTool("readDocument", deps, scopeFor("run-deny"));
 
     const result = await tool.execute({ documentId: "doc-1" }, {});
 
@@ -194,15 +217,18 @@ describe("readDocument through the capability seam", () => {
       effectiveCaps: null,
     });
     const deps = fixtureToolDeps({ capabilities: runtime });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.readDocument!(deps, scopeFor("run-old")) as Runnable;
+    const tool = productionTool("readDocument", deps, scopeFor("run-old"));
 
-    const result = await tool.execute({ documentId: "doc-1" }, {});
+    const outcome = await tool.outcome({ documentId: "doc-1" });
 
-    expect(result).toMatchObject({
-      allowed: false,
-      denied: true,
-      reason: "authority_snapshot_missing",
-      status: 403,
+    // Production authority policy: a missing snapshot is an authority failure, so the native
+    // loop aborts the run fail-closed instead of feeding the model a refusal payload.
+    expect(outcome).toEqual({
+      kind: "abort",
+      error: {
+        type: "authorization",
+        message: "Capability authorization failed (authority_snapshot_missing)",
+      },
     });
     await vi.waitFor(() => expect(audit).toHaveLength(1));
     expect(audit[0]).toMatchObject({ outcome: "denied", reason: "authority_snapshot_missing" });
@@ -211,10 +237,7 @@ describe("readDocument through the capability seam", () => {
   it("refuses rather than executing when no capability runtime is wired", async () => {
     const deps = fixtureToolDeps();
     delete (deps as { capabilities?: unknown }).capabilities;
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.readDocument!(
-      deps,
-      scopeFor("run-unwired"),
-    ) as Runnable;
+    const tool = productionTool("readDocument", deps, scopeFor("run-unwired"));
 
     await expect(tool.execute({ documentId: "doc-1" }, {})).resolves.toEqual({
       allowed: false,
@@ -285,10 +308,11 @@ describe("authorization stays live across command replay", () => {
       aiPipeline: { generateDraft } as never,
       capabilities: runtime,
     });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.generateTranslatedContentDraft!(
+    const tool = productionTool(
+      "generateTranslatedContentDraft",
       deps,
       scopeFor("run-authz", { drafts, agentType: "localization" }),
-    ) as Runnable;
+    );
     const args = { documentId: "content-1", contentType: "page", targetLocale: "fr-CA" };
 
     // 1. Forbidden: the authorize hook denies before idempotency and maps to the old refusal shape.
@@ -342,10 +366,7 @@ describe("handler-level authorization is audited as denied, not allowed", () => 
       authorization: { ...base.authorization, check: vi.fn(async () => false) } as never,
       capabilities: runtime,
     });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.readDocument!(
-      deps,
-      scopeFor("run-read-authz"),
-    ) as Runnable;
+    const tool = productionTool("readDocument", deps, scopeFor("run-read-authz"));
 
     const result = await tool.execute({ documentId: "doc-1" }, {});
 
@@ -388,7 +409,7 @@ describe("handler-level authorization is audited as denied, not allowed", () => 
           }
         : null,
     };
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.readContentInventory!(deps, scope) as Runnable;
+    const tool = productionTool("readContentInventory", deps, scope);
 
     const result = await tool.execute({ type: "page" }, {});
 
@@ -412,23 +433,18 @@ describe("handler-level authorization is audited as denied, not allowed", () => 
 });
 
 describe("capability runtime resolution fails closed", () => {
-  it("refuses with run_authority_unavailable when resolveRun returns null", async () => {
+  it("aborts with authorization when resolveRun returns null", async () => {
     const deps = fixtureToolDeps({
       capabilities: {
         ...createPermissiveAgentCapabilityRuntime(),
         resolveRun: async () => null,
       },
     });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.readDocument!(
-      deps,
-      scopeFor("run-missing"),
-    ) as Runnable;
+    const tool = productionTool("readDocument", deps, scopeFor("run-missing"));
 
-    await expect(tool.execute({ documentId: "doc-1" }, {})).resolves.toEqual({
-      allowed: false,
-      denied: true,
-      reason: "run_authority_unavailable",
-      tool: "readDocument",
+    await expect(tool.outcome({ documentId: "doc-1" })).resolves.toEqual({
+      kind: "abort",
+      error: { type: "authorization", message: "Run authority is unavailable" },
     });
   });
 
@@ -436,10 +452,7 @@ describe("capability runtime resolution fails closed", () => {
     const unwired = createPermissiveAgentCapabilityRuntime();
     delete (unwired as { resolveRun?: unknown }).resolveRun;
     const deps = fixtureToolDeps({ capabilities: unwired });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.readDocument!(
-      deps,
-      scopeFor("run-unwired-resolver"),
-    ) as Runnable;
+    const tool = productionTool("readDocument", deps, scopeFor("run-unwired-resolver"));
 
     await expect(tool.execute({ documentId: "doc-1" }, {})).resolves.toEqual({
       allowed: false,
@@ -473,10 +486,11 @@ describe("proposal tools through the capability seam", () => {
       aiPipeline: { generateDraft } as never,
       capabilities: runtime,
     });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.generateLayoutDraft!(
+    const tool = productionTool(
+      "generateLayoutDraft",
       deps,
       scopeFor("run-draft", { drafts, artifacts, tokens }),
-    ) as Runnable;
+    );
     const args = { prompt: "A hero", templateName: "hero" };
 
     const first = await tool.execute(args, {});
@@ -559,10 +573,11 @@ describe("proposal tools through the capability seam", () => {
       aiPipeline: { generateDraft } as never,
       capabilities: runtime,
     });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.generateTranslatedContentDraft!(
+    const tool = productionTool(
+      "generateTranslatedContentDraft",
       deps,
       scopeFor("run-translate", { drafts }),
-    ) as Runnable;
+    );
 
     const result = await tool.execute(
       { documentId: "content-1", contentType: "page", targetLocale: "fr-CA" },
@@ -614,10 +629,7 @@ describe("workflow agent child through the capability seam", () => {
       } as never,
       capabilities: runtime,
     });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.readDocument!(
-      deps,
-      workflowChildScopeFor("run-wf-read"),
-    ) as Runnable;
+    const tool = productionTool("readDocument", deps, workflowChildScopeFor("run-wf-read"));
 
     const result = await tool.execute({ documentId: "doc-wf" }, {});
 
@@ -655,10 +667,11 @@ describe("workflow agent child through the capability seam", () => {
       aiPipeline: { generateDraft } as never,
       capabilities: runtime,
     });
-    const tool = AGENT_TOOL_IMPLEMENTATIONS.generateLayoutDraft!(
+    const tool = productionTool(
+      "generateLayoutDraft",
       deps,
       workflowChildScopeFor("run-wf-draft", { drafts, artifacts, tokens }),
-    ) as Runnable;
+    );
 
     const result = await tool.execute({ prompt: "A hero", templateName: "hero" }, {});
 

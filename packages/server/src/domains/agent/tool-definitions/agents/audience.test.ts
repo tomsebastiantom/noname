@@ -8,10 +8,15 @@ import { agentSystemPrompt } from "../../../ai-generation/prompts/agent-system";
 import type { ActivityTypeRegistry } from "../../../audiences/activity-rules";
 import type { DatasetRegistry } from "../../../reports/ports";
 import type { AgentExecutorLifecycleDeps } from "../../executor-deps";
-import { runMockOrchestrate, scriptForCatalogueType } from "../../native/mock-runner";
+import { runMockOrchestrate, scriptForCatalogueType } from "../../native/testing/mock-runner";
 import { parseOrchestrateOutput } from "../../orchestrate-output";
-import { resolveActiveTools } from "../guards";
-import { AGENT_TOOL_MODULES, buildRunTools, moduleServes, toolIdsForAgentType } from "../registry";
+import { resolveActiveTools } from "../active-tools";
+import {
+  AGENT_TOOL_MODULES,
+  buildRunToolDefinitions,
+  moduleServes,
+  toolIdsForAgentType,
+} from "../registry";
 
 // The registration side effect: `modules.ts` imports `./registry` first, then the per-agent modules (the seam
 // correction that removed the registry→module ESM cycle). Importing it here is what a run does.
@@ -165,7 +170,7 @@ function executorDeps(proposal: unknown) {
 }
 
 /** Execute one built tool the way the mock script does (no model, no options). */
-function callTool(tools: ReturnType<typeof buildRunTools>, id: string, args: unknown) {
+function callTool(tools: ReturnType<typeof buildRunToolDefinitions>, id: string, args: unknown) {
   const tool = tools[id] as { execute?: (a: unknown, o: unknown) => Promise<unknown> } | undefined;
   if (!tool?.execute) throw new Error(`the audience run has no tool ${id}`);
   return tool.execute(args, {} as never);
@@ -330,7 +335,7 @@ describe("the audience agent's run (per-type mock script)", () => {
     // the live declaration's closed filter set requires an `audienceKey` (an empty file for a typo would read as "this
     // audience has no members"). For a *new* rule there is no key yet — apply creates the definition — so the step can
     // only ever be refused. The run records the refusal and continues; the membership count of W-F4-2 is verified in the
-    // audiences admin after activation (see `docs/progress/L39.md`, "Findings"). `mock-orchestrate.ts` is L36's file and
+    // audiences admin after activation (see `docs/progress/L39.md`, "Findings"). `native/testing/mock-runner.ts` is the deterministic fixture and
     // the fix is a plan question (drop the step, or read an existing audience), so this lane records rather than edits.
     expect(output!.steps[1]?.outputSummary).toContain("dataset_refused");
 
@@ -343,7 +348,7 @@ describe("the audience agent's run (per-type mock script)", () => {
 
   it("reads the membership count through the dataset's own declaration", async () => {
     const scope = fixtureToolScope();
-    const tools = buildRunTools(
+    const tools = buildRunToolDefinitions(
       fixtureToolDeps({
         reads: { ...fixtureReadPorts(), activityTypes, datasets: () => datasetRegistry() },
       }),
@@ -381,7 +386,7 @@ describe("an invalid audience definition is refused at proposal (§7.7)", () => 
   function audienceTools(proposal: unknown) {
     const drafts = vi.fn(async (_proposal: { kind: string }) => ({ id: "draft-audience" }));
     const scope = fixtureToolScope({ drafts });
-    const tools = buildRunTools(
+    const tools = buildRunToolDefinitions(
       fixtureToolDeps({
         aiPipeline: pipelineReturning(proposal) as never,
         reads: { ...fixtureReadPorts(), activityTypes },

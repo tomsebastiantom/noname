@@ -202,6 +202,24 @@ describe("AR-C1 composition credentials and native configuration", () => {
       }),
     ).toThrow(/Model configuration is invalid/);
   });
+
+  it("reads only AGENT_PLANNER_MODEL and ignores the removed model env names", () => {
+    const removedLegacyEnv = ["MAS", "TRA_PLANNER_MODEL"].join("");
+    for (const env of [
+      { AGENT_NATIVE_MODEL: "bogus/invalid-config" },
+      { [removedLegacyEnv]: "bogus/invalid-config" },
+    ]) {
+      expect(() =>
+        createAgentExecutorsForServer({
+          db: {} as never,
+          taskStorage: {} as never,
+          secrets: {} as never,
+          toolDeps: {} as never,
+          env,
+        }),
+      ).not.toThrow();
+    }
+  });
 });
 
 describe("AR-C1 composition run-grant check", () => {

@@ -1,14 +1,14 @@
 import { AGENT_CATALOGUE, LIVE_WRITE_TOOLS } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
+import { resolveActiveTools } from "./active-tools";
 import { expectedToolIdsFor, fixtureToolDeps, fixtureToolScope } from "./agents/fixtures";
-import { resolveActiveTools } from "./guards";
 // Register the per-agent modules exactly as an entry point does; the catalogue reachability test is about the composed
 // registry, and a lane's module is only visible after the aggregator has run (L43).
 import "./modules";
 import {
   AGENT_TOOL_IMPLEMENTATIONS,
   agentModule,
-  buildRunTools,
+  buildRunToolDefinitions,
   DEFAULT_TOOL_IDS,
   moduleServes,
   toolIdsForAgentType,
@@ -43,7 +43,7 @@ describe("agent tool modules", () => {
   });
 
   it("give an untyped (editor) run exactly the pre-F4 default set", () => {
-    const tools = buildRunTools(fixtureToolDeps(), fixtureToolScope(), null);
+    const tools = buildRunToolDefinitions(fixtureToolDeps(), fixtureToolScope(), null);
     for (const id of DEFAULT_TOOL_IDS) expect(tools).toHaveProperty(id);
     // The editor keeps its live writes: that is what D10 preserved by moving them out of the catalogue.
     for (const tool of LIVE_WRITE_TOOLS) expect(tools).toHaveProperty(tool);

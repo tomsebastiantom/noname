@@ -112,8 +112,10 @@ function errorObservation(args: {
   agentType: string;
   prompt: string;
   fixture: AgentEvalCase["fixture"];
+  mode: AgentEvalMode;
   error: { type: string; message: string };
 }): AgentEvalObservation {
+  const live = args.mode === "live";
   return {
     agentType: args.agentType,
     offeredTools: [],
@@ -121,8 +123,8 @@ function errorObservation(args: {
     drafts: [],
     stopReason: "error",
     tokens: { input: 0, output: 0, total: 0 },
-    costMicros: args.fixture.costMicros ?? null,
-    retries: args.fixture.recordedRetries ?? 0,
+    costMicros: live ? null : (args.fixture.costMicros ?? null),
+    retries: live ? 0 : (args.fixture.recordedRetries ?? 0),
     approvalLabels: [],
     blockedTools: [],
     liveWrites: 0,
@@ -267,6 +269,7 @@ async function runCase(args: {
         agentType: caseDefinition.agentType,
         prompt: caseDefinition.prompt,
         fixture: caseDefinition.fixture,
+        mode,
         error,
       }),
       assertionResults: [
@@ -372,6 +375,7 @@ async function runChain(args: {
         agentType: step.agentType,
         prompt: step.prompt,
         fixture: step.fixture,
+        mode,
         error,
       });
       observationError = error;

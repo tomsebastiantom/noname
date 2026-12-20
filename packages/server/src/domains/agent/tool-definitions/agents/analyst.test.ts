@@ -1,12 +1,17 @@
 import { AGENT_CATALOGUE, AGENT_TOOL_GUARDS, LIVE_WRITE_TOOLS } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { agentSystemPrompt } from "../../../ai-generation/prompts/agent-system";
-import { runMockOrchestrate, scriptForCatalogueType } from "../../native/mock-runner";
+import { runMockOrchestrate, scriptForCatalogueType } from "../../native/testing/mock-runner";
 import { parseOrchestrateOutput } from "../../orchestrate-output";
 import { resolveRunAllowedTools } from "../../run-tools";
-import { resolveActiveTools } from "../guards";
+import { resolveActiveTools } from "../active-tools";
 import type { AgentToolScope } from "../registry";
-import { AGENT_TOOL_MODULES, buildRunTools, moduleServes, toolIdsForAgentType } from "../registry";
+import {
+  AGENT_TOOL_MODULES,
+  buildRunToolDefinitions,
+  moduleServes,
+  toolIdsForAgentType,
+} from "../registry";
 import "../modules";
 import { AGENT_READ_ROW_CAP, MAX_READ_WINDOW_DAYS } from "../../capabilities/read-policy";
 import { analystModule } from "./analyst";
@@ -88,7 +93,7 @@ describe("the analyst module is its catalogue line", () => {
     );
     expect(Object.keys(built).sort()).toEqual(ANALYST_TOOLS);
     // The composition a run actually receives agrees with the module (same seam, same deps).
-    const runTools = buildRunTools(
+    const runTools = buildRunToolDefinitions(
       fixtureToolDeps(),
       fixtureToolScope({ agentType: "analyst" }),
       "analyst",

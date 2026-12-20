@@ -1,16 +1,22 @@
-import { noteSwallowed } from "../../../platform/swallowed";
-import type { AnalyticsService } from "../../analytics/ports";
-import { createArtifactCollector } from "../artifacts";
-import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
-import { createTokenAccumulator, parseAgentRunContext } from "../context";
-import { assertOrchestrateOutput } from "../orchestrate-output";
-import { scriptForCatalogueType, slugFromPrompt } from "../tool-definitions/mock-script";
-import { buildRunToolDefinitions } from "../tool-definitions/registry";
-import type { AgentToolDeps } from "../tool-deps";
-import type { AgentDraftSink, AgentToolResult } from "../tools";
-import type { AgentArtifact, AgentStepRecord } from "../types";
+import { noteSwallowed } from "../../../../platform/swallowed";
+import type { AnalyticsService } from "../../../analytics/ports";
+import { createArtifactCollector } from "../../artifacts";
+import { createAgentCollabRuntime } from "../../collab/agent-collab-runtime";
+import { createTokenAccumulator, parseAgentRunContext } from "../../context";
+import { assertOrchestrateOutput } from "../../orchestrate-output";
+import { scriptForCatalogueType, slugFromPrompt } from "../../tool-definitions/mock-script";
+import { buildRunToolDefinitions } from "../../tool-definitions/registry";
+import type { AgentToolDeps } from "../../tool-deps";
+import type { AgentDraftSink, AgentToolResult } from "../../tools";
+import type { AgentArtifact, AgentStepRecord } from "../../types";
 
-export { scriptForCatalogueType } from "../tool-definitions/mock-script";
+export { scriptForCatalogueType } from "../../tool-definitions/mock-script";
+
+/**
+ * TEST-ONLY deterministic fixture (moved under `native/testing/` in AR-C2): production composition
+ * never calls this runner; real agent runs always go through the native loop. It exercises the
+ * framework-neutral tool definitions against the same fixture execution path for the agent tests.
+ */
 
 /**
  * The localization script validates against the target entry's content type (DEF-WF-4): the run

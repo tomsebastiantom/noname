@@ -26,7 +26,7 @@ describe("agent eval suite/corpus format", () => {
     const suite = parseAgentEvalSuite(FIRST_SLICE_SUITE);
     expect(suite.schemaVersion).toBe(AGENT_EVAL_SCHEMA_VERSION);
     expect(suite.suiteId).toBe("first-slice");
-    expect(suite.suiteVersion).toBe("1.1.0");
+    expect(suite.suiteVersion).toBe("1.2.0");
     expect(new Set(suite.cases.map((entry) => entry.agentType))).toEqual(
       new Set(["site_builder", "localization"]),
     );

@@ -4,17 +4,17 @@ import { describe, expect, it, vi } from "vitest";
 import { NotFoundError, ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { UNTRUSTED_CLOSE, UNTRUSTED_OPEN } from "../../../ai-generation";
 import type { IntegrationsService } from "../../../integrations/ports";
-import type { AgentExecutorLifecycleDeps } from "../../native/mock-runner";
-import { runMockOrchestrate } from "../../native/mock-runner";
+import type { AgentExecutorLifecycleDeps } from "../../executor-deps";
+import { runMockOrchestrate } from "../../native/testing/mock-runner";
 import { parseOrchestrateOutput } from "../../orchestrate-output";
-import { resolveActiveTools } from "../guards";
+import { resolveActiveTools } from "../active-tools";
 // The registration side effect under test: the aggregator registers this lane's module (L43).
 import "../modules";
 import {
   AGENT_TOOL_IMPLEMENTATIONS,
   AGENT_TOOL_MODULES,
-  type AgentToolFactory,
-  buildRunTools,
+  type AgentToolDefinitionFactory,
+  buildRunToolDefinitions,
   toolIdsForAgentType,
 } from "../registry";
 import {
@@ -73,7 +73,7 @@ function scopeWithGrant(grant: typeof MIGRATION_GRANT | typeof FIXTURE_GRANT | n
   };
 }
 
-function toolFactory(id: string): AgentToolFactory {
+function toolFactory(id: string): AgentToolDefinitionFactory {
   const factory = AGENT_TOOL_IMPLEMENTATIONS[id];
   if (!factory) throw new Error(`no implementation for tool ${id}`);
   return factory;
@@ -159,7 +159,7 @@ describe("the migration agent module (F4 §8, L43)", () => {
   });
 
   it("builds every tool it declares, and its ceiling admits no live-write tool", () => {
-    const tools = buildRunTools(
+    const tools = buildRunToolDefinitions(
       fixtureToolDeps(),
       fixtureToolScope({ agentType: "migration" }),
       "migration",

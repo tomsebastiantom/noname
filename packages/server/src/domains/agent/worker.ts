@@ -436,7 +436,7 @@ export function startAgentWorker(
               return;
             }
             const agentPolicy = runPolicy.policy;
-            let executorLabel: "native" | "legacy" = type === "orchestrate" ? "native" : "legacy";
+            const executorLabel: "native" | "legacy" = type === "orchestrate" ? "native" : "legacy";
 
             try {
               let executorInput: Record<string, unknown> = { ...input, taskId };
@@ -504,8 +504,6 @@ export function startAgentWorker(
                   executorInput = { ...executorInput, agentType, agentSlug: agentType };
                 }
               }
-
-              executorLabel = type === "orchestrate" ? "native" : "legacy";
 
               const result = await executor.execute(orgId, type, prompt, executorInput, {
                 onProgress: async (partialOutput) => {

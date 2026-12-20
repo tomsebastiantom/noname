@@ -41,9 +41,6 @@ export type AgentToolDefinitionFactory = (
   scope: AgentToolScope,
 ) => AgentToolDefinition;
 
-/** Alias kept for the suites and helpers that speak of "the factory for tool X". */
-export type AgentToolFactory = AgentToolDefinitionFactory;
-
 /** The per-run half of a propose tool's deps: the sink, the artifact collector and the token meter. */
 function proposalScope(scope: AgentToolScope) {
   return {
@@ -179,7 +176,11 @@ export interface AgentToolModule {
   /** The tool ids this module provides — the declaration. `tools()` is its realisation. */
   readonly ids: readonly string[];
   /** The definitions this module builds (legacy neutral factories and capability-derived tool definitions). */
-  tools(deps: AgentToolDeps, scope: AgentToolScope): Record<string, AgentToolDefinition>;
+  tools(
+    deps: AgentToolDeps,
+    scope: AgentToolScope,
+    options?: { includeCapability?: boolean },
+  ): Record<string, AgentToolDefinition>;
 }
 
 /**
@@ -203,9 +204,13 @@ export function agentModule(
   return {
     forAgentTypes,
     ids: [...ids],
-    tools(deps, scope) {
+    tools(deps, scope, options) {
       const tools: Record<string, AgentToolDefinition> = {};
+      const includeCapability = options?.includeCapability ?? true;
       for (const id of ids) {
+        if (!includeCapability && (FIRST_SLICE_AGENT_TOOL_IDS as readonly string[]).includes(id)) {
+          continue;
+        }
         const factory = LEGACY_AGENT_TOOL_IMPLEMENTATIONS[id];
         if (factory) {
           tools[id] = factory(deps, scope);
@@ -297,34 +302,23 @@ export function moduleServes(module: AgentToolModule, agentType: string | null):
 /**
  * The tool definitions a run of this catalogue type starts from, before the ceiling.
  *
- * Capability-derived definitions come from the same B2 run-local catalogue the native capability
- * adapter uses; the native loop replaces those entries with its authority-failure-aware adapter.
+ * Capability-derived definitions are included by default for the module seam/tests that need a
+ * definition by id; the native loop passes `includeCapability: false` and builds the five
+ * capability tools once from the B2 catalogue through its authority-failure-aware adapter.
  */
 export function buildRunToolDefinitions(
   deps: AgentToolDeps,
   scope: AgentToolScope,
   agentType: string | null,
+  options: { includeCapability?: boolean } = {},
 ): Record<string, AgentToolDefinition> {
   const tools: Record<string, AgentToolDefinition> = {};
+  const includeCapability = options.includeCapability ?? true;
   for (const module of AGENT_TOOL_MODULES) {
     if (!moduleServes(module, agentType)) continue;
-    Object.assign(tools, module.tools(deps, scope));
+    Object.assign(tools, module.tools(deps, scope, { includeCapability }));
   }
   return tools;
-}
-
-/**
- * Neutral name for the composed run tool map.
- *
- * The legacy registry exported `buildRunTools`; tests and the deterministic mock runner still
- * call the composition by that name, now getting framework-neutral definitions.
- */
-export function buildRunTools(
-  deps: AgentToolDeps,
-  scope: AgentToolScope,
-  agentType: string | null,
-): Record<string, AgentToolDefinition> {
-  return buildRunToolDefinitions(deps, scope, agentType);
 }
 
 /** Every tool id the modules provide for a run of this type — the fixture's and the drift test's input. */

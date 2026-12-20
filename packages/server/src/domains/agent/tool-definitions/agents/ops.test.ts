@@ -8,9 +8,9 @@ import type { ActivityTypeRegistry } from "../../../audiences/activity-rules";
 import type { DatasetRegistry, ReportDataset } from "../../../reports/ports";
 import { MAX_READ_WINDOW_DAYS } from "../../capabilities/read-policy";
 import type { AgentDraftProposal } from "../../draft/ports";
-import { scriptForCatalogueType } from "../../native/mock-runner";
+import { scriptForCatalogueType } from "../../native/testing/mock-runner";
 import { resolveRunAllowedTools } from "../../run-tools";
-import { resolveActiveTools } from "../guards";
+import { resolveActiveTools } from "../active-tools";
 import type { AgentToolDeps, AgentToolScope } from "../registry";
 import {
   expectedDraftKindsFor,
@@ -153,9 +153,9 @@ interface OpsStepResult {
 }
 
 /**
- * Run the ops mock script the way `runTypedScript` does (`mock-orchestrate.ts`): the real tools, no model.
+ * Run the ops mock script the way `runTypedScript` does (`native/testing/mock-runner.ts`): the real tools, no model.
  *
- * The tools come from **this module** rather than from `buildRunTools`, which is the stronger assertion: the module the
+ * The tools come from **this module** rather than from `buildRunToolDefinitions`, which is the stronger assertion: the module the
  * lane registers is by itself enough for the script the live walk uses. If a tool the script names were missing from the
  * declaration, this throws instead of silently falling through to another module.
  */

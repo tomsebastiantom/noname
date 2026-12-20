@@ -23,7 +23,7 @@ import type { AgentDraftProposal } from "../draft/ports";
 
 /**
  * The seeded `page` content type (`packages/seeding/src/profiles/platform/demo-content-types.ts`): the only content
- * type the mock orchestrate script drafts (`mock-orchestrate.ts`: `contentType: "page"`), and both its fields are
+ * type the deterministic script drafts (`native/testing/mock-runner.ts`: `contentType: "page"`), and both its fields are
  * localizable. Inlined rather than imported because seeding depends on the server, not the other way round.
  */
 const PAGE_SCHEMA: ContentTypeSchema = {

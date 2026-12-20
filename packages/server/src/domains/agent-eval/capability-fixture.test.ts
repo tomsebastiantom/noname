@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import "../agent/tool-definitions/modules";
-import { buildRunTools } from "../agent/tool-definitions/registry";
+import { buildRunToolDefinitions } from "../agent/tool-definitions/registry";
 import { FIRST_SLICE_SUITE } from "./corpus/first-slice";
 import { createFixtureTenantRuntime, createRecordingDraftSink } from "./fixture/runtime";
 
@@ -41,7 +41,7 @@ function environmentComputer(
     allowedTools: overrides.allowedTools ?? SITE_BUILDER_TOOLS,
     draftSink: sink,
   });
-  const tools = buildRunTools(environment.deps, environment.scope, "site_builder");
+  const tools = buildRunToolDefinitions(environment.deps, environment.scope, "site_builder");
   return { environment, tools, drafts };
 }
 

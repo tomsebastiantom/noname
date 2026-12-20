@@ -1,6 +1,7 @@
 import { APPROVAL_GUARDED_TOOLS } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
-import { ORCHESTRATE_TOOL_IDS, requiresHumanApproval, resolveActiveTools } from "./guards";
+import { requiresHumanApproval } from "../tool-guards";
+import { ORCHESTRATE_TOOL_IDS, resolveActiveTools } from "./active-tools";
 
 /** The auto tools, derived from the registry rather than restated: F4 made the registered set grow. */
 const AUTO_TOOL_IDS = ORCHESTRATE_TOOL_IDS.filter((name) => !requiresHumanApproval(name));

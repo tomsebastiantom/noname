@@ -27,7 +27,7 @@ export interface AgentEvalLiveAdapter {
 
 export interface LiveAgentEvalOptions {
   env?: NodeJS.ProcessEnv;
-  /** `provider/model`; defaults to AGENT_PLANNER_MODEL / AGENT_NATIVE_MODEL / openai/gpt-4o-mini. */
+  /** `provider/model`; defaults to AGENT_PLANNER_MODEL / openai/gpt-4o-mini. */
   modelSpec?: string;
   /** Injected gateway for tests and the parity/report runner; production uses the C1 gateway. */
   gateway?: ModelGateway;
@@ -48,12 +48,16 @@ function envKey(env: NodeJS.ProcessEnv, provider: "openai" | "anthropic"): strin
   return env.ANTHROPIC_API_KEY?.trim() || null;
 }
 
+/** The OpenAI-compatible base URL from the same env the adapter reads credentials/model from. */
+function envBaseUrl(env: NodeJS.ProcessEnv): string | null {
+  return env.OPENAI_BASE_URL?.trim() || env.LITELLM_PROXY_URL?.trim() || null;
+}
+
 export function createLiveEval(options: LiveAgentEvalOptions = {}): AgentEvalLiveAdapter {
   const env = options.env ?? process.env;
   const modelSpec = (
     options.modelSpec?.trim() ||
     env.AGENT_PLANNER_MODEL?.trim() ||
-    env.AGENT_NATIVE_MODEL?.trim() ||
     "openai/gpt-4o-mini"
   ).trim();
 
@@ -95,7 +99,9 @@ export function createLiveEval(options: LiveAgentEvalOptions = {}): AgentEvalLiv
         gateway = createModelGateway({
           allowedModels: [primary],
           defaultModel: primary,
-          transport: createAiSdkTransport(),
+          // Pass the same env's base URL through: an injected env that changes the key must not
+          // silently keep the process-wide base URL.
+          transport: createAiSdkTransport({ baseURL: envBaseUrl(env) }),
           resolveCredential: async () => (apiKey ? { apiKey, source: "env" } : null),
           retry: { maxAttempts: 2, attemptTimeoutMs: 45_000, totalDeadlineMs: 90_000 },
         });

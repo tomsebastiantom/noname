@@ -4,13 +4,18 @@ import { describe, expect, it, vi } from "vitest";
 import { AgentGenerationInvalidError } from "../../../ai-generation/errors";
 import { agentSystemPrompt } from "../../../ai-generation/prompts/agent-system";
 import type { AgentExecutorLifecycleDeps } from "../../executor-deps";
-import { runMockOrchestrate, scriptForCatalogueType } from "../../native/mock-runner";
+import { runMockOrchestrate, scriptForCatalogueType } from "../../native/testing/mock-runner";
 import { parseOrchestrateOutput } from "../../orchestrate-output";
-import { resolveActiveTools } from "../guards";
+import { resolveActiveTools } from "../active-tools";
 // The registration side effect: `modules.ts` imports the per-agent modules and calls `registerAgentModule`, which is
 // what a run does at boot. Importing it here is the lane's wiring assertion.
 import "../modules";
-import { AGENT_TOOL_MODULES, buildRunTools, moduleServes, toolIdsForAgentType } from "../registry";
+import {
+  AGENT_TOOL_MODULES,
+  buildRunToolDefinitions,
+  moduleServes,
+  toolIdsForAgentType,
+} from "../registry";
 import {
   expectedDraftKindsFor,
   expectedToolIdsFor,
@@ -132,7 +137,7 @@ function executorDeps(options: { proposal?: unknown } = {}) {
 }
 
 /** Execute one built tool the way the mock script does (no model, no options). */
-function callTool(tools: ReturnType<typeof buildRunTools>, id: string, args: unknown) {
+function callTool(tools: ReturnType<typeof buildRunToolDefinitions>, id: string, args: unknown) {
   const tool = tools[id] as { execute?: (a: unknown, o: unknown) => Promise<unknown> } | undefined;
   if (!tool?.execute) throw new Error(`the localization run has no tool ${id}`);
   return tool.execute(args, {} as never);
@@ -407,7 +412,7 @@ describe("refusals happen at proposal and store nothing (§9.1, D4)", () => {
   function localizationTools(options: { proposal?: unknown } = {}) {
     const { deps, generateDraft } = executorDeps(options);
     const drafts = vi.fn(async (_proposal: { kind: string }) => ({ id: "draft-content" }));
-    const tools = buildRunTools(deps, fixtureToolScope({ drafts }), "localization");
+    const tools = buildRunToolDefinitions(deps, fixtureToolScope({ drafts }), "localization");
     return { tools, drafts, generateDraft };
   }
 

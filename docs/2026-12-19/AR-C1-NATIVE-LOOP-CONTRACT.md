@@ -7,6 +7,10 @@ the native loop is the only `orchestrate` executor for every catalogue agent typ
 runs, the selection env switch/type lists and the framework fallback were removed, and
 `@mastra/core`/its wrapper folder were deleted. The interim scope/fallback paragraphs below
 describe C1; where they differ from this addendum, the addendum wins.
+Model configuration is read only from `AGENT_PLANNER_MODEL`; the removed aliases are ignored.
+The capability tool has one outcome policy (`executeCapabilityTool`): policy denials are
+model-visible refusals, authority failures abort the run, and the native loop builds capability
+tools once from the B2 catalogue (converted definitions omit capability ids there).
 **Plan:** [AGENT-RUNTIME-LANE-PLAN.md](./AGENT-RUNTIME-LANE-PLAN.md) wave 5,
 [AGENTIC-RUNTIME-BUILD-PLAN.md](./AGENTIC-RUNTIME-BUILD-PLAN.md) §5/§6,
 [AGENT-LOOP-PATTERN-SYNTHESIS.md](./research/AGENT-LOOP-PATTERN-SYNTHESIS.md) C-1…C-11.

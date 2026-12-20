@@ -1,8 +1,9 @@
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { dataEnvelope, UNTRUSTED_CLOSE } from "../../ai-generation/prompts/untrusted";
+import { isToolDenied } from "../tool-guards";
+import { resolveActiveTools } from "./active-tools";
 import { fixtureToolDeps, fixtureToolScope } from "./agents/fixtures";
-import { isToolDenied, resolveActiveTools } from "./guards";
 import { AGENT_TOOL_IMPLEMENTATIONS } from "./registry";
 
 /**

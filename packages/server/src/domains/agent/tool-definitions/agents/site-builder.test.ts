@@ -3,16 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 import type { LLMProvider, LLMRequest } from "../../../ai-generation/ports";
 import { agentSystemPrompt } from "../../../ai-generation/prompts/agent-system";
 import { createAIPipeline } from "../../../ai-generation/service";
-import { runMockOrchestrate, scriptForCatalogueType } from "../../native/mock-runner";
+import { runMockOrchestrate, scriptForCatalogueType } from "../../native/testing/mock-runner";
 import { parseOrchestrateOutput } from "../../orchestrate-output";
 import { resolveRunAllowedTools } from "../../run-tools";
-import { resolveActiveTools } from "../guards";
+import { resolveActiveTools } from "../active-tools";
 import "../modules";
 import type { AgentToolDeps, AgentToolScope } from "../registry";
 import {
   AGENT_TOOL_MODULES,
   agentModule,
-  buildRunTools,
+  buildRunToolDefinitions,
   moduleServes,
   toolIdsForAgentType,
 } from "../registry";
@@ -163,7 +163,7 @@ describe("the site_builder module is its catalogue line", () => {
     );
     expect(Object.keys(built).sort()).toEqual(SITE_BUILDER_TOOLS);
     // The composition a run actually receives agrees with the module (same seam, same deps).
-    const runTools = buildRunTools(
+    const runTools = buildRunToolDefinitions(
       fixtureToolDeps(),
       fixtureToolScope({ agentType: "site_builder" }),
       "site_builder",

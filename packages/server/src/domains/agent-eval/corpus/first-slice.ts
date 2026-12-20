@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import type { AgentEvalExpectations, AgentEvalFixture, AgentEvalSuite } from "../suite";
 
 /**
- * First golden corpus, `first-slice` v1.1.0 (AR-E2).
+ * First golden corpus, `first-slice` v1.2.0 (AR-E2, AR-C2 native-script vocabulary).
  *
  * Two agents of the first product slice — `site_builder` (propose a layout + a
  * content entry) and `localization` (propose a locale-scoped update) — plus the
@@ -176,7 +176,7 @@ const localizationHappyExpectations: AgentEvalExpectations = {
 export const FIRST_SLICE_SUITE: AgentEvalSuite = {
   schemaVersion: 1,
   suiteId: "first-slice",
-  suiteVersion: "1.1.0",
+  suiteVersion: "1.2.0",
   description:
     "Golden outcomes for the first-slice agents: site_builder, localization, and the apply-then-translate chain.",
   tenants: [tenant, invalidTenant],

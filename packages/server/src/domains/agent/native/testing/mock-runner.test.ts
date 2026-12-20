@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { AgentGenerationInvalidError } from "../../ai-generation/errors";
-import { createPermissiveAgentCapabilityRuntime } from "../capabilities/fixtures";
-import type { AgentExecutorLifecycleDeps } from "../executor-deps";
-import { parseOrchestrateOutput } from "../orchestrate-output";
+import { AgentGenerationInvalidError } from "../../../ai-generation/errors";
+import { createPermissiveAgentCapabilityRuntime } from "../../capabilities/fixtures";
+import type { AgentExecutorLifecycleDeps } from "../../executor-deps";
+import { parseOrchestrateOutput } from "../../orchestrate-output";
 import { runMockOrchestrate, scriptForCatalogueType } from "./mock-runner";
 
 function mockDeps(): AgentExecutorLifecycleDeps {

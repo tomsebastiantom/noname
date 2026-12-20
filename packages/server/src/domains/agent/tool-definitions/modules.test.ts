@@ -4,7 +4,7 @@ import { expectedToolIdsFor, fixtureToolDeps, fixtureToolScope } from "./agents/
 import {
   AGENT_TOOL_MODULES,
   agentModule,
-  buildRunTools,
+  buildRunToolDefinitions,
   moduleServes,
   registerAgentModule,
   toolIdsForAgentType,
@@ -28,7 +28,7 @@ import {
 describe("per-agent module registration", () => {
   it("registers the ops module through tools/modules", async () => {
     // The one dynamic import that proves the registration side effect: `tools/modules` is what the entry point
-    // (`executor.ts`, `mock-orchestrate.ts`) imports. The import is the assertion — a file that exports a boolean to
+    // (`composition/agent-executors.ts`, `native/testing/mock-runner.ts`) imports. The import is the assertion — a file that exports a boolean to
     // say "I ran" would be a tautology (P2 T1: `REGISTERED_AGENT_MODULES` was exactly that, and is gone).
     await import("./modules");
 
@@ -49,7 +49,7 @@ describe("per-agent module registration", () => {
 
   it("builds the declared tools for an ops run", () => {
     // The union is generous by design (the ceiling narrows it); what matters is that every declared id is real.
-    const tools = buildRunTools(fixtureToolDeps(), fixtureToolScope(), "ops");
+    const tools = buildRunToolDefinitions(fixtureToolDeps(), fixtureToolScope(), "ops");
     expect(Object.keys(tools)).toEqual(expect.arrayContaining(expectedToolIdsFor("ops")));
   });
 

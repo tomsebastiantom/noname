@@ -45,7 +45,7 @@ behaviour; older dated notes remain as records.
 | File | Responsibility |
 |---|---|
 | `suite.ts` | Versioned suite/corpus format (zod schema, `schemaVersion`, semver `suiteVersion`), cross-reference validation, JSON parser. |
-| `corpus/first-slice.ts` | `first-slice` v1.1.0 golden corpus: 12 cases + 1 chain, two agent types and two fixture tenants. |
+| `corpus/first-slice.ts` | `first-slice` v1.2.0 golden corpus: 12 cases + 1 chain, two agent types and two fixture tenants. The v1.2.0 bump is the `mastra-mock` → `native-script` execution-label change (historical rows with the removed label do not parse; dev-only acceptance). |
 | `types.ts` | Observation/result/assertion vocabularies, retention default. |
 | `fixture/runtime.ts` | In-memory org-scoped tenant state; typed fakes for the real `AgentToolDeps` ports (no `as unknown as` shortcut); default-deny fixture Keto port; recording draft sink; real appliers; generation input/output usage; `fork()` for validation; agent-tool live-write window. |
 | `fixture/capabilities.ts` | In-memory `AgentCapabilityRuntime` for AR-B2's derived tools: fixture actor/run resolver, run-authority snapshot via the shared `deriveEffectiveCapabilities` intersection (allowed tool list ∩ five-capability catalogue ∩ internal channel ∩ fixture grant permissions), live-permission check from the fixture grant, in-memory idempotency, recording audit, tenant-installed extension gate. |

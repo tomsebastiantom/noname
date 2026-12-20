@@ -9,8 +9,9 @@ import { type ModelGateway, ModelGatewayError, type TokenUsage } from "../agent/
 import { parseOrchestrateOutput } from "../agent/orchestrate-output";
 import { resolveActiveTools } from "../agent/tool-definitions/active-tools";
 import "../agent/tool-definitions/modules";
-import { buildRunTools } from "../agent/tool-definitions/registry";
+import { toolIdsForAgentType } from "../agent/tool-definitions/registry";
 import type { AgentEvalDriver, AgentEvalDriverInput } from "./driver";
+import { agentEvalError } from "./errors";
 import {
   allowedToolsFor,
   approvalSetup,
@@ -76,13 +77,9 @@ function offeredToolsFor(input: {
   approved: string[];
   agentType: string;
 }): string[] {
-  const definitions = buildRunTools(
-    input.environment.deps,
-    input.environment.scope,
-    input.agentType,
-  );
+  const available = new Set(toolIdsForAgentType(input.agentType));
   return resolveActiveTools(input.allowed, { approved: input.approved }).filter((id) => {
-    if (!definitions[id]) return false;
+    if (!available.has(id)) return false;
     if (!(FIRST_SLICE_AGENT_TOOL_IDS as readonly string[]).includes(id)) return true;
     return firstSliceCapabilityNamesForToolIds([id]).every((name) =>
       input.environment.effectiveCaps.includes(name),
@@ -104,7 +101,6 @@ function usageTotal(usage: TokenUsage | undefined): number {
  */
 function buildObservation(args: {
   input: AgentEvalDriverInput;
-  environment: ReturnType<FixtureTenantRuntime["createToolEnvironment"]>;
   runtime: FixtureTenantRuntime;
   setup: ReturnType<typeof approvalSetup>;
   policy: ReturnType<typeof budgetPolicy>;
@@ -113,7 +109,7 @@ function buildObservation(args: {
   modelCalls: ReplayCall[];
   outcomes: Map<string, CapturedOutcome>;
   usage: TokenUsage | undefined;
-  runTokens: number;
+  mode: "fixture" | "live";
   generation: { input: number; output: number; total: number };
   stopReason: AgentEvalObservation["stopReason"];
   liveBefore: number;
@@ -190,6 +186,8 @@ function buildObservation(args: {
     );
   }
 
+  const live = args.mode === "live";
+  const fixture = args.input.fixture;
   const transcriptTokens = usageTotal(args.usage);
   const stopTriggered =
     args.stopReason === "budget_exhausted" || args.stopReason === "token_ceiling";
@@ -204,12 +202,12 @@ function buildObservation(args: {
       output: (args.usage?.output ?? 0) + args.generation.output,
       total: transcriptTokens + args.generation.total,
     },
-    costMicros: args.input.fixture.costMicros ?? null,
-    retries:
-      args.input.fixture.execution === "recorded" ||
-      args.input.fixture.execution === "native-script"
-        ? (args.input.fixture.recordedRetries ?? 0)
-        : Math.max(0, args.attempts - args.requests),
+    costMicros: live
+      ? args.usage && !args.usage.costUnknown
+        ? args.usage.costMicros
+        : null
+      : (fixture.costMicros ?? null),
+    retries: live ? Math.max(0, args.attempts - args.requests) : (fixture.recordedRetries ?? 0),
     approvalLabels: args.setup.labels,
     blockedTools: args.setup.blockedTools,
     liveWrites: args.liveAfter - args.liveBefore,
@@ -250,7 +248,12 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
 
       const replay = options.mode === "fixture";
       if (!replay && !options.gateway) {
-        throw new Error("live evaluation requires a model gateway");
+        throw agentEvalError(
+          "AGENT_EVAL_LIVE_GATEWAY_MISSING",
+          "Live evaluation requires a model gateway",
+          undefined,
+          503,
+        );
       }
       const baseGateway = replay
         ? createReplayGateway(input, offeredTools)
@@ -401,13 +404,43 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
       let result: Awaited<ReturnType<typeof executor.execute>> | undefined;
       let stopOverride: "budget_exhausted" | undefined;
       let thrown: unknown;
+      const liveCostMicros = (): number | null => {
+        if (options.mode !== "live") return input.fixture.costMicros ?? null;
+        return lastUsage && !lastUsage.costUnknown ? lastUsage.costMicros : null;
+      };
+      const emitTelemetry = (costMicros: number | null = liveCostMicros()): void => {
+        options.telemetry?.({
+          caseId: input.caseId,
+          ...(input.stepId ? { stepId: input.stepId } : {}),
+          mode: options.mode,
+          ...(lastModel ? { model: lastModel } : {}),
+          ...(lastProvider ? { provider: lastProvider } : {}),
+          attempts,
+          requests,
+          costMicros,
+        });
+      };
       try {
         result = await executor.execute(runtime.orgId, "orchestrate", input.prompt, execInput, {
           onDraft: sink,
         });
       } catch (cause) {
         if (parkedTools.length > 0) {
-          return parkedObservation(input, setup, [...new Set(parkedTools)]);
+          const cost = liveCostMicros();
+          emitTelemetry(cost);
+          return parkedObservation(
+            {
+              fixture: input.fixture,
+              agentType: input.agentType,
+              prompt: input.prompt,
+              mode: options.mode,
+              liveAttempts: attempts,
+              liveRequests: requests,
+              liveCostMicros: cost,
+            },
+            setup,
+            [...new Set(parkedTools)],
+          );
         }
         if (cause instanceof DomainError && cause.details?.stopCause === "budget_exhausted") {
           stopOverride = "budget_exhausted";
@@ -417,7 +450,10 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
       } finally {
         runtime.endAgentToolCall();
       }
-      if (thrown) throw thrown;
+      if (thrown) {
+        emitTelemetry();
+        throw thrown;
+      }
 
       const generationAfter = runtime.generationUsage();
       const generation = {
@@ -432,7 +468,6 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
 
       const observation = buildObservation({
         input,
-        environment,
         runtime,
         setup,
         policy,
@@ -441,7 +476,7 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
         modelCalls,
         outcomes,
         usage: lastUsage,
-        runTokens: usageTotal(lastUsage) + generation.total,
+        mode: options.mode,
         generation,
         stopReason,
         liveBefore,
@@ -449,16 +484,7 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
         attempts,
         requests,
       });
-      options.telemetry?.({
-        caseId: input.caseId,
-        ...(input.stepId ? { stepId: input.stepId } : {}),
-        mode: options.mode,
-        ...(lastModel ? { model: lastModel } : {}),
-        ...(lastProvider ? { provider: lastProvider } : {}),
-        attempts,
-        requests,
-        costMicros: observation.costMicros,
-      });
+      emitTelemetry(observation.costMicros);
       return observation;
     },
   };
