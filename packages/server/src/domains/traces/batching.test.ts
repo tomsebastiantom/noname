@@ -131,13 +131,18 @@ describe("trace store batching", () => {
 
   it("close waits for an in-flight write and then flushes a buffered span", async () => {
     let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
     const firstWrite = new Promise<void>((resolve) => {
       releaseFirst = resolve;
+    });
+    const secondWrite = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
     });
     let calls = 0;
     const append = vi.fn(async (_observations: readonly TraceObservation[]) => {
       calls += 1;
       if (calls === 1) await firstWrite;
+      if (calls === 2) await secondWrite;
     });
     const store = createTraceStore({
       sink: { append } satisfies TraceSink,
@@ -149,9 +154,24 @@ describe("trace store batching", () => {
     await endStep(store); // starts append1 and holds it
     await endStep(store); // buffered; its auto-flush waits for append1
     const closing = store.close();
+    let settled = false;
+    void closing.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
     releaseFirst();
+    // append2 must actually start while close is still pending, and stay held.
+    await vi.waitFor(() => expect(append).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    releaseSecond();
     await closing;
 
+    expect(settled).toBe(true);
     expect(append).toHaveBeenCalledTimes(2);
     const secondBatch = append.mock.calls[1] as [readonly TraceObservation[]] | undefined;
     expect(secondBatch?.[0].length).toBe(1);
@@ -160,28 +180,49 @@ describe("trace store batching", () => {
 
   it("makes concurrent flush callers wait for every queued batch", async () => {
     let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
     const firstWrite = new Promise<void>((resolve) => {
       releaseFirst = resolve;
+    });
+    const secondWrite = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
     });
     let calls = 0;
     const append = vi.fn(async (_observations: readonly TraceObservation[]) => {
       calls += 1;
       if (calls === 1) await firstWrite;
+      if (calls === 2) await secondWrite;
     });
     const store = createTraceStore({
       sink: { append } satisfies TraceSink,
       clock: clockAt("2026-12-19T12:00:00.000Z"),
-      batchSize: 100,
+      // Batch size 1 makes endStep trigger background flushes as well as the explicit waiters.
+      batchSize: 1,
       flushIntervalMs: 0,
     });
 
-    const first = await endStep(store);
-    const firstFlush = store.flush();
-    const second = await endStep(store);
-    const secondFlush = store.flush();
+    const first = await endStep(store); // background append1 is in flight
+    const second = await endStep(store); // auto-trigger waiter queues behind append1
+    const explicitFlush = store.flush(); // explicit waiter also queues behind append1
+    let explicitSettled = false;
+    void explicitFlush.then(
+      () => {
+        explicitSettled = true;
+      },
+      () => {
+        explicitSettled = true;
+      },
+    );
     releaseFirst();
-    await Promise.all([firstFlush, secondFlush]);
+    // append2 is started by one waiter and held; the other waiter (and the auto-trigger) must
+    // still be waiting rather than resolving with the batch still in flight.
+    await vi.waitFor(() => expect(append).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(explicitSettled).toBe(false);
+    releaseSecond();
+    await explicitFlush;
 
+    expect(explicitSettled).toBe(true);
     expect(append).toHaveBeenCalledTimes(2);
     const firstBatch = append.mock.calls[0] as [readonly TraceObservation[]] | undefined;
     const secondBatch = append.mock.calls[1] as [readonly TraceObservation[]] | undefined;
