@@ -138,4 +138,23 @@ describe("capability registry", () => {
       approval: "none",
     });
   });
+
+  it.each([
+    ["effect", { effect: "explode" }],
+    ["exposure", { exposure: "everywhere" }],
+    ["approval", { approval: "never" }],
+  ])("rejects an unknown %s value at registration", (field, metadata) => {
+    expect(() =>
+      createCapabilityRegistry([
+        {
+          name: "alpha.invalid",
+          registration: {
+            kind: "command",
+            handler,
+            ...(metadata as Record<string, never>),
+          },
+        },
+      ]),
+    ).toThrow(new RegExp(`capability alpha\\.invalid: unknown ${field}`));
+  });
 });

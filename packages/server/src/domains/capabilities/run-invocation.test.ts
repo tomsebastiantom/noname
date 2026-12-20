@@ -357,6 +357,117 @@ describe("internal run invocation seam (AR-B1)", () => {
     expect(seen).toHaveLength(0);
   });
 
+  it("refuses caller-supplied scopes until a connection grant binds them (B3)", async () => {
+    const { registry, seen, audit } = harness();
+    const result = await invokeCapabilityForRun(
+      registry,
+      {
+        orgId: ORG,
+        actor: actor({ scopes: ["commerce:orders_view"] }),
+        run: runPosition(),
+        name: "notes.create",
+        input: { title: "Hello" },
+        requestId: "req-scopes",
+        idempotencyKey: "scopes-key",
+      },
+      {
+        runAuthority: async () => ({ allowed: true, run: row() }),
+        currentPermissions: async () => [PERMISSION],
+        idempotency: fakeIdempotency(),
+        audit,
+      },
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      denial: { status: 403, reason: "capability scopes are not bound to a stored grant" },
+    });
+    expect(seen).toHaveLength(0);
+  });
+
+  it("returns a 503 with an availability message when the live revocation read fails", async () => {
+    const { registry, seen, audit } = harness();
+    const stored = row();
+    const runAuthority: CapabilityRunAuthority = async (input) => {
+      try {
+        const live = input.liveCheck
+          ? await input.liveCheck({
+              orgId: ORG,
+              runId: input.runId,
+              capability: input.capability,
+              run: stored,
+            })
+          : false;
+        return live
+          ? { allowed: true, run: stored }
+          : { allowed: false, reason: "revoked", run: stored };
+      } catch {
+        return { allowed: false, reason: "revocation_check_failed", run: stored };
+      }
+    };
+    const result = await invokeCapabilityForRun(
+      registry,
+      {
+        orgId: ORG,
+        actor: actor(),
+        run: runPosition(),
+        name: "notes.create",
+        input: { title: "Hello" },
+        requestId: "req-revocation-failed",
+        idempotencyKey: "revocation-failed-key",
+      },
+      {
+        runAuthority,
+        currentPermissions: async () => {
+          throw new Error("zitadel unavailable");
+        },
+        idempotency: fakeIdempotency(),
+        audit,
+      },
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      denial: { status: 503, message: "Capability authorization is unavailable" },
+    });
+    expect(seen).toHaveLength(0);
+  });
+
+  it.each([
+    ["runId", row({ id: "run-other" })],
+    ["rootRunId", row({ rootRunId: "root-other" })],
+    ["parentRunId", row({ parentRunId: "parent-other" })],
+    ["depth", row({ depth: 1 })],
+    ["channel", row({ channel: "http" })],
+    ["grantId", row({ grantId: "grant-other" })],
+    ["agent kind", row({ actorAgentKind: "external" })],
+    ["agent id", row({ actorAgentId: "other-agent" })],
+    ["actor user", row({ actorUserId: "other-user" })],
+  ])("refuses a prepared context whose %s does not match the stored run", async (_label, stored) => {
+    const { registry, seen, audit } = harness();
+    const result = await invokeCapabilityForRun(
+      registry,
+      {
+        orgId: ORG,
+        actor: actor(),
+        run: runPosition(),
+        name: "notes.create",
+        input: { title: "Hello" },
+        requestId: `req-mismatch-${_label}`,
+        idempotencyKey: `mismatch-key-${_label}`,
+      },
+      {
+        runAuthority: async () => ({ allowed: true, run: stored }),
+        currentPermissions: async () => [PERMISSION],
+        idempotency: fakeIdempotency(),
+        audit,
+      },
+    );
+
+    expect(result).toMatchObject({ ok: false, denial: { status: 403 } });
+    expect(seen).toHaveLength(0);
+  });
+
   it("derives a command key with the run context for an internal agent", async () => {
     const { registry, seen, audit } = harness();
     const stored = row({

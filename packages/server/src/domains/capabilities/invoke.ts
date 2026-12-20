@@ -314,6 +314,9 @@ function matchesStoredRun(
   if ((run.actorUserId ?? undefined) !== actor.userId) return false;
   if (run.channel !== actor.channel) return false;
   if ((run.grantId ?? undefined) !== actor.grantId) return false;
+  // `run_refs` has no scopes column: until B3 binds a connection grant, scopes are caller-supplied
+  // and `invokeCapabilityForRun` refuses a non-empty value (fail closed); the idempotency hash also
+  // includes them for the day they are bound to a stored grant.
   const storedKind = run.actorAgentKind ?? undefined;
   const storedId = run.actorAgentId ?? undefined;
   if (storedKind !== actor.agent?.kind) return false;
@@ -432,6 +435,7 @@ async function executeCapability(
           public: scope.actor.public,
           agent: scope.actor.agent,
           grantId: scope.actor.grantId,
+          scopes: scope.actor.scopes,
           channel: scope.actor.channel,
         },
         run: scope.run,
@@ -598,6 +602,16 @@ export async function invokeCapabilityForRun(
     auditWithoutActorId: true,
   };
 
+  if (request.actor.scopes && request.actor.scopes.length > 0) {
+    return deny(
+      scope,
+      request.name,
+      403,
+      "Forbidden",
+      "capability scopes are not bound to a stored grant",
+    );
+  }
+
   const found = resolveDefinition(scope, registry, request.name);
   if ("denial" in found) return found.denial;
   const definition = found.definition;
@@ -618,13 +632,27 @@ export async function invokeCapabilityForRun(
     return deny(scope, request.name, 403, "Capability policy is incomplete");
   }
   const requiredPermission = definition.permission;
-  const liveCheck: LiveRevocationCheck = async () => {
-    // A system/agent run with no delegating user has only its grant/snapshot; a user's current
-    // permissions are re-read from the IdP so revocation is effective on the next step.
-    if (!request.actor.userId) return true;
+  const liveCheck: LiveRevocationCheck = async (input) => {
+    // Use the stored run's actor for the lookup (not the caller-supplied context): a system/agent
+    // run with no delegating user has only its grant/snapshot; a user's current permissions are
+    // re-read from the IdP so revocation is effective on the next step (bounded by the role cache).
+    const userId = input.run.actorUserId ?? undefined;
+    if (!userId) return true;
     const permissions = await (deps.currentPermissions ?? projectAuthorizationPermissions)(
       request.orgId,
-      request.actor,
+      {
+        userId,
+        ...(input.run.actorAgentKind
+          ? {
+              agent: {
+                kind: input.run.actorAgentKind,
+                id: input.run.actorAgentId ?? undefined,
+              },
+            }
+          : {}),
+        ...(input.run.grantId ? { grantId: input.run.grantId } : {}),
+        channel: input.run.channel,
+      },
     );
     return permissions.includes(requiredPermission);
   };
@@ -652,7 +680,13 @@ export async function invokeCapabilityForRun(
       return deny(scope, request.name, 404, "Run not found", decision.reason);
     }
     if (decision.reason === "revocation_check_failed") {
-      return deny(scope, request.name, 503, "Forbidden", decision.reason);
+      return deny(
+        scope,
+        request.name,
+        503,
+        "Capability authorization is unavailable",
+        decision.reason,
+      );
     }
     return deny(scope, request.name, 403, "Forbidden", decision.reason);
   }
@@ -671,6 +705,7 @@ export async function invokeCapabilityForRun(
       return `internal:${hashCapabilityRequest({
         orgId,
         actor: actorKey,
+        scopes: actor.scopes ?? [],
         runId: run?.runId ?? null,
         capability,
         arguments: args,

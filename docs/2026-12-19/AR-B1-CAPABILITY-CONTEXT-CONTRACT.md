@@ -54,6 +54,12 @@ gate). B2 sets `propose`/`human`/`internal` on the first-slice capability defini
 - `permissionOf` comes from each definition's required permission. The actual intersection is
   still A1's single `deriveEffectiveCapabilities` (unknown permission excluded, sorted, never widens).
 
+**Exposure is declarative only in B1.** The matrix above is used when deriving a run's capability
+snapshot; it is not yet enforced by the HTTP capability route or the MCP endpoint/tools-list
+(those transports still authorize by permission/publicAccess and list every registered
+capability). Enforcing `exposure` on external transports and filtering `tools/list` is a B2/B3
+prerequisite, not a claim of this lane.
+
 ## Internal run seam
 
 `invokeCapabilityForRun(registry, { orgId, actor, run, name, input, requestId, idempotencyKey?,
@@ -63,12 +69,20 @@ sink are one implementation. Differences:
 - requires `deps.runAuthority` (composition wires `(input) => checkRunCapability(db, input)`);
   absent → 503 denial, never an unguarded execution;
 - reads the run snapshot through `checkRunCapability` and supplies a live revocation hook that
-  re-reads the delegating user's current ZITADEL project-role permissions (default
-  `projectAuthorizationPermissions`; injectable in tests). A failed lookup fails closed.
+  re-reads the **stored run actor's** current ZITADEL project-role permissions (default
+  `projectAuthorizationPermissions`; injectable in tests), expanding core, service and vertical
+  roles by the same rules as the request guard. Revocation is bounded by the existing 30-second
+  project-role cache (`cachedProjectRoles`); a failed lookup throws and maps to
+  `revocation_check_failed` (503, "Capability authorization is unavailable"), never permission.
 - refuses a prepared actor/run that does not match the stored run row;
 - the idempotency request hash includes actor + run, so the same key in another run/actor is a
   conflict (409), never a replay of another run's result. Derived internal command keys include
   the run id.
+- `actor.scopes` are **caller-supplied and not stored** on `run_refs`. Until B3 binds scopes to a
+  stored connection grant, a non-empty prepared `actor.scopes` is refused fail-closed (403,
+  "capability scopes are not bound to a stored grant"). The hash and derived key already include
+  `scopes` for the day B3 binds them; B3 must derive/verify scopes from the stored grant before
+  allowing a non-empty value. There is also a test for this refusal.
 
 Audit events (`capability.call`) gain optional `actor`/`run` attribution in metadata (surface
 `internal` for the run seam). HTTP/MCP authorization statuses and sequences are unchanged.
@@ -89,7 +103,10 @@ agent budget policy. It calls A1's `createRunRef` (never a second tree).
 - **Agent task creation** (`createAgentService.create`): root `run_refs` row with `kind: "agent"`,
   delegating user from the creation audit, internal agent id = catalogue type when known else
   registered agent id else task type, `agentType`/`registeredAgentId` from the service, permissions
-  from the route-recorded `actorGrant` (kernel + vertical), channel `internal`.
+  from the route-recorded `actorGrant` (kernel + vertical), channel `internal`. Composition wires a
+  dedicated `agentTypeOf` resolver (registered agent → agent catalogue type) into the service's run
+  deps **and** its budget guard, independent of whether the evidence/audit sink exists; the same
+  resolver and `policyForAgentType` feed the pre-enqueue per-agent rate/budget checks.
 - Both create the run-tree row **before** the workflow/agent row, using a service-generated id
   passed to the store (`CreateRunInput.id` is the new optional field). A run-tree refusal therefore
   creates no executable run/child row. (A run-tree row that succeeds and a subsequent row insert

@@ -59,6 +59,18 @@ export interface AgentKillSwitchGuard {
   }): Promise<void>;
 }
 
+/**
+ * AR-B1 run wiring for agent tasks.
+ *
+ * `agentTypeOf` resolves the catalogue type of the registered agent for the run-tree identity and
+ * the per-agent-type budget policy. It is a dedicated dependency rather than a field on the
+ * optional budget guard, so run identity does not disappear when evidence/audit sinks are absent.
+ */
+export interface AgentRunDeps {
+  runTree?: HandlerRunTree;
+  agentTypeOf?: (orgId: string, registeredAgentId: string | null) => Promise<string | null>;
+}
+
 export function createAgentService(
   storage: AgentTaskStorage,
   budget?: AgentBudgetDeps,
@@ -69,10 +81,10 @@ export function createAgentService(
   /** Shared opaque cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
   cursorCodec?: CursorCodec,
   /**
-   * AR-B1: creates the shared `run_refs` row (and root budget envelope) for the new task. Composition
-   * wires the real capability authority + policy budget; absent keeps unit-test/legacy behaviour.
+   * AR-B1: the shared run-tree writer and catalogue-type resolver. Composition wires the real
+   * capability authority + policy budget; absent keeps unit-test/legacy behaviour.
    */
-  runTree?: HandlerRunTree,
+  runDeps?: AgentRunDeps,
 ): AgentService {
   return {
     async create(orgId, input, audit) {
@@ -116,7 +128,8 @@ export function createAgentService(
         }
       }
 
-      let agentType: string | null = null;
+      const resolveAgentType = runDeps?.agentTypeOf ?? budget?.agentTypeOf;
+      const agentType = resolveAgentType ? await resolveAgentType(orgId, registeredAgentId) : null;
       // SRV-EX-09: a new run is refused once the org has spent its budget for the period, and the warn threshold fires once per period rather than per run.
       if (budget) {
         const policy = await budget.policy(orgId);
@@ -133,7 +146,6 @@ export function createAgentService(
 
         // F4 §5.4, enforcement point 1: the per-agent cap. Two separate refusals — a rate (burst) and a budget
         // (period) — because they need different operator reactions: wait a minute, or raise a budget.
-        agentType = budget.agentTypeOf ? await budget.agentTypeOf(orgId, registeredAgentId) : null;
         if (agentType) {
           const agentPolicy = budget.policyForAgentType
             ? await budget.policyForAgentType(orgId, agentType)
@@ -168,7 +180,7 @@ export function createAgentService(
         registeredAgentId,
       );
       const dto = entity.toDTO();
-      if (runTree) {
+      if (runDeps?.runTree) {
         // Record the delegating user's real grant (the route writes `actorGrant`, never the body) and
         // the agent identity on the shared run tree before the task exists: a run-tree failure
         // refuses the creation instead of leaving a task that no authority-aware step will run.
@@ -178,7 +190,7 @@ export function createAgentService(
           : [];
         const delegator =
           audit?.actorType === "human" ? audit.actorId : (audit?.onBehalfOf ?? undefined);
-        await runTree.create({
+        await runDeps.runTree.create({
           orgId,
           runId: entity.id,
           kind: "agent",

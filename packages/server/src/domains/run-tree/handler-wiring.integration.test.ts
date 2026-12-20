@@ -14,11 +14,13 @@ import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCapabilityHandlerRunTree } from "../../composition/run-tree";
 import { createDatabase, type Database } from "../../drizzle";
+import { createAgentDomain } from "../agent";
 import { createPostgresAgentTaskStorage } from "../agent/adapters/postgres";
-import { agentTasks } from "../agent/schema";
-import { createAgentService } from "../agent/service";
+import { createAgentRegistryStorage } from "../agent/adapters/registry-postgres";
+import { agentTasks, registeredAgents } from "../agent/schema";
 import { invokeCapabilityForRun } from "../capabilities/invoke";
 import { capabilityEntries, createCapabilityRegistry } from "../capabilities/registry";
+import { capabilityRunAuthority } from "../capabilities/run-authority";
 import { workflowDocuments, workflowRunEvents, workflowRuns, workflows } from "../workflows/schema";
 import { createWorkflowPostgresStore } from "../workflows/store";
 import { createWorkflowTestService } from "../workflows/testing/author";
@@ -27,6 +29,8 @@ import {
   budgetLedger,
   budgetReservations,
   checkRunCapability,
+  createHandlerRunTree,
+  createRunRef,
   getBudgetEnvelope,
   getRunRef,
   runRefs,
@@ -38,8 +42,13 @@ const databaseUrl = process.env.DATABASE_URL;
 const ORG = `e2e-handler-wiring-${randomUUID()}`;
 const OTHER_ORG = `e2e-handler-wiring-other-${randomUUID()}`;
 const ACTOR = { kind: "human" as const, id: "user-1" };
-const AGENT_ID = "11111111-1111-4111-8111-111111111111";
 const PERMISSIONS_GRANTED = [PERMISSIONS.RUNTIME_READ, PERMISSIONS.CONTENT_DRAFT_WRITE];
+const tenantSettingsStub = {
+  get: async () => ({
+    agentBudget: { runCeiling: 1234 },
+    agentPolicies: { site_builder: { runCeiling: 777 } },
+  }),
+} as never;
 
 function ports() {
   return {
@@ -74,13 +83,11 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
         },
       }),
     );
-    const tenantSettings = {
-      get: async () => ({
-        agentBudget: { runCeiling: 1234 },
-        agentPolicies: { site_builder: { runCeiling: 777 } },
-      }),
-    } as never;
-    handlerRunTree = createCapabilityHandlerRunTree({ db, registry, tenantSettings });
+    handlerRunTree = createCapabilityHandlerRunTree({
+      db,
+      registry,
+      tenantSettings: tenantSettingsStub,
+    });
     store = createWorkflowPostgresStore(db);
   });
 
@@ -99,6 +106,7 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
       await db.delete(workflowDocuments).where(eq(workflowDocuments.orgId, orgId));
       await db.delete(workflows).where(eq(workflows.orgId, orgId));
       await db.delete(agentTasks).where(eq(agentTasks.orgId, orgId));
+      await db.delete(registeredAgents).where(eq(registeredAgents.orgId, orgId));
       await db.delete(budgetLedger).where(eq(budgetLedger.orgId, orgId));
       await db.delete(budgetReservations).where(eq(budgetReservations.orgId, orgId));
       await db.delete(budgetEnvelopes).where(eq(budgetEnvelopes.orgId, orgId));
@@ -204,35 +212,28 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
     expect(childEnvelope?.tokenLimit).toBeLessThanOrEqual(parentEnvelope?.tokenLimit ?? 0);
   });
 
-  it("creates the agent run_ref and agent-type envelope from the delegating user's grant", async () => {
+  it("resolves the catalogue type and per-agent envelope through the production agent domain", async () => {
     const taskStorage = createPostgresAgentTaskStorage(db);
-    const policy = {
-      runCeiling: 1000,
-      monthlyBudget: 100_000,
-      warnAtPercent: 80,
-      inflightOnExhaustion: "stop" as const,
-    };
-    const service = createAgentService(
+    const registryStorage = createAgentRegistryStorage(db);
+    const registered = await registryStorage.create({
+      orgId: ORG,
+      slug: "site-builder-agent",
+      label: "Site builder",
+      ownerUserId: "user-1",
+      agentType: "site_builder",
+    });
+    const domain = createAgentDomain({
+      registryStorage,
       taskStorage,
-      {
-        policy: async () => policy,
-        warn: async () => {},
-        agentTypeOf: async () => "site_builder",
-        policyForAgentType: async () => ({
-          runCeiling: 500,
-          monthlyBudget: 100_000,
-          actionsPerRun: 24,
-          runsPerMinute: 6,
-        }),
-      },
-      () => new Date(),
-      undefined,
-      undefined,
-      undefined,
-      handlerRunTree,
-    );
+      executor: {} as never,
+      authorization: {} as never,
+      provisioner: {} as never,
+      tenantSettings: tenantSettingsStub,
+      evidence: { audit: async () => ({}) },
+      runTree: handlerRunTree,
+    });
 
-    const task = await service.create(
+    const task = await domain.taskService.create(
       ORG,
       {
         type: "generate_layout",
@@ -242,7 +243,7 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
             permissions: [PERMISSIONS.RUNTIME_READ],
           },
         },
-        registeredAgentId: AGENT_ID,
+        registeredAgentId: registered.id,
       },
       { actorType: "human", actorId: "user-1" },
     );
@@ -256,7 +257,7 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
       parentRunId: null,
       depth: 0,
       agentType: "site_builder",
-      registeredAgentId: AGENT_ID,
+      registeredAgentId: registered.id,
       actorUserId: "user-1",
       actorAgentKind: "internal",
       actorAgentId: "site_builder",
@@ -265,6 +266,41 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
     });
     const envelope = await getBudgetEnvelope(db, { orgId: ORG, runId: task.id });
     expect(envelope?.tokenLimit).toBe(777);
+  });
+
+  it("clamps a child envelope to the parent's stored token and cost limits", async () => {
+    const parentId = randomUUID();
+    await createRunRef(db, {
+      orgId: ORG,
+      id: parentId,
+      kind: "workflow",
+      actor: { channel: "internal" },
+      authority: capabilityRunAuthority(registry, {
+        permissions: PERMISSIONS_GRANTED,
+        channel: "internal",
+      }),
+      budget: { tokenLimit: 500, costLimitMicros: 100 },
+    });
+    const clampTree = createHandlerRunTree({
+      db,
+      authority: ({ permissions, channel }) =>
+        capabilityRunAuthority(registry, { permissions, channel }),
+      budget: async () => ({ tokenLimit: 1234, costLimitMicros: 9999 }),
+    });
+    const child = await clampTree.create({
+      orgId: ORG,
+      runId: randomUUID(),
+      kind: "workflow",
+      parentRunId: parentId,
+      actor: { channel: "internal" },
+      permissions: PERMISSIONS_GRANTED,
+    });
+    const envelope = await getBudgetEnvelope(db, { orgId: ORG, runId: child.id });
+    expect(envelope).toMatchObject({
+      tokenLimit: 500,
+      costLimitMicros: 100,
+      parentEnvelopeId: (await getBudgetEnvelope(db, { orgId: ORG, runId: parentId }))?.id,
+    });
   });
 
   it("refuses a child under an old parent (no run_ref) and a backfilled parent with no snapshot", async () => {

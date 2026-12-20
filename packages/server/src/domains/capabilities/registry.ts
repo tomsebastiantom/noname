@@ -90,12 +90,13 @@ function normalizeRegistration(
     ...registration,
     ...resolveCapabilityMetadata(registration),
   };
-  for (const [field, allowed, value] of [
+  const declaredMetadata: ReadonlyArray<[string, readonly string[], string]> = [
     ["effect", CAPABILITY_EFFECTS, definition.effect],
     ["exposure", CAPABILITY_EXPOSURES, definition.exposure],
     ["approval", CAPABILITY_APPROVALS, definition.approval],
-  ] as const) {
-    if (!(allowed as readonly string[]).includes(value)) {
+  ];
+  for (const [field, allowed, value] of declaredMetadata) {
+    if (!allowed.includes(value)) {
       throw new ValidationError(field, `capability ${name}: unknown ${field} "${value}"`);
     }
   }

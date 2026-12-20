@@ -31,7 +31,6 @@ function budgetDeps() {
   return {
     policy: vi.fn(async () => policy()),
     warn: vi.fn(async () => {}),
-    agentTypeOf: vi.fn(async () => "site_builder"),
     policyForAgentType: vi.fn(async () => ({
       runCeiling: 500,
       monthlyBudget: 100_000,
@@ -97,7 +96,10 @@ describe("agent task run-tree wiring (AR-B1)", () => {
       undefined,
       undefined,
       undefined,
-      recordingRunTree(created),
+      {
+        runTree: recordingRunTree(created),
+        agentTypeOf: async () => "site_builder",
+      },
     );
 
     const task = await service.create(
@@ -141,9 +143,12 @@ describe("agent task run-tree wiring (AR-B1)", () => {
       undefined,
       undefined,
       {
-        async create() {
-          throw new Error("run authority refused the task");
+        runTree: {
+          async create() {
+            throw new Error("run authority refused the task");
+          },
         },
+        agentTypeOf: async () => "site_builder",
       },
     );
 
@@ -161,5 +166,38 @@ describe("agent task run-tree wiring (AR-B1)", () => {
     ).rejects.toThrow("run authority refused the task");
     expect(create).not.toHaveBeenCalled();
     expect(enqueueAgentTask).not.toHaveBeenCalled();
+  });
+
+  it("resolves the catalogue agent type for the run tree without a budget guard", async () => {
+    const created: HandlerRunInput[] = [];
+    const storage = storageWith(vi.fn(async () => {}));
+    const service = createAgentService(
+      storage,
+      undefined,
+      () => new Date("2026-12-19T12:00:00.000Z"),
+      undefined,
+      undefined,
+      undefined,
+      { runTree: recordingRunTree(created), agentTypeOf: async () => "site_builder" },
+    );
+
+    await service.create(
+      ORG,
+      {
+        type: "generate_layout",
+        prompt: "A prompt",
+        input: { actorGrant: permissions[0] },
+        registeredAgentId: AGENT_ID,
+      },
+      { actorType: "human", actorId: "user-1" },
+    );
+
+    expect(created[0]).toMatchObject({
+      agentType: "site_builder",
+      actor: {
+        userId: "user-1",
+        agent: { kind: "internal", id: "site_builder" },
+      },
+    });
   });
 });
