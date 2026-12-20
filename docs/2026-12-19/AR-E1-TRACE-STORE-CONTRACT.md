@@ -46,8 +46,11 @@ createChildRunContext(parent, childRunId)      // child run shares trace, rootRu
   started with `startSpan`, its `handle.ref()` is persisted with the run state, and another
   process calls `resumeSpan(ref)` to close it. The ref contains only org, context, kind, real
   startedAt and identity attributes (no args/results/tokens). Same `traceId` and `spanId` survive
-  the park. Workflow facts/events still store only trace refs; the trace store owns the detail.
-  A span that is never resumed/closed is not written (observational loss, not state loss).
+  the park. `resumeSpan` is idempotent/adopts an existing open state whose ref matches (whether or
+  not the old handle has been garbage-collected); only a genuine duplicate `startSpan` is
+  rejected. A resume ref that disagrees with the open span is refused (`TRACE_SPAN_REF_CONFLICT`).
+  Workflow facts/events still store only trace refs; the trace store owns the detail. A span that
+  is never resumed/closed is not written (observational loss, not state loss).
 - **Error text** is capped (type 128 chars, message 4000 chars) but not pattern-redacted; the
   loop/handler must pass its already fixed/redacted error message (synthesis C-3). Args/results
   are the fields the redaction policy operates on.
@@ -83,8 +86,10 @@ await run.end({ status: "ok" });
   removes it from the store.
 - `attempt` defaults to 1; `maxAttempts`, `retryOfSpanId` are optional; `maxAttempts >= attempt`.
 - A handle closes once (`TRACE_SPAN_ALREADY_CLOSED`). A span from another store is rejected
-  (`TRACE_SPAN_UNKNOWN_HANDLE`). Opening the same `(org, traceId, spanId)` twice in one store is
-  rejected (`TRACE_SPAN_ALREADY_OPEN`); across processes the row is idempotent at read (below).
+  (`TRACE_SPAN_UNKNOWN_HANDLE`). A genuine duplicate `startSpan` for the same
+  `(org, traceId, spanId)` in one store is rejected (`TRACE_SPAN_ALREADY_OPEN`); `resumeSpan`
+  instead returns the existing open handle when the ref matches, and repeated resumes while open
+  return the same handle. Across processes the row is idempotent at read (below).
   `close()` stops accepting spans, waits for in-flight closes, drains every queued/restored batch
   and clears the timer (idempotent). A write already in flight when `flush()`/`close()` arrives
   is awaited and chained; if that pre-existing write fails, `flush()`/`close()` retries the
@@ -194,6 +199,9 @@ cross-process duplicate resume/close is handled by the same span-key dedup of th
 5. Call `flush()` on graceful shutdown (and/or `close()`); do not await auto-flush inside the
    hot loop to keep tracing off the model latency path. Report the store's `onError` failures to
    the existing metrics/log channel.
+6. Wrap every `await handle.end(...)` in the run path and report a rejected `end()` through the
+   error/metric channel rather than replacing the model/tool result; a rejected end leaves the
+   handle open so the caller can correct the field and retry.
 
 ## Decisions and alternatives
 

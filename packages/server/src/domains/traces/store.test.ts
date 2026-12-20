@@ -390,7 +390,7 @@ describe("trace span construction", () => {
       flushIntervalMs: 0,
     });
     const resumed = storeB.resumeSpan(persisted);
-    expect(() => storeB.resumeSpan(persisted)).toThrowError(/already open/);
+    expect(storeB.resumeSpan(persisted)).toBe(resumed);
     expect(resumed.startedAt).toEqual(new Date("2026-12-19T12:00:00.000Z"));
     clockB.set("2026-12-19T12:00:07.000Z");
     const observation = await resumed.end({
@@ -434,6 +434,79 @@ describe("trace span construction", () => {
     expect(JSON.parse(full.args.inlineJson)).toEqual({ password: "secret" });
     expect(redacted.redactionMode).toBe("redacted");
     expect(full.redactionMode).toBe("full");
+  });
+
+  it("resumes by ref after the original handle was dropped and writes exactly one row", async () => {
+    const clock = makeClock("2026-12-19T12:00:00.000Z");
+    const append = vi.fn(async (_observations: readonly TraceObservation[]) => {});
+    const store = createTraceStore({
+      sink: { append } satisfies TraceSink,
+      clock: clock.now,
+      batchSize: 50,
+      flushIntervalMs: 0,
+    });
+    const ref = (() => {
+      const handle = store.startSpan({
+        orgId: "org-1",
+        context: rootContext(),
+        kind: "step",
+        name: "parked",
+      });
+      return handle.ref();
+    })();
+
+    // The WeakRef may still be dereferenceable because GC has not run yet; resume must adopt the
+    // open state rather than reject it.
+    const resumed = store.resumeSpan(ref);
+    expect(resumed.ref()).toEqual(ref);
+    clock.set("2026-12-19T12:00:05.000Z");
+    const observation = await resumed.end();
+    expect(observation).toMatchObject({ name: "parked", durationMs: 5000, status: "ok" });
+    await store.flush();
+
+    expect(append).toHaveBeenCalledTimes(1);
+    const batch = append.mock.calls[0] as [readonly TraceObservation[]] | undefined;
+    expect(batch?.[0]).toEqual([observation]);
+    expect(store.pendingCount()).toBe(0);
+  });
+
+  it("returns the same open handle for repeated resume while open", async () => {
+    const clock = makeClock("2026-12-19T12:00:00.000Z");
+    const { sink } = makeSink();
+    const store = createTraceStore({ sink, clock: clock.now, flushIntervalMs: 0 });
+    const handle = store.startSpan({
+      orgId: "org-1",
+      context: rootContext(),
+      kind: "step",
+      name: "parked",
+    });
+    const ref = handle.ref();
+
+    const first = store.resumeSpan(ref);
+    const second = store.resumeSpan(ref);
+    expect(first).toBe(handle);
+    expect(second).toBe(handle);
+    await first.end();
+    await expect(second.end()).rejects.toMatchObject({ code: "TRACE_SPAN_ALREADY_CLOSED" });
+  });
+
+  it("rejects a resume ref that does not match the open span", () => {
+    const clock = makeClock("2026-12-19T12:00:00.000Z");
+    const { sink } = makeSink();
+    const store = createTraceStore({ sink, clock: clock.now, flushIntervalMs: 0 });
+    const handle = store.startSpan({
+      orgId: "org-1",
+      context: rootContext(),
+      kind: "step",
+      name: "parked",
+    });
+    const ref = handle.ref();
+    const mismatched = {
+      ...ref,
+      attributes: { ...ref.attributes, name: "other" },
+    };
+
+    expect(() => store.resumeSpan(mismatched)).toThrowError(/does not match the open span/);
   });
 
   it("validates attempts and unknown kinds at the boundary", () => {

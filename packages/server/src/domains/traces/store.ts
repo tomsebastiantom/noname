@@ -46,6 +46,26 @@ function spanKey(orgId: string, context: TraceContext): string {
   return `${orgId}:${context.traceId}:${context.spanId}`;
 }
 
+const TRACE_ATTRIBUTE_KEYS: readonly (keyof ResolvedTraceAttributes)[] = [
+  "name",
+  "agentType",
+  "registeredAgentId",
+  "provider",
+  "model",
+  "promptHash",
+  "promptVersion",
+  "toolName",
+  "toolVersion",
+  "toolCallId",
+  "capabilityId",
+  "grantId",
+  "approvalId",
+  "idempotencyKey",
+  "attempt",
+  "maxAttempts",
+  "retryOfSpanId",
+];
+
 function validatePositiveInteger(
   value: number | undefined,
   fallback: number,
@@ -208,14 +228,6 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
     attributes: ResolvedTraceAttributes,
   ): TraceSpanHandle {
     const key = spanKey(orgId, context);
-    if (activeSpanKeys.get(key)?.deref()) {
-      throw traceError(
-        "TRACE_SPAN_ALREADY_OPEN",
-        "A span with this traceId/spanId is already open in this store",
-        { traceId: context.traceId, spanId: context.spanId },
-        409,
-      );
-    }
     pruneDeadActiveKeys();
     const stateForHandle: StartedSpanState = {
       orgId,
@@ -253,6 +265,15 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
     const context = normalizeTraceContext(input.context);
     const kind = assertKind(input.kind);
     const attributes = resolveTraceAttributes(input, DEFAULT_TRACE_ATTRIBUTES);
+    const key = spanKey(orgId, context);
+    if (activeSpanKeys.get(key)?.deref()) {
+      throw traceError(
+        "TRACE_SPAN_ALREADY_OPEN",
+        "A span with this traceId/spanId is already open in this store",
+        { traceId: context.traceId, spanId: context.spanId },
+        409,
+      );
+    }
     return makeHandle(orgId, context, kind, readClock(clock), attributes);
   }
 
@@ -268,6 +289,36 @@ export function createTraceStore(options: TraceStoreOptions): TraceStore {
     const kind = assertKind(ref.kind);
     const startedAt = parseStartedAt(ref.startedAt);
     const attributes = resolveTraceAttributes(ref.attributes, DEFAULT_TRACE_ATTRIBUTES);
+    const key = spanKey(orgId, context);
+    const existing = activeSpanKeys.get(key)?.deref();
+    if (existing) {
+      const existingState = spans.get(existing);
+      if (existingState) {
+        const matches =
+          existingState.kind === kind &&
+          existingState.startedAt.getTime() === startedAt.getTime() &&
+          existingState.context.traceId === context.traceId &&
+          existingState.context.spanId === context.spanId &&
+          existingState.context.runId === context.runId &&
+          existingState.context.rootRunId === context.rootRunId &&
+          (existingState.context.parentSpanId ?? null) === (context.parentSpanId ?? null) &&
+          (existingState.context.parentRunId ?? null) === (context.parentRunId ?? null) &&
+          TRACE_ATTRIBUTE_KEYS.every(
+            (attribute) => existingState.attributes[attribute] === attributes[attribute],
+          );
+        if (!matches) {
+          throw traceError(
+            "TRACE_SPAN_REF_CONFLICT",
+            "TraceSpanRef does not match the open span with this traceId/spanId",
+            { traceId: context.traceId, spanId: context.spanId },
+            409,
+          );
+        }
+        // Adopt the existing open span: identity, timing and attributes are the same ref. This
+        // is idempotent and does not depend on whether the old handle has been garbage-collected.
+        return existing;
+      }
+    }
     return makeHandle(orgId, context, kind, startedAt, attributes);
   }
 
