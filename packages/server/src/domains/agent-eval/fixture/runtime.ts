@@ -641,7 +641,7 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
         tenantOrgId: tenant.orgId,
         runId: taskId,
         agentType,
-        registeredAgentId: runContext.registeredAgentId,
+        registeredAgentId: runContext.registeredAgentId ?? `eval-agent-${agentType}`,
         onBehalfOf: runContext.onBehalfOf,
         permissions: [...permissions],
         ...(verticalPermissions.length > 0

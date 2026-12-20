@@ -50,6 +50,23 @@ describe("parseAgentRunContext", () => {
   it("returns null when required ids are missing", () => {
     expect(parseAgentRunContext("org-1", { taskId: "task-1" })).toBeNull();
   });
+
+  it("builds context for a catalogue-typed workflow child with no registration", () => {
+    const ctx = parseAgentRunContext("org-1", {
+      taskId: "task-1",
+      agentType: "site_builder",
+      onBehalfOf: "user-1",
+      actorGrant: { permissions: ["storefront:view"] },
+    });
+    expect(ctx).toEqual({
+      orgId: "org-1",
+      taskId: "task-1",
+      agentSlug: "site_builder",
+      onBehalfOf: "user-1",
+      agentType: "site_builder",
+      actorGrant: { permissions: ["storefront:view"] },
+    });
+  });
 });
 
 describe("writeAuditFromRunContext", () => {
@@ -65,6 +82,23 @@ describe("writeAuditFromRunContext", () => {
     ).toEqual({
       actorType: "agent",
       actorId: "agent-1",
+      onBehalfOf: "user-1",
+      taskId: "task-1",
+    });
+  });
+
+  it("falls back to the catalogue slug/type for a workflow child without a registered agent id", () => {
+    expect(
+      writeAuditFromRunContext({
+        orgId: "org-1",
+        taskId: "task-1",
+        agentSlug: "site_builder",
+        agentType: "site_builder",
+        onBehalfOf: "user-1",
+      }),
+    ).toEqual({
+      actorType: "agent",
+      actorId: "site_builder",
       onBehalfOf: "user-1",
       taskId: "task-1",
     });

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError, ValidationError } from "../../kernel/errors/domain-error";
 import { eventBus } from "../../kernel/runtime/event-bus";
+import { parseAgentRunContext } from "./context";
 import type { AgentTaskDTO } from "./ports";
 import { startAgentWorker } from "./worker";
 
@@ -445,5 +446,58 @@ describe("agent worker run plan", () => {
       code: "failed",
       stoppedReason: "invalid_output",
     });
+  });
+
+  it("passes agentType and a catalogue slug to the executor for a workflow child without a registration", async () => {
+    let seen: ExecutorCall | undefined;
+    wire({
+      agent: null,
+      execute: async (call) => {
+        seen = call;
+        return { output: { summary: "done" }, model: "m", tokens: 1 };
+      },
+      initial: { registeredAgentId: null },
+    });
+    await processor?.({
+      data: {
+        taskId: "task-1",
+        orgId: "org-1",
+        type: "orchestrate",
+        prompt: "Draft",
+        input: {
+          taskId: "task-1",
+          agentType: "ops",
+          allowedTools: ["readDocument"],
+          registeredAgentId: "forged-agent-id",
+          agentLabel: "Forged label",
+          maxSteps: 999,
+          actionCeiling: 999,
+          onBehalfOf: "evil-user",
+          __workflow: {
+            parentRunId: "parent-1",
+            stepId: "draft",
+            attempt: 0,
+            agentType: "site_builder",
+            allowedTools: ["readDocument"],
+          },
+        },
+      },
+    });
+    expect(seen?.input).toMatchObject({
+      agentType: "site_builder",
+      agentSlug: "site_builder",
+      allowedTools: ["readDocument"],
+      onBehalfOf: "user-1",
+    });
+    for (const key of ["registeredAgentId", "agentLabel", "maxSteps", "actionCeiling"]) {
+      expect(seen?.input).not.toHaveProperty(key);
+    }
+    const ctx = parseAgentRunContext("org-1", seen?.input ?? {});
+    expect(ctx).toMatchObject({
+      taskId: "task-1",
+      agentSlug: "site_builder",
+      agentType: "site_builder",
+    });
+    expect(ctx?.registeredAgentId).toBeUndefined();
   });
 });

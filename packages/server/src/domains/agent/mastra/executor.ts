@@ -14,7 +14,12 @@ import type { AgentExecutorLifecycleDeps } from "../executor-deps";
 import { exceedsRunCeiling, periodStart, stepDecision } from "../spend";
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
 import { createArtifactCollector } from "./artifacts";
-import { type AgentRunContext, createTokenAccumulator, parseAgentRunContext } from "./context";
+import {
+  type AgentRunContext,
+  createTokenAccumulator,
+  parseAgentRunContext,
+  runContextAgentIdentity,
+} from "./context";
 import { mapMastraSteps, stoppedReasonFromFinish } from "./format-steps";
 import { blockedApprovalTools, requiresHumanApproval, resolveActiveTools } from "./guards";
 import { runMockOrchestrate, shouldUseMockOrchestrate } from "./mock-orchestrate";
@@ -76,7 +81,7 @@ function pushAgentTaskActivity(
     type: "agent-task",
     phase,
     taskId: runContext.taskId,
-    registeredAgentId: runContext.registeredAgentId,
+    registeredAgentId: runContextAgentIdentity(runContext),
     displayName: agentCollabDisplayName(runContext),
   });
 }

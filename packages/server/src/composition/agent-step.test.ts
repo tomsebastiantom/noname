@@ -285,6 +285,13 @@ describe("AR-D1 production agent-step adapter", () => {
           allowedTools: ["patchLayoutDraft"],
           agentType: "ops",
           actorGrant: { permissions: ["auth:manage"] },
+          registeredAgentId: "forged-agent-id",
+          agentSlug: "forged-slug",
+          agentLabel: "Forged label",
+          maxSteps: 999,
+          actionCeiling: 999,
+          onBehalfOf: "evil-user",
+          taskId: "forged-task",
         },
       }),
     );
@@ -294,6 +301,22 @@ describe("AR-D1 production agent-step adapter", () => {
     expect(task?.input.actorGrant).toEqual({
       permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE],
       verticalPermissions: ["commerce:orders_view"],
+    });
+    expect(task?.input.onBehalfOf).toBe("user-1");
+    for (const key of [
+      "registeredAgentId",
+      "agentSlug",
+      "agentLabel",
+      "maxSteps",
+      "actionCeiling",
+      "taskId",
+    ]) {
+      expect(task?.input).not.toHaveProperty(key);
+    }
+    expect(task?.input.__workflow).toMatchObject({
+      parentRunId: PARENT,
+      stepId: "draft",
+      agentType: "site_builder",
     });
   });
 

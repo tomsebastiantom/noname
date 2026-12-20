@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CapabilityCallAuditEvent } from "../../capabilities";
 import { documentRow } from "../../documents/test-helpers";
 import type { RunRefRow } from "../../run-tree";
+import { parseAgentRunContext } from "../context";
 import { createArtifactCollector } from "../mastra/artifacts";
 import { createTokenAccumulator } from "../mastra/context";
 import { fixtureToolDeps, fixtureToolScope } from "../mastra/tools/agents/fixtures";
@@ -78,6 +79,31 @@ function scopeFor(taskId: string, overrides: Parameters<typeof fixtureToolScope>
     ...base,
     runContext: base.runContext ? { ...base.runContext, orgId: ORG, taskId } : null,
   };
+}
+
+/**
+ * The AR-D1 workflow child shape: no `registeredAgentId` (no fake registration row), identity
+ * from the catalogue `agentType` + parent grant. The parser must still yield a usable context.
+ */
+function workflowChildScopeFor(
+  taskId: string,
+  overrides: Parameters<typeof fixtureToolScope>[0] = {},
+) {
+  const base = fixtureToolScope({ agentType: "site_builder", orgId: ORG, ...overrides });
+  const runContext = parseAgentRunContext(ORG, {
+    taskId,
+    agentType: "site_builder",
+    onBehalfOf: "user-1",
+    actorGrant: {
+      permissions: [
+        PERMISSIONS.STOREFRONT_VIEW,
+        PERMISSIONS.LAYOUT_DRAFT_WRITE,
+        PERMISSIONS.CONTENT_DRAFT_WRITE,
+      ],
+    },
+  });
+  if (!runContext) throw new Error("workflow child run context was not parsed");
+  return { ...base, runContext };
 }
 
 const READ_ACTOR: CapabilityActor = {
@@ -563,5 +589,88 @@ describe("proposal tools through the capability seam", () => {
       actor,
       run,
     });
+  });
+});
+
+describe("workflow agent child through the capability seam", () => {
+  it("readDocument executes with a catalogue-derived run context and no missing_agent_context", async () => {
+    const run: CapabilityRun = {
+      runId: "run-wf-read",
+      rootRunId: "workflow-root",
+      parentRunId: "workflow-parent",
+      depth: 1,
+    };
+    const { runtime } = strictRuntime({
+      actor: READ_ACTOR,
+      run,
+      effectiveCaps: ["documents.read"],
+    });
+    const base = fixtureToolDeps();
+    const doc = { ...documentRow("doc-wf", "page"), data: { title: "Workflow child doc" } };
+    const deps = fixtureToolDeps({
+      documents: {
+        ...base.documents,
+        findDocumentById: vi.fn(async () => doc),
+        findCollectionSlug: vi.fn(async () => "marketing"),
+      } as never,
+      capabilities: runtime,
+    });
+    const tool = AGENT_TOOL_IMPLEMENTATIONS.readDocument!(
+      deps,
+      workflowChildScopeFor("run-wf-read"),
+    ) as Runnable;
+
+    const result = await tool.execute({ documentId: "doc-wf" }, {});
+
+    expect(result).toMatchObject({
+      found: true,
+      document: { id: "doc-wf", title: "Workflow child doc" },
+    });
+    expect(JSON.stringify(result)).not.toContain("missing_agent_context");
+  });
+
+  it("generateLayoutDraft executes for a workflow child with the run-bound command key", async () => {
+    const run: CapabilityRun = {
+      runId: "run-wf-draft",
+      rootRunId: "workflow-root",
+      parentRunId: "workflow-parent",
+      depth: 1,
+    };
+    const { runtime, audit } = strictRuntime({
+      actor: READ_ACTOR,
+      run,
+      effectiveCaps: ["documents.layout.propose"],
+    });
+    const generateDraft = vi.fn(async () => ({
+      generationId: "generation-wf",
+      model: "mock",
+      tokens: 5,
+      attempts: 1,
+      mode: "mock" as const,
+      proposal: { root: "r", elements: {} },
+    }));
+    const drafts = vi.fn(async () => ({ id: "draft-wf" }));
+    const artifacts = createArtifactCollector();
+    const tokens = createTokenAccumulator();
+    const deps = fixtureToolDeps({
+      aiPipeline: { generateDraft } as never,
+      capabilities: runtime,
+    });
+    const tool = AGENT_TOOL_IMPLEMENTATIONS.generateLayoutDraft!(
+      deps,
+      workflowChildScopeFor("run-wf-draft", { drafts, artifacts, tokens }),
+    ) as Runnable;
+
+    const result = await tool.execute({ prompt: "A hero", templateName: "hero" }, {});
+
+    expect(result).toMatchObject({
+      draftId: "draft-wf",
+      kind: "layout",
+      templateName: "hero",
+      status: "draft",
+    });
+    expect(JSON.stringify(result)).not.toContain("missing_agent_context");
+    await vi.waitFor(() => expect(audit).toHaveLength(1));
+    expect(audit[0]).toMatchObject({ capability: "documents.layout.propose", outcome: "allowed" });
   });
 });

@@ -24,6 +24,7 @@ import { created, ok } from "../../../../kernel/http/respond";
 import { recordAgentApprovalDecision } from "../../../../kernel/runtime/metrics";
 import { getOrgId } from "../../../../platform/org";
 import { requireActorPermission } from "../../../auth/http/middleware";
+import { withoutReservedAgentInput } from "../../input-reserved";
 import {
   AGENT_TASKS_CURSOR_KIND,
   AGENT_TOOL_APPROVALS_CURSOR_KIND,
@@ -67,31 +68,6 @@ function wasBlockedForApproval(task: { error: string | null }, tool: string): bo
     .split(",")
     .map((value) => value.trim())
     .includes(tool);
-}
-
-/**
- * Input keys only internal callers may write: they steer policy, the tool allowlist, the run-tree
- * identity or trace propagation. A client's task input must not be able to set them.
- */
-const RESERVED_AGENT_INPUT_KEYS = new Set([
-  "actorGrant",
-  "actionCeiling",
-  "agentLabel",
-  "agentSlug",
-  "agentType",
-  "allowedTools",
-  "maxSteps",
-  "onBehalfOf",
-  "registeredAgentId",
-  "taskId",
-  "__workflow",
-  "__workflowTrace",
-]);
-
-function withoutReservedAgentInput(input: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(input).filter(([key]) => !RESERVED_AGENT_INPUT_KEYS.has(key)),
-  );
 }
 
 async function requireTaskListAccess(c: Context): Promise<TaskRouteAuth | Response> {
