@@ -24,7 +24,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-A1** | A | Shared run tree, authority snapshot, budget envelopes: contract types, migration, helpers (`createRunRef`, grant derivation/snapshot, budget reserve/consume/release), tests | new shared run module, `agent` schema/adapter for run refs/actor, `workflows` schema for root/depth/actor fields, migration + meta, relevant tests | — | **BUILT (walk owed — W-AR-A1/shared Postgres)**; merged at `76cc0935`; ephemeral PG 24/24; full tests 6527 pass; `pnpm verify` blocked by pre-existing check:contracts |
 | **AR-B1** | B | Capability contract + `invokeCapability` actor/run context; wire run-tree creation into pre-existing workflow start and agent task creation (real user permissions/catalogue/channel); capability test seam | capabilities domain/registry/invoke/audit, verticals capability types, workflows start/nested create, agent task create/adapters, bootstrap/DI, run-tree, tests | AR-A1 | **BUILT (walk owed — W-AR-B1/shared Postgres)**; merged `74b59c59`; ephemeral PG 43/43; full test 6643 pass |
 | **AR-B2** | B | First-slice capabilities: convert the tools needed by `site_builder` + `localization` to domain-owned capability definitions; capability-derived Mastra tool adapter (no hand-written parallel tool path); tests | capabilities/verticals definitions for documents/layout/content/translation + agent tool adapter, tests | AR-B1 | **BUILT (walk owed — W-AR-B2/shared Postgres)**; merged `d65e80ff`; ephemeral PG 43/43; full test 6742 pass |
-| AR-B3 | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | capabilities/mcp/auth-facing tables + routes, tests | AR-B1, AR-B2 | OPEN (blocked; must pass before any new MCP exposure) |
+| **AR-B3** | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | new external-connections module/schema/routes, MCP auth/tools filtering, capabilities seam, bootstrap/DI, migration, tests | AR-B1, AR-B2 | **OPEN (wave 6, lane L74)** |
 | **AR-E1** | E | One trace store: ClickHouse observations tables + Postgres refs if needed; trace context API (run/step/model/tool/approval spans); write path; retention/redaction contract; tests | new trace module, ClickHouse migrations/adapters, telemetry wiring, tests | AR-A1 | **BUILT (walk owed — W-AR-E1/shared ClickHouse)**; merged `945716ca`; traces 73 tests; full test 6643 pass |
 | **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **BUILT (walk owed — W-AR-E2/shared ClickHouse)**; merged `3f5ce78d`; fixture 13/13; 72 eval tests; full test 6742 pass |
 | **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-D1/shared Postgres+ClickHouse)**; merged `a09b03b1`; ephemeral PG 44/44; full test 6809 pass |
@@ -338,3 +338,49 @@ removal of Mastra, no workflow grammar changes, no UI, no new run store. No shar
 scoped tests/typecheck/biome; no full verify/push. Commit on `lane/L72` in worktree
 `C:\Workspace\noname-lane-L61`, ledger `docs/progress/L72.md`. Report SHA, design/alternatives,
 versions/gates, open issues, coordinator commands.
+
+**Wave 6 = AR-B3 only (lane L74)** — external connection identity/grants/filtered MCP tools/list.
+C2 parity/removal and F1 fairness follow; B3 owns bootstrap/MCP/auth/drizzle this wave to avoid
+shared-file conflicts. C1/L73 merged at `876b0153` (no live provider/shared walk yet).
+
+### Wave 6 brief (2026-12-20) — AR-B3 external agent authority
+
+Read build-plan §3/§4.1/§4.3, Stage 0 research, B1 `AR-B1-CAPABILITY-CONTEXT-CONTRACT.md`, B2
+first-slice contract, A1 run-tree contract and current MCP/capability/auth code. Implement a
+distinct external-client identity acting **on behalf of one user**, with default-deny explicit
+grants:
+
+- New org-scoped tables/service (migration `0019_*`; no edits to old migrations): external
+  connection per org+user with a distinct credential (hash only stored; token shown once on
+  creation), label/status, revokedAt/expiresAt optional, createdBy/audit. Explicit grant list of
+  named capabilities (no wildcard, no implicit inherit; unknown/disabled/internal-only capability
+  rejected). A connection may be created only by the authenticated user for themselves; list/revoke
+  own connections via HTTP routes (no UI required). A granted capability must be within the user's
+  current capability set/permissions and external/public exposure.
+- MCP `tools/list` is filtered per connection: only explicitly granted capabilities that are
+  exposed to external/MCP and currently permitted for the user. No valid connection = no tools
+  (default deny). `tools/call` rejects any non-granted capability even if user could call it via
+  HTTP; effective authority = user's current permissions ∩ explicit connection grant ∩ capability
+  exposure ∩ resource authorize. Internal-only capabilities never exposed; B1's declarative
+  exposure must be enforced on the MCP transport path. HTTP `/api/capabilities` user-authenticated
+  behavior stays unchanged.
+- Distinct external identity in context/audit: actor `{agent:{kind:"external",id:connectionId},
+  grantId: connectionId, channel:"mcp", userId}`; audit includes connection id + user + channel;
+  idempotency bound to connection/run (no cross-user). If feasible create/use an `external_call`
+  run-tree row per connection call/session with A1 authority snapshot + budget/rate context
+  (plan §4.3/§E expects external_call run); otherwise use the shared capability seam with an
+  equivalent stored actor/authority and record the chosen design. No shared org-wide bearer token.
+- Revocation/expiry checked per request (immediate); user permission loss also denies (existing
+  role cache bound documented). Grant removal denies next call/list. No token prefix/logging
+  leakage.
+- Tests: connection create/list/revoke; token hashing/one-time display; default-deny no-connection;
+  filtered tools/list; explicit grant subset; user-permission ceiling (cannot grant/use beyond user);
+  internal exposure never listed/called; MCP tools/call non-granted rejected; revocation/expiry/
+  permission loss immediate; audit/idempotency attribution; existing HTTP/MCP tests updated
+  correctly. No B3 UI, no C2/F1 changes, no release eval/Evidence.
+
+Scope: new external-connections domain/schema/routes + capabilities/MCP/auth integration +
+bootstrap/DI + migration + tests. Keep bootstrap under 985 ratchet (extract composition helper).
+Run scoped tests/typecheck/biome/migration checks; no full verify/shared stack/push. Commit on
+`lane/L74` in worktree `C:\Workspace\noname-lane-L61`, ledger `docs/progress/L74.md`. Report SHA,
+design/alternatives, tests/exit codes, open issues, coordinator commands.
