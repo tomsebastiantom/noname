@@ -483,10 +483,12 @@ contracts.
 behind the same `AgentExecutor`; run the same golden evals against Mastra and native — success,
 tool accuracy, cost, latency, violations. Iterate until the acceptance bar passes.
 
-**Stage 4 — switch and remove Mastra.** On passing evals, switch default; keep the old path behind
-a flag briefly; delete `@mastra/core` imports, `createTool` wrappers and Mastra types
-(`LLMStepResult`, `ToolsInput`); move model resolution behind our gateway. `mock-orchestrate` and
-tool logic stay.
+**Stage 4 — remove Mastra completely (no switch/backward path).** Owner decision 2026-12-20: we
+are dev-only, so there is no fallback flag or compatibility layer. On passing evals, delete
+`@mastra/core` and its dependencies, imports, `createTool` wrappers, the Mastra executor/tools
+and Mastra types (`LLMStepResult`, `ToolsInput`); move every tool definition to the
+framework-neutral native layer and every model call behind our gateway. `mock-orchestrate` and
+tool logic stay as native fixtures/tests.
 
 **Stage 5 — collaboration on demand.** Add `callAgent` (agent-as-tool) when the user should not
 have to choose the chain; handoff only if a general/triage chat agent exists; supervisor/open
