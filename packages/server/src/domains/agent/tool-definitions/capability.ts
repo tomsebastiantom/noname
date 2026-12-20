@@ -19,8 +19,8 @@ function refusal(toolId: string, reason: string, status?: number) {
  * AR-C2a: the framework-neutral definition of one first-slice capability tool.
  *
  * Name/description/JSON schema come from the B2 run-local capability catalogue and execution goes
- * through the single `invokeCapabilityForRun` seam. The tool is the same definition for the Mastra
- * fallback adapter and for the native loop's capability toolset; the native loop adds its
+ * through the single `invokeCapabilityForRun` seam. The tool is the same definition for any
+ * adapter and for the native loop's capability toolset; the native loop adds its
  * authority-failure abort/trace mapping around the seam result (AR-C1), it does not reimplement
  * the handler or authorization tail.
  */

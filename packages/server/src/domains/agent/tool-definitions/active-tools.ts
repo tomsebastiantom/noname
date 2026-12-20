@@ -2,10 +2,10 @@ import { type ApprovalContext, isToolDenied, requiresHumanApproval } from "../to
 import { REGISTERED_AGENT_TOOL_IDS } from "./registry";
 
 /**
- * AR-C2a: framework-neutral active-tool resolution (moved from `mastra/guards.ts`).
+ * AR-C2a: framework-neutral active-tool resolution.
  *
  * Both executors and the eval harness call this; keeping it here lets the native loop narrow a
- * run's allowlist without importing the Mastra adapter folder.
+ * run's allowlist without importing a framework adapter module.
  */
 export const ORCHESTRATE_TOOL_IDS: readonly string[] = REGISTERED_AGENT_TOOL_IDS;
 

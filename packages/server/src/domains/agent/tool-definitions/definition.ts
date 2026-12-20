@@ -5,8 +5,8 @@ import type { z } from "zod";
  *
  * The tool's identity, model-facing description, input schema, effect classification and handler
  * live here; no provider or agent framework type appears. The native loop consumes the definition
- * directly (through its own validated `LoopTool` adapter) and the Mastra fallback wraps the same
- * definition in its `createTool` adapter. There is one implementation per tool id.
+ * directly (through its own validated `LoopTool` adapter) and any framework adapter wraps the
+ * same definition. There is one implementation per tool id.
  */
 export type AgentToolEffect = "read" | "propose" | "apply";
 
@@ -19,7 +19,7 @@ export interface AgentToolDefinition {
   effect: AgentToolEffect;
   /**
    * Execute with already-validated arguments. Refusals are returned as data (the read tools'
-   * `{allowed:false}` shape), exactly like the previous Mastra execute; unexpected failures throw
+   * `{allowed:false}` shape), exactly like the previous tool execute; unexpected failures throw
    * and the runtime turns them into a redacted model-visible tool error.
    */
   execute(args: unknown, options?: unknown): Promise<unknown>;

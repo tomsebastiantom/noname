@@ -1,5 +1,5 @@
 /**
- * Deterministic per-catalogue-type agent scripts (moved out of the removed Mastra mock executor).
+ * Deterministic per-catalogue-type agent scripts (moved out of the removed framework mock executor).
  *
  * They are draft-only scripts over the real tool definitions: a script that reimplemented the
  * tools would prove the mock, not the tool. The agent-eval fixture driver replays these steps as
