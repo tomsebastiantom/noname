@@ -22,7 +22,7 @@ export function isExternallyExposed(definition: Pick<CapabilityDefinition, "expo
 
 export type ExternalCapabilityDenial = {
   allowed: false;
-  status: 403 | 404 | 503;
+  status: 400 | 403 | 404 | 503;
   message: string;
   reason: string;
 };
@@ -60,13 +60,23 @@ export async function checkExternalCapability(input: {
   permissions: readonly string[];
   isExtensionInstalled?: (orgId: string, extension: string) => Promise<boolean>;
 }): Promise<ExternalCapabilityDecision> {
-  const definition = input.registry.definition(input.capability);
+  let definition: CapabilityDefinition | undefined;
+  let malformed = false;
+  try {
+    definition = input.registry.definition(input.capability);
+  } catch (cause) {
+    // A malformed capability name is an invalid tool, not a 500: keep this resolution total so the MCP route can
+    // answer it as a JSON-RPC invalid-params error (the shared invocation seam maps the same case to 400).
+    noteSwallowed("external-connections.authority#name", cause);
+    malformed = true;
+    definition = undefined;
+  }
   if (!definition) {
     return {
       allowed: false,
-      status: 404,
-      message: "Capability not found",
-      reason: "unknown capability",
+      status: malformed ? 400 : 404,
+      message: malformed ? "Invalid capability" : "Capability not found",
+      reason: malformed ? "invalid capability name" : "unknown capability",
     };
   }
   if (!input.connection.grants.includes(input.capability)) {

@@ -6,7 +6,7 @@ import {
   createCapabilityRegistry,
 } from "../capabilities/registry";
 import { createExternalConnectionService } from "./service";
-import { createMemoryExternalConnectionStore } from "./store";
+import { createMemoryExternalConnectionStore, type ExternalConnectionStore } from "./store";
 import { EXTERNAL_CONNECTION_TOKEN_PREFIX, hashExternalConnectionToken } from "./token";
 import type { ExternalConnectionAuditEvent } from "./types";
 
@@ -46,9 +46,15 @@ const OTHER_USER = "user-2";
 const NOW = new Date("2026-12-20T00:00:00.000Z");
 
 function harness(
-  options: { permissions?: Map<string, string[]>; extensionInstalled?: boolean } = {},
+  options: {
+    permissions?: Map<string, string[]>;
+    extensionInstalled?: boolean;
+    store?: ExternalConnectionStore;
+    registry?: CapabilityRegistry;
+  } = {},
 ) {
-  const store = createMemoryExternalConnectionStore();
+  const store = options.store ?? createMemoryExternalConnectionStore();
+  const registry = options.registry ?? testRegistry();
   const permissions =
     options.permissions ??
     new Map<string, string[]>([
@@ -60,7 +66,7 @@ function harness(
   let extensionInstalled = options.extensionInstalled ?? true;
   const service = createExternalConnectionService({
     store,
-    registry: testRegistry(),
+    registry,
     isExtensionInstalled: async () => extensionInstalled,
     currentPermissions: async (_orgId, actor) => permissions.get(actor.userId ?? "") ?? [],
     audit: (event) => {
@@ -71,6 +77,7 @@ function harness(
   return {
     service,
     store,
+    registry,
     permissions,
     events,
     advance: (ms: number) => {
@@ -298,5 +305,143 @@ describe("external connection lifecycle (AR-B3)", () => {
         grants: ["demo.read"],
       }),
     ).rejects.toMatchObject({ code: "EXTERNAL_CONNECTION_REVOKED", httpStatus: 409 });
+  });
+
+  it("reads capability exposure from the live registry after service construction", async () => {
+    const { service, registry, store } = harness();
+    registry.register("late.public", {
+      kind: "query",
+      permission: PERMISSIONS.STOREFRONT_VIEW,
+      publicAccess: "publishable-key",
+      handler: async () => ({ ok: true }),
+    });
+    const { connection } = await service.create({
+      orgId: ORG,
+      userId: USER,
+      label: "late public",
+      grants: ["late.public"],
+    });
+    expect(connection.grants).toEqual(["late.public"]);
+    expect((await store.getRun(ORG, connection.id))?.effectiveCaps).toEqual(["late.public"]);
+
+    registry.register("late.internal", {
+      kind: "query",
+      permission: PERMISSIONS.STOREFRONT_VIEW,
+      exposure: "internal",
+      handler: async () => ({ ok: true }),
+    });
+    await expect(
+      service.create({
+        orgId: ORG,
+        userId: USER,
+        label: "late internal",
+        grants: ["late.internal"],
+      }),
+    ).rejects.toMatchObject({ code: "EXTERNAL_CONNECTION_CAPABILITY_NOT_EXTERNAL" });
+  });
+
+  it("refuses a grant update that raced a revocation while permissions were pending", async () => {
+    const permissions = new Map<string, string[]>([
+      [USER, [PERMISSIONS.STOREFRONT_VIEW, PERMISSIONS.CONTENT_DRAFT_WRITE]],
+    ]);
+    let gate: Promise<void> | null = null;
+    let release: (() => void) | null = null;
+    let entered: (() => void) | null = null;
+    const enteredPromise = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const events: ExternalConnectionAuditEvent[] = [];
+    const store = createMemoryExternalConnectionStore();
+    const service = createExternalConnectionService({
+      store,
+      registry: testRegistry(),
+      isExtensionInstalled: async () => true,
+      currentPermissions: async () => {
+        if (gate) {
+          entered?.();
+          await gate;
+        }
+        return permissions.get(USER) ?? [];
+      },
+      audit: (event) => {
+        events.push(event);
+      },
+    });
+    const { connection } = await service.create({
+      orgId: ORG,
+      userId: USER,
+      label: "race",
+      grants: ["demo.read"],
+    });
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const replacing = service.replaceGrants({
+      orgId: ORG,
+      userId: USER,
+      connectionId: connection.id,
+      grants: ["demo.read", "demo.write"],
+    });
+    await enteredPromise;
+    const revoked = await service.revoke(ORG, USER, connection.id);
+    expect(revoked?.status).toBe("revoked");
+    release?.();
+    await expect(replacing).rejects.toMatchObject({
+      code: "EXTERNAL_CONNECTION_REVOKED",
+      httpStatus: 409,
+    });
+    expect(await store.findById(ORG, connection.id)).toMatchObject({
+      status: "revoked",
+      grants: ["demo.read"],
+    });
+    expect((await store.getRun(ORG, connection.id))?.effectiveCaps).toEqual(["demo.read"]);
+    expect(events.filter((event) => event.action === "external_connection.revoked")).toHaveLength(
+      1,
+    );
+  });
+
+  it("audits only the revoke call that wins the CAS", async () => {
+    const base = createMemoryExternalConnectionStore();
+    let barrierActive = false;
+    let waiting: Array<() => void> = [];
+    const store: ExternalConnectionStore = {
+      create: (input) => base.create(input),
+      findByTokenHash: (tokenHash) => base.findByTokenHash(tokenHash),
+      findById: async (orgId, id) => {
+        const row = await base.findById(orgId, id);
+        if (barrierActive && row?.status === "active") {
+          await new Promise<void>((resolve) => {
+            waiting.push(resolve);
+            if (waiting.length === 2) {
+              const releases = waiting;
+              waiting = [];
+              for (const release of releases) release();
+            }
+          });
+        }
+        return row;
+      },
+      listByUser: (orgId, userId) => base.listByUser(orgId, userId),
+      revoke: (orgId, id, userId, at) => base.revoke(orgId, id, userId, at),
+      replaceGrants: (input) => base.replaceGrants(input),
+      getRun: (orgId, runId) => base.getRun(orgId, runId),
+    };
+    const { service, events } = harness({ store });
+    const { connection } = await service.create({
+      orgId: ORG,
+      userId: USER,
+      label: "revoke race",
+      grants: ["demo.read"],
+    });
+    barrierActive = true;
+    const [first, second] = await Promise.all([
+      service.revoke(ORG, USER, connection.id),
+      service.revoke(ORG, USER, connection.id),
+    ]);
+    expect(first?.status).toBe("revoked");
+    expect(second?.status).toBe("revoked");
+    expect(events.filter((event) => event.action === "external_connection.revoked")).toHaveLength(
+      1,
+    );
   });
 });

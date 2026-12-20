@@ -6,6 +6,7 @@ import { type CapabilityRegistry, normalizeCapabilityName } from "../capabilitie
 import { capabilityRunAuthority } from "../capabilities/run-authority";
 import { deriveEffectiveCapabilities } from "../run-tree/authority";
 import type { CreateRunRefInput, RunAuthorityInput } from "../run-tree/types";
+import { isExternallyExposed } from "./authority";
 import type { ExternalConnectionStore } from "./store";
 import {
   generateExternalConnectionToken,
@@ -81,11 +82,6 @@ export function createExternalConnectionService(
   deps: ExternalConnectionServiceDeps,
 ): ExternalConnectionService {
   const now = () => deps.now?.() ?? new Date();
-  const exposures = capabilityRunAuthority(deps.registry, {
-    permissions: [],
-    channel: "mcp",
-  }).channelCapabilities;
-  const mcpExposed = new Set(exposures);
 
   async function audit(event: ExternalConnectionAuditEvent): Promise<void> {
     if (!deps.audit) return;
@@ -132,7 +128,9 @@ export function createExternalConnectionService(
           { capability: name },
         );
       }
-      if (!mcpExposed.has(name) || definition.exposure === "internal") {
+      // Read the definition's current exposure, never a set cached when the service was constructed: bootstrap
+      // registers the forms/public capabilities after this service is built.
+      if (!isExternallyExposed(definition)) {
         throw connectionError(
           "EXTERNAL_CONNECTION_CAPABILITY_NOT_EXTERNAL",
           "Capability is not exposed to external connections",
@@ -277,15 +275,17 @@ export function createExternalConnectionService(
       if (existing.status === "revoked") return existing;
       const revoked = await deps.store.revoke(orgId, id, userId, now());
       if (!revoked) return null;
-      await audit({
-        orgId,
-        action: "external_connection.revoked",
-        actorId: userId,
-        connectionId: id,
-        label: revoked.label,
-        grants: existing.grants,
-      });
-      return { ...revoked, grants: existing.grants };
+      if (revoked.won) {
+        await audit({
+          orgId,
+          action: "external_connection.revoked",
+          actorId: userId,
+          connectionId: id,
+          label: revoked.record.label,
+          grants: existing.grants,
+        });
+      }
+      return { ...revoked.record, grants: existing.grants };
     },
 
     async replaceGrants(input) {

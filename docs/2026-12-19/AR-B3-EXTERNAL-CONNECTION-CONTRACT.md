@@ -52,11 +52,18 @@ from the verified token, never from a body/query/header; every operation is scop
 
 Grant validation (create and replace) rejects malformed/wildcard names, unknown capabilities,
 `internal`-only exposure, a required permission the user does not currently hold, and a capability
-whose extension is not installed ("disabled" in this codebase). User permissions for grant writes
-and MCP use are read server-side from the user's current ZITADEL project roles through the same
-`projectAuthorizationPermissions` source B1 uses for live revocation; this is bounded by the
-existing 30-second project-role cache. Lifecycle audit actions are
+whose extension is not installed ("disabled" in this codebase). Exposure is read from the current
+registry definition on every write, never from a set cached at service construction, so capabilities
+registered after the service is built (for example the forms capabilities that bootstrap mounts
+later) are grantable immediately. User permissions for grant writes and MCP use are read server-side
+from the user's current ZITADEL project roles through the same `projectAuthorizationPermissions`
+source B1 uses for live revocation; this is bounded by the existing 30-second project-role cache.
+Lifecycle audit actions are
 `external_connection.created/revoked/grants_updated` with user, connection id, label and grants only.
+`DELETE` and `PUT /:id/grants` validate the connection id as a UUID and answer 404 for malformed ids.
+Grant replacement rechecks that the locked connection is still active inside the store transaction
+and raises `EXTERNAL_CONNECTION_REVOKED` (409) if a concurrent revoke won; revoke returns whether
+this call won its CAS so only the winning call writes the revocation audit row.
 
 ## MCP authority and filtering
 
@@ -75,6 +82,13 @@ request's org:
   and the connection's `external_call` run position, and `surface: "mcp"`. The shared seam still
   enforces the A1 snapshot, live user permission, extension gate, resource `authorize`, command
   idempotency, handler and audit. `HTTP /api/capabilities` user behavior is unchanged.
+
+Tool-name resolution is total: a malformed name (for example `foo` or whitespace) is answered as a
+JSON-RPC invalid-params error, never a non-JSON-RPC 500/400. Pre-identity MCP denials are counted
+through the unaudited-denial metric rather than written to the tenant evidence chain. A failed
+current-permission lookup fails closed: `tools/list` returns no tools and `tools/call` answers 503
+with an audited denial. An extension that becomes unavailable is omitted from the list and its call
+is 403.
 
 Revocation, expiry, grant removal and loss of the user's permission take effect on the next list or
 call: the connection row/grants are read every request and the run's live check re-reads current

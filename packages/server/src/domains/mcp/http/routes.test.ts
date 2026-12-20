@@ -15,6 +15,7 @@ import {
 } from "../../capabilities";
 import { createExternalConnectionService } from "../../external-connections/service";
 import { createMemoryExternalConnectionStore } from "../../external-connections/store";
+import { registerFormCapabilities } from "../../forms";
 import { createMcpRoutes } from "./routes";
 
 const ORG = "org-1";
@@ -150,10 +151,17 @@ async function createApp(options: AppOptions = {}) {
   const seen = options.seen ?? [];
   const registry = options.registry ?? createRegistry(seen);
   const idempotency = options.idempotency ?? createFakeIdempotency();
-  const isExtensionInstalled = options.extensionInstalled ?? (async () => true);
+  let extensionInstalled = options.extensionInstalled ?? (async () => true);
+  const isExtensionInstalled = (orgId: string, extension: string) =>
+    extensionInstalled(orgId, extension);
   const permissions: Record<string, string[]> = {
     [USER]: [...DEFAULT_PERMISSIONS],
     ...(options.permissions ?? {}),
+  };
+  let permissionsUnavailable = false;
+  const currentPermissions = async (_orgId: string, actor: { userId?: string }) => {
+    if (permissionsUnavailable) throw new Error("permission store unavailable");
+    return permissions[actor.userId ?? ""] ?? [];
   };
   const store = createMemoryExternalConnectionStore();
   let now = new Date("2026-12-20T00:00:00.000Z");
@@ -161,7 +169,7 @@ async function createApp(options: AppOptions = {}) {
     store,
     registry,
     isExtensionInstalled,
-    currentPermissions: async (_orgId, actor) => permissions[actor.userId ?? ""] ?? [],
+    currentPermissions,
     now: () => now,
   });
   let token: string | undefined;
@@ -215,7 +223,7 @@ async function createApp(options: AppOptions = {}) {
       isExtensionInstalled,
       ...(options.audit ? { audit: options.audit } : {}),
       externalConnections: service,
-      currentPermissions: async (_orgId, actor) => permissions[actor.userId ?? ""] ?? [],
+      currentPermissions,
       runAuthority,
     }),
   );
@@ -230,6 +238,12 @@ async function createApp(options: AppOptions = {}) {
     connectionId,
     advance: (ms: number) => {
       now = new Date(now.getTime() + ms);
+    },
+    setExtensionInstalled: (installed: (orgId: string, extension: string) => Promise<boolean>) => {
+      extensionInstalled = installed;
+    },
+    setPermissionsUnavailable: (value: boolean) => {
+      permissionsUnavailable = value;
     },
   };
 }
@@ -713,6 +727,79 @@ describe("MCP tools/call authorization", () => {
     });
     const response = await rpc(app, toolCall("demo.validate", {}), externalToken(token ?? ""));
     expect(await json(response)).toMatchObject({ error: { code: -32602 } });
+  });
+});
+
+describe("AR-B3 review fixes", () => {
+  it("returns a JSON-RPC invalid-params error for malformed or whitespace tool names", async () => {
+    const { app, token } = await createApp({ grants: ["commerce.orders.get"] });
+    for (const name of ["foo", "   ", "commerce.orders.get!"]) {
+      const response = await rpc(app, toolCall(name, {}), externalToken(token ?? ""));
+      expect(response.status, name).toBe(200);
+      expect(await json(response), name).toMatchObject({
+        error: { code: -32602, message: "Invalid capability" },
+      });
+    }
+  });
+
+  it("fails closed when the current-permission lookup fails", async () => {
+    const seen: SeenCall[] = [];
+    const audit: CapabilityCallAuditEvent[] = [];
+    const harness = await createApp({
+      seen,
+      grants: ["commerce.orders.get"],
+      audit: (event) => audit.push(event),
+    });
+    expect(await listed(harness.app, harness.token ?? "")).toEqual(["commerce.orders.get"]);
+    harness.setPermissionsUnavailable(true);
+    expect(await listed(harness.app, harness.token ?? "")).toEqual([]);
+    const response = await rpc(
+      harness.app,
+      toolCall("commerce.orders.get", { orderId: "order-1" }),
+      externalToken(harness.token ?? ""),
+    );
+    expect(response.status).toBe(503);
+    expect(await json(response)).toMatchObject({
+      error: { code: -32003, message: "Capability authorization is unavailable" },
+    });
+    expect(seen).toEqual([]);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ outcome: "denied", status: 503, actorId: USER });
+  });
+
+  it("omits a capability whose extension becomes unavailable and rejects its call", async () => {
+    const seen: SeenCall[] = [];
+    const harness = await createApp({ seen, grants: ["commerce.orders.get"] });
+    expect(await listed(harness.app, harness.token ?? "")).toEqual(["commerce.orders.get"]);
+    harness.setExtensionInstalled(async () => false);
+    expect(await listed(harness.app, harness.token ?? "")).toEqual([]);
+    const response = await rpc(
+      harness.app,
+      toolCall("commerce.orders.get", { orderId: "order-1" }),
+      externalToken(harness.token ?? ""),
+    );
+    expect(response.status).toBe(403);
+    expect(await json(response)).toMatchObject({
+      error: { code: -32002, message: "Capability is unavailable" },
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it("grants and lists a public capability registered after service construction (bootstrap order)", async () => {
+    const harness = await createApp({ grants: [] });
+    registerFormCapabilities(harness.registry, {
+      submissions: {} as never,
+      emit: () => {},
+    });
+    expect(harness.registry.definition("forms.render")).toBeDefined();
+    const updated = await harness.service.replaceGrants({
+      orgId: ORG,
+      userId: USER,
+      connectionId: harness.connectionId ?? "",
+      grants: ["forms.render"],
+    });
+    expect(updated?.grants).toEqual(["forms.render"]);
+    expect(await listed(harness.app, harness.token ?? "")).toContain("forms.render");
   });
 });
 

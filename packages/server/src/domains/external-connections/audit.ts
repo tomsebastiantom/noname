@@ -1,6 +1,6 @@
 import { noteSwallowed } from "../../platform/swallowed";
 import type { CapabilityAuditWriter } from "../capabilities/audit";
-import type { ExternalConnectionAudit, ExternalConnectionAuditEvent } from "./types";
+import type { ExternalConnectionAudit } from "./types";
 
 /**
  * Lifecycle audit for external connections (AR-B3).
@@ -35,16 +35,5 @@ export function createEvidenceExternalConnectionAudit(
     } catch (cause) {
       noteSwallowed("external-connections.audit", cause);
     }
-  };
-}
-
-/** Test-friendly collector, mirroring the capability audit seam. */
-export type ExternalConnectionAuditSink = (event: ExternalConnectionAuditEvent) => void;
-
-export function createCollectingExternalConnectionAudit(
-  events: ExternalConnectionAuditEvent[],
-): ExternalConnectionAudit {
-  return (event) => {
-    events.push(event);
   };
 }

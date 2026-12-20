@@ -26,6 +26,12 @@ export interface ExternalConnectionWithGrants extends ExternalConnectionRecord {
   grants: string[];
 }
 
+/** Outcome of a revocation attempt: `won` is true only for the call that wrote `revokedAt`. */
+export interface ExternalConnectionRevokeResult {
+  record: ExternalConnectionRecord;
+  won: boolean;
+}
+
 /**
  * A resolved MCP caller. The `run` is the connection's stable `external_call` session row; the capability seam
  * receives this position and reads the stored snapshot through A1's authority check.

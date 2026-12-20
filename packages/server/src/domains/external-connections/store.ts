@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
-import { ConflictError } from "../../kernel/errors/domain-error";
+import { ConflictError, DomainError } from "../../kernel/errors/domain-error";
 import { deriveEffectiveCapabilities } from "../run-tree/authority";
 import { type RunRefRow, runRefs } from "../run-tree/schema";
 import { createRunRefTx, getRunRef } from "../run-tree/service";
@@ -8,6 +8,7 @@ import type { CreateRunRefInput } from "../run-tree/types";
 import { externalConnectionGrants, externalConnections } from "./schema";
 import type {
   ExternalConnectionRecord,
+  ExternalConnectionRevokeResult,
   ExternalConnectionStatus,
   ExternalConnectionWithGrants,
 } from "./types";
@@ -35,7 +36,7 @@ export interface ExternalConnectionStore {
     id: string,
     userId: string,
     at: Date,
-  ): Promise<ExternalConnectionRecord | null>;
+  ): Promise<ExternalConnectionRevokeResult | null>;
   replaceGrants(input: {
     orgId: string;
     connectionId: string;
@@ -60,6 +61,15 @@ function recordOf(row: ConnectionRow): ExternalConnectionRecord {
     expiresAt: row.expiresAt,
     revokedAt: row.revokedAt,
   };
+}
+
+function revokedGrantsError(connectionId: string): DomainError {
+  return new DomainError(
+    "A revoked connection cannot have its grants changed",
+    "EXTERNAL_CONNECTION_REVOKED",
+    409,
+    { connectionId },
+  );
 }
 
 export function createPostgresExternalConnectionStore(db: Database): ExternalConnectionStore {
@@ -168,7 +178,7 @@ export function createPostgresExternalConnectionStore(db: Database): ExternalCon
         )
         .limit(1);
       if (!existing) return null;
-      if (existing.revokedAt) return recordOf(existing);
+      if (existing.revokedAt) return { record: recordOf(existing), won: false };
       const [row] = await db
         .update(externalConnections)
         .set({ status: "revoked" satisfies ExternalConnectionStatus, revokedAt: at })
@@ -181,7 +191,7 @@ export function createPostgresExternalConnectionStore(db: Database): ExternalCon
           ),
         )
         .returning();
-      if (row) return recordOf(row);
+      if (row) return { record: recordOf(row), won: true };
       // A concurrent revoke won the update; return its first instant rather than a second answer.
       const [latest] = await db
         .select()
@@ -194,7 +204,7 @@ export function createPostgresExternalConnectionStore(db: Database): ExternalCon
           ),
         )
         .limit(1);
-      return latest ? recordOf(latest) : null;
+      return latest ? { record: recordOf(latest), won: false } : null;
     },
 
     async replaceGrants(input) {
@@ -212,6 +222,11 @@ export function createPostgresExternalConnectionStore(db: Database): ExternalCon
           .for("update")
           .limit(1);
         if (!row) return null;
+        // The lock serializes against revoke; re-read the locked row rather than trusting the service's earlier
+        // check, which may have happened before the connection was revoked.
+        if (row.status !== "active" || row.revokedAt !== null) {
+          throw revokedGrantsError(input.connectionId);
+        }
         await tx
           .delete(externalConnectionGrants)
           .where(
@@ -324,17 +339,19 @@ export function createMemoryExternalConnectionStore(): ExternalConnectionStore {
     async revoke(orgId, id, userId, at) {
       const connection = connections.get(id);
       if (!connection || connection.orgId !== orgId || connection.userId !== userId) return null;
-      if (!connection.revokedAt) {
-        connection.status = "revoked";
-        connection.revokedAt = at;
-      }
-      return { ...connection };
+      if (connection.revokedAt) return { record: { ...connection }, won: false };
+      connection.status = "revoked";
+      connection.revokedAt = at;
+      return { record: { ...connection }, won: true };
     },
 
     async replaceGrants(input) {
       const connection = connections.get(input.connectionId);
       if (!connection || connection.orgId !== input.orgId || connection.userId !== input.userId) {
         return null;
+      }
+      if (connection.status !== "active" || connection.revokedAt !== null) {
+        throw revokedGrantsError(input.connectionId);
       }
       connection.grants = [...input.grants].sort();
       const run = runs.get(input.connectionId);

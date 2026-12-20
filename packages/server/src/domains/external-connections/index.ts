@@ -1,7 +1,4 @@
-export {
-  createCollectingExternalConnectionAudit,
-  createEvidenceExternalConnectionAudit,
-} from "./audit";
+export { createEvidenceExternalConnectionAudit } from "./audit";
 export {
   type ExternalConnectionMembership,
   type ExternalConnectionRouteDeps,
@@ -35,6 +32,7 @@ export {
   type ExternalConnectionAuditEvent,
   type ExternalConnectionCurrentPermissions,
   type ExternalConnectionRecord,
+  type ExternalConnectionRevokeResult,
   type ExternalConnectionStatus,
   type ExternalConnectionWithGrants,
   type ReplaceExternalConnectionGrantsInput,

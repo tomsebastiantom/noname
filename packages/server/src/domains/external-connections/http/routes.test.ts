@@ -215,4 +215,19 @@ describe("external connection HTTP routes (AR-B3)", () => {
       1,
     );
   });
+
+  it("answers 404 for a malformed connection id instead of a storage error", async () => {
+    const { app } = harness();
+    const deleteResponse = await app.request("/not-a-uuid", {
+      method: "DELETE",
+      headers: auth(USER),
+    });
+    expect(deleteResponse.status).toBe(404);
+    const grantsResponse = await app.request("/not-a-uuid/grants", {
+      method: "PUT",
+      headers: { "content-type": "application/json", ...auth(USER) },
+      body: JSON.stringify({ grants: [] }),
+    });
+    expect(grantsResponse.status).toBe(404);
+  });
 });

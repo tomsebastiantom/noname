@@ -19,6 +19,7 @@ import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { bearerToken } from "../../../kernel/auth/http/token-source";
 import { DomainError } from "../../../kernel/errors/domain-error";
+import { recordUnauditedCapabilityDenial } from "../../../kernel/runtime/metrics";
 import { requestOrigin } from "../../../platform/http/request-origin";
 import { logLine } from "../../../platform/logger";
 import { getOrgId } from "../../../platform/org";
@@ -34,14 +35,12 @@ import {
 } from "../../capabilities";
 import { recordCapabilityCall } from "../../capabilities/audit";
 import {
-  isExternalConnectionCredential,
-  type ResolvedExternalConnection,
-} from "../../external-connections";
-import {
   checkExternalCapability,
   externalActorForConnection,
   externallyVisibleCapabilities,
 } from "../../external-connections/authority";
+import { isExternalConnectionCredential } from "../../external-connections/token";
+import type { ResolvedExternalConnection } from "../../external-connections/types";
 import { capabilityTools } from "../tools";
 
 /**
@@ -329,6 +328,8 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
       const requestId = c.get("requestId") || c.req.header("x-request-id")?.trim() || randomUUID();
       const resolved = await resolveConnection(c, deps);
       if (!resolved.ok) {
+        // No identity yet: count the unaudited denial rather than appending to the tenant's evidence chain.
+        recordUnauditedCapabilityDenial("mcp");
         if (resolved.unavailable) {
           return fail(
             c,

@@ -18,6 +18,8 @@ const grantsBodySchema = z.object({
   grants: z.array(z.string()),
 });
 
+const connectionIdSchema = z.string().uuid();
+
 export type ExternalConnectionMembership = (orgId: string, userId: string) => Promise<boolean>;
 
 export interface ExternalConnectionRouteDeps {
@@ -33,6 +35,12 @@ function expiresAtOf(value: string | null | undefined): Date | null | undefined 
     throw new ValidationError("expiresAt", "must be an ISO timestamp");
   }
   return parsed;
+}
+
+function connectionIdOf(c: Context): string | null {
+  const id = c.req.param("id");
+  if (typeof id !== "string") return null;
+  return connectionIdSchema.safeParse(id).success ? id : null;
 }
 
 async function requireOwner(
@@ -93,6 +101,8 @@ export function registerExternalConnectionRoutes(
   routes.put("/:id/grants", async (c) => {
     const owner = await requireOwner(c, deps.membership);
     if (owner instanceof Response) return owner;
+    const connectionId = connectionIdOf(c);
+    if (!connectionId) return notFound(c, "External connection not found");
     const body = parseBody(
       grantsBodySchema.safeParse(await c.req.json()),
       "external connection grants request",
@@ -100,7 +110,7 @@ export function registerExternalConnectionRoutes(
     const connection = await deps.service.replaceGrants({
       orgId: owner.orgId,
       userId: owner.userId,
-      connectionId: c.req.param("id"),
+      connectionId,
       grants: body.grants,
     });
     if (!connection) return notFound(c, "External connection not found");
@@ -110,7 +120,9 @@ export function registerExternalConnectionRoutes(
   routes.delete("/:id", async (c) => {
     const owner = await requireOwner(c, deps.membership);
     if (owner instanceof Response) return owner;
-    const connection = await deps.service.revoke(owner.orgId, owner.userId, c.req.param("id"));
+    const connectionId = connectionIdOf(c);
+    if (!connectionId) return notFound(c, "External connection not found");
+    const connection = await deps.service.revoke(owner.orgId, owner.userId, connectionId);
     if (!connection) return notFound(c, "External connection not found");
     return ok(c, { connection });
   });
