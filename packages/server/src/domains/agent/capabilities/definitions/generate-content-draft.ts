@@ -1,15 +1,15 @@
-import { PERMISSIONS } from "@noname/auth";
+﻿import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import type { DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AIPipeline } from "../../../ai-generation";
 import { AgentGenerationInvalidError } from "../../../ai-generation";
 import type { CapabilityDeclaration } from "../../../capabilities";
 import { contentValidator, prepareContentWrite } from "../../../documents";
-import { agentCapabilityDeclaration } from "../../capabilities/declaration";
+import type { ArtifactCollector } from "../../artifacts";
+import { extractContentData } from "../../artifacts";
+import type { TokenAccumulator } from "../../context";
 import type { AgentDraftSink } from "../../tools";
-import type { ArtifactCollector } from "../artifacts";
-import { extractContentData } from "../artifacts";
-import type { TokenAccumulator } from "../context";
+import { agentCapabilityDeclaration } from "../declaration";
 
 /**
  * Proposes a content entry; it does not create one (F1).
@@ -17,12 +17,12 @@ import type { TokenAccumulator } from "../context";
  * A notification template is a content entry too, so the same proposal path covers `template` drafts: the kind is the
  * only difference, and apply routes it to the content service with a `notification_email` type.
  *
- * F4 §5.6: the payload gains `locale`. This tool validates a proposal with the **content write pipeline** (D4), the
+ * F4 Â§5.6: the payload gains `locale`. This tool validates a proposal with the **content write pipeline** (D4), the
  * same `prepareContentWrite` the applier runs, so "the proposal is accepted" and "apply writes it" are one rule set.
  * It used to call `contentValidator.validate` directly, i.e. it judged the *stored* representation (locale-keyed
  * maps) while apply feeds the payload to `prepareContentWrite`, which takes **flat values plus a locale** and refuses
  * a bare map ("write with ?locale="). The result was a proposal that validated and then could not apply, and with the
- * mock provider every content draft was refused instead ("field 'title' is localizable — expected a locale map",
+ * mock provider every content draft was refused instead ("field 'title' is localizable â€” expected a locale map",
  * OBS-WE-1). When the content type is not registered (a tenant-defined type this deployment has never seen), the
  * check is skipped rather than refusing a draft the human route would accept; the create path stays the authority.
  *
@@ -47,16 +47,15 @@ export const generateContentDraftInput = z.object({
   locale: z.string().trim().min(1).max(16).optional(),
 });
 
-export function createGenerateContentDraftHandler(
-  deps: {
-    aiPipeline: Pick<AIPipeline, "generateDraft">;
-    documents?: DocumentStorage;
-    artifacts: ArtifactCollector;
-    tokens: TokenAccumulator;
-    drafts?: AgentDraftSink;
-  },
-  orgId: string,
-) {
+export interface GenerateContentDraftDeps {
+  aiPipeline: Pick<AIPipeline, "generateDraft">;
+  documents?: DocumentStorage;
+  artifacts: ArtifactCollector;
+  tokens: TokenAccumulator;
+  drafts?: AgentDraftSink;
+}
+
+export function createGenerateContentDraftHandler(deps: GenerateContentDraftDeps, orgId: string) {
   return async (raw: unknown) => {
     const { prompt, contentType, kind, locale } = generateContentDraftInput.parse(raw);
     if (!deps.drafts) {
@@ -131,13 +130,7 @@ export function createGenerateContentDraftHandler(
 }
 
 export function createGenerateContentDraftCapability(
-  deps: {
-    aiPipeline: Pick<AIPipeline, "generateDraft">;
-    documents?: DocumentStorage;
-    artifacts: ArtifactCollector;
-    tokens: TokenAccumulator;
-    drafts?: AgentDraftSink;
-  },
+  deps: GenerateContentDraftDeps,
   orgId: string,
 ): CapabilityDeclaration {
   const handler = createGenerateContentDraftHandler(deps, orgId);

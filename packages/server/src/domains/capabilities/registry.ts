@@ -182,13 +182,15 @@ export function combineCapabilityRegistries(
   primary: CapabilityRegistry,
   secondary: CapabilityRegistry,
 ): CapabilityRegistry {
-  for (const name of primary.names()) {
-    if (secondary.names().includes(name))
+  const primaryNames = primary.names();
+  const secondaryNames = new Set(secondary.names());
+  for (const name of primaryNames) {
+    if (secondaryNames.has(name))
       throw new ConflictError(`Capability registered in both combined registries: ${name}`);
   }
   const owners = new Map<string, CapabilityRegistry>();
-  for (const name of primary.names()) owners.set(name, primary);
-  for (const name of secondary.names()) owners.set(name, secondary);
+  for (const name of primaryNames) owners.set(name, primary);
+  for (const name of secondaryNames) owners.set(name, secondary);
   const names = [...owners.keys()].sort();
   const ownerOf = (name: string) => owners.get(normalizeCapabilityName(name));
   return {

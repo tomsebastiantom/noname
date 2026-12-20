@@ -1,6 +1,7 @@
 import {
   firstSliceAgentCapabilityAuthorityRegistry,
   firstSliceCapabilityNamesForAgentType,
+  firstSliceCapabilityNamesForToolIds,
 } from "../domains/agent/capabilities/first-slice";
 import { resolveAgentPolicy, resolveBudgetPolicy } from "../domains/agent/spend";
 import {
@@ -35,12 +36,13 @@ export function createCapabilityHandlerRunTree(input: {
   const agentCapabilities = input.agentCapabilities ?? firstSliceAgentCapabilityAuthorityRegistry();
   return createHandlerRunTree({
     db: input.db,
-    authority: ({ permissions, channel, kind, agentType }) =>
+    authority: ({ permissions, channel, kind, agentType, allowedTools }) =>
       kind === "agent"
         ? agentRunAuthorityInput({
             registry: input.registry,
             agentCapabilities,
             agentType: agentType ?? null,
+            ...(allowedTools !== undefined ? { allowedTools } : {}),
             permissions,
             channel,
           })
@@ -71,6 +73,8 @@ export function agentRunAuthorityInput(input: {
   registry: CapabilityRegistry;
   agentCapabilities?: CapabilityRegistry;
   agentType?: string | null;
+  /** AR-B2: the resolved tool allowlist; when present it narrows the internal capability ceiling. */
+  allowedTools?: readonly string[];
   permissions: readonly string[];
   channel: RunChannel;
 }): RunAuthorityInput {
@@ -81,12 +85,13 @@ export function agentRunAuthorityInput(input: {
     });
   }
   const combined = combineCapabilityRegistries(input.registry, input.agentCapabilities);
+  const internalNames =
+    input.allowedTools !== undefined
+      ? firstSliceCapabilityNamesForToolIds(input.allowedTools)
+      : firstSliceCapabilityNamesForAgentType(input.agentType ?? null);
   return capabilityRunAuthority(combined, {
     permissions: input.permissions,
     channel: input.channel,
-    grantCapabilities: [
-      ...input.registry.names(),
-      ...firstSliceCapabilityNamesForAgentType(input.agentType ?? null),
-    ],
+    grantCapabilities: [...input.registry.names(), ...internalNames],
   });
 }

@@ -2,6 +2,12 @@ import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it } from "vitest";
 import { ValidationError } from "../../../../../kernel/errors/domain-error";
 import {
+  AGENT_READ_ROW_CAP,
+  clampReadLimit,
+  MAX_READ_WINDOW_DAYS,
+  resolveReadWindow,
+} from "../../../capabilities/read-policy";
+import {
   AGENT_TOOL_IMPLEMENTATIONS,
   type AgentToolFactory,
   REGISTERED_AGENT_TOOL_IDS,
@@ -13,12 +19,6 @@ import {
   fixtureToolDeps,
   fixtureToolScope,
 } from "./fixtures";
-import {
-  AGENT_READ_ROW_CAP,
-  clampReadLimit,
-  MAX_READ_WINDOW_DAYS,
-  resolveReadWindow,
-} from "./read-tools";
 
 /**
  * The shared read tools (F4 gap G2, §13 item 5). Three properties, each one of the plan's enforcement points:

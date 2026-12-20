@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { createMockProvider } from "../../../ai-generation/providers";
 import { createAIPipeline } from "../../../ai-generation/service";
 import { contentValidator, prepareContentWrite } from "../../../documents";
+import { createGenerateContentDraftHandler } from "../../capabilities/definitions/generate-content-draft";
 import type { AgentDraftProposal } from "../../draft/ports";
 import { createArtifactCollector } from "../artifacts";
 import { createTokenAccumulator } from "../context";
-import { createGenerateContentDraftHandler } from "./generate-content-draft";
 
 /**
  * OBS-WE-1 — a content draft must be proposed in the shape the write path takes.

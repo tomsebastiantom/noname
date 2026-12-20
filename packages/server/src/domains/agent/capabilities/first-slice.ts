@@ -1,41 +1,44 @@
 import type { ToolsInput } from "@mastra/core/agent";
 import { agentCatalogueEntry } from "@noname/contracts";
 import type { z } from "zod";
-import { ContractError } from "../../../kernel/errors/domain-error";
+import { ContractError, ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import {
   type CapabilityDeclaration,
   type CapabilityHandler,
   type CapabilityRegistry,
   createCapabilityRegistry,
 } from "../../capabilities";
-import {
-  createGenerateTranslatedContentDraftCapability,
-  GENERATE_TRANSLATED_CONTENT_DRAFT_CAPABILITY,
-  generateTranslatedContentDraftInput,
-} from "../mastra/tools/agents/draft-tools";
-import {
-  createReadContentInventoryCapability,
-  READ_CONTENT_INVENTORY_CAPABILITY,
-  readContentInventoryInput,
-} from "../mastra/tools/agents/read-tools";
+import type { AgentToolDeps, AgentToolScope } from "../mastra/tools/registry";
+import { createCapabilityDerivedTool } from "./capability-tool";
+import { type AgentCapabilityMetadata, agentCapabilityDeclaration } from "./declaration";
 import {
   createGenerateContentDraftCapability,
   GENERATE_CONTENT_DRAFT_CAPABILITY,
   generateContentDraftInput,
-} from "../mastra/tools/generate-content-draft";
+} from "./definitions/generate-content-draft";
 import {
   createGenerateLayoutDraftCapability,
   GENERATE_LAYOUT_DRAFT_CAPABILITY,
   generateLayoutDraftInput,
-} from "../mastra/tools/generate-layout-draft";
+} from "./definitions/generate-layout-draft";
+import {
+  createGenerateTranslatedContentDraftCapability,
+  GENERATE_TRANSLATED_CONTENT_DRAFT_CAPABILITY,
+  generateTranslatedContentDraftInput,
+  translationAuthorizationRefusal,
+} from "./definitions/generate-translated-content-draft";
+import {
+  createReadContentInventoryCapability,
+  READ_CONTENT_INVENTORY_CAPABILITY,
+  readContentInventoryAuthorizationRefusal,
+  readContentInventoryInput,
+} from "./definitions/read-content-inventory";
 import {
   createReadDocumentCapability,
   READ_DOCUMENT_CAPABILITY,
+  readDocumentAuthorizationRefusal,
   readDocumentInput,
-} from "../mastra/tools/read-document";
-import type { AgentToolDeps, AgentToolScope } from "../mastra/tools/registry";
-import { createCapabilityDerivedTool } from "./capability-tool";
-import { type AgentCapabilityMetadata, agentCapabilityDeclaration } from "./declaration";
+} from "./definitions/read-document";
 
 /**
  * AR-B2: the first-slice agent capability catalogue (site_builder + localization).
@@ -91,7 +94,7 @@ export function firstSliceCapabilityNamesForAgentType(agentType: string | null):
 }
 
 const unavailableCapabilityHandler: CapabilityHandler = async () => {
-  throw new Error("internal agent capability metadata registry is not invocable");
+  throw new ServiceUnavailableError("internal agent capability metadata registry is not invocable");
 };
 
 function authorityEntry(metadata: AgentCapabilityMetadata, schema: z.ZodType) {
@@ -124,6 +127,8 @@ export interface FirstSliceCapabilityEntry {
   capabilityName: string;
   schema: z.ZodType;
   declaration: CapabilityDeclaration;
+  /** Map a seam authorization denial to the legacy model-visible refusal shape. */
+  authorizationRefusal?: (input: unknown) => Record<string, unknown>;
 }
 
 export interface FirstSliceRunCatalogue {
@@ -157,6 +162,7 @@ export function firstSliceCatalogueForRun(
       toolId: "readDocument",
       capabilityName: READ_DOCUMENT_CAPABILITY.name,
       schema: readDocumentInput,
+      authorizationRefusal: (input) => readDocumentAuthorizationRefusal(scope, input),
       declaration: createReadDocumentCapability(
         {
           storage: deps.documents,
@@ -170,6 +176,7 @@ export function firstSliceCatalogueForRun(
       toolId: "readContentInventory",
       capabilityName: READ_CONTENT_INVENTORY_CAPABILITY.name,
       schema: readContentInventoryInput,
+      authorizationRefusal: () => readContentInventoryAuthorizationRefusal(scope),
       declaration: createReadContentInventoryCapability(deps, scope),
     },
     {
@@ -191,6 +198,7 @@ export function firstSliceCatalogueForRun(
       toolId: "generateTranslatedContentDraft",
       capabilityName: GENERATE_TRANSLATED_CONTENT_DRAFT_CAPABILITY.name,
       schema: generateTranslatedContentDraftInput,
+      authorizationRefusal: (input) => translationAuthorizationRefusal(scope, input),
       declaration: createGenerateTranslatedContentDraftCapability(
         {
           ...proposal,
@@ -237,5 +245,6 @@ export function agentCapabilityTool(
     invocation: deps.capabilities,
     orgId: scope.orgId,
     runContext: scope.runContext,
+    ...(entry.authorizationRefusal ? { authorizationRefusal: entry.authorizationRefusal } : {}),
   });
 }

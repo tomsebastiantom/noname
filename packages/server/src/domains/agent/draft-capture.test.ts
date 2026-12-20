@@ -5,8 +5,8 @@ import type {
   AgentGenerationResult,
   AgentGenerationTarget,
 } from "../ai-generation/ports";
-import { createGenerateContentDraftHandler } from "./mastra/tools/generate-content-draft";
-import { createGenerateLayoutDraftHandler } from "./mastra/tools/generate-layout-draft";
+import { createGenerateContentDraftHandler } from "./capabilities/definitions/generate-content-draft";
+import { createGenerateLayoutDraftHandler } from "./capabilities/definitions/generate-layout-draft";
 import { createGenerateStateMachineDraftTool } from "./mastra/tools/generate-state-machine-draft";
 
 /**

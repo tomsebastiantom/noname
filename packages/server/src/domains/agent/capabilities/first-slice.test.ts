@@ -1,4 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
+import { AGENT_TOOL_GUARDS } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { agentRunAuthorityInput } from "../../../composition/run-tree";
@@ -141,6 +142,28 @@ describe("the capability definitions are the one contract for the five tools", (
       ).rejects.toThrow(/not invocable/);
     }
   });
+
+  it("pins the five capability approval values to the agent tool guard table", () => {
+    const authority = firstSliceAgentCapabilityAuthorityRegistry();
+    const approvalForGuard = {
+      auto: "none",
+      human_approval: "human",
+    } as const;
+    for (const toolId of FIRST_SLICE_AGENT_TOOL_IDS) {
+      const guard = AGENT_TOOL_GUARDS[toolId];
+      expect(guard, toolId).toBeDefined();
+      expect(guard, toolId).not.toBe("denied");
+      expect(authority.definition(EXPECTED[toolId].name)?.approval, toolId).toBe(
+        approvalForGuard[guard as keyof typeof approvalForGuard],
+      );
+    }
+    // The three proposals need a person; the two reads do not.
+    expect(EXPECTED.generateLayoutDraft.approval).toBe("human");
+    expect(EXPECTED.generateContentDraft.approval).toBe("human");
+    expect(EXPECTED.generateTranslatedContentDraft.approval).toBe("human");
+    expect(EXPECTED.readDocument.approval).toBe("none");
+    expect(EXPECTED.readContentInventory.approval).toBe("none");
+  });
 });
 
 describe("which agent runs get which internal capability names", () => {
@@ -247,5 +270,58 @@ describe("which agent runs get which internal capability names", () => {
     });
     const effective = deriveEffectiveCapabilities(input);
     expect(effective).toEqual({ ok: true, capabilities: ["commerce.orders.read"] });
+  });
+
+  it("folds the resolved tool allowlist into the internal capability ceiling", () => {
+    const global = createCapabilityRegistry(
+      capabilityEntries({
+        "commerce.orders.read": {
+          kind: "query",
+          permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
+          handler: async () => ({}),
+        },
+      }),
+    );
+    const internal = firstSliceAgentCapabilityAuthorityRegistry();
+    const permissions = [
+      PERMISSIONS.STOREFRONT_VIEW,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+    ];
+
+    const narrowed = deriveEffectiveCapabilities(
+      agentRunAuthorityInput({
+        registry: global,
+        agentCapabilities: internal,
+        agentType: "localization",
+        allowedTools: ["readDocument"],
+        permissions,
+        channel: "internal",
+      }),
+    );
+    expect(narrowed.ok).toBe(true);
+    if (!narrowed.ok) return;
+    expect(narrowed.capabilities).toContain("documents.read");
+    // The localization catalogue would have granted these, but the registration's allowlist
+    // removed their tools; the run must not carry the capability either.
+    expect(narrowed.capabilities).not.toContain("documents.content.inventory");
+    expect(narrowed.capabilities).not.toContain("documents.content.translate");
+    expect(narrowed.capabilities).not.toContain("documents.layout.propose");
+
+    const empty = deriveEffectiveCapabilities(
+      agentRunAuthorityInput({
+        registry: global,
+        agentCapabilities: internal,
+        agentType: "localization",
+        allowedTools: [],
+        permissions,
+        channel: "internal",
+      }),
+    );
+    expect(empty.ok).toBe(true);
+    if (!empty.ok) return;
+    expect(empty.capabilities).not.toContain("documents.read");
+    expect(empty.capabilities).not.toContain("documents.content.inventory");
+    expect(empty.capabilities).toContain("commerce.orders.read");
   });
 });

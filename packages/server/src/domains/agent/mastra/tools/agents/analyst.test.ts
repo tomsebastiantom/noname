@@ -8,6 +8,7 @@ import { parseOrchestrateOutput } from "../../orchestrate-output";
 import type { AgentToolScope } from "../registry";
 import { AGENT_TOOL_MODULES, buildRunTools, moduleServes, toolIdsForAgentType } from "../registry";
 import "../modules";
+import { AGENT_READ_ROW_CAP, MAX_READ_WINDOW_DAYS } from "../../../capabilities/read-policy";
 import { analystModule } from "./analyst";
 import {
   expectedDraftKindsFor,
@@ -17,7 +18,6 @@ import {
   fixtureToolDeps,
   fixtureToolScope,
 } from "./fixtures";
-import { AGENT_READ_ROW_CAP, MAX_READ_WINDOW_DAYS } from "./read-tools";
 
 /**
  * The analyst agent (F4 §11, lane L38): the zero-risk demo, and the proof that "read-only" is structural.

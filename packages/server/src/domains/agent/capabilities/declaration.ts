@@ -1,6 +1,7 @@
 import type { PermissionName } from "@noname/auth";
 import {
   type CapabilityApproval,
+  type CapabilityContext,
   type CapabilityEffect,
   type CapabilityExposure,
   capabilityToolDescriptor,
@@ -26,6 +27,12 @@ export interface AgentCapabilityMetadata {
   exposure: CapabilityExposure;
   approval: CapabilityApproval;
   description: string;
+  /**
+   * Per-run resource authorization, evaluated by the shared seam **before** command
+   * idempotency. A closure over the run's deps (document storage, authorization port, agent
+   * scope) is built by the capability factory; it must not be cached with a command result.
+   */
+  authorize?: (input: unknown, context: CapabilityContext) => Promise<boolean>;
 }
 
 export function agentCapabilityDeclaration(
@@ -34,6 +41,7 @@ export function agentCapabilityDeclaration(
   handler: CapabilityHandler,
 ): CapabilityDeclaration {
   return {
+    ...(metadata.authorize ? { authorize: metadata.authorize } : {}),
     kind: metadata.kind,
     permission: metadata.permission,
     effect: metadata.effect,

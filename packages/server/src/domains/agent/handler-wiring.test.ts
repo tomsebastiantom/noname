@@ -99,6 +99,7 @@ describe("agent task run-tree wiring (AR-B1)", () => {
       {
         runTree: recordingRunTree(created),
         agentTypeOf: async () => "site_builder",
+        runToolsOf: async () => ["readDocument"],
       },
     );
 
@@ -127,6 +128,7 @@ describe("agent task run-tree wiring (AR-B1)", () => {
       permissions: expectedPermissions,
       agentType: "site_builder",
       registeredAgentId: AGENT_ID,
+      allowedTools: ["readDocument"],
     });
     expect(create).toHaveBeenCalledTimes(1);
     expect(enqueueAgentTask).toHaveBeenCalledTimes(1);

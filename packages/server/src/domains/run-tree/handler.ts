@@ -30,6 +30,8 @@ export interface HandlerRunInput {
   permissions: readonly string[];
   agentType?: string | null;
   registeredAgentId?: string | null;
+  /** AR-B2: the resolved tool allowlist for an agent run (catalogue ∩ registration). */
+  allowedTools?: readonly string[];
 }
 
 export interface HandlerRunTreeDeps {
@@ -41,6 +43,8 @@ export interface HandlerRunTreeDeps {
     kind: HandlerRunKind;
     /** AR-B2: the catalogue type for `kind: "agent"` (null for an untyped/legacy agent). */
     agentType?: string | null;
+    /** AR-B2: the resolved tool allowlist for `kind: "agent"` (narrows the internal capability ceiling). */
+    allowedTools?: readonly string[];
   }) => RunAuthorityInput;
   /** Composition: the existing per-run budget policy for this kind/agent type. */
   budget: (input: {
@@ -63,6 +67,9 @@ export function createHandlerRunTree(deps: HandlerRunTreeDeps): HandlerRunTree {
         channel: input.actor.channel,
         kind: input.kind,
         ...(input.kind === "agent" ? { agentType: input.agentType ?? null } : {}),
+        ...(input.kind === "agent" && input.allowedTools !== undefined
+          ? { allowedTools: input.allowedTools }
+          : {}),
       });
       const policyBudget = await deps.budget({
         orgId: input.orgId,

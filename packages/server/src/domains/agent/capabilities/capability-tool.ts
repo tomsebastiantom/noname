@@ -1,11 +1,11 @@
-import { randomUUID } from "node:crypto";
+﻿import { randomUUID } from "node:crypto";
 import type { ToolsInput } from "@mastra/core/agent";
 import { createTool } from "@mastra/core/tools";
 import type { z } from "zod";
 import { ContractError } from "../../../kernel/errors/domain-error";
 import type { CapabilityDefinition, CapabilityRegistry } from "../../capabilities";
 import { invokeCapabilityForRun } from "../../capabilities";
-import type { AgentRunContext } from "../mastra/context";
+import type { AgentRunContext } from "../context";
 import type { AgentCapabilityRuntime } from "./runtime";
 
 /**
@@ -14,7 +14,7 @@ import type { AgentCapabilityRuntime } from "./runtime";
  * The tool is intentionally thin: id, description and schema come from the capability contract;
  * `execute` resolves the stored run/actor and calls `invokeCapabilityForRun`, so the extension
  * gate, run-authority snapshot, live revocation, command idempotency, resource authorization
- * and audit are the shared capability tail — not a second implementation beside it.
+ * and audit are the shared capability tail â€” not a second implementation beside it.
  *
  * The adapter is the only production Mastra path for the first-slice tools. The handler runs
  * under the capability seam and receives the already-bound per-run deps (draft sink, artifact
@@ -36,6 +36,11 @@ export interface CapabilityDerivedToolInput {
   invocation?: AgentCapabilityRuntime;
   orgId: string;
   runContext: AgentRunContext | null;
+  /**
+   * Map a seam authorization denial (the capability's `authorize` hook) back to the legacy
+   * model-visible refusal shape, without caching the denial.
+   */
+  authorizationRefusal?: (input: unknown) => Record<string, unknown>;
 }
 
 function refusal(toolId: string, reason: string, status?: number) {
@@ -84,6 +89,9 @@ export function createCapabilityDerivedTool(input: CapabilityDerivedToolInput): 
         runtime,
       );
       if (result.ok) return result.result;
+      if (result.denial.reason === "resource authorization failed" && input.authorizationRefusal) {
+        return input.authorizationRefusal(args);
+      }
       return refusal(
         input.toolId,
         result.denial.reason ?? "capability_denied",

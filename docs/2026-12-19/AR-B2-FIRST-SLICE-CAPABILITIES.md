@@ -27,6 +27,12 @@ the registry's `namespace.action` vocabulary. One table
 that table and its description/input schema from the capability definition built from the same
 Zod schema (`capabilityToolDescriptor`).
 
+The five metadata/schema/handler definitions live in the framework-free
+`domains/agent/capabilities/definitions/` modules (no `@mastra/core` import). The Mastra adapter
+and the run-catalogue builder are the only capability code that import Mastra; the remaining
+files under `mastra/tools/` are the unmigrated tool wrappers. The framework-free agent context,
+scope, artifact and type helpers moved out of `mastra/` to `domains/agent/` with re-export shims.
+
 `readDocument` uses the tenant-wide `storefront:view` baseline because the old tool had no
 static permission and its real gate is the per-document Keto check (`agentCanViewDocument`).
 Requiring `content:draft_write` would have removed the read from analyst/read-only runs that
@@ -55,6 +61,21 @@ A separate metadata-only registry
 derivation. It is combined with the global registry only to compute an agent run's snapshot
 and is never passed to a transport route.
 
+The capability definitions carry an optional per-run `authorize` closure where the handler has a
+resource-level decision:
+
+- `documents.read` / `documents.content.translate` run the same per-document
+  `agentCanViewDocument` check as the handler (translation reads the live entry, its collection
+  and the agent/delegator grants before any byte reaches a prompt);
+- `documents.content.inventory` runs the same actor-grant check as the handler.
+
+The seam evaluates `authorize` **before** command idempotency, so a denied proposal is never
+cached and a later grant is re-evaluated; a grant revoked after a successful draft denies the
+next call instead of replaying the cached success. The handler keeps its old check as defense in
+depth. A seam authorization denial is mapped back to the old model-visible refusal shape (for
+example `{ proposed: false, reason: "forbidden", documentId }`) through the run-local refusal
+mapper, and the audit row records the denial.
+
 ## Invocation seam
 
 The derived Mastra tool (domain `agent/mastra/tools/registry.ts`, adapter in
@@ -72,12 +93,15 @@ capability runtime is wired in composition (`bootstrap.ts`) with:
   `CapabilityActor`/`CapabilityRun`. A missing row resolves to `null` and the adapter refuses;
   a row with no `effective_caps` snapshot is denied by `checkRunCapability` (fail closed).
 
-The adapter refuses without executing a handler when the runtime or run row is absent. Proposal
-commands pass `deriveIdempotencyKey: true`, so the seam derives a key from run + actor +
-capability + args; an identical retried tool call in the same run replays the first result
-instead of creating a second draft. Reads are queries and write no idempotency row.
+The adapter refuses without executing a handler when the runtime or run row is absent
+(`resolveRun` returning `null` → `run_authority_unavailable`; an unwired/missing resolver →
+`capability_runtime_unavailable`). Proposal commands pass `deriveIdempotencyKey: true`, so the
+seam derives a key from run + actor + capability + args; an identical retried tool call in the
+same run replays the first result instead of creating a second draft. The replay is reached only
+after `authorize` has re-evaluated the current document/actor decision. Reads are queries and
+write no idempotency row.
 
-A seam denial is returned to the model as
+A seam denial that is not the capability's `authorize` refusal is returned to the model as
 `{ allowed: false, denied: true, reason, status?, tool }`; the handler does not run and the
 audit row records the denial. The old per-document/actor-grant refusals still return their
 original shapes. The native loop's rule that authorization/grant/revocation failures abort the
@@ -91,17 +115,20 @@ argument). For
 `kind: "agent"` the root snapshot is derived from the global catalogue names **plus** the internal
 capability names mapped from the agent type's catalogue tools:
 
-- typed agents get only the internal names their `AGENT_CATALOGUE` entry names (intersected by
-  A1's single derivation with the caller's real permissions and the channel exposure);
+- typed agents get only the internal names their resolved tool allowlist names. The agent
+  service passes `resolveRunAllowedTools` (`registered.allowedTools ∩ AGENT_CATALOGUE.tools`)
+  into the handler run tree; the internal ceiling is mapped from that allowlist, so removing a
+  tool in the registration removes its capability from the snapshot too. A1's single
+  derivation then intersects the result with the caller's real permissions and the channel
+  exposure;
 - a legacy/untyped run gets all five internal names, then the same permission/channel
-  intersection; the tool allowlist still narrows what is offered;
+  intersection when no resolved allowlist was passed; the tool allowlist still narrows what is
+  offered;
 - workflow runs keep the AR-B1 authority (the global registry alone);
 - without the internal registry the AR-B1 authority is unchanged.
 
-The registered agent's `allowedTools` remains the tool-offer ceiling (catalogue ∩ registration);
-the snapshot uses the catalogue entry as the agent catalogue allowlist. Old runs without the
-internal names in their stored snapshot fail closed (`capability_not_granted` /
-`authority_snapshot_missing`).
+Old runs without the internal names in their stored snapshot fail closed
+(`capability_not_granted` / `authority_snapshot_missing`).
 
 ## Preserved safety semantics
 
@@ -118,8 +145,5 @@ The `exposure: "internal"` metadata is declarative; no transport exposure was ad
 - **C** owns the native loop, `ModelGateway`, abort-on-authorization-failure semantics and the
   use of the capability metadata (`effect`, `approval`) in the loop. `@mastra/core` remains the
   adapter behind `AgentExecutor` here.
-- The registered-agent `allowedTools` narrows offered tools but is not folded into the run
-  snapshot; the snapshot is the catalogue ceiling (same shape as B1's global ceiling). A future
-  per-registration grant can narrow it further without changing this contract.
 - No migration and no new table; the stored `run_refs.effective_caps` gains the internal names
   for newly created agent runs.

@@ -1,14 +1,14 @@
-import { PERMISSIONS } from "@noname/auth";
+﻿import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import type { AIPipeline } from "../../../ai-generation";
 import { AgentGenerationInvalidError } from "../../../ai-generation";
 import type { CapabilityDeclaration } from "../../../capabilities";
 import { validateSpec, validateTemplateName } from "../../../documents";
-import { agentCapabilityDeclaration } from "../../capabilities/declaration";
+import type { ArtifactCollector } from "../../artifacts";
+import { extractLayoutSpec } from "../../artifacts";
+import type { TokenAccumulator } from "../../context";
 import type { AgentDraftSink } from "../../tools";
-import type { ArtifactCollector } from "../artifacts";
-import { extractLayoutSpec } from "../artifacts";
-import type { TokenAccumulator } from "../context";
+import { agentCapabilityDeclaration } from "../declaration";
 
 /**
  * Proposes a layout; it does not create one.
@@ -45,15 +45,14 @@ export const generateLayoutDraftInput = z.object({
   context: z.record(z.string(), z.unknown()).optional(),
 });
 
-export function createGenerateLayoutDraftHandler(
-  deps: {
-    aiPipeline: Pick<AIPipeline, "generateDraft">;
-    artifacts: ArtifactCollector;
-    tokens: TokenAccumulator;
-    drafts?: AgentDraftSink;
-  },
-  orgId: string,
-) {
+export interface GenerateLayoutDraftDeps {
+  aiPipeline: Pick<AIPipeline, "generateDraft">;
+  artifacts: ArtifactCollector;
+  tokens: TokenAccumulator;
+  drafts?: AgentDraftSink;
+}
+
+export function createGenerateLayoutDraftHandler(deps: GenerateLayoutDraftDeps, orgId: string) {
   return async (raw: unknown) => {
     const { prompt, templateName, context } = generateLayoutDraftInput.parse(raw);
     if (!deps.drafts) {
@@ -113,12 +112,7 @@ export function createGenerateLayoutDraftHandler(
 }
 
 export function createGenerateLayoutDraftCapability(
-  deps: {
-    aiPipeline: Pick<AIPipeline, "generateDraft">;
-    artifacts: ArtifactCollector;
-    tokens: TokenAccumulator;
-    drafts?: AgentDraftSink;
-  },
+  deps: GenerateLayoutDraftDeps,
   orgId: string,
 ): CapabilityDeclaration {
   const handler = createGenerateLayoutDraftHandler(deps, orgId);

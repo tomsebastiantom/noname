@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AuthorizationPort } from "../../../../kernel/auth/ports";
 import { documentRow } from "../../../documents/test-helpers";
+import { createReadDocumentHandler } from "../../capabilities/definitions/read-document";
 import type { AgentRunContext } from "../context";
 import { createListFolderDocumentsTool } from "./list-folder-documents";
-import { createReadDocumentHandler } from "./read-document";
 import { createUpdateDraftFieldTool } from "./update-draft-field";
 
 const runContext: AgentRunContext = {

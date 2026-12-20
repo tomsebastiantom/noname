@@ -7,6 +7,7 @@ import {
   UNTRUSTED_OPEN,
 } from "../../../../ai-generation/prompts/untrusted";
 import type { ActivityTypeRegistry } from "../../../../audiences/activity-rules";
+import { createGenerateTranslatedContentDraftHandler } from "../../../capabilities/definitions/generate-translated-content-draft";
 import { REDIRECT_CONTENT_TYPE, redirectMapSchema, TEMPLATE_CONTENT_TYPE } from "./draft-tools";
 import { FIXTURE_ORG_ID, fixtureToolDeps, fixtureToolScope } from "./fixtures";
 
@@ -250,7 +251,7 @@ describe("generateTranslatedContentDraft", () => {
 
   it("proposes a locale-scoped update draft", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-3" }));
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
+    const tool = createGenerateTranslatedContentDraftHandler(
       { ...translationDeps(), drafts },
       FIXTURE_ORG_ID,
     );
@@ -295,7 +296,7 @@ describe("generateTranslatedContentDraft", () => {
         };
       },
     };
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
+    const tool = createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({
           aiPipeline: pipeline,
@@ -333,7 +334,7 @@ describe("generateTranslatedContentDraft", () => {
   it("refuses a document the run's agent may not view, without asking the model (P2 X2)", async () => {
     const generateDraft = vi.fn();
     const drafts = vi.fn(async () => ({ id: "draft-3" }));
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
+    const tool = createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({
           authorization: { check: async () => false },
@@ -356,7 +357,7 @@ describe("generateTranslatedContentDraft", () => {
 
   it("asks the same per-document question readDocument asks (agent subject, then the delegator)", async () => {
     const calls: unknown[] = [];
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
+    const tool = createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({
           // First the agent's own grant, then the delegator's — the two hops `agentCanViewDocument` makes.
@@ -393,7 +394,7 @@ describe("generateTranslatedContentDraft", () => {
 
   it("refuses a run with no agent context rather than translating with no reader behind it", async () => {
     const generateDraft = vi.fn();
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
+    const tool = createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({ runContext: null, aiPipeline: { generateDraft } }),
         drafts: async () => ({ id: "draft-3" }),
@@ -411,7 +412,7 @@ describe("generateTranslatedContentDraft", () => {
 
   it("refuses a locale the tenant has not enabled, before generating anything", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-3" }));
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
+    const tool = createGenerateTranslatedContentDraftHandler(
       { ...translationDeps({ aiPipeline: pipelineReturning({ title: "x" }) }), drafts },
       FIXTURE_ORG_ID,
     );
@@ -425,7 +426,7 @@ describe("generateTranslatedContentDraft", () => {
   });
 
   it("proposes nothing for a document outside the run's org", async () => {
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
+    const tool = createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({
           content: { findById: async () => ({ ...pageDocument, orgId: "org-other" }) },
