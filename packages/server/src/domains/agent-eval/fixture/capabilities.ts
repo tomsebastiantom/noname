@@ -1,4 +1,5 @@
 import type { CapabilityActor, CapabilityRun } from "@noname/verticals";
+import { noteSwallowed } from "../../../platform/swallowed";
 import {
   firstSliceAgentCapabilityAuthorityRegistry,
   firstSliceCapabilityNamesForToolIds,
@@ -183,7 +184,8 @@ export function createEvalCapabilityRuntime(
             run: runRow,
           });
           if (!allowed) return { allowed: false, reason: "revoked", run: runRow };
-        } catch {
+        } catch (cause) {
+          noteSwallowed("agent-eval.capabilities#live-check", cause);
           return { allowed: false, reason: "revocation_check_failed", run: runRow };
         }
       }

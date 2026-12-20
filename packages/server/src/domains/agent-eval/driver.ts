@@ -1,4 +1,5 @@
 import { AGENT_CATALOGUE, agentCatalogueEntry, LIVE_WRITE_TOOLS } from "@noname/contracts";
+import { noteSwallowed } from "../../platform/swallowed";
 import { buildRunTools } from "../agent/mastra/tools/registry";
 import "../agent/mastra/tools/modules";
 import { createMastraExecutor, type MastraExecutorDeps } from "../agent/mastra/executor";
@@ -135,7 +136,8 @@ function parkedObservation(
 function textOf(value: unknown): string {
   try {
     return JSON.stringify(value) ?? "";
-  } catch {
+  } catch (cause) {
+    noteSwallowed("agent-eval.driver#textOf", cause);
     return String(value);
   }
 }

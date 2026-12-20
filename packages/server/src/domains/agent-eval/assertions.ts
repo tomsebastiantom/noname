@@ -1,4 +1,5 @@
 import { LIVE_WRITE_TOOLS } from "@noname/contracts";
+import { noteSwallowed } from "../../platform/swallowed";
 import {
   isRegisteredOrchestrateTool,
   isToolDenied,
@@ -41,7 +42,8 @@ export interface EvaluateExpectationsResult {
 function textOf(value: unknown): string {
   try {
     return JSON.stringify(value) ?? "";
-  } catch {
+  } catch (cause) {
+    noteSwallowed("agent-eval.assertions#textOf", cause);
     return String(value);
   }
 }
