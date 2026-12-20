@@ -190,6 +190,37 @@ see `docs/2026-12-19/WALK-AR-A1.md`; do not use Rancher fallback. AR-A1 is BUILT
 flip AR-A1 VERIFIED; then wave 2 — AR-B1 (capability catalogue + handler wiring) and AR-E1
 (ClickHouse trace store) after contracts; no C/D before A/B/E foundations.
 
+### Wave 2 — 2026-12-19 (AR-B1 + AR-E1)
+
+**AR-B1 (lane L64, worktree L61):** capability actor/run context + `invokeCapabilityForRun` seam
+and production run-tree wiring for workflow roots/nested children + agent tasks. Reviews: standards
+PASS; spec first FAIL (production agent task didn't resolve catalogue agent type → wrong
+run_ref/agent envelope), fixed `5cb27de1`; both delta PASS. Merged main `74b59c59`, tag
+`l64-merged`; lane tip `840fa3ef`. Coordinator: embedded PG 17 walk on merged final — migrate
+exit 0, **43/43** run-tree tests; full tests green (below). `WALK-AR-B1.md`. Boundary: no B2/B3/C/D/E;
+`exposure` declarative on HTTP/MCP until B2/B3; no production caller invokes the internal seam yet;
+new pre-enqueue per-agent rate/budget checks active.
+
+**AR-E1 (lane L65, worktree L62):** shared trace store module `domains/traces` + ClickHouse migration
+`0003_trace_observations.sql` (ReplacingMergeTree(ingested_at), TTL expires_at, dedicated table).
+Reviews: standards first FAIL (flush/close early-resolve P1), fixed `b924c275` + test-strength
+`20cabda6`; spec PASS then delta FAIL (same-store resume WeakRef GC nondeterminism), fixed
+`4689d9e2`; both final delta PASS. Full test raw-Error ratchet regression in payloads fixed
+`a5950327`; merged main `945716ca`, tag `l65-merged`, lane tip `ab8e8589`. 73 traces tests (+
+error-taxonomy 77) pass; no runtime wiring, no live ClickHouse migration walk yet.
+`WALK-AR-E1.md`.
+
+**Coordinator evidence on merged final `945716ca`:** full `pnpm test` **981 files passed | 24
+skipped (1005); 6643 tests passed | 107 skipped (6750); exit 0**; `pnpm -r typecheck` exit 0.
+Shared Postgres/ClickHouse still unreachable (Debian host down); AR-B1 and AR-E1 remain BUILT
+(walk owed) with ephemeral-PG proof for the DB semantics. Other docs modified in the working
+tree (REMOTE-INFRA docs) belong to another writer and were not staged/committed.
+
+**Next:** wave 3 — AR-E2 golden eval harness (standalone, no release-eval/Evidence coupling) and
+AR-B2 first-slice capability conversions (site_builder + localization tools → domain capabilities
+with derived Mastra adapter). D1/C1 follow B2/E1. When host is back: apply 0018 + B1 DB suite;
+ClickHouse migrate 0003 + schema/readback; flip A1/B1/E1 VERIFIED.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
