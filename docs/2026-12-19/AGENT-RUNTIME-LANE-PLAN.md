@@ -29,7 +29,8 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **BUILT (walk owed — W-AR-E2/shared ClickHouse)**; merged `3f5ce78d`; fixture 13/13; 72 eval tests; full test 6742 pass |
 | **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-D1/shared Postgres+ClickHouse)**; merged `a09b03b1`; ephemeral PG 44/44; full test 6809 pass |
 | **AR-C1** | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-C1/live provider+shared infra)**; merged `e846a751`; full test 6920 pass; L73 follow-up `0e0207dd` |
-| AR-C2 | C | Eval parity Mastra vs native loop; switch and remove `@mastra/core` | agent domain tool adapters/wiring, tests | AR-C1, AR-D1 (eval slice) | OPEN (blocked) |
+| **AR-C2a** | C | Complete native coverage: convert remaining Mastra tool wrappers to framework-neutral definitions/native tool dispatch; enable native selection for all catalogue agent types + untyped with rollback env; wire agent-eval live adapter using ModelGateway + run Mastra-vs-native parity on the golden corpus (fixture + live model smoke if provider reachable) | remaining agent tool modules/native tools/selection/executor/composition, agent-eval live adapter/parity CLI, tests | AR-C1, AR-D1, AR-E2 | **OPEN (wave 7, lane L75)** |
+| AR-C2b | C | Remove `@mastra/core`: delete Mastra executor/tool wrappers/types after parity, make native the only loop, clean dependencies/tests | agent mastra folder removal, native defaults, package.json/lockfile, tests | AR-C2a | OPEN (blocked; wave 8) |
 | AR-F1 | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep wiring, load tests, docs | AR-A1, AR-E1 | OPEN (blocked) |
 
 **Waves:** wave 1 = AR-A1 (merged `76cc0935`; walk owed on shared Postgres). **Wave 2 = AR-B1
@@ -403,3 +404,45 @@ migrations 0003/0004 applied (head 0004), `agent:eval --store=clickhouse` 13/0/0
 read back; trace_observations ReplacingMergeTree verified. See
 `WALK-SHARED-INFRA-2026-12-20.md`. Live browser/product walks, live provider/C2 parity, F1
 fairness/SLO remain.
+
+**Wave 7 = AR-C2a only (lane L75)** — complete native coverage + Mastra-vs-native parity. AR-C2b
+(remove `@mastra/core`) follows once parity is green; F1 fairness waits for C2 to avoid shared
+agent-worker/bootstrap conflicts. Shared DB/ClickHouse are reachable (verified 2026-12-20) and
+live provider keys exist in `.env` (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `MASTRA_PLANNER_MODEL`);
+run live parity smoke only through the model gateway with a small bounded task and record cost.
+
+### Wave 7 brief (2026-12-20) — AR-C2a native coverage + parity
+
+Read build-plan §5/Stage 3–4, synthesis C-1…C-11 and cutover plan, C1 contract/ledger, B2
+framework-free definitions, agent-eval README/contract, and current `native/selection.ts`,
+`mastra/tools` and agent-eval `live.ts`.
+
+1. **Remaining tool conversion:** all agent tools still built with `createTool`/Mastra
+   (`mastra/tools` wrappers: generate-state-machine-draft, list-folder-documents, nango-trigger,
+   patch-layout-draft, read-analytics, agents/draft-tools, update-draft-field, agents/read-tools,
+   agents/read-external-site, any others found) must become framework-neutral tool definitions
+   (same schemas/descriptions/handlers/safety semantics) consumed by the native loop. Keep
+   capability-derived tools going through `invokeCapabilityForRun`; do not duplicate tool paths.
+   Move adapter-only code out; Mastra wrappers may remain temporarily for the Mastra fallback
+   during C2a but must not be the definition source.
+2. **Native selection:** enable native loop for every catalogue agent type and untyped runs whose
+   allowlist is converted, with an explicit env rollback (`AGENT_NATIVE_LOOP=off` → Mastra); keep
+   per-agent catalogue/allowlists/guards/approval/draft/artifact/token/trace/budget semantics
+   identical. No Mastra-only tool should make a converted type fall back silently if coverage is
+   complete; test selection for each typed agent + untyped + rollback.
+3. **Live eval adapter + parity:** implement `AgentEvalLiveAdapter` in agent-eval using the
+   C1 ModelGateway (single-step AI SDK, no network mocks in live mode) and a real executor/tool
+   driver; implement a parity runner/CLI that runs the same golden corpus under Mastra and native
+   (fixture first; live model smoke for at least one first-slice case when provider env keys work,
+   bounded low-token prompt/cost, record model/version/cost/latency). It must fail clearly if
+   provider unavailable; never fake live as fixture. Produce a parity report with pass/fail,
+   assertions, tool sequence, tokens, latency, and any divergence; golden fixture 13/13 must stay
+   green. No Evidence/release-eval coupling.
+4. Tests: converted tools parity across existing agent tool suites; native loop/integration with
+   real tool definitions; selection coverage all agent types; live adapter selection/credentials/
+   errors; parity CLI fixture mode; platform/encoding/silent-catch guards. No removal of
+   `@mastra/core` in C2a (C2b removes after parity); no B3/F1 changes beyond minimal shared types.
+Scope: agent native/tools/selection/executor/composition + agent-eval live/parity + bootstrap
+if needed (≤985 ratchet). Run scoped tests/typecheck/biome/agent:eval; parity CLI fixture and
+live smoke if credentials work. Commit on `lane/L75` in `C:\Workspace\noname-lane-L61`, ledger
+`docs/progress/L75.md`; report SHA, design, tools converted, parity numbers, gates, open issues.
