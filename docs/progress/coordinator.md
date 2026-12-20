@@ -270,6 +270,37 @@ Shared Postgres/ClickHouse live walks still owed (Debian host unreachable). AR-D
 C/toolCallId), per-call budget enforcement (C). Next: wave 5 — AR-C1 native loop/model gateway
 (AI SDK adapter) + AR-B3 external connection grants/filtered `tools/list` when scopes can stay disjoint.
 
+### Wave 5 — 2026-12-20 (AR-C1 native gateway/loop + L73 workflow context fix)
+
+**AR-C1 (lane L72 -> merged `e846a751`, tag `l72-merged`; lane tip `4146cc95`, code `aabb84e7`):**
+new `domains/agent/native` ModelGateway + native loop behind AgentExecutor for site_builder/localization
+(untyped when allowlist within five capabilities), AI SDK `ai@7.1.15` / `@ai-sdk/openai@4.0.141` /
+`@ai-sdk/anthropic@4.0.125` single-step only, Mastra fallback retained + env rollback. Implements C-1…C-11:
+pure iteration/stop causes/tool batches/errors, A1 budget reserve-consume-release per attempt with
+execution-unique keys + stale hold release, retries single owner/network classification, structured
+output repair, hooks, transcript bound, capability-seam dispatch, E1 spans with closure, production
+run-ceiling budget wiring. Reviews: standards/spec several FAIL→fix rounds (budget overage hold leak,
+D1 trace double child context, unbounded after-iteration retry, reservation key collision, network
+retry, encoding/BOM corruption, inert run-ceiling wiring, retry allowlist/long Retry-After,
+reachedModel classification, approval pre-park grant narrowing); final delta PASS both at `4146cc95`.
+Known open items: approval spans absent (no approvalId+toolCallId), A1 envelope planner-only for
+capability generation tokens, cost unknown so cost envelope not enforced, org vs per-agent runCeiling
+note, live provider/C2 parity owed.
+
+**L73 (lane L73 -> merged `0e0207dd`, tag `l73-merged`; lane tip `569987ed`, impl `0fc07a5b`):**
+fixed D1 workflow-child context gap: optional AgentRunContext.registeredAgentId, parse accepts taskId +
+registeredAgentId OR catalogue agentType with agentSlug fallback, runContextAgentIdentity chain,
+worker passes trusted agentType/slug; shared input-reserved helper strips forged registeredAgentId/
+slug/label/agentType/allowedTools/maxSteps/actionCeiling/onBehalfOf from workflow input and
+unregistered rows; trusted marker/policy reapplied; tests. Dual delta review PASS.
+
+**Coordinator on final `0e0207dd`:** `pnpm -r typecheck` exit 0; `pnpm agent:eval` **13 passed / 0
+failed / 0 error**; full `pnpm test` **1012 files passed | 24 skipped (1036); 6920 tests passed | 108
+skipped (7028); exit 0**; embedded Postgres 17 walk `run-b1.mjs` migration exit 0 + **44/44** tests.
+No live provider call/shared Postgres/ClickHouse walk (Debian host unreachable); AR-C1 remains BUILT
+(walk owed) — `WALK-AR-C1.md`. Next: wave 6 — AR-B3 external connection grants/filtered `tools/list`
+and AR-C2 parity/cutover/removal of Mastra (or F1) once scopes allow; shared infra walks when host up.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;

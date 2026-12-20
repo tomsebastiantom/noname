@@ -28,7 +28,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-E1** | E | One trace store: ClickHouse observations tables + Postgres refs if needed; trace context API (run/step/model/tool/approval spans); write path; retention/redaction contract; tests | new trace module, ClickHouse migrations/adapters, telemetry wiring, tests | AR-A1 | **BUILT (walk owed — W-AR-E1/shared ClickHouse)**; merged `945716ca`; traces 73 tests; full test 6643 pass |
 | **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **BUILT (walk owed — W-AR-E2/shared ClickHouse)**; merged `3f5ce78d`; fixture 13/13; 72 eval tests; full test 6742 pass |
 | **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-D1/shared Postgres+ClickHouse)**; merged `a09b03b1`; ephemeral PG 44/44; full test 6809 pass |
-| **AR-C1** | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **OPEN (wave 5, lane L72)** |
+| **AR-C1** | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-C1/live provider+shared infra)**; merged `e846a751`; full test 6920 pass; L73 follow-up `0e0207dd` |
 | AR-C2 | C | Eval parity Mastra vs native loop; switch and remove `@mastra/core` | agent domain tool adapters/wiring, tests | AR-C1, AR-D1 (eval slice) | OPEN (blocked) |
 | AR-F1 | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep wiring, load tests, docs | AR-A1, AR-E1 | OPEN (blocked) |
 
@@ -208,6 +208,20 @@ re-read/ledger cleanup `439f4f80`. Coordinator: full `pnpm test` **1000 files pa
 (walk owed shared PG/CH; run-level span and approval spans deferred to C/toolCallId). Next wave:
 AR-C1 native loop/model gateway + AR-B3 external grants (after D1; disjoint scopes if possible);
 shared infra walks when Debian host returns. Evidence: WALK-AR-D1.md.
+
+**Run update 2026-12-20 (after wave 5):** AR-C1 (lane L72 -> merged `e846a751`, tag `l72-merged`)
+shipped `domains/agent/native` (single-step AI SDK adapter versions `ai@7.1.15` / `@ai-sdk/openai@4.0.141`
+/ `@ai-sdk/anthropic@4.0.125`; own gateway/loop, no SDK loop), native selection env for
+site_builder/localization with Mastra fallback, budgets/stop causes/tool batching/structured output/
+hooks/transcript/trace spans. Reviews: multiple FAIL→fix rounds (`20f0aa48`, `aabb84e7`); final both
+PASS. L73 (lane L73 -> merged `0e0207dd`, tag `l73-merged`) fixed the pre-existing D1 workflow-child
+context gap (catalogue-typed children get AgentRunContext/agentSlug; forged reserved input stripped;
+tests). Coordinator final `0e0207dd`: full `pnpm test` **1012 files passed | 24 skipped; 6920 tests
+passed | 108 skipped; exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval` 13/0/0; embedded PG
+44/44. No live provider call; shared Postgres/ClickHouse walk owed. Open: approval spans (no
+approvalId+toolCallId), A1 envelope planner-only for capability generation tokens, cost unknown,
+per-agent runCeiling vs org policy, C2 parity/removal of Mastra, B3 external grants, F1 fairness.
+Next wave: AR-B3 external connection grants + AR-C2 parity/Mastra removal when scopes allow; F1 later.
 
 **Wave 4 = AR-D1 only (lane L71)** — the workflow `agent` step touches shared workflow/agent wake
 vocabulary and the first-slice value-slice semantics. B3 external grants and C1 native loop wait
