@@ -5,8 +5,8 @@ import type {
   AgentGenerationResult,
   AgentGenerationTarget,
 } from "../ai-generation/ports";
-import { createGenerateContentDraftTool } from "./mastra/tools/generate-content-draft";
-import { createGenerateLayoutDraftTool } from "./mastra/tools/generate-layout-draft";
+import { createGenerateContentDraftHandler } from "./mastra/tools/generate-content-draft";
+import { createGenerateLayoutDraftHandler } from "./mastra/tools/generate-layout-draft";
 import { createGenerateStateMachineDraftTool } from "./mastra/tools/generate-state-machine-draft";
 
 /**
@@ -125,7 +125,7 @@ describe("generateStateMachineDraft", () => {
 describe("generateLayoutDraft", () => {
   it("proposes the spec rather than creating a layout", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-2" }));
-    const tool = createGenerateLayoutDraftTool(
+    const handler = createGenerateLayoutDraftHandler(
       {
         aiPipeline: pipelineReturning({ root: "r", elements: {} }),
         artifacts,
@@ -135,7 +135,7 @@ describe("generateLayoutDraft", () => {
       "org-1",
     );
 
-    const result = await tool.execute?.({ prompt: "a hero", templateName: "hero" }, {} as never);
+    const result = await handler({ prompt: "a hero", templateName: "hero" });
 
     expect(drafts).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -148,7 +148,7 @@ describe("generateLayoutDraft", () => {
 
   it("proposes nothing for a spec the layout validator refuses — the reviewer never sees it (D4)", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-2" }));
-    const tool = createGenerateLayoutDraftTool(
+    const handler = createGenerateLayoutDraftHandler(
       {
         // `elements` is an array: exactly what the create route's `validateSpec` refuses.
         aiPipeline: pipelineReturning({ root: "r", elements: [] }),
@@ -158,7 +158,7 @@ describe("generateLayoutDraft", () => {
       },
       "org-1",
     );
-    const result = await tool.execute?.({ prompt: "a hero", templateName: "hero" }, {} as never);
+    const result = await handler({ prompt: "a hero", templateName: "hero" });
     expect(result).toMatchObject({ proposed: false, reason: "invalid_output" });
     expect(drafts).not.toHaveBeenCalled();
   });
@@ -167,7 +167,7 @@ describe("generateLayoutDraft", () => {
 describe("generateContentDraft", () => {
   it("can propose a notification template through the same content path", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-3" }));
-    const tool = createGenerateContentDraftTool(
+    const handler = createGenerateContentDraftHandler(
       {
         aiPipeline: pipelineReturning({ subject: "Thanks!" }),
         artifacts,
@@ -177,10 +177,11 @@ describe("generateContentDraft", () => {
       "org-1",
     );
 
-    const result = await tool.execute?.(
-      { prompt: "a receipt email", contentType: "notification-email", kind: "template" },
-      {} as never,
-    );
+    const result = await handler({
+      prompt: "a receipt email",
+      contentType: "notification-email",
+      kind: "template",
+    });
 
     expect(drafts).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -193,14 +194,15 @@ describe("generateContentDraft", () => {
 
   it("carries the locale into the proposal when one is named (F4 §5.6)", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-4" }));
-    const tool = createGenerateContentDraftTool(
+    const handler = createGenerateContentDraftHandler(
       { aiPipeline: pipelineReturning({ title: "Bonjour" }), artifacts, tokens, drafts },
       "org-1",
     );
-    const result = await tool.execute?.(
-      { prompt: "write the about page", contentType: "page", locale: "fr-CA" },
-      {} as never,
-    );
+    const result = await handler({
+      prompt: "write the about page",
+      contentType: "page",
+      locale: "fr-CA",
+    });
     expect(drafts).toHaveBeenCalledWith(
       expect.objectContaining({
         payload: expect.objectContaining({ locale: "fr-CA", contentType: "page" }),

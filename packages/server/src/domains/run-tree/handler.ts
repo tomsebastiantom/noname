@@ -39,6 +39,8 @@ export interface HandlerRunTreeDeps {
     permissions: readonly string[];
     channel: RunChannel;
     kind: HandlerRunKind;
+    /** AR-B2: the catalogue type for `kind: "agent"` (null for an untyped/legacy agent). */
+    agentType?: string | null;
   }) => RunAuthorityInput;
   /** Composition: the existing per-run budget policy for this kind/agent type. */
   budget: (input: {
@@ -60,6 +62,7 @@ export function createHandlerRunTree(deps: HandlerRunTreeDeps): HandlerRunTree {
         permissions: input.permissions,
         channel: input.actor.channel,
         kind: input.kind,
+        ...(input.kind === "agent" ? { agentType: input.agentType ?? null } : {}),
       });
       const policyBudget = await deps.budget({
         orgId: input.orgId,

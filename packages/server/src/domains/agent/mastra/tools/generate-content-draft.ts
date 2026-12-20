@@ -1,9 +1,11 @@
-import { createTool } from "@mastra/core/tools";
+import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import type { DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AIPipeline } from "../../../ai-generation";
 import { AgentGenerationInvalidError } from "../../../ai-generation";
+import type { CapabilityDeclaration } from "../../../capabilities";
 import { contentValidator, prepareContentWrite } from "../../../documents";
+import { agentCapabilityDeclaration } from "../../capabilities/declaration";
 import type { AgentDraftSink } from "../../tools";
 import type { ArtifactCollector } from "../artifacts";
 import { extractContentData } from "../artifacts";
@@ -23,8 +25,29 @@ import type { TokenAccumulator } from "../context";
  * mock provider every content draft was refused instead ("field 'title' is localizable — expected a locale map",
  * OBS-WE-1). When the content type is not registered (a tenant-defined type this deployment has never seen), the
  * check is skipped rather than refusing a draft the human route would accept; the create path stays the authority.
+ *
+ * AR-B2: the declaration is the capability contract (run-local, exposure `internal`); the old
+ * hand-written Mastra tool wrapper is gone and the only production path is the capability seam.
  */
-export function createGenerateContentDraftTool(
+export const GENERATE_CONTENT_DRAFT_CAPABILITY = {
+  name: "documents.content.propose",
+  kind: "command",
+  permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
+  effect: "propose",
+  exposure: "internal",
+  approval: "human",
+  description:
+    "Propose a CMS content entry draft from a prompt, optionally for one locale (requires human review before it is created)",
+} as const;
+
+export const generateContentDraftInput = z.object({
+  prompt: z.string().trim().min(1).max(4000),
+  contentType: z.string().trim().min(1).max(64),
+  kind: z.enum(["content", "template"]).optional(),
+  locale: z.string().trim().min(1).max(16).optional(),
+});
+
+export function createGenerateContentDraftHandler(
   deps: {
     aiPipeline: Pick<AIPipeline, "generateDraft">;
     documents?: DocumentStorage;
@@ -34,87 +57,93 @@ export function createGenerateContentDraftTool(
   },
   orgId: string,
 ) {
-  return createTool({
-    id: "generateContentDraft",
-    description:
-      "Propose a CMS content entry draft from a prompt, optionally for one locale (requires human review before it is created)",
-    inputSchema: z.object({
-      prompt: z.string().trim().min(1).max(4000),
-      contentType: z.string().trim().min(1).max(64),
-      kind: z.enum(["content", "template"]).optional(),
-      locale: z.string().trim().min(1).max(16).optional(),
-    }),
-    execute: async ({ prompt, contentType, kind, locale }) => {
-      if (!deps.drafts) {
-        return { proposed: false, reason: "draft_sink_unavailable" };
-      }
-      const proposalKind = kind ?? "content";
-      const documents = deps.documents;
-      const schemaRow = documents
-        ? await documents.findContentTypeByName(orgId, contentType)
-        : null;
-      const settings = documents && schemaRow ? await documents.getTenantSettings(orgId) : null;
-      // The entry is written at one locale: the caller's, else the tenant's default. A localizable field needs it (the
-      // write path refuses a bare map), and a draft that names a locale is written into that locale's map on apply.
-      const localizable = (schemaRow?.schema?.fields ?? []).some((field) => field.isLocalizable);
-      const writeLocale = localizable ? (locale ?? settings?.defaultLocale ?? "en-US") : locale;
-      let generated: Awaited<ReturnType<AIPipeline["generateDraft"]>>;
-      try {
-        generated = await deps.aiPipeline.generateDraft(orgId, "content", {
-          prompt,
-          context: { contentType, ...(writeLocale ? { locale: writeLocale } : {}) },
-          validate: async (candidate) => {
-            if (!documents || !schemaRow) return { ok: true };
-            const data = extractContentData(candidate);
-            try {
-              // The applier's pipeline, run without writing: locale merge, refs, schema validation. A payload this
-              // refuses is a payload apply would refuse, which is the only verdict worth giving a reviewer.
-              await prepareContentWrite(documents, contentValidator, orgId, contentType, data, {
-                ...(writeLocale ? { locale: writeLocale } : {}),
-                isCreate: true,
-              });
-              return { ok: true };
-            } catch (error) {
-              return {
-                ok: false,
-                problems: [error instanceof Error ? error.message : String(error)],
-              };
-            }
-          },
-        });
-      } catch (error) {
-        if (error instanceof AgentGenerationInvalidError) {
-          return { proposed: false, reason: "invalid_output", problems: error.problems };
-        }
-        throw error;
-      }
-      deps.tokens.add(generated.tokens);
-      const data = extractContentData(generated.proposal);
-      const { id } = await deps.drafts({
-        kind: proposalKind,
-        summary: `Create a ${contentType} ${proposalKind === "template" ? "template" : "entry"}${locale ? ` (${locale})` : ""}`,
-        payload: {
-          operation: "create",
-          contentType,
-          data,
-          ...(writeLocale ? { locale: writeLocale } : {}),
+  return async (raw: unknown) => {
+    const { prompt, contentType, kind, locale } = generateContentDraftInput.parse(raw);
+    if (!deps.drafts) {
+      return { proposed: false, reason: "draft_sink_unavailable" };
+    }
+    const proposalKind = kind ?? "content";
+    const documents = deps.documents;
+    const schemaRow = documents ? await documents.findContentTypeByName(orgId, contentType) : null;
+    const settings = documents && schemaRow ? await documents.getTenantSettings(orgId) : null;
+    // The entry is written at one locale: the caller's, else the tenant's default. A localizable field needs it (the
+    // write path refuses a bare map), and a draft that names a locale is written into that locale's map on apply.
+    const localizable = (schemaRow?.schema?.fields ?? []).some((field) => field.isLocalizable);
+    const writeLocale = localizable ? (locale ?? settings?.defaultLocale ?? "en-US") : locale;
+    let generated: Awaited<ReturnType<AIPipeline["generateDraft"]>>;
+    try {
+      generated = await deps.aiPipeline.generateDraft(orgId, "content", {
+        prompt,
+        context: { contentType, ...(writeLocale ? { locale: writeLocale } : {}) },
+        validate: async (candidate) => {
+          if (!documents || !schemaRow) return { ok: true };
+          const data = extractContentData(candidate);
+          try {
+            // The applier's pipeline, run without writing: locale merge, refs, schema validation. A payload this
+            // refuses is a payload apply would refuse, which is the only verdict worth giving a reviewer.
+            await prepareContentWrite(documents, contentValidator, orgId, contentType, data, {
+              ...(writeLocale ? { locale: writeLocale } : {}),
+              isCreate: true,
+            });
+            return { ok: true };
+          } catch (error) {
+            return {
+              ok: false,
+              problems: [error instanceof Error ? error.message : String(error)],
+            };
+          }
         },
       });
-
-      deps.artifacts.push({
-        kind: "content",
-        draftId: id,
-        label: locale ? `${contentType}@${locale}` : contentType,
-      });
-
-      return {
-        draftId: id,
-        kind: proposalKind,
+    } catch (error) {
+      if (error instanceof AgentGenerationInvalidError) {
+        return { proposed: false, reason: "invalid_output", problems: error.problems };
+      }
+      throw error;
+    }
+    deps.tokens.add(generated.tokens);
+    const data = extractContentData(generated.proposal);
+    const { id } = await deps.drafts({
+      kind: proposalKind,
+      summary: `Create a ${contentType} ${proposalKind === "template" ? "template" : "entry"}${locale ? ` (${locale})` : ""}`,
+      payload: {
+        operation: "create",
         contentType,
-        ...(locale ? { locale } : {}),
-        status: "draft",
-        attempts: generated.attempts,
-      };
-    },
-  });
+        data,
+        ...(writeLocale ? { locale: writeLocale } : {}),
+      },
+    });
+
+    deps.artifacts.push({
+      kind: "content",
+      draftId: id,
+      label: locale ? `${contentType}@${locale}` : contentType,
+    });
+
+    return {
+      draftId: id,
+      kind: proposalKind,
+      contentType,
+      ...(locale ? { locale } : {}),
+      status: "draft",
+      attempts: generated.attempts,
+    };
+  };
+}
+
+export function createGenerateContentDraftCapability(
+  deps: {
+    aiPipeline: Pick<AIPipeline, "generateDraft">;
+    documents?: DocumentStorage;
+    artifacts: ArtifactCollector;
+    tokens: TokenAccumulator;
+    drafts?: AgentDraftSink;
+  },
+  orgId: string,
+): CapabilityDeclaration {
+  const handler = createGenerateContentDraftHandler(deps, orgId);
+  return agentCapabilityDeclaration(
+    GENERATE_CONTENT_DRAFT_CAPABILITY,
+    generateContentDraftInput,
+    (input) => handler(input),
+  );
 }

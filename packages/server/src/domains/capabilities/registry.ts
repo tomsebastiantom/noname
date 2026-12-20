@@ -12,7 +12,7 @@ import {
   type CapabilityToolDescriptor,
   resolveCapabilityMetadata,
 } from "@noname/verticals";
-import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
+import { ConflictError, ContractError, ValidationError } from "../../kernel/errors/domain-error";
 
 /**
  * The context type has one definition: `@noname/verticals` (RFC-CLEANUP-001). It is re-exported
@@ -166,6 +166,45 @@ export function createCapabilityRegistry(
     },
     names() {
       return [...entriesByName.keys()].sort();
+    },
+  };
+}
+
+/**
+ * A read-only view over two registries, used to derive a run's authority snapshot from the
+ * global catalogue plus an internal-only agent catalogue (AR-B2).
+ *
+ * The combined view is deliberately **not** a way to expose internal capabilities: it is only
+ * passed to `capabilityRunAuthority`, never to the HTTP or MCP routes. Registering through it
+ * is refused so a caller cannot turn the authority view back into a transport catalogue.
+ */
+export function combineCapabilityRegistries(
+  primary: CapabilityRegistry,
+  secondary: CapabilityRegistry,
+): CapabilityRegistry {
+  for (const name of primary.names()) {
+    if (secondary.names().includes(name))
+      throw new ConflictError(`Capability registered in both combined registries: ${name}`);
+  }
+  const owners = new Map<string, CapabilityRegistry>();
+  for (const name of primary.names()) owners.set(name, primary);
+  for (const name of secondary.names()) owners.set(name, secondary);
+  const names = [...owners.keys()].sort();
+  const ownerOf = (name: string) => owners.get(normalizeCapabilityName(name));
+  return {
+    register() {
+      throw new ContractError("combined capability registry (read-only authority view)", [
+        "register on a transport registry instead",
+      ]);
+    },
+    resolve(name) {
+      return ownerOf(name)?.resolve(name);
+    },
+    definition(name) {
+      return ownerOf(name)?.definition(name);
+    },
+    names() {
+      return [...names];
     },
   };
 }

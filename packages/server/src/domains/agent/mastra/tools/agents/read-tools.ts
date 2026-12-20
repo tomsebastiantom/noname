@@ -3,6 +3,8 @@ import { createTool } from "@mastra/core/tools";
 import { PERMISSIONS, type PermissionName } from "@noname/auth";
 import { z } from "zod";
 import { ValidationError } from "../../../../../kernel/errors/domain-error";
+import type { CapabilityDeclaration } from "../../../../capabilities";
+import { agentCapabilityDeclaration } from "../../../capabilities/declaration";
 import { grantHasPermission } from "../../scope";
 import type { AgentToolDeps, AgentToolScope } from "../registry";
 
@@ -79,7 +81,7 @@ function refuse(...reasons: [string, Record<string, unknown>?]) {
  * learns "not permitted", not "call again with a different argument".
  */
 function authorize(
-  scope: AgentToolScope,
+  scope: Pick<AgentToolScope, "runContext">,
   permission: PermissionName,
   tool: string,
 ): Record<string, unknown> | null {
@@ -98,7 +100,10 @@ function iso(value: Date | null | undefined): string | null {
 }
 
 /** The tenant locales, read once per inventory call: what "missing the target locale" is measured against. */
-async function tenantLocales(deps: AgentToolDeps, orgId: string): Promise<string[]> {
+async function tenantLocales(
+  deps: Pick<AgentToolDeps, "documents">,
+  orgId: string,
+): Promise<string[]> {
   const settings = await deps.documents.getTenantSettings(orgId);
   return settings?.locales ?? ["en-US"];
 }
@@ -116,59 +121,88 @@ function localesIn(data: Record<string, unknown>): string[] {
   return [...locales].sort();
 }
 
-export function createReadContentInventoryTool(deps: AgentToolDeps, scope: AgentToolScope) {
+/**
+ * AR-B2: the capability contract for the old `readContentInventory` tool.
+ *
+ * The capability is registered only in the run-local agent catalogue (exposure `internal`);
+ * the handler keeps the actor-grant check and the row/locale caps of the original tool.
+ */
+export const READ_CONTENT_INVENTORY_CAPABILITY = {
+  name: "documents.content.inventory",
+  kind: "query",
+  permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
+  effect: "read",
+  exposure: "internal",
+  approval: "none",
+  description:
+    "List this tenant's content entries of one type (ids, keys, status, locales), optionally filtered by a text query, so you can see what exists and which locale is missing",
+} as const;
+
+export const readContentInventoryInput = z.object({
+  type: z.string().trim().min(1).max(64),
+  query: z.string().trim().min(1).max(200).optional(),
+  locale: z.string().trim().min(1).max(16).optional(),
+  limit: z.number().int().min(1).max(AGENT_READ_ROW_CAP).optional(),
+});
+
+export function createReadContentInventoryHandler(
+  deps: Pick<AgentToolDeps, "content" | "documents">,
+  scope: Pick<AgentToolScope, "orgId" | "runContext">,
+) {
   const orgId = scope.orgId;
-  return createTool({
-    id: "readContentInventory",
-    description:
-      "List this tenant's content entries of one type (ids, keys, status, locales), optionally filtered by a text query, so you can see what exists and which locale is missing",
-    inputSchema: z.object({
-      type: z.string().trim().min(1).max(64),
-      query: z.string().trim().min(1).max(200).optional(),
-      locale: z.string().trim().min(1).max(16).optional(),
-      limit: z.number().int().min(1).max(AGENT_READ_ROW_CAP).optional(),
-    }),
-    execute: async ({ type, query, locale, limit }) => {
-      const denied = authorize(scope, PERMISSIONS.CONTENT_DRAFT_WRITE, "readContentInventory");
-      if (denied) return denied;
+  return async (raw: unknown) => {
+    const { type, query, locale, limit } = readContentInventoryInput.parse(raw);
+    const denied = authorize(scope, PERMISSIONS.CONTENT_DRAFT_WRITE, "readContentInventory");
+    if (denied) return denied;
 
-      const [entries, locales] = await Promise.all([
-        query
-          ? deps.content.search(orgId, type, query)
-          : deps.content.findByType(orgId, type, { limit: clampReadLimit(limit) }),
-        // `locale` only changes which entries are reported as missing it; a locale the tenant disabled is a mistake
-        // worth naming, not a silently empty list.
-        tenantLocales(deps, orgId),
-      ]);
-      if (locale && !locales.includes(locale)) {
-        return refuse("locale_not_enabled", { locale, enabledLocales: locales });
-      }
+    const [entries, locales] = await Promise.all([
+      query
+        ? deps.content.search(orgId, type, query)
+        : deps.content.findByType(orgId, type, { limit: clampReadLimit(limit) }),
+      // `locale` only changes which entries are reported as missing it; a locale the tenant disabled is a mistake
+      // worth naming, not a silently empty list.
+      tenantLocales(deps, orgId),
+    ]);
+    if (locale && !locales.includes(locale)) {
+      return refuse("locale_not_enabled", { locale, enabledLocales: locales });
+    }
 
-      const clamped = clampReadLimit(limit);
-      const rows = entries.slice(0, clamped).map((entry) => {
-        const present = localesIn(entry.data);
-        return {
-          id: entry.id,
-          key: entry.key,
-          type: entry.type,
-          status: entry.status,
-          segment: entry.segment,
-          locales: present,
-          ...(locale ? { hasLocale: present.includes(locale) } : {}),
-          updatedAt: entry.updatedAt.toISOString(),
-        };
-      });
-
+    const clamped = clampReadLimit(limit);
+    const rows = entries.slice(0, clamped).map((entry) => {
+      const present = localesIn(entry.data);
       return {
-        found: rows.length > 0,
-        type,
-        count: rows.length,
-        truncated: entries.length > rows.length,
-        enabledLocales: locales,
-        entries: rows,
+        id: entry.id,
+        key: entry.key,
+        type: entry.type,
+        status: entry.status,
+        segment: entry.segment,
+        locales: present,
+        ...(locale ? { hasLocale: present.includes(locale) } : {}),
+        updatedAt: entry.updatedAt.toISOString(),
       };
-    },
-  });
+    });
+
+    return {
+      found: rows.length > 0,
+      type,
+      count: rows.length,
+      truncated: entries.length > rows.length,
+      enabledLocales: locales,
+      entries: rows,
+    };
+  };
+}
+
+export function createReadContentInventoryCapability(
+  deps: Pick<AgentToolDeps, "content" | "documents">,
+  scope: Pick<AgentToolScope, "orgId" | "runContext">,
+): CapabilityDeclaration {
+  const handler = createReadContentInventoryHandler(deps, scope);
+  return agentCapabilityDeclaration(
+    READ_CONTENT_INVENTORY_CAPABILITY,
+    readContentInventoryInput,
+    (input) => handler(input),
+  );
 }
 
 export function createReadActivityTypesTool(deps: AgentToolDeps, scope: AgentToolScope) {
@@ -435,8 +469,8 @@ export function createReadFeatureFlagsTool(deps: AgentToolDeps, scope: AgentTool
 
       const rows = (
         await flags.list(orgId, {
-        ...(status ? { status } : {}),
-        ...(type ? { type: type as never } : {}),
+          ...(status ? { status } : {}),
+          ...(type ? { type: type as never } : {}),
         })
       ).slice(0, clampReadLimit(limit));
       return {
@@ -454,9 +488,14 @@ export function createReadFeatureFlagsTool(deps: AgentToolDeps, scope: AgentTool
   });
 }
 
-/** Every read tool's id, in the order the catalogue's agent entries name them. */
+/**
+ * The direct read-tool ids in the order the catalogue's agent entries name them.
+ *
+ * `readContentInventory` is no longer here: AR-B2 made it a capability definition
+ * (`createReadContentInventoryCapability`) whose derived tool is registered in the module
+ * explicitly, so the shared read module still offers it to every run.
+ */
 export const READ_TOOL_IDS = [
-  "readContentInventory",
   "readActivityTypes",
   "readReportDataset",
   "readOrders",
@@ -472,7 +511,6 @@ export const READ_TOOLS: Record<
   ReadToolId,
   (deps: AgentToolDeps, scope: AgentToolScope) => ToolsInput[string]
 > = {
-  readContentInventory: createReadContentInventoryTool,
   readActivityTypes: createReadActivityTypesTool,
   readReportDataset: createReadReportDatasetTool,
   readOrders: createReadOrdersTool,

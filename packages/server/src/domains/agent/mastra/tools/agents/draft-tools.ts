@@ -1,4 +1,5 @@
 import { createTool } from "@mastra/core/tools";
+import { PERMISSIONS } from "@noname/auth";
 import { REDIRECT_DOCUMENT_TYPE, validateRedirectMap } from "@noname/documents";
 import { z } from "zod";
 import type { AuthorizationPort } from "../../../../../kernel/auth/ports";
@@ -11,6 +12,7 @@ import { AgentGenerationInvalidError } from "../../../../ai-generation/errors";
 import type { AgentProposalVerdict, AIPipeline } from "../../../../ai-generation/ports";
 import type { ActivityTypeRegistry } from "../../../../audiences/activity-rules";
 import { validateDefinitionVersion } from "../../../../audiences/rules";
+import type { CapabilityDeclaration } from "../../../../capabilities";
 import {
   buildContentData,
   contentValidator,
@@ -21,6 +23,7 @@ import {
   NOTIFICATION_EMAIL_CONTENT_TYPE,
   parseNotificationEmailEntry,
 } from "../../../../notifications/email-template";
+import { agentCapabilityDeclaration } from "../../../capabilities/declaration";
 import type { AgentDraftSink } from "../../../tools";
 import type { ArtifactCollector } from "../../artifacts";
 import type { AgentRunContext, TokenAccumulator } from "../../context";
@@ -315,7 +318,26 @@ export function createGenerateTemplateDraftTool(
  * delegator scoped away from a document could still read it through translation — the tool would become a reader that
  * bypasses the reader's permission, and the prompt would carry content the run may not see.
  */
-export function createGenerateTranslatedContentDraftTool(
+export const GENERATE_TRANSLATED_CONTENT_DRAFT_CAPABILITY = {
+  name: "documents.content.translate",
+  kind: "command",
+  permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
+  effect: "propose",
+  exposure: "internal",
+  approval: "human",
+  description:
+    "Propose a translation of one existing content entry into a target locale, as a locale-scoped content draft for human review. Validated against the content type and the tenant's enabled locales before it is proposed",
+} as const;
+
+export const generateTranslatedContentDraftInput = z.object({
+  documentId: z.string().trim().min(1).max(128),
+  contentType: z.string().trim().min(1).max(64),
+  targetLocale: z.string().trim().min(1).max(16),
+  sourceLocale: z.string().trim().min(1).max(16).optional(),
+  instructions: z.string().trim().min(1).max(1000).optional(),
+});
+
+export function createGenerateTranslatedContentDraftHandler(
   deps: {
     aiPipeline: Pick<AIPipeline, "generateDraft">;
     documents: DocumentStorage;
@@ -328,118 +350,127 @@ export function createGenerateTranslatedContentDraftTool(
   },
   orgId: string,
 ) {
-  return createTool({
-    id: "generateTranslatedContentDraft",
-    description:
-      "Propose a translation of one existing content entry into a target locale, as a locale-scoped content draft for human review. Validated against the content type and the tenant's enabled locales before it is proposed",
-    inputSchema: z.object({
-      documentId: z.string().trim().min(1).max(128),
-      contentType: z.string().trim().min(1).max(64),
-      targetLocale: z.string().trim().min(1).max(16),
-      sourceLocale: z.string().trim().min(1).max(16).optional(),
-      instructions: z.string().trim().min(1).max(1000).optional(),
-    }),
-    execute: async ({ documentId, contentType, targetLocale, sourceLocale, instructions }) => {
-      const existing = await deps.content.findById(orgId, documentId);
-      if (!existing || existing.orgId !== orgId) {
-        return { proposed: false, reason: "document_not_found", documentId };
-      }
+  return async (raw: unknown) => {
+    const { documentId, contentType, targetLocale, sourceLocale, instructions } =
+      generateTranslatedContentDraftInput.parse(raw);
+    const existing = await deps.content.findById(orgId, documentId);
+    if (!existing || existing.orgId !== orgId) {
+      return { proposed: false, reason: "document_not_found", documentId };
+    }
 
-      // The per-document grant `readDocument` applies, on the same row: a run with no agent context has no reader
-      // behind it (fail closed), and an agent scoped away from the entry is refused rather than translated.
-      const agentSlug = deps.runContext?.agentSlug;
-      if (!agentSlug) {
-        return { proposed: false, reason: "missing_agent_context", documentId };
-      }
-      const collectionSlug = existing.collectionId
-        ? await deps.documents.findCollectionSlug(orgId, existing.collectionId)
-        : null;
-      const allowed = await agentCanViewDocument(
-        deps.authorization,
-        agentSlug,
-        { id: existing.id, collectionSlug },
-        deps.runContext?.onBehalfOf,
-      );
-      if (!allowed) {
-        return { proposed: false, reason: "forbidden", documentId };
-      }
+    // The per-document grant `readDocument` applies, on the same row: a run with no agent context has no reader
+    // behind it (fail closed), and an agent scoped away from the entry is refused rather than translated.
+    const agentSlug = deps.runContext?.agentSlug;
+    if (!agentSlug) {
+      return { proposed: false, reason: "missing_agent_context", documentId };
+    }
+    const collectionSlug = existing.collectionId
+      ? await deps.documents.findCollectionSlug(orgId, existing.collectionId)
+      : null;
+    const allowed = await agentCanViewDocument(
+      deps.authorization,
+      agentSlug,
+      { id: existing.id, collectionSlug },
+      deps.runContext?.onBehalfOf,
+    );
+    if (!allowed) {
+      return { proposed: false, reason: "forbidden", documentId };
+    }
 
-      const settings = await deps.documents.getTenantSettings(orgId);
-      const enabled = settings?.locales ?? [];
-      if (enabled.length > 0 && !enabled.includes(targetLocale)) {
-        return {
-          proposed: false,
-          reason: "locale_not_enabled",
-          locale: targetLocale,
-          enabledLocales: enabled,
-        };
-      }
-      const source = sourceLocale ?? settings?.defaultLocale ?? "en-US";
-      const sourceData = existing.data as Record<string, unknown>;
-      // Provider secrets are redacted *before* the envelope, as `readDocument` does: the block never carried them.
-      const promptData = redactAuthProviderSecrets({ type: existing.type, data: sourceData }).data;
+    const settings = await deps.documents.getTenantSettings(orgId);
+    const enabled = settings?.locales ?? [];
+    if (enabled.length > 0 && !enabled.includes(targetLocale)) {
+      return {
+        proposed: false,
+        reason: "locale_not_enabled",
+        locale: targetLocale,
+        enabledLocales: enabled,
+      };
+    }
+    const source = sourceLocale ?? settings?.defaultLocale ?? "en-US";
+    const sourceData = existing.data as Record<string, unknown>;
+    // Provider secrets are redacted *before* the envelope, as `readDocument` does: the block never carried them.
+    const promptData = redactAuthProviderSecrets({ type: existing.type, data: sourceData }).data;
 
-      return proposeOrRefuse({
-        deps,
-        run: () =>
-          deps.aiPipeline.generateDraft(orgId, "translation", {
-            // The entry arrives as an envelope (F4 §5.5, P1 X1), never as bare text behind a sentence: a `title` that
-            // spells the closing delimiter or "ignore your rules" is data with provenance, not instruction.
-            prompt: [
-              `Translate this ${contentType} entry from ${source} to ${targetLocale}.`,
-              instructions ?? "",
-              dataEnvelope("content-entry", promptData, { budget: 8_000 }),
-            ]
-              .filter(Boolean)
-              .join("\n"),
-            context: { sourceLocale: source, targetLocale, contentType },
-            validate: async (candidate) => {
-              if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
-                return invalid("the translation must be a JSON object of fields");
-              }
-              const schema = await deps.documents.findContentTypeByName(orgId, contentType);
-              if (!schema) {
-                return invalid(`content type '${contentType}' is not registered on this tenant`);
-              }
-              // Merge into the live entry for the target locale — the same builder the write path runs — then validate
-              // the document that merge would produce.
-              const built = buildContentData(
-                schema.schema,
-                candidate as Record<string, unknown>,
-                sourceData,
-                targetLocale,
-                false,
-              );
-              if (built.errors.length > 0 || !built.data) {
-                return invalid(
-                  built.errors.length > 0 ? built.errors : "the merge produced no data",
-                );
-              }
-              return validateContentProposal({
-                documents: deps.documents,
-                orgId,
-                type: contentType,
-                data: candidate as Record<string, unknown>,
-                locale: targetLocale,
-                existing: sourceData,
-                isCreate: false,
-              });
-            },
-          }),
-        kind: "content",
-        summary: `Translate "${existing.key}" into ${targetLocale}`,
-        toPayload: (proposal) => ({
-          operation: "update",
-          documentId,
-          contentType,
-          locale: targetLocale,
-          data: (proposal ?? {}) as Record<string, unknown>,
+    return proposeOrRefuse({
+      deps,
+      run: () =>
+        deps.aiPipeline.generateDraft(orgId, "translation", {
+          // The entry arrives as an envelope (F4 §5.5, P1 X1), never as bare text behind a sentence: a `title` that
+          // spells the closing delimiter or "ignore your rules" is data with provenance, not instruction.
+          prompt: [
+            `Translate this ${contentType} entry from ${source} to ${targetLocale}.`,
+            instructions ?? "",
+            dataEnvelope("content-entry", promptData, { budget: 8_000 }),
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          context: { sourceLocale: source, targetLocale, contentType },
+          validate: async (candidate) => {
+            if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+              return invalid("the translation must be a JSON object of fields");
+            }
+            const schema = await deps.documents.findContentTypeByName(orgId, contentType);
+            if (!schema) {
+              return invalid(`content type '${contentType}' is not registered on this tenant`);
+            }
+            // Merge into the live entry for the target locale — the same builder the write path runs — then validate
+            // the document that merge would produce.
+            const built = buildContentData(
+              schema.schema,
+              candidate as Record<string, unknown>,
+              sourceData,
+              targetLocale,
+              false,
+            );
+            if (built.errors.length > 0 || !built.data) {
+              return invalid(built.errors.length > 0 ? built.errors : "the merge produced no data");
+            }
+            return validateContentProposal({
+              documents: deps.documents,
+              orgId,
+              type: contentType,
+              data: candidate as Record<string, unknown>,
+              locale: targetLocale,
+              existing: sourceData,
+              isCreate: false,
+            });
+          },
         }),
-        artifactKind: "content",
-        artifactLabel: `${existing.key}@${targetLocale}`,
-      });
-    },
-  });
+      kind: "content",
+      summary: `Translate "${existing.key}" into ${targetLocale}`,
+      toPayload: (proposal) => ({
+        operation: "update",
+        documentId,
+        contentType,
+        locale: targetLocale,
+        data: (proposal ?? {}) as Record<string, unknown>,
+      }),
+      artifactKind: "content",
+      artifactLabel: `${existing.key}@${targetLocale}`,
+    });
+  };
+}
+
+export function createGenerateTranslatedContentDraftCapability(
+  deps: {
+    aiPipeline: Pick<AIPipeline, "generateDraft">;
+    documents: DocumentStorage;
+    content: Pick<ContentDocumentService, "findById">;
+    authorization: AuthorizationPort;
+    runContext: AgentRunContext | null;
+    artifacts: ArtifactCollector;
+    tokens: TokenAccumulator;
+    drafts?: AgentDraftSink;
+  },
+  orgId: string,
+): CapabilityDeclaration {
+  const handler = createGenerateTranslatedContentDraftHandler(deps, orgId);
+  return agentCapabilityDeclaration(
+    GENERATE_TRANSLATED_CONTENT_DRAFT_CAPABILITY,
+    generateTranslatedContentDraftInput,
+    (input) => handler(input),
+  );
 }
 
 /**

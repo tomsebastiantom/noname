@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { capabilityEntries, createCapabilityRegistry } from "./registry";
+import {
+  capabilityEntries,
+  combineCapabilityRegistries,
+  createCapabilityRegistry,
+} from "./registry";
 
 /**
  * VER-04: the registry accepted a `Record`, where a duplicate key has already been dropped by JavaScript before this code runs — so "silently overwrites a duplicate"
@@ -156,5 +160,23 @@ describe("capability registry", () => {
         },
       ]),
     ).toThrow(new RegExp(`capability alpha\\.invalid: unknown ${field}`));
+  });
+
+  it("combines two registries for authority derivation without making them a mutable transport catalogue", () => {
+    const primary = createCapabilityRegistry(
+      capabilityEntries({ "commerce.orders.search": handler }),
+    );
+    const secondary = createCapabilityRegistry(capabilityEntries({ "documents.read": handler }));
+    const combined = combineCapabilityRegistries(primary, secondary);
+    expect(combined.names()).toEqual(["commerce.orders.search", "documents.read"]);
+    expect(combined.definition("documents.read")?.exposure).toBe("external");
+    expect(combined.resolve("commerce.orders.search")).toBe(handler);
+    expect(() => combined.register("commerce.other", handler)).toThrow(/read-only authority view/);
+  });
+
+  it("refuses a name present in both combined registries", () => {
+    const primary = createCapabilityRegistry(capabilityEntries({ "alpha.read": handler }));
+    const secondary = createCapabilityRegistry(capabilityEntries({ "alpha.read": handler }));
+    expect(() => combineCapabilityRegistries(primary, secondary)).toThrow(/both combined/);
   });
 });

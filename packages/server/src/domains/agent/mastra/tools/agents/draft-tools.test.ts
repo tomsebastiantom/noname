@@ -250,16 +250,15 @@ describe("generateTranslatedContentDraft", () => {
 
   it("proposes a locale-scoped update draft", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-3" }));
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftTool(
+    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
       { ...translationDeps(), drafts },
       FIXTURE_ORG_ID,
     );
-    const result = await (
-      tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }
-    ).execute?.(
-      { documentId: "content-1", contentType: "page", targetLocale: "fr-CA" },
-      {} as never,
-    );
+    const result = await tool({
+      documentId: "content-1",
+      contentType: "page",
+      targetLocale: "fr-CA",
+    });
     expect(result).toMatchObject({ kind: "content", status: "draft" });
     expect(drafts).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -296,7 +295,7 @@ describe("generateTranslatedContentDraft", () => {
         };
       },
     };
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftTool(
+    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({
           aiPipeline: pipeline,
@@ -311,10 +310,7 @@ describe("generateTranslatedContentDraft", () => {
       },
       FIXTURE_ORG_ID,
     );
-    await (tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }).execute?.(
-      { documentId: "content-1", contentType: "page", targetLocale: "fr-CA" },
-      {} as never,
-    );
+    await tool({ documentId: "content-1", contentType: "page", targetLocale: "fr-CA" });
 
     expect(captured).toHaveLength(1);
     const prompt = captured[0]!.prompt;
@@ -337,7 +333,7 @@ describe("generateTranslatedContentDraft", () => {
   it("refuses a document the run's agent may not view, without asking the model (P2 X2)", async () => {
     const generateDraft = vi.fn();
     const drafts = vi.fn(async () => ({ id: "draft-3" }));
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftTool(
+    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({
           authorization: { check: async () => false },
@@ -347,12 +343,11 @@ describe("generateTranslatedContentDraft", () => {
       },
       FIXTURE_ORG_ID,
     );
-    const result = await (
-      tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }
-    ).execute?.(
-      { documentId: "content-1", contentType: "page", targetLocale: "fr-CA" },
-      {} as never,
-    );
+    const result = await tool({
+      documentId: "content-1",
+      contentType: "page",
+      targetLocale: "fr-CA",
+    });
     // The refusal comes *before* the entry is read into a prompt: no model call, no draft.
     expect(result).toMatchObject({ proposed: false, reason: "forbidden", documentId: "content-1" });
     expect(generateDraft).not.toHaveBeenCalled();
@@ -361,7 +356,7 @@ describe("generateTranslatedContentDraft", () => {
 
   it("asks the same per-document question readDocument asks (agent subject, then the delegator)", async () => {
     const calls: unknown[] = [];
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftTool(
+    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({
           // First the agent's own grant, then the delegator's — the two hops `agentCanViewDocument` makes.
@@ -376,12 +371,11 @@ describe("generateTranslatedContentDraft", () => {
       },
       FIXTURE_ORG_ID,
     );
-    const result = await (
-      tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }
-    ).execute?.(
-      { documentId: "content-1", contentType: "page", targetLocale: "fr-CA" },
-      {} as never,
-    );
+    const result = await tool({
+      documentId: "content-1",
+      contentType: "page",
+      targetLocale: "fr-CA",
+    });
     expect(result).toMatchObject({ kind: "content" });
     expect(calls[0]).toMatchObject({
       subject: { type: "Agent", id: scope.runContext?.agentSlug },
@@ -399,41 +393,39 @@ describe("generateTranslatedContentDraft", () => {
 
   it("refuses a run with no agent context rather than translating with no reader behind it", async () => {
     const generateDraft = vi.fn();
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftTool(
+    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({ runContext: null, aiPipeline: { generateDraft } }),
         drafts: async () => ({ id: "draft-3" }),
       },
       FIXTURE_ORG_ID,
     );
-    const result = await (
-      tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }
-    ).execute?.(
-      { documentId: "content-1", contentType: "page", targetLocale: "fr-CA" },
-      {} as never,
-    );
+    const result = await tool({
+      documentId: "content-1",
+      contentType: "page",
+      targetLocale: "fr-CA",
+    });
     expect(result).toMatchObject({ proposed: false, reason: "missing_agent_context" });
     expect(generateDraft).not.toHaveBeenCalled();
   });
 
   it("refuses a locale the tenant has not enabled, before generating anything", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-3" }));
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftTool(
+    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
       { ...translationDeps({ aiPipeline: pipelineReturning({ title: "x" }) }), drafts },
       FIXTURE_ORG_ID,
     );
-    const result = await (
-      tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }
-    ).execute?.(
-      { documentId: "content-1", contentType: "page", targetLocale: "de-DE" },
-      {} as never,
-    );
+    const result = await tool({
+      documentId: "content-1",
+      contentType: "page",
+      targetLocale: "de-DE",
+    });
     expect(result).toMatchObject({ proposed: false, reason: "locale_not_enabled" });
     expect(drafts).not.toHaveBeenCalled();
   });
 
   it("proposes nothing for a document outside the run's org", async () => {
-    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftTool(
+    const tool = (await import("./draft-tools")).createGenerateTranslatedContentDraftHandler(
       {
         ...translationDeps({
           content: { findById: async () => ({ ...pageDocument, orgId: "org-other" }) },
@@ -443,12 +435,11 @@ describe("generateTranslatedContentDraft", () => {
       },
       FIXTURE_ORG_ID,
     );
-    const result = await (
-      tool as { execute: (a: unknown, o: unknown) => Promise<unknown> }
-    ).execute?.(
-      { documentId: "content-1", contentType: "page", targetLocale: "fr-CA" },
-      {} as never,
-    );
+    const result = await tool({
+      documentId: "content-1",
+      contentType: "page",
+      targetLocale: "fr-CA",
+    });
     expect(result).toMatchObject({ proposed: false, reason: "document_not_found" });
   });
 });
