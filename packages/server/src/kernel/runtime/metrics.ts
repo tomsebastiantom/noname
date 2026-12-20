@@ -257,7 +257,7 @@ new client.Gauge({
 
 new client.Gauge({
   name: "noname_bullmq_queue_oldest_job_age_seconds",
-  help: "Age since creation of the oldest waiting/delayed job in a BullMQ queue (delayed age is queue age, not time until due).",
+  help: "Age since creation of the oldest waiting/delayed job in a BullMQ queue (delayed age is queue age, not time until due; approximate from the first 50 ascending jobs).",
   labelNames: ["queue"] as const,
   registers: [registry],
   async collect() {
@@ -516,7 +516,7 @@ export function recordRuntimeLimiterDecision(input: {
 
 const runtimeBackoffs = new client.Counter({
   name: "noname_runtime_backoff_total",
-  help: "Jobs/runs/backlog items delayed or answered 429 by the runtime limiter, by scope and reason.",
+  help: "Jobs/runs/backlog items delayed, requeued or answered 429/503 by the runtime limiter, by scope and reason.",
   labelNames: ["scope", "reason"] as const,
   registers: [registry],
 });

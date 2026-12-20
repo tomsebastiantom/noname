@@ -414,9 +414,11 @@ export const agentRuntimePolicySchema = agentRuntimeOverridesSchema.extend({
 export type AgentRuntimePolicy = z.infer<typeof agentRuntimePolicySchema>;
 
 /**
- * The PUT body shape for the runtime-policy block: root/channel entries may be explicitly `null`
- * to clear them, while an omitted block preserves the stored policy. Validating with this schema
- * before the merge is what keeps an invalid value from being persisted and failing the response.
+ * The PUT body shape for the runtime-policy block. The whole block may be explicitly `null` to
+ * clear it (the route applies `.nullable()`), and individual per-channel entries may be `null` to
+ * clear that channel; root fields themselves are not nullable. An omitted block preserves the
+ * stored policy. Validating before the merge is what keeps an invalid value from being persisted
+ * and failing the response.
  */
 export const agentRuntimePolicyUpdateSchema = agentRuntimeOverridesSchema.extend({
   channels: z.record(z.string().trim().min(1), agentRuntimeOverridesSchema.nullable()).optional(),

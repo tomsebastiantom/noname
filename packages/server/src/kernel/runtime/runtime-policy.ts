@@ -212,15 +212,14 @@ function normalizedSet(values: readonly string[]): Set<string> {
  * tenant's list matches the configured `provider/model` spec instead of never matching it.
  */
 function normalizedModelSet(values: readonly string[]): Set<string> {
-  return new Set(
-    values
-      .map((value) => {
-        const trimmed = value.trim().toLowerCase();
-        if (!trimmed) return "";
-        return trimmed.includes("/") ? trimmed : `openai/${trimmed}`;
-      })
-      .filter(Boolean),
-  );
+  return new Set(values.map((value) => normalizeModelSpec(value)).filter(Boolean));
+}
+
+/** Normalize both a configured candidate and an allowed list entry to `provider/model`. */
+function normalizeModelSpec(value: string): string {
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return "";
+  return trimmed.includes("/") ? trimmed : `openai/${trimmed}`;
 }
 
 /** Parse `provider/model` the same way the model gateway does (bare model = openai). */
@@ -235,7 +234,7 @@ export function isModelAllowedByPolicy(
   policy: Pick<ResolvedRuntimePolicy, "allowedModels" | "allowedProviders">,
   modelSpec: string,
 ): boolean {
-  const spec = modelSpec.trim().toLowerCase();
+  const spec = normalizeModelSpec(modelSpec);
   const provider = providerOfModelSpec(modelSpec);
   if (policy.allowedProviders && !normalizedSet(policy.allowedProviders).has(provider)) {
     return false;

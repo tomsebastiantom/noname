@@ -417,5 +417,80 @@ describe.skipIf(!databaseUrl)("workflow store: concurrent claim locking", () => 
       expect(claimed).toHaveLength(10);
       expect(claimed.map((run) => run.id).sort()).toEqual(ids.slice(10).sort());
     });
+    // Remove this org's rows so the next test's concurrent claims see only its own due runs.
+    await db.execute(
+      `delete from workflow_run_events where run_id in (select id from workflow_runs where org_id = '${ORG}')`,
+    );
+    await db.execute(`delete from workflow_runs where org_id = '${ORG}'`);
+    await db.execute(`delete from workflow_documents where org_id = '${ORG}'`);
+    await db.execute(`delete from workflows where org_id = '${ORG}'`);
+  });
+
+  it("two concurrent claims return disjoint runs and no lease is overwritten", async () => {
+    const claimOrg = `${ORG}-parallel`;
+    try {
+      const owned = await store.createWorkflow({
+        orgId: claimOrg,
+        name: "claim-concurrent",
+        document: {
+          name: "claim-concurrent",
+          trigger: { event: "order.paid" },
+          steps: [{ id: "done", kind: "end", params: {} }],
+        },
+        createdBy: "e2e",
+      });
+      const definition = owned.versions[0];
+      if (!definition) throw new Error("createWorkflow returned no draft");
+      for (let index = 0; index < 40; index += 1) {
+        const created = await store.createRun({
+          orgId: claimOrg,
+          workflowId: owned.id,
+          definitionId: definition.id,
+          name: "claim-concurrent",
+          version: 1,
+          driver: "durable",
+          currentStep: "done",
+          input: {},
+        });
+        await store.saveRun({
+          ...created,
+          status: "waiting",
+          nextStepAt: new Date(T0.getTime() + index * 1_000),
+        });
+      }
+      const now = new Date(T0.getTime() + 60_000);
+      const [first, second] = await Promise.all([
+        store.claimDueRuns(now, 20, 60_000, 50),
+        store.claimDueRuns(now, 20, 60_000, 50),
+      ]);
+      const firstIds = new Set(first.map((run) => run.id));
+      expect(first).toHaveLength(20);
+      expect(second).toHaveLength(20);
+      expect(second.every((run) => !firstIds.has(run.id))).toBe(true);
+      expect(new Set([...first, ...second].map((run) => run.id)).size).toBe(40);
+      // Every claimed row is running with the lease of exactly one claim (the second claim did not
+      // overwrite a lease from the first).
+      const rows = (await db.execute(`
+      select id, status, lease_token from workflow_runs
+      where org_id = '${claimOrg}' and name = 'claim-concurrent'
+    `)) as unknown as Array<{ id: string; status: string; lease_token: string | null }>;
+      const claimTokens = new Set([...first, ...second].map((run) => run.leaseToken));
+      expect(rows).toHaveLength(40);
+      expect(
+        rows.every(
+          (row) =>
+            row.status === "running" &&
+            row.lease_token !== null &&
+            claimTokens.has(row.lease_token),
+        ),
+      ).toBe(true);
+    } finally {
+      await db.execute(
+        `delete from workflow_run_events where run_id in (select id from workflow_runs where org_id = '${claimOrg}')`,
+      );
+      await db.execute(`delete from workflow_runs where org_id = '${claimOrg}'`);
+      await db.execute(`delete from workflow_documents where org_id = '${claimOrg}'`);
+      await db.execute(`delete from workflows where org_id = '${claimOrg}'`);
+    }
   });
 });

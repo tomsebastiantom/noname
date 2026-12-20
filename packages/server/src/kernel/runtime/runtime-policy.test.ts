@@ -173,6 +173,13 @@ describe("model/provider policy", () => {
         "openai/other",
       ),
     ).toBe(false);
+    // The candidate is normalized too: a bare configured spec matches a provider-qualified list.
+    expect(
+      isModelAllowedByPolicy(
+        { allowedModels: ["openai/gpt-4o-mini"], allowedProviders: null },
+        "gpt-4o-mini",
+      ),
+    ).toBe(true);
     expect(providerOfModelSpec("gpt-4o-mini")).toBe("openai");
   });
 });

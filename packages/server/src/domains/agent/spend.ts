@@ -20,7 +20,7 @@ import { ValidationError } from "../../kernel/errors/domain-error";
 import {
   defaultRuntimePolicy,
   type EnterpriseRuntimeOverride,
-  resolveRuntimePolicy,
+  resolveRuntimeLimits,
 } from "../../kernel/runtime/runtime-policy";
 
 export type { AgentPolicies, AgentPolicy, ResolvedAgentPolicy } from "@noname/contracts";
@@ -178,7 +178,7 @@ export function resolveAgentPolicy(input: {
         burst: input.defaults.runsPerMinute,
       }
     : undefined;
-  const runtime = resolveRuntimePolicy({
+  const runtime = resolveRuntimeLimits({
     settings: {
       agentPolicies: input.stored ?? null,
       agentRuntimePolicy: input.agentRuntimePolicy ?? null,
@@ -192,7 +192,9 @@ export function resolveAgentPolicy(input: {
     runCeiling: own?.runCeiling ?? input.orgPolicy.runCeiling,
     monthlyBudget: own?.monthlyBudget ?? input.orgPolicy.monthlyBudget,
     actionsPerRun: own?.actionsPerRun ?? input.defaults?.actionsPerRun ?? DEFAULT_ACTIONS_PER_RUN,
-    runsPerMinute: runtime.runsPerMinute,
+    // The limiter enforces both an org bucket and a scope bucket; the effective sustained rate is
+    // the lower of the two, so the projection reports what the limiter can actually admit.
+    runsPerMinute: Math.min(runtime.org.runsPerMinute, runtime.scope.runsPerMinute),
   };
 }
 

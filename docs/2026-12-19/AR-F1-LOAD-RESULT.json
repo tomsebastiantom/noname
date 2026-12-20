@@ -1,109 +1,109 @@
 {
-  "runId": "ar-f1-1797787421433-17b875c3",
+  "runId": "ar-f1-1797789467710-be69bd4c",
   "limiter": {
     "orgs": [
-      "ar-f1-1797787421433-17b875c3-limiter-heavy",
-      "ar-f1-1797787421433-17b875c3-limiter-light-1",
-      "ar-f1-1797787421433-17b875c3-limiter-light-2",
-      "ar-f1-1797787421433-17b875c3-limiter-light-3"
+      "ar-f1-1797789467710-be69bd4c-limiter-heavy",
+      "ar-f1-1797789467710-be69bd4c-limiter-light-1",
+      "ar-f1-1797789467710-be69bd4c-limiter-light-2",
+      "ar-f1-1797789467710-be69bd4c-limiter-light-3"
     ],
     "tasks": 240,
     "allowed": 52,
     "denied": 188,
     "allowedByOrg": {
-      "ar-f1-1797787421433-17b875c3-limiter-heavy": 4,
-      "ar-f1-1797787421433-17b875c3-limiter-light-1": 16,
-      "ar-f1-1797787421433-17b875c3-limiter-light-2": 16,
-      "ar-f1-1797787421433-17b875c3-limiter-light-3": 16
+      "ar-f1-1797789467710-be69bd4c-limiter-heavy": 4,
+      "ar-f1-1797789467710-be69bd4c-limiter-light-1": 16,
+      "ar-f1-1797789467710-be69bd4c-limiter-light-2": 16,
+      "ar-f1-1797789467710-be69bd4c-limiter-light-3": 16
     },
     "deniedByOrg": {
-      "ar-f1-1797787421433-17b875c3-limiter-heavy": 56,
-      "ar-f1-1797787421433-17b875c3-limiter-light-1": 44,
-      "ar-f1-1797787421433-17b875c3-limiter-light-2": 44,
-      "ar-f1-1797787421433-17b875c3-limiter-light-3": 44
+      "ar-f1-1797789467710-be69bd4c-limiter-heavy": 56,
+      "ar-f1-1797789467710-be69bd4c-limiter-light-1": 44,
+      "ar-f1-1797789467710-be69bd4c-limiter-light-2": 44,
+      "ar-f1-1797789467710-be69bd4c-limiter-light-3": 44
     },
     "denialReasons": {
       "concurrency": 188
     },
     "acquireLatency": {
-      "p50Ms": 44.03,
-      "p95Ms": 2286.89,
-      "maxMs": 2356.84,
+      "p50Ms": 50.88,
+      "p95Ms": 182.58,
+      "maxMs": 197.89,
       "samples": 240
     },
     "crashRecoveryAfterTtl": true,
     "idempotentRelease": true
   },
   "workflow": {
-    "heavyOrg": "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy",
+    "heavyOrg": "ar-f1-load-ar-f1-1797789467710-be69bd4c-heavy",
     "lightOrgs": [
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1",
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2",
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3"
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-1",
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-2",
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-3"
     ],
     "totalRuns": 84,
     "claimedByOrg": {
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy": 60,
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1": 8,
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2": 8,
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3": 8
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-heavy": 60,
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-1": 8,
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-2": 8,
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-3": 8
     },
     "advancedByOrg": {
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy": 2,
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1": 4,
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2": 4,
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3": 4
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-heavy": 2,
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-1": 4,
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-2": 4,
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-3": 4
     },
     "resumed": 14,
     "failed": 0,
-    "sweepMs": 6621.8,
+    "sweepMs": 2927.14,
     "advanceLatency": {
-      "p50Ms": 0.9,
-      "p95Ms": 4.65,
+      "p50Ms": 750,
+      "p95Ms": 2325,
       "samples": 14
     },
     "backlogBefore": {
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy": {
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-heavy": {
         "waiting": 60,
         "due": 60,
-        "oldestWaitingAt": "2026-12-20T19:23:48.885Z"
+        "oldestWaitingAt": "2026-12-20T19:57:51.159Z"
       },
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1": {
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-1": {
         "waiting": 8,
         "due": 8,
-        "oldestWaitingAt": "2026-12-20T19:23:48.845Z"
+        "oldestWaitingAt": "2026-12-20T19:57:51.119Z"
       },
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2": {
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-2": {
         "waiting": 8,
         "due": 8,
-        "oldestWaitingAt": "2026-12-20T19:23:48.805Z"
+        "oldestWaitingAt": "2026-12-20T19:57:51.079Z"
       },
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3": {
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-3": {
         "waiting": 8,
         "due": 8,
-        "oldestWaitingAt": "2026-12-20T19:23:48.765Z"
+        "oldestWaitingAt": "2026-12-20T19:57:51.039Z"
       }
     },
     "backlogAfter": {
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-heavy": {
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-heavy": {
         "waiting": 58,
         "due": 0,
-        "oldestWaitingAt": "2026-12-20T19:23:59.185Z"
+        "oldestWaitingAt": "2026-12-20T19:58:01.459Z"
       },
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-1": {
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-1": {
         "waiting": 4,
         "due": 0,
-        "oldestWaitingAt": "2026-12-20T19:25:49.185Z"
+        "oldestWaitingAt": "2026-12-20T19:59:51.459Z"
       },
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-2": {
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-2": {
         "waiting": 4,
         "due": 0,
-        "oldestWaitingAt": "2026-12-20T19:25:49.185Z"
+        "oldestWaitingAt": "2026-12-20T19:59:51.459Z"
       },
-      "ar-f1-load-ar-f1-1797787421433-17b875c3-light-3": {
+      "ar-f1-load-ar-f1-1797789467710-be69bd4c-light-3": {
         "waiting": 4,
         "due": 0,
-        "oldestWaitingAt": "2026-12-20T19:25:49.185Z"
+        "oldestWaitingAt": "2026-12-20T19:59:51.459Z"
       }
     }
   },
@@ -114,7 +114,7 @@
   },
   "clickhouse": {
     "ok": true,
-    "latencyMs": 85.67
+    "latencyMs": 109.32
   },
   "cleanup": {
     "workflowRowsRemaining": 0,

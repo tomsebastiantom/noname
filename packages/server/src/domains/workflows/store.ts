@@ -560,6 +560,12 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           ) ranked
           join workflow_runs r on r.id = ranked.id
           where ranked.tenant_rank <= ${perTenantCap}
+            -- Recheck the base row at lock time: under READ COMMITTED another sweeper may have
+            -- committed waiting -> running after the rank snapshot. Without these predicates
+            -- EvalPlanQual can accept the stale join and overwrite that worker's lease.
+            and r.status = 'waiting'
+            and r.next_step_at is not null
+            and r.next_step_at <= ${nowIso}
           order by ranked.tenant_rank asc,
                    r.next_step_at asc,
                    r.started_at asc,

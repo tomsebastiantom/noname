@@ -1,6 +1,6 @@
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { resolveRuntimePolicy } from "../../kernel/runtime/runtime-policy";
+import { resolveRuntimeLimits, resolveRuntimePolicy } from "../../kernel/runtime/runtime-policy";
 
 // `create` enqueues; the queue is Redis-backed and irrelevant to the policy decision under test.
 vi.mock("./queue", () => ({ enqueueAgentTask: vi.fn(async () => {}) }));
@@ -108,6 +108,27 @@ describe("resolveAgentPolicy", () => {
     });
     expect(withEnterprise.runsPerMinute).toBe(enterpriseLimiter.runsPerMinute);
     expect(withEnterprise.runsPerMinute).toBe(30);
+  });
+
+  it("reports the org-capped rate when a per-agent override raises above the org root", () => {
+    const agentRuntimePolicy = { runsPerMinute: 10 };
+    const stored = { analyst: { runsPerMinute: 100 } };
+    const resolved = resolveAgentPolicy({
+      agentType: "analyst",
+      stored,
+      orgPolicy,
+      agentRuntimePolicy,
+      channel: "worker",
+    });
+    const limits = resolveRuntimeLimits({
+      settings: { agentPolicies: stored, agentRuntimePolicy },
+      agentType: "analyst",
+      channel: "worker",
+    });
+    expect(resolved.runsPerMinute).toBe(10);
+    expect(resolved.runsPerMinute).toBe(
+      Math.min(limits.org.runsPerMinute, limits.scope.runsPerMinute),
+    );
   });
 });
 

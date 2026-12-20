@@ -123,7 +123,9 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /**
  * Parse an approximate quantile from a prom-client histogram's cumulative buckets. When a
  * `baseline` scrape is supplied, only the counter delta since that scrape is used, so the harness
- * never needs the test-only `resetMetricsForTests` helper.
+ * never needs the test-only `resetMetricsForTests` helper. Prometheus bucket bounds (`le`) are in
+ * seconds (the histogram is named `_seconds`); this helper converts the result to milliseconds so
+ * it is directly comparable with the limiter's millisecond latency summaries.
  */
 export function histogramQuantile(
   body: string,
@@ -146,24 +148,27 @@ export function histogramQuantile(
   };
   const after = read(body);
   const before = baseline ? read(baseline) : new Map<number, number>();
-  const buckets = [...after.entries()]
-    .map(([le, count]) => ({ le, count: count - (before.get(le) ?? 0) }))
-    .filter((bucket) => bucket.count > 0);
-  buckets.sort((a, b) => a.le - b.le);
-  const total = buckets.at(-1)?.count ?? 0;
-  if (total === 0) return 0;
+  const total =
+    (after.get(Number.POSITIVE_INFINITY) ?? 0) - (before.get(Number.POSITIVE_INFINITY) ?? 0);
+  if (total <= 0 || quantile <= 0) return 0;
   const target = quantile * total;
-  let previous = { le: 0, count: 0 };
-  for (const bucket of buckets) {
-    if (bucket.count >= target) {
-      if (!Number.isFinite(bucket.le)) return previous.le;
-      const span = bucket.count - previous.count;
-      const fraction = span > 0 ? (target - previous.count) / span : 1;
-      return previous.le + (bucket.le - previous.le) * fraction;
+  let previousLe = 0;
+  let previousCount = 0;
+  const bounds = [...after.keys()].sort((a, b) => a - b);
+  for (const le of bounds) {
+    const delta = (after.get(le) ?? 0) - (before.get(le) ?? 0);
+    if (delta >= target) {
+      if (!Number.isFinite(le)) return previousLe * 1000;
+      const span = delta - previousCount;
+      const fraction = span > 0 ? (target - previousCount) / span : 1;
+      return (previousLe + (le - previousLe) * fraction) * 1000;
     }
-    previous = bucket;
+    // Advance the lower bound even when this bucket's delta is zero; dropping a zero-delta
+    // bucket would interpolate from an older (or zero) lower bound and understate the quantile.
+    if (Number.isFinite(le)) previousLe = le;
+    previousCount = delta;
   }
-  return previous.le;
+  return previousLe * 1000;
 }
 
 export function metricValue(body: string, metric: string, labels: string): number {

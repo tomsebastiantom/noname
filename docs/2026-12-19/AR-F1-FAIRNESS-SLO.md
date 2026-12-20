@@ -119,6 +119,8 @@ New families in `kernel/runtime/metrics.ts`:
   beside the existing `noname_bullmq_queue_depth{queue,state}`. The collector reads the first
   ascending page (`getJobs(["waiting","delayed"], 0, 49, true)`); `delayed` jobs are included and
   their timestamp is creation time, so the gauge is queue age since creation, not time until due.
+  It is an approximation from that bounded page (it is not a count of jobs due in the next
+  instant, and a delayed job's due order is not its creation order).
 - `noname_workflow_resume_sweep_seconds`
 - `noname_workflow_resume_advance_seconds{outcome}`
 - `noname_workflow_resume_claims_total{org}`
@@ -137,7 +139,7 @@ claims about production or other hardware.
 | SLO-F1-1 Limiter admission latency | p95 acquire ≤ 250 ms under 32-way concurrent synthetic load | harness `limiter.acquireLatency.p95Ms` (wall clock around `acquire`, real Redis) |
 | SLO-F1-2 Tenant fairness | Every light tenant's due runs are claimed in the tick; each light tenant advances ≥ 50 % of its due runs while the heavy tenant has an unbounded backlog; heavy tenant cannot make a light tenant's due backlog remain due | harness `workflow.claimedByOrg` / `advancedByOrg` / `backlogAfter` |
 | SLO-F1-3 No lost/unbounded work | Limiter-denied runs/jobs are returned to backlog with bounded retry, never marked failed or dropped; failed=0 | harness `workflow.failed`, `backlogAfter`, worker/sweep tests |
-| SLO-F1-4 Advance latency | Sweep advance p95 ≤ 25 ms for this workload (histogram-bucket approximation) | harness `workflow.advanceLatency` parsed from `noname_workflow_resume_advance_seconds` |
+| SLO-F1-4 Advance latency | Sweep advance p95 ≤ 25 ms for this workload (histogram-bucket approximation; bucket seconds converted to ms) | harness `workflow.advanceLatency` parsed from `noname_workflow_resume_advance_seconds` |
 | SLO-F1-5 Lease cleanup | A crashed/abandoned lease becomes reusable after its TTL; a duplicate release does not free a second slot | harness `crashRecoveryAfterTtl` / `idempotentRelease` + shared-Redis integration test |
 | SLO-F1-6 Redis outage | Fail closed with bounded retry; no allow-all, no unbounded spin | limiter outage unit tests + worker deny/unavailable tests |
 | SLO-F1-7 Queue observability | Queue depth and oldest-due age are measured before the tick; after the tick no due run remains except denied retries with a future `next_step_at` | harness `workflowQueue` and `backlogAfter` |
@@ -173,15 +175,15 @@ Measured on 2026-12-20 against the shared dev infrastructure (result committed a
 |---|---|
 | Limiter acquire attempts / allowed / denied | 240 / 52 / 188 (all denials `concurrency`) |
 | Limiter allowed by org | heavy 4; light-1 16; light-2 16; light-3 16 |
-| Limiter acquire latency p50 / p95 / max | 44.03 ms / 2,286.89 ms / 2,356.84 ms |
+| Limiter acquire latency p50 / p95 / max | 50.88 ms / 182.58 ms / 197.89 ms |
 | Limiter crash TTL recovery / idempotent release | true / true |
 | Workflow runs / claimed / resumed / failed | 84 / heavy 60 + 8 each light / 14 / 0 |
 | Workflow advanced by org | heavy 2; light 12 total (4 each) |
-| Sweep duration | 6,621.8 ms |
-| Advance latency p50 / p95 (bucket-approx) | 0.9 ms / 4.65 ms |
+| Sweep duration | 2,927.14 ms |
+| Advance latency p50 / p95 (bucket-approx, ms) | 750 ms / 2,325 ms |
 | Queue before sweep | 84 waiting, 84 due, oldest-due age 0.42 s |
 | Backlog after sweep | heavy 58 waiting; each light 4 waiting; 0 due |
-| ClickHouse `SELECT 1` | ok, 85.67 ms |
+| ClickHouse `SELECT 1` | ok, 109.32 ms |
 | Cleanup | Postgres rows remaining 0; 8 existing Redis keys deleted (the rest had TTL-expired) |
 
 The full harness script's wall time was dominated by creating/publishing/starting the 84 workflow
@@ -189,28 +191,31 @@ runs over the shared Postgres (minutes, not a product-throughput measurement).
 
 ### SLO result
 
-- SLO-F1-1 **FAIL** (2,286.89 ms > 250 ms). Three full harness runs on the shared dev Redis
-  measured p95 130.49 ms, 806.28 ms and (the committed result) 2,286.89 ms; the target is not
-  consistently met and the tail is unstable. The limiter client serialises all commands over
-  one connection, and the shared dev Redis showed high tail latency under 32-way synthetic
-  concurrency. This is recorded as an SLO failure and a tuning item, not hidden; no scale claim
-  is made. Candidate tuning (before partitioning/sharding): a small dedicated connection pool per
-  replica, reconnect/command-timeout tuning, and re-running the harness after the shared Redis
-  is isolated from other workloads.
+- SLO-F1-1 **pass in this rerun** (182.58 ms ≤ 250 ms), but it is not consistently met: full
+  harness runs on the shared dev Redis measured p95 130.49 ms, 806.28 ms and 2,286.89 ms before
+  this rerun. The limiter client serialises all commands over one connection, and the shared dev
+  Redis showed high tail latency under 32-way synthetic concurrency. Recorded as unstable and a
+  tuning item, not hidden; no scale claim is made. Candidate tuning (before partitioning/sharding):
+  a small dedicated connection pool per replica, reconnect/command-timeout tuning, and re-running
+  the harness after the shared Redis is isolated from other workloads.
 - SLO-F1-2 **pass**: every light tenant's 8 due runs were claimed; each advanced 4/8 (50 %); heavy
   advanced 2 of 60, with its remaining 58 returned to backlog (not failing the light tenants).
 - SLO-F1-3 **pass**: 0 workflow failures; denied heavy runs are `waiting` with a future due time.
-- SLO-F1-4 **pass** (4.65 ms ≤ 25 ms; bucket approximation, 14 resumed samples).
+- SLO-F1-4 **FAIL** (2,325 ms > 25 ms; bucket approximation, 14 resumed samples). The earlier
+  p50/p95 values (0.9/4.65) were prom-client bucket bounds in seconds mislabeled as ms; the
+  harness now converts seconds to milliseconds, and the target stands at 25 ms.
 - SLO-F1-5 **pass** (TTL crash recovery and duplicate release both observed; real-Redis integration
   test also proves atomicity, TTL, renew and idempotent release).
 - SLO-F1-6 **pass** by tests (Redis outage fail-closed unit + worker unavailable delay tests).
 - SLO-F1-7 **pass** for the measured tick: 0 due after; queue depth/oldest-due reported before.
 
-**SLO-F1-1 failed in this run**; the other measured targets passed. The numbers are a bounded
-dev-infra baseline only; **no scale claim beyond these measurements** is made (no multi-replica
-API/worker soak, no model provider, no production dataset). Partitioning/sharding was not added:
-the measured failure is admission tail latency on the shared Redis, so the next step is limiter
-tuning (connection pool/timeouts/isolation) and a fresh harness run, not a partition/shard claim.
+**SLO-F1-4 failed in this run** (2,325 ms > 25 ms); **SLO-F1-1 passed in this rerun but is
+unstable** (two earlier full runs failed). SLO-F1-2, F1-3, F1-5, F1-6 and F1-7 passed. The numbers
+are a bounded dev-infra baseline only; **no scale claim beyond these measurements** is made (no
+multi-replica API/worker soak, no model provider, no production dataset). Partitioning/sharding
+was not added: the measured failures are sweep advance latency and unstable limiter admission
+tail latency, so the next step is tuning (connection pool/timeouts/isolation, sweep/latency work)
+and a fresh harness run, not a partition/shard claim.
 
 ## 7. Open issues / honest limits
 
@@ -225,8 +230,9 @@ tuning (connection pool/timeouts/isolation) and a fresh harness run, not a parti
   passed in `KEYS`, as the shared-Redis integration test verifies.
 - The workload is synthetic and single-process; no live HTTP/MCP round-trip was load-tested. MCP
   quota behaviour is covered by route tests (429 + Retry-After + no execution, release in finally).
-- Advance-latency numbers come from prom-client histogram buckets (bucket resolution starts at
-  1 ms), not exact per-run timestamps; the sample is 14 resumed runs.
+- Advance-latency numbers come from prom-client histogram buckets in seconds converted to
+  milliseconds (bucket resolution starts at 1 ms), not exact per-run timestamps; the sample is 14
+  resumed runs, and the measured rerun failed the 25 ms target at p95 2,325 ms.
 - The harness's 84-run setup dominates wall time; it is a bounded correctness/fairness baseline,
   not a throughput benchmark.
 - Bounded exemption: the two crash-recovery passes in `resumeDue` (stranded workflow parents and
