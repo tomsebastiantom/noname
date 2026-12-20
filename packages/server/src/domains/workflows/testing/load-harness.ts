@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "@clickhouse/client";
 import { sql } from "drizzle-orm";
 import { createDatabase, type Database } from "../../../drizzle";
+import { DomainError, ValidationError } from "../../../kernel/errors/domain-error";
 import { renderMetrics } from "../../../kernel/runtime/metrics";
 import {
   createRedisLimiterClient,
@@ -348,8 +349,12 @@ async function cleanupWorkflowRows(db: Database, prefix: string): Promise<number
 export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1LoadResult> {
   const runId = options.runId ?? `ar-f1-${Date.now()}-${randomUUID().slice(0, 8)}`;
   const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) throw new Error("DATABASE_URL is required for the AR-F1 load harness");
-  if (!process.env.REDIS_URL) throw new Error("REDIS_URL is required for the AR-F1 load harness");
+  if (!databaseUrl) {
+    throw new ValidationError("DATABASE_URL", "is required for the AR-F1 load harness");
+  }
+  if (!process.env.REDIS_URL) {
+    throw new ValidationError("REDIS_URL", "is required for the AR-F1 load harness");
+  }
   const limiterTasksPerOrg = Math.max(1, options.limiterTasksPerOrg ?? 40);
   const limiterHoldMs = Math.max(0, options.limiterHoldMs ?? 15);
   const workflowPrefix = `ar-f1-load-${runId}-`;
@@ -464,9 +469,20 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
     for (const orgId of [heavyOrg, ...lightOrgs]) {
       const draft = await service.createWorkflow(orgId, ACTOR, WAITING_DOCUMENT);
       if (!draft.ok)
-        throw new Error(`workflow draft failed for ${orgId}: ${JSON.stringify(draft.issues)}`);
+        throw new DomainError(
+          `workflow draft failed for ${orgId}: ${JSON.stringify(draft.issues)}`,
+          "LOAD_HARNESS_WORKFLOW_FAILED",
+          500,
+          { orgId, issues: draft.issues },
+        );
       const live = await service.publishWorkflow(orgId, ACTOR, draft.value.id);
-      if (!live.ok) throw new Error(`workflow publish failed for ${orgId}: ${live.error}`);
+      if (!live.ok)
+        throw new DomainError(
+          `workflow publish failed for ${orgId}: ${live.error}`,
+          "LOAD_HARNESS_WORKFLOW_FAILED",
+          500,
+          { orgId, error: live.error },
+        );
       workflowIds.set(orgId, draft.value.id);
     }
     const runIds: Array<{ orgId: string; id: string }> = [];
@@ -477,7 +493,13 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
           name: WAITING_DOCUMENT.name,
           workflowId: workflowIds.get(orgId) ?? "",
         });
-        if (!started.ok) throw new Error(`run start failed for ${orgId}: ${started.error}`);
+        if (!started.ok)
+          throw new DomainError(
+            `run start failed for ${orgId}: ${started.error}`,
+            "LOAD_HARNESS_RUN_FAILED",
+            500,
+            { orgId, error: started.error },
+          );
         runIds.push({ orgId, id: started.value.run.id });
       }
     }

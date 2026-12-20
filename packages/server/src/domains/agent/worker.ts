@@ -2,7 +2,7 @@ import type { WriteAudit } from "@noname/auth";
 import { agentCatalogueEntry } from "@noname/contracts";
 import { context, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
 import { DelayedError, Worker } from "bullmq";
-import { DomainError } from "../../kernel/errors/domain-error";
+import { DomainError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
 import { recordAgentRunSpend } from "../../kernel/runtime/metrics";
@@ -406,7 +406,7 @@ export function startAgentWorker(
                   await job.moveToDelayed(Date.now() + delay, token);
                   throw new DelayedError("Runtime limiter unavailable");
                 }
-                throw new Error("Runtime limiter unavailable");
+                throw new ServiceUnavailableError("Runtime limiter unavailable");
               }
               const configured = deps.configuredModels;
               if (configured) {
@@ -448,7 +448,12 @@ export function startAgentWorker(
                   await job.moveToDelayed(Date.now() + delay, token);
                   throw new DelayedError(`Runtime limiter denied: ${acquired.reason}`);
                 }
-                throw new Error(`Runtime limiter denied: ${acquired.reason}`);
+                throw new DomainError(
+                  `Runtime limiter denied: ${acquired.reason}`,
+                  "AGENT_RATE_LIMITED",
+                  429,
+                  { reason: acquired.reason, retryAfterMs: acquired.retryAfterMs },
+                );
               }
               lease = acquired.lease;
               span.setAttribute("agent.runtime_lease", acquired.lease.id);
