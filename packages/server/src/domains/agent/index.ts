@@ -11,6 +11,7 @@ import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../kernel/runtime/zitadel-project-id";
 import type { AudienceRuleService } from "../audiences/activity-rules";
 import type { LayoutCollabRoomManager } from "../collab";
+import type { HandlerRunTree } from "../run-tree/handler";
 import type { StateMachineRuntime } from "../runtime/ports";
 import type { AgentDomainStorage } from "./adapters/postgres";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
@@ -79,6 +80,8 @@ export interface AgentDomainDeps {
     LayoutCollabRoomManager,
     "applySpec" | "flushPersist" | "syncFromDatabase"
   >;
+  /** AR-B1: the shared run-tree writer for newly created tasks (composition wires the authority). */
+  runTree?: HandlerRunTree;
 }
 
 export function createAgentDomain(deps: AgentDomainDeps) {
@@ -165,16 +168,37 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       : {}),
   });
 
+  /** One policy resolver for the org's agent budget (also read by the worker and console). */
+  const policy = async (orgId: string) => {
+    const settings = await deps.tenantSettings?.get(orgId);
+    return resolveBudgetPolicy(settings?.agentBudget ?? null);
+  };
+  /** One resolver for a catalogue type's effective policy (pre-enqueue guard, run start, console). */
+  const policyForAgentType = async (orgId: string, agentType: string) => {
+    const settings = await deps.tenantSettings?.get(orgId);
+    return resolveAgentPolicy({
+      agentType,
+      stored: settings?.agentPolicies ?? null,
+      orgPolicy: resolveBudgetPolicy(settings?.agentBudget ?? null),
+    });
+  };
+  /** The catalogue type a registered agent runs as; null for a legacy/untyped agent. */
+  const agentTypeOf = async (orgId: string, registeredAgentId: string | null) => {
+    if (!registeredAgentId) return null;
+    const row = await registryStorage.findById(orgId, registeredAgentId);
+    if (!row) return null;
+    return agentCatalogueEntry(row.agentType ?? row.slug)?.type ?? null;
+  };
+  // The budget guard (org policy + warn) only exists when the tenant settings and audit sink are
+  // wired; run identity resolves agentTypeOf separately, so a missing evidence sink never drops the
+  // run's catalogue type or the per-agent envelope.
   const budgetCfg =
     deps.tenantSettings && evidence
       ? {
-          policy: async (orgId: string) => {
-            const settings = await deps.tenantSettings?.get(orgId);
-            return resolveBudgetPolicy(settings?.agentBudget ?? null);
-          },
+          policy,
           warn: async (
             orgId: string,
-            { spend, policy }: { spend: number; policy: AgentBudgetPolicy },
+            { spend, policy: current }: { spend: number; policy: AgentBudgetPolicy },
           ) => {
             const period = periodStart(new Date()).toISOString().slice(0, 7);
             await evidence.audit({
@@ -183,20 +207,32 @@ export function createAgentDomain(deps: AgentDomainDeps) {
               actorType: "system",
               subjectType: "org",
               subjectId: orgId,
-              reason: `Agent spend reached ${spend} of ${policy.monthlyBudget} tokens this period`,
+              reason: `Agent spend reached ${spend} of ${current.monthlyBudget} tokens this period`,
               // One notice per org per period: the audit table's idempotency index rejects the duplicate.
               idempotencyKey: `agent-budget-warned:${period}`,
               metadata: {
                 spend,
-                monthlyBudget: policy.monthlyBudget,
-                warnAtPercent: policy.warnAtPercent,
+                monthlyBudget: current.monthlyBudget,
+                warnAtPercent: current.warnAtPercent,
               },
             });
           },
+          // These enable the intended per-agent pre-enqueue checks (run-start cap + per-type budget);
+          // the same resolvers also feed the worker and console.
+          policyForAgentType,
+          agentTypeOf,
         }
       : undefined;
 
-  const taskService = createAgentService(taskStorage, budgetCfg, () => new Date(), killSwitch);
+  const taskService = createAgentService(
+    taskStorage,
+    budgetCfg,
+    () => new Date(),
+    killSwitch,
+    undefined,
+    undefined,
+    { ...(deps.runTree ? { runTree: deps.runTree } : {}), agentTypeOf },
+  );
   const registry = createAgentRegistryService({
     storage: registryStorage,
     authorization: deps.authorization,
@@ -215,10 +251,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
   // One policy resolver for the executor's ceiling, the worker's judgement, the pre-enqueue guard and the console (SRV-EX-09).
   const budgetDeps = deps.tenantSettings
     ? {
-        policy: async (orgId: string) => {
-          const settings = await deps.tenantSettings?.get(orgId);
-          return resolveBudgetPolicy(settings?.agentBudget ?? null);
-        },
+        policy,
         // The step hook asks what the org has spent since the period start; the same aggregate the guard uses (SRV-EX-09).
         spendSince: (orgId: string, since: Date) => taskStorage.sumTokensSince(orgId, since),
         /**
@@ -227,14 +260,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
          * The same resolver feeds the pre-enqueue guard, the run start, the per-step cap and the console projection, so
          * "analyst is capped at 50k tokens" cannot mean four things.
          */
-        policyForAgentType: async (orgId: string, agentType: string) => {
-          const settings = await deps.tenantSettings?.get(orgId);
-          return resolveAgentPolicy({
-            agentType,
-            stored: settings?.agentPolicies ?? null,
-            orgPolicy: resolveBudgetPolicy(settings?.agentBudget ?? null),
-          });
-        },
+        policyForAgentType,
         agentPolicies: async (orgId: string) => {
           const settings = await deps.tenantSettings?.get(orgId);
           return resolveAgentPolicies({
@@ -243,12 +269,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
           });
         },
         /** The catalogue type a registered agent runs as; null for a legacy/untyped agent. */
-        agentTypeOf: async (orgId: string, registeredAgentId: string | null) => {
-          if (!registeredAgentId) return null;
-          const row = await registryStorage.findById(orgId, registeredAgentId);
-          if (!row) return null;
-          return agentCatalogueEntry(row.agentType ?? row.slug)?.type ?? null;
-        },
+        agentTypeOf,
         // F4 §5.4: the per-type period spend the run-start check compares with the type's budget.
         spendForAgentType: (orgId: string, since: Date, agentType: string) =>
           taskStorage.sumTokensSinceForAgentType(orgId, since, agentType),

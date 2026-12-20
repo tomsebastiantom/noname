@@ -1,5 +1,9 @@
 import { PERMISSIONS, registerVerticalManifest, zitadelProjectRolesClaimKey } from "@noname/auth";
-import { COMMERCE_PERMISSION_KEYS, commerceManifest } from "@noname/verticals/commerce";
+import {
+  type CapabilityContext,
+  COMMERCE_PERMISSION_KEYS,
+  commerceManifest,
+} from "@noname/verticals/commerce";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
@@ -594,5 +598,68 @@ describe("capability idempotency", () => {
     expect((await request("admin-1")).status).toBe(200);
     expect((await request("admin-2")).status).toBe(409);
     expect(calls).toBe(1);
+  });
+});
+
+describe("capability actor context (AR-B1)", () => {
+  it("hands the HTTP call's actor and channel to the handler without changing authorization", async () => {
+    let seen: CapabilityContext | undefined;
+    const app = createPolicyApp(
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.search": {
+            handler: async (_input, context) => {
+              seen = context;
+              return { ok: true };
+            },
+            kind: "query",
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
+          },
+        }),
+      ),
+    );
+    const response = await app.request("/commerce.orders.search", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${jwt("analyst-1", "analyst", "commerce:viewer")}`,
+        "x-test-verified-user": "analyst-1",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ input: {} }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(seen?.actor).toEqual({ userId: "analyst-1", channel: "http" });
+    expect(seen?.run).toBeUndefined();
+  });
+
+  it("still denies a caller without the capability permission before the handler sees context", async () => {
+    const handler = vi.fn(async () => ({ ok: true }));
+    const app = createPolicyApp(
+      createCapabilityRegistry(
+        capabilityEntries({
+          "commerce.orders.cancel": {
+            handler,
+            kind: "command",
+            permission: COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
+          },
+        }),
+      ),
+      {},
+      createFakeIdempotency(),
+    );
+    const response = await app.request("/commerce.orders.cancel", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${jwt("analyst-1", "analyst", "commerce:viewer")}`,
+        "x-test-verified-user": "analyst-1",
+        "content-type": "application/json",
+        "Idempotency-Key": "denied-context",
+      },
+      body: JSON.stringify({ input: { orderId: "order-1" } }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(handler).not.toHaveBeenCalled();
   });
 });

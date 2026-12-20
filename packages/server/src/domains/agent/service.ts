@@ -7,17 +7,19 @@ import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { taskAuditRecord } from "../../platform/task-audit";
+import type { HandlerRunTree } from "../run-tree/handler";
+import { parseActorGrant } from "./actor-grant";
 import { AgentTask } from "./entity";
 import type { AgentRunStop } from "./kill-switch/ports";
 import { agentPausedError } from "./kill-switch/service";
-import type { AgentService, AgentTaskStorage } from "./ports";
-import { enqueueAgentTask } from "./queue";
 import {
   AGENT_TASKS_CURSOR_KIND,
   agentCursorCodec,
   agentTasksFingerprint,
   assertAgentListCursorPosition,
 } from "./pagination";
+import type { AgentService, AgentTaskStorage } from "./ports";
+import { enqueueAgentTask } from "./queue";
 import { createFixedWindowLimiter } from "./rate-limit";
 import {
   type AgentBudgetPolicy,
@@ -57,6 +59,18 @@ export interface AgentKillSwitchGuard {
   }): Promise<void>;
 }
 
+/**
+ * AR-B1 run wiring for agent tasks.
+ *
+ * `agentTypeOf` resolves the catalogue type of the registered agent for the run-tree identity and
+ * the per-agent-type budget policy. It is a dedicated dependency rather than a field on the
+ * optional budget guard, so run identity does not disappear when evidence/audit sinks are absent.
+ */
+export interface AgentRunDeps {
+  runTree?: HandlerRunTree;
+  agentTypeOf?: (orgId: string, registeredAgentId: string | null) => Promise<string | null>;
+}
+
 export function createAgentService(
   storage: AgentTaskStorage,
   budget?: AgentBudgetDeps,
@@ -66,6 +80,11 @@ export function createAgentService(
   runLimiter: ReturnType<typeof createFixedWindowLimiter> = createFixedWindowLimiter(),
   /** Shared opaque cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
   cursorCodec?: CursorCodec,
+  /**
+   * AR-B1: the shared run-tree writer and catalogue-type resolver. Composition wires the real
+   * capability authority + policy budget; absent keeps unit-test/legacy behaviour.
+   */
+  runDeps?: AgentRunDeps,
 ): AgentService {
   return {
     async create(orgId, input, audit) {
@@ -109,6 +128,8 @@ export function createAgentService(
         }
       }
 
+      const resolveAgentType = runDeps?.agentTypeOf ?? budget?.agentTypeOf;
+      const agentType = resolveAgentType ? await resolveAgentType(orgId, registeredAgentId) : null;
       // SRV-EX-09: a new run is refused once the org has spent its budget for the period, and the warn threshold fires once per period rather than per run.
       if (budget) {
         const policy = await budget.policy(orgId);
@@ -125,9 +146,6 @@ export function createAgentService(
 
         // F4 §5.4, enforcement point 1: the per-agent cap. Two separate refusals — a rate (burst) and a budget
         // (period) — because they need different operator reactions: wait a minute, or raise a budget.
-        const agentType = budget.agentTypeOf
-          ? await budget.agentTypeOf(orgId, registeredAgentId)
-          : null;
         if (agentType) {
           const agentPolicy = budget.policyForAgentType
             ? await budget.policyForAgentType(orgId, agentType)
@@ -162,6 +180,34 @@ export function createAgentService(
         registeredAgentId,
       );
       const dto = entity.toDTO();
+      if (runDeps?.runTree) {
+        // Record the delegating user's real grant (the route writes `actorGrant`, never the body) and
+        // the agent identity on the shared run tree before the task exists: a run-tree failure
+        // refuses the creation instead of leaving a task that no authority-aware step will run.
+        const grant = parseActorGrant(input.input?.actorGrant);
+        const permissions = grant
+          ? [...grant.permissions, ...(grant.verticalPermissions ?? [])]
+          : [];
+        const delegator =
+          audit?.actorType === "human" ? audit.actorId : (audit?.onBehalfOf ?? undefined);
+        await runDeps.runTree.create({
+          orgId,
+          runId: entity.id,
+          kind: "agent",
+          parentRunId: null,
+          actor: {
+            ...(delegator ? { userId: delegator } : {}),
+            agent: {
+              kind: "internal",
+              id: agentType ?? registeredAgentId ?? input.type,
+            },
+            channel: "internal",
+          },
+          permissions,
+          agentType,
+          registeredAgentId,
+        });
+      }
       const saved = await storage.create(orgId, {
         ...dto,
         registeredAgentId,
@@ -184,9 +230,7 @@ export function createAgentService(
 
     async list(orgId, filters, pageRequest) {
       const position =
-        pageRequest.position === null
-          ? null
-          : assertAgentListCursorPosition(pageRequest.position);
+        pageRequest.position === null ? null : assertAgentListCursorPosition(pageRequest.position);
       const rows = await storage.list(orgId, filters, {
         limit: pageRequest.limit,
         position,
@@ -195,23 +239,18 @@ export function createAgentService(
       const page =
         rows.length <= pageRequest.limit
           ? { items: rows, nextCursor: null }
-          : pageFromRows(
-              rows,
-              pageRequest.limit,
-              (row) => [row.cursorCreatedAt, row.id] as const,
-              {
-                codec: cursorCodec ?? agentCursorCodec(),
-                kind: AGENT_TASKS_CURSOR_KIND,
-                fingerprint: agentTasksFingerprint({
-                  ...(filters.status ? { status: filters.status } : {}),
-                  ...(filters.type ? { type: filters.type } : {}),
-                  ...(filters.targetLayoutDocumentId
-                    ? { targetLayoutDocumentId: filters.targetLayoutDocumentId }
-                    : {}),
-                  ...(filters.ownerUserId ? { ownerUserId: filters.ownerUserId } : {}),
-                }),
-              },
-            );
+          : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+              codec: cursorCodec ?? agentCursorCodec(),
+              kind: AGENT_TASKS_CURSOR_KIND,
+              fingerprint: agentTasksFingerprint({
+                ...(filters.status ? { status: filters.status } : {}),
+                ...(filters.type ? { type: filters.type } : {}),
+                ...(filters.targetLayoutDocumentId
+                  ? { targetLayoutDocumentId: filters.targetLayoutDocumentId }
+                  : {}),
+                ...(filters.ownerUserId ? { ownerUserId: filters.ownerUserId } : {}),
+              }),
+            });
       // Drop the internal exact sort key before any DTO leaves the domain.
       return {
         items: page.items.map(({ cursorCreatedAt: _cursor, ...task }) => task),

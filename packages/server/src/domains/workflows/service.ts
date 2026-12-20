@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PermissionName } from "@noname/auth";
 import type { CursorPage } from "@noname/contracts";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
@@ -10,6 +11,8 @@ import {
 } from "../../kernel/http/pagination";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import { noteSwallowed } from "../../platform/swallowed";
+import type { HandlerRunTree } from "../run-tree/handler";
+import type { RunActor } from "../run-tree/types";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import {
   decideStartTarget,
@@ -120,6 +123,21 @@ export interface EngineStartRunInput {
  * that mutated it would widen or break the engine's grant for the whole process.
  */
 export const ENGINE_ACTOR: WorkflowActor = Object.freeze({ kind: "engine", id: "engine" });
+
+/**
+ * The shared run-tree actor for a workflow start (AR-B1).
+ *
+ * A human start delegates the run to that user; an agent identity is an internal agent; a scoped
+ * workflow token and the engine are system principals with no user or agent identity. All three
+ * execute internally (steps run on the server), so the run channel is always `internal`.
+ */
+function workflowRunActor(actor: WorkflowActor): RunActor {
+  if (actor.kind === "human") return { userId: actor.id, channel: "internal" };
+  if (actor.kind === "agent") {
+    return { agent: { kind: "internal", id: actor.id }, channel: "internal" };
+  }
+  return { channel: "internal" };
+}
 
 /**
  * The shape of `workflow_documents.id` (`uuid` in Postgres).
@@ -306,6 +324,12 @@ export interface WorkflowServiceDeps {
    * a hardcoded key) and fails loud when the deployment has not provisioned it.
    */
   cursorCodec?: CursorCodec;
+  /**
+   * AR-B1: the handler run-tree writer. When wired, workflow starts create their shared `run_refs`
+   * row and root envelope, and nested workflow children create a child run and envelope against
+   * the parent's snapshot. Absent keeps the pre-B1 old-style behaviour (used by unit tests).
+   */
+  runTree?: HandlerRunTree;
 }
 
 /**
@@ -617,7 +641,24 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return childResult(decision.run);
     }
 
+    const childRunId = deps.runTree ? randomUUID() : undefined;
+    if (deps.runTree && childRunId) {
+      // Create the tree row before the run row: an old parent with no snapshot (or a cross-org
+      // parent) is refused here and no orphan child is inserted. The actor inherits the parent's
+      // user, agent and grant; only the channel is stated.
+      await deps.runTree.create({
+        orgId: request.orgId,
+        runId: childRunId,
+        kind: "workflow",
+        parentRunId: request.parentRunId,
+        actor: { channel: "internal" },
+        permissions: parentRun?.actorPermissions ?? [],
+        agentType: null,
+        registeredAgentId: null,
+      });
+    }
     const created = await deps.store.createRun({
+      ...(childRunId ? { id: childRunId } : {}),
       orgId: request.orgId,
       workflowId: callee.workflowId,
       definitionId: callee.id,
@@ -821,7 +862,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     definition: WorkflowDocumentRow,
     input: { input?: Record<string, unknown>; driver?: WorkflowDriver },
     actorPermissions: readonly PermissionName[],
-    start: { fallbackFrom?: number; actor?: WorkflowActor },
+    start: { fallbackFrom?: number; actor: WorkflowActor },
   ): Promise<WorkflowOperation<WorkflowRunView>> {
     const driver = input.driver ?? "durable";
     // The inline driver cannot park; reject it before a run exists rather than parking silently.
@@ -836,7 +877,23 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     }
     const first = validated.document.steps[0];
     if (!first) return { ok: false, status: 422, error: "Workflow has no steps" };
+    const runId = deps.runTree ? randomUUID() : undefined;
+    if (deps.runTree && runId) {
+      // The run-tree row (and its root budget envelope) is created first: if authority derivation
+      // fails, no run row exists to execute without an authority snapshot.
+      await deps.runTree.create({
+        orgId,
+        runId,
+        kind: "workflow",
+        parentRunId: null,
+        actor: workflowRunActor(start.actor),
+        permissions: actorPermissions,
+        agentType: null,
+        registeredAgentId: null,
+      });
+    }
     const created = await deps.store.createRun({
+      ...(runId ? { id: runId } : {}),
       orgId,
       actorPermissions,
       workflowId: definition.workflowId,
@@ -1324,6 +1381,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       }
       return beginRun(orgId, definition, input, actorPermissions, {
         ...(target.fallbackFrom !== undefined ? { fallbackFrom: target.fallbackFrom } : {}),
+        actor,
       });
     },
     async startEngineRun(orgId, input) {
@@ -1366,7 +1424,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
             };
       }
       return beginRun(orgId, definition, input, [], {
-        actor: { kind: ENGINE_ACTOR.kind, id: ENGINE_ACTOR.id },
+        actor: ENGINE_ACTOR,
       });
     },
 

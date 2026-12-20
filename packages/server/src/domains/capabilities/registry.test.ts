@@ -89,4 +89,72 @@ describe("capability registry", () => {
       inputSchema: { type: "object", properties: { orderId: { type: "string" } } },
     });
   });
+
+  it("resolves AR-B1 metadata defaults for existing definitions and preserves explicit values", () => {
+    const registry = createCapabilityRegistry([
+      { name: "alpha.query", registration: { kind: "query", handler } },
+      { name: "alpha.command", registration: { kind: "command", handler } },
+      {
+        name: "alpha.public",
+        registration: { kind: "command", handler, publicAccess: "publishable-key" },
+      },
+      {
+        name: "alpha.declared",
+        registration: {
+          kind: "command",
+          handler,
+          effect: "propose",
+          exposure: "internal",
+          approval: "human",
+        },
+      },
+      { name: "alpha.legacy", registration: handler },
+    ]);
+
+    expect(registry.definition("alpha.query")).toMatchObject({
+      effect: "read",
+      exposure: "external",
+      approval: "none",
+    });
+    expect(registry.definition("alpha.command")).toMatchObject({
+      effect: "apply",
+      exposure: "external",
+      approval: "none",
+    });
+    expect(registry.definition("alpha.public")).toMatchObject({
+      effect: "apply",
+      exposure: "public",
+      approval: "none",
+    });
+    expect(registry.definition("alpha.declared")).toMatchObject({
+      effect: "propose",
+      exposure: "internal",
+      approval: "human",
+    });
+    expect(registry.definition("alpha.legacy")).toMatchObject({
+      kind: "command",
+      effect: "apply",
+      exposure: "external",
+      approval: "none",
+    });
+  });
+
+  it.each([
+    ["effect", { effect: "explode" }],
+    ["exposure", { exposure: "everywhere" }],
+    ["approval", { approval: "never" }],
+  ])("rejects an unknown %s value at registration", (field, metadata) => {
+    expect(() =>
+      createCapabilityRegistry([
+        {
+          name: "alpha.invalid",
+          registration: {
+            kind: "command",
+            handler,
+            ...(metadata as Record<string, never>),
+          },
+        },
+      ]),
+    ).toThrow(new RegExp(`capability alpha\\.invalid: unknown ${field}`));
+  });
 });

@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { warmBootCaches } from "./composition/boot-warm";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { createFormContactPort } from "./composition/form-contact";
+import { createCapabilityHandlerRunTree } from "./composition/run-tree";
 import { createRuntimeComposition } from "./composition/runtime";
 import { createSecretStore } from "./composition/secrets";
 import { mountSignupSurface } from "./composition/signup";
@@ -423,6 +424,12 @@ export async function createApp(): Promise<Hono> {
     catalog: docs.service.content,
     evidence: evidence.service,
   });
+  const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
+  const handlerRunTree = createCapabilityHandlerRunTree({
+    db,
+    registry: capabilities,
+    tenantSettings: docs.service.tenantSettings,
+  });
 
   // The checkout port: the integration layer's `checkout.create` operation (the same Stripe binding commerce uses), so
   // there is one provider path. `available` is the publish gate's probe — the tenant's connected Stripe binding.
@@ -539,6 +546,7 @@ export async function createApp(): Promise<Hono> {
     runtime: runtime.engine,
     audiences: audiences.service,
     documentAccess: storage,
+    runTree: handlerRunTree,
     workerHooks: {
       async onTaskCompleted({ orgId, type, prompt, input, output }) {
         const notify = parseTaskNotify(input);
@@ -837,6 +845,7 @@ export async function createApp(): Promise<Hono> {
     tokens: workflowTokens,
     tokenAudit: workflowTokenAudit,
     documentAudit: workflowDefinitionAudit,
+    runTree: handlerRunTree,
   });
   app.route("/api/workflows", workflows.routes);
 
@@ -892,7 +901,6 @@ export async function createApp(): Promise<Hono> {
   // The shared documents storage supplies the reserved admin_* rows, version history and op log.
   mountPlatformAdminRoutes(app, { storage, extensionInstalls });
 
-  const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
   // One store and one audit sink for both transports: the MCP call and the HTTP call must use the
   // same idempotency table and write the same evidence action (F3).
   const capabilityIdempotency = createCapabilityIdempotencyStore(db);
