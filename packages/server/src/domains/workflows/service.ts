@@ -10,11 +10,17 @@ import {
   pageFromRows,
 } from "../../kernel/http/pagination";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
+import { recordAgentChildWake } from "../../kernel/runtime/metrics";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { HandlerRunTree } from "../run-tree/handler";
 import type { RunActor } from "../run-tree/types";
 import { createChildSpanContext, type TraceSpanHandle, type TraceStore } from "../traces";
-import { agentLinks, isTerminalAgentChildStatus, readAgentLink } from "./agent-step";
+import {
+  agentLinks,
+  agentStepChildRunId,
+  isTerminalAgentChildStatus,
+  readAgentLink,
+} from "./agent-step";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import {
   decideStartTarget,
@@ -310,6 +316,7 @@ export interface WorkflowService {
     due: number;
     oldestWaitingAt: Date | null;
     parkedOnChild: number;
+    parkedOnAgent: number;
   }>;
   cancelRun(
     orgId: string,
@@ -320,7 +327,11 @@ export interface WorkflowService {
    * AR-D1: explicit push wake from an agent child's terminal transition. Claims the parked parent
    * with the same `claimRun` CAS and advances it once; duplicate or late wakes are no-ops.
    */
-  wakeAgentChild(orgId: string, childRunId: string): Promise<{ advanced: boolean }>;
+  wakeAgentChild(
+    orgId: string,
+    childRunId: string,
+    terminalAt?: Date,
+  ): Promise<{ advanced: boolean }>;
 }
 export interface WorkflowServiceDeps {
   store: WorkflowRunStore;
@@ -560,6 +571,12 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     if (run.status !== "waiting" || !run.currentStep || !deps.agentStep) return undefined;
     const read = readAgentLink(run.facts, run.currentStep);
     if (read.state !== "ok") return undefined;
+    if (
+      agentStepChildRunId(run.orgId, run.id, run.currentStep, read.link.attempt) !==
+      read.link.childRunId
+    ) {
+      return undefined;
+    }
     try {
       const child = await deps.agentStep.settle({
         orgId: run.orgId,
@@ -786,6 +803,11 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     if (deps.agentStep) {
       for (const { stepId, link } of agentLinks(run.facts)) {
         if (visited.has(link.childRunId)) continue;
+        if (agentStepChildRunId(run.orgId, run.id, stepId, link.attempt) !== link.childRunId) {
+          // A foreign/corrupt link is refused by the runner when the step settles; it must never
+          // cancel a run it does not own.
+          continue;
+        }
         visited.add(link.childRunId);
         try {
           await deps.agentStep.cancel({
@@ -831,6 +853,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     if (!deps.agentStep || !candidate.currentStep) return "skipped";
     const read = readAgentLink(candidate.facts, candidate.currentStep);
     if (read.state === "absent") return "skipped";
+    let terminalAt: Date | null = null;
     if (read.state === "ok") {
       let child: AgentStepChild;
       try {
@@ -847,12 +870,20 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       if (child.status !== "missing" && !isTerminalAgentChildStatus(child.status)) {
         return "skipped";
       }
+      terminalAt = child.updatedAt ? new Date(child.updatedAt) : null;
     }
     const claimed = await deps.store.claimRun(candidate.orgId, candidate.id, now(), RUN_LEASE_MS);
-    if (!claimed) return "skipped";
+    if (!claimed) {
+      recordAgentChildWake({ outcome: "duplicate" });
+      return "skipped";
+    }
     const view = await advanceAndView(candidate.orgId, claimed, {
       resume: { reason: "child" },
       ...(signal ? { signal } : {}),
+    });
+    recordAgentChildWake({
+      outcome: "advanced",
+      ...(terminalAt ? { durationSeconds: (now().getTime() - terminalAt.getTime()) / 1000 } : {}),
     });
     return view.run.status === "failed" ? "failed" : "resumed";
   }
@@ -1834,18 +1865,39 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       return deps.store.backlog(orgId, now());
     },
 
-    async wakeAgentChild(orgId, childRunId) {
-      if (!deps.agentStep) return { advanced: false };
+    async wakeAgentChild(orgId, childRunId, terminalAt) {
+      if (!deps.agentStep) {
+        recordAgentChildWake({ outcome: "unavailable" });
+        return { advanced: false };
+      }
       const parentRunId = await deps.agentStep.parentOf(orgId, childRunId);
-      if (!parentRunId) return { advanced: false };
+      if (!parentRunId) {
+        recordAgentChildWake({ outcome: "unmatched" });
+        return { advanced: false };
+      }
       const parent = await deps.store.getRun(orgId, parentRunId);
-      if (parent?.status !== "waiting" || !parent.currentStep) return { advanced: false };
+      if (parent?.status !== "waiting" || !parent.currentStep) {
+        recordAgentChildWake({ outcome: "duplicate" });
+        return { advanced: false };
+      }
       const read = readAgentLink(parent.facts, parent.currentStep);
-      if (read.state !== "ok" || read.link.childRunId !== childRunId) return { advanced: false };
+      if (read.state !== "ok" || read.link.childRunId !== childRunId) {
+        recordAgentChildWake({ outcome: "unmatched" });
+        return { advanced: false };
+      }
+      if (
+        agentStepChildRunId(orgId, parent.id, parent.currentStep, read.link.attempt) !== childRunId
+      ) {
+        recordAgentChildWake({ outcome: "unmatched" });
+        return { advanced: false };
+      }
       const claimed = await deps.store.claimRun(orgId, parent.id, now(), RUN_LEASE_MS);
       // A duplicate wake, a late wake after a sweep/timeout, or a correlated parent another worker
       // holds all lose this single conditional UPDATE: the winner advances once.
-      if (!claimed) return { advanced: false };
+      if (!claimed) {
+        recordAgentChildWake({ outcome: "duplicate" });
+        return { advanced: false };
+      }
       let wakeSpan: TraceSpanHandle | undefined;
       if (deps.traces) {
         try {
@@ -1873,6 +1925,12 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
             noteSwallowed("workflows.agent-wake.trace-end", cause);
           }
         }
+        recordAgentChildWake({
+          outcome: "advanced",
+          ...(terminalAt
+            ? { durationSeconds: (now().getTime() - terminalAt.getTime()) / 1000 }
+            : {}),
+        });
         return { advanced: true };
       } catch (cause) {
         if (wakeSpan) {

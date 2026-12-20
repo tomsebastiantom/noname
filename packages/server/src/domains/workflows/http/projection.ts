@@ -118,10 +118,19 @@ export function projectRun(row: WorkflowRunRow) {
 }
 
 /** A run and its timeline: the shape `GET /runs/:id` answers and every write route returns. */
-export function projectRunView(view: { run: WorkflowRunRow; events: WorkflowRunEventRow[] }) {
+export function projectRunView(view: {
+  run: WorkflowRunRow;
+  events: WorkflowRunEventRow[];
+  waitingOn?: {
+    kind: "agent";
+    childRunId: string;
+    reason: "running" | "awaiting_approval" | "cancelling";
+  };
+}) {
   return {
     run: projectRun(view.run),
     events: view.events.map(projectEvent),
+    ...(view.waitingOn ? { waitingOn: view.waitingOn } : {}),
   };
 }
 
@@ -170,12 +179,14 @@ export function projectBacklog(backlog: {
   due: number;
   oldestWaitingAt: Date | null;
   parkedOnChild: number;
+  parkedOnAgent?: number;
 }) {
   return {
     waiting: backlog.waiting,
     due: backlog.due,
     oldestWaitingAt: backlog.oldestWaitingAt,
     parkedOnChild: backlog.parkedOnChild,
+    ...(backlog.parkedOnAgent !== undefined ? { parkedOnAgent: backlog.parkedOnAgent } : {}),
   };
 }
 

@@ -1,4 +1,4 @@
-import { PERMISSIONS, type PermissionKey } from "@noname/auth";
+import type { PermissionKey } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
@@ -12,7 +12,10 @@ import { registerAgentTaskRoutes } from "./tasks";
  * The only producer of agent jobs used to be `service.create`; this route reset the row to `pending` and nothing
  * ever claimed it, so park → approve → draft could not happen. The assertion is on the shared `enqueueAgentTask`.
  */
-const { enqueueAgentTask } = vi.hoisted(() => ({ enqueueAgentTask: vi.fn(async () => {}) }));
+const { enqueueAgentTask, authState } = vi.hoisted(() => ({
+  enqueueAgentTask: vi.fn(async () => {}),
+  authState: { permissions: ["agent:manage"] as string[] },
+}));
 
 vi.mock("../../../auth/http/middleware", () => ({
   // The task routes resolve the actor through the shared guard (F4 records the delegator's grant from it), so the mock
@@ -22,13 +25,13 @@ vi.mock("../../../auth/http/middleware", () => ({
     userId: "user-1",
     userToken: "token",
     orgId: "org-1",
-    permissions: [PERMISSIONS.AGENT_MANAGE],
+    permissions: authState.permissions,
     verticalPermissions: [],
   })),
   requireHumanPermission: vi.fn(async (_c: unknown, _permission: PermissionKey) => ({
     userId: "user-1",
     userToken: "token",
-    permissions: [PERMISSIONS.AGENT_MANAGE],
+    permissions: authState.permissions,
   })),
 }));
 
@@ -64,7 +67,7 @@ function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
 
 function app(
   storage: Record<string, unknown>,
-  options: { onTaskTerminal?: (input: unknown) => Promise<void> } = {},
+  options: { task?: AgentTaskDTO; registryOwner?: string } = {},
 ) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
@@ -74,7 +77,7 @@ function app(
   const drafts = { rejectForTask: vi.fn(async () => 1) };
   registerAgentTaskRoutes(routes, {
     service: {
-      get: vi.fn(async () => task()),
+      get: vi.fn(async () => options.task ?? task()),
       reject: vi.fn(async () => task({ status: "rejected" })),
     } as never,
     taskStorage: storage as never,
@@ -84,7 +87,7 @@ function app(
         orgId: "org-1",
         slug: "site_builder",
         label: "Site builder",
-        ownerUserId: "user-1",
+        ownerUserId: options.registryOwner ?? "user-1",
         zitadelAgentUserId: null,
         allowedTools: [],
         agentType: "site_builder",
@@ -92,7 +95,6 @@ function app(
       })),
     } as never,
     drafts: drafts as never,
-    ...(options.onTaskTerminal ? { onTaskTerminal: options.onTaskTerminal } : {}),
   });
   routes.onError((error, c) => {
     if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);
@@ -104,6 +106,7 @@ function app(
 describe("resume a parked run", () => {
   beforeEach(() => {
     enqueueAgentTask.mockClear();
+    authState.permissions = ["agent:manage"];
   });
 
   it("enqueues the job when the last needed tool is approved", async () => {
@@ -191,26 +194,30 @@ describe("reject a run", () => {
   });
 });
 
-describe("reject a guarded tool on a parked run (AR-D1)", () => {
-  it("terminalizes the child with approval_rejected and notifies the terminal hook", async () => {
-    const failed = task({ status: "failed", error: "approval_rejected: generateLayoutDraft: no" });
-    const onTaskTerminal = vi.fn(async () => {});
+describe("approval decisions on a parked run (AR-D1)", () => {
+  beforeEach(() => {
+    enqueueAgentTask.mockClear();
+    authState.permissions = ["agent:manage"];
+  });
+
+  const approval = (decision: "approved" | "rejected", tool = "generateLayoutDraft") => ({
+    id: "a1",
+    taskId: "task-1",
+    tool,
+    decision,
+    reason: null,
+    actorId: "user-1",
+    createdAt: new Date(),
+  });
+
+  it("resumes the parked child after a rejection so the loop consumes the denial; the route does not terminalize", async () => {
+    const resumed = task({ status: "pending" });
     const storage = {
-      approvedTools: vi.fn(async () => []),
-      rejectedTools: vi.fn(async () => ["generateLayoutDraft"]),
-      resumeFromApproval: vi.fn(async () => null),
-      cancelActive: vi.fn(async () => failed),
-      recordToolApproval: vi.fn(async () => ({
-        id: "a1",
-        taskId: "task-1",
-        tool: "generateLayoutDraft",
-        decision: "rejected",
-        reason: "no",
-        actorId: "user-1",
-        createdAt: new Date(),
-      })),
+      recordToolApproval: vi.fn(async () => approval("rejected")),
+      resumeFromApproval: vi.fn(async () => resumed),
+      cancelActive: vi.fn(),
     };
-    const { routes } = app(storage, { onTaskTerminal });
+    const { routes } = app(storage);
 
     const response = await routes.request("/tasks/task-1/tool-approvals", {
       method: "PUT",
@@ -223,39 +230,38 @@ describe("reject a guarded tool on a parked run (AR-D1)", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(storage.resumeFromApproval).not.toHaveBeenCalled();
-    expect(storage.cancelActive).toHaveBeenCalledWith(
-      "org-1",
-      "task-1",
-      "approval_rejected: generateLayoutDraft: no",
-    );
-    expect(onTaskTerminal).toHaveBeenCalledWith({
-      orgId: "org-1",
-      taskId: "task-1",
-      status: "failed",
-      error: "approval_rejected: generateLayoutDraft: no",
+    expect(storage.resumeFromApproval).toHaveBeenCalledWith("org-1", "task-1");
+    expect(storage.cancelActive).not.toHaveBeenCalled();
+    expect(enqueueAgentTask).toHaveBeenCalledTimes(1);
+  });
+
+  it("records a decision on an unguarded tool but does not resume the run", async () => {
+    const storage = {
+      recordToolApproval: vi.fn(async () => approval("approved", "readDocument")),
+      resumeFromApproval: vi.fn(),
+    };
+    const { routes } = app(storage);
+
+    const response = await routes.request("/tasks/task-1/tool-approvals", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tool: "readDocument", decision: "approved" }),
     });
+
+    expect(response.status).toBe(200);
+    expect(storage.recordToolApproval).toHaveBeenCalledTimes(1);
+    expect(storage.resumeFromApproval).not.toHaveBeenCalled();
     expect(enqueueAgentTask).not.toHaveBeenCalled();
   });
 
-  it("does not notify when a concurrent terminal transition won the CAS", async () => {
-    const onTaskTerminal = vi.fn(async () => {});
+  it("does not resume for a guarded tool that was not in the task's blocked set", async () => {
     const storage = {
-      approvedTools: vi.fn(async () => []),
-      rejectedTools: vi.fn(async () => ["generateLayoutDraft"]),
-      resumeFromApproval: vi.fn(async () => null),
-      cancelActive: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async () => ({
-        id: "a1",
-        taskId: "task-1",
-        tool: "generateLayoutDraft",
-        decision: "rejected",
-        reason: null,
-        actorId: "user-1",
-        createdAt: new Date(),
-      })),
+      recordToolApproval: vi.fn(async () => approval("rejected")),
+      resumeFromApproval: vi.fn(),
     };
-    const { routes } = app(storage, { onTaskTerminal });
+    const { routes } = app(storage, {
+      task: task({ input: { allowedTools: ["readDocument"] } }),
+    });
 
     await routes.request("/tasks/task-1/tool-approvals", {
       method: "PUT",
@@ -263,6 +269,44 @@ describe("reject a guarded tool on a parked run (AR-D1)", () => {
       body: JSON.stringify({ tool: "generateLayoutDraft", decision: "rejected" }),
     });
 
-    expect(onTaskTerminal).not.toHaveBeenCalled();
+    expect(storage.resumeFromApproval).not.toHaveBeenCalled();
+  });
+
+  it("records a late decision after the task is no longer awaiting without resuming or enqueueing", async () => {
+    const storage = {
+      recordToolApproval: vi.fn(async () => approval("approved")),
+      resumeFromApproval: vi.fn(),
+    };
+    const { routes } = app(storage, { task: task({ status: "failed" }) });
+
+    const response = await routes.request("/tasks/task-1/tool-approvals", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tool: "generateLayoutDraft", decision: "approved" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(storage.recordToolApproval).toHaveBeenCalledTimes(1);
+    expect(storage.resumeFromApproval).not.toHaveBeenCalled();
+    expect(enqueueAgentTask).not.toHaveBeenCalled();
+  });
+
+  it("refuses an actor who may not review this agent's task", async () => {
+    authState.permissions = ["content:draft_write"];
+    const storage = {
+      recordToolApproval: vi.fn(),
+      resumeFromApproval: vi.fn(),
+    };
+    const { routes } = app(storage, { registryOwner: "some-other-owner" });
+
+    const response = await routes.request("/tasks/task-1/tool-approvals", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tool: "generateLayoutDraft", decision: "approved" }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(storage.recordToolApproval).not.toHaveBeenCalled();
+    expect(storage.resumeFromApproval).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTaskDTO, AgentTaskStorage } from "../domains/agent/ports";
 import { createAgentService } from "../domains/agent/service";
 import type { HandlerRunInput, HandlerRunTree, RunRefRow } from "../domains/run-tree";
+import { agentStepChildRunId } from "../domains/workflows/agent-step";
 import type { AgentStepStartRequest } from "../domains/workflows/ports";
 import { createWorkflowAgentStep } from "./agent-step";
 
@@ -27,7 +28,7 @@ vi.mock("../domains/run-tree/service", () => ({
 
 const ORG = "org-1";
 const PARENT = "11111111-1111-4111-8111-111111111111";
-const CHILD = "22222222-2222-4222-8222-222222222222";
+const CHILD = agentStepChildRunId(ORG, PARENT, "draft", 0);
 const TRACE = {
   traceId: "a".repeat(32),
   spanId: "b".repeat(16),
@@ -128,6 +129,18 @@ function recordingTree(created: HandlerRunInput[]): HandlerRunTree {
   return {
     async create(input) {
       created.push(input);
+      h.refs.set(
+        input.runId,
+        childRef({
+          id: input.runId,
+          orgId: input.orgId,
+          kind: input.kind,
+          parentRunId: input.parentRunId ?? null,
+          agentType: input.agentType ?? null,
+          actorUserId: input.actor.userId ?? null,
+          actorAgentId: input.actor.agent?.id ?? null,
+        }),
+      );
       return {} as RunRefRow;
     },
   };
@@ -181,7 +194,6 @@ describe("AR-D1 production agent-step adapter", () => {
     h.refs.clear();
     h.enqueueCalls.length = 0;
     h.refs.set(PARENT, parentRef());
-    h.refs.set(CHILD, childRef());
   });
 
   it("creates the real agent child through the production service, run tree and enqueue path", async () => {
@@ -251,17 +263,17 @@ describe("AR-D1 production agent-step adapter", () => {
     const { storage, handler } = setup();
     await handler.start(request());
     h.refs.set(CHILD, childRef({ parentRunId: "44444444-4444-4444-8444-444444444444" }));
-    await expect(handler.start(request())).rejects.toThrow("not linked to workflow run");
+    await expect(handler.start(request())).rejects.toThrow("not linked to workflow step");
     expect(storage.created).toHaveLength(1);
   });
 
   it("refuses before creating anything when the workflow parent is missing or another org", async () => {
     const { storage, handler } = setup();
     h.refs.delete(PARENT);
-    await expect(handler.start(request())).rejects.toThrow("was not found");
+    await expect(handler.start(request())).rejects.toThrow("not found");
     expect(storage.created).toHaveLength(0);
     h.refs.set(PARENT, parentRef({ orgId: "org-2" }));
-    await expect(handler.start(request())).rejects.toThrow("was not found");
+    await expect(handler.start(request())).rejects.toThrow("not found");
     expect(storage.created).toHaveLength(0);
   });
 
@@ -360,5 +372,43 @@ describe("AR-D1 production agent-step adapter", () => {
     // The task row, and therefore an executable orphan child, is never written.
     expect(storage.created).toHaveLength(0);
     expect(h.enqueueCalls).toHaveLength(0);
+  });
+
+  it("reconciles an existing run-tree child after a failed task insert instead of conflicting", async () => {
+    const storage = memoryStorage();
+    const createdTree: HandlerRunInput[] = [];
+    const originalCreate = storage.create.bind(storage);
+    let failures = 1;
+    storage.create = async (orgId, input) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error("task insert failed");
+      }
+      return originalCreate(orgId, input);
+    };
+    const taskService = createAgentService(
+      storage,
+      undefined,
+      () => new Date("2026-12-20T00:00:00.000Z"),
+      undefined,
+      undefined,
+      undefined,
+      { runTree: recordingTree(createdTree) },
+    );
+    const handler = createWorkflowAgentStep({
+      db: {} as never,
+      taskService,
+      taskStorage: storage,
+      drafts: { list: vi.fn(async () => ({ items: [], nextCursor: null })) } as never,
+    });
+    await expect(handler.start(request())).rejects.toThrow("task insert failed");
+    expect(createdTree).toHaveLength(1);
+    expect(h.refs.has(CHILD)).toBe(true);
+    expect(storage.created).toHaveLength(0);
+
+    const child = await handler.start(request());
+    expect(child.runId).toBe(CHILD);
+    expect(createdTree).toHaveLength(1);
+    expect(storage.created).toHaveLength(1);
   });
 });

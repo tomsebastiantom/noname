@@ -3,7 +3,7 @@ import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
-import type { WorkflowAdvanceJob } from "./event-queue";
+import type { WorkflowQueueJob } from "./event-queue";
 import type { WorkflowService } from "./service";
 
 /**
@@ -14,11 +14,19 @@ import type { WorkflowService } from "./service";
  */
 export function startWorkflowEventWorker(
   service: WorkflowService,
-): Worker<WorkflowAdvanceJob> | null {
+): Worker<WorkflowQueueJob> | null {
   if (!workersEnabled()) return null;
-  const worker = new Worker<WorkflowAdvanceJob>(
+  const worker = new Worker<WorkflowQueueJob>(
     BULLMQ_QUEUES.WORKFLOWS,
     async (job) => {
+      if (job.data.kind === "agent-wake") {
+        await service.wakeAgentChild(
+          job.data.orgId,
+          job.data.childRunId,
+          job.data.terminalAt ? new Date(job.data.terminalAt) : undefined,
+        );
+        return;
+      }
       await service.deliverEvent(
         job.data.orgId,
         job.data.event,

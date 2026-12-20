@@ -227,6 +227,7 @@ describe.skipIf(!databaseUrl)("workflow store: parked-parent recovery", () => {
         due: 1,
         oldestWaitingAt: T0,
         parkedOnChild: 0,
+        parkedOnAgent: 0,
       });
     } finally {
       await db.execute(

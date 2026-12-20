@@ -15,7 +15,13 @@ import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { AgentDraftDTO, AgentDraftStorage } from "../draft/ports";
 import type { AgentKillSwitchDTO, AgentKillSwitchStorage } from "../kill-switch/ports";
-import type { AgentTaskDTO, AgentTaskStorage, TaskAuditRecord, ToolApprovalDTO } from "../ports";
+import type {
+  AgentTaskDTO,
+  AgentTaskOutcome,
+  AgentTaskStorage,
+  TaskAuditRecord,
+  ToolApprovalDTO,
+} from "../ports";
 import {
   agentApprovals,
   agentDrafts,
@@ -26,6 +32,46 @@ import {
 
 type AgentTaskRow = typeof agentTasks.$inferSelect;
 type AgentDraftRow = typeof agentDrafts.$inferSelect;
+
+function taskPatch(patch: Partial<AgentTaskDTO>): Partial<typeof agentTasks.$inferInsert> {
+  const set: Partial<typeof agentTasks.$inferInsert> = {
+    updated_at: new Date(),
+  };
+  if (patch.status !== undefined) {
+    set.status = patch.status;
+    // Starting a run starts its lease: the heartbeat is what a reclaimer reads.
+    if (patch.status === "running") set.heartbeatAt = new Date();
+  }
+  if (patch.output !== undefined) set.output = patch.output as Record<string, unknown> | null;
+  if (patch.error !== undefined) set.error = patch.error;
+  if (patch.model !== undefined) set.model = patch.model;
+  if (patch.tokens !== undefined) set.tokens = patch.tokens;
+  if (patch.usageBudgetState !== undefined) set.usageBudgetState = patch.usageBudgetState;
+  if (patch.killSwitch !== undefined) set.killSwitch = patch.killSwitch;
+  if (patch.approvedBy !== undefined) {
+    set.approvedActorType = patch.approvedBy?.actorType ?? null;
+    set.approvedActorId = patch.approvedBy?.actorId ?? null;
+    set.approvedOnBehalfOf = patch.approvedBy?.onBehalfOf ?? null;
+    set.approvedAt = patch.approvedBy?.at ?? null;
+  }
+  if (patch.rejectedBy !== undefined) {
+    set.rejectedActorType = patch.rejectedBy?.actorType ?? null;
+    set.rejectedActorId = patch.rejectedBy?.actorId ?? null;
+    set.rejectedOnBehalfOf = patch.rejectedBy?.onBehalfOf ?? null;
+    set.rejectedAt = patch.rejectedBy?.at ?? null;
+  }
+  return set;
+}
+
+function outcomeOutput(
+  existing: Record<string, unknown> | null | undefined,
+  outcome: AgentTaskOutcome,
+): Record<string, unknown> {
+  return {
+    ...(existing ?? {}),
+    __agentOutcome: outcome,
+  };
+}
 
 /**
  * The agent domain's Postgres storage: one adapter, three focused ports.
@@ -129,40 +175,36 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
     },
 
     async update(orgId, id, patch) {
-      const set: Partial<typeof agentTasks.$inferInsert> = {
-        updated_at: new Date(),
-      };
-      if (patch.status !== undefined) {
-        set.status = patch.status;
-        // Starting a run starts its lease: the heartbeat is what a reclaimer reads.
-        if (patch.status === "running") set.heartbeatAt = new Date();
-      }
-      if (patch.output !== undefined) set.output = patch.output as Record<string, unknown> | null;
-      if (patch.error !== undefined) set.error = patch.error;
-      if (patch.model !== undefined) set.model = patch.model;
-      if (patch.tokens !== undefined) set.tokens = patch.tokens;
-      if (patch.usageBudgetState !== undefined) set.usageBudgetState = patch.usageBudgetState;
-      if (patch.killSwitch !== undefined) set.killSwitch = patch.killSwitch;
-      if (patch.approvedBy !== undefined) {
-        set.approvedActorType = patch.approvedBy?.actorType ?? null;
-        set.approvedActorId = patch.approvedBy?.actorId ?? null;
-        set.approvedOnBehalfOf = patch.approvedBy?.onBehalfOf ?? null;
-        set.approvedAt = patch.approvedBy?.at ?? null;
-      }
-      if (patch.rejectedBy !== undefined) {
-        set.rejectedActorType = patch.rejectedBy?.actorType ?? null;
-        set.rejectedActorId = patch.rejectedBy?.actorId ?? null;
-        set.rejectedOnBehalfOf = patch.rejectedBy?.onBehalfOf ?? null;
-        set.rejectedAt = patch.rejectedBy?.at ?? null;
-      }
-
       const [row] = await db
         .update(agentTasks)
-        .set(set)
+        .set(taskPatch(patch))
         .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, id)))
         .returning();
       if (!row) throw new StorageError("Failed to update agent task");
       return mapTask(row);
+    },
+
+    async claimPending(orgId, id) {
+      const now = new Date();
+      const [row] = await db
+        .update(agentTasks)
+        .set({ status: "running", heartbeatAt: now, updated_at: now })
+        .where(
+          and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, id), eq(agentTasks.status, "pending")),
+        )
+        .returning();
+      return row ? mapTask(row) : null;
+    },
+
+    async updateRunning(orgId, id, patch) {
+      const [row] = await db
+        .update(agentTasks)
+        .set(taskPatch(patch))
+        .where(
+          and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, id), eq(agentTasks.status, "running")),
+        )
+        .returning();
+      return row ? mapTask(row) : null;
     },
 
     async heartbeat(orgId, id) {
@@ -228,12 +270,24 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return row ? mapTask(row) : null;
     },
 
-    async cancelActive(orgId, taskId, error) {
+    async cancelActive(orgId, taskId, error, outcome) {
       // One conditional update: a child that already completed/failed is terminal and a late
       // cancel (parent timeout/cancel raced with completion) must not overwrite its outcome.
+      const existing = await db
+        .select({ output: agentTasks.output })
+        .from(agentTasks)
+        .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, taskId)))
+        .limit(1);
+      const currentOutput = (existing[0]?.output ?? null) as Record<string, unknown> | null;
+      const set: Partial<typeof agentTasks.$inferInsert> = {
+        status: "failed",
+        error,
+        updated_at: new Date(),
+        ...(outcome ? { output: outcomeOutput(currentOutput, outcome) } : {}),
+      };
       const [row] = await db
         .update(agentTasks)
-        .set({ status: "failed", error, updated_at: new Date() })
+        .set(set)
         .where(
           and(
             eq(agentTasks.orgId, orgId),

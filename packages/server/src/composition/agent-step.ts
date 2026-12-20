@@ -7,10 +7,16 @@ import {
 import { agentCatalogueEntry } from "@noname/contracts";
 import { context as otelContext, trace as otelTrace } from "@opentelemetry/api";
 import type { AgentDraftService } from "../domains/agent/draft/service";
-import type { AgentService, AgentTaskDTO, AgentTaskStorage } from "../domains/agent/ports";
+import type {
+  AgentService,
+  AgentTaskDTO,
+  AgentTaskOutcome,
+  AgentTaskStorage,
+} from "../domains/agent/ports";
 import { enqueueAgentTask } from "../domains/agent/queue";
 import { getRunRef } from "../domains/run-tree/service";
 import type { TraceContext } from "../domains/traces";
+import { agentStepChildRunId } from "../domains/workflows/agent-step";
 import type {
   AgentStepChild,
   AgentStepHandler,
@@ -18,6 +24,8 @@ import type {
   AgentStepStartRequest,
 } from "../domains/workflows/ports";
 import type { Database } from "../drizzle";
+import { NotFoundError, ValidationError } from "../kernel/errors/domain-error";
+import { noteSwallowed } from "../platform/swallowed";
 
 /**
  * AR-D1 composition: the workflow `agent` step's production adapter to the agent domain.
@@ -75,6 +83,34 @@ function readTraceFromInput(input: Record<string, unknown>): TraceContext | null
     : null;
 }
 
+function readOutcome(task: AgentTaskDTO): AgentTaskOutcome | null {
+  const value = task.output?.__agentOutcome;
+  if (typeof value !== "object" || value === null) return null;
+  const outcome = value as Record<string, unknown>;
+  if (
+    (outcome.status !== "completed" && outcome.status !== "failed") ||
+    typeof outcome.code !== "string"
+  ) {
+    return null;
+  }
+  return outcome as unknown as AgentTaskOutcome;
+}
+
+function outcomeForCancelError(error: string): AgentTaskOutcome {
+  if (error.startsWith("approval_timeout:")) {
+    return { status: "failed", code: "approval_timeout", reason: error };
+  }
+  if (error.startsWith("timeout:")) {
+    return { status: "failed", code: "timeout", reason: error };
+  }
+  return { status: "failed", code: "cancelled", reason: error };
+}
+
+function workflowMarkerOf(input: Record<string, unknown>): Record<string, unknown> | null {
+  const value = input.__workflow;
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+}
+
 export function createWorkflowAgentStep(deps: {
   db: Database;
   taskService: Pick<AgentService, "create">;
@@ -85,8 +121,9 @@ export function createWorkflowAgentStep(deps: {
     try {
       const page = await deps.drafts.list(orgId, { taskId }, { limit: 100, position: null });
       return page.items.map((draft) => draft.id);
-    } catch {
+    } catch (cause) {
       // A draft read failure must not hide the child's terminal state; the parent still settles.
+      noteSwallowed("workflows.agent-step.draft-ids", cause);
       return [];
     }
   }
@@ -101,44 +138,98 @@ export function createWorkflowAgentStep(deps: {
       killSwitch: task.killSwitch ?? null,
       tokens: task.tokens,
       trace: readTraceFromInput(task.input),
+      updatedAt: task.updatedAt,
+      outcome: readOutcome(task),
     };
+  }
+
+  async function linkedChild(
+    request: { orgId: string; parentRunId: string; stepId: string },
+    childRunId: string,
+    task: AgentTaskDTO | null,
+  ): Promise<{
+    task: AgentTaskDTO;
+    ref: NonNullable<Awaited<ReturnType<typeof getRunRef>>>;
+  } | null> {
+    if (!task) return null;
+    const marker = workflowMarkerOf(task.input);
+    const attempt = typeof marker?.attempt === "number" ? marker.attempt : null;
+    if (
+      !marker ||
+      marker.parentRunId !== request.parentRunId ||
+      marker.stepId !== request.stepId ||
+      attempt === null ||
+      agentStepChildRunId(request.orgId, request.parentRunId, request.stepId, attempt) !==
+        childRunId
+    ) {
+      return null;
+    }
+    const ref = await getRunRef(deps.db, request.orgId, childRunId);
+    if (ref?.kind !== "agent" || ref.parentRunId !== request.parentRunId) return null;
+    return { task, ref };
   }
 
   return {
     async start(request: AgentStepStartRequest): Promise<AgentStepChild> {
       const existing = await deps.taskStorage.findById(request.orgId, request.childRunId);
       if (existing) {
-        const ref = await getRunRef(deps.db, request.orgId, request.childRunId);
-        if (ref?.kind !== "agent" || ref.parentRunId !== request.parentRunId) {
-          throw new Error(
-            `agent child ${request.childRunId} is not linked to workflow run ${request.parentRunId}`,
+        const linked = await linkedChild(request, request.childRunId, existing);
+        if (!linked) {
+          throw new ValidationError(
+            "agent-step",
+            `agent child ${request.childRunId} is not linked to workflow step "${request.stepId}" of run ${request.parentRunId}`,
           );
         }
         // A pending child from a crash before its first tick: enqueue it again; the worker skips
         // any job that finds the row already running/terminal, so this is safe to replay.
         if (existing.status === "pending") {
-          await enqueueAgentTask({
-            id: existing.id,
-            orgId: existing.orgId,
-            type: existing.type,
-            prompt: existing.prompt,
-            input: existing.input,
-          });
+          const trace = readTraceFromInput(existing.input) ?? request.trace;
+          await otelContext.with(traceCarrier(trace), () =>
+            enqueueAgentTask({
+              id: existing.id,
+              orgId: existing.orgId,
+              type: existing.type,
+              prompt: existing.prompt,
+              input: existing.input,
+            }),
+          );
         }
         return toChild(request.orgId, existing);
       }
 
       const parentRef = await getRunRef(deps.db, request.orgId, request.parentRunId);
       if (parentRef?.kind !== "workflow") {
-        throw new Error(
-          `workflow parent run ${request.parentRunId} was not found in organization ${request.orgId}`,
-        );
+        throw new NotFoundError("Workflow run", request.parentRunId);
       }
       const catalogue = agentCatalogueEntry(request.agentType);
       if (!catalogue) {
-        throw new Error(`unknown agent type "${request.agentType}"`);
+        throw new ValidationError("agentType", `unknown agent type "${request.agentType}"`);
       }
       const actorGrant = splitGrant(request.actorPermissions);
+      const expectedChildId = agentStepChildRunId(
+        request.orgId,
+        request.parentRunId,
+        request.stepId,
+        request.attempt,
+      );
+      if (expectedChildId !== request.childRunId) {
+        throw new ValidationError(
+          "agent-step",
+          `child id ${request.childRunId} does not match step "${request.stepId}" attempt ${request.attempt}`,
+        );
+      }
+      const existingRef = await getRunRef(deps.db, request.orgId, request.childRunId);
+      if (
+        existingRef &&
+        (existingRef.kind !== "agent" ||
+          existingRef.parentRunId !== request.parentRunId ||
+          existingRef.agentType !== request.agentType)
+      ) {
+        throw new ValidationError(
+          "agent-step",
+          `run ${request.childRunId} already exists but is not this workflow step's agent child`,
+        );
+      }
       const taskInput: Record<string, unknown> = {
         ...request.input,
         // Internal fields are written last: workflow input can never add tools, change the agent
@@ -151,6 +242,8 @@ export function createWorkflowAgentStep(deps: {
           parentRunId: request.parentRunId,
           stepId: request.stepId,
           attempt: request.attempt,
+          agentType: request.agentType,
+          allowedTools: catalogue.tools,
         },
         __workflowTrace: request.trace,
       };
@@ -168,6 +261,9 @@ export function createWorkflowAgentStep(deps: {
             allowedTools: catalogue.tools,
             runPermissions: request.actorPermissions,
             delegatorUserId: parentRef.actorUserId,
+            // A run-tree row created by an earlier attempt that failed before the task insert is
+            // reused instead of re-created (which would conflict on the deterministic id).
+            ...(existingRef ? { runRefAlreadyCreated: true } : {}),
           },
           childAudit(parentRef),
         ),
@@ -186,8 +282,8 @@ export function createWorkflowAgentStep(deps: {
           draftIds: [],
         };
       }
-      const ref = await getRunRef(deps.db, request.orgId, request.childRunId);
-      if (ref?.kind !== "agent" || ref.parentRunId !== request.parentRunId) {
+      const linked = await linkedChild(request, request.childRunId, task);
+      if (!linked) {
         return {
           runId: null,
           status: "missing",
@@ -196,11 +292,20 @@ export function createWorkflowAgentStep(deps: {
           draftIds: [],
         };
       }
-      return toChild(request.orgId, task);
+      return toChild(request.orgId, linked.task);
     },
 
     async cancel(request): Promise<void> {
-      await deps.taskStorage.cancelActive(request.orgId, request.childRunId, request.error);
+      const task = await deps.taskStorage.findById(request.orgId, request.childRunId);
+      const linked = await linkedChild(request, request.childRunId, task);
+      if (!linked) return;
+      const outcome = outcomeForCancelError(request.error);
+      await deps.taskStorage.cancelActive(
+        request.orgId,
+        request.childRunId,
+        request.error,
+        outcome,
+      );
     },
 
     async parentOf(orgId, childRunId): Promise<string | null> {

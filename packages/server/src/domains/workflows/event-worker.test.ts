@@ -27,7 +27,10 @@ vi.mock("../../platform/worker-runtime", () => ({
 
 let gate = false;
 
-const service = { deliverEvent: vi.fn(async () => undefined) };
+const service = {
+  deliverEvent: vi.fn(async () => undefined),
+  wakeAgentChild: vi.fn(async () => ({ advanced: true })),
+};
 
 describe("workflow event worker", () => {
   it("does not start on a replica that does not serve background work", async () => {
@@ -68,6 +71,29 @@ describe("workflow event worker", () => {
       "cust-1",
       undefined,
       null,
+    );
+  });
+
+  it("consumes an agent-child wake intent through the explicit wake hook", async () => {
+    gate = true;
+    const { startWorkflowEventWorker } = await import("./event-worker");
+    service.wakeAgentChild.mockClear();
+    startWorkflowEventWorker(service as never);
+    const workerCall = created.at(-1) as {
+      handler: (job: { data: unknown }) => Promise<void>;
+    };
+    await workerCall.handler({
+      data: {
+        kind: "agent-wake",
+        orgId: "org-1",
+        childRunId: "child-1",
+        terminalAt: "2026-12-20T00:00:00.000Z",
+      },
+    });
+    expect(service.wakeAgentChild).toHaveBeenCalledWith(
+      "org-1",
+      "child-1",
+      new Date("2026-12-20T00:00:00.000Z"),
     );
   });
 });

@@ -290,6 +290,14 @@ export type WorkflowRunEventDto = z.infer<typeof workflowRunEventDtoSchema>;
 export const workflowRunViewDtoSchema = z.object({
   run: workflowRunDtoSchema,
   events: z.array(workflowRunEventDtoSchema),
+  /** Derived from the parked child on read (never stored): why an agent-parked parent waits. */
+  waitingOn: z
+    .object({
+      kind: z.literal("agent"),
+      childRunId: z.string(),
+      reason: z.enum(["running", "awaiting_approval", "cancelling"]),
+    })
+    .optional(),
 });
 
 export type WorkflowRunViewDto = z.infer<typeof workflowRunViewDtoSchema>;
@@ -345,6 +353,8 @@ export const workflowBacklogDtoSchema = z.object({
   oldestWaitingAt: isoDateSchema.nullable(),
   /** Waiting runs parked on a child run (no deadline; the child's terminal state moves them). */
   parkedOnChild: z.number().int().nonnegative(),
+  /** Waiting runs parked on an agent child (AR-D1), separate from workflow-child parks. */
+  parkedOnAgent: z.number().int().nonnegative().optional(),
 });
 
 export type WorkflowBacklogDto = z.infer<typeof workflowBacklogDtoSchema>;

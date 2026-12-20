@@ -18,7 +18,9 @@ import {
   classifyAgentChildOutcome,
   dropAgentLink,
   isTerminalAgentChildStatus,
+  RUN_TRACE_FACT,
   readAgentLink,
+  readRunTrace,
   withAgentLink,
 } from "./agent-step";
 import { fingerprintOf } from "./canonical";
@@ -123,6 +125,8 @@ type StepResult =
       kind: "next";
       next: string | null;
       facts?: Record<string, unknown>;
+      /** Do not echo `facts` into the `step_completed` event (large/reference payloads). */
+      omitFactsInEvent?: boolean;
       /** Extra fields recorded on the `step_completed` event (e.g. the branch taken). */
       details?: Record<string, unknown>;
       event?: { type: WorkflowRunEventType; payload: Record<string, unknown> };
@@ -145,6 +149,8 @@ type StepResult =
       link?: SubWorkflowLink;
       /** An `agent` step waiting on a non-terminal agent child (AR-D1). */
       agentLink?: AgentLink;
+      /** Bookkeeping facts a park must persist (e.g. the run trace context on first agent step). */
+      facts?: Record<string, unknown>;
     }
   | { kind: "finish"; reason?: string }
   | { kind: "cancel"; reason: string; childRunId?: string }
@@ -155,6 +161,8 @@ type StepResult =
       details?: Record<string, unknown>;
       /** Only a pre-child dispatch failure may auto-retry; a started child is never re-run. */
       retryable?: boolean;
+      /** The attempt whose started child reached a terminal failure (for an opt-in retry's next attempt). */
+      startedChildAttempt?: number;
     };
 
 /**
@@ -378,7 +386,8 @@ export function publicRunFacts(facts: Record<string, unknown>): Record<string, u
   if (
     !(FOREACH_CURSOR_FACT in facts) &&
     !(SUBFLOW_LINK_FACT in facts) &&
-    !(AGENT_LINK_FACT in facts)
+    !(AGENT_LINK_FACT in facts) &&
+    !(RUN_TRACE_FACT in facts)
   ) {
     return facts;
   }
@@ -386,6 +395,7 @@ export function publicRunFacts(facts: Record<string, unknown>): Record<string, u
     [FOREACH_CURSOR_FACT]: _cursor,
     [SUBFLOW_LINK_FACT]: _link,
     [AGENT_LINK_FACT]: _agent,
+    [RUN_TRACE_FACT]: _trace,
     ...rest
   } = facts;
   return rest;
@@ -415,6 +425,8 @@ interface StepContext {
   resumeReason?: "deadline" | "event" | "child";
   /** How many times this step has already failed (0 on the first dispatch) — the attempt key for an explicit retry. */
   stepRetryCount: number;
+  /** The last started child attempt for this step (bounds an opt-in retry to a new attempt). */
+  agentAttempt: number | null;
 }
 
 export async function advance(
@@ -530,6 +542,12 @@ export async function advance(
     const priorRetries = Number(
       (run.facts[step.id] as { retries?: number } | undefined)?.retries ?? 0,
     );
+    const priorAgentAttemptRaw = (run.facts[step.id] as { agentAttempt?: unknown } | undefined)
+      ?.agentAttempt;
+    const priorAgentAttempt =
+      typeof priorAgentAttemptRaw === "number" && Number.isInteger(priorAgentAttemptRaw)
+        ? priorAgentAttemptRaw
+        : null;
     const attempts = priorRetries + 1;
 
     const stepContext: StepContext = {
@@ -550,6 +568,7 @@ export async function advance(
       ...(deps.exportExpiry ? { exportExpiry: deps.exportExpiry } : {}),
       ...(deps.resume ? { resumeReason: deps.resume.reason } : {}),
       stepRetryCount: priorRetries,
+      agentAttempt: priorAgentAttempt,
     };
     const result = await executeStep(step, stepContext);
 
@@ -580,7 +599,13 @@ export async function advance(
         awaitedEvent: null,
         facts: {
           ...run.facts,
-          [step.id]: { ...(run.facts[step.id] as object | undefined), retries: attempts },
+          [step.id]: {
+            ...(run.facts[step.id] as object | undefined),
+            retries: attempts,
+            ...(result.startedChildAttempt !== undefined
+              ? { agentAttempt: result.startedChildAttempt }
+              : {}),
+          },
         },
       };
       await deps.store.appendEvent(waiting.id, {
@@ -674,6 +699,7 @@ export async function advance(
     }
 
     if (result.kind === "park") {
+      const parkBase = result.facts ? { ...run.facts, ...result.facts } : run.facts;
       const waiting: WorkflowRunRow = {
         ...run,
         status: "waiting",
@@ -684,8 +710,10 @@ export async function advance(
         currentStep: result.holdStep ? step.id : result.nextStepId,
         nextStepAt: result.nextStepAt,
         awaitedEvent: result.awaitedEvent,
-        ...(result.cursor || result.link || result.agentLink
-          ? { facts: parkFacts(run.facts, step.id, result.cursor, result.link, result.agentLink) }
+        ...(result.cursor || result.link || result.agentLink || result.facts
+          ? {
+              facts: parkFacts(parkBase, step.id, result.cursor, result.link, result.agentLink),
+            }
           : {}),
       };
       await deps.store.appendEvent(waiting.id, {
@@ -750,7 +778,7 @@ export async function advance(
       payload: {
         next: result.next,
         ...(result.details ?? {}),
-        ...(result.facts ? { facts: result.facts } : {}),
+        ...(result.facts && result.omitFactsInEvent !== true ? { facts: result.facts } : {}),
       },
     });
 
@@ -1348,11 +1376,64 @@ function agentLinkForPark(link: AgentLink): StepResult {
   };
 }
 
+function agentPreChildFailure(cause: unknown): StepResult {
+  if (cause instanceof DomainError) {
+    if (cause.code === "AGENT_PAUSED") {
+      return {
+        kind: "fail",
+        error: `agent_killed: ${cause.message}`,
+        details: { code: "agent_killed", reason: cause.message },
+        retryable: false,
+      };
+    }
+    if (cause.details?.field === "budget") {
+      return {
+        kind: "fail",
+        error: `agent_budget_exhausted: ${cause.message}`,
+        details: { code: "agent_budget_exhausted", reason: cause.message },
+        retryable: false,
+      };
+    }
+  }
+  return { kind: "fail", error: `agent: ${messageOf(cause)}`, retryable: true };
+}
+
+const AGENT_FACT_OUTPUT_MAX_CHARS = 8_192;
+
+/**
+ * A workflow fact is a reference/summary, not a transcript or a large payload. A small output is
+ * kept as-is; a large one becomes a bounded summary plus the child run id (the child owns detail).
+ */
+function boundAgentOutput(runId: string, output: unknown): unknown {
+  if (output === null || output === undefined) return output ?? null;
+  let json: string;
+  try {
+    json = JSON.stringify(output) ?? "";
+  } catch (cause) {
+    noteSwallowed("workflows.agent-step.bound-output", cause);
+    return { truncated: true, ref: runId, reason: "unserializable" };
+  }
+  if (json.length <= AGENT_FACT_OUTPUT_MAX_CHARS) return output;
+  const summary =
+    typeof output === "object" &&
+    output !== null &&
+    typeof (output as { summary?: unknown }).summary === "string"
+      ? (output as { summary: string }).summary.slice(0, 1_000)
+      : undefined;
+  return {
+    truncated: true,
+    bytes: json.length,
+    ref: runId,
+    ...(summary ? { summary } : {}),
+  };
+}
+
 async function finishAgentChild(
   step: StepOf<"agent">,
   context: StepContext,
   child: AgentStepChild,
   spanRef: TraceSpanRef | undefined,
+  startedAttempt: number,
 ): Promise<StepResult> {
   const runId = child.runId ?? "";
   // The event records the step span reference. With a trace store that is the real span; without
@@ -1362,15 +1443,8 @@ async function finishAgentChild(
     (child.trace
       ? { ...child.trace, spanId: child.trace.parentSpanId ?? child.trace.spanId }
       : null);
-  const completed = child.status === "completed" || child.status === "approved";
-  const stoppedReason =
-    child.output && typeof child.output.stoppedReason === "string"
-      ? child.output.stoppedReason
-      : null;
-  const success =
-    completed &&
-    (stoppedReason === null || !["token_ceiling", "denied", "error"].includes(stoppedReason));
-  if (success) {
+  const outcome = classifyAgentChildOutcome(child);
+  if (outcome.code === "completed") {
     const result = {
       runId,
       output: child.output,
@@ -1398,6 +1472,7 @@ async function finishAgentChild(
         };
       }
     }
+    output = boundAgentOutput(runId, output);
     await endAgentSpan(context, spanRef, {
       status: "ok",
       result: { runId, status: child.status, draftCount: child.draftIds.length },
@@ -1406,6 +1481,7 @@ async function finishAgentChild(
       kind: "next",
       next: nextAfter(step, context),
       facts: { [step.id]: { ...result, output: output === undefined ? null : output } },
+      omitFactsInEvent: true,
       details: {
         childRunId: runId,
         childStatus: child.status,
@@ -1415,11 +1491,12 @@ async function finishAgentChild(
     };
   }
 
-  const outcome = classifyAgentChildOutcome(child);
   if (
     step.params.continueOnDenial === true &&
     outcome.denial &&
-    (outcome.code === "agent_approval_rejected" || outcome.code === "agent_approval_timeout")
+    (outcome.code === "agent_approval_rejected" ||
+      outcome.code === "agent_approval_timeout" ||
+      outcome.code === "agent_timeout")
   ) {
     await endAgentSpan(context, spanRef, {
       status: "ok",
@@ -1444,6 +1521,7 @@ async function finishAgentChild(
         traceId: traceRef?.traceId,
         spanId: traceRef?.spanId,
       },
+      omitFactsInEvent: true,
     };
   }
 
@@ -1476,8 +1554,9 @@ async function finishAgentChild(
       ...(outcome.denial ? { outcome: outcome.denial } : {}),
     },
     // Only an opted-in retry of a started child may create a new child + new reservation; budget,
-    // kill, cancellation and approval denials never auto-retry.
+    // kill, cancellation, step ceilings and approval denials never auto-retry.
     retryable: step.params.retryAfterFailure === true && outcome.code === "agent_failed",
+    startedChildAttempt: startedAttempt,
   };
 }
 
@@ -1510,7 +1589,7 @@ async function timeoutAgentChild(
     }
   }
   await endAgentSpan(context, spanRef, { status: "error", error: `${code}: ${reason}` });
-  if (awaitingApproval && step.params.continueOnDenial === true) {
+  if (step.params.continueOnDenial === true) {
     return {
       kind: "next",
       next: nextAfter(step, context),
@@ -1529,6 +1608,7 @@ async function timeoutAgentChild(
         traceId: traceRef.traceId,
         spanId: traceRef.spanId,
       },
+      omitFactsInEvent: true,
     };
   }
   return {
@@ -1582,11 +1662,8 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
     } catch (cause) {
       // The child was started; re-reading may be transient. Keep the link and let the recovery
       // sweep re-read it instead of starting a second child.
-      return {
-        kind: "fail",
-        error: `agent: the linked child could not be read (${messageOf(cause)}); refusing to start a second child`,
-        retryable: false,
-      };
+      noteSwallowed("workflows.agent-step.settle-read", cause);
+      return agentLinkForPark(link);
     }
     if (child.status === "missing") {
       await endAgentSpan(context, link.spanRef, {
@@ -1600,8 +1677,19 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
         retryable: false,
       };
     }
-    if (!isTerminalAgentChildStatus(child.status)) {
-      const deadline = link.deadlineAt ? new Date(link.deadlineAt) : null;
+    const deadline = link.deadlineAt ? new Date(link.deadlineAt) : null;
+    const terminal = isTerminalAgentChildStatus(child.status);
+    if (terminal && deadline) {
+      const finishedAt = child.updatedAt ? new Date(child.updatedAt) : null;
+      const late =
+        finishedAt !== null
+          ? finishedAt.getTime() > deadline.getTime()
+          : context.now.getTime() >= deadline.getTime();
+      if (late) {
+        return timeoutAgentChild(step, context, link, child, link.spanRef);
+      }
+    }
+    if (!terminal) {
       if (
         context.resumeReason === "deadline" &&
         deadline &&
@@ -1611,7 +1699,7 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
       }
       return agentLinkForPark(link);
     }
-    return finishAgentChild(step, context, child, link.spanRef);
+    return finishAgentChild(step, context, child, link.spanRef, link.attempt);
   }
 
   const prompt = resolveAgentPrompt(step, context);
@@ -1630,10 +1718,16 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
       retryable: true,
     };
   }
-  const attempt = step.params.retryAfterFailure === true ? context.stepRetryCount : 0;
+  const attempt =
+    step.params.retryAfterFailure === true && context.agentAttempt !== null
+      ? context.agentAttempt + 1
+      : 0;
   const childRunId = agentStepChildRunId(context.orgId, context.runId, step.id, attempt);
-  const runTrace = createTraceContext({ runId: context.runId, rootRunId: context.runId });
-  const stepTrace = createChildSpanContext(runTrace);
+  const persistedRunTrace = readRunTrace(context.facts);
+  const runContext =
+    persistedRunTrace?.context ??
+    createTraceContext({ runId: context.runId, rootRunId: context.runId });
+  const stepTrace = createChildSpanContext(runContext);
   const childTrace = createChildRunContext(stepTrace, childRunId);
   const spanRef = agentSpanRef(context, stepTrace);
 
@@ -1653,7 +1747,7 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
     });
   } catch (cause) {
     await endAgentSpan(context, spanRef, { status: "error", error: messageOf(cause) });
-    return { kind: "fail", error: `agent: ${messageOf(cause)}`, retryable: true };
+    return agentPreChildFailure(cause);
   }
 
   if (child.status === "missing") {
@@ -1669,7 +1763,7 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
     };
   }
   if (isTerminalAgentChildStatus(child.status)) {
-    return finishAgentChild(step, context, child, spanRef);
+    return finishAgentChild(step, context, child, spanRef, attempt);
   }
 
   const deadlineAt = step.params.timeout
@@ -1683,7 +1777,12 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
     ...(spanRef ? { spanRef } : {}),
     ...(deadlineAt ? { deadlineAt } : {}),
   };
-  return agentLinkForPark(link);
+  const park = agentLinkForPark(link);
+  return persistedRunTrace
+    ? park
+    : park.kind === "park"
+      ? { ...park, facts: { [RUN_TRACE_FACT]: { context: runContext } } }
+      : park;
 }
 
 /**

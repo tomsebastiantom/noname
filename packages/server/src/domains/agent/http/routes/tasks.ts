@@ -21,8 +21,8 @@ import {
 } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
+import { recordAgentApprovalDecision } from "../../../../kernel/runtime/metrics";
 import { getOrgId } from "../../../../platform/org";
-import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireActorPermission } from "../../../auth/http/middleware";
 import {
   AGENT_TASKS_CURSOR_KIND,
@@ -53,6 +53,51 @@ type TaskRouteAuth = {
   verticalPermissions: VerticalPermissionKey[];
 };
 
+/**
+ * Whether this tool was actually part of the blocked set that parked the task. A decision for an
+ * unguarded or unrelated tool is recorded but must not resume the run.
+ */
+function wasBlockedForApproval(
+  task: { input: Record<string, unknown>; error: string | null },
+  tool: string,
+): boolean {
+  const allowed = Array.isArray(task.input.allowedTools)
+    ? task.input.allowedTools.filter((value): value is string => typeof value === "string")
+    : [];
+  if (allowed.includes(tool)) return true;
+  const prefix = "Awaiting approval for:";
+  if (typeof task.error !== "string" || !task.error.startsWith(prefix)) return false;
+  return task.error
+    .slice(prefix.length)
+    .split(",")
+    .map((value) => value.trim())
+    .includes(tool);
+}
+
+/**
+ * Input keys only internal callers may write: they steer policy, the tool allowlist, the run-tree
+ * identity or trace propagation. A client's task input must not be able to set them.
+ */
+const RESERVED_AGENT_INPUT_KEYS = new Set([
+  "actorGrant",
+  "actionCeiling",
+  "agentLabel",
+  "agentSlug",
+  "agentType",
+  "allowedTools",
+  "onBehalfOf",
+  "registeredAgentId",
+  "taskId",
+  "__workflow",
+  "__workflowTrace",
+]);
+
+function withoutReservedAgentInput(input: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(input).filter(([key]) => !RESERVED_AGENT_INPUT_KEYS.has(key)),
+  );
+}
+
 async function requireTaskListAccess(c: Context): Promise<TaskRouteAuth | Response> {
   // The same rule as POST below, plus the vertical half of the grant. `requireHumanPermission` is exactly this guard
   // with the vertical permissions discarded, so keeping them here is one field, not a broader check.
@@ -80,15 +125,7 @@ async function requireTaskActorAccess(c: Context): Promise<TaskRouteAuth | Respo
 }
 
 export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): void {
-  const {
-    service,
-    registryStorage,
-    layoutPatchRevert,
-    taskStorage,
-    budget,
-    drafts,
-    onTaskTerminal,
-  } = deps;
+  const { service, registryStorage, layoutPatchRevert, taskStorage, budget, drafts } = deps;
   const now = deps.now ?? (() => new Date());
   if (!registryStorage) {
     throw new ServiceUnavailableError("Agent task routes require registryStorage");
@@ -166,7 +203,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         // The delegator's grant is recorded by the route, never taken from the body: a client that could claim its own
         // permissions would make the read ceiling meaningless. Spreading the body first means this always wins.
         input: {
-          ...(body.input ?? {}),
+          ...withoutReservedAgentInput(body.input ?? {}),
           actorGrant: {
             permissions: auth.permissions,
             verticalPermissions: auth.verticalPermissions,
@@ -354,48 +391,30 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       reason: typeof body.reason === "string" ? body.reason : null,
       actorId: auth.userId,
     });
-    // Resume the run if nothing it needs is still outstanding; a parked run becomes claimable again (SRV-EX-08).
-    if (task.status === "awaiting_approval") {
-      const approvedNow = await taskStorage.approvedTools(orgId, task.id);
-      // Blocked means: a guarded tool was decided against and is still not approved. Nothing else keeps a parked run parked.
-      const rejected = await taskStorage.rejectedTools(orgId, task.id, APPROVAL_GUARDED_TOOLS);
-      const stillBlocked = rejected.filter((tool) => !approvedNow.includes(tool));
-      if (stillBlocked.length === 0) {
-        const resumed = await taskStorage.resumeFromApproval(orgId, task.id);
-        // F1 review P1-3: the row going back to `pending` is not the same as the job existing. Enqueue it through
-        // the one helper create uses, or park → approve → draft never runs (the only producer used to be create).
-        if (resumed) {
-          await enqueueAgentTask({
-            id: resumed.id,
-            orgId,
-            type: resumed.type,
-            prompt: resumed.prompt,
-            input: resumed.input,
-          });
-        }
-      } else {
-        // D-3/D-6: rejecting a still-blocked guarded tool is an explicit denial, not an
-        // indefinite park. Terminalize the child with the reason; it is the child's real terminal
-        // outcome the workflow parent settles from, and a later approval cannot revive it (CAS).
-        const reason =
-          typeof body.reason === "string" && body.reason.trim() ? `: ${body.reason.trim()}` : "";
-        const failed = await taskStorage.cancelActive(
+    recordAgentApprovalDecision({
+      decision: body.decision,
+      ...(task.status === "awaiting_approval"
+        ? { waitSeconds: (now().getTime() - task.updatedAt.getTime()) / 1000 }
+        : {}),
+    });
+    // Resume the run after a decision on a guarded tool that actually blocked it. A rejection is
+    // resumed too: the agent loop consumes it as an explicit `approval_rejected` terminal outcome,
+    // and a later approval that corrects the row before the child reads it is still honoured (the
+    // row is an upsert). Decisions for unguarded/unrelated tools, or after the task is no longer
+    // parked, change nothing.
+    const guarded = (APPROVAL_GUARDED_TOOLS as readonly string[]).includes(tool);
+    if (task.status === "awaiting_approval" && guarded && wasBlockedForApproval(task, tool)) {
+      const resumed = await taskStorage.resumeFromApproval(orgId, task.id);
+      // F1 review P1-3: the row going back to `pending` is not the same as the job existing. Enqueue it through
+      // the one helper create uses, or park → approve → draft never runs (the only producer used to be create).
+      if (resumed) {
+        await enqueueAgentTask({
+          id: resumed.id,
           orgId,
-          task.id,
-          `approval_rejected: ${stillBlocked.join(", ")}${reason}`,
-        );
-        if (failed) {
-          try {
-            await onTaskTerminal?.({
-              orgId,
-              taskId: task.id,
-              status: "failed",
-              error: failed.error,
-            });
-          } catch (cause) {
-            noteSwallowed("agent.approval-route.terminal-hook", cause);
-          }
-        }
+          type: resumed.type,
+          prompt: resumed.prompt,
+          input: resumed.input,
+        });
       }
     }
     return ok(c, parseWire(agentRouteTable.recordToolApproval.response, approval, "tool approval"));

@@ -66,6 +66,21 @@ function memoryStorage(initial: AgentTaskDTO) {
       row = { ...row, ...patch };
       return { ...row };
     }),
+    claimPending: vi.fn(async () => {
+      if (row.status !== "pending") return null;
+      row = { ...row, status: "running", heartbeatAt: new Date() };
+      return { ...row };
+    }),
+    updateRunning: vi.fn(async (_orgId: string, _id: string, patch: Partial<AgentTaskDTO>) => {
+      if (row.status !== "running") return null;
+      row = { ...row, ...patch };
+      return { ...row };
+    }),
+    cancelActive: vi.fn(async (_orgId: string, _id: string, error: string) => {
+      if (!["pending", "running", "awaiting_approval"].includes(row.status)) return null;
+      row = { ...row, status: "failed", error };
+      return { ...row };
+    }),
     sumTokensSince: vi.fn(async () => 0),
   };
 }
@@ -254,6 +269,56 @@ describe("agent worker run plan", () => {
     });
     await processor?.(job);
     expect(execute).not.toHaveBeenCalled();
+    expect(terminal).not.toHaveBeenCalled();
+  });
+
+  it("claims pending atomically so two concurrent duplicate jobs run the child once", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let executions = 0;
+    wire({
+      agent: registeredAgent(),
+      execute: async () => {
+        executions += 1;
+        await gate;
+        return { output: { summary: "done" }, model: "m", tokens: 1 };
+      },
+    });
+    const first = processor?.(job);
+    const second = processor?.(job);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    release?.();
+    await Promise.all([first, second]);
+    expect(executions).toBe(1);
+  });
+
+  it("does not let a running worker overwrite a concurrent cancel/timeout", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const terminal = vi.fn(async () => {});
+    const { storage } = wire({
+      agent: registeredAgent(),
+      execute: async () => {
+        await gate;
+        return { output: { summary: "done" }, model: "m", tokens: 1 };
+      },
+      onTaskTerminal: terminal,
+    });
+    const running = processor?.(job);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(storage.row.status).toBe("running");
+    await storage.updateRunning("org-1", "task-1", {
+      status: "failed",
+      error: "timeout: workflow step deadline",
+    });
+    release?.();
+    await running;
+    expect(storage.row.status).toBe("failed");
+    expect(storage.row.error).toBe("timeout: workflow step deadline");
     expect(terminal).not.toHaveBeenCalled();
   });
 });

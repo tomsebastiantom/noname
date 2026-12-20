@@ -155,7 +155,13 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
       actorAgentKind: null,
       actorAgentId: null,
       channel: "internal",
-      effectiveCaps: ["a.read", "b.write"],
+      effectiveCaps: [
+        "a.read",
+        "b.write",
+        "documents.content.inventory",
+        "documents.content.propose",
+        "documents.content.translate",
+      ],
     });
     const envelope = await getBudgetEnvelope(db, { orgId: ORG, runId });
     expect(envelope?.tokenLimit).toBe(1234);
@@ -206,10 +212,57 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
       depth: 1,
       actorUserId: "user-1",
       channel: "internal",
-      effectiveCaps: ["a.read", "b.write"],
+      effectiveCaps: [
+        "a.read",
+        "b.write",
+        "documents.content.inventory",
+        "documents.content.propose",
+        "documents.content.translate",
+      ],
     });
     expect(childEnvelope?.parentEnvelopeId).toBe(parentEnvelope?.id);
     expect(childEnvelope?.tokenLimit).toBeLessThanOrEqual(parentEnvelope?.tokenLimit ?? 0);
+  });
+
+  it("delegates first-slice internal capabilities through a workflow parent to its site_builder child", async () => {
+    const parentId = randomUUID();
+    await handlerRunTree.create({
+      orgId: ORG,
+      runId: parentId,
+      kind: "workflow",
+      parentRunId: null,
+      actor: { channel: "internal", userId: "user-1" },
+      permissions: PERMISSIONS_GRANTED,
+      agentType: null,
+      registeredAgentId: null,
+    });
+    const parentRef = await getRunRef(db, ORG, parentId);
+    expect(parentRef?.effectiveCaps).toEqual(
+      expect.arrayContaining(["documents.content.inventory", "documents.content.propose"]),
+    );
+
+    const childId = randomUUID();
+    await handlerRunTree.create({
+      orgId: ORG,
+      runId: childId,
+      kind: "agent",
+      parentRunId: parentId,
+      actor: { channel: "internal", agent: { kind: "internal", id: "site_builder" } },
+      permissions: PERMISSIONS_GRANTED,
+      agentType: "site_builder",
+      registeredAgentId: null,
+      allowedTools: [
+        "readContentInventory",
+        "generateLayoutDraft",
+        "generateContentDraft",
+        "readDocument",
+      ],
+    });
+    const childRef = await getRunRef(db, ORG, childId);
+    expect(childRef?.effectiveCaps).toEqual(
+      expect.arrayContaining(["documents.content.inventory", "documents.content.propose"]),
+    );
+    expect(childRef?.effectiveCaps).not.toContain("documents.layout.propose");
   });
 
   it("resolves the catalogue type and per-agent envelope through the production agent domain", async () => {

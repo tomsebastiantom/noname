@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
 import { createWorkflowAgentStep } from "./composition/agent-step";
 import { createAgentTaskCompletedHook } from "./composition/agent-task-notify";
+import { createAgentTerminalWakeHook } from "./composition/agent-wake";
 import { warmBootCaches } from "./composition/boot-warm";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { createFormContactPort } from "./composition/form-contact";
@@ -11,6 +12,7 @@ import { createCapabilityHandlerRunTree } from "./composition/run-tree";
 import { createRuntimeComposition } from "./composition/runtime";
 import { createSecretStore } from "./composition/secrets";
 import { mountSignupSurface } from "./composition/signup";
+import { createTraceStoreForServer } from "./composition/trace-store";
 import { deleteZitadelOrg } from "./composition/zitadel-org";
 import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
@@ -532,7 +534,6 @@ export async function createApp(): Promise<Hono> {
     }),
   });
 
-  const workflowWake: { wake?: (orgId: string, childRunId: string) => Promise<void> } = {};
   const agent = createAgentDomain({
     registryStorage: createAgentRegistryStorage(db),
     // The spend guard reads the tenant's own policy and records its warning once per period (SRV-EX-09).
@@ -553,8 +554,7 @@ export async function createApp(): Promise<Hono> {
     documentAccess: storage,
     runTree: handlerRunTree,
     workerHooks: {
-      onTaskTerminal: (input) =>
-        workflowWake.wake?.(input.orgId, input.taskId) ?? Promise.resolve(),
+      onTaskTerminal: createAgentTerminalWakeHook(),
       onTaskCompleted: createAgentTaskCompletedHook(notifications.service.notify),
     },
   });
@@ -848,10 +848,9 @@ export async function createApp(): Promise<Hono> {
     documentAudit: workflowDefinitionAudit,
     runTree: handlerRunTree,
     agentStep,
+    traces: createTraceStoreForServer(),
   });
   app.route("/api/workflows", workflows.routes);
-  workflowWake.wake = (orgId, childRunId) =>
-    workflows.service.wakeAgentChild(orgId, childRunId).then(() => undefined);
 
   /**
    * Retention sweep: everything soft-deleted longer than RETENTION_DAYS.

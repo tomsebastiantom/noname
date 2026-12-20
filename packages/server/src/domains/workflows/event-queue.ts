@@ -5,6 +5,7 @@ import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 
 /** One event delivery. The route validates and answers 202; this is what the worker resolves waiting runs from. */
 export interface WorkflowAdvanceJob extends Record<string, unknown> {
+  kind?: "event";
   orgId: string;
   event: string;
   payload: unknown;
@@ -18,6 +19,16 @@ export interface WorkflowAdvanceJob extends Record<string, unknown> {
    */
   workflowId: string | null;
 }
+
+/** AR-D1: a durable wake intent for a workflow parent whose agent child is terminal. */
+export interface WorkflowAgentWakeJob extends Record<string, unknown> {
+  kind: "agent-wake";
+  orgId: string;
+  childRunId: string;
+  terminalAt: string | null;
+}
+
+export type WorkflowQueueJob = WorkflowAdvanceJob | WorkflowAgentWakeJob;
 
 /** The job payload: the event plus the trace carrier, so the worker's span continues the caller's trace (SRV-C-09). */
 export function workflowAdvanceJobData(job: WorkflowAdvanceJob): WorkflowAdvanceJob {
@@ -34,8 +45,35 @@ export async function enqueueWorkflowAdvance(job: WorkflowAdvanceJob): Promise<v
   });
 }
 
+/**
+ * AR-D1: enqueue a deduped wake job on the existing workflow queue. The agent worker's terminal
+ * hook uses this as the durable wake intent; the workflow worker consumes it and calls
+ * `wakeAgentChild` (idempotent via the parent's `claimRun` CAS). The recovery sweep is the safety
+ * net when the queue or process is lost.
+ */
+export async function enqueueWorkflowAgentWake(job: {
+  orgId: string;
+  childRunId: string;
+  terminalAt?: Date;
+}): Promise<void> {
+  const data: WorkflowAgentWakeJob = {
+    kind: "agent-wake",
+    orgId: job.orgId,
+    childRunId: job.childRunId,
+    terminalAt: job.terminalAt?.toISOString() ?? null,
+    ...injectTraceCarrier(),
+  };
+  await getWorkflowAdvanceQueue().add("agent-wake", data, {
+    jobId: workflowAgentWakeJobId(job),
+  });
+}
+
+export function workflowAgentWakeJobId(job: { orgId: string; childRunId: string }): string {
+  return `wf_agent_wake_${job.orgId}_${job.childRunId}`.replaceAll(":", "_");
+}
+
 export function getWorkflowAdvanceQueue() {
-  return getBullmqQueue<WorkflowAdvanceJob>(BULLMQ_QUEUES.WORKFLOWS, {
+  return getBullmqQueue<WorkflowQueueJob>(BULLMQ_QUEUES.WORKFLOWS, {
     defaultJobOptions: {
       // Delivery is retried: a half-failed fan-out must not stay half-failed because the request already returned 202.
       ...toBullmqRetry(PATIENT_RETRY_POLICY),

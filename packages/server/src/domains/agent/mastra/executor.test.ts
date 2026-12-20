@@ -250,4 +250,35 @@ describe("createMastraExecutor", () => {
     // Both behaviours, asserted: the same spend and different policy produce different outcomes.
     await expect(options.onStepFinish?.()).resolves.toBeUndefined();
   });
+
+  it("consumes a rejected guarded tool as a typed terminal outcome before any model call", async () => {
+    const executor = createMastraExecutor({
+      ...baseExecutorDeps(vi.fn()),
+      approvals: {
+        approvedTools: vi.fn(async () => []),
+        rejectedTools: vi.fn(async () => ["generateLayoutDraft"]),
+      },
+    });
+    await expect(
+      executor.execute("org-1", "orchestrate", "Draft", {
+        taskId: "task-1",
+        allowedTools: ["generateLayoutDraft"],
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_APPROVAL_REJECTED" });
+    expect(generateMock).not.toHaveBeenCalled();
+  });
+
+  it("stops at a step boundary when the task row is no longer running", async () => {
+    const executor = createMastraExecutor(baseExecutorDeps(vi.fn()));
+    await expect(
+      executor.execute(
+        "org-1",
+        "orchestrate",
+        "Draft",
+        { taskId: "task-1", allowedTools: ["generateLayoutDraft"] },
+        { isCancelled: async () => true },
+      ),
+    ).rejects.toMatchObject({ code: "AGENT_CANCELLED" });
+    expect(generateMock).not.toHaveBeenCalled();
+  });
 });

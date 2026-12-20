@@ -646,10 +646,12 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           parkedOnChild: sql<number>`count(*) filter (
             where ${workflowRuns.nextStepAt} is null
               and ${workflowRuns.awaitedEvent} is null
-              and (
-                jsonb_exists(${workflowRuns.facts}, ${SUBFLOW_LINK_FACT})
-                or jsonb_exists(${workflowRuns.facts}, ${AGENT_LINK_FACT})
-              )
+              and jsonb_exists(${workflowRuns.facts}, ${SUBFLOW_LINK_FACT})
+          )::int`,
+          parkedOnAgent: sql<number>`count(*) filter (
+            where ${workflowRuns.nextStepAt} is null
+              and ${workflowRuns.awaitedEvent} is null
+              and jsonb_exists(${workflowRuns.facts}, ${AGENT_LINK_FACT})
           )::int`,
         })
         .from(workflowRuns)
@@ -660,6 +662,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         due: row?.due ?? 0,
         oldestWaitingAt: oldest,
         parkedOnChild: row?.parkedOnChild ?? 0,
+        parkedOnAgent: row?.parkedOnAgent ?? 0,
       };
     },
 
@@ -745,7 +748,6 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       const result = await db.execute(sql`
         select p.* from workflow_runs p
         where p.status = 'waiting'
-          and p.next_step_at is null
           and p.awaited_event is null
           and p.current_step is not null
           and jsonb_exists(p.facts, ${AGENT_LINK_FACT})

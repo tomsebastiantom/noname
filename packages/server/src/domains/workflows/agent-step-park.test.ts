@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
+import { DomainError, ValidationError } from "../../kernel/errors/domain-error";
 import { createTraceStore, type TraceObservation } from "../traces";
 import { AGENT_LINK_FACT, agentStepChildRunId, readAgentLink } from "./agent-step";
 import type { WorkflowDocument } from "./document";
@@ -168,7 +169,8 @@ describe("AR-D1: the workflow agent step parks on a real child and wakes once", 
     expect(await harness.service.backlog(ORG)).toMatchObject({
       waiting: 1,
       due: 0,
-      parkedOnChild: 1,
+      parkedOnChild: 0,
+      parkedOnAgent: 1,
     });
     expect((await harness.service.getRun(ORG, parent.id))?.waitingOn).toEqual({
       kind: "agent",
@@ -325,7 +327,9 @@ describe("AR-D1: the workflow agent step parks on a real child and wakes once", 
     const deniedHarness = setup();
     const deniedParent = await deniedHarness.start(parentDocument({ continueOnDenial: true }));
     const deniedChild = await linkedChild(deniedHarness, deniedParent);
-    deniedHarness.fake.fail(deniedChild.childId, "approval_rejected: generateLayoutDraft: no");
+    deniedHarness.fake.fail(deniedChild.childId, "approval_rejected: generateLayoutDraft: no", {
+      code: "approval_rejected",
+    });
     await deniedHarness.service.wakeAgentChild(ORG, deniedChild.childId);
     const denied = await deniedHarness.service.getRun(ORG, deniedParent.id);
     expect(denied?.run.status).toBe("done");
@@ -469,6 +473,200 @@ describe("AR-D1: the workflow agent step parks on a real child and wakes once", 
     expect(reparked?.status).toBe("waiting");
   });
 
+  it("does not settle a child whose terminal write landed after the step deadline", async () => {
+    const harness = setup();
+    const parent = await harness.start(parentDocument({ timeout: { minutes: 5 } }));
+    const { childId } = await linkedChild(harness, parent);
+    harness.fake.complete(childId, { summary: "too late" }, new Date(T0.getTime() + 10 * MINUTE));
+    expect(await harness.service.wakeAgentChild(ORG, childId)).toEqual({ advanced: true });
+    const after = await harness.service.getRun(ORG, parent.id);
+    expect(after?.run.status).toBe("failed");
+    expect(after?.run.error).toContain("agent_timeout:");
+    expect(after?.run.facts.draft).toBeUndefined();
+  });
+
+  it("stays parked with the link when a child read fails transiently, then settles on re-read", async () => {
+    const harness = setup();
+    const parent = await harness.start();
+    const { childId } = await linkedChild(harness, parent);
+    harness.fake.failNextSettle(new Error("transient database read failure"));
+    await harness.service.wakeAgentChild(ORG, childId);
+    const stillParked = await harness.store.getRun(ORG, parent.id);
+    expect(stillParked?.status).toBe("waiting");
+    expect(stillParked?.currentStep).toBe("draft");
+    expect(readAgentLink(stillParked?.facts ?? {}, "draft").state).toBe("ok");
+    expect(harness.fake.creates).toHaveLength(1);
+
+    harness.fake.complete(childId, { summary: "done" });
+    await harness.service.wakeAgentChild(ORG, childId);
+    expect((await harness.service.getRun(ORG, parent.id))?.run.status).toBe("done");
+  });
+
+  it("reuses the same child attempt when start throws after creating the child", async () => {
+    const harness = setup();
+    const workflow = await publish(
+      harness.service,
+      parentDocument({ retryAttempts: 2, retryAfterFailure: true }),
+    );
+    harness.fake.failNextStart(new Error("post-create dispatch failure"), { afterCreate: true });
+    const started = await harness.service.startRun(
+      ORG,
+      ACTOR,
+      { workflowId: workflow.workflowId },
+      [PERMISSIONS.CONTENT_DRAFT_WRITE],
+    );
+    if (!started.ok) throw new Error(started.error);
+    const parentId = started.value.run.id;
+    expect(harness.fake.creates).toHaveLength(1);
+    const firstChild = harness.fake.creates[0];
+    const parked = await harness.store.getRun(ORG, parentId);
+    expect(parked?.status).toBe("waiting");
+    expect(parked?.nextStepAt).not.toBeNull();
+
+    harness.advanceTo(new Date(T0.getTime() + 60 * MINUTE));
+    await harness.service.resumeDue();
+    expect(harness.fake.creates).toHaveLength(1);
+    const reparked = await harness.store.getRun(ORG, parentId);
+    expect(reparked?.status).toBe("waiting");
+    const link = readAgentLink(reparked?.facts ?? {}, "draft");
+    expect(link.state).toBe("ok");
+    if (link.state === "ok") expect(link.link.childRunId).toBe(firstChild?.id);
+  });
+
+  it("bounds a large child output in facts and does not echo facts into the step event", async () => {
+    const harness = setup();
+    const parent = await harness.start();
+    const { childId } = await linkedChild(harness, parent);
+    const huge = "x".repeat(20_000);
+    harness.fake.complete(childId, { summary: "huge", body: huge });
+    await harness.service.wakeAgentChild(ORG, childId);
+    const after = await harness.service.getRun(ORG, parent.id);
+    expect(after?.run.status).toBe("done");
+    const output = after?.run.facts.draft as {
+      output?: { truncated?: boolean; ref?: string; body?: string };
+    };
+    expect(output?.output?.truncated).toBe(true);
+    expect(output?.output?.ref).toBe(childId);
+    expect(JSON.stringify(after?.run.facts)).not.toContain(huge);
+    const completed = (await harness.store.listEvents(ORG, parent.id)).find(
+      (event) => event.type === "step_completed" && event.stepId === "draft",
+    );
+    expect(completed?.payload.facts).toBeUndefined();
+    expect(JSON.stringify(completed?.payload)).not.toContain(huge);
+  });
+
+  it("maps action_ceiling and max_steps stop reasons to typed failures, not success", async () => {
+    for (const [stoppedReason, expected] of [
+      ["action_ceiling", "agent_action_ceiling:"],
+      ["max_steps", "agent_max_steps:"],
+    ] as const) {
+      const harness = setup();
+      const parent = await harness.start();
+      const { childId } = await linkedChild(harness, parent);
+      harness.fake.complete(childId, { summary: "stopped", stoppedReason });
+      await harness.service.wakeAgentChild(ORG, childId);
+      const after = await harness.service.getRun(ORG, parent.id);
+      expect(after?.run.status).toBe("failed");
+      expect(after?.run.error).toContain(expected);
+    }
+  });
+
+  it("classifies pre-child kill-switch and budget refusals as typed non-retryable failures", async () => {
+    for (const [failure, expected] of [
+      [
+        new DomainError("Agent runs are stopped for this tenant", "AGENT_PAUSED", 403),
+        "agent_killed:",
+      ],
+      [
+        new ValidationError("budget", "The agent budget for this period is exhausted"),
+        "agent_budget_exhausted:",
+      ],
+    ] as const) {
+      const harness = setup();
+      const workflow = await publish(harness.service, parentDocument({ retryAttempts: 2 }));
+      harness.fake.failNextStart(failure);
+      const started = await harness.service.startRun(
+        ORG,
+        ACTOR,
+        { workflowId: workflow.workflowId },
+        [PERMISSIONS.CONTENT_DRAFT_WRITE],
+      );
+      if (!started.ok) throw new Error(started.error);
+      const after = await harness.service.getRun(ORG, started.value.run.id);
+      expect(after?.run.status).toBe("failed");
+      expect(after?.run.error).toContain(expected);
+      expect(harness.fake.creates).toHaveLength(0);
+    }
+  });
+
+  it("continues with a timed_out outcome on a plain step timeout when continueOnDenial is configured", async () => {
+    const harness = setup();
+    const parent = await harness.start(
+      parentDocument({ timeout: { minutes: 5 }, continueOnDenial: true }),
+    );
+    await linkedChild(harness, parent);
+    harness.advanceTo(new Date(T0.getTime() + 6 * MINUTE));
+    await harness.service.resumeDue();
+    const after = await harness.service.getRun(ORG, parent.id);
+    expect(after?.run.status).toBe("done");
+    expect(after?.run.facts.after).toBe("parent-done");
+    expect(after?.run.facts.draft).toMatchObject({ outcome: "timed_out", output: null });
+  });
+
+  it("recovers a timed parent whose wake was lost before its deadline", async () => {
+    const harness = setup();
+    const parent = await harness.start(parentDocument({ timeout: { minutes: 5 } }));
+    const { childId } = await linkedChild(harness, parent);
+    harness.fake.complete(childId, { summary: "done" }, new Date(T0.getTime() + MINUTE));
+    harness.advanceTo(new Date(T0.getTime() + 2 * MINUTE));
+    await harness.service.resumeDue();
+    const after = await harness.service.getRun(ORG, parent.id);
+    expect(after?.run.status).toBe("done");
+    expect(after?.run.facts.after).toBe("parent-done");
+  });
+
+  it("cancels an agent child two levels down through a parent → child-workflow chain", async () => {
+    const harness = setup();
+    const childFlow = await publish(harness.service, {
+      name: "agent-child-flow",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "draft",
+          kind: "agent",
+          params: { agentType: "localization", prompt: "Translate it" },
+        },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    const parentFlow = await publish(harness.service, {
+      name: "workflow-parent",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "call", kind: "workflow", params: { workflowId: childFlow.workflowId } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    const started = await harness.service.startRun(
+      ORG,
+      ACTOR,
+      { workflowId: parentFlow.workflowId },
+      [PERMISSIONS.CONTENT_DRAFT_WRITE],
+    );
+    if (!started.ok) throw new Error(started.error);
+    const parentId = started.value.run.id;
+    const childRun = await harness.store.findChildRun(ORG, parentId, "call");
+    if (!childRun) throw new Error("child workflow run missing");
+    const childLink = readAgentLink(childRun.facts, "draft");
+    if (childLink.state !== "ok") throw new Error("child workflow has no agent link");
+    const cancelled = await harness.service.cancelRun(ORG, ACTOR, parentId);
+    expect(cancelled.ok).toBe(true);
+    expect((await harness.store.getRun(ORG, childRun.id))?.status).toBe("cancelled");
+    expect(harness.fake.cancels.map((call) => call.childRunId)).toContain(
+      childLink.link.childRunId,
+    );
+  });
+
   it("writes step and wake spans in one trace and keeps facts/events to references", async () => {
     const observations: TraceObservation[] = [];
     const harness = setup({
@@ -493,11 +691,39 @@ describe("AR-D1: the workflow agent step parks on a real child and wakes once", 
     expect(wakeSpan?.parentSpanId).toBe(link.link.trace.spanId);
     expect(stepSpan?.status).toBe("ok");
 
-    const facts = JSON.stringify((await harness.store.getRun(ORG, parent.id))?.facts ?? {});
+    const storedFacts = (await harness.store.getRun(ORG, parent.id))?.facts ?? {};
+    const publicFacts = (await harness.service.getRun(ORG, parent.id))?.run.facts ?? {};
+    const facts = JSON.stringify(storedFacts);
+    const publicFactJson = JSON.stringify(publicFacts);
     const events = JSON.stringify(await harness.store.listEvents(ORG, parent.id));
     expect(facts).not.toContain("Draft the landing page");
     expect(events).not.toContain("Draft the landing page");
     expect(events).toContain(link.link.trace.traceId);
-    expect(facts).not.toContain(link.link.trace.traceId);
+    // The persisted run trace is a reference in reserved run state and is stripped from the read view.
+    expect(facts).toContain(link.link.trace.traceId);
+    expect(publicFactJson).not.toContain(link.link.trace.traceId);
+  });
+
+  it("keeps one persisted run trace across two agent steps", async () => {
+    const harness = setup();
+    const parent = await harness.start({
+      name: "two-agent-steps",
+      trigger: { event: "order.paid" },
+      steps: [
+        { id: "draft", kind: "agent", params: { agentType: "site_builder", prompt: "First" } },
+        { id: "translate", kind: "agent", params: { agentType: "localization", prompt: "Second" } },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    const first = await linkedChild(harness, parent);
+    const firstChild = harness.fake.children.get(first.childId);
+    harness.fake.complete(first.childId, { summary: "first done" });
+    await harness.service.wakeAgentChild(ORG, first.childId, firstChild?.updatedAt ?? undefined);
+    const secondParent = await harness.store.getRun(ORG, parent.id);
+    expect(secondParent?.currentStep).toBe("translate");
+    const second = await linkedChild(harness, secondParent ?? parent);
+    const secondChild = harness.fake.children.get(second.childId);
+    expect(secondChild?.trace?.traceId).toBe(firstChild?.trace?.traceId);
+    expect(second.childId).not.toBe(first.childId);
   });
 });

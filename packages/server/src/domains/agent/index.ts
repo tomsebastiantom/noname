@@ -301,7 +301,6 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       deps.layout && deps.layoutCollabRooms
         ? { layout: deps.layout, layoutCollabRooms: deps.layoutCollabRooms }
         : undefined,
-    onTaskTerminal: deps.workerHooks?.onTaskTerminal,
   });
   const worker = startAgentWorker(taskStorage, deps.executor, {
     // The worker needs the per-type resolver and the per-type spend, because enforcement point 2 is at run start.

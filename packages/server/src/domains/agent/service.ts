@@ -192,7 +192,7 @@ export function createAgentService(
         input.id,
       );
       const dto = entity.toDTO();
-      if (runDeps?.runTree) {
+      if (runDeps?.runTree && !input.runRefAlreadyCreated) {
         // Record the delegating user's real grant (the route writes `actorGrant`, never the body) and
         // the agent identity on the shared run tree before the task exists: a run-tree failure
         // refuses the creation instead of leaving a task that no authority-aware step will run.

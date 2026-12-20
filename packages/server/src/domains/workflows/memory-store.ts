@@ -478,12 +478,20 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
       // The same predicate as the SQL: a waiting run with no deadline and no event is a parent parked on a child.
       const parkedOnChild = waiting.filter((entry) => {
         const links = entry.facts[SUBFLOW_LINK_FACT];
-        const agentLinks = entry.facts[AGENT_LINK_FACT];
         return (
           entry.nextStepAt === null &&
           entry.awaitedEvent === null &&
-          ((typeof links === "object" && links !== null) ||
-            (typeof agentLinks === "object" && agentLinks !== null))
+          typeof links === "object" &&
+          links !== null
+        );
+      }).length;
+      const parkedOnAgent = waiting.filter((entry) => {
+        const links = entry.facts[AGENT_LINK_FACT];
+        return (
+          entry.nextStepAt === null &&
+          entry.awaitedEvent === null &&
+          typeof links === "object" &&
+          links !== null
         );
       }).length;
       return {
@@ -491,6 +499,7 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
         due: due.length,
         oldestWaitingAt: oldest ?? null,
         parkedOnChild,
+        parkedOnAgent,
       };
     },
 
@@ -585,7 +594,9 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
       const parked: WorkflowRunRow[] = [];
       for (const parent of runs) {
         if (parked.length >= limit) break;
-        if (parent.status !== "waiting" || parent.nextStepAt !== null) continue;
+        // Timed parents are included too: a lost wake must recover before the deadline, not wait
+        // for the due-run sweep to notice the timeout.
+        if (parent.status !== "waiting") continue;
         if (!parent.currentStep || parent.awaitedEvent !== null) continue;
         const links = parent.facts[AGENT_LINK_FACT];
         if (typeof links !== "object" || links === null) continue;

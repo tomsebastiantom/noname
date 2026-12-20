@@ -13,6 +13,7 @@ import {
   WORKFLOW_STEP_VARIANTS,
   workflowStepVariant,
 } from "./document";
+import type { AgentChildTerminalOutcome } from "./ports";
 
 function codesOf(result: ReturnType<typeof validateWorkflowDocument>): string[] {
   return result.issues?.map((issue) => issue.code) ?? [];
@@ -103,6 +104,46 @@ describe("workflow agent step grammar (AR-D1)", () => {
     expect(typo.valid).toBe(false);
     expect(codesOf(typo)).toContain("unknown_parameter");
   });
+
+  it("activates retryAfterFailure only when the step has retry.attempts greater than 1", () => {
+    const withoutRetry = validateWorkflowDocument({
+      name: "agent-retry",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "draft",
+          kind: "agent",
+          params: {
+            agentType: "site_builder",
+            prompt: "Draft it",
+            retryAfterFailure: true,
+          },
+        },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    expect(withoutRetry.valid).toBe(false);
+    expect(codesOf(withoutRetry)).toContain("invalid_value");
+
+    const withRetry = validateWorkflowDocument({
+      name: "agent-retry",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "draft",
+          kind: "agent",
+          params: {
+            agentType: "site_builder",
+            prompt: "Draft it",
+            retryAfterFailure: true,
+          },
+          retry: { attempts: 2 },
+        },
+        { id: "done", kind: "end", params: {} },
+      ],
+    });
+    expect(withRetry.valid).toBe(true);
+  });
 });
 
 describe("agent child identity and link", () => {
@@ -142,16 +183,33 @@ describe("agent child identity and link", () => {
     expect(readAgentLink({}, "draft").state).toBe("absent");
   });
 
-  it("classifies the child's typed outcomes from its real error/output", () => {
+  it("classifies the child's typed outcome; free-text error bodies are not parsed", () => {
     const base = { runId: "r", output: null, error: null, draftIds: [] };
+    const outcome = (code: AgentChildTerminalOutcome["code"]) => ({
+      status: "failed" as const,
+      code,
+      reason: "t",
+    });
     expect(
-      classifyAgentChildOutcome({ ...base, status: "failed", error: "approval_rejected: t" }).code,
+      classifyAgentChildOutcome({
+        ...base,
+        status: "failed",
+        outcome: outcome("approval_rejected"),
+      }).code,
     ).toBe("agent_approval_rejected");
     expect(
-      classifyAgentChildOutcome({ ...base, status: "failed", error: "approval_timeout: t" }).code,
+      classifyAgentChildOutcome({
+        ...base,
+        status: "failed",
+        outcome: outcome("approval_timeout"),
+      }).code,
     ).toBe("agent_approval_timeout");
     expect(
-      classifyAgentChildOutcome({ ...base, status: "failed", error: "budget: exhausted" }).code,
+      classifyAgentChildOutcome({
+        ...base,
+        status: "failed",
+        outcome: outcome("budget_exhausted"),
+      }).code,
     ).toBe("agent_budget_exhausted");
     expect(
       classifyAgentChildOutcome({
@@ -168,5 +226,23 @@ describe("agent child identity and link", () => {
         output: { stoppedReason: "token_ceiling" },
       }).code,
     ).toBe("agent_budget_exhausted");
+    // An error prefix with no typed outcome is just a generic failure: no regex classification.
+    expect(
+      classifyAgentChildOutcome({ ...base, status: "failed", error: "approval_rejected: t" }).code,
+    ).toBe("agent_failed");
+    expect(
+      classifyAgentChildOutcome({
+        ...base,
+        status: "completed",
+        outcome: outcome("max_steps"),
+      }).code,
+    ).toBe("agent_max_steps");
+    expect(
+      classifyAgentChildOutcome({
+        ...base,
+        status: "completed",
+        outcome: outcome("action_ceiling"),
+      }).code,
+    ).toBe("agent_action_ceiling");
   });
 });

@@ -26,6 +26,27 @@ export type AgentTaskStatus =
   | "approved"
   | "rejected";
 
+/** Typed terminal outcome recorded on the task output (AR-D1). No free-text classification. */
+export type AgentTaskOutcomeCode =
+  | "completed"
+  | "failed"
+  | "approval_rejected"
+  | "approval_timeout"
+  | "cancelled"
+  | "timeout"
+  | "budget_exhausted"
+  | "killed"
+  | "max_steps"
+  | "action_ceiling";
+
+export interface AgentTaskOutcome {
+  status: "completed" | "failed";
+  code: AgentTaskOutcomeCode;
+  reason?: string | null;
+  /** The executor's structured stop reason when it stopped by one (token/action/steps). */
+  stoppedReason?: string | null;
+}
+
 export interface AgentTaskDTO {
   id: string;
   orgId: string;
@@ -74,6 +95,11 @@ export interface CreateAgentTaskInput {
   runPermissions?: readonly string[];
   /** AR-D1: the delegating user inherited from the parent run (null for engine/token starts). */
   delegatorUserId?: string | null;
+  /**
+   * AR-D1 reconciliation: the run-tree child row + envelope already exist (created by a previous
+   * attempt that failed before the task insert). Skip `runTree.create` and only insert the task.
+   */
+  runRefAlreadyCreated?: boolean;
 }
 
 export interface AgentTaskFilters {
@@ -117,6 +143,20 @@ export interface AgentTaskStorage {
   ): Promise<AgentTaskListRow[]>;
   update(orgId: string, id: string, patch: Partial<AgentTaskDTO>): Promise<AgentTaskDTO>;
   /**
+   * AR-D1/SRV: atomically claim a pending task for this worker (`pending → running`) and
+   * start its heartbeat. Returns null when another worker already claimed it or it is terminal.
+   */
+  claimPending(orgId: string, id: string): Promise<AgentTaskDTO | null>;
+  /**
+   * CAS update while the task is still `running` (`... WHERE status = 'running'`). A worker
+   * completion/failure loses to a concurrent cancel/timeout and must not overwrite its outcome.
+   */
+  updateRunning(
+    orgId: string,
+    id: string,
+    patch: Partial<AgentTaskDTO>,
+  ): Promise<AgentTaskDTO | null>;
+  /**
    * Record that a running task is still being worked on (SRV-EX-01).
    *
    * Without a heartbeat a task whose worker died is indistinguishable from a slow one, so nothing may safely claim it again.
@@ -158,7 +198,12 @@ export interface AgentTaskStorage {
    * AR-D1: terminalize a still-active agent child with a typed error, CAS-style. Returns null when
    * the child is already terminal, so a timeout/cancel cannot overwrite a completed run.
    */
-  cancelActive(orgId: string, taskId: string, error: string): Promise<AgentTaskDTO | null>;
+  cancelActive(
+    orgId: string,
+    taskId: string,
+    error: string,
+    outcome?: AgentTaskOutcome,
+  ): Promise<AgentTaskDTO | null>;
   /** The tool names a person has approved for this run — exactly what the executor may use. */
   approvedTools(orgId: string, taskId: string): Promise<string[]>;
   /**

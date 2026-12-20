@@ -960,6 +960,14 @@ export function validateWorkflowDocument(
           });
         }
       }
+      if (step.params.retryAfterFailure === true && (step.retry?.attempts ?? 1) < 2) {
+        issues.push({
+          code: "invalid_value",
+          path: `steps[${index}].retryAfterFailure`,
+          message:
+            "retryAfterFailure needs `retry.attempts` greater than 1; otherwise there is no explicit retry to opt into.",
+        });
+      }
     }
 
     if (step.kind === "switch") {

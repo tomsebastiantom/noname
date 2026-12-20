@@ -386,6 +386,8 @@ export interface WorkflowRunStore {
     due: number;
     oldestWaitingAt: Date | null;
     parkedOnChild: number;
+    /** Waiting runs parked on an agent child (AR-D1), kept separate from the workflow-child count. */
+    parkedOnAgent: number;
   }>;
   /** Delete terminal runs (and their events) finished before `cutoff`. Bounded per call. */
   purgeFinishedBefore(cutoff: Date, limit: number): Promise<{ runs: number; events: number }>;
@@ -560,6 +562,29 @@ export interface AgentStepChild {
   tokens?: number | null;
   /** The trace context stored on the child input, when one was created with it. */
   trace?: TraceContext | null;
+  /** When the child row was last written; used to reject a terminal write after the step deadline. */
+  updatedAt?: Date | string | null;
+  /** The child's typed terminal outcome (never inferred from free-text error bodies). */
+  outcome?: AgentChildTerminalOutcome | null;
+}
+
+export type AgentChildTerminalOutcomeCode =
+  | "completed"
+  | "failed"
+  | "approval_rejected"
+  | "approval_timeout"
+  | "cancelled"
+  | "timeout"
+  | "budget_exhausted"
+  | "killed"
+  | "max_steps"
+  | "action_ceiling";
+
+export interface AgentChildTerminalOutcome {
+  status: "completed" | "failed";
+  code: AgentChildTerminalOutcomeCode;
+  reason?: string | null;
+  stoppedReason?: string | null;
 }
 
 export interface AgentStepStartRequest {

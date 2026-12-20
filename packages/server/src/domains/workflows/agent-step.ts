@@ -16,6 +16,14 @@ import type { AgentStepChild } from "./ports";
  * and therefore a new reservation path).
  */
 export const AGENT_LINK_FACT = "__agent";
+/** The workflow run's own trace context (one per run, shared by its agent steps). */
+export const RUN_TRACE_FACT = "__trace";
+
+export interface WorkflowRunTrace {
+  context: TraceContext;
+  /** A run-level E1 span ref when composition wires a trace store; refs only. */
+  spanRef?: TraceSpanRef;
+}
 
 export interface AgentLink {
   childRunId: string;
@@ -107,6 +115,26 @@ export function readAgentLink(facts: Record<string, unknown>, stepId: string): A
   };
 }
 
+/** Read the run's persisted trace context; an unreadable value is treated as absent. */
+export function readRunTrace(facts: Record<string, unknown>): WorkflowRunTrace | null {
+  const value = facts[RUN_TRACE_FACT];
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  if (!isTraceContext(record.context)) return null;
+  if (record.spanRef !== undefined && !isSpanRef(record.spanRef)) return null;
+  return {
+    context: record.context,
+    ...(record.spanRef ? { spanRef: record.spanRef } : {}),
+  };
+}
+
+export function withRunTrace(
+  facts: Record<string, unknown>,
+  trace: WorkflowRunTrace,
+): Record<string, unknown> {
+  return { ...facts, [RUN_TRACE_FACT]: trace };
+}
+
 /** Every readable agent link a run holds — normally the one step it is parked on. */
 export function agentLinks(
   facts: Record<string, unknown>,
@@ -156,6 +184,7 @@ export function isTerminalAgentChildStatus(status: AgentStepChild["status"]): bo
 }
 
 export type AgentChildOutcomeCode =
+  | "completed"
   | "agent_failed"
   | "agent_cancelled"
   | "agent_timeout"
@@ -163,7 +192,9 @@ export type AgentChildOutcomeCode =
   | "agent_approval_timeout"
   | "agent_budget_exhausted"
   | "agent_killed"
-  | "agent_rejected";
+  | "agent_rejected"
+  | "agent_max_steps"
+  | "agent_action_ceiling";
 
 export interface AgentChildOutcome {
   code: AgentChildOutcomeCode;
@@ -173,34 +204,41 @@ export interface AgentChildOutcome {
 }
 
 /**
- * Map the child's real terminal state to the parent's typed outcome (D-6). The child's own error
- * or output is the evidence; the parent never invents a second explanation.
+ * Map the child's typed terminal outcome to the parent's outcome (D-6). No free-text error
+ * classification: the child stores `__agentOutcome` on its task output; kill-switch and structured
+ * stop reasons are the only fallbacks for rows written before that field existed.
  */
 export function classifyAgentChildOutcome(child: AgentStepChild): AgentChildOutcome {
-  const error = child.error?.trim() ?? "";
-  const reason = error || "the agent run ended without a reason";
-  if (child.killSwitch) {
-    return { code: "agent_killed", reason };
+  const reason =
+    child.outcome?.reason?.trim() || child.error?.trim() || "the agent run ended without a reason";
+  if (child.killSwitch) return { code: "agent_killed", reason };
+  const outcome = child.outcome;
+  if (outcome) {
+    switch (outcome.code) {
+      case "completed":
+        return { code: "completed", reason: "" };
+      case "approval_rejected":
+        return { code: "agent_approval_rejected", reason, denial: "denied" };
+      case "approval_timeout":
+        return { code: "agent_approval_timeout", reason, denial: "timed_out" };
+      case "cancelled":
+        return { code: "agent_cancelled", reason };
+      case "timeout":
+        return { code: "agent_timeout", reason, denial: "timed_out" };
+      case "budget_exhausted":
+        return { code: "agent_budget_exhausted", reason };
+      case "killed":
+        return { code: "agent_killed", reason };
+      case "max_steps":
+        return { code: "agent_max_steps", reason };
+      case "action_ceiling":
+        return { code: "agent_action_ceiling", reason };
+      default:
+        return { code: "agent_failed", reason };
+    }
   }
-  if (error.startsWith("approval_rejected:")) {
-    return { code: "agent_approval_rejected", reason, denial: "denied" };
-  }
-  if (error.startsWith("approval_timeout:")) {
-    return { code: "agent_approval_timeout", reason, denial: "timed_out" };
-  }
-  if (error.startsWith("cancelled:")) {
-    return { code: "agent_cancelled", reason };
-  }
-  if (error.startsWith("timeout:")) {
-    return { code: "agent_timeout", reason };
-  }
-  if (error.startsWith("budget:") || /\bbudget\b.*\b(exhausted|exceeded)\b/i.test(error)) {
-    return { code: "agent_budget_exhausted", reason };
-  }
-  if (child.status === "rejected") {
-    return { code: "agent_rejected", reason };
-  }
-  // A typed agent stops with a stop reason rather than an error when a ceiling/denial ends it.
+  if (child.status === "rejected") return { code: "agent_rejected", reason };
+  // Structured stop reason for rows written before `__agentOutcome` existed.
   const stoppedReason =
     child.output && typeof child.output.stoppedReason === "string"
       ? child.output.stoppedReason
@@ -215,8 +253,11 @@ export function classifyAgentChildOutcome(child: AgentStepChild): AgentChildOutc
       denial: "denied",
     };
   }
-  if (stoppedReason === "error") {
-    return { code: "agent_failed", reason };
+  if (stoppedReason === "max_steps") return { code: "agent_max_steps", reason };
+  if (stoppedReason === "action_ceiling") return { code: "agent_action_ceiling", reason };
+  if (stoppedReason === "error") return { code: "agent_failed", reason };
+  if (child.status === "completed" || child.status === "approved") {
+    return { code: "completed", reason: "" };
   }
   return { code: "agent_failed", reason };
 }

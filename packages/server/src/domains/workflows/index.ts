@@ -29,8 +29,12 @@ export {
   classifyAgentChildOutcome,
   dropAgentLink,
   isTerminalAgentChildStatus,
+  RUN_TRACE_FACT,
   readAgentLink,
+  readRunTrace,
+  type WorkflowRunTrace,
   withAgentLink,
+  withRunTrace,
 } from "./agent-step";
 export { canonicalJson, fingerprintOf } from "./canonical";
 export type {
@@ -201,6 +205,8 @@ export {
 export { createMemoryWorkflowStore } from "./memory-store";
 export { type CommsNotifyFn, createWorkflowNotifyPort } from "./notify-port";
 export type {
+  AgentChildTerminalOutcome,
+  AgentChildTerminalOutcomeCode,
   AgentStepCancelRequest,
   AgentStepChild,
   AgentStepChildStatus,

@@ -406,6 +406,65 @@ export function recordManagementTokenWarm(outcome: "ok" | "error", seconds: numb
   managementTokenWarmDuration.observe({ outcome }, seconds);
 }
 
+// ------------------------------------------------- AR-D1 agent child wake/approval
+
+export type AgentChildWakeOutcome =
+  | "advanced"
+  | "duplicate"
+  | "unmatched"
+  | "unavailable"
+  | "skipped";
+
+const agentChildWakeOutcomes = new client.Counter({
+  name: "noname_agent_child_wake_outcomes_total",
+  help: "Workflow agent-child wake attempts by outcome (advanced, duplicate/late, unmatched, unavailable, skipped).",
+  labelNames: ["outcome"] as const,
+  registers: [registry],
+});
+
+const agentChildWakeLatency = new client.Histogram({
+  name: "noname_agent_child_wake_latency_seconds",
+  help: "Elapsed time from a child's terminal write to the parent wake/advance, by outcome.",
+  labelNames: ["outcome"] as const,
+  buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300],
+  registers: [registry],
+});
+
+export function recordAgentChildWake(input: {
+  outcome: AgentChildWakeOutcome;
+  durationSeconds?: number;
+}): void {
+  agentChildWakeOutcomes.inc({ outcome: input.outcome });
+  if (input.durationSeconds !== undefined) {
+    agentChildWakeLatency.observe({ outcome: input.outcome }, Math.max(0, input.durationSeconds));
+  }
+}
+
+const agentApprovalDecisions = new client.Counter({
+  name: "noname_agent_approval_decisions_total",
+  help: "Human decisions on parked agent tool approvals, by decision.",
+  labelNames: ["decision"] as const,
+  registers: [registry],
+});
+
+const agentApprovalWait = new client.Histogram({
+  name: "noname_agent_approval_wait_seconds",
+  help: "Time a task spent parked awaiting approval before a decision was recorded.",
+  labelNames: ["decision"] as const,
+  buckets: [1, 5, 15, 60, 300, 900, 3600, 21_600, 86_400],
+  registers: [registry],
+});
+
+export function recordAgentApprovalDecision(input: {
+  decision: "approved" | "rejected";
+  waitSeconds?: number;
+}): void {
+  agentApprovalDecisions.inc({ decision: input.decision });
+  if (input.waitSeconds !== undefined) {
+    agentApprovalWait.observe({ decision: input.decision }, Math.max(0, input.waitSeconds));
+  }
+}
+
 // ---------------------------------------------------------------- render
 
 export async function renderMetrics(): Promise<string> {
