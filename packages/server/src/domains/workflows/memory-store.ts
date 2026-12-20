@@ -18,9 +18,7 @@ import { readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
  * In-memory store for runner/service tests. It mirrors the Postgres adapter's contract, including the
  * two behaviours the engine depends on: events get a monotonic `seq`, and a terminal run is immutable.
  */
-export function createMemoryWorkflowStore(
-  options: { now?: () => Date } = {},
-): WorkflowRunStore {
+export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): WorkflowRunStore {
   const clock = options.now ?? (() => new Date());
   const workflows: WorkflowRow[] = [];
   const definitions: WorkflowDocumentRow[] = [];
@@ -278,7 +276,7 @@ export function createMemoryWorkflowStore(
     },
     async createRun(input: CreateRunInput) {
       const row: WorkflowRunRow = {
-        id: randomUUID(),
+        id: input.id ?? randomUUID(),
         orgId: input.orgId,
         workflowId: input.workflowId,
         definitionId: input.definitionId,

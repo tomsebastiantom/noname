@@ -11,6 +11,7 @@ import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../kernel/runtime/zitadel-project-id";
 import type { AudienceRuleService } from "../audiences/activity-rules";
 import type { LayoutCollabRoomManager } from "../collab";
+import type { HandlerRunTree } from "../run-tree/handler";
 import type { StateMachineRuntime } from "../runtime/ports";
 import type { AgentDomainStorage } from "./adapters/postgres";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
@@ -79,6 +80,8 @@ export interface AgentDomainDeps {
     LayoutCollabRoomManager,
     "applySpec" | "flushPersist" | "syncFromDatabase"
   >;
+  /** AR-B1: the shared run-tree writer for newly created tasks (composition wires the authority). */
+  runTree?: HandlerRunTree;
 }
 
 export function createAgentDomain(deps: AgentDomainDeps) {
@@ -196,7 +199,15 @@ export function createAgentDomain(deps: AgentDomainDeps) {
         }
       : undefined;
 
-  const taskService = createAgentService(taskStorage, budgetCfg, () => new Date(), killSwitch);
+  const taskService = createAgentService(
+    taskStorage,
+    budgetCfg,
+    () => new Date(),
+    killSwitch,
+    undefined,
+    undefined,
+    deps.runTree,
+  );
   const registry = createAgentRegistryService({
     storage: registryStorage,
     authorization: deps.authorization,

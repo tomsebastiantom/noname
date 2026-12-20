@@ -1,7 +1,17 @@
 import type { PermissionKey, PermissionName } from "@noname/auth";
 import { PERMISSIONS } from "@noname/auth";
 import { mcpToolDescriptorSchema } from "@noname/contracts/mcp";
-import type { CapabilityContext, CapabilityToolDescriptor } from "@noname/verticals";
+import {
+  CAPABILITY_APPROVALS,
+  CAPABILITY_EFFECTS,
+  CAPABILITY_EXPOSURES,
+  type CapabilityApproval,
+  type CapabilityContext,
+  type CapabilityEffect,
+  type CapabilityExposure,
+  type CapabilityToolDescriptor,
+  resolveCapabilityMetadata,
+} from "@noname/verticals";
 import { ConflictError, ValidationError } from "../../kernel/errors/domain-error";
 
 /**
@@ -23,10 +33,20 @@ export interface CapabilityPolicy {
   publicAccess?: "publishable-key";
   /** Resource-level check that must run before command idempotency replay. */
   authorize?: (input: unknown, context: CapabilityContext) => Promise<boolean>;
+  /**
+   * Agent-facing metadata (AR-B1). Optional declarations; the registry resolves the defaults at
+   * registration so `definition()` always exposes concrete values.
+   */
+  effect?: CapabilityEffect;
+  exposure?: CapabilityExposure;
+  approval?: CapabilityApproval;
 }
 
 export interface CapabilityDefinition extends CapabilityPolicy {
   handler: CapabilityHandler;
+  effect: CapabilityEffect;
+  exposure: CapabilityExposure;
+  approval: CapabilityApproval;
   /**
    * The capability's agent-facing presentation (F3). The type is the capability contract's, not the
    * MCP module's; the registry validates the declared value against the MCP wire schema at boot, so
@@ -35,7 +55,13 @@ export interface CapabilityDefinition extends CapabilityPolicy {
   tool?: CapabilityToolDescriptor;
 }
 
-export type CapabilityRegistration = CapabilityHandler | CapabilityDefinition;
+/** The un-normalised form a caller registers; every metadata field is optional. */
+export type CapabilityDeclaration = CapabilityPolicy & {
+  handler: CapabilityHandler;
+  tool?: CapabilityToolDescriptor;
+};
+
+export type CapabilityRegistration = CapabilityHandler | CapabilityDeclaration;
 
 export interface CapabilityRegistry {
   register(name: string, registration: CapabilityRegistration): void;
@@ -50,12 +76,29 @@ function normalizeRegistration(
 ): CapabilityDefinition {
   if (typeof registration === "function") {
     // Legacy handlers retain the old runtime policy until they opt into metadata.
-    return { handler: registration, kind: "command", permission: PERMISSIONS.STOREFRONT_VIEW };
+    return {
+      handler: registration,
+      kind: "command",
+      permission: PERMISSIONS.STOREFRONT_VIEW,
+      ...resolveCapabilityMetadata({ kind: "command" }),
+    };
   }
   // A malformed tool descriptor is a boot error, not a request-time 500: the tool list is derived
   // from this definition, so its shape (and the two JSON Schema fields a client relies on) is
   // checked where every capability is registered, and the error names the capability.
-  const definition = { ...registration };
+  const definition: CapabilityDefinition = {
+    ...registration,
+    ...resolveCapabilityMetadata(registration),
+  };
+  for (const [field, allowed, value] of [
+    ["effect", CAPABILITY_EFFECTS, definition.effect],
+    ["exposure", CAPABILITY_EXPOSURES, definition.exposure],
+    ["approval", CAPABILITY_APPROVALS, definition.approval],
+  ] as const) {
+    if (!(allowed as readonly string[]).includes(value)) {
+      throw new ValidationError(field, `capability ${name}: unknown ${field} "${value}"`);
+    }
+  }
   if (definition.tool !== undefined) {
     const parsed = mcpToolDescriptorSchema.safeParse(definition.tool);
     if (!parsed.success) {

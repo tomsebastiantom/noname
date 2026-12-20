@@ -1,4 +1,5 @@
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
+import type { HandlerRunTree } from "../run-tree/handler";
 import type { WorkflowDocumentAudit } from "./definition-audit";
 import { startWorkflowDeliveryCallback } from "./delivery-callback";
 import { enqueueWorkflowAdvance } from "./event-queue";
@@ -299,6 +300,12 @@ export interface WorkflowsDomainOptions {
    * (`composition/runtime.ts`); absent, a retire answers `stateMachineInstances: null` — "not measured" — never an empty list.
    */
   stateMachineInstances?: StateMachineRetirementBlastRadiusPort;
+  /**
+   * AR-B1: creates the shared `run_refs` row (and root/child budget envelope) for a workflow run
+   * being started or nested. Composition wires the capability-catalogue authority + policy budget;
+   * absent, the service behaves as before (old-style, fail-closed runs).
+   */
+  runTree?: HandlerRunTree;
 }
 
 /**
@@ -316,6 +323,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ...(options.stateMachineInstances
       ? { stateMachineInstances: options.stateMachineInstances }
       : {}),
+    ...(options.runTree ? { runTree: options.runTree } : {}),
   } satisfies WorkflowServiceDeps);
   // The event worker lives with the service it drives: the route enqueues, this drains (SRV-EX-12).
   const eventWorker = startWorkflowEventWorker(service);

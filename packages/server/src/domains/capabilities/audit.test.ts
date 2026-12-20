@@ -78,6 +78,44 @@ describe("capability call audit", () => {
     expect(noteSwallowed).toHaveBeenCalledWith("capabilities.audit", expect.any(Error));
   });
 
+  it("records the prepared actor and run attribution in the evidence metadata (AR-B1)", async () => {
+    const writes: Array<Record<string, unknown>> = [];
+    const audit = createEvidenceCapabilityAudit(async (input) => {
+      writes.push(input as Record<string, unknown>);
+      return {};
+    });
+    const actor = {
+      userId: "user-1",
+      agent: { kind: "internal" as const, id: "site_builder" },
+      grantId: "grant-1",
+      channel: "internal" as const,
+    };
+    const run = { runId: "run-1", rootRunId: "run-1", depth: 0 };
+
+    await audit({
+      orgId: "org-1",
+      actorId: "user-1",
+      capability: "commerce.orders.get",
+      surface: "internal",
+      outcome: "allowed",
+      status: 200,
+      requestId: "req-1",
+      actor,
+      run,
+    });
+
+    expect(writes[0]).toMatchObject({
+      action: "capability.call",
+      metadata: {
+        surface: "internal",
+        outcome: "allowed",
+        status: 200,
+        actor,
+        run,
+      },
+    });
+  });
+
   it("treats a missing sink as a no-op (the transports report it at registration)", async () => {
     await expect(recordCapabilityCall(undefined, denied)).resolves.toBeUndefined();
   });

@@ -1,3 +1,4 @@
+import type { CapabilityActor, CapabilityRun } from "@noname/verticals";
 import { noteSwallowed } from "../../platform/swallowed";
 
 /**
@@ -15,7 +16,7 @@ import { noteSwallowed } from "../../platform/swallowed";
  * allowed to fail the call it describes: a checkout that completed must not be reported as failed
  * because its audit row could not be written.
  */
-export type CapabilityCallSurface = "http" | "mcp";
+export type CapabilityCallSurface = "http" | "mcp" | "internal";
 
 export type CapabilityCallOutcome = "allowed" | "denied" | "failed";
 
@@ -30,6 +31,9 @@ export type CapabilityCallAuditEvent = {
   requestId: string;
   /** Why the call was denied or failed; absent for an allowed call. */
   reason?: string;
+  /** AR-B1 attribution: the actor and run the invocation was prepared with. */
+  actor?: CapabilityActor;
+  run?: CapabilityRun;
 };
 
 export type CapabilityCallAudit = (event: CapabilityCallAuditEvent) => Promise<void> | void;
@@ -89,6 +93,8 @@ export function createEvidenceCapabilityAudit(write: CapabilityAuditWriter): Cap
         surface: event.surface,
         outcome: event.outcome,
         status: event.status,
+        ...(event.actor ? { actor: event.actor } : {}),
+        ...(event.run ? { run: event.run } : {}),
       },
       correlationId: event.requestId,
     });

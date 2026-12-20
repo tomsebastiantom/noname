@@ -15,15 +15,21 @@ export {
   type IdempotencyClaim,
 } from "./idempotency";
 export {
+  type CapabilityCurrentPermissions,
   type CapabilityDenial,
   type CapabilityInvocationDeps,
   type CapabilityInvocationRequest,
   type CapabilityInvocationResult,
+  type CapabilityRunAuthority,
+  type CapabilityRunInvocationRequest,
   invokeCapability,
+  invokeCapabilityForRun,
   type OrgMembership,
   projectAuthorizationMembership,
+  projectAuthorizationPermissions,
 } from "./invoke";
 export {
+  type CapabilityDeclaration,
   type CapabilityDefinition,
   type CapabilityEntry,
   type CapabilityHandler,
@@ -35,3 +41,8 @@ export {
   createCapabilityRegistry,
   normalizeCapabilityName,
 } from "./registry";
+export {
+  CHANNEL_EXPOSURES,
+  capabilityExposuresForChannel,
+  capabilityRunAuthority,
+} from "./run-authority";

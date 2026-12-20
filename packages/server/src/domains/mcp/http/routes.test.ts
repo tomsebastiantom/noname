@@ -1,5 +1,9 @@
 import { PERMISSIONS, registerVerticalManifest, zitadelProjectRolesClaimKey } from "@noname/auth";
-import { COMMERCE_PERMISSION_KEYS, commerceManifest } from "@noname/verticals/commerce";
+import {
+  type CapabilityContext,
+  COMMERCE_PERMISSION_KEYS,
+  commerceManifest,
+} from "@noname/verticals/commerce";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { ValidationError } from "../../../kernel/errors/domain-error";
@@ -570,6 +574,9 @@ describe("capability audit parity between transports", () => {
       ...event,
       surface: undefined,
       requestId: undefined,
+      // AR-B1: the actor record carries the transport channel, which is surface-specific like the
+      // field above; everything else about the call must match across transports.
+      actor: event.actor ? { ...event.actor, channel: undefined } : undefined,
     });
     expect(events).toHaveLength(2);
     expect(events[0]?.surface).toBe("http");
@@ -610,5 +617,31 @@ describe("capability audit parity between transports", () => {
     // A public endpoint must not let anyone append to a tenant's chain: the denial is counted
     // (`noname_capability_denials_total`) instead of audited.
     expect(events).toEqual([]);
+  });
+});
+
+describe("MCP capability actor context (AR-B1)", () => {
+  it("hands the MCP call's actor and channel to the handler", async () => {
+    let seen: CapabilityContext | undefined;
+    const registry = createCapabilityRegistry(
+      capabilityEntries({
+        "commerce.orders.search": {
+          kind: "query",
+          permission: COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
+          handler: async (_input, context) => {
+            seen = context;
+            return { ok: true };
+          },
+        },
+      }),
+    );
+    const app = createApp({ registry, membership: async () => true });
+    const response = await rpc(app, toolCall("commerce.orders.search", {}), {
+      authorization: `Bearer ${jwt("analyst-1", "analyst", "commerce:viewer")}`,
+      "x-test-org": "org-1",
+    });
+
+    expect(response.status).toBe(200);
+    expect(seen?.actor).toEqual({ userId: "analyst-1", channel: "mcp" });
   });
 });

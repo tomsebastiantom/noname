@@ -400,6 +400,7 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       const [row] = await db
         .insert(workflowRuns)
         .values({
+          ...(input.id ? { id: input.id } : {}),
           orgId: input.orgId,
           workflowId: input.workflowId,
           definitionId: input.definitionId,

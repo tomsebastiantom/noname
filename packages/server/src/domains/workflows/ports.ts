@@ -221,6 +221,8 @@ export type CreateDocumentInput = Omit<
 };
 
 export interface CreateRunInput {
+  /** Optional caller-chosen public id (AR-B1); the run-tree row must share the same id. */
+  id?: string;
   orgId: string;
   workflowId: string;
   definitionId: string;
