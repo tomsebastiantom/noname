@@ -159,6 +159,12 @@ export interface AgentTaskStorage {
     patch: Partial<AgentTaskDTO>,
   ): Promise<AgentTaskDTO | null>;
   /**
+   * AR-D1/F2: conditional stop for an active task (`status IN ('pending','running')`). A
+   * concurrent claim/completion wins over the stop; only a returned row means this writer won
+   * and may notify.
+   */
+  failActive(orgId: string, id: string, patch: Partial<AgentTaskDTO>): Promise<AgentTaskDTO | null>;
+  /**
    * Record that a running task is still being worked on (SRV-EX-01).
    *
    * Without a heartbeat a task whose worker died is indistinguishable from a slow one, so nothing may safely claim it again.

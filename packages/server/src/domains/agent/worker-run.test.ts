@@ -82,6 +82,11 @@ function memoryStorage(initial: AgentTaskDTO) {
       row = { ...row, status: "failed", error };
       return { ...row };
     }),
+    failActive: vi.fn(async (_orgId: string, _id: string, patch: Partial<AgentTaskDTO>) => {
+      if (!["pending", "running"].includes(row.status)) return null;
+      row = { ...row, ...patch };
+      return { ...row };
+    }),
     sumTokensSince: vi.fn(async () => 0),
   };
 }
@@ -114,6 +119,10 @@ function wire(input: {
   onTaskTerminal?: (ctx: unknown) => Promise<void>;
   initial?: Partial<AgentTaskDTO>;
   budget?: Record<string, unknown>;
+  killSwitch?: {
+    check: () => Promise<unknown>;
+    auditBlocked: () => Promise<unknown>;
+  };
 }) {
   const storage = memoryStorage(taskRow(input.initial));
   const drafts = { create: vi.fn(async () => ({ id: "draft-1" })) };
@@ -127,7 +136,10 @@ function wire(input: {
     } as never,
     {
       registryStorage: { findById: vi.fn(async () => input.agent) } as never,
-      killSwitch: { check: vi.fn(async () => null), auditBlocked: vi.fn(async () => {}) },
+      killSwitch: input.killSwitch ?? {
+        check: vi.fn(async () => null),
+        auditBlocked: vi.fn(async () => {}),
+      },
       drafts: drafts as never,
       ...(input.onTaskTerminal ? { onTaskTerminal: input.onTaskTerminal } : {}),
       ...(input.budget ? { budget: input.budget as never } : {}),
@@ -378,5 +390,34 @@ describe("agent worker run plan", () => {
     } finally {
       publish.mockRestore();
     }
+  });
+
+  it("does not notify when a kill-switch stop loses its active-status CAS", async () => {
+    const execute = vi.fn(async () => ({
+      output: { summary: "should not run" },
+      model: "m",
+      tokens: 1,
+    }));
+    const terminal = vi.fn(async () => {});
+    const { storage } = wire({
+      agent: registeredAgent(),
+      execute,
+      onTaskTerminal: terminal,
+      killSwitch: {
+        check: vi.fn(async () => ({ scope: "tenant", agentId: null, reason: "incident" })),
+        auditBlocked: vi.fn(async () => {}),
+      },
+    });
+    storage.failActive.mockResolvedValueOnce(null);
+
+    await processor?.(job);
+
+    expect(storage.failActive).toHaveBeenCalledWith(
+      "org-1",
+      "task-1",
+      expect.objectContaining({ status: "failed", killSwitch: "tenant" }),
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(terminal).not.toHaveBeenCalled();
   });
 });

@@ -93,7 +93,15 @@ function readOutcome(task: AgentTaskDTO): AgentTaskOutcome | null {
   ) {
     return null;
   }
-  return outcome as unknown as AgentTaskOutcome;
+  const { finishedAt: rawFinishedAt, ...rest } = outcome;
+  const finishedAt =
+    typeof rawFinishedAt === "string" && !Number.isNaN(Date.parse(rawFinishedAt))
+      ? rawFinishedAt
+      : null;
+  return {
+    ...(rest as unknown as AgentTaskOutcome),
+    ...(finishedAt ? { finishedAt } : {}),
+  };
 }
 
 function outcomeForCancelError(error: string): AgentTaskOutcome {

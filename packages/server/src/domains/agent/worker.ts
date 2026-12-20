@@ -141,14 +141,13 @@ function failureOutcome(err: unknown, message: string): AgentTaskOutcome {
  * orchestrate job is single-attempt and a pending row would otherwise never run again.
  */
 export async function stopRunIfSwitched(input: {
-  storage: Pick<AgentTaskStorage, "update"> & Partial<Pick<AgentTaskStorage, "updateRunning">>;
+  storage: Pick<AgentTaskStorage, "failActive">;
   killSwitch: AgentKillSwitchGuard;
   orgId: string;
   taskId: string;
   registeredAgentId: string | null;
 }): Promise<(AgentRunStop & { written: boolean }) | null> {
   const { storage, killSwitch, orgId, taskId, registeredAgentId } = input;
-  const write = storage.updateRunning ?? storage.update;
   let stop: AgentRunStop | null;
   try {
     stop = await killSwitch.check(orgId, registeredAgentId);
@@ -158,7 +157,7 @@ export async function stopRunIfSwitched(input: {
     try {
       // Fail closed and finite: record the refusal on the run, then stop. Nothing will retry this row.
       written = Boolean(
-        await write(orgId, taskId, {
+        await storage.failActive(orgId, taskId, {
           status: "failed",
           error: `Agent run not started: ${reason} (fail closed)`,
           killSwitch: null,
@@ -188,7 +187,7 @@ export async function stopRunIfSwitched(input: {
   if (!stop) return null;
 
   const written = Boolean(
-    await write(orgId, taskId, {
+    await storage.failActive(orgId, taskId, {
       status: "failed",
       error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
       killSwitch: stop.scope,
@@ -274,12 +273,10 @@ export function startAgentWorker(
 
             // F2: the switch may have been flipped between enqueue and this claim. Refuse before
             // `running` so the run state records a stop, not an execution that started and then
-            // failed. This check runs on the still-pending row (pre-claim), using the
-            // unconditional update because there is no running CAS to win yet.
+            // failed. The write is a conditional active-status update, so a concurrent
+            // claim/completion wins and this worker only notifies when it actually won.
             const stop = await stopRunIfSwitched({
-              storage: {
-                update: (org, id, patch) => storage.update(org, id, patch),
-              },
+              storage,
               killSwitch: deps.killSwitch,
               orgId,
               taskId,

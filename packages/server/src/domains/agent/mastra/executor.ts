@@ -182,6 +182,17 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
         deps.approvals && taskId !== "unknown"
           ? await deps.approvals.approvedTools(orgId, taskId)
           : approved;
+      const rejectedNow =
+        deps.approvals?.rejectedTools && taskId !== "unknown" && requestedGuarded.length > 0
+          ? await deps.approvals.rejectedTools(orgId, taskId, requestedGuarded)
+          : rejected;
+      if (rejectedNow.length > 0) {
+        throw new DomainError(
+          `approval_rejected: ${rejectedNow.join(", ")}`,
+          "AGENT_APPROVAL_REJECTED",
+          409,
+        );
+      }
       const blocked = blockedApprovalTools(allowedTools ?? [], approvedNow);
       if (blocked.length > 0 && deps.taskStatus) {
         const won = await deps.taskStatus.parkForApproval(orgId, taskId, blocked);

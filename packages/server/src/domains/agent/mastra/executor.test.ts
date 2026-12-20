@@ -296,4 +296,24 @@ describe("createMastraExecutor", () => {
     ).rejects.toMatchObject({ code: "AGENT_CANCELLED" });
     expect(generateMock).not.toHaveBeenCalled();
   });
+
+  it("re-reads a rejection recorded during setup immediately before parking", async () => {
+    const parkForApproval = vi.fn(async () => true);
+    const rejectedTools = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(["generateLayoutDraft"]);
+    const executor = createMastraExecutor({
+      ...baseExecutorDeps(vi.fn()),
+      approvals: { approvedTools: vi.fn(async () => []), rejectedTools },
+      taskStatus: { parkForApproval },
+    });
+    await expect(
+      executor.execute("org-1", "orchestrate", "Draft", {
+        taskId: "task-1",
+        allowedTools: ["generateLayoutDraft"],
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_APPROVAL_REJECTED" });
+    expect(parkForApproval).not.toHaveBeenCalled();
+  });
 });

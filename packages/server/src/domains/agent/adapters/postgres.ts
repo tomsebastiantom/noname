@@ -207,6 +207,21 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return row ? mapTask(row) : null;
     },
 
+    async failActive(orgId, id, patch) {
+      const [row] = await db
+        .update(agentTasks)
+        .set(taskPatch(patch))
+        .where(
+          and(
+            eq(agentTasks.orgId, orgId),
+            eq(agentTasks.id, id),
+            inArray(agentTasks.status, ["pending", "running"]),
+          ),
+        )
+        .returning();
+      return row ? mapTask(row) : null;
+    },
+
     async heartbeat(orgId, id) {
       await db
         .update(agentTasks)
