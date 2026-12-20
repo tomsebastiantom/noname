@@ -537,35 +537,60 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
       // Raw SQL parameters go over the wire as-is, so timestamps are ISO strings (Postgres casts them).
       const nowIso = now.toISOString();
       const leaseIso = new Date(now.getTime() + leaseMs).toISOString();
-      // One statement, so the claim is atomic: SKIP LOCKED lets N workers take disjoint batches.
-      // The window ranks each tenant's due runs, so one tenant's backfill cannot own the batch; the
-      // outer select locks base rows (Postgres refuses FOR UPDATE on a windowed query).
+      // One statement, so the claim is atomic. The window ranks each tenant's due runs (oldest-due
+      // within a tenant); the locking select joins the base rows, orders by rank then due time,
+      // then applies LIMIT with FOR UPDATE SKIP LOCKED. Locking in the same select is what lets a
+      // second worker skip rows the first worker holds and still take the next ones — a LIMIT
+      // inside a nested id-list would make both workers skip the same top-N and miss that work.
       const result = await db.execute(sql`
         update workflow_runs set
           status = 'running',
           lease_token = ${token},
           lease_expires_at = ${leaseIso}
         where id in (
-          select id from workflow_runs
-          where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
-            and id in (
-              select id from (
-                select id,
-                       row_number() over (
-                         partition by org_id order by next_step_at asc, started_at asc
-                       ) as tenant_rank
-                from workflow_runs
-                where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
-              ) ranked
-              where ranked.tenant_rank <= ${perTenantCap}
-            )
-          order by next_step_at asc
+          select r.id
+          from (
+            select id,
+                   org_id,
+                   row_number() over (
+                     partition by org_id order by next_step_at asc, started_at asc
+                   ) as tenant_rank
+            from workflow_runs
+            where status = 'waiting' and next_step_at is not null and next_step_at <= ${nowIso}
+          ) ranked
+          join workflow_runs r on r.id = ranked.id
+          where ranked.tenant_rank <= ${perTenantCap}
+            -- Recheck the base row at lock time: under READ COMMITTED another sweeper may have
+            -- committed waiting -> running after the rank snapshot. Without these predicates
+            -- EvalPlanQual can accept the stale join and overwrite that worker's lease.
+            and r.status = 'waiting'
+            and r.next_step_at is not null
+            and r.next_step_at <= ${nowIso}
+          order by ranked.tenant_rank asc,
+                   r.next_step_at asc,
+                   r.started_at asc,
+                   ranked.org_id asc,
+                   r.id asc
           limit ${limit}
-          for update skip locked
+          for update of r skip locked
         )
         returning *
       `);
       return rawRows(result).map(toRunFromRaw);
+    },
+
+    async releaseClaim(orgId, id, leaseToken, resumeAt) {
+      const result = await db.execute(sql`
+        update workflow_runs set
+          status = 'waiting',
+          lease_token = null,
+          lease_expires_at = null,
+          next_step_at = ${resumeAt.toISOString()}
+        where id = ${id} and org_id = ${orgId}
+          and status = 'running' and lease_token = ${leaseToken}
+        returning id
+      `);
+      return rawRows(result).length > 0;
     },
 
     async claimRun(orgId, id, now, leaseMs) {

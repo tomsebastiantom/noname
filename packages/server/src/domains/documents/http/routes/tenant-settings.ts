@@ -1,5 +1,11 @@
 import { PERMISSIONS } from "@noname/auth";
-import { tenantSettingsRouteTable } from "@noname/contracts";
+import {
+  type AgentRuntimeOverrides,
+  type AgentRuntimePolicy,
+  agentPoliciesUpdateSchema,
+  agentRuntimePolicyUpdateSchema,
+  tenantSettingsRouteTable,
+} from "@noname/contracts";
 import type { Hono } from "hono";
 import type { TenantAuthConfig } from "../../../../kernel/documents/ports";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -30,12 +36,16 @@ export function mergeAgentPolicies(
           monthlyBudget?: number;
           actionsPerRun?: number;
           runsPerMinute?: number;
+          maxConcurrentRuns?: number;
+          burst?: number;
+          allowedModels?: string[];
+          allowedProviders?: string[];
         } | null
       >
     | undefined,
 ): StoredAgentPolicies | null {
   if (!incoming) return current ?? null;
-  const merged: Record<string, Record<string, number>> = { ...(current ?? {}) };
+  const merged: Record<string, Record<string, unknown>> = { ...(current ?? {}) };
   for (const [agentType, entry] of Object.entries(incoming)) {
     if (entry === null) {
       delete merged[agentType];
@@ -44,6 +54,39 @@ export function mergeAgentPolicies(
     merged[agentType] = { ...(merged[agentType] ?? {}), ...entry };
   }
   return merged as StoredAgentPolicies;
+}
+
+/**
+ * Merge the AR-F1 runtime policy: root fields merge like `agentBudget`, and the optional per-channel map merges
+ * per channel and per field (a `null` channel entry clears it) so a channel edit never erases another channel or
+ * the org's root limits.
+ */
+export function mergeAgentRuntimePolicy(
+  current: AgentRuntimePolicy | null | undefined,
+  incoming:
+    | (AgentRuntimeOverrides & {
+        channels?: Record<string, AgentRuntimeOverrides | null>;
+      })
+    | null
+    | undefined,
+): AgentRuntimePolicy | null {
+  if (incoming === undefined) return current ?? null;
+  if (incoming === null) return null;
+  const { channels: incomingChannels, ...fields } = incoming;
+  const merged: AgentRuntimePolicy = { ...(current ?? {}), ...fields };
+  if (incomingChannels) {
+    const channels: Record<string, AgentRuntimeOverrides> = { ...(current?.channels ?? {}) };
+    for (const [channel, entry] of Object.entries(incomingChannels)) {
+      if (entry === null) {
+        delete channels[channel];
+        continue;
+      }
+      channels[channel] = { ...(channels[channel] ?? {}), ...entry };
+    }
+    if (Object.keys(channels).length > 0) merged.channels = channels;
+    else delete merged.channels;
+  }
+  return merged;
 }
 
 export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
@@ -99,8 +142,18 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
           monthlyBudget?: number;
           actionsPerRun?: number;
           runsPerMinute?: number;
+          maxConcurrentRuns?: number;
+          burst?: number;
+          allowedModels?: string[];
+          allowedProviders?: string[];
         } | null
       >;
+      /** AR-F1 org runtime limits; `null` clears the policy, omitted preserves it. */
+      agentRuntimePolicy?:
+        | (AgentRuntimeOverrides & {
+            channels?: Record<string, AgentRuntimeOverrides | null>;
+          })
+        | null;
       auth?: {
         providers?: string[];
         idpIds?: Record<string, string>;
@@ -116,6 +169,26 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
         };
       };
     }>();
+    // Validate the AR-F1 fields before merging/writing: a rejected write leaves stored settings
+    // untouched and answers 400 instead of persisting a value that breaks the response contract.
+    let incomingAgentPolicies = body.agentPolicies;
+    if (incomingAgentPolicies !== undefined) {
+      const parsed = agentPoliciesUpdateSchema.safeParse(incomingAgentPolicies);
+      if (!parsed.success) {
+        return error(c, "Invalid agentPolicies payload", 400, "validation_error");
+      }
+      incomingAgentPolicies = parsed.data;
+    }
+    let incomingAgentRuntimePolicy = body.agentRuntimePolicy;
+    if (incomingAgentRuntimePolicy !== undefined) {
+      const parsed = agentRuntimePolicyUpdateSchema
+        .nullable()
+        .safeParse(incomingAgentRuntimePolicy);
+      if (!parsed.success) {
+        return error(c, "Invalid agentRuntimePolicy payload", 400, "validation_error");
+      }
+      incomingAgentRuntimePolicy = parsed.data;
+    }
     const current = await tenantSettings.get(orgId);
     // Extensions are installs now; this document must not be a second writer.
     if ("extensions" in (body as Record<string, unknown>)) {
@@ -151,7 +224,12 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
         : (current.agentBudget ?? null),
       // Two levels of merge (F4 D5): an agent type's entry merges over the stored one, so a panel editing `analyst`
       // cannot erase `ops`, and editing `runsPerMinute` cannot erase `monthlyBudget`. A `null` entry clears one type.
-      agentPolicies: mergeAgentPolicies(current.agentPolicies ?? null, body.agentPolicies),
+      agentPolicies: mergeAgentPolicies(current.agentPolicies ?? null, incomingAgentPolicies),
+      // AR-F1: root + per-channel runtime policy merge field by field; omitted preserves, null clears.
+      agentRuntimePolicy: mergeAgentRuntimePolicy(
+        current.agentRuntimePolicy,
+        incomingAgentRuntimePolicy,
+      ),
       auth: body.auth
         ? mergeAuthConfig(normalizeAuthConfig(current.auth), body.auth as Partial<TenantAuthConfig>)
         : current.auth,

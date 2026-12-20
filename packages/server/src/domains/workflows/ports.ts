@@ -363,6 +363,12 @@ export interface WorkflowRunStore {
    */
   claimRun(orgId: string, id: string, now: Date, leaseMs: number): Promise<WorkflowRunRow | null>;
   /**
+   * AR-F1: hand a claimed run back to `waiting` with a new due time when the shared limiter
+   * denied the advance. The lease-token CAS keeps a stale worker from releasing a run another
+   * worker has since reclaimed. Returns whether the release won.
+   */
+  releaseClaim(orgId: string, id: string, leaseToken: string, resumeAt: Date): Promise<boolean>;
+  /**
    * Move a non-terminal run to `cancelled` in one statement and return the row, or null when the run is
    * missing or already terminal. This is what makes cancel win against a concurrent advance: the loser's
    * `saveRun` is excluded by the terminal-status guard.

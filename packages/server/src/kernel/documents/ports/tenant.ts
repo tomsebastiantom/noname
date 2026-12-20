@@ -1,4 +1,4 @@
-import type { CommsProviderName } from "@noname/contracts";
+import type { AgentRuntimePolicy, CommsProviderName } from "@noname/contracts";
 import type { MediaRef } from "../refs";
 
 export interface TenantSeoConfig {
@@ -124,8 +124,18 @@ export interface TenantSettingsDTO {
       monthlyBudget?: number;
       actionsPerRun?: number;
       runsPerMinute?: number;
+      maxConcurrentRuns?: number;
+      burst?: number;
+      allowedModels?: string[];
+      allowedProviders?: string[];
     };
   } | null;
+  /**
+   * AR-F1: the tenant's org-wide runtime limits and optional per-channel overrides, stored in the same
+   * `tenant_settings` jsonb as the budget (no migration, one read path). Resolved with the per-agent
+   * `agentPolicies` runtime fields and the deployment's enterprise override by the runtime policy resolver.
+   */
+  agentRuntimePolicy?: AgentRuntimePolicy | null;
   /**
    * Enabled first-party extension bundles (e.g. "commerce"). This is tenant configuration, not a
    * deployment artifact: the client mounts these at boot and the server uses them for extension

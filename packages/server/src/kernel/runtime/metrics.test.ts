@@ -4,12 +4,20 @@ import {
   eventBusSubscriberFailures,
   observeHttpRequest,
   postCommitHookFailures,
+  recordAgentRunSpend,
   recordDatabaseProbe,
+  recordRuntimeBackoff,
+  recordRuntimeLeaseReclaims,
+  recordRuntimeLimiterDecision,
+  recordWorkflowResumeAdvance,
+  recordWorkflowResumeClaim,
+  recordWorkflowResumeSweep,
   registry,
   renderMetrics,
   resetMetricsForTests,
   retentionRowsDeleted,
   setQueueDepthCollector,
+  setQueueOldestAgeCollector,
   transitionRelayRepublished,
   webhookDeliveryOutcomes,
 } from "./metrics";
@@ -27,6 +35,7 @@ import { getRedisFanoutStatus } from "./redis-fanout-status";
 afterEach(() => {
   resetMetricsForTests();
   setQueueDepthCollector(() => Promise.resolve({}));
+  setQueueOldestAgeCollector(() => Promise.resolve({}));
 });
 
 async function scrape(): Promise<string> {
@@ -246,5 +255,60 @@ describe("exposition", () => {
     ).toHaveLength(1);
     expect(body.endsWith("\n")).toBe(true);
     expect(registry.contentType).toContain("text/plain");
+  });
+});
+
+describe("AR-F1 runtime fairness metrics", () => {
+  it("records limiter decisions, backoffs, claims, sweep/advance durations and lease reclaims", async () => {
+    recordRuntimeLimiterDecision({ scope: "agent_worker", decision: "denied", reason: "rate" });
+    recordRuntimeLimiterDecision({ scope: "agent_worker", decision: "allowed", reason: "ok" });
+    recordRuntimeBackoff("agent_worker", "rate");
+    recordWorkflowResumeClaim("org-a");
+    recordWorkflowResumeClaim("org-a");
+    recordWorkflowResumeSweep(0.25);
+    recordWorkflowResumeAdvance("resumed", 0.05);
+    recordWorkflowResumeAdvance("denied", 0.01);
+    recordRuntimeLeaseReclaims("workflow_run", 2);
+    recordRuntimeLeaseReclaims("workflow_run", 0);
+
+    const body = await scrape();
+    expect(
+      counterValue(
+        body,
+        'noname_runtime_limiter_decisions_total{scope="agent_worker",decision="denied",reason="rate"}',
+      ),
+    ).toBe(1);
+    expect(
+      counterValue(
+        body,
+        'noname_runtime_limiter_decisions_total{scope="agent_worker",decision="allowed",reason="ok"}',
+      ),
+    ).toBe(1);
+    expect(
+      counterValue(body, 'noname_runtime_backoff_total{scope="agent_worker",reason="rate"}'),
+    ).toBe(1);
+    expect(counterValue(body, 'noname_workflow_resume_claims_total{org="org-a"}')).toBe(2);
+    expect(body).toContain("noname_workflow_resume_sweep_seconds_count 1");
+    expect(body).toContain('noname_workflow_resume_advance_seconds_count{outcome="resumed"} 1');
+    expect(counterValue(body, 'noname_runtime_lease_reclaims_total{scope="workflow_run"}')).toBe(2);
+  });
+
+  it("records spend per run and per org", async () => {
+    recordAgentRunSpend({ orgId: "org-a", tokens: 120 });
+    recordAgentRunSpend({ orgId: "org-a", tokens: 300 });
+    recordAgentRunSpend({ orgId: "org-b", tokens: 40 });
+    const body = await scrape();
+    expect(counterValue(body, 'noname_agent_spend_tokens_total{org="org-a"}')).toBe(420);
+    expect(counterValue(body, 'noname_agent_spend_tokens_total{org="org-b"}')).toBe(40);
+    expect(body).toContain("noname_agent_run_tokens_count 3");
+  });
+
+  it("reports oldest queue job age from the supplied collector", async () => {
+    setQueueOldestAgeCollector(async () => ({ "{agent}": 12.5, "{eval}": null }));
+    const body = await scrape();
+    expect(counterValue(body, 'noname_bullmq_queue_oldest_job_age_seconds{queue="{agent}"}')).toBe(
+      12.5,
+    );
+    expect(body).not.toContain('noname_bullmq_queue_oldest_job_age_seconds{queue="{eval}"}');
   });
 });

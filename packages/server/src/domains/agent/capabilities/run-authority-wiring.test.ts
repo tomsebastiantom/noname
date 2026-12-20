@@ -76,7 +76,6 @@ describe("AR-B2 run authority wiring through the real handler tree", () => {
       () => new Date("2026-12-20T00:00:00.000Z"),
       undefined,
       undefined,
-      undefined,
       {
         runTree,
         agentTypeOf: async () => "site_builder",
@@ -141,7 +140,6 @@ describe("AR-B2 run authority wiring through the real handler tree", () => {
       storage(),
       undefined,
       () => new Date("2026-12-20T00:00:00.000Z"),
-      undefined,
       undefined,
       undefined,
       {

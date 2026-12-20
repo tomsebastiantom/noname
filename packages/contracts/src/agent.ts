@@ -380,24 +380,73 @@ export const agentKillSwitchListQuerySchema = z.strictObject({
 });
 
 /**
- * One agent's own policy, over and above the tenant's org-wide one (F4 D5).
+ * The runtime half of a tenant/agent policy (AR-F1): rate, concurrency and the model/provider ceiling.
+ *
+ * Every field is optional so an overlapping layer (org, agent, channel, enterprise) can name only what it changes;
+ * the resolver in `kernel/runtime/runtime-policy.ts` merges field by field. A missing list means "no extra ceiling",
+ * never "allow nothing" — the shipped default allows every model the deployment gateway already allows.
+ */
+export const agentRuntimeOverridesSchema = z.object({
+  /** Concurrent runs/advances allowed in this scope. The org's value is a hard ceiling; scope values nest inside it. */
+  maxConcurrentRuns: z.number().int().positive().optional(),
+  /** Sustained new runs per minute. */
+  runsPerMinute: z.number().int().positive().optional(),
+  /** Bucket capacity; omitted means `runsPerMinute` (the old fixed-window allowance as a burst). */
+  burst: z.number().int().positive().optional(),
+  /** `provider/model` specs allowed to run in this scope; omitted means the deployment allowlist is the only limit. */
+  allowedModels: z.array(z.string().trim().min(1)).min(1).optional(),
+  /** Model provider names allowed in this scope. */
+  allowedProviders: z.array(z.string().trim().min(1)).min(1).optional(),
+});
+
+export type AgentRuntimeOverrides = z.infer<typeof agentRuntimeOverridesSchema>;
+
+/**
+ * The tenant's org-wide runtime policy, plus optional per-channel overrides (`worker`, `workflow`, `mcp`).
+ *
+ * Stored in `tenant_settings.agentRuntimePolicy`. Per-agent overrides live beside the existing budget caps in
+ * `agentPolicies`; the enterprise/operator override is deployment env, never tenant-editable.
+ */
+export const agentRuntimePolicySchema = agentRuntimeOverridesSchema.extend({
+  channels: z.record(z.string().trim().min(1), agentRuntimeOverridesSchema).optional(),
+});
+
+export type AgentRuntimePolicy = z.infer<typeof agentRuntimePolicySchema>;
+
+/**
+ * The PUT body shape for the runtime-policy block. The whole block may be explicitly `null` to
+ * clear it (the route applies `.nullable()`), and individual per-channel entries may be `null` to
+ * clear that channel; root fields themselves are not nullable. An omitted block preserves the
+ * stored policy. Validating before the merge is what keeps an invalid value from being persisted
+ * and failing the response.
+ */
+export const agentRuntimePolicyUpdateSchema = agentRuntimeOverridesSchema.extend({
+  channels: z.record(z.string().trim().min(1), agentRuntimeOverridesSchema.nullable()).optional(),
+});
+
+/**
+ * One agent's own policy, over and above the tenant's org-wide one (F4 D5), plus the AR-F1 runtime fields.
  *
  * Stored in `tenant_settings.agentPolicies`, keyed by catalogue type — `tenant_settings` is a documents row, so a
  * policy is tenant configuration, not a schema change (**no migration**). Every field is optional: an omitted field
- * falls back, it does not disable the ceiling.
+ * falls back, it does not disable the ceiling or the runtime limit.
  */
-export const agentPolicySchema = z.object({
+export const agentPolicySchema = agentRuntimeOverridesSchema.extend({
   /** Tokens allowed for one run of this agent type. Falls back to the tenant's `agentBudget.runCeiling`. */
   runCeiling: z.number().int().positive().optional(),
   /** Tokens per period for runs of this type. Falls back to the tenant's `agentBudget.monthlyBudget`. */
   monthlyBudget: z.number().int().positive().optional(),
   /** Tool calls one run of this type may execute; crossing it stops the run with `action_ceiling`. */
   actionsPerRun: z.number().int().positive().optional(),
-  /** New runs of this type allowed per minute (fixed window). */
-  runsPerMinute: z.number().int().positive().optional(),
 });
 
 export type AgentPolicy = z.infer<typeof agentPolicySchema>;
+
+/** The PUT body shape for per-agent policy entries; a `null` entry clears that agent's overrides. */
+export const agentPoliciesUpdateSchema = z.record(
+  z.string().trim().min(1),
+  agentPolicySchema.nullable(),
+);
 
 /** The stored per-type policy map: catalogue type → that type's overrides. */
 export const agentPoliciesSchema = z.record(z.string(), agentPolicySchema);

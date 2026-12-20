@@ -6,7 +6,11 @@ import {
   createTenantSettingsService,
   resetTenantSettingsCacheForTests,
 } from "../../services/tenant-settings.service";
-import { mergeAgentPolicies, registerTenantSettingsRoutes } from "./tenant-settings";
+import {
+  mergeAgentPolicies,
+  mergeAgentRuntimePolicy,
+  registerTenantSettingsRoutes,
+} from "./tenant-settings";
 
 const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
 
@@ -347,5 +351,101 @@ describe("agentPolicies clear through the route (DEF-L37-1)", () => {
     const written = (await response.json()) as { data: { agentPolicies: unknown } };
     // `{}` is the empty merge result; the adapter's preserve rule keeps it rather than restoring the old map.
     expect(written.data.agentPolicies).toEqual({});
+  });
+});
+
+describe("AR-F1 agent runtime policy settings", () => {
+  it("merges root fields and per-channel entries field by field", () => {
+    const merged = mergeAgentRuntimePolicy(
+      {
+        maxConcurrentRuns: 4,
+        runsPerMinute: 6,
+        channels: { worker: { maxConcurrentRuns: 1, runsPerMinute: 2 } },
+      },
+      {
+        runsPerMinute: 10,
+        allowedModels: ["openai/gpt-4o-mini"],
+        channels: { mcp: { maxConcurrentRuns: 3 }, worker: { runsPerMinute: 5 } },
+      },
+    );
+    expect(merged).toEqual({
+      maxConcurrentRuns: 4,
+      runsPerMinute: 10,
+      allowedModels: ["openai/gpt-4o-mini"],
+      channels: {
+        worker: { maxConcurrentRuns: 1, runsPerMinute: 5 },
+        mcp: { maxConcurrentRuns: 3 },
+      },
+    });
+    expect(mergeAgentRuntimePolicy(merged, undefined)).toEqual(merged);
+    expect(mergeAgentRuntimePolicy(merged, { channels: { mcp: null } })?.channels).toEqual({
+      worker: { maxConcurrentRuns: 1, runsPerMinute: 5 },
+    });
+    expect(mergeAgentRuntimePolicy(merged, null)).toBeNull();
+  });
+
+  it("stores the org runtime policy through the settings route and preserves it on unrelated writes", async () => {
+    const tenantSettings = realTenantSettings();
+    const routes = app(tenantSettings);
+    const response = await put(routes, {
+      agentRuntimePolicy: {
+        maxConcurrentRuns: 3,
+        runsPerMinute: 12,
+        burst: 4,
+        allowedProviders: ["openai"],
+        channels: { worker: { runsPerMinute: 3 } },
+      },
+    });
+    expect(response.status).toBe(200);
+    const written = (await response.json()) as {
+      data: { agentRuntimePolicy: unknown; agentPolicies: unknown };
+    };
+    expect(written.data.agentRuntimePolicy).toEqual({
+      maxConcurrentRuns: 3,
+      runsPerMinute: 12,
+      burst: 4,
+      allowedProviders: ["openai"],
+      channels: { worker: { runsPerMinute: 3 } },
+    });
+
+    const unrelated = await put(routes, { locales: ["en-US", "de-DE"] });
+    expect(unrelated.status).toBe(200);
+    const after = (await unrelated.json()) as { data: { agentRuntimePolicy: unknown } };
+    expect(after.data.agentRuntimePolicy).toEqual(written.data.agentRuntimePolicy);
+  });
+
+  it("clears the runtime policy with PUT null and reads it back as null", async () => {
+    const tenantSettings = realTenantSettings({
+      agentRuntimePolicy: { maxConcurrentRuns: 3, runsPerMinute: 12 },
+    });
+    const routes = app(tenantSettings);
+
+    const cleared = await put(routes, { agentRuntimePolicy: null });
+    expect(cleared.status).toBe(200);
+    const written = (await cleared.json()) as { data: { agentRuntimePolicy: unknown } };
+    expect(written.data.agentRuntimePolicy).toBeNull();
+
+    const read = await routes.request("/tenant_settings/default", { method: "GET" });
+    expect(
+      ((await read.json()) as { data: { agentRuntimePolicy: unknown } }).data.agentRuntimePolicy,
+    ).toBeNull();
+  });
+
+  it("rejects invalid runtime policy values before writing and leaves the stored policy alone", async () => {
+    const tenantSettings = settings({
+      agentRuntimePolicy: { maxConcurrentRuns: 3, runsPerMinute: 12 },
+    });
+    const routes = app(tenantSettings);
+
+    const invalid = await put(routes, { agentRuntimePolicy: { maxConcurrentRuns: 0 } });
+    expect(invalid.status).toBe(400);
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
+    expect(tenantSettings.get).not.toHaveBeenCalled();
+
+    const invalidAgent = await put(routes, {
+      agentPolicies: { analyst: { runsPerMinute: -2 } },
+    });
+    expect(invalidAgent.status).toBe(400);
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
   });
 });

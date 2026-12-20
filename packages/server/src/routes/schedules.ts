@@ -14,6 +14,7 @@ import { createSchedulesDomain } from "../domains/schedules";
 import { createScheduleStore } from "../domains/schedules/adapters/postgres-store";
 import type { ScheduleHandler } from "../domains/schedules/definitions";
 import type { TenantDirectoryService } from "../domains/tenant-registry/ports";
+import { recordRuntimeLeaseReclaims } from "../kernel/runtime/metrics";
 import { checkRetentionThresholds } from "../platform/retention-thresholds";
 
 /** The two workflow services the schedule handlers drive (resume parked runs, purge expired history). */
@@ -93,6 +94,7 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
           new Date(Date.now() - deps.agentStaleAfterMs),
           50,
         );
+        recordRuntimeLeaseReclaims("agent_task", reclaimed.length);
         // Reclaimed work is claimable again but not queued by the flip itself: enqueue it, or it sits `pending` forever.
         for (const task of reclaimed) {
           await enqueueAgentTask({

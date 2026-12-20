@@ -132,9 +132,14 @@ export const evalJobFailures = new client.Counter({
 
 /** Last database probe result, written by the `/ready` handler so the gauge reflects a real check. */
 /** Metrics registry state: the last database probe result and the queue-depth collector injected at composition. */
-const metricsState: { lastDatabaseOk: boolean; queueDepthCollector: QueueDepthCollector | null } = {
+const metricsState: {
+  lastDatabaseOk: boolean;
+  queueDepthCollector: QueueDepthCollector | null;
+  queueOldestAgeCollector: QueueOldestAgeCollector | null;
+} = {
   lastDatabaseOk: false,
   queueDepthCollector: null,
+  queueOldestAgeCollector: null,
 };
 
 export function recordDatabaseProbe(ok: boolean): void {
@@ -227,6 +232,13 @@ export function setQueueDepthCollector(collector: QueueDepthCollector): void {
   metricsState.queueDepthCollector = collector;
 }
 
+/** Oldest waiting/delayed job age per BullMQ queue, supplied by the same collector owner as depth. */
+type QueueOldestAgeCollector = () => Promise<Record<string, number | null>>;
+
+export function setQueueOldestAgeCollector(collector: QueueOldestAgeCollector): void {
+  metricsState.queueOldestAgeCollector = collector;
+}
+
 new client.Gauge({
   name: "noname_bullmq_queue_depth",
   help: "Jobs in a BullMQ queue by state.",
@@ -239,6 +251,20 @@ new client.Gauge({
       for (const [state, count] of Object.entries(states)) {
         this.set({ queue, state }, count);
       }
+    }
+  },
+});
+
+new client.Gauge({
+  name: "noname_bullmq_queue_oldest_job_age_seconds",
+  help: "Age since creation of the oldest waiting/delayed job in a BullMQ queue (delayed age is queue age, not time until due; approximate from the first 50 ascending jobs).",
+  labelNames: ["queue"] as const,
+  registers: [registry],
+  async collect() {
+    if (!metricsState.queueOldestAgeCollector) return;
+    const ages = await metricsState.queueOldestAgeCollector();
+    for (const [queue, age] of Object.entries(ages)) {
+      if (age !== null) this.set({ queue }, age);
     }
   },
 });
@@ -466,6 +492,108 @@ export function recordAgentApprovalDecision(input: {
 }
 
 // ---------------------------------------------------------------- render
+
+// ------------------------------------------------- AR-F1 tenant fairness / limiter
+
+const runtimeLimiterDecisions = new client.Counter({
+  name: "noname_runtime_limiter_decisions_total",
+  help: "Tenant runtime limiter acquire/check decisions by scope, decision and denial reason.",
+  labelNames: ["scope", "decision", "reason"] as const,
+  registers: [registry],
+});
+
+export function recordRuntimeLimiterDecision(input: {
+  scope: string;
+  decision: "allowed" | "denied";
+  reason: string;
+}): void {
+  runtimeLimiterDecisions.inc({
+    scope: input.scope,
+    decision: input.decision,
+    reason: input.reason,
+  });
+}
+
+const runtimeBackoffs = new client.Counter({
+  name: "noname_runtime_backoff_total",
+  help: "Jobs/runs/backlog items delayed, requeued or answered 429/503 by the runtime limiter, by scope and reason.",
+  labelNames: ["scope", "reason"] as const,
+  registers: [registry],
+});
+
+export function recordRuntimeBackoff(scope: string, reason: string): void {
+  runtimeBackoffs.inc({ scope, reason });
+}
+
+const workflowResumeSweepDuration = new client.Histogram({
+  name: "noname_workflow_resume_sweep_seconds",
+  help: "Duration of one workflow resume sweep tick.",
+  buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300],
+  registers: [registry],
+});
+
+export function recordWorkflowResumeSweep(seconds: number): void {
+  workflowResumeSweepDuration.observe(Math.max(0, seconds));
+}
+
+const workflowResumeAdvanceDuration = new client.Histogram({
+  name: "noname_workflow_resume_advance_seconds",
+  help: "Time to advance one claimed workflow run during a resume sweep, by outcome.",
+  labelNames: ["outcome"] as const,
+  buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30],
+  registers: [registry],
+});
+
+export function recordWorkflowResumeAdvance(
+  outcome: "resumed" | "failed" | "denied",
+  seconds: number,
+): void {
+  workflowResumeAdvanceDuration.observe({ outcome }, Math.max(0, seconds));
+}
+
+const workflowResumeClaims = new client.Counter({
+  name: "noname_workflow_resume_claims_total",
+  help: "Workflow runs claimed by the resume sweep, by tenant org.",
+  labelNames: ["org"] as const,
+  registers: [registry],
+});
+
+export function recordWorkflowResumeClaim(orgId: string): void {
+  workflowResumeClaims.inc({ org: orgId });
+}
+
+const runtimeLeaseReclaims = new client.Counter({
+  name: "noname_runtime_lease_reclaims_total",
+  help: "Expired leases reclaimed after a crash, by lease scope.",
+  labelNames: ["scope"] as const,
+  registers: [registry],
+});
+
+export function recordRuntimeLeaseReclaims(scope: string, count: number): void {
+  if (count > 0) runtimeLeaseReclaims.inc({ scope }, count);
+}
+
+const agentSpendTokens = new client.Counter({
+  name: "noname_agent_spend_tokens_total",
+  help: "Tokens spent by completed agent runs, by tenant org.",
+  labelNames: ["org"] as const,
+  registers: [registry],
+});
+
+const agentRunTokens = new client.Histogram({
+  name: "noname_agent_run_tokens",
+  help: "Tokens spent by one completed agent run.",
+  buckets: [0, 100, 500, 1000, 5000, 10_000, 50_000, 150_000, 1_000_000],
+  registers: [registry],
+});
+
+export function recordAgentRunSpend(input: { orgId: string; tokens: number }): void {
+  // Completed runs only: failed/parked runs still have their actual usage in the A1 budget ledger,
+  // but this product metric is the spend of runs that completed.
+  const tokens = Math.max(0, input.tokens);
+  agentSpendTokens.inc({ org: input.orgId }, tokens);
+  agentRunTokens.observe(tokens);
+}
 
 export async function renderMetrics(): Promise<string> {
   return registry.metrics();

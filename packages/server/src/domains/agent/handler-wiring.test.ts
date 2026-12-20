@@ -95,7 +95,6 @@ describe("agent task run-tree wiring (AR-B1)", () => {
       () => new Date("2026-12-19T12:00:00.000Z"),
       undefined,
       undefined,
-      undefined,
       {
         runTree: recordingRunTree(created),
         agentTypeOf: async () => "site_builder",
@@ -143,7 +142,6 @@ describe("agent task run-tree wiring (AR-B1)", () => {
       () => new Date("2026-12-19T12:00:00.000Z"),
       undefined,
       undefined,
-      undefined,
       {
         runTree: {
           async create() {
@@ -177,7 +175,6 @@ describe("agent task run-tree wiring (AR-B1)", () => {
       storage,
       undefined,
       () => new Date("2026-12-19T12:00:00.000Z"),
-      undefined,
       undefined,
       undefined,
       { runTree: recordingRunTree(created), agentTypeOf: async () => "site_builder" },

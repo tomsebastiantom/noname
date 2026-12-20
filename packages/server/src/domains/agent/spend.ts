@@ -13,9 +13,15 @@ import {
   AGENT_CATALOGUE,
   type AgentPolicies,
   type AgentPolicy,
+  type AgentRuntimePolicy,
   type ResolvedAgentPolicy,
 } from "@noname/contracts";
 import { ValidationError } from "../../kernel/errors/domain-error";
+import {
+  defaultRuntimePolicy,
+  type EnterpriseRuntimeOverride,
+  resolveRuntimeLimits,
+} from "../../kernel/runtime/runtime-policy";
 
 export type { AgentPolicies, AgentPolicy, ResolvedAgentPolicy } from "@noname/contracts";
 
@@ -159,13 +165,36 @@ export function resolveAgentPolicy(input: {
   /** The tenant's org-wide policy, already resolved (SRV-EX-09). */
   orgPolicy: AgentBudgetPolicy;
   defaults?: { actionsPerRun?: number; runsPerMinute?: number };
+  /** AR-F1: the org runtime block, per-channel overrides and enterprise override (same resolver as the limiter). */
+  agentRuntimePolicy?: AgentRuntimePolicy | null;
+  enterprise?: EnterpriseRuntimeOverride | null;
+  channel?: string | null;
 }): ResolvedAgentPolicy {
   const own: AgentPolicy | undefined = input.stored?.[input.agentType];
+  const runtimeDefaults = input.defaults?.runsPerMinute
+    ? {
+        ...defaultRuntimePolicy(),
+        runsPerMinute: input.defaults.runsPerMinute,
+        burst: input.defaults.runsPerMinute,
+      }
+    : undefined;
+  const runtime = resolveRuntimeLimits({
+    settings: {
+      agentPolicies: input.stored ?? null,
+      agentRuntimePolicy: input.agentRuntimePolicy ?? null,
+    },
+    agentType: input.agentType,
+    channel: input.channel ?? null,
+    enterprise: input.enterprise ?? null,
+    ...(runtimeDefaults ? { defaults: runtimeDefaults } : {}),
+  });
   return {
     runCeiling: own?.runCeiling ?? input.orgPolicy.runCeiling,
     monthlyBudget: own?.monthlyBudget ?? input.orgPolicy.monthlyBudget,
     actionsPerRun: own?.actionsPerRun ?? input.defaults?.actionsPerRun ?? DEFAULT_ACTIONS_PER_RUN,
-    runsPerMinute: own?.runsPerMinute ?? input.defaults?.runsPerMinute ?? DEFAULT_RUNS_PER_MINUTE,
+    // The limiter enforces both an org bucket and a scope bucket; the effective sustained rate is
+    // the lower of the two, so the projection reports what the limiter can actually admit.
+    runsPerMinute: Math.min(runtime.org.runsPerMinute, runtime.scope.runsPerMinute),
   };
 }
 
@@ -178,6 +207,9 @@ export function resolveAgentPolicy(input: {
 export function resolveAgentPolicies(input: {
   stored?: AgentPolicies | null;
   orgPolicy: AgentBudgetPolicy;
+  agentRuntimePolicy?: AgentRuntimePolicy | null;
+  enterprise?: EnterpriseRuntimeOverride | null;
+  channel?: string | null;
 }): Record<string, ResolvedAgentPolicy> {
   const resolved: Record<string, ResolvedAgentPolicy> = {};
   for (const entry of AGENT_CATALOGUE) {
@@ -185,6 +217,11 @@ export function resolveAgentPolicies(input: {
       agentType: entry.type,
       stored: input.stored ?? null,
       orgPolicy: input.orgPolicy,
+      ...(input.agentRuntimePolicy !== undefined
+        ? { agentRuntimePolicy: input.agentRuntimePolicy }
+        : {}),
+      ...(input.enterprise !== undefined ? { enterprise: input.enterprise } : {}),
+      ...(input.channel !== undefined ? { channel: input.channel } : {}),
     });
   }
   return resolved;

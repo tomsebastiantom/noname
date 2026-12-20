@@ -1,11 +1,11 @@
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { resolveRuntimeLimits, resolveRuntimePolicy } from "../../kernel/runtime/runtime-policy";
 
 // `create` enqueues; the queue is Redis-backed and irrelevant to the policy decision under test.
 vi.mock("./queue", () => ({ enqueueAgentTask: vi.fn(async () => {}) }));
 
 import type { AgentTaskStorage } from "./ports";
-import { createFixedWindowLimiter } from "./rate-limit";
 import { createAgentService } from "./service";
 import {
   budgetStateFor,
@@ -71,6 +71,65 @@ describe("resolveAgentPolicy", () => {
     // Every catalogue type has a resolved policy, so the budget endpoint can publish the whole map.
     expect(Object.keys(policies).sort()).toEqual(AGENT_CATALOGUE.map((e) => e.type).sort());
   });
+
+  it("reports the same rate the shared limiter resolves (org root, channel, enterprise)", () => {
+    const agentRuntimePolicy = {
+      runsPerMinute: 20,
+      channels: { worker: { runsPerMinute: 15 } },
+    };
+    const resolved = resolveAgentPolicy({
+      agentType: "analyst",
+      stored: {},
+      orgPolicy,
+      agentRuntimePolicy,
+      channel: "worker",
+    });
+    const limiter = resolveRuntimePolicy({
+      settings: { agentPolicies: {}, agentRuntimePolicy },
+      agentType: "analyst",
+      channel: "worker",
+    });
+    expect(resolved.runsPerMinute).toBe(15);
+    expect(resolved.runsPerMinute).toBe(limiter.runsPerMinute);
+
+    const withEnterprise = resolveAgentPolicy({
+      agentType: "analyst",
+      stored: {},
+      orgPolicy,
+      agentRuntimePolicy,
+      enterprise: { runsPerMinute: 30 },
+      channel: "worker",
+    });
+    const enterpriseLimiter = resolveRuntimePolicy({
+      settings: { agentPolicies: {}, agentRuntimePolicy },
+      agentType: "analyst",
+      channel: "worker",
+      enterprise: { runsPerMinute: 30 },
+    });
+    expect(withEnterprise.runsPerMinute).toBe(enterpriseLimiter.runsPerMinute);
+    expect(withEnterprise.runsPerMinute).toBe(30);
+  });
+
+  it("reports the org-capped rate when a per-agent override raises above the org root", () => {
+    const agentRuntimePolicy = { runsPerMinute: 10 };
+    const stored = { analyst: { runsPerMinute: 100 } };
+    const resolved = resolveAgentPolicy({
+      agentType: "analyst",
+      stored,
+      orgPolicy,
+      agentRuntimePolicy,
+      channel: "worker",
+    });
+    const limits = resolveRuntimeLimits({
+      settings: { agentPolicies: stored, agentRuntimePolicy },
+      agentType: "analyst",
+      channel: "worker",
+    });
+    expect(resolved.runsPerMinute).toBe(10);
+    expect(resolved.runsPerMinute).toBe(
+      Math.min(limits.org.runsPerMinute, limits.scope.runsPerMinute),
+    );
+  });
 });
 
 describe("the action ceiling", () => {
@@ -103,21 +162,35 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
         runsPerMinute: 2,
       }),
       agentTypeOf: async () => "analyst",
+      runtime: { checkRate: vi.fn(async () => ({ ok: true as const })) },
       ...overrides,
     } as never;
   }
 
-  it("refuses the third run in the same minute for one agent type with a 429", async () => {
+  it("refuses a run the shared runtime limiter denies, with a 429 and the retry-after", async () => {
     const storage = storageSpy();
-    // A limiter whose window never resets, so the second and third calls are inside the same minute.
-    const limiter = createFixedWindowLimiter(60_000, () => 1_000);
-    const service = createAgentService(storage, budgetDeps(), () => new Date(), undefined, limiter);
-
-    await service.create("org-1", { type: "orchestrate", prompt: "a", registeredAgentId: "a-1" });
-    await service.create("org-1", { type: "orchestrate", prompt: "b", registeredAgentId: "a-1" });
+    const checkRate = vi.fn(async () => ({
+      ok: false as const,
+      reason: "rate" as const,
+      retryAfterMs: 2_500,
+    }));
+    const service = createAgentService(
+      storage,
+      budgetDeps({ runtime: { checkRate } }),
+      () => new Date(),
+    );
     await expect(
-      service.create("org-1", { type: "orchestrate", prompt: "c", registeredAgentId: "a-1" }),
-    ).rejects.toMatchObject({ code: "AGENT_RATE_LIMITED", httpStatus: 429 });
+      service.create("org-1", { type: "orchestrate", prompt: "a", registeredAgentId: "a-1" }),
+    ).rejects.toMatchObject({
+      code: "AGENT_RATE_LIMITED",
+      httpStatus: 429,
+      details: { agentType: "analyst", retryAfterMs: 2_500 },
+    });
+    // The admission check is read-only: the worker's acquire is the one consumption.
+    expect(checkRate).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "org-1", agentType: "analyst", channel: "worker" }),
+    );
+    expect(storage.create).not.toHaveBeenCalled();
   });
 
   it("refuses a run of a type whose own monthly budget is spent, even when the org has room", async () => {

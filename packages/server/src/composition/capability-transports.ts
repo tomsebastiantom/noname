@@ -3,6 +3,7 @@ import { type CapabilityRegistry, registerCapabilityRoutes } from "../domains/ca
 import type { ExternalConnectionService } from "../domains/external-connections/service";
 import { createMcpRoutes, MCP_ENDPOINT_PATH } from "../domains/mcp";
 import type { TenantSettingsService } from "../kernel/documents/ports";
+import type { TenantRuntimeLimiter } from "../kernel/runtime/redis-limiter";
 import type { AgentCapabilityWiring } from "./agent-capabilities";
 
 /**
@@ -20,6 +21,7 @@ export function mountCapabilityTransports(
     tenantSettings: Pick<TenantSettingsService, "get">;
     isExtensionInstalled: (orgId: string, extension: string) => Promise<boolean>;
     externalConnections: ExternalConnectionService;
+    runtime?: Pick<TenantRuntimeLimiter, "acquire">;
   },
 ): void {
   const capabilityRoutes = new Hono();
@@ -41,6 +43,7 @@ export function mountCapabilityTransports(
       audit: input.wiring.audit,
       externalConnections: input.externalConnections,
       runAuthority: input.wiring.agent.runAuthority,
+      ...(input.runtime ? { runtime: input.runtime } : {}),
     }),
   );
 }

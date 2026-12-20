@@ -391,19 +391,45 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
 
     async claimDueRuns(now, limit, leaseMs, perTenantCap = 20) {
       const claimed: WorkflowRunRow[] = [];
-      const perOrg = new Map<string, number>();
+      // Rank due runs per org (oldest due first) and take rank 1 from every org, then rank 2, ...
+      // The same round-robin order the Postgres claim uses, so one tenant's backfill cannot own
+      // the batch while another tenant has due work.
+      const byOrg = new Map<string, WorkflowRunRow[]>();
       for (const entry of runs) {
-        if (claimed.length >= limit) break;
         if (entry.status !== "waiting" || entry.nextStepAt === null || entry.nextStepAt > now) {
           continue;
         }
-        const taken = perOrg.get(entry.orgId) ?? 0;
-        if (taken >= perTenantCap) continue;
-        perOrg.set(entry.orgId, taken + 1);
-        entry.status = "running";
-        entry.leaseToken = randomUUID();
-        entry.leaseExpiresAt = new Date(now.getTime() + leaseMs);
-        claimed.push(entry);
+        const list = byOrg.get(entry.orgId) ?? [];
+        list.push(entry);
+        byOrg.set(entry.orgId, list);
+      }
+      const orgs = [...byOrg.keys()].sort();
+      for (const list of byOrg.values()) {
+        list.sort(
+          (a, b) =>
+            (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0) ||
+            a.startedAt.getTime() - b.startedAt.getTime(),
+        );
+      }
+      for (let rank = 0; rank < perTenantCap && claimed.length < limit; rank += 1) {
+        const batch = orgs
+          .map((orgId) => byOrg.get(orgId)?.[rank])
+          .filter((entry): entry is WorkflowRunRow => entry !== undefined);
+        // Match the Postgres order inside one rank: due time, start time, org, id.
+        batch.sort(
+          (a, b) =>
+            (a.nextStepAt?.getTime() ?? 0) - (b.nextStepAt?.getTime() ?? 0) ||
+            a.startedAt.getTime() - b.startedAt.getTime() ||
+            a.orgId.localeCompare(b.orgId) ||
+            a.id.localeCompare(b.id),
+        );
+        for (const entry of batch) {
+          if (claimed.length >= limit) break;
+          entry.status = "running";
+          entry.leaseToken = randomUUID();
+          entry.leaseExpiresAt = new Date(now.getTime() + leaseMs);
+          claimed.push(entry);
+        }
       }
       return claimed;
     },
@@ -420,6 +446,22 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
       entry.leaseToken = randomUUID();
       entry.leaseExpiresAt = new Date(now.getTime() + leaseMs);
       return entry;
+    },
+
+    async releaseClaim(orgId, id, leaseToken, resumeAt) {
+      const entry = runs.find(
+        (candidate) =>
+          candidate.orgId === orgId &&
+          candidate.id === id &&
+          candidate.status === "running" &&
+          candidate.leaseToken === leaseToken,
+      );
+      if (!entry) return false;
+      entry.status = "waiting";
+      entry.leaseToken = null;
+      entry.leaseExpiresAt = null;
+      entry.nextStepAt = resumeAt;
+      return true;
     },
 
     async findChildRun(orgId, parentRunId, parentStepId) {

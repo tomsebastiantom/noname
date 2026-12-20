@@ -44,6 +44,7 @@ import {
 } from "../../../kernel/errors/domain-error";
 import { retryOnUniqueViolation } from "../../../kernel/errors/postgres-errors";
 import { createPostgresOutboxStore } from "../../../kernel/outbox/adapters/postgres";
+import type { PlatformAdminStore } from "../../platform-admin/ports";
 import { SnapshotEvents } from "../events";
 import {
   contentCollections,
@@ -64,7 +65,6 @@ import {
 } from "./content-admin";
 import { type DocumentRow, mapDocumentRow } from "./document-row";
 import { createPlatformAdminDocumentMethods } from "./platform-admin";
-import type { PlatformAdminStore } from "../../platform-admin/ports";
 
 /** The actor who published, when the announcement carries one (SRV-CX-03: the version records who, not only what). */
 function publishedByActor(payload: unknown): string | null {
@@ -103,6 +103,12 @@ export function mergeTenantSettingsData(
     // Same rule as `agentBudget` (F4 D5): an unrelated settings write that omits the key must not delete a tenant's
     // per-agent caps. Stored in this document's jsonb — no migration.
     agentPolicies: data.agentPolicies ?? existingData.agentPolicies ?? null,
+    // AR-F1: omitted preserves; an explicit null is the clear primitive and must not fall back to the
+    // stored row (the route's PUT null means "clear", not "unchanged").
+    agentRuntimePolicy:
+      data.agentRuntimePolicy === undefined
+        ? (existingData.agentRuntimePolicy ?? null)
+        : data.agentRuntimePolicy,
     // Same preserve rule as the key: an unrelated writer (auth, branding, integrations) that
     // omits `extensions` must not silently disable the tenant's extensions.
     extensions: data.extensions ?? existingData.extensions ?? [],
@@ -123,19 +129,19 @@ export type DocumentStorageWithListQueries = DocumentStorage &
     | "listPlatformAdminVersions"
     | "withPlatformAdminTransaction"
   > & {
-  listFormRows(
-    orgId: string,
-    page: { limit: number; position: readonly [string, string] | null },
-  ): Promise<Array<DocumentDTO & { cursorUpdatedAt: string }>>;
-  /**
-   * Workflow token management list: `workflow_token` rows ordered by the record's displayed
-   * `createdAt` DESC and token id (`key`) DESC, with a self-contained keyset cursor.
-   */
-  listWorkflowTokenRows(
-    orgId: string,
-    page: { limit: number; position: readonly [string, string] | null },
-  ): Promise<Array<DocumentDTO & { cursorCreatedAt: string }>>;
-};
+    listFormRows(
+      orgId: string,
+      page: { limit: number; position: readonly [string, string] | null },
+    ): Promise<Array<DocumentDTO & { cursorUpdatedAt: string }>>;
+    /**
+     * Workflow token management list: `workflow_token` rows ordered by the record's displayed
+     * `createdAt` DESC and token id (`key`) DESC, with a self-contained keyset cursor.
+     */
+    listWorkflowTokenRows(
+      orgId: string,
+      page: { limit: number; position: readonly [string, string] | null },
+    ): Promise<Array<DocumentDTO & { cursorCreatedAt: string }>>;
+  };
 
 export function createPostgresDocumentStorage(db: Database): DocumentStorageWithListQueries {
   return {
@@ -1206,10 +1212,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
     async findDocumentsWithDataMentioning(orgId, needle, page) {
       if (!needle.trim()) return [];
       const pattern = `%${needle}%`;
-      const conditions = [
-        eq(documents.orgId, orgId),
-        sql`${documents.data}::text LIKE ${pattern}`,
-      ];
+      const conditions = [eq(documents.orgId, orgId), sql`${documents.data}::text LIKE ${pattern}`];
       if (page.fromId) conditions.push(gte(documents.id, page.fromId));
       const rows = await db
         .select()
@@ -1559,6 +1562,14 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
       typeof data.agentPolicies === "object" &&
       !Array.isArray(data.agentPolicies)
         ? (data.agentPolicies as TenantSettingsDTO["agentPolicies"])
+        : null,
+    // Read defensively like `agentPolicies`: a hand-edited jsonb row is the only validator between the
+    // document and the policy resolver.
+    agentRuntimePolicy:
+      data.agentRuntimePolicy &&
+      typeof data.agentRuntimePolicy === "object" &&
+      !Array.isArray(data.agentRuntimePolicy)
+        ? (data.agentRuntimePolicy as TenantSettingsDTO["agentRuntimePolicy"])
         : null,
     extensions: Array.isArray(data.extensions)
       ? data.extensions.filter((value): value is string => typeof value === "string")

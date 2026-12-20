@@ -2,7 +2,11 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
-import { agentExecutorBudget, createAgentExecutorsForServer } from "./composition/agent-executors";
+import {
+  agentExecutorBudget,
+  agentModelSpecs,
+  createAgentExecutorsForServer,
+} from "./composition/agent-executors";
 import { createWorkflowAgentStep } from "./composition/agent-step";
 import { createAgentTaskCompletedHook } from "./composition/agent-task-notify";
 import { createAgentTerminalWakeHook } from "./composition/agent-wake";
@@ -13,6 +17,7 @@ import { mountExternalConnections } from "./composition/external-connections";
 import { createFormContactPort } from "./composition/form-contact";
 import { createCapabilityHandlerRunTree } from "./composition/run-tree";
 import { createRuntimeComposition } from "./composition/runtime";
+import { createRuntimeLimits } from "./composition/runtime-limits";
 import { createSecretStore } from "./composition/secrets";
 import { mountSignupSurface } from "./composition/signup";
 import { createTraceStoreForServer } from "./composition/trace-store";
@@ -499,6 +504,8 @@ export async function createApp(): Promise<Hono> {
   // One storage instance serves the agent domain and the executor's approval gate (SRV-EX-08).
   const agentTaskStorage = createPostgresAgentTaskStorage(db);
   const traceStore = createTraceStoreForServer();
+  const runtimeLimits = createRuntimeLimits(docs.service.tenantSettings);
+  registerShutdownTask("runtime-limits", () => runtimeLimits.close());
 
   const agentExecutor = createAgentExecutorsForServer({
     db,
@@ -552,6 +559,8 @@ export async function createApp(): Promise<Hono> {
     audiences: audiences.service,
     documentAccess: storage,
     runTree: handlerRunTree,
+    runtimeLimits: runtimeLimits.limiter,
+    configuredModels: agentModelSpecs(),
     workerHooks: {
       onTaskTerminal: createAgentTerminalWakeHook(),
       onTaskCompleted: createAgentTaskCompletedHook(notifications.service.notify),
@@ -848,6 +857,7 @@ export async function createApp(): Promise<Hono> {
     runTree: handlerRunTree,
     agentStep,
     traces: traceStore,
+    runtime: runtimeLimits.limiter,
   });
   app.route("/api/workflows", workflows.routes);
 
@@ -910,6 +920,7 @@ export async function createApp(): Promise<Hono> {
     tenantSettings: docs.service.tenantSettings,
     isExtensionInstalled,
     externalConnections,
+    runtime: runtimeLimits.limiter,
   });
 
   // ---- Forms (RFC-FORM-001) -------------------------------------------------
