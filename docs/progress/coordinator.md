@@ -416,6 +416,25 @@ admin shell all rendered. Live MCP: created external connection with grant `form
 API/browser (park → approval → resume → parent advance → trace spans), F1 SLO tuning/fresh harness
 (SLO-F1-4 FAIL, SLO-F1-1 unstable), final `pnpm -r build`/pre-existing check baseline decision.
 
+### Wave 10 — 2026-12-20 (live two-agent workflow acceptance walk)
+
+Ran the merged stack locally (`pnpm dev:stack`, ready 63.2s) against shared Debian infra. Created
+and published workflow `live-two-agent-walk` (`562927fb…`): `draft` agent site_builder, `translate`
+agent localization, `done` end. Started run `786cdc8f…` via API. Child `a85caf05…` parked
+`awaiting_approval` (generateLayoutDraft + generateContentDraft); human approved both; child
+resumed/completed (model `openai/gpt-4o-mini`, task tokens 5780, layout draft
+`4b9e12e7…`, product content proposal validation-refused); parent woke and advanced to translate.
+Child `2af4ead3…` parked for generateTranslatedContentDraft; approved; resumed/completed (tokens
+3815; product translation validation-refused). Parent `status=done`, stepCount 2. Shared parent
+budget envelope `c71f547f…` spent 8151 = 4336 (site_builder planner) + 3815 (localization);
+children point at parent envelope; run_refs child caps narrowed by agent type; trace
+`898ee7f9…` has **23 ClickHouse spans** across parent+children (`agent`, `agent-step`,
+`agent-wake`, `iteration`, `model_attempt`, `tool_call`; real 19:49:39–19:53:23 timings).
+`ACCEPTANCE-MATRIX.md` maps §7 criteria and A–F rows to evidence and residuals. Build
+`pnpm -r build` exit 0. Remaining recorded boundaries: approval spans + workflow run-level span,
+live chain fixture-only, cost unknown, F1 SLOs not met (SLO-F1-4 fail/SLO-F1-1 unstable, no scale
+claim), pre-existing `verify` blockers. Goal closure decision after reading current goal.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
