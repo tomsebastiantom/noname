@@ -390,6 +390,32 @@ Main workspaces: waves 1–8 built. Remaining objective work: SLO tuning/rerun (
 limits), live app/browser walks (workflow agent step, MCP connection flow, model provider parity),
 pre-existing repo-wide `verify`/check baseline decisions, final goal closure.
 
+### Wave 9 — 2026-12-20 (AR-C2-live live-model eval parity + first live stack/MCP walk; lane L77)
+
+**AR-C2-live (lane L77 -> merged `3928e347`, tag `l77-merged`; HEAD `383db76d`, review fix on
+`267ec38e`, base `4181fa50`):** typed agent prompts now receive bounded tenant vocabulary
+(registered content type names + enabled/default locales, names only, envelope-safe, per-list
+budget reserve, safe storage-failure fallback, truncated explanation); site_builder/localization
+briefs corrected (no invented types/locales, one content draft in requested/default locale, no
+per-enabled-locale drafts unless asked; localization maps language to enabled locale, one
+translated update per missing entry); false `readContentInventory` claims removed. Reviews:
+standards PASS + spec PASS, shared P2 conditional-wording fallback fixed at `383db76d` → deltas
+PASS. Fixture 13/13 unchanged (`first-slice@1.2.0`). **Live golden on merged main:** real
+provider gpt-4o-mini, run `d60bd2de-7d43-4b90-afa9-d58b47b1bbd6`, **2/2 passed** (site-builder
+7/7, localization 7/7; tokens 4366/3733, latency 6.6s/4.1s; cost unknown); chain is fixture-only.
+
+**First live stack walk (local API/edge/client against shared infra):** `pnpm dev:stack` ready
+63.2s; health 200, tenant-resolve org `404294781938761764`. Browser: storefront, login as admin,
+admin shell all rendered. Live MCP: created external connection with grant `forms.render` (201),
+`tools/list` returned only `forms.render`, `forms.submit` → 403 JSON-RPC -32002, DELETE → revoked
+200, subsequent `tools/list` → `[]` (default deny). Evidence `WALK-AR-LIVE-2026-12-20.md`.
+
+**Coordinator on final `3928e347`:** full `pnpm test` **1024 files passed | 27 skipped (1051);
+7031 tests passed | 121 skipped (7152); exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval` fixture
+13/13. Remaining before goal closure: live two-agent workflow value-slice walk through running
+API/browser (park → approval → resume → parent advance → trace spans), F1 SLO tuning/fresh harness
+(SLO-F1-4 FAIL, SLO-F1-1 unstable), final `pnpm -r build`/pre-existing check baseline decision.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;

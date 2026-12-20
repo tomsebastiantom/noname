@@ -82,6 +82,14 @@ Coordinator on final merged main `6f3021a6`: full `pnpm test` **1016 files passe
 smoke remains the pre-review evidence above (failing golden assertions); no Mastra references
 remain in packages/lockfile.
 
+**Post-C2 live parity (L77, merged `3928e347`):** tenant vocabulary (registered content types +
+enabled/default locales, names only, envelope-safe, bounded) is injected into typed agent prompts,
+the site_builder/localization briefs were corrected to stop inventing types/locales and stop
+producing per-enabled-locale drafts, and live golden re-run on merged main passed **2/2**
+(`site-builder.golden` 7/7 assertions, `localization.golden` 7/7; gpt-4o-mini; run
+`d60bd2de-7d43-4b90-afa9-d58b47b1bbd6`; cost unknown). Chain remains fixture-only. See
+`WALK-AR-LIVE-2026-12-20.md`.
+
 ## Not proved / environment limit
 
 - Live provider smoke failed golden assertions (tool-selection/draft duplication); no passing live parity
