@@ -234,6 +234,9 @@ export const CONTRACTED_DOMAINS = [
   // Platform admin registry (L31, 2026-12-17): every JSON responder — the platform-only management
   // routes and the signed-in manifest — validates through platformAdminRouteTable descriptors.
   "packages/server/src/domains/platform-admin",
+  // External connections (AR-B3, 2026-12-20): the four own-connection responders (create, list,
+  // revoke, grant replace) parse their payloads through the externalConnection* response descriptors.
+  "packages/server/src/domains/external-connections",
 ] as const;
 
 /** A JSON responder that bypasses the envelope helpers: `c.json({...})` where the argument is not an error body. */

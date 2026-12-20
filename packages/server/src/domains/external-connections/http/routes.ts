@@ -1,12 +1,19 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { ValidationError } from "../../../kernel/errors/domain-error";
+import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { requireAuthenticatedActor } from "../../auth/http/middleware";
 import type { ExternalConnectionService } from "../service";
+import {
+  externalConnectionCreateResponseSchema,
+  externalConnectionDtoOf,
+  externalConnectionListResponseSchema,
+  externalConnectionResponseSchema,
+} from "./contract";
 
 const createBodySchema = z.object({
   label: z.string(),
@@ -89,13 +96,28 @@ export function registerExternalConnectionRoutes(
       ...(body.grants !== undefined ? { grants: body.grants } : {}),
     });
     // The token is returned here once; it is never stored in plaintext and never appears in list/revoke responses.
-    return created(c, { connection: result.connection, token: result.token });
+    return created(
+      c,
+      parseWire(
+        externalConnectionCreateResponseSchema,
+        { connection: externalConnectionDtoOf(result.connection), token: result.token },
+        "external connection",
+      ),
+    );
   });
 
   routes.get("/", async (c) => {
     const owner = await requireOwner(c, deps.membership);
     if (owner instanceof Response) return owner;
-    return ok(c, { connections: await deps.service.list(owner.orgId, owner.userId) });
+    const connections = await deps.service.list(owner.orgId, owner.userId);
+    return ok(
+      c,
+      parseWire(
+        externalConnectionListResponseSchema,
+        { connections: connections.map(externalConnectionDtoOf) },
+        "external connections",
+      ),
+    );
   });
 
   routes.put("/:id/grants", async (c) => {
@@ -114,7 +136,14 @@ export function registerExternalConnectionRoutes(
       grants: body.grants,
     });
     if (!connection) return notFound(c, "External connection not found");
-    return ok(c, { connection });
+    return ok(
+      c,
+      parseWire(
+        externalConnectionResponseSchema,
+        { connection: externalConnectionDtoOf(connection) },
+        "external connection",
+      ),
+    );
   });
 
   routes.delete("/:id", async (c) => {
@@ -124,6 +153,13 @@ export function registerExternalConnectionRoutes(
     if (!connectionId) return notFound(c, "External connection not found");
     const connection = await deps.service.revoke(owner.orgId, owner.userId, connectionId);
     if (!connection) return notFound(c, "External connection not found");
-    return ok(c, { connection });
+    return ok(
+      c,
+      parseWire(
+        externalConnectionResponseSchema,
+        { connection: externalConnectionDtoOf(connection) },
+        "external connection",
+      ),
+    );
   });
 }

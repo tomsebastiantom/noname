@@ -47,8 +47,14 @@ from the verified token, never from a body/query/header; every operation is scop
   `{connection, token}` (201). `grants` may be omitted/empty.
 - `GET /` — own connections only, including grants/status/expiry/revocation, never the token or hash.
 - `PUT /:id/grants` — owner replaces the explicit grant list `{grants: string[]}`. This is how a
-  grant is added or removed; a revoked connection is refused (409), another user's connection is 404.
+grant is added or removed; a revoked connection is refused (409), another user's connection is 404.
 - `DELETE /:id` — owner revokes; idempotent (first `revoked_at` wins); another user's connection is 404.
+
+All four responders validate their payloads through `parseWire` against the
+`externalConnection*ResponseSchema` descriptors (`http/contract.ts`), with dates projected to ISO
+strings by `externalConnectionDtoOf`. The `external-connections` domain is listed in
+`CONTRACTED_DOMAINS`, so a future route in this domain without a parsed response fails the contract
+census before it can reach a client.
 
 Grant validation (create and replace) rejects malformed/wildcard names, unknown capabilities,
 `internal`-only exposure, a required permission the user does not currently hold, and a capability
