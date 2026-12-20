@@ -396,3 +396,10 @@ Coordinator final `be64f260`: full `pnpm test` **1016 files passed | 25 skipped;
 passed | 112 skipped; exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval` 13/0/0; embedded PG B3
 4/4 migration exit 0. Shared Postgres/live MCP walk owed. Next wave: AR-C2 parity/cutover/removal
 of Mastra or AR-F1 fairness; remaining objective includes live infra walks when Debian host returns.
+
+**Shared infrastructure restored 2026-12-20:** Debian host reachable; Postgres migrations 0018/0019
+applied and DB suites (run-tree + external-connections) **69/69 passed** on shared DB; ClickHouse
+migrations 0003/0004 applied (head 0004), `agent:eval --store=clickhouse` 13/0/0, 13 result rows
+read back; trace_observations ReplacingMergeTree verified. See
+`WALK-SHARED-INFRA-2026-12-20.md`. Live browser/product walks, live provider/C2 parity, F1
+fairness/SLO remain.

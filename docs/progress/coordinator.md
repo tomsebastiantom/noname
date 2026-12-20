@@ -324,6 +324,20 @@ full run and passed alone and on full rerun — pre-existing timing flake, untou
 unreachable). AR-B3 recorded BUILT (walk owed) — `WALK-AR-B3.md`. Next wave: AR-C2 parity/cutover/
 removal of Mastra and/or AR-F1 fairness/SLO harness; remaining objective includes live infra walks.
 
+### Shared infrastructure restored — 2026-12-20
+
+Debian k3s host `192.168.2.16` became reachable again (ping/22/6443/30432/30124); `pnpm infra
+status` reports all services reachable. **Postgres:** `pnpm --filter @noname/server db:migrate`
+exit 0 (0018 + 0019 applied); with real `DATABASE_URL`, `vitest run packages/server/src/domains/
+run-tree packages/server/src/domains/external-connections` → **10 files, 69 tests passed**.
+**ClickHouse:** `pnpm clickhouse:migrate` applied 0003_trace_observations + 0004_agent_eval_results;
+`--status` head=0004 applied 4/4 pending none; `pnpm agent:eval --store=clickhouse` (env loaded)
+passed=13 failed=0 error=0; `SELECT count()` on `app.agent_eval_results` = 13 rows (latest run
+a02f4037-831d-4f78-9f2c-41e7717dd3b3); `trace_observations` engine ReplacingMergeTree, eval table
+MergeTree. Evidence: `docs/2026-12-19/WALK-SHARED-INFRA-2026-12-20.md`. This closes the shared
+DB/CH proof owed by A1/B1/B3/E1/E2/D1/C1; live product/browser walks, live provider/ C2 parity, F1
+fairness/SLO, and final VERIFIED statuses remain.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
