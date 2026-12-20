@@ -1,4 +1,8 @@
 import type { Hono } from "hono";
+// Register the agent-eval metric families on the shared registry that /metrics serves.
+// The CLI is a separate short-lived process, so without this the `noname_agent_eval_*`
+// instruments would never be present in a scraped server/worker process.
+import "../domains/agent-eval/metrics";
 import {
   getClickHouseReadiness,
   getClickHouseSchemaStatus,
