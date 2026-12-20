@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentGenerationInvalidError } from "../../ai-generation/errors";
+import { createPermissiveAgentCapabilityRuntime } from "../capabilities/fixtures";
 import type { MastraExecutorDeps } from "./executor";
 import { runMockOrchestrate, scriptForCatalogueType } from "./mock-orchestrate";
 import { parseOrchestrateOutput } from "./orchestrate-output";
@@ -129,6 +130,7 @@ function mockDeps(): MastraExecutorDeps {
     runtime: {
       define: vi.fn(async (_orgId, def) => def),
     },
+    capabilities: createPermissiveAgentCapabilityRuntime(),
   } as unknown as MastraExecutorDeps;
 }
 

@@ -69,6 +69,15 @@ export interface AgentKillSwitchGuard {
 export interface AgentRunDeps {
   runTree?: HandlerRunTree;
   agentTypeOf?: (orgId: string, registeredAgentId: string | null) => Promise<string | null>;
+  /**
+   * AR-B2: the agent's resolved tool allowlist (`resolveRunAllowedTools`: registration ∩
+   * catalogue). The run-tree authority narrows the internal capability snapshot to it, so a
+   * registration that removes a tool also removes its capability from the run's ceiling.
+   */
+  runToolsOf?: (
+    orgId: string,
+    registeredAgentId: string | null,
+  ) => Promise<readonly string[] | null>;
 }
 
 export function createAgentService(
@@ -190,6 +199,9 @@ export function createAgentService(
           : [];
         const delegator =
           audit?.actorType === "human" ? audit.actorId : (audit?.onBehalfOf ?? undefined);
+        const allowedTools = runDeps.runToolsOf
+          ? await runDeps.runToolsOf(orgId, registeredAgentId)
+          : null;
         await runDeps.runTree.create({
           orgId,
           runId: entity.id,
@@ -206,6 +218,7 @@ export function createAgentService(
           permissions,
           agentType,
           registeredAgentId,
+          ...(allowedTools !== null ? { allowedTools } : {}),
         });
       }
       const saved = await storage.create(orgId, {

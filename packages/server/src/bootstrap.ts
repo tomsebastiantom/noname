@@ -1,6 +1,7 @@
 import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
 import { warmBootCaches } from "./composition/boot-warm";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { createFormContactPort } from "./composition/form-contact";
@@ -32,9 +33,7 @@ import { createPostgresAudienceMemberRowSource } from "./domains/audiences/read-
 import { createAuthDomain, createAuthorization } from "./domains/auth/composition";
 import {
   capabilityEntries,
-  createCapabilityIdempotencyStore,
   createCapabilityRegistry,
-  createEvidenceCapabilityAudit,
   registerCapabilityRoutes,
 } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
@@ -138,8 +137,8 @@ import {
   startAggregateTransitionDefinitionRelay,
 } from "./routes/metrics-collectors";
 import { mountNotificationRoutes } from "./routes/notifications";
-import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformAdminRoutes } from "./routes/platform-admin";
+import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { createSchedules } from "./routes/schedules";
 import { createTenantDirectory } from "./routes/tenant-directory";
@@ -430,6 +429,7 @@ export async function createApp(): Promise<Hono> {
     registry: capabilities,
     tenantSettings: docs.service.tenantSettings,
   });
+  const capabilityWiring = createAgentCapabilityWiring(db, evidence.service, isExtensionInstalled);
 
   // The checkout port: the integration layer's `checkout.create` operation (the same Stripe binding commerce uses), so
   // there is one provider path. `available` is the publish gate's probe — the tenant's connected Stripe binding.
@@ -525,6 +525,9 @@ export async function createApp(): Promise<Hono> {
       approvals: agentTaskStorage,
       // Parking and resuming a run that waits for a person (SRV-EX-08).
       taskStatus: agentTaskStorage,
+      // AR-B2: the first-slice agent tools execute through the shared internal capability seam
+      // (stored run_refs actor/run, shared authority read, idempotency and audit).
+      capabilities: capabilityWiring.agent,
     }),
   });
 
@@ -901,17 +904,15 @@ export async function createApp(): Promise<Hono> {
   // The shared documents storage supplies the reserved admin_* rows, version history and op log.
   mountPlatformAdminRoutes(app, { storage, extensionInstalls });
 
-  // One store and one audit sink for both transports: the MCP call and the HTTP call must use the
-  // same idempotency table and write the same evidence action (F3).
-  const capabilityIdempotency = createCapabilityIdempotencyStore(db);
-  const capabilityAudit = createEvidenceCapabilityAudit((input) => evidence.service.audit(input));
+  // One store and one audit sink for both transports (F3); creation lives with the agent capability
+  // wiring so the internal seam shares the same idempotency table and evidence action.
   const capabilityRoutes = new Hono();
   registerCapabilityRoutes(
     capabilityRoutes,
     capabilities,
     docs.service.tenantSettings,
-    capabilityIdempotency,
-    { isExtensionInstalled, audit: capabilityAudit },
+    capabilityWiring.idempotency,
+    { isExtensionInstalled, audit: capabilityWiring.audit },
   );
 
   app.route("/api/capabilities", capabilityRoutes);
@@ -921,9 +922,9 @@ export async function createApp(): Promise<Hono> {
     createMcpRoutes({
       registry: capabilities,
       tenantSettings: docs.service.tenantSettings,
-      idempotency: capabilityIdempotency,
+      idempotency: capabilityWiring.idempotency,
       isExtensionInstalled,
-      audit: capabilityAudit,
+      audit: capabilityWiring.audit,
     }),
   );
 

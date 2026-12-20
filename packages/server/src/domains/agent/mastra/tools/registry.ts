@@ -17,6 +17,8 @@ import type { DeliveryRowSource } from "../../../notifications/read-delivery-row
 import type { DatasetRegistry } from "../../../reports/ports";
 import type { StateMachineRuntime } from "../../../runtime/ports";
 import type { SecretsService } from "../../../secrets/ports";
+import { agentCapabilityTool } from "../../capabilities/first-slice";
+import type { AgentCapabilityRuntime } from "../../capabilities/runtime";
 import type { AgentCollabRuntime } from "../../collab/agent-collab-runtime";
 import type { AgentDraftSink } from "../../tools";
 import type { ArtifactCollector } from "../artifacts";
@@ -25,18 +27,14 @@ import {
   createGenerateAudienceDraftTool,
   createGenerateRedirectMapDraftTool,
   createGenerateTemplateDraftTool,
-  createGenerateTranslatedContentDraftTool,
 } from "./agents/draft-tools";
 import { createReadExternalSiteTool } from "./agents/read-external-site";
 import { READ_TOOLS } from "./agents/read-tools";
-import { createGenerateContentDraftTool } from "./generate-content-draft";
-import { createGenerateLayoutDraftTool } from "./generate-layout-draft";
 import { createGenerateStateMachineDraftTool } from "./generate-state-machine-draft";
 import { createListFolderDocumentsTool } from "./list-folder-documents";
 import { createNangoTriggerTool } from "./nango-trigger";
 import { createPatchLayoutDraftTool } from "./patch-layout-draft";
 import { createReadAnalyticsTool } from "./read-analytics";
-import { createReadDocumentTool } from "./read-document";
 import { createUpdateDraftFieldTool } from "./update-draft-field";
 
 /**
@@ -79,6 +77,12 @@ export interface AgentToolDeps {
    * port is missing refuses with `read_port_unavailable` rather than pretending to read nothing.
    */
   reads?: AgentToolReadPorts;
+  /**
+   * AR-B2: the shared capability invocation seam (authority read, idempotency, audit, extension
+   * gate) plus the stored-run resolver for the five first-slice agent tools. Absent, those tools
+   * refuse with `capability_runtime_unavailable` and execute no handler — never a bypass path.
+   */
+  capabilities?: AgentCapabilityRuntime;
 }
 
 /** Ports the shared read tools draw on. Every one is already org-scoped at the call. */
@@ -130,17 +134,15 @@ function proposalScope(scope: AgentToolScope) {
 export const AGENT_TOOL_IMPLEMENTATIONS: Record<string, AgentToolFactory> = {
   // ---- reads -----------------------------------------------------------------------------------------------------
   readAnalytics: (deps, scope) => createReadAnalyticsTool(deps.analytics, scope.orgId),
-  readDocument: (deps, scope) =>
-    createReadDocumentTool(
-      { storage: deps.documents, authorization: deps.authorization, runContext: scope.runContext },
-      scope.orgId,
-    ),
+  // AR-B2: the first-slice tools are capability definitions. These entries are the derived Mastra
+  // adapter; handlers, authorization, idempotency and audit run through invokeCapabilityForRun.
+  readDocument: (deps, scope) => agentCapabilityTool("readDocument", deps, scope),
   listFolderDocuments: (deps, scope) =>
     createListFolderDocumentsTool(
       { storage: deps.documents, authorization: deps.authorization, runContext: scope.runContext },
       scope.orgId,
     ),
-  readContentInventory: (deps, scope) => READ_TOOLS.readContentInventory(deps, scope),
+  readContentInventory: (deps, scope) => agentCapabilityTool("readContentInventory", deps, scope),
   readActivityTypes: (deps, scope) => READ_TOOLS.readActivityTypes(deps, scope),
   readReportDataset: (deps, scope) => READ_TOOLS.readReportDataset(deps, scope),
   readOrders: (deps, scope) => READ_TOOLS.readOrders(deps, scope),
@@ -150,16 +152,8 @@ export const AGENT_TOOL_IMPLEMENTATIONS: Record<string, AgentToolFactory> = {
   // The migration agent's one external read (L43): a bounded, enveloped outline through the tenant's connected source.
   readExternalSite: createReadExternalSiteTool,
   // ---- proposals -------------------------------------------------------------------------------------------------
-  generateLayoutDraft: (deps, scope) =>
-    createGenerateLayoutDraftTool(
-      { aiPipeline: deps.aiPipeline, ...proposalScope(scope) },
-      scope.orgId,
-    ),
-  generateContentDraft: (deps, scope) =>
-    createGenerateContentDraftTool(
-      { aiPipeline: deps.aiPipeline, documents: deps.documents, ...proposalScope(scope) },
-      scope.orgId,
-    ),
+  generateLayoutDraft: (deps, scope) => agentCapabilityTool("generateLayoutDraft", deps, scope),
+  generateContentDraft: (deps, scope) => agentCapabilityTool("generateContentDraft", deps, scope),
   generateStateMachineDraft: (deps, scope) =>
     createGenerateStateMachineDraftTool(
       { aiPipeline: deps.aiPipeline, ...proposalScope(scope) },
@@ -180,17 +174,7 @@ export const AGENT_TOOL_IMPLEMENTATIONS: Record<string, AgentToolFactory> = {
       scope.orgId,
     ),
   generateTranslatedContentDraft: (deps, scope) =>
-    createGenerateTranslatedContentDraftTool(
-      {
-        aiPipeline: deps.aiPipeline,
-        documents: deps.documents,
-        content: deps.content,
-        authorization: deps.authorization,
-        runContext: scope.runContext,
-        ...proposalScope(scope),
-      },
-      scope.orgId,
-    ),
+    agentCapabilityTool("generateTranslatedContentDraft", deps, scope),
   generateRedirectMapDraft: (deps, scope) =>
     createGenerateRedirectMapDraftTool(
       { aiPipeline: deps.aiPipeline, ...proposalScope(scope) },
@@ -301,7 +285,10 @@ export const DEFAULT_TOOL_IDS = [
 ] as const;
 
 /** The shared read tools, in one module. */
-export const sharedReadModule = agentModule(["*"], Object.keys(READ_TOOLS));
+export const sharedReadModule = agentModule(
+  ["*"],
+  [...Object.keys(READ_TOOLS), "readContentInventory"],
+);
 
 /** The shared propose tools, in one module: every draft kind the six agents propose. */
 export const sharedProposeModule = agentModule(

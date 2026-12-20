@@ -38,6 +38,7 @@ export {
   type CapabilityRegistration,
   type CapabilityRegistry,
   capabilityEntries,
+  combineCapabilityRegistries,
   createCapabilityRegistry,
   normalizeCapabilityName,
 } from "./registry";

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AuthorizationPort } from "../../../../kernel/auth/ports";
 import { documentRow } from "../../../documents/test-helpers";
+import { createReadDocumentHandler } from "../../capabilities/definitions/read-document";
 import type { AgentRunContext } from "../context";
 import { createListFolderDocumentsTool } from "./list-folder-documents";
-import { createReadDocumentTool } from "./read-document";
 import { createUpdateDraftFieldTool } from "./update-draft-field";
 
 const runContext: AgentRunContext = {
@@ -38,13 +38,13 @@ function mockCollabRuntime() {
   };
 }
 
-describe("createReadDocumentTool", () => {
+describe("createReadDocumentHandler", () => {
   it("returns document payload when agent has Keto view access", async () => {
     const doc = {
       ...documentRow("doc-1", "page"),
       data: { title: "About us" },
     };
-    const tool = createReadDocumentTool(
+    const handler = createReadDocumentHandler(
       {
         storage: {
           findDocumentById: vi.fn(async () => doc),
@@ -56,7 +56,7 @@ describe("createReadDocumentTool", () => {
       "org-1",
     );
 
-    const result = await tool.execute?.({ documentId: "doc-1" }, {} as never);
+    const result = await handler({ documentId: "doc-1" });
     expect(result).toMatchObject({
       found: true,
       document: expect.objectContaining({
@@ -67,7 +67,7 @@ describe("createReadDocumentTool", () => {
   });
 
   it("returns forbidden when Keto denies view", async () => {
-    const tool = createReadDocumentTool(
+    const handler = createReadDocumentHandler(
       {
         storage: {
           findDocumentById: vi.fn(async () => documentRow("doc-1", "page")),
@@ -79,12 +79,12 @@ describe("createReadDocumentTool", () => {
       "org-1",
     );
 
-    const result = await tool.execute?.({ documentId: "doc-1" }, {} as never);
+    const result = await handler({ documentId: "doc-1" });
     expect(result).toEqual({ allowed: false, reason: "forbidden", documentId: "doc-1" });
   });
 
   it("returns found=false for other org documents", async () => {
-    const tool = createReadDocumentTool(
+    const handler = createReadDocumentHandler(
       {
         storage: {
           findDocumentById: vi.fn(async () => ({
@@ -98,7 +98,7 @@ describe("createReadDocumentTool", () => {
       "org-1",
     );
 
-    const result = await tool.execute?.({ documentId: "doc-1" }, {} as never);
+    const result = await handler({ documentId: "doc-1" });
     expect(result).toEqual({ found: false, documentId: "doc-1" });
   });
 
@@ -115,7 +115,7 @@ describe("createReadDocumentTool", () => {
       }
       return false;
     });
-    const tool = createReadDocumentTool(
+    const handler = createReadDocumentHandler(
       {
         storage: {
           findDocumentById: vi.fn(async () => doc),
@@ -134,7 +134,7 @@ describe("createReadDocumentTool", () => {
       "org-1",
     );
 
-    const result = await tool.execute?.({ documentId: "layout-home" }, {} as never);
+    const result = await handler({ documentId: "layout-home" });
     expect(result).toMatchObject({
       found: true,
       document: expect.objectContaining({ id: "layout-home", type: "layout" }),

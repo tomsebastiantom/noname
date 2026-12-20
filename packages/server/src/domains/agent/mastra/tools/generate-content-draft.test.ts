@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { createMockProvider } from "../../../ai-generation/providers";
 import { createAIPipeline } from "../../../ai-generation/service";
 import { contentValidator, prepareContentWrite } from "../../../documents";
+import { createGenerateContentDraftHandler } from "../../capabilities/definitions/generate-content-draft";
 import type { AgentDraftProposal } from "../../draft/ports";
 import { createArtifactCollector } from "../artifacts";
 import { createTokenAccumulator } from "../context";
-import { createGenerateContentDraftTool } from "./generate-content-draft";
 
 /**
  * OBS-WE-1 — a content draft must be proposed in the shape the write path takes.
@@ -48,7 +48,7 @@ function fakeStorage(
 
 function contentDraftTool(storage = fakeStorage()) {
   const proposals: AgentDraftProposal[] = [];
-  const tool = createGenerateContentDraftTool(
+  const handler = createGenerateContentDraftHandler(
     {
       // The no-credential double, injected so the test does not depend on this host's provider credentials.
       aiPipeline: createAIPipeline({
@@ -64,17 +64,17 @@ function contentDraftTool(storage = fakeStorage()) {
     },
     "org-1",
   );
-  return { tool, proposals, storage };
+  return { tool: handler, proposals, storage };
 }
 
 describe("generateContentDraft under the mock provider (OBS-WE-1)", () => {
   it("proposes a draft the content write pipeline accepts", async () => {
     const { tool, proposals, storage } = contentDraftTool();
 
-    const result = await tool.execute?.(
-      { prompt: "Create a landing page for the yoga store", contentType: "page" },
-      {} as never,
-    );
+    const result = await tool({
+      prompt: "Create a landing page for the yoga store",
+      contentType: "page",
+    });
 
     // The parent returned `{ proposed: false, reason: "invalid_output", problems: [locale-map errors] }`.
     expect(result).toMatchObject({ status: "draft", kind: "content", contentType: "page" });
@@ -117,10 +117,11 @@ describe("generateContentDraft under the mock provider (OBS-WE-1)", () => {
   it("answers in the locale the call asked for, so a per-locale draft validates too", async () => {
     const { tool, proposals } = contentDraftTool();
 
-    const result = await tool.execute?.(
-      { prompt: "Créer une page d'accueil", contentType: "page", locale: "fr-FR" },
-      {} as never,
-    );
+    const result = await tool({
+      prompt: "Créer une page d'accueil",
+      contentType: "page",
+      locale: "fr-FR",
+    });
 
     expect(result).toMatchObject({ status: "draft", locale: "fr-FR" });
     expect(proposals[0]?.payload).toMatchObject({
@@ -132,7 +133,7 @@ describe("generateContentDraft under the mock provider (OBS-WE-1)", () => {
   it("writes the tenant's default locale when the call names none", async () => {
     const { tool, proposals } = contentDraftTool(fakeStorage({ locale: "fr-FR" }));
 
-    await tool.execute?.({ prompt: "Créer une page", contentType: "page" }, {} as never);
+    await tool({ prompt: "Créer une page", contentType: "page" });
 
     expect(proposals[0]?.payload).toMatchObject({ locale: "fr-FR" });
   });

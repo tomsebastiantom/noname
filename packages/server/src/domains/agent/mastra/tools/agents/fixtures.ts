@@ -3,6 +3,7 @@ import { AGENT_CATALOGUE } from "@noname/contracts";
 import type { DocumentStorage } from "../../../../../kernel/documents/ports";
 import { ContractError } from "../../../../../kernel/errors/domain-error";
 import type { AIPipeline } from "../../../../ai-generation";
+import { createPermissiveAgentCapabilityRuntime } from "../../../capabilities/fixtures";
 import type { AgentCollabRuntime } from "../../../collab/agent-collab-runtime";
 import { createArtifactCollector } from "../../artifacts";
 import { type AgentActorGrant, createTokenAccumulator } from "../../context";
@@ -287,6 +288,8 @@ export function fixtureToolDeps(overrides: Partial<AgentToolDeps> = {}): AgentTo
       broadcastAgentTask: async () => undefined,
     } as unknown as AgentToolDeps["layoutCollabRooms"],
     reads: fixtureReadPorts(),
+    // AR-B2: the fixture runtime allows the first-slice capability seam without a database.
+    capabilities: createPermissiveAgentCapabilityRuntime(),
     ...overrides,
   };
 }

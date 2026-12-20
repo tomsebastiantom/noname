@@ -6,6 +6,7 @@ import type { AgentGenerationInput, AgentGenerationTarget } from "../../../../ai
 import { agentSystemPrompt } from "../../../../ai-generation/prompts/agent-system";
 import type { ActivityTypeRegistry } from "../../../../audiences/activity-rules";
 import type { DatasetRegistry, ReportDataset } from "../../../../reports/ports";
+import { MAX_READ_WINDOW_DAYS } from "../../../capabilities/read-policy";
 import type { AgentDraftProposal } from "../../../draft/ports";
 import { resolveRunAllowedTools } from "../../../run-tools";
 import { resolveActiveTools } from "../../guards";
@@ -21,7 +22,6 @@ import {
   fixtureToolScope,
 } from "./fixtures";
 import { opsModule } from "./ops";
-import { MAX_READ_WINDOW_DAYS } from "./read-tools";
 
 /**
  * The ops agent (F4 §10) — the follow-up loop.

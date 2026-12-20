@@ -21,6 +21,7 @@ import { createAgentRoutes } from "./http/api";
 import { createAgentKillSwitchService } from "./kill-switch/service";
 import type { AgentProvisionerPort } from "./ports";
 import { createAgentRegistryService } from "./registry-service";
+import { resolveRunAllowedTools } from "./run-tools";
 import { createAgentService } from "./service";
 import {
   type AgentBudgetPolicy,
@@ -189,6 +190,18 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     if (!row) return null;
     return agentCatalogueEntry(row.agentType ?? row.slug)?.type ?? null;
   };
+  /** AR-B2: the agent's resolved tool allowlist (registration ∩ catalogue), for run authority. */
+  const runToolsOf = async (orgId: string, registeredAgentId: string | null) => {
+    if (!registeredAgentId) return null;
+    const row = await registryStorage.findById(orgId, registeredAgentId);
+    if (!row) return null;
+    const catalogue = agentCatalogueEntry(row.agentType ?? row.slug);
+    return resolveRunAllowedTools({
+      registeredTools: row.allowedTools,
+      catalogueTools: catalogue?.tools ?? null,
+      catalogueType: catalogue?.type ?? null,
+    });
+  };
   // The budget guard (org policy + warn) only exists when the tenant settings and audit sink are
   // wired; run identity resolves agentTypeOf separately, so a missing evidence sink never drops the
   // run's catalogue type or the per-agent envelope.
@@ -231,7 +244,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     killSwitch,
     undefined,
     undefined,
-    { ...(deps.runTree ? { runTree: deps.runTree } : {}), agentTypeOf },
+    { ...(deps.runTree ? { runTree: deps.runTree, runToolsOf } : {}), agentTypeOf },
   );
   const registry = createAgentRegistryService({
     storage: registryStorage,
