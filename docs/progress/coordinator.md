@@ -338,6 +338,32 @@ MergeTree. Evidence: `docs/2026-12-19/WALK-SHARED-INFRA-2026-12-20.md`. This clo
 DB/CH proof owed by A1/B1/B3/E1/E2/D1/C1; live product/browser walks, live provider/ C2 parity, F1
 fairness/SLO, and final VERIFIED statuses remain.
 
+### Wave 7 — 2026-12-20 (AR-C2 complete native coverage + full Mastra removal; lane L75)
+
+**Owner directive 2026-12-20:** dev-only, no backward compatibility or fallback switch; remove
+Mastra completely, reference OSS source on GitHub only. Updated build plan Stage 4 and wave 7
+brief accordingly. **AR-C2 (lane L75 -> merged `6f3021a6`, tag `l75-merged`; lane tip `b0486129`,
+fix `90f73727`, impl `61457025`/`ef2e268f`):** deleted all Mastra runtime files and
+`@mastra/core`/lockfile entries/env switches; converted the 16 remaining tool modules to
+framework-neutral definitions; native loop now serves every catalogue agent type + untyped;
+five capability tools remain on `invokeCapabilityForRun` with a single outcome policy and no
+double construction; agent-eval fixture and live both drive the real native executor, suite
+bumped to `first-slice@1.2.0`; live metadata separation (cost/retries/telemetry), env aliases
+removed, stale allowlist filtered, per-type smoke tests. Reviews: standards PASS (2 Medium + 6 Low);
+spec FAIL (live fixture metadata leak, duplicate capability path, `AGENT_NATIVE_MODEL` alias) →
+fixed `90f73727` → both delta PASS. Live provider smoke (pre-fix, `openai/openai/gpt-4o-mini`)
+failed golden assertions on real-model tool selection (site-builder 5 tools/4624 tokens,
+localization 2 reads/2289, denied-grant) — real live evidence, not passing parity; fixture 13/13
+is the CI gate. No Mastra references remain in packages/lockfile; `git grep -i mastra -- packages`=0.
+
+**Coordinator on final `6f3021a6`:** full `pnpm test` **1016 files passed | 25 skipped; 6962
+tests passed | 112 skipped; exit 0**; `pnpm -r typecheck` 0; `pnpm agent:eval` first-slice@1.2.0
+**13/0/0**; with real `DATABASE_URL`, agent+agent-eval+run-tree+external-connections **96 files,
+690 tests passed**; `agent:eval --store=clickhouse` wrote run `d5cec717-...`, readback 13 rows for
+1.2.0. AR-C2 recorded BUILT (walk owed — passing live provider/parity and browser walk); evidence
+`WALK-AR-C2.md`. Next: AR-F1 fairness/quota/SLO harness, then live app/browser walks and final
+closure gates; pre-existing repo-wide check/contracts/surface failures remain unchanged.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
