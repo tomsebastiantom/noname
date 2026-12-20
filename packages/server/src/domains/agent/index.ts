@@ -19,6 +19,7 @@ import type { AudienceRuleService } from "../audiences/activity-rules";
 import type { LayoutCollabRoomManager } from "../collab";
 import type { HandlerRunTree } from "../run-tree/handler";
 import type { StateMachineRuntime } from "../runtime/ports";
+import type { TraceStore } from "../traces";
 import type { AgentDomainStorage } from "./adapters/postgres";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import { createAgentDraftAppliers } from "./draft/appliers";
@@ -94,6 +95,8 @@ export interface AgentDomainDeps {
   runtimeLimits?: TenantRuntimeLimiter;
   /** AR-F1: the deployment's configured model specs, for the tenant allowed-model gate. */
   configuredModels?: { primary: string; fallbacks?: readonly string[] };
+  /** AR-T1: optional E1 trace store for approval spans on the human decision route. */
+  traces?: TraceStore;
 }
 
 export function createAgentDomain(deps: AgentDomainDeps) {
@@ -320,6 +323,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       deps.layout && deps.layoutCollabRooms
         ? { layout: deps.layout, layoutCollabRooms: deps.layoutCollabRooms }
         : undefined,
+    ...(deps.traces ? { traces: deps.traces } : {}),
   });
   const worker = startAgentWorker(taskStorage, deps.executor, {
     // The worker needs the per-type resolver and the per-type spend, because enforcement point 2 is at run start.

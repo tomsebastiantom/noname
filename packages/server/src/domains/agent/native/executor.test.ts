@@ -277,8 +277,85 @@ describe("AR-C1 native executor", () => {
         runInput({ allowedTools: ["generateLayoutDraft"] }),
       ),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "approval" } });
-    expect(parkForApproval).toHaveBeenCalledWith("org-1", "task-1", ["generateLayoutDraft"]);
+    expect(parkForApproval).toHaveBeenCalledWith(
+      "org-1",
+      "task-1",
+      ["generateLayoutDraft"],
+      expect.objectContaining({
+        parkedAt: expect.any(String),
+        toolCalls: [
+          expect.objectContaining({
+            toolName: "generateLayoutDraft",
+            toolCallId: "synthetic:pre-model:generateLayoutDraft",
+            synthetic: true,
+          }),
+        ],
+      }),
+    );
     expect(gateway.requests).toHaveLength(0);
+  });
+
+  it("persists the park-time approval span ref under the task's run trace context", async () => {
+    const taskId = "99999999-9999-4999-8999-999999999999";
+    const rootRun = "88888888-8888-4888-8888-888888888888";
+    const workflowTrace = {
+      traceId: "a".repeat(32),
+      spanId: "b".repeat(16),
+      parentSpanId: "c".repeat(16),
+      runId: taskId,
+      rootRunId: rootRun,
+      parentRunId: rootRun,
+    };
+    const parkForApproval = vi.fn(async () => true);
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayReturning("must not run"),
+        approvals: {
+          approvedTools: vi.fn(async () => []),
+          rejectedTools: vi.fn(async () => []),
+        },
+        taskStatus: { parkForApproval },
+      }),
+    );
+    await expect(
+      executor.execute(
+        "org-1",
+        "orchestrate",
+        "build it",
+        runInput({ taskId, allowedTools: ["generateLayoutDraft"], __workflowTrace: workflowTrace }),
+      ),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "approval" } });
+
+    const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[3] as
+      | {
+          parkedAt: string;
+          trace?: Record<string, unknown>;
+          toolCalls: Array<{ spanRef?: Record<string, unknown> }>;
+        }
+      | undefined;
+    expect(park?.trace).toEqual(workflowTrace);
+    const ref = park?.toolCalls[0]?.spanRef as
+      | {
+          kind?: string;
+          startedAt?: string;
+          context?: Record<string, unknown>;
+          attributes?: Record<string, unknown>;
+        }
+      | undefined;
+    expect(ref?.kind).toBe("approval");
+    expect(ref?.startedAt).toBe(park?.parkedAt);
+    expect(ref?.context).toMatchObject({
+      traceId: workflowTrace.traceId,
+      parentSpanId: workflowTrace.spanId,
+      runId: taskId,
+      rootRunId: rootRun,
+      parentRunId: rootRun,
+    });
+    expect(ref?.attributes).toMatchObject({
+      name: "approval",
+      toolName: "generateLayoutDraft",
+      toolCallId: "synthetic:pre-model:generateLayoutDraft",
+    });
   });
 
   it("does not park for a never-granted guarded tool", async () => {

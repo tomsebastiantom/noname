@@ -561,6 +561,7 @@ export async function createApp(): Promise<Hono> {
     runTree: handlerRunTree,
     runtimeLimits: runtimeLimits.limiter,
     configuredModels: agentModelSpecs(),
+    ...(traceStore ? { traces: traceStore } : {}),
     workerHooks: {
       onTaskTerminal: createAgentTerminalWakeHook(),
       onTaskCompleted: createAgentTaskCompletedHook(notifications.service.notify),

@@ -22,6 +22,7 @@ import {
   readAgentLink,
   readRunTrace,
   withAgentLink,
+  withRunTrace,
 } from "./agent-step";
 import { fingerprintOf } from "./canonical";
 import {
@@ -47,6 +48,7 @@ import type {
   WorkflowRunRow,
   WorkflowRunStore,
 } from "./ports";
+import { beginWorkflowRunTrace, detachWorkflowRunSpan, endWorkflowRunTrace } from "./run-trace";
 
 /**
  * WORKFLOW P1 — `advance(run, definition)`.
@@ -458,12 +460,27 @@ export async function advance(
   // "Started" is the first tick, not the status: every entry point claims the run first, so the row is already `running`
   // on its first tick and the event vocabulary must not turn every start into a resume.
   const firstTick = run.attempt === 0;
+  // AR-T1: one root `run` span per workflow run, started on the first tick and persisted in the
+  // reserved trace fact so park/resume (and another process) continue the same span. A run without
+  // a wired trace store records no trace fact and no span; an existing trace is never duplicated.
+  let initialFacts = run.facts;
+  if (firstTick) {
+    const existingTrace = readRunTrace(initialFacts);
+    const startedTrace = beginWorkflowRunTrace({
+      ...(deps.traces ? { traces: deps.traces } : {}),
+      orgId: run.orgId,
+      runId: run.id,
+      existing: existingTrace,
+    });
+    if (!existingTrace && startedTrace) initialFacts = withRunTrace(initialFacts, startedTrace);
+  }
   run = {
     ...run,
     status: "running",
     attempt: run.attempt + 1,
     nextStepAt: null,
     awaitedEvent: null,
+    ...(initialFacts !== run.facts ? { facts: initialFacts } : {}),
   };
   await deps.store.saveRun(run);
   await deps.store.appendEvent(run.id, {
@@ -657,8 +674,7 @@ export async function advance(
           stepId: step.id,
           payload: { reason: "caught" },
         });
-        await deps.store.saveRun(done);
-        return done;
+        return saveTerminalRun(deps, done);
       }
       current = target;
       continue;
@@ -685,8 +701,7 @@ export async function advance(
           ...(result.childRunId ? { childRunId: result.childRunId } : {}),
         },
       });
-      await deps.store.saveRun(cancelled);
-      return cancelled;
+      return saveTerminalRun(deps, cancelled);
     }
 
     if (result.kind === "finish") {
@@ -701,8 +716,7 @@ export async function advance(
         stepId: step.id,
         payload: { ...(result.reason ? { reason: result.reason } : {}) },
       });
-      await deps.store.saveRun(done);
-      return done;
+      return saveTerminalRun(deps, done);
     }
 
     if (result.kind === "park") {
@@ -805,8 +819,7 @@ export async function advance(
         stepId: step.id,
         payload: { reason: "workflow ended" },
       });
-      await deps.store.saveRun(done);
-      return done;
+      return saveTerminalRun(deps, done);
     }
 
     run = { ...run, currentStep: result.next };
@@ -837,8 +850,7 @@ async function finish(
   const now = deps.now?.() ?? new Date();
   const done: WorkflowRunRow = { ...run, status: "done", currentStep: null, finishedAt: now };
   await deps.store.appendEvent(done.id, { type: "finished", stepId: null, payload: { reason } });
-  await deps.store.saveRun(done);
-  return done;
+  return saveTerminalRun(deps, done);
 }
 
 async function fail(
@@ -858,8 +870,29 @@ async function fail(
     stepId: run.currentStep,
     payload: { error },
   });
-  await deps.store.saveRun(failed);
-  return failed;
+  return saveTerminalRun(deps, failed);
+}
+
+/**
+ * Save a terminal run row and close its root trace span exactly once.
+ *
+ * The persisted ref is removed from the terminal facts before the immutable terminal row is
+ * saved, so re-entering this path (duplicate resume/wake) finds no ref and cannot emit a second
+ * row. The trace close is observational and swallowed by `endWorkflowRunTrace`.
+ */
+async function saveTerminalRun(
+  deps: Pick<AdvanceDeps, "store" | "traces">,
+  terminal: WorkflowRunRow,
+): Promise<WorkflowRunRow> {
+  const detached = detachWorkflowRunSpan(terminal.facts);
+  const saved = detached.spanRef ? { ...terminal, facts: detached.facts } : terminal;
+  await deps.store.saveRun(saved);
+  await endWorkflowRunTrace({
+    ...(deps.traces ? { traces: deps.traces } : {}),
+    run: saved,
+    ...(detached.spanRef ? { spanRef: detached.spanRef } : {}),
+  });
+  return saved;
 }
 
 function followingStepId(steps: WorkflowStep[], step: WorkflowStep): string | null {

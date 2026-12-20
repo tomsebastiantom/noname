@@ -1,6 +1,7 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
 import type { CursorPage } from "@noname/contracts";
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
+import type { ApprovalParkRecord } from "./approval-park";
 import type { AgentListPageRequest } from "./pagination";
 
 export interface TaskAuditRecord {
@@ -203,7 +204,12 @@ export interface AgentTaskStorage {
    * CAS `running → awaiting_approval`; returns false when the run was cancelled/timed out
    * concurrently (the caller must stop, not park).
    */
-  parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<boolean>;
+  parkForApproval(
+    orgId: string,
+    taskId: string,
+    tools: string[],
+    park?: ApprovalParkRecord,
+  ): Promise<boolean>;
   /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */
   resumeFromApproval(orgId: string, taskId: string): Promise<AgentTaskDTO | null>;
   /**

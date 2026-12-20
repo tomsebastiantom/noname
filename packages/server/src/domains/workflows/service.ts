@@ -73,6 +73,7 @@ import {
   type WorkflowRunSummary,
   type WorkflowView,
 } from "./ports";
+import { detachWorkflowRunSpan, endWorkflowRunTrace } from "./run-trace";
 import { advance, publicRunFacts, readSubWorkflowLink, subWorkflowLinks } from "./runner";
 
 /**
@@ -854,6 +855,12 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         stepId,
         payload: { reason: "parent cancelled", parentRunId: run.id },
       });
+      const detachedChild = detachWorkflowRunSpan(cancelledChild.facts);
+      await endWorkflowRunTrace({
+        ...(deps.traces ? { traces: deps.traces } : {}),
+        run: cancelledChild,
+        ...(detachedChild.spanRef ? { spanRef: detachedChild.spanRef } : {}),
+      });
       await cancelDescendants(cancelledChild, visited);
     }
   }
@@ -936,10 +943,17 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         error: "pinned definition is missing",
         finishedAt: now(),
       };
-      await deps.store.saveRun(failed);
+      const detached = detachWorkflowRunSpan(failed.facts);
+      const failedRow = detached.spanRef ? { ...failed, facts: detached.facts } : failed;
+      await deps.store.saveRun(failedRow);
+      await endWorkflowRunTrace({
+        ...(deps.traces ? { traces: deps.traces } : {}),
+        run: failedRow,
+        ...(detached.spanRef ? { spanRef: detached.spanRef } : {}),
+      });
       // A failed child still settles its parent (the terminal transition is the trigger, whatever made it terminal).
-      await settleParentOf(failed, visited, signal);
-      return runView(orgId, failed);
+      await settleParentOf(failedRow, visited, signal);
+      return runView(orgId, failedRow);
     }
     const advanced = await advance(run, definition, {
       store: deps.store,
@@ -2043,6 +2057,13 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         type: "cancelled",
         stepId: before?.currentStep ?? null,
         payload: { reason: "requested by an operator", stepCount: cancelled.stepCount },
+      });
+      // AR-T1: close the cancelled run's root trace span once; only the CAS winner reaches here.
+      const detached = detachWorkflowRunSpan(cancelled.facts);
+      await endWorkflowRunTrace({
+        ...(deps.traces ? { traces: deps.traces } : {}),
+        run: cancelled,
+        ...(detached.spanRef ? { spanRef: detached.spanRef } : {}),
       });
       // A cancelled parent must not leave the child it was parked on running: cancel the chain down, then let the cancelled
       // run settle its own parent — cancellation is a terminal state, so a grandparent cancels too.

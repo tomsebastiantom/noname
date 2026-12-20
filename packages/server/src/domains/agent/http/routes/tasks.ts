@@ -23,7 +23,9 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { recordAgentApprovalDecision } from "../../../../kernel/runtime/metrics";
 import { getOrgId } from "../../../../platform/org";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireActorPermission } from "../../../auth/http/middleware";
+import { emitApprovalDecisionSpans } from "../../approval-park";
 import { withoutReservedAgentInput } from "../../input-reserved";
 import {
   AGENT_TASKS_CURSOR_KIND,
@@ -383,6 +385,20 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       // F1 review P1-3: the row going back to `pending` is not the same as the job existing. Enqueue it through
       // the one helper create uses, or park → approve → draft never runs (the only producer used to be create).
       if (resumed) {
+        // AR-T1: close the E1 approval span(s) for this winning decision. Observational only —
+        // the emitted span never blocks or changes the recorded decision or the enqueue below.
+        try {
+          await emitApprovalDecisionSpans({
+            ...(deps.traces ? { traces: deps.traces } : {}),
+            orgId,
+            task,
+            tool,
+            decision: body.decision,
+            approval,
+          });
+        } catch (cause) {
+          noteSwallowed("agent.approval.trace-decision-route", cause);
+        }
         await enqueueAgentTask({
           id: resumed.id,
           orgId,

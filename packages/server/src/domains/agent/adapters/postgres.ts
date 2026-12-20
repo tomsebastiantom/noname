@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
+import { APPROVAL_PARK_OUTPUT_KEY, type ApprovalParkRecord } from "../approval-park";
 import type { AgentDraftDTO, AgentDraftStorage } from "../draft/ports";
 import type { AgentKillSwitchDTO, AgentKillSwitchStorage } from "../kill-switch/ports";
 import type {
@@ -256,7 +257,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return Number(row?.total ?? 0);
     },
 
-    async parkForApproval(orgId, taskId, tools) {
+    async parkForApproval(orgId, taskId, tools, park?: ApprovalParkRecord) {
       // The tools are recorded in the error so the admin surface has something to explain the wait with; the status is what makes the run visibly parked.
       // CAS from `running`: a concurrent cancel/timeout wins and no late approval can revive it.
       const rows = await db
@@ -265,6 +266,13 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
           status: "awaiting_approval",
           error: `Awaiting approval for: ${tools.join(", ")}`,
           updated_at: new Date(),
+          // AR-T1: the parked model tool calls + their trace refs live under one reserved output key;
+          // merged into the existing output so a progress snapshot and other keys survive the park.
+          ...(park
+            ? {
+                output: sql`jsonb_set(coalesce(${agentTasks.output}, '{}'::jsonb), ARRAY[${APPROVAL_PARK_OUTPUT_KEY}], ${JSON.stringify(park)}::jsonb, true)`,
+              }
+            : {}),
         })
         .where(
           and(
