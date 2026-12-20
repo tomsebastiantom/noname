@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import Redis from "ioredis";
 import { noteSwallowed } from "../../platform/swallowed";
+import { ServiceUnavailableError } from "../errors/domain-error";
 import { recordRuntimeBackoff, recordRuntimeLimiterDecision } from "./metrics";
 import { getRedisConnection } from "./redis";
 import {
@@ -230,13 +231,13 @@ type Reply = [number, number, number];
 
 function parseReply(raw: unknown): Reply {
   if (!Array.isArray(raw) || raw.length < 3) {
-    throw new Error("runtime limiter returned an unexpected reply");
+    throw new ServiceUnavailableError("Runtime limiter returned an unexpected reply");
   }
   const ok = Number(raw[0]);
   const wait = Number(raw[1]);
   const code = Number(raw[2]);
   if (![0, 1].includes(ok) || !Number.isFinite(wait) || !Number.isFinite(code)) {
-    throw new Error("runtime limiter returned an invalid reply");
+    throw new ServiceUnavailableError("Runtime limiter returned an invalid reply");
   }
   return [ok, wait, code];
 }
