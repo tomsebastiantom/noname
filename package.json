@@ -16,6 +16,7 @@
     "check:deploy": "node scripts/check-deploy.mjs",
     "test:deploy": "node --test scripts/check-deploy.test.mjs",
     "check:surface": "node scripts/check-import-surface.mjs",
+    "agent:eval": "tsx packages/server/src/domains/agent-eval/cli.ts",
     "fix": "biome check --write",
     "verify": "pnpm check:contracts && pnpm check && pnpm -r typecheck && pnpm check:deploy && pnpm test:deploy && pnpm test",
     "typecheck": "pnpm -r typecheck",

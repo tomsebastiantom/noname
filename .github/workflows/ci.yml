@@ -40,6 +40,9 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      - name: Agent eval (fixture mode, deterministic)
+        run: pnpm agent:eval
+
       - name: Verify (biome check, workspace typecheck, tests)
         run: pnpm verify
 
