@@ -445,7 +445,11 @@ export function startAgentWorker(
                     ),
                   };
                 }
-                if (agentType) executorInput = { ...executorInput, agentType };
+                if (agentType) {
+                  // The child has no registration row; the catalogue type is its slug/identity
+                  // for the tool context and collab/audit fallbacks.
+                  executorInput = { ...executorInput, agentType, agentSlug: agentType };
+                }
               }
 
               const result = await executor.execute(orgId, type, prompt, executorInput, {

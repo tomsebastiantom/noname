@@ -420,4 +420,42 @@ describe("agent worker run plan", () => {
     expect(execute).not.toHaveBeenCalled();
     expect(terminal).not.toHaveBeenCalled();
   });
+
+  it("passes agentType and a catalogue slug to the executor for a workflow child without a registration", async () => {
+    let seen: ExecutorCall | undefined;
+    wire({
+      agent: null,
+      execute: async (call) => {
+        seen = call;
+        return { output: { summary: "done" }, model: "m", tokens: 1 };
+      },
+      initial: { registeredAgentId: null },
+    });
+    await processor?.({
+      data: {
+        taskId: "task-1",
+        orgId: "org-1",
+        type: "orchestrate",
+        prompt: "Draft",
+        input: {
+          taskId: "task-1",
+          agentType: "site_builder",
+          allowedTools: ["readDocument"],
+          __workflow: {
+            parentRunId: "parent-1",
+            stepId: "draft",
+            attempt: 0,
+            agentType: "site_builder",
+            allowedTools: ["readDocument"],
+          },
+        },
+      },
+    });
+    expect(seen?.input).toMatchObject({
+      agentType: "site_builder",
+      agentSlug: "site_builder",
+      allowedTools: ["readDocument"],
+    });
+    expect(seen?.input).not.toHaveProperty("registeredAgentId");
+  });
 });
