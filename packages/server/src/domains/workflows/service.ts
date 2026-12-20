@@ -13,6 +13,8 @@ import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { HandlerRunTree } from "../run-tree/handler";
 import type { RunActor } from "../run-tree/types";
+import { createChildSpanContext, type TraceSpanHandle, type TraceStore } from "../traces";
+import { agentLinks, isTerminalAgentChildStatus, readAgentLink } from "./agent-step";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import {
   decideStartTarget,
@@ -29,6 +31,8 @@ import {
   type WorkflowTransition,
 } from "./lifecycle";
 import {
+  type AgentStepChild,
+  type AgentStepHandler,
   type ExportExpiryHandler,
   type ExportHandler,
   type StateMachineRetirementBlastRadius,
@@ -87,6 +91,15 @@ export type WorkflowOperation<T> =
 export interface WorkflowRunView {
   run: WorkflowRunRow;
   events: WorkflowRunEventRow[];
+  /**
+   * Derived, never stored: a parent parked on an agent child says why it is waiting by reading
+   * the child's current status (`running` / `awaiting_approval` / `cancelling`).
+   */
+  waitingOn?: {
+    kind: "agent";
+    childRunId: string;
+    reason: "running" | "awaiting_approval" | "cancelling";
+  };
   /**
    * Whether the run's timeline continues past `events`.
    *
@@ -303,6 +316,11 @@ export interface WorkflowService {
     actor: WorkflowActor,
     runId: string,
   ): Promise<WorkflowOperation<WorkflowRunView>>;
+  /**
+   * AR-D1: explicit push wake from an agent child's terminal transition. Claims the parked parent
+   * with the same `claimRun` CAS and advances it once; duplicate or late wakes are no-ops.
+   */
+  wakeAgentChild(orgId: string, childRunId: string): Promise<{ advanced: boolean }>;
 }
 export interface WorkflowServiceDeps {
   store: WorkflowRunStore;
@@ -312,6 +330,10 @@ export interface WorkflowServiceDeps {
   export?: ExportHandler;
   /** Injected by composition: the reports withdrawal seam a gate skip calls (REPORTS-001 §8 rule 3). */
   exportExpiry?: ExportExpiryHandler;
+  /** AR-D1: how an `agent` step reaches the agent runtime (composition supplies the real path; tests a fake). */
+  agentStep?: AgentStepHandler;
+  /** Optional E1 trace store for workflow step/wake spans. */
+  traces?: TraceStore;
   /**
    * Injected by composition: how many live aggregate instances a retirement would strand after the cutover (RFC-005 §D3b
    * amendment, round 2 P1-3). It reads the runtime tables, so it is a composition dependency — absent, the retire answer
@@ -517,13 +539,45 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       limit === undefined ? options : { ...options, limit: limit + 1 },
     );
     const events = limit === undefined ? rows : rows.slice(0, limit);
+    const waitingOn = await agentWaitingOn(run);
     return {
       // The cursor and any future runner bookkeeping is not part of what the run *recorded*; `GET /runs/:id` shows facts,
       // not the engine's state. The timeline already explains a park (`parked.foreach`, `parked.subWorkflow`).
       run: { ...run, facts: publicRunFacts(run.facts) },
       events,
       hasMoreEvents: limit !== undefined && rows.length > limit,
+      ...(waitingOn ? { waitingOn } : {}),
     };
+  }
+
+  /**
+   * The visible wait reason for an agent-parked parent, derived from the real child on read. No
+   * second state row or copy exists: when the child transitions, this answer changes with it.
+   */
+  async function agentWaitingOn(
+    run: WorkflowRunRow,
+  ): Promise<WorkflowRunView["waitingOn"] | undefined> {
+    if (run.status !== "waiting" || !run.currentStep || !deps.agentStep) return undefined;
+    const read = readAgentLink(run.facts, run.currentStep);
+    if (read.state !== "ok") return undefined;
+    try {
+      const child = await deps.agentStep.settle({
+        orgId: run.orgId,
+        parentRunId: run.id,
+        stepId: run.currentStep,
+        childRunId: read.link.childRunId,
+      });
+      const reason: "running" | "awaiting_approval" | "cancelling" =
+        child.status === "awaiting_approval"
+          ? "awaiting_approval"
+          : child.status === "failed" && (child.error ?? "").startsWith("cancelled:")
+            ? "cancelling"
+            : "running";
+      return { kind: "agent", childRunId: read.link.childRunId, reason };
+    } catch (cause) {
+      noteSwallowed("workflows.run-view.agent-wait-reason", cause);
+      return undefined;
+    }
   }
 
   /** The one shape a `workflow` step consumes: the child's status, its public facts and its reason when terminal. */
@@ -727,6 +781,26 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
    * than from the current step. A run holds at most one live link (the step it is parked on).
    */
   async function cancelDescendants(run: WorkflowRunRow, visited: Set<string>): Promise<void> {
+    // Agent children are cancelled through the agent domain's CAS (there is no workflow child row
+    // to flip). A late approval/rejection then cannot revive them; the parent is already cancelled.
+    if (deps.agentStep) {
+      for (const { stepId, link } of agentLinks(run.facts)) {
+        if (visited.has(link.childRunId)) continue;
+        visited.add(link.childRunId);
+        try {
+          await deps.agentStep.cancel({
+            orgId: run.orgId,
+            parentRunId: run.id,
+            stepId,
+            childRunId: link.childRunId,
+            error: `cancelled: parent run ${run.id} was cancelled`,
+          });
+        } catch (cause) {
+          // Cancellation is best effort for the child, but the parent's cancelled state is final.
+          noteSwallowed("workflows.cancel.agent-child", cause);
+        }
+      }
+    }
     for (const { link } of subWorkflowLinks(run.facts)) {
       const childId = link.childRunId;
       if (visited.has(childId)) continue;
@@ -744,6 +818,43 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       });
       await cancelDescendants(cancelledChild, visited);
     }
+  }
+
+  /**
+   * Crash-recovery half of the agent push wake: re-read the child's real state and settle only when
+   * it is terminal or gone. The `claimRun` CAS makes this safe beside a duplicate push.
+   */
+  async function recoverAgentParkedParent(
+    candidate: WorkflowRunRow,
+    signal?: AbortSignal,
+  ): Promise<"skipped" | "resumed" | "failed"> {
+    if (!deps.agentStep || !candidate.currentStep) return "skipped";
+    const read = readAgentLink(candidate.facts, candidate.currentStep);
+    if (read.state === "absent") return "skipped";
+    if (read.state === "ok") {
+      let child: AgentStepChild;
+      try {
+        child = await deps.agentStep.settle({
+          orgId: candidate.orgId,
+          parentRunId: candidate.id,
+          stepId: candidate.currentStep,
+          childRunId: read.link.childRunId,
+        });
+      } catch (cause) {
+        noteSwallowed("workflows.recovery.agent-child-read", cause);
+        return "skipped";
+      }
+      if (child.status !== "missing" && !isTerminalAgentChildStatus(child.status)) {
+        return "skipped";
+      }
+    }
+    const claimed = await deps.store.claimRun(candidate.orgId, candidate.id, now(), RUN_LEASE_MS);
+    if (!claimed) return "skipped";
+    const view = await advanceAndView(candidate.orgId, claimed, {
+      resume: { reason: "child" },
+      ...(signal ? { signal } : {}),
+    });
+    return view.run.status === "failed" ? "failed" : "resumed";
   }
 
   /**
@@ -788,6 +899,8 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       ports: deps.ports,
       now,
       subWorkflow: runSubWorkflow,
+      ...(deps.agentStep ? { agentStep: deps.agentStep } : {}),
+      ...(deps.traces ? { traces: deps.traces } : {}),
       ...(deps.export ? { export: deps.export } : {}),
       ...(deps.exportExpiry ? { exportExpiry: deps.exportExpiry } : {}),
       ...(resume ? { resume } : {}),
@@ -1468,6 +1581,74 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: `Run is waiting for child run ${link.link.childRunId}; it resumes when that child reaches a terminal state`,
         };
       }
+      const waitingOnAgent = current?.status === "waiting" && current.currentStep ? current : null;
+      const agentLink = waitingOnAgent
+        ? readAgentLink(waitingOnAgent.facts, waitingOnAgent.currentStep ?? "")
+        : { state: "absent" as const };
+      if (agentLink.state === "corrupt") {
+        // A corrupt link must fail the step, never start a second child: claim and let the runner
+        // report the corruption.
+        const claimed = await deps.store.claimRun(orgId, runId, now(), RUN_LEASE_MS);
+        if (claimed) {
+          return {
+            ok: true,
+            value: await advanceAndView(orgId, claimed, { resume: { reason: "child" } }),
+          };
+        }
+        return { ok: false, status: 409, error: "Run is already being advanced" };
+      }
+      if (agentLink.state === "ok") {
+        if (!deps.agentStep) {
+          return {
+            ok: false,
+            status: 409,
+            error: `Run is waiting for agent child ${agentLink.link.childRunId}; the agent runtime is not configured`,
+          };
+        }
+        if (!waitingOnAgent) {
+          return { ok: false, status: 409, error: "Run is not waiting on an agent child" };
+        }
+        let child: AgentStepChild;
+        try {
+          child = await deps.agentStep.settle({
+            orgId,
+            parentRunId: waitingOnAgent.id,
+            stepId: waitingOnAgent.currentStep ?? "",
+            childRunId: agentLink.link.childRunId,
+          });
+        } catch (cause) {
+          return {
+            ok: false,
+            status: 409,
+            error: `Run is waiting for agent child ${agentLink.link.childRunId}, whose state could not be read: ${cause instanceof Error ? cause.message : String(cause)}`,
+          };
+        }
+        const terminal = child.status === "missing" || isTerminalAgentChildStatus(child.status);
+        const due =
+          waitingOnAgent.nextStepAt !== null &&
+          waitingOnAgent.nextStepAt.getTime() <= now().getTime();
+        if (terminal || due) {
+          const claimed = await deps.store.claimRun(orgId, runId, now(), RUN_LEASE_MS);
+          if (claimed) {
+            return {
+              ok: true,
+              value: await advanceAndView(orgId, claimed, {
+                resume: { reason: terminal ? "child" : "deadline" },
+              }),
+            };
+          }
+          return {
+            ok: false,
+            status: 409,
+            error: `Run is being settled from agent child ${agentLink.link.childRunId}`,
+          };
+        }
+        return {
+          ok: false,
+          status: 409,
+          error: `Run is waiting for agent child ${agentLink.link.childRunId}; it resumes when that child reaches a terminal state`,
+        };
+      }
       // Claim first: the sweep may be holding this run. A 409 is the honest answer, not a second advance.
       const run = await deps.store.claimRun(orgId, runId, now(), RUN_LEASE_MS);
       if (!run) {
@@ -1535,6 +1716,37 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         for (const outcome of settled) {
           if (outcome === "failed") failed += 1;
           else if (outcome === "resumed") resumed += 1;
+        }
+      }
+
+      // The same crash-recovery net for parents parked on an agent child (AR-D1). The store finds
+      // the waiting parents without a deadline; this service re-reads each child and settles only a
+      // terminal/gone one through the same CAS the push wake uses.
+      if (deps.agentStep) {
+        const parked = await deps.store.listParkedAgentParents(Math.min(limit, SWEEP_BATCH));
+        if (parked.length > 0) {
+          const settled = await mapWithConcurrency(parked, concurrency, async (candidate) => {
+            try {
+              const outcome = await withTimeout(
+                (signal) => recoverAgentParkedParent(candidate, signal),
+                SWEEP_ITEM_TIMEOUT_MS,
+              );
+              if (outcome === "timeout") {
+                console.error(`[workflows] agent settle timed out for run ${candidate.id}`);
+                return "failed" as const;
+              }
+              return outcome;
+            } catch (cause) {
+              console.error(
+                `[workflows] agent settle failed for run ${candidate.id}: ${String(cause)}`,
+              );
+              return "failed" as const;
+            }
+          });
+          for (const outcome of settled) {
+            if (outcome === "failed") failed += 1;
+            else if (outcome === "resumed") resumed += 1;
+          }
         }
       }
 
@@ -1620,6 +1832,61 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
 
     async backlog(orgId) {
       return deps.store.backlog(orgId, now());
+    },
+
+    async wakeAgentChild(orgId, childRunId) {
+      if (!deps.agentStep) return { advanced: false };
+      const parentRunId = await deps.agentStep.parentOf(orgId, childRunId);
+      if (!parentRunId) return { advanced: false };
+      const parent = await deps.store.getRun(orgId, parentRunId);
+      if (parent?.status !== "waiting" || !parent.currentStep) return { advanced: false };
+      const read = readAgentLink(parent.facts, parent.currentStep);
+      if (read.state !== "ok" || read.link.childRunId !== childRunId) return { advanced: false };
+      const claimed = await deps.store.claimRun(orgId, parent.id, now(), RUN_LEASE_MS);
+      // A duplicate wake, a late wake after a sweep/timeout, or a correlated parent another worker
+      // holds all lose this single conditional UPDATE: the winner advances once.
+      if (!claimed) return { advanced: false };
+      let wakeSpan: TraceSpanHandle | undefined;
+      if (deps.traces) {
+        try {
+          wakeSpan = deps.traces.startSpan({
+            orgId,
+            context: createChildSpanContext(read.link.trace),
+            kind: "step",
+            name: "agent-wake",
+          });
+        } catch (cause) {
+          noteSwallowed("workflows.agent-wake.trace-start", cause);
+        }
+      }
+      try {
+        const view = await advanceAndView(orgId, claimed, {
+          resume: { reason: "child", payload: { childRunId } },
+        });
+        if (wakeSpan) {
+          try {
+            await wakeSpan.end({
+              status: view.run.status === "failed" ? "error" : "ok",
+              result: { childRunId, parentRunId: parent.id },
+            });
+          } catch (cause) {
+            noteSwallowed("workflows.agent-wake.trace-end", cause);
+          }
+        }
+        return { advanced: true };
+      } catch (cause) {
+        if (wakeSpan) {
+          try {
+            await wakeSpan.end({
+              status: "error",
+              error: cause instanceof Error ? cause.message : String(cause),
+            });
+          } catch (spanCause) {
+            noteSwallowed("workflows.agent-wake.trace-end", spanCause);
+          }
+        }
+        throw cause;
+      }
     },
 
     async cancelRun(orgId, actor, runId) {

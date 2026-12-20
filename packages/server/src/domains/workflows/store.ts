@@ -1,9 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { isPermissionKey, type PermissionName } from "@noname/auth";
-import { and, asc, desc, eq, getTableColumns, gt, inArray, lte, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  lte,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
 import { WORKFLOW_TERMINAL_STATUSES } from "../../kernel/run/status";
+import { AGENT_LINK_FACT } from "./agent-step";
 import type { WorkflowDocument } from "./document";
 import { PUBLISHABLE_DOCUMENT_STATUSES, RETIRABLE_DOCUMENT_STATUSES } from "./lifecycle";
 import type {
@@ -634,7 +646,10 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           parkedOnChild: sql<number>`count(*) filter (
             where ${workflowRuns.nextStepAt} is null
               and ${workflowRuns.awaitedEvent} is null
-              and jsonb_exists(${workflowRuns.facts}, ${SUBFLOW_LINK_FACT})
+              and (
+                jsonb_exists(${workflowRuns.facts}, ${SUBFLOW_LINK_FACT})
+                or jsonb_exists(${workflowRuns.facts}, ${AGENT_LINK_FACT})
+              )
           )::int`,
         })
         .from(workflowRuns)
@@ -717,6 +732,24 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
           and jsonb_exists(p.facts, ${SUBFLOW_LINK_FACT})
           and p.facts->${SUBFLOW_LINK_FACT}->p.current_step is not null
           and (c.id is null or c.status in (${sql.raw(quotedTerminalStatuses())}))
+        order by p.started_at asc
+        limit ${limit}
+      `);
+      return rawRows(result).map(toRunFromRaw);
+    },
+
+    async listParkedAgentParents(limit) {
+      // The parent side of an agent park is the reserved `__agent[stepId]` link; the child is an
+      // `agent_tasks` row the workflow store cannot join. The service re-reads it through the
+      // agent-step port and settles only terminal/gone children.
+      const result = await db.execute(sql`
+        select p.* from workflow_runs p
+        where p.status = 'waiting'
+          and p.next_step_at is null
+          and p.awaited_event is null
+          and p.current_step is not null
+          and jsonb_exists(p.facts, ${AGENT_LINK_FACT})
+          and p.facts->${AGENT_LINK_FACT}->p.current_step is not null
         order by p.started_at asc
         limit ${limit}
       `);

@@ -3,6 +3,24 @@ import { DEFAULT_RETRY_POLICY, retryDelayMs } from "@noname/retry";
 import { DomainError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 import { skipKind } from "../notifications/skip-reasons";
+import {
+  createChildRunContext,
+  createChildSpanContext,
+  createTraceContext,
+  type TraceContext,
+  type TraceSpanRef,
+  type TraceStore,
+} from "../traces";
+import {
+  AGENT_LINK_FACT,
+  type AgentLink,
+  agentStepChildRunId,
+  classifyAgentChildOutcome,
+  dropAgentLink,
+  isTerminalAgentChildStatus,
+  readAgentLink,
+  withAgentLink,
+} from "./agent-step";
 import { fingerprintOf } from "./canonical";
 import {
   durationToMs,
@@ -14,6 +32,8 @@ import {
 import { compileTransformExpression } from "./expressions";
 import type { WorkflowActor } from "./lifecycle";
 import type {
+  AgentStepChild,
+  AgentStepHandler,
   AwaitedEvent,
   ExportExpiryHandler,
   ExportHandler,
@@ -50,6 +70,10 @@ export interface AdvanceDeps {
   budget?: number;
   /** Set by the service: how a `workflow` step starts and runs a child run. */
   subWorkflow?: SubWorkflowHandler;
+  /** Set by the service: how an `agent` step finds/creates and settles a real agent child (AR-D1). */
+  agentStep?: AgentStepHandler;
+  /** Optional E1 trace store: step/wake spans are written only when composition wires it. */
+  traces?: TraceStore;
   /** Set by the service: how an `export` step creates a report and mints its link. */
   export?: ExportHandler;
   /** Set by the service: how a skipped `send` withdraws the export link it was carrying (REPORTS-001 §8 rule 3). */
@@ -119,10 +143,19 @@ type StepResult =
       cursor?: ForeachCursor;
       /** A `workflow` step waiting on a non-terminal child: the parent → child pointer recorded in facts. */
       link?: SubWorkflowLink;
+      /** An `agent` step waiting on a non-terminal agent child (AR-D1). */
+      agentLink?: AgentLink;
     }
   | { kind: "finish"; reason?: string }
   | { kind: "cancel"; reason: string; childRunId?: string }
-  | { kind: "fail"; error: string };
+  | {
+      kind: "fail";
+      error: string;
+      /** Structured facts a catch branch can branch on (code/runId/reason), in addition to `error`. */
+      details?: Record<string, unknown>;
+      /** Only a pre-child dispatch failure may auto-retry; a started child is never re-run. */
+      retryable?: boolean;
+    };
 
 /**
  * Where a `foreach` was when it parked (RFC-004 §7, the "per-item cursor" the RFC names).
@@ -320,16 +353,18 @@ function dropSubWorkflowLink(
   return { ...facts, [SUBFLOW_LINK_FACT]: rest };
 }
 
-/** The facts a park records: its foreach cursor (if any) and its child-run link (if any). */
+/** The facts a park records: its foreach cursor, nested-workflow link and/or agent link. */
 function parkFacts(
   facts: Record<string, unknown>,
   stepId: string,
   cursor: ForeachCursor | undefined,
   link: SubWorkflowLink | undefined,
+  agentLink: AgentLink | undefined,
 ): Record<string, unknown> {
   let next = facts;
   if (cursor) next = withCursor(next, stepId, cursor);
   if (link) next = withSubWorkflowLink(next, stepId, link);
+  if (agentLink) next = withAgentLink(next, stepId, agentLink);
   return next;
 }
 
@@ -340,8 +375,19 @@ function parkFacts(
  * mistaken for a fact an operator wrote.
  */
 export function publicRunFacts(facts: Record<string, unknown>): Record<string, unknown> {
-  if (!(FOREACH_CURSOR_FACT in facts) && !(SUBFLOW_LINK_FACT in facts)) return facts;
-  const { [FOREACH_CURSOR_FACT]: _cursor, [SUBFLOW_LINK_FACT]: _link, ...rest } = facts;
+  if (
+    !(FOREACH_CURSOR_FACT in facts) &&
+    !(SUBFLOW_LINK_FACT in facts) &&
+    !(AGENT_LINK_FACT in facts)
+  ) {
+    return facts;
+  }
+  const {
+    [FOREACH_CURSOR_FACT]: _cursor,
+    [SUBFLOW_LINK_FACT]: _link,
+    [AGENT_LINK_FACT]: _agent,
+    ...rest
+  } = facts;
   return rest;
 }
 
@@ -361,8 +407,14 @@ interface StepContext {
   now: Date;
   followingStepId: string | null;
   subWorkflow?: SubWorkflowHandler;
+  agentStep?: AgentStepHandler;
+  traces?: TraceStore;
   export?: ExportHandler;
   exportExpiry?: ExportExpiryHandler;
+  /** Why a parked run is advancing; an `agent` step distinguishes a deadline from a child settle. */
+  resumeReason?: "deadline" | "event" | "child";
+  /** How many times this step has already failed (0 on the first dispatch) — the attempt key for an explicit retry. */
+  stepRetryCount: number;
 }
 
 export async function advance(
@@ -470,6 +522,16 @@ export async function advance(
     run = { ...run, currentStep: current };
     await deps.store.appendEvent(run.id, { type: "step_started", stepId: current, payload: {} });
 
+    // A failed step with attempts left parks until `nextStepAt` rather than retrying inside this tick: the due-run sweep already exists for `park`,
+    // and retrying without a delay both hammers a downstream that is down and holds the worker. The count persists in `facts[step.id].retries` so
+    // the resume knows which attempt it is; `catch` still routes an exhausted step instead of failing the run.
+    const maxAttempts = step.retry?.attempts ?? 1;
+    const retryPolicy = { ...DEFAULT_RETRY_POLICY, attempts: maxAttempts };
+    const priorRetries = Number(
+      (run.facts[step.id] as { retries?: number } | undefined)?.retries ?? 0,
+    );
+    const attempts = priorRetries + 1;
+
     const stepContext: StepContext = {
       orgId: run.orgId,
       runId: run.id,
@@ -482,29 +544,31 @@ export async function advance(
       now,
       followingStepId: followingStepId(steps, step),
       ...(deps.subWorkflow ? { subWorkflow: deps.subWorkflow } : {}),
+      ...(deps.agentStep ? { agentStep: deps.agentStep } : {}),
+      ...(deps.traces ? { traces: deps.traces } : {}),
       ...(deps.export ? { export: deps.export } : {}),
       ...(deps.exportExpiry ? { exportExpiry: deps.exportExpiry } : {}),
+      ...(deps.resume ? { resumeReason: deps.resume.reason } : {}),
+      stepRetryCount: priorRetries,
     };
-
-    // A failed step with attempts left parks until `nextStepAt` rather than retrying inside this tick: the due-run sweep already exists for `park`,
-    // and retrying without a delay both hammers a downstream that is down and holds the worker. The count persists in `facts[step.id].retries` so the
-    // resume knows which attempt it is; `catch` still routes an exhausted step instead of failing the run.
-    const maxAttempts = step.retry?.attempts ?? 1;
-    const retryPolicy = { ...DEFAULT_RETRY_POLICY, attempts: maxAttempts };
-    const priorRetries = Number(
-      (run.facts[step.id] as { retries?: number } | undefined)?.retries ?? 0,
-    );
-    const attempts = priorRetries + 1;
     const result = await executeStep(step, stepContext);
 
     // A child-run link is the *park's* pointer. Once the step produced an outcome the link is spent, so it is dropped here
     // — before the retry/catch branches — rather than only on success: a retried `workflow` step must start a fresh call
     // instead of replaying a settled child forever, and `catch` must see a step that can be re-entered.
     if (result.kind !== "park") {
-      run = { ...run, facts: dropSubWorkflowLink(run.facts, step.id) };
+      run = {
+        ...run,
+        facts: dropAgentLink(dropSubWorkflowLink(run.facts, step.id), step.id),
+      };
     }
 
-    if (result.kind === "fail" && attempts < maxAttempts && maxAttempts > 1) {
+    if (
+      result.kind === "fail" &&
+      attempts < maxAttempts &&
+      maxAttempts > 1 &&
+      result.retryable !== false
+    ) {
       const delayMs = retryDelayMs(retryPolicy, attempts + 1);
       const parkedAt = new Date(now.getTime() + delayMs);
       const waiting: WorkflowRunRow = {
@@ -542,7 +606,10 @@ export async function advance(
       });
       run = {
         ...run,
-        facts: { ...run.facts, [step.id]: { error: result.error } },
+        facts: {
+          ...run.facts,
+          [step.id]: { ...(result.details ?? {}), error: result.error },
+        },
         currentStep: target,
       };
       await deps.store.saveRun(run);
@@ -617,8 +684,8 @@ export async function advance(
         currentStep: result.holdStep ? step.id : result.nextStepId,
         nextStepAt: result.nextStepAt,
         awaitedEvent: result.awaitedEvent,
-        ...(result.cursor || result.link
-          ? { facts: parkFacts(run.facts, step.id, result.cursor, result.link) }
+        ...(result.cursor || result.link || result.agentLink
+          ? { facts: parkFacts(run.facts, step.id, result.cursor, result.link, result.agentLink) }
           : {}),
       };
       await deps.store.appendEvent(waiting.id, {
@@ -645,6 +712,20 @@ export async function advance(
                   runId: result.link.childRunId,
                   name: result.link.name,
                   workflowId: result.link.workflowId,
+                },
+              }
+            : {}),
+          ...(result.agentLink
+            ? {
+                agent: {
+                  runId: result.agentLink.childRunId,
+                  agentType: result.agentLink.agentType,
+                  attempt: result.agentLink.attempt,
+                  traceId: result.agentLink.trace.traceId,
+                  spanId: result.agentLink.trace.spanId,
+                  ...(result.agentLink.deadlineAt
+                    ? { deadlineAt: result.agentLink.deadlineAt }
+                    : {}),
                 },
               }
             : {}),
@@ -865,6 +946,7 @@ const EXECUTORS = {
       return { kind: "fail", error: `workflow: ${messageOf(cause)}` };
     }
   },
+  agent: (step: StepOf<"agent">, context) => executeAgent(step, context),
   export: async (step: StepOf<"export">, context) => {
     if (!context.export) {
       return {
@@ -1183,6 +1265,425 @@ async function executeResolve(step: StepOf<"resolve">, context: StepContext): Pr
     kind: "fail",
     error: `resolve: source "${from}" is not wired yet (lands with the comms consumer, P3)`,
   };
+}
+
+/* -------------------------------------------------------------------------------------------------
+ * AR-D1 — the `agent` step
+ *
+ * The runner never runs the model loop. It delegates to the real agent child (one per
+ * `(workflowRunId, stepId, attempt)`), parks the parent with a durable link and no polling, and
+ * settles the child's terminal state through the same wake/resume path a nested workflow uses.
+ * ---------------------------------------------------------------------------------------------- */
+
+function agentSpanRef(context: StepContext, trace: TraceContext): TraceSpanRef | undefined {
+  if (!context.traces) return undefined;
+  try {
+    return context.traces
+      .startSpan({
+        orgId: context.orgId,
+        context: trace,
+        kind: "step",
+        name: "agent-step",
+      })
+      .ref();
+  } catch (cause) {
+    noteSwallowed("workflows.agent-step.trace-start", cause);
+    return undefined;
+  }
+}
+
+async function endAgentSpan(
+  context: StepContext,
+  spanRef: TraceSpanRef | undefined,
+  input: {
+    status: "ok" | "error" | "cancelled";
+    result?: Record<string, unknown>;
+    error?: string;
+  },
+): Promise<void> {
+  if (!context.traces || !spanRef) return;
+  try {
+    await context.traces.resumeSpan(spanRef).end({
+      status: input.status,
+      ...(input.result ? { result: input.result } : {}),
+      ...(input.error ? { error: input.error } : {}),
+    });
+  } catch (cause) {
+    // Trace detail is observational; never replace the step's outcome with a trace-store failure.
+    noteSwallowed("workflows.agent-step.trace-end", cause);
+  }
+}
+
+function resolveAgentPrompt(step: StepOf<"agent">, context: StepContext): string | null {
+  const prompt = step.params.prompt;
+  if (typeof prompt === "string") return prompt;
+  const value = resolvePathValue({ input: context.input, facts: context.facts }, prompt.from);
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+function resolveAgentInput(
+  step: StepOf<"agent">,
+  context: StepContext,
+): Record<string, unknown> | null {
+  let fromReference: Record<string, unknown> = {};
+  if (step.params.inputFrom) {
+    const value = resolvePathValue(
+      { input: context.input, facts: context.facts },
+      step.params.inputFrom,
+    );
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    fromReference = value as Record<string, unknown>;
+  }
+  return { ...fromReference, ...(step.params.input ?? {}) };
+}
+
+function agentLinkForPark(link: AgentLink): StepResult {
+  return {
+    kind: "park",
+    nextStepAt: link.deadlineAt ? new Date(link.deadlineAt) : null,
+    awaitedEvent: null,
+    nextStepId: null,
+    holdStep: true,
+    agentLink: link,
+  };
+}
+
+async function finishAgentChild(
+  step: StepOf<"agent">,
+  context: StepContext,
+  child: AgentStepChild,
+  spanRef: TraceSpanRef | undefined,
+): Promise<StepResult> {
+  const runId = child.runId ?? "";
+  // The event records the step span reference. With a trace store that is the real span; without
+  // one it is still the step context the child run was parented to.
+  const traceRef =
+    spanRef?.context ??
+    (child.trace
+      ? { ...child.trace, spanId: child.trace.parentSpanId ?? child.trace.spanId }
+      : null);
+  const completed = child.status === "completed" || child.status === "approved";
+  const stoppedReason =
+    child.output && typeof child.output.stoppedReason === "string"
+      ? child.output.stoppedReason
+      : null;
+  const success =
+    completed &&
+    (stoppedReason === null || !["token_ceiling", "denied", "error"].includes(stoppedReason));
+  if (success) {
+    const result = {
+      runId,
+      output: child.output,
+      draftIds: child.draftIds,
+    };
+    let output: unknown = result.output;
+    if (step.params.outputMapping) {
+      try {
+        const expression = compileTransformExpression(step.params.outputMapping);
+        output = await expression.evaluate({
+          facts: context.facts,
+          input: context.input,
+          result,
+        });
+      } catch (cause) {
+        await endAgentSpan(context, spanRef, {
+          status: "error",
+          error: `output mapping failed: ${messageOf(cause)}`,
+        });
+        return {
+          kind: "fail",
+          error: `agent_output_mapping: ${messageOf(cause)}`,
+          details: { code: "agent_output_mapping", runId },
+          retryable: false,
+        };
+      }
+    }
+    await endAgentSpan(context, spanRef, {
+      status: "ok",
+      result: { runId, status: child.status, draftCount: child.draftIds.length },
+    });
+    return {
+      kind: "next",
+      next: nextAfter(step, context),
+      facts: { [step.id]: { ...result, output: output === undefined ? null : output } },
+      details: {
+        childRunId: runId,
+        childStatus: child.status,
+        traceId: traceRef?.traceId,
+        spanId: traceRef?.spanId,
+      },
+    };
+  }
+
+  const outcome = classifyAgentChildOutcome(child);
+  if (
+    step.params.continueOnDenial === true &&
+    outcome.denial &&
+    (outcome.code === "agent_approval_rejected" || outcome.code === "agent_approval_timeout")
+  ) {
+    await endAgentSpan(context, spanRef, {
+      status: "ok",
+      result: { runId, status: child.status, outcome: outcome.denial },
+    });
+    return {
+      kind: "next",
+      next: nextAfter(step, context),
+      facts: {
+        [step.id]: {
+          runId,
+          output: null,
+          draftIds: child.draftIds,
+          outcome: outcome.denial,
+          reason: outcome.reason,
+        },
+      },
+      details: {
+        childRunId: runId,
+        childStatus: child.status,
+        outcome: outcome.denial,
+        traceId: traceRef?.traceId,
+        spanId: traceRef?.spanId,
+      },
+    };
+  }
+
+  await endAgentSpan(context, spanRef, {
+    status: outcome.code === "agent_cancelled" ? "cancelled" : "error",
+    error: `${outcome.code}: ${outcome.reason}`,
+  });
+  if (outcome.code === "agent_cancelled" || child.status === "missing") {
+    if (child.status === "missing") {
+      return {
+        kind: "fail",
+        error: `agent_failed: linked agent child ${runId || "(unknown)"} is missing`,
+        details: { code: "agent_failed", runId },
+        retryable: false,
+      };
+    }
+    return {
+      kind: "cancel",
+      reason: `agent child "${runId}" was cancelled: ${outcome.reason}`,
+      childRunId: runId,
+    };
+  }
+  return {
+    kind: "fail",
+    error: `${outcome.code}: ${outcome.reason}`,
+    details: {
+      code: outcome.code,
+      runId,
+      reason: outcome.reason,
+      ...(outcome.denial ? { outcome: outcome.denial } : {}),
+    },
+    // Only an opted-in retry of a started child may create a new child + new reservation; budget,
+    // kill, cancellation and approval denials never auto-retry.
+    retryable: step.params.retryAfterFailure === true && outcome.code === "agent_failed",
+  };
+}
+
+async function timeoutAgentChild(
+  step: StepOf<"agent">,
+  context: StepContext,
+  link: AgentLink,
+  child: AgentStepChild,
+  spanRef: TraceSpanRef | undefined,
+): Promise<StepResult> {
+  const awaitingApproval = child.status === "awaiting_approval";
+  const code = awaitingApproval ? "agent_approval_timeout" : "agent_timeout";
+  const reason = awaitingApproval
+    ? "the agent child was still awaiting approval at the step deadline"
+    : "the agent child was still running at the step deadline";
+  const traceRef = spanRef?.context ?? link.trace;
+  const error = `${awaitingApproval ? "approval_timeout" : "timeout"}: ${reason}`;
+  if (context.agentStep) {
+    try {
+      await context.agentStep.cancel({
+        orgId: context.orgId,
+        parentRunId: context.runId,
+        stepId: step.id,
+        childRunId: link.childRunId,
+        error,
+      });
+    } catch (cause) {
+      // Best effort: the parent's typed failure is still the truth; the record says the cancel was not confirmed.
+      noteSwallowed("workflows.agent-step.cancel-on-timeout", cause);
+    }
+  }
+  await endAgentSpan(context, spanRef, { status: "error", error: `${code}: ${reason}` });
+  if (awaitingApproval && step.params.continueOnDenial === true) {
+    return {
+      kind: "next",
+      next: nextAfter(step, context),
+      facts: {
+        [step.id]: {
+          runId: link.childRunId,
+          output: null,
+          draftIds: child.draftIds,
+          outcome: "timed_out",
+          reason,
+        },
+      },
+      details: {
+        childRunId: link.childRunId,
+        outcome: "timed_out",
+        traceId: traceRef.traceId,
+        spanId: traceRef.spanId,
+      },
+    };
+  }
+  return {
+    kind: "fail",
+    error: `${code}: ${reason}`,
+    details: {
+      code,
+      runId: link.childRunId,
+      reason,
+      ...(awaitingApproval ? { outcome: "timed_out" } : {}),
+    },
+    retryable: false,
+  };
+}
+
+async function executeAgent(step: StepOf<"agent">, context: StepContext): Promise<StepResult> {
+  if (!context.agentStep) {
+    return {
+      kind: "fail",
+      error: "agent: the agent runtime is not configured on this deployment",
+      retryable: true,
+    };
+  }
+  const saved = readAgentLink(context.facts, step.id);
+  if (saved.state === "corrupt") {
+    return {
+      kind: "fail",
+      error: `agent: saved child link for "${step.id}" is unreadable; refusing to start a second child`,
+      retryable: false,
+    };
+  }
+
+  if (saved.state === "ok") {
+    const link = saved.link;
+    const expected = agentStepChildRunId(context.orgId, context.runId, step.id, link.attempt);
+    if (expected !== link.childRunId) {
+      return {
+        kind: "fail",
+        error: `agent: saved child link for "${step.id}" points at another run's child`,
+        retryable: false,
+      };
+    }
+    let child: AgentStepChild;
+    try {
+      child = await context.agentStep.settle({
+        orgId: context.orgId,
+        parentRunId: context.runId,
+        stepId: step.id,
+        childRunId: link.childRunId,
+      });
+    } catch (cause) {
+      // The child was started; re-reading may be transient. Keep the link and let the recovery
+      // sweep re-read it instead of starting a second child.
+      return {
+        kind: "fail",
+        error: `agent: the linked child could not be read (${messageOf(cause)}); refusing to start a second child`,
+        retryable: false,
+      };
+    }
+    if (child.status === "missing") {
+      await endAgentSpan(context, link.spanRef, {
+        status: "error",
+        error: `agent_failed: linked agent child ${link.childRunId} is missing`,
+      });
+      return {
+        kind: "fail",
+        error: `agent_failed: linked agent child ${link.childRunId} is missing`,
+        details: { code: "agent_failed", runId: link.childRunId },
+        retryable: false,
+      };
+    }
+    if (!isTerminalAgentChildStatus(child.status)) {
+      const deadline = link.deadlineAt ? new Date(link.deadlineAt) : null;
+      if (
+        context.resumeReason === "deadline" &&
+        deadline &&
+        context.now.getTime() >= deadline.getTime()
+      ) {
+        return timeoutAgentChild(step, context, link, child, link.spanRef);
+      }
+      return agentLinkForPark(link);
+    }
+    return finishAgentChild(step, context, child, link.spanRef);
+  }
+
+  const prompt = resolveAgentPrompt(step, context);
+  if (!prompt) {
+    return {
+      kind: "fail",
+      error: `agent: prompt reference "${typeof step.params.prompt === "string" ? step.params.prompt : step.params.prompt.from}" resolved to nothing`,
+      retryable: true,
+    };
+  }
+  const input = resolveAgentInput(step, context);
+  if (!input) {
+    return {
+      kind: "fail",
+      error: `agent: inputFrom "${step.params.inputFrom}" did not resolve to an object`,
+      retryable: true,
+    };
+  }
+  const attempt = step.params.retryAfterFailure === true ? context.stepRetryCount : 0;
+  const childRunId = agentStepChildRunId(context.orgId, context.runId, step.id, attempt);
+  const runTrace = createTraceContext({ runId: context.runId, rootRunId: context.runId });
+  const stepTrace = createChildSpanContext(runTrace);
+  const childTrace = createChildRunContext(stepTrace, childRunId);
+  const spanRef = agentSpanRef(context, stepTrace);
+
+  let child: AgentStepChild;
+  try {
+    child = await context.agentStep.start({
+      orgId: context.orgId,
+      parentRunId: context.runId,
+      stepId: step.id,
+      childRunId,
+      attempt,
+      agentType: step.params.agentType,
+      prompt,
+      input,
+      actorPermissions: context.actorPermissions,
+      trace: childTrace,
+    });
+  } catch (cause) {
+    await endAgentSpan(context, spanRef, { status: "error", error: messageOf(cause) });
+    return { kind: "fail", error: `agent: ${messageOf(cause)}`, retryable: true };
+  }
+
+  if (child.status === "missing") {
+    await endAgentSpan(context, spanRef, {
+      status: "error",
+      error: `agent_failed: agent child ${childRunId} could not be created`,
+    });
+    return {
+      kind: "fail",
+      error: `agent_failed: agent child ${childRunId} could not be created`,
+      details: { code: "agent_failed", runId: childRunId },
+      retryable: true,
+    };
+  }
+  if (isTerminalAgentChildStatus(child.status)) {
+    return finishAgentChild(step, context, child, spanRef);
+  }
+
+  const deadlineAt = step.params.timeout
+    ? new Date(context.now.getTime() + durationToMs(step.params.timeout)).toISOString()
+    : undefined;
+  const link: AgentLink = {
+    childRunId,
+    agentType: step.params.agentType,
+    attempt,
+    trace: stepTrace,
+    ...(spanRef ? { spanRef } : {}),
+    ...(deadlineAt ? { deadlineAt } : {}),
+  };
+  return agentLinkForPark(link);
 }
 
 /**

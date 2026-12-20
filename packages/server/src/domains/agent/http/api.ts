@@ -17,6 +17,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     now: deps.now,
     drafts: deps.drafts,
     cursorCodec: deps.cursorCodec,
+    onTaskTerminal: deps.onTaskTerminal,
   });
   if (deps.registry) {
     registerAgentRegistryRoutes(routes, deps.registry, deps.killSwitches, {

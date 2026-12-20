@@ -30,9 +30,10 @@ export class AgentTask extends AggregateRoot {
     input: Record<string, unknown>,
     audit?: WriteAudit,
     registeredAgentId: string | null = null,
+    id: string | undefined = undefined,
   ): AgentTask {
     const task = new AgentTask(
-      crypto.randomUUID(),
+      id ?? crypto.randomUUID(),
       orgId,
       type,
       "pending",

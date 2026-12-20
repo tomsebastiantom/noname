@@ -56,6 +56,24 @@ export interface CreateAgentTaskInput {
   prompt: string;
   input?: Record<string, unknown>;
   registeredAgentId?: string | null;
+  /**
+   * AR-D1: a workflow agent-step child is created with a deterministic id so a retried dispatch
+   * finds the same child instead of creating a second one.
+   */
+  id?: string;
+  /** AR-D1: the workflow run that owns this agent child. */
+  parentRunId?: string | null;
+  /** AR-D1: the catalogue agent type the workflow step named (no registration required). */
+  agentType?: string | null;
+  /** AR-D1: the child's tool allowlist (the catalogue ceiling ∩ any registration). */
+  allowedTools?: readonly string[];
+  /**
+   * AR-D1: the parent run's recorded permissions for the child's authority snapshot. The child
+   * grant can only narrow the parent's snapshot; this never replaces the A1 intersection.
+   */
+  runPermissions?: readonly string[];
+  /** AR-D1: the delegating user inherited from the parent run (null for engine/token starts). */
+  delegatorUserId?: string | null;
 }
 
 export interface AgentTaskFilters {
@@ -136,6 +154,11 @@ export interface AgentTaskStorage {
   parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void>;
   /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */
   resumeFromApproval(orgId: string, taskId: string): Promise<AgentTaskDTO | null>;
+  /**
+   * AR-D1: terminalize a still-active agent child with a typed error, CAS-style. Returns null when
+   * the child is already terminal, so a timeout/cancel cannot overwrite a completed run.
+   */
+  cancelActive(orgId: string, taskId: string, error: string): Promise<AgentTaskDTO | null>;
   /** The tool names a person has approved for this run — exactly what the executor may use. */
   approvedTools(orgId: string, taskId: string): Promise<string[]>;
   /**

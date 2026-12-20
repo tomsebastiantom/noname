@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { AgentDraftDTO, AgentDraftStorage } from "../draft/ports";
@@ -210,6 +222,23 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             eq(agentTasks.orgId, orgId),
             eq(agentTasks.id, taskId),
             eq(agentTasks.status, "awaiting_approval"),
+          ),
+        )
+        .returning();
+      return row ? mapTask(row) : null;
+    },
+
+    async cancelActive(orgId, taskId, error) {
+      // One conditional update: a child that already completed/failed is terminal and a late
+      // cancel (parent timeout/cancel raced with completion) must not overwrite its outcome.
+      const [row] = await db
+        .update(agentTasks)
+        .set({ status: "failed", error, updated_at: new Date() })
+        .where(
+          and(
+            eq(agentTasks.orgId, orgId),
+            eq(agentTasks.id, taskId),
+            inArray(agentTasks.status, ["pending", "running", "awaiting_approval"]),
           ),
         )
         .returning();

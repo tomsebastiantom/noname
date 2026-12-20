@@ -1,11 +1,12 @@
-import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { CursorCodec } from "../../../../kernel/http/pagination";
+import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentDraftService } from "../../draft/service";
 import type { AgentKillSwitchService } from "../../kill-switch/service";
 import type { AgentService, AgentTaskStorage } from "../../ports";
 import type { AgentRegistryService } from "../../registry-service";
 import type { LayoutPatchRevertDeps } from "../../revert-layout-patch";
 import type { AgentBudgetPolicy, ResolvedAgentPolicy } from "../../spend";
+import type { AgentTaskTerminalContext } from "../../worker";
 
 export interface AgentRouteDeps {
   service: AgentService;
@@ -31,4 +32,6 @@ export interface AgentRouteDeps {
   killSwitches?: AgentKillSwitchService;
   /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */
   cursorCodec?: CursorCodec;
+  /** AR-D1: wake a parked workflow parent after this route terminalizes an agent child. */
+  onTaskTerminal?: (ctx: AgentTaskTerminalContext) => Promise<void>;
 }

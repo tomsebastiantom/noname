@@ -95,8 +95,10 @@ function wire(input: {
   execute: (
     call: ExecutorCall,
   ) => Promise<{ output: Record<string, unknown>; model: string; tokens: number }>;
+  onTaskTerminal?: (ctx: unknown) => Promise<void>;
+  initial?: Partial<AgentTaskDTO>;
 }) {
-  const storage = memoryStorage(taskRow());
+  const storage = memoryStorage(taskRow(input.initial));
   const drafts = { create: vi.fn(async () => ({ id: "draft-1" })) };
   startAgentWorker(
     storage as never,
@@ -110,6 +112,7 @@ function wire(input: {
       registryStorage: { findById: vi.fn(async () => input.agent) } as never,
       killSwitch: { check: vi.fn(async () => null), auditBlocked: vi.fn(async () => {}) },
       drafts: drafts as never,
+      ...(input.onTaskTerminal ? { onTaskTerminal: input.onTaskTerminal } : {}),
     },
   );
   return { storage, drafts };
@@ -206,5 +209,51 @@ describe("agent worker run plan", () => {
     expect(storage.row.error).toMatch(/Awaiting approval/);
     // The failure branch would have written the failure output and a humanised error.
     expect(storage.row.output).toBeNull();
+  });
+
+  it("notifies the terminal hook once for completion and failure", async () => {
+    const terminal = vi.fn(async () => {});
+    wire({
+      agent: registeredAgent(),
+      execute: async () => ({ output: { summary: "done" }, model: "m", tokens: 1 }),
+      onTaskTerminal: terminal,
+    });
+    await processor?.(job);
+    expect(terminal).toHaveBeenCalledTimes(1);
+    expect(terminal).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "org-1", taskId: "task-1", status: "completed" }),
+    );
+
+    const failedTerminal = vi.fn(async () => {});
+    wire({
+      agent: registeredAgent(),
+      execute: async () => {
+        throw new Error("model down");
+      },
+      onTaskTerminal: failedTerminal,
+    });
+    await processor?.(job);
+    expect(failedTerminal).toHaveBeenCalledTimes(1);
+    expect(failedTerminal).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "failed", taskId: "task-1" }),
+    );
+  });
+
+  it("does not re-run a duplicate job whose task row is already terminal", async () => {
+    const execute = vi.fn(async () => ({
+      output: { summary: "should not run" },
+      model: "m",
+      tokens: 1,
+    }));
+    const terminal = vi.fn(async () => {});
+    wire({
+      agent: registeredAgent(),
+      execute,
+      onTaskTerminal: terminal,
+      initial: { status: "completed" },
+    });
+    await processor?.(job);
+    expect(execute).not.toHaveBeenCalled();
+    expect(terminal).not.toHaveBeenCalled();
   });
 });

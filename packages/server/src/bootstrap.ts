@@ -2,6 +2,8 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
+import { createWorkflowAgentStep } from "./composition/agent-step";
+import { createAgentTaskCompletedHook } from "./composition/agent-task-notify";
 import { warmBootCaches } from "./composition/boot-warm";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { createFormContactPort } from "./composition/form-contact";
@@ -17,7 +19,6 @@ import { createAgentRegistryStorage } from "./domains/agent/adapters/registry-po
 import { createCompositeAgentExecutor } from "./domains/agent/composite-executor";
 import { createLegacyAgentExecutor } from "./domains/agent/legacy-executor";
 import { createMastraExecutor } from "./domains/agent/mastra/executor";
-import { parseTaskNotify, taskNotifyVariables } from "./domains/agent/task-notify";
 import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
 import { createAIGenerationRoutes, createAIPipelineDomain } from "./domains/ai-generation";
 import { createAIGenerationStorage } from "./domains/ai-generation/adapters/postgres";
@@ -531,6 +532,7 @@ export async function createApp(): Promise<Hono> {
     }),
   });
 
+  const workflowWake: { wake?: (orgId: string, childRunId: string) => Promise<void> } = {};
   const agent = createAgentDomain({
     registryStorage: createAgentRegistryStorage(db),
     // The spend guard reads the tenant's own policy and records its warning once per period (SRV-EX-09).
@@ -551,20 +553,16 @@ export async function createApp(): Promise<Hono> {
     documentAccess: storage,
     runTree: handlerRunTree,
     workerHooks: {
-      async onTaskCompleted({ orgId, type, prompt, input, output }) {
-        const notify = parseTaskNotify(input);
-        if (!notify) return;
-
-        const templateId = notify.templateId ?? "agent-task-complete";
-        await notifications.service.notify(orgId, {
-          trigger: templateId,
-          to: notify.to,
-          userId: notify.userId,
-          variables: taskNotifyVariables(type, prompt, output, notify),
-          idempotencyKey: notify.userId ? `agent-task:${type}:${notify.userId}` : undefined,
-        });
-      },
+      onTaskTerminal: (input) =>
+        workflowWake.wake?.(input.orgId, input.taskId) ?? Promise.resolve(),
+      onTaskCompleted: createAgentTaskCompletedHook(notifications.service.notify),
     },
+  });
+  const agentStep = createWorkflowAgentStep({
+    db,
+    taskService: agent.taskService,
+    taskStorage: agentTaskStorage,
+    drafts: agent.drafts,
   });
   app.route("/api/agents", agent.routes);
   setAgentIdentityResolver((orgId, zitadelAgentUserId) =>
@@ -849,8 +847,11 @@ export async function createApp(): Promise<Hono> {
     tokenAudit: workflowTokenAudit,
     documentAudit: workflowDefinitionAudit,
     runTree: handlerRunTree,
+    agentStep,
   });
   app.route("/api/workflows", workflows.routes);
+  workflowWake.wake = (orgId, childRunId) =>
+    workflows.service.wakeAgentChild(orgId, childRunId).then(() => undefined);
 
   /**
    * Retention sweep: everything soft-deleted longer than RETENTION_DAYS.

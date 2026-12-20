@@ -318,6 +318,11 @@ describe("workflow document grammar (P0)", () => {
       params: { dataset: "forms.submissions" },
     });
     examples.set("end", { id: "finish", kind: "end", params: { reason: "done" } });
+    examples.set("agent", {
+      id: "agent",
+      kind: "agent",
+      params: { agentType: "site_builder", prompt: "Draft the landing page" },
+    });
 
     expect([...examples.keys()].sort()).toEqual([...WORKFLOW_STEP_TYPES].sort());
     const result = validateWorkflowDocument({

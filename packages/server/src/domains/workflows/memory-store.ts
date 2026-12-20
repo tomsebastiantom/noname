@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { StorageError } from "../../kernel/errors/domain-error";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
+import { AGENT_LINK_FACT } from "./agent-step";
 import type { WorkflowDocument } from "./document";
 import { PUBLISHABLE_DOCUMENT_STATUSES, RETIRABLE_DOCUMENT_STATUSES } from "./lifecycle";
 import type {
@@ -477,11 +478,12 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
       // The same predicate as the SQL: a waiting run with no deadline and no event is a parent parked on a child.
       const parkedOnChild = waiting.filter((entry) => {
         const links = entry.facts[SUBFLOW_LINK_FACT];
+        const agentLinks = entry.facts[AGENT_LINK_FACT];
         return (
           entry.nextStepAt === null &&
           entry.awaitedEvent === null &&
-          typeof links === "object" &&
-          links !== null
+          ((typeof links === "object" && links !== null) ||
+            (typeof agentLinks === "object" && agentLinks !== null))
         );
       }).length;
       return {
@@ -575,6 +577,22 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
         const matched =
           child.parentRunId === parent.id && child.parentStepId === parent.currentStep;
         if (!matched || isTerminalWorkflowStatus(child.status)) parked.push(parent);
+      }
+      return parked;
+    },
+
+    async listParkedAgentParents(limit) {
+      const parked: WorkflowRunRow[] = [];
+      for (const parent of runs) {
+        if (parked.length >= limit) break;
+        if (parent.status !== "waiting" || parent.nextStepAt !== null) continue;
+        if (!parent.currentStep || parent.awaitedEvent !== null) continue;
+        const links = parent.facts[AGENT_LINK_FACT];
+        if (typeof links !== "object" || links === null) continue;
+        // The SQL's `facts->'__agent'->current_step is not null`: an absent link at this step is
+        // not an agent park and must not be settled in start mode.
+        if ((links as Record<string, unknown>)[parent.currentStep] === undefined) continue;
+        parked.push(parent);
       }
       return parked;
     },

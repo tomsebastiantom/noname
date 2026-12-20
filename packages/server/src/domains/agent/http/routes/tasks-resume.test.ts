@@ -62,7 +62,10 @@ function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
   };
 }
 
-function app(storage: Record<string, unknown>) {
+function app(
+  storage: Record<string, unknown>,
+  options: { onTaskTerminal?: (input: unknown) => Promise<void> } = {},
+) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set(ORG_ID_KEY, "org-1");
@@ -89,6 +92,7 @@ function app(storage: Record<string, unknown>) {
       })),
     } as never,
     drafts: drafts as never,
+    ...(options.onTaskTerminal ? { onTaskTerminal: options.onTaskTerminal } : {}),
   });
   routes.onError((error, c) => {
     if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);
@@ -184,5 +188,81 @@ describe("reject a run", () => {
       expect.objectContaining({ actorType: "human" }),
       "not what we asked for",
     );
+  });
+});
+
+describe("reject a guarded tool on a parked run (AR-D1)", () => {
+  it("terminalizes the child with approval_rejected and notifies the terminal hook", async () => {
+    const failed = task({ status: "failed", error: "approval_rejected: generateLayoutDraft: no" });
+    const onTaskTerminal = vi.fn(async () => {});
+    const storage = {
+      approvedTools: vi.fn(async () => []),
+      rejectedTools: vi.fn(async () => ["generateLayoutDraft"]),
+      resumeFromApproval: vi.fn(async () => null),
+      cancelActive: vi.fn(async () => failed),
+      recordToolApproval: vi.fn(async () => ({
+        id: "a1",
+        taskId: "task-1",
+        tool: "generateLayoutDraft",
+        decision: "rejected",
+        reason: "no",
+        actorId: "user-1",
+        createdAt: new Date(),
+      })),
+    };
+    const { routes } = app(storage, { onTaskTerminal });
+
+    const response = await routes.request("/tasks/task-1/tool-approvals", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        tool: "generateLayoutDraft",
+        decision: "rejected",
+        reason: "no",
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(storage.resumeFromApproval).not.toHaveBeenCalled();
+    expect(storage.cancelActive).toHaveBeenCalledWith(
+      "org-1",
+      "task-1",
+      "approval_rejected: generateLayoutDraft: no",
+    );
+    expect(onTaskTerminal).toHaveBeenCalledWith({
+      orgId: "org-1",
+      taskId: "task-1",
+      status: "failed",
+      error: "approval_rejected: generateLayoutDraft: no",
+    });
+    expect(enqueueAgentTask).not.toHaveBeenCalled();
+  });
+
+  it("does not notify when a concurrent terminal transition won the CAS", async () => {
+    const onTaskTerminal = vi.fn(async () => {});
+    const storage = {
+      approvedTools: vi.fn(async () => []),
+      rejectedTools: vi.fn(async () => ["generateLayoutDraft"]),
+      resumeFromApproval: vi.fn(async () => null),
+      cancelActive: vi.fn(async () => null),
+      recordToolApproval: vi.fn(async () => ({
+        id: "a1",
+        taskId: "task-1",
+        tool: "generateLayoutDraft",
+        decision: "rejected",
+        reason: null,
+        actorId: "user-1",
+        createdAt: new Date(),
+      })),
+    };
+    const { routes } = app(storage, { onTaskTerminal });
+
+    await routes.request("/tasks/task-1/tool-approvals", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tool: "generateLayoutDraft", decision: "rejected" }),
+    });
+
+    expect(onTaskTerminal).not.toHaveBeenCalled();
   });
 });

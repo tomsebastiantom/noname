@@ -6,10 +6,10 @@ import {
 } from "@noname/auth";
 import {
   APPROVAL_GUARDED_TOOLS,
-  agentToolApprovalListQuerySchema,
-  agentTaskListQuerySchema,
   agentRouteTable,
+  agentTaskListQuerySchema,
   agentTaskRejectionDtoSchema,
+  agentToolApprovalListQuerySchema,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
@@ -22,17 +22,18 @@ import {
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireActorPermission } from "../../../auth/http/middleware";
-import type { AgentTaskFilters, AgentTaskType } from "../../ports";
 import {
   AGENT_TASKS_CURSOR_KIND,
   AGENT_TOOL_APPROVALS_CURSOR_KIND,
   type AgentListPageRequest,
   agentCursorCodec,
-  agentToolApprovalsFingerprint,
   agentTasksFingerprint,
+  agentToolApprovalsFingerprint,
   assertAgentListCursorPosition,
 } from "../../pagination";
+import type { AgentTaskFilters, AgentTaskType } from "../../ports";
 import { boundPrompt } from "../../prompt-bounds";
 import { enqueueAgentTask } from "../../queue";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
@@ -79,7 +80,15 @@ async function requireTaskActorAccess(c: Context): Promise<TaskRouteAuth | Respo
 }
 
 export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): void {
-  const { service, registryStorage, layoutPatchRevert, taskStorage, budget, drafts } = deps;
+  const {
+    service,
+    registryStorage,
+    layoutPatchRevert,
+    taskStorage,
+    budget,
+    drafts,
+    onTaskTerminal,
+  } = deps;
   const now = deps.now ?? (() => new Date());
   if (!registryStorage) {
     throw new ServiceUnavailableError("Agent task routes require registryStorage");
@@ -299,16 +308,11 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     const page =
       rows.length <= pageRequest.limit
         ? { items: rows, nextCursor: null }
-        : pageFromRows(
-            rows,
-            pageRequest.limit,
-            (row) => [row.cursorCreatedAt, row.id] as const,
-            {
-              codec: deps.cursorCodec ?? agentCursorCodec(),
-              kind: AGENT_TOOL_APPROVALS_CURSOR_KIND,
-              fingerprint: agentToolApprovalsFingerprint({ taskId: task.id }),
-            },
-          );
+        : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+            codec: deps.cursorCodec ?? agentCursorCodec(),
+            kind: AGENT_TOOL_APPROVALS_CURSOR_KIND,
+            fingerprint: agentToolApprovalsFingerprint({ taskId: task.id }),
+          });
     return ok(
       c,
       parseWire(
@@ -354,11 +358,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     if (task.status === "awaiting_approval") {
       const approvedNow = await taskStorage.approvedTools(orgId, task.id);
       // Blocked means: a guarded tool was decided against and is still not approved. Nothing else keeps a parked run parked.
-      const rejected = await taskStorage.rejectedTools(
-        orgId,
-        task.id,
-        APPROVAL_GUARDED_TOOLS,
-      );
+      const rejected = await taskStorage.rejectedTools(orgId, task.id, APPROVAL_GUARDED_TOOLS);
       const stillBlocked = rejected.filter((tool) => !approvedNow.includes(tool));
       if (stillBlocked.length === 0) {
         const resumed = await taskStorage.resumeFromApproval(orgId, task.id);
@@ -372,6 +372,29 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
             prompt: resumed.prompt,
             input: resumed.input,
           });
+        }
+      } else {
+        // D-3/D-6: rejecting a still-blocked guarded tool is an explicit denial, not an
+        // indefinite park. Terminalize the child with the reason; it is the child's real terminal
+        // outcome the workflow parent settles from, and a later approval cannot revive it (CAS).
+        const reason =
+          typeof body.reason === "string" && body.reason.trim() ? `: ${body.reason.trim()}` : "";
+        const failed = await taskStorage.cancelActive(
+          orgId,
+          task.id,
+          `approval_rejected: ${stillBlocked.join(", ")}${reason}`,
+        );
+        if (failed) {
+          try {
+            await onTaskTerminal?.({
+              orgId,
+              taskId: task.id,
+              status: "failed",
+              error: failed.error,
+            });
+          } catch (cause) {
+            noteSwallowed("agent.approval-route.terminal-hook", cause);
+          }
         }
       }
     }

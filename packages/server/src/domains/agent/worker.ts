@@ -59,11 +59,38 @@ export interface AgentTaskCompletedContext {
   tokens: number;
 }
 
+/** AR-D1: one terminal transition of a task, for explicit workflow-parent wake. */
+export interface AgentTaskTerminalContext {
+  orgId: string;
+  taskId: string;
+  status: "completed" | "failed";
+  error?: string | null;
+  killSwitch?: "tenant" | "agent" | null;
+}
+
 export interface AgentWorkerHooks {
   onTaskCompleted?: (ctx: AgentTaskCompletedContext) => Promise<void>;
+  /**
+   * AR-D1: called after a task reaches completed/failed. A workflow parent is woken through its
+   * own `claimRun` CAS; the hook is best-effort because the recovery sweep is the safety net.
+   */
+  onTaskTerminal?: (ctx: AgentTaskTerminalContext) => Promise<void>;
 }
 
 const tracer = trace.getTracer("agent-worker");
+
+async function notifyTaskTerminal(
+  deps: AgentWorkerHooks,
+  ctx: AgentTaskTerminalContext,
+): Promise<void> {
+  if (!deps.onTaskTerminal) return;
+  try {
+    await deps.onTaskTerminal(ctx);
+  } catch (cause) {
+    // Terminal state is already durable; a lost wake is recovered by the stranded-parent sweep.
+    noteSwallowed("agent.worker#terminal-hook", cause);
+  }
+}
 
 /**
  * The run-start half of F2: refuse before the task becomes `running`.
@@ -193,6 +220,14 @@ export function startAgentWorker(
 
             const row = await requireAgentTask(storage, orgId, taskId);
 
+            // AR-D1: an agent child has one job per attempt. A duplicate job (a re-enqueue after a
+            // crash before the first tick, or a stale retry) must not run a task that is already
+            // running/completed/failed/awaiting_approval.
+            if (row.status !== "pending") {
+              span.setAttribute("agent.skipped_status", row.status);
+              return;
+            }
+
             // F2: the switch may have been flipped between enqueue and this claim. Refuse before `running` so the
             // run state records a stop, not an execution that started and then failed.
             const stop = await stopRunIfSwitched({
@@ -204,6 +239,13 @@ export function startAgentWorker(
             });
             if (stop) {
               span.setAttribute("agent.kill_switch", stop.scope);
+              await notifyTaskTerminal(deps, {
+                orgId,
+                taskId,
+                status: "failed",
+                error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
+                killSwitch: stop.scope,
+              });
               return;
             }
 
@@ -215,7 +257,13 @@ export function startAgentWorker(
             const catalogue = registeredAgent
               ? agentCatalogueEntry(registeredAgent.agentType ?? registeredAgent.slug)
               : null;
-            const agentType = catalogue?.type ?? null;
+            const inputAgentType =
+              typeof input?.agentType === "string" ? input.agentType.trim() : "";
+            // A workflow child names a catalogue type without a registration; the worker resolves
+            // the same catalogue entry the registry path uses, so its draft sink can record the type.
+            const agentType =
+              catalogue?.type ??
+              (inputAgentType ? (agentCatalogueEntry(inputAgentType)?.type ?? null) : null);
 
             // F1: a registered agent may only propose through a catalogue entry. A legacy agent with neither a type
             // nor a catalogue slug gets no sink — the tools then refuse to write anything, which is the deny.
@@ -265,6 +313,12 @@ export function startAgentWorker(
               entity.fail(runPolicy.reason);
               await persistAgentTask(storage, orgId, entity);
               span.setAttribute("agent.policy_blocked", agentType as string);
+              await notifyTaskTerminal(deps, {
+                orgId,
+                taskId,
+                status: "failed",
+                error: runPolicy.reason,
+              });
               return;
             }
             const agentPolicy = runPolicy.policy;
@@ -296,6 +350,11 @@ export function startAgentWorker(
                   allowedTools,
                 };
               }
+              // AR-D1: a workflow child names its catalogue type without a registration; the
+              // per-agent action ceiling still applies to it (the policy was resolved above).
+              if (agentPolicy) {
+                executorInput = { ...executorInput, actionCeiling: agentPolicy.actionsPerRun };
+              }
 
               const result = await executor.execute(orgId, type, prompt, executorInput, {
                 onProgress: async (partialOutput) => {
@@ -318,6 +377,7 @@ export function startAgentWorker(
                 });
               }
               await persistAgentTask(storage, orgId, entity);
+              await notifyTaskTerminal(deps, { orgId, taskId, status: "completed" });
               if (deps.onTaskCompleted) {
                 await deps.onTaskCompleted({
                   orgId,
@@ -365,6 +425,12 @@ export function startAgentWorker(
               });
               entity.fail(humanizeAgentTaskErrorFromUnknown(err));
               await persistAgentTask(storage, orgId, entity);
+              await notifyTaskTerminal(deps, {
+                orgId,
+                taskId,
+                status: "failed",
+                error: entity.error,
+              });
             }
           } finally {
             span.end();

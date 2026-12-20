@@ -27,6 +27,7 @@ export const SDK_STEP_TYPES = [
   "switch",
   "foreach",
   "workflow",
+  "agent",
   "export",
   "end",
 ] as const;
@@ -42,6 +43,7 @@ export const SDK_STEP_TRAITS = {
   switch: { blocking: false, allowsNext: false },
   foreach: { blocking: false, allowsNext: false },
   workflow: { blocking: false, allowsNext: true },
+  agent: { blocking: true, allowsNext: true },
   export: { blocking: false, allowsNext: true },
   end: { blocking: false, allowsNext: false },
 } as const satisfies Record<SdkWorkflowStepType, { blocking: boolean; allowsNext: boolean }>;
