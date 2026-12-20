@@ -94,6 +94,13 @@ export function createEvidenceCapabilityAudit(write: CapabilityAuditWriter): Cap
         outcome: event.outcome,
         status: event.status,
         ...(event.actor ? { actor: event.actor } : {}),
+        ...(event.actor?.agent?.kind === "external"
+          ? {
+              connectionId: event.actor.agent.id,
+              userId: event.actor.userId ?? event.actorId,
+              channel: event.actor.channel,
+            }
+          : {}),
         ...(event.run ? { run: event.run } : {}),
       },
       correlationId: event.requestId,

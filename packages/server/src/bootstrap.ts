@@ -7,7 +7,9 @@ import { createWorkflowAgentStep } from "./composition/agent-step";
 import { createAgentTaskCompletedHook } from "./composition/agent-task-notify";
 import { createAgentTerminalWakeHook } from "./composition/agent-wake";
 import { warmBootCaches } from "./composition/boot-warm";
+import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
+import { mountExternalConnections } from "./composition/external-connections";
 import { createFormContactPort } from "./composition/form-contact";
 import { createCapabilityHandlerRunTree } from "./composition/run-tree";
 import { createRuntimeComposition } from "./composition/runtime";
@@ -32,11 +34,7 @@ import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
 import { createPostgresAudienceMemberRowSource } from "./domains/audiences/read-audience-member-rows";
 import { createAuthDomain, createAuthorization } from "./domains/auth/composition";
-import {
-  capabilityEntries,
-  createCapabilityRegistry,
-  registerCapabilityRoutes,
-} from "./domains/capabilities";
+import { capabilityEntries, createCapabilityRegistry } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
 import { createPostgresOrderRowSource } from "./domains/commerce/read-order-rows";
@@ -62,7 +60,6 @@ import {
   createR2FormUploadStorage,
   unconfiguredFormUploadStorage,
 } from "./domains/forms/adapters/r2-uploads";
-import { createMcpRoutes, MCP_ENDPOINT_PATH } from "./domains/mcp";
 import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
 import { createPostgresDeliveryRowSource } from "./domains/notifications/read-delivery-rows";
@@ -431,6 +428,12 @@ export async function createApp(): Promise<Hono> {
     tenantSettings: docs.service.tenantSettings,
   });
   const capabilityWiring = createAgentCapabilityWiring(db, evidence.service, isExtensionInstalled);
+  const externalConnections = mountExternalConnections(app, {
+    db,
+    registry: capabilities,
+    isExtensionInstalled,
+    evidence: evidence.service,
+  });
 
   // The checkout port: the integration layer's `checkout.create` operation (the same Stripe binding commerce uses), so
   // there is one provider path. `available` is the publish gate's probe — the tenant's connected Stripe binding.
@@ -900,29 +903,14 @@ export async function createApp(): Promise<Hono> {
   // The shared documents storage supplies the reserved admin_* rows, version history and op log.
   mountPlatformAdminRoutes(app, { storage, extensionInstalls });
 
-  // One store and one audit sink for both transports (F3); creation lives with the agent capability
-  // wiring so the internal seam shares the same idempotency table and evidence action.
-  const capabilityRoutes = new Hono();
-  registerCapabilityRoutes(
-    capabilityRoutes,
-    capabilities,
-    docs.service.tenantSettings,
-    capabilityWiring.idempotency,
-    { isExtensionInstalled, audit: capabilityWiring.audit },
-  );
-
-  app.route("/api/capabilities", capabilityRoutes);
-  // The path constant is the one source: the mount and the edge pattern derive from it.
-  app.route(
-    MCP_ENDPOINT_PATH,
-    createMcpRoutes({
-      registry: capabilities,
-      tenantSettings: docs.service.tenantSettings,
-      idempotency: capabilityWiring.idempotency,
-      isExtensionInstalled,
-      audit: capabilityWiring.audit,
-    }),
-  );
+  // Both capability transports share one store/sink and the external-connection resolver (F3/AR-B3).
+  mountCapabilityTransports(app, {
+    registry: capabilities,
+    wiring: capabilityWiring,
+    tenantSettings: docs.service.tenantSettings,
+    isExtensionInstalled,
+    externalConnections,
+  });
 
   // ---- Forms (RFC-FORM-001) -------------------------------------------------
   // The services are built earlier (next to the retention sweep); this registers the public capabilities, the admin

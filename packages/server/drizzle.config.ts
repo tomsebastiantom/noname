@@ -6,6 +6,7 @@ export default defineConfig({
     "./src/domains/auth/schema.ts",
     "./src/domains/documents/schema.ts",
     "./src/domains/evidence/schema.ts",
+    "./src/domains/external-connections/schema.ts",
     "./src/domains/collab/schema.ts",
     "./src/domains/runtime/schema.ts",
     "./src/domains/release/schema.ts",

@@ -220,6 +220,11 @@ export type CapabilityRunInvocationRequest = {
   requestId: string;
   idempotencyKey?: string;
   deriveIdempotencyKey?: boolean;
+  /**
+   * The transport that owns the request (AR-B3). Internal agent/workflow calls keep `internal`; an external
+   * connection's MCP call records `mcp`, so audit can distinguish the external surface without changing policy.
+   */
+  surface?: "internal" | "mcp";
 };
 
 /** Read the message a guard answered with, for the typed denial and the audit row. */
@@ -631,7 +636,7 @@ export async function invokeCapabilityForRun(
   const scope: InvocationScope = {
     orgId: request.orgId,
     requestId,
-    surface: "internal",
+    surface: request.surface ?? "internal",
     actorId: request.actor.userId,
     actor: request.actor,
     run: request.run,
@@ -720,7 +725,7 @@ export async function invokeCapabilityForRun(
     deriveKey: ({ orgId, actorId, actor, run, capability, arguments: args }) => {
       const actorKey =
         actorId ?? (actor.agent ? `${actor.agent.kind}:${actor.agent.id ?? ""}` : "system");
-      return `internal:${hashCapabilityRequest({
+      return `${scope.surface}:${hashCapabilityRequest({
         orgId,
         actor: actorKey,
         scopes: actor.scopes ?? [],

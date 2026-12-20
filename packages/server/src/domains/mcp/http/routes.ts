@@ -17,7 +17,7 @@ import {
 } from "@noname/contracts/mcp";
 import { type Context, Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import type { TenantSettingsService } from "../../../kernel/documents/ports";
+import { bearerToken } from "../../../kernel/auth/http/token-source";
 import { DomainError } from "../../../kernel/errors/domain-error";
 import { requestOrigin } from "../../../platform/http/request-origin";
 import { logLine } from "../../../platform/logger";
@@ -25,47 +25,61 @@ import { getOrgId } from "../../../platform/org";
 import { noteSwallowed } from "../../../platform/swallowed";
 import {
   type CapabilityCallAudit,
+  type CapabilityCurrentPermissions,
   type CapabilityIdempotencyStore,
   type CapabilityRegistry,
-  invokeCapability,
-  type OrgMembership,
+  type CapabilityRunAuthority,
+  invokeCapabilityForRun,
+  projectAuthorizationPermissions,
 } from "../../capabilities";
+import { recordCapabilityCall } from "../../capabilities/audit";
+import {
+  isExternalConnectionCredential,
+  type ResolvedExternalConnection,
+} from "../../external-connections";
+import {
+  checkExternalCapability,
+  externalActorForConnection,
+  externallyVisibleCapabilities,
+} from "../../external-connections/authority";
 import { capabilityTools } from "../tools";
 
 /**
- * The MCP endpoint: streamable HTTP, JSON responses (F3).
+ * The MCP endpoint: streamable HTTP, JSON responses (F3/AR-B3).
  *
  * Why this shape:
- * - **One tool catalogue.** `tools/list` is `capabilityTools(registry)`; nothing here names a
- *   capability.
- * - **One authorization path.** `tools/call` calls `invokeCapability`, the same function the HTTP
- *   route calls. Identity, org membership, permission, resource authorization, idempotency and the
- *   audit outcome are that function's decisions; this transport renders its typed denial as a
- *   JSON-RPC error with the status the decision chose, so a denied call is never a 200 with an error
- *   buried in `content`.
- * - **Stateless.** No `Mcp-Session-Id` is issued: a session needs shared storage for a
- *   multi-replica API and the transport allows a stateless server. A command's key is the caller's
- *   `_meta` value or one the shared invocation derives from the actor and the content — never for an
- *   anonymous caller, whose identical requests are different callers.
- * - **No SDK dependency.** `@modelcontextprotocol/sdk` is a transitive dependency of
- *   `@mastra/core`; this package does not declare it and a lane cannot edit the lockfile. The four
- *   methods a capability server needs are implemented against the pinned wire contract in
+ * - **Connection-scoped tools.** `tools/list` is the registry filtered to the caller's explicit connection grants,
+ *   MCP exposure and current user permissions. No connection means no tools; there is no org-wide MCP bearer.
+ * - **One authorization path.** `tools/call` runs through `invokeCapabilityForRun`, the same seam as internal agents:
+ *   A1 run snapshot, live user permission, resource authorization, idempotency and audit are that seam's decisions.
+ *   This transport adds the connection/live-grant/exposure checks and renders denials as JSON-RPC errors.
+ * - **Stateless.** No `Mcp-Session-Id` is issued; each connection's `external_call` run row is its stable session,
+ *   which keeps command idempotency bound to connection/run without server-side MCP sessions.
+ * - **No SDK dependency.** The four methods are implemented against the pinned wire contract in
  *   `@noname/contracts/mcp`.
  */
 export type McpRouteDeps = {
   registry: CapabilityRegistry;
-  tenantSettings?: Pick<TenantSettingsService, "get">;
   idempotency?: CapabilityIdempotencyStore;
   isExtensionInstalled?: (orgId: string, extension: string) => Promise<boolean>;
   audit?: CapabilityCallAudit;
-  /** Overrides the org-membership check; tests inject a stub so no IdP is needed. */
-  membership?: OrgMembership;
+  /**
+   * AR-B3: the external connection credential resolver. Absent means default deny (no tools, no calls). The bearer
+   * must carry an `nmec_` credential; a user JWT or publishable key is not a connection credential on this surface.
+   */
+  externalConnections?: {
+    resolve(credential: string): Promise<ResolvedExternalConnection | null>;
+  };
+  /** AR-B3: current user permissions; defaults to the same ZITADEL role read B1 live revocation uses. */
+  currentPermissions?: CapabilityCurrentPermissions;
+  /** AR-B3: A1's stored run authority read, required by the shared run seam. Absent denies calls (503). */
+  runAuthority?: CapabilityRunAuthority;
 };
 
 const INSTRUCTIONS =
-  "Tools are this organization's capabilities. Call tools/list for the current catalogue, then " +
-  "tools/call with the capability name and its arguments. Commands accept " +
-  `\`_meta["${MCP_IDEMPOTENCY_META_KEY}"]\`; an identical retried call otherwise replays.`;
+  "Authenticate with an external connection credential. tools/list shows only the capabilities explicitly " +
+  "granted to that connection and permitted for its user. Call tools/call with the capability name and its " +
+  `arguments. Commands accept \`_meta["${MCP_IDEMPOTENCY_META_KEY}"]\`; an identical retried call otherwise replays.`;
 
 type JsonStatus = 200 | 400 | 401 | 403 | 404 | 405 | 409 | 415 | 503;
 
@@ -94,10 +108,10 @@ function fail(
 }
 
 /**
- * An `Origin`, when present, must equal the origin the request was served under — scheme, host and
- * port. Browsers always send it; the MCP transport requires origin validation so a malicious page
- * cannot drive a local endpoint (DNS rebinding). A missing `Origin` is allowed: non-browser MCP
- * clients do not send one, and there is no browser context to bind.
+ * An `Origin`, when present, must equal the origin the request was served under — scheme, host and port. Browsers
+ * always send it; the MCP transport requires origin validation so a malicious page cannot drive a local endpoint
+ * (DNS rebinding). A missing `Origin` is allowed: non-browser MCP clients do not send one, and there is no browser
+ * context to bind.
  */
 function originRefused(c: Context): boolean {
   const origin = c.req.header("origin")?.trim();
@@ -125,6 +139,41 @@ function denialFailure(
   return fail(c, id, MCP_ERROR_CODES.invalidParams, denial.message, 200);
 }
 
+type ConnectionResolution =
+  | { ok: true; connection: ResolvedExternalConnection }
+  | { ok: false; unavailable: boolean };
+
+async function resolveConnection(c: Context, deps: McpRouteDeps): Promise<ConnectionResolution> {
+  if (!deps.externalConnections) return { ok: false, unavailable: false };
+  const credential = bearerToken(c);
+  if (!isExternalConnectionCredential(credential)) return { ok: false, unavailable: false };
+  try {
+    const connection = await deps.externalConnections.resolve(credential);
+    if (!connection) return { ok: false, unavailable: false };
+    const orgId = getOrgId(c)?.trim();
+    // The credential is for one tenant; a token presented through another tenant's host is not a connection here.
+    if (!orgId || connection.orgId !== orgId) return { ok: false, unavailable: false };
+    return { ok: true, connection };
+  } catch (cause) {
+    noteSwallowed("capabilities.mcp#connection", cause);
+    return { ok: false, unavailable: true };
+  }
+}
+
+async function currentPermissionsFor(
+  deps: McpRouteDeps,
+  orgId: string,
+  connection: ResolvedExternalConnection,
+): Promise<readonly string[] | null> {
+  try {
+    const read = deps.currentPermissions ?? projectAuthorizationPermissions;
+    return await read(orgId, externalActorForConnection(connection));
+  } catch (cause) {
+    noteSwallowed("capabilities.mcp#permissions", cause);
+    return null;
+  }
+}
+
 export function createMcpRoutes(deps: McpRouteDeps): Hono {
   // A production deployment that forgot the sink should be visible at boot, not silently unaudited.
   if (!deps.audit && process.env.NODE_ENV === "production") {
@@ -135,6 +184,28 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
     });
   }
   const routes = new Hono();
+
+  const emitExternalDenial = async (input: {
+    orgId: string;
+    requestId: string;
+    connection: ResolvedExternalConnection;
+    capability: string;
+    status: number;
+    reason: string;
+  }) => {
+    await recordCapabilityCall(deps.audit, {
+      orgId: input.orgId,
+      actorId: input.connection.userId,
+      capability: input.capability,
+      surface: "mcp",
+      outcome: "denied",
+      status: input.status,
+      requestId: input.requestId,
+      actor: externalActorForConnection(input.connection),
+      run: input.connection.run,
+      reason: input.reason,
+    });
+  };
 
   const handleMessage = async (c: Context) => {
     // The mount is a prefix; only the endpoint itself (with or without the trailing slash the edge
@@ -213,7 +284,21 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
     if (message.method === "ping") return answer(c, id, {});
 
     if (message.method === "tools/list") {
-      return answer(c, id, { tools: capabilityTools(deps.registry) });
+      const resolved = await resolveConnection(c, deps);
+      // Default deny: no valid connection, unavailable authority or no current permission offers no tools.
+      if (!resolved.ok) return answer(c, id, { tools: [] });
+      const orgId = getOrgId(c)?.trim();
+      if (!orgId) return answer(c, id, { tools: [] });
+      const permissions = await currentPermissionsFor(deps, orgId, resolved.connection);
+      if (!permissions) return answer(c, id, { tools: [] });
+      const names = await externallyVisibleCapabilities({
+        registry: deps.registry,
+        connection: resolved.connection,
+        orgId,
+        permissions,
+        isExtensionInstalled: deps.isExtensionInstalled,
+      });
+      return answer(c, id, { tools: capabilityTools(deps.registry, names) });
     }
 
     if (message.method === "tools/call") {
@@ -224,8 +309,8 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
       const capability = params.data.name.trim().toLowerCase();
       const args = params.data.arguments ?? {};
 
-      // The organization comes from the edge-resolved request context, never from the tool
-      // arguments: a tool string cannot select another tenant.
+      // The organization comes from the edge-resolved request context, never from the tool arguments: a tool string
+      // cannot select another tenant.
       const orgId = getOrgId(c)?.trim();
       if (!orgId) {
         return fail(c, id, MCP_ERROR_CODES.unauthorized, "Organization is required", 401);
@@ -242,11 +327,67 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
       }
 
       const requestId = c.get("requestId") || c.req.header("x-request-id")?.trim() || randomUUID();
-      try {
-        const outcome = await invokeCapability(
+      const resolved = await resolveConnection(c, deps);
+      if (!resolved.ok) {
+        if (resolved.unavailable) {
+          return fail(
+            c,
+            id,
+            MCP_ERROR_CODES.unavailable,
+            "Capability authorization is unavailable",
+            503,
+          );
+        }
+        return fail(c, id, MCP_ERROR_CODES.unauthorized, "Authentication required", 401);
+      }
+      const connection = resolved.connection;
+
+      const permissions = await currentPermissionsFor(deps, orgId, connection);
+      if (!permissions) {
+        await emitExternalDenial({
+          orgId,
+          requestId,
+          connection,
+          capability,
+          status: 503,
+          reason: "permission lookup failed",
+        });
+        return fail(
           c,
+          id,
+          MCP_ERROR_CODES.unavailable,
+          "Capability authorization is unavailable",
+          503,
+        );
+      }
+
+      const decision = await checkExternalCapability({
+        registry: deps.registry,
+        connection,
+        orgId,
+        capability,
+        permissions,
+        isExtensionInstalled: deps.isExtensionInstalled,
+      });
+      if (!decision.allowed) {
+        await emitExternalDenial({
+          orgId,
+          requestId,
+          connection,
+          capability,
+          status: decision.status,
+          reason: decision.reason,
+        });
+        return denialFailure(c, id, decision);
+      }
+
+      try {
+        const outcome = await invokeCapabilityForRun(
           deps.registry,
           {
+            orgId,
+            actor: externalActorForConnection(connection),
+            run: connection.run,
             name: capability,
             input: args,
             requestId,
@@ -257,11 +398,11 @@ export function createMcpRoutes(deps: McpRouteDeps): Hono {
             surface: "mcp",
           },
           {
-            tenantSettings: deps.tenantSettings,
             idempotency: deps.idempotency,
             isExtensionInstalled: deps.isExtensionInstalled,
             audit: deps.audit,
-            membership: deps.membership,
+            runAuthority: deps.runAuthority,
+            currentPermissions: deps.currentPermissions,
           },
         );
         if (!outcome.ok) return denialFailure(c, id, outcome.denial);

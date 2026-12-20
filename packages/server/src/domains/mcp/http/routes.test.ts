@@ -1,39 +1,29 @@
-import { PERMISSIONS, registerVerticalManifest, zitadelProjectRolesClaimKey } from "@noname/auth";
-import {
-  type CapabilityContext,
-  COMMERCE_PERMISSION_KEYS,
-  commerceManifest,
-} from "@noname/verticals/commerce";
+import { PERMISSIONS } from "@noname/auth";
+import { type CapabilityContext, COMMERCE_PERMISSION_KEYS } from "@noname/verticals/commerce";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { requestIdMiddleware } from "../../../kernel/http/request-id";
-import { installTestJwks, signTestToken } from "../../auth/testing/test-tokens";
 import {
   type CapabilityCallAuditEvent,
   type CapabilityIdempotencyStore,
   type CapabilityRegistry,
+  type CapabilityRunAuthority,
   capabilityEntries,
   createCapabilityRegistry,
   type IdempotencyClaim,
-  registerCapabilityRoutes,
 } from "../../capabilities";
+import { createExternalConnectionService } from "../../external-connections/service";
+import { createMemoryExternalConnectionStore } from "../../external-connections/store";
 import { createMcpRoutes } from "./routes";
 
-vi.mock("../../../kernel/runtime/zitadel-project-id", () => ({
-  zitadelProjectIdOrNull: () => "proj-123",
-}));
-
-installTestJwks();
-registerVerticalManifest(commerceManifest);
-
-function jwt(userId: string, ...roles: string[]): string {
-  const keys = roles.length > 0 ? roles : ["admin", "commerce:operator"];
-  return signTestToken({
-    sub: userId,
-    [zitadelProjectRolesClaimKey("proj-123")]: Object.fromEntries(keys.map((role) => [role, {}])),
-  });
-}
+const ORG = "org-1";
+const USER = "user-1";
+const DEFAULT_PERMISSIONS = [
+  COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
+  COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE,
+  PERMISSIONS.STOREFRONT_VIEW,
+];
 
 function createFakeIdempotency(): CapabilityIdempotencyStore & { executions: number } {
   const records = new Map<string, { hash: string; claimToken: string; result?: unknown }>();
@@ -67,7 +57,14 @@ function createFakeIdempotency(): CapabilityIdempotencyStore & { executions: num
   };
 }
 
-type SeenCall = { capability: string; orgId: string; actorId?: string; input: unknown };
+type SeenCall = {
+  capability: string;
+  orgId: string;
+  actorId?: string;
+  input: unknown;
+  actor?: CapabilityContext["actor"];
+  run?: CapabilityContext["run"];
+};
 
 function createRegistry(seen: SeenCall[]): CapabilityRegistry {
   return createCapabilityRegistry(
@@ -90,6 +87,8 @@ function createRegistry(seen: SeenCall[]): CapabilityRegistry {
             orgId: context.orgId,
             ...(context.actorId ? { actorId: context.actorId } : {}),
             input,
+            ...(context.actor ? { actor: context.actor } : {}),
+            ...(context.run ? { run: context.run } : {}),
           });
           return { orgId: context.orgId, actorId: context.actorId ?? null, input };
         },
@@ -104,6 +103,8 @@ function createRegistry(seen: SeenCall[]): CapabilityRegistry {
             orgId: context.orgId,
             ...(context.actorId ? { actorId: context.actorId } : {}),
             input,
+            ...(context.actor ? { actor: context.actor } : {}),
+            ...(context.run ? { run: context.run } : {}),
           });
           return { cancelled: true, orgId: context.orgId };
         },
@@ -119,6 +120,8 @@ function createRegistry(seen: SeenCall[]): CapabilityRegistry {
             orgId: context.orgId,
             ...(context.actorId ? { actorId: context.actorId } : {}),
             input,
+            ...(context.actor ? { actor: context.actor } : {}),
+            ...(context.run ? { run: context.run } : {}),
           });
           return { orgId: context.orgId, actorId: context.actorId ?? null };
         },
@@ -132,61 +135,106 @@ type AppOptions = {
   audit?: (event: CapabilityCallAuditEvent) => void;
   idempotency?: CapabilityIdempotencyStore;
   registry?: CapabilityRegistry;
-  membership?: (orgId: string, actorId: string) => Promise<boolean>;
+  permissions?: Record<string, string[]>;
+  grants?: string[];
+  noConnection?: boolean;
+  expiresAt?: Date;
+  extensionInstalled?: (orgId: string, extension: string) => Promise<boolean>;
 };
 
-/**
- * The app under test mirrors the composition root: the request-id middleware, the edge identity
- * context (`orgId` from the host-resolved header, `userId` from the signed header — which the edge
- * signs empty on a public route), and both transports mounted on the same registry.
- */
-function createApp(options: AppOptions = {}) {
+function externalToken(token: string, extra: Record<string, string> = {}): Record<string, string> {
+  return { authorization: `Bearer ${token}`, ...extra };
+}
+
+async function createApp(options: AppOptions = {}) {
   const seen = options.seen ?? [];
   const registry = options.registry ?? createRegistry(seen);
-  const membership = options.membership ?? (async () => true);
+  const idempotency = options.idempotency ?? createFakeIdempotency();
+  const isExtensionInstalled = options.extensionInstalled ?? (async () => true);
+  const permissions: Record<string, string[]> = {
+    [USER]: [...DEFAULT_PERMISSIONS],
+    ...(options.permissions ?? {}),
+  };
+  const store = createMemoryExternalConnectionStore();
+  let now = new Date("2026-12-20T00:00:00.000Z");
+  const service = createExternalConnectionService({
+    store,
+    registry,
+    isExtensionInstalled,
+    currentPermissions: async (_orgId, actor) => permissions[actor.userId ?? ""] ?? [],
+    now: () => now,
+  });
+  let token: string | undefined;
+  let connectionId: string | undefined;
+  if (!options.noConnection) {
+    const created = await service.create({
+      orgId: ORG,
+      userId: USER,
+      label: "test connection",
+      grants: options.grants ?? ["commerce.orders.get"],
+      ...(options.expiresAt ? { expiresAt: options.expiresAt } : {}),
+    });
+    token = created.token;
+    connectionId = created.connection.id;
+  }
+  const runAuthority: CapabilityRunAuthority = async (input) => {
+    const run = await store.getRun(input.orgId, input.runId);
+    if (!run) return { allowed: false, reason: "run_not_found" };
+    if (run.effectiveCaps === null)
+      return { allowed: false, reason: "authority_snapshot_missing", run };
+    if (!run.effectiveCaps.includes(input.capability)) {
+      return { allowed: false, reason: "capability_not_granted", run };
+    }
+    if (input.liveCheck) {
+      try {
+        const allowed = await input.liveCheck({
+          orgId: input.orgId,
+          runId: input.runId,
+          capability: input.capability,
+          run,
+        });
+        if (!allowed) return { allowed: false, reason: "revoked", run };
+      } catch {
+        return { allowed: false, reason: "revocation_check_failed", run };
+      }
+    }
+    return { allowed: true, run };
+  };
   const app = new Hono();
   app.onError((_error, c) => c.json({ error: "failed" }, 500));
   app.use("*", requestIdMiddleware);
   app.use("*", async (c, next) => {
-    c.set("orgId", c.req.header("x-test-org") ?? "org-1");
-    c.set("userId", c.req.header("x-test-user") ?? "");
+    c.set("orgId", c.req.header("x-test-org") ?? ORG);
     await next();
   });
   app.route(
     "/api/mcp",
     createMcpRoutes({
       registry,
-      tenantSettings: { get: async () => ({ publishableKey: "public-key" }) } as never,
-      idempotency: options.idempotency ?? createFakeIdempotency(),
-      isExtensionInstalled: async () => true,
-      membership,
+      idempotency,
+      isExtensionInstalled,
       ...(options.audit ? { audit: options.audit } : {}),
+      externalConnections: service,
+      currentPermissions: async (_orgId, actor) => permissions[actor.userId ?? ""] ?? [],
+      runAuthority,
     }),
   );
-  app.route(
-    "/api/capabilities",
-    (() => {
-      const routes = new Hono();
-      registerCapabilityRoutes(
-        routes,
-        registry,
-        { get: async () => ({ publishableKey: "public-key" }) } as never,
-        options.idempotency ?? createFakeIdempotency(),
-        {
-          isExtensionInstalled: async () => true,
-          membership,
-          ...(options.audit ? { audit: options.audit } : {}),
-        },
-      );
-      return routes;
-    })(),
-  );
-  return app;
+  return {
+    app,
+    service,
+    store,
+    registry,
+    permissions,
+    idempotency,
+    token,
+    connectionId,
+    advance: (ms: number) => {
+      now = new Date(now.getTime() + ms);
+    },
+  };
 }
 
-type RpcHeaders = Record<string, string>;
-
-function rpc(app: Hono, body: unknown, headers: RpcHeaders = {}): Promise<Response> {
+function rpc(app: Hono, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
   return app.request("/api/mcp", {
     method: "POST",
     headers: {
@@ -198,17 +246,37 @@ function rpc(app: Hono, body: unknown, headers: RpcHeaders = {}): Promise<Respon
   });
 }
 
-function toolCall(name: string, args: Record<string, unknown>, id = 1) {
-  return { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } };
+function toolCall(name: string, args: Record<string, unknown>, id = 1, key?: string) {
+  return {
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: {
+      name,
+      arguments: args,
+      ...(key ? { _meta: { "noname/idempotency-key": key } } : {}),
+    },
+  };
 }
 
-async function json(response: Response): Promise<Record<string, unknown>> {
-  return (await response.json()) as Record<string, unknown>;
+async function json(response: Response): Promise<Record<string, any>> {
+  return (await response.json()) as Record<string, any>;
+}
+
+async function listed(app: Hono, token: string, extra: Record<string, string> = {}) {
+  const response = await rpc(
+    app,
+    { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+    externalToken(token, extra),
+  );
+  expect(response.status).toBe(200);
+  const body = await json(response);
+  return (body.result as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name);
 }
 
 describe("MCP transport", () => {
   it("initializes with the negotiated revision and the tools capability", async () => {
-    const app = createApp();
+    const { app } = await createApp({ noConnection: true });
     const response = await rpc(app, {
       jsonrpc: "2.0",
       id: 1,
@@ -229,7 +297,7 @@ describe("MCP transport", () => {
   });
 
   it("answers an unknown requested revision with the one it implements", async () => {
-    const app = createApp();
+    const { app } = await createApp({ noConnection: true });
     for (const requested of ["2024-11-05", "2025-03-26", "2025-11-25"]) {
       const response = await rpc(app, {
         jsonrpc: "2.0",
@@ -241,39 +309,279 @@ describe("MCP transport", () => {
     }
   });
 
-  it("lists the registry's capabilities, schemas included, and nothing else", async () => {
-    const app = createApp();
-    const response = await rpc(app, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
-    const body = await json(response);
-    const tools = (body.result as { tools: Array<Record<string, unknown>> }).tools;
-    expect(tools.map((tool) => tool.name)).toEqual([
-      "commerce.checkout",
-      "commerce.orders.cancel",
-      "commerce.orders.get",
-    ]);
-    expect(tools[2]?.description).toBe("Read one order with its evidence trail.");
-    expect(tools[2]?.inputSchema).toMatchObject({
-      type: "object",
-      required: ["orderId"],
+  it("offers no tools and refuses calls without a valid external connection (default deny)", async () => {
+    const { app, token } = await createApp({ noConnection: true });
+    expect(await listed(app, "not-a-connection")).toEqual([]);
+    expect(await listed(app, "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ1c2VyLTEifQ.")).toEqual([]);
+    const call = await rpc(app, toolCall("commerce.orders.get", { orderId: "order-1" }), {
+      authorization: "Bearer not-a-connection",
+    });
+    expect(call.status).toBe(401);
+    expect(await json(call)).toMatchObject({ error: { code: -32001 } });
+    expect(token).toBeUndefined();
+  });
+
+  it("lists only the explicit grant subset for a valid connection, with schemas", async () => {
+    const { app, token } = await createApp({ grants: ["commerce.orders.get"] });
+    expect(await listed(app, token ?? "")).toEqual(["commerce.orders.get"]);
+    const response = await rpc(
+      app,
+      { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+      externalToken(token ?? ""),
+    );
+    const tools = (await json(response)).result.tools as Array<Record<string, unknown>>;
+    expect(tools[0]?.description).toBe("Read one order with its evidence trail.");
+    expect(tools[0]?.inputSchema).toMatchObject({ type: "object", required: ["orderId"] });
+  });
+
+  it("uses the current user permission as a ceiling on list and call", async () => {
+    const seen: SeenCall[] = [];
+    const { app, token, permissions } = await createApp({
+      seen,
+      grants: ["commerce.orders.get"],
+    });
+    permissions[USER] = [COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE];
+    expect(await listed(app, token ?? "")).toEqual([]);
+    const call = await rpc(app, toolCall("commerce.orders.get", { orderId: "order-1" }), {
+      ...externalToken(token ?? ""),
+    });
+    expect(call.status).toBe(403);
+    expect(seen).toEqual([]);
+  });
+
+  it("never lists or calls an internal-only capability", async () => {
+    const seen: SeenCall[] = [];
+    const registry = createCapabilityRegistry(
+      capabilityEntries({
+        "commerce.orders.get": {
+          kind: "query",
+          permission: COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
+          handler: async () => ({ ok: true }),
+        },
+        "demo.internal": {
+          kind: "query",
+          permission: COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
+          exposure: "internal",
+          handler: async () => ({ ok: true }),
+        },
+      }),
+    );
+    const { service } = await createApp({ seen, registry });
+    await expect(
+      service.create({
+        orgId: ORG,
+        userId: USER,
+        label: "internal",
+        grants: ["demo.internal"],
+      }),
+    ).rejects.toMatchObject({ code: "EXTERNAL_CONNECTION_CAPABILITY_NOT_EXTERNAL" });
+    const { app, token } = await createApp({ seen, registry });
+    // Even if a registry definition is internal, it is not in the granted/listable set.
+    expect(await listed(app, token ?? "")).not.toContain("demo.internal");
+    const call = await rpc(app, toolCall("demo.internal", {}), {
+      ...externalToken(token ?? ""),
+    });
+    expect(call.status).toBe(403);
+    expect(seen).toEqual([]);
+  });
+
+  it("rejects a non-granted call even though the user can call that capability over HTTP", async () => {
+    const seen: SeenCall[] = [];
+    const audit: CapabilityCallAuditEvent[] = [];
+    const { app, token, permissions } = await createApp({
+      seen,
+      grants: ["commerce.orders.get"],
+      audit: (event) => audit.push(event),
+    });
+    expect(permissions[USER]).toContain(COMMERCE_PERMISSION_KEYS.ORDERS_MANAGE);
+    const response = await rpc(
+      app,
+      toolCall("commerce.orders.cancel", { orderId: "order-1" }),
+      externalToken(token ?? ""),
+    );
+    expect(response.status).toBe(403);
+    expect(await json(response)).toMatchObject({ error: { code: -32002, message: "Forbidden" } });
+    expect(seen).toEqual([]);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      capability: "commerce.orders.cancel",
+      surface: "mcp",
+      outcome: "denied",
+      status: 403,
+      actorId: USER,
+      actor: {
+        userId: USER,
+        agent: { kind: "external" },
+        grantId: expect.any(String),
+        channel: "mcp",
+      },
     });
   });
 
+  it("executes a granted call with the external actor and external_call run context", async () => {
+    const seen: SeenCall[] = [];
+    const audit: CapabilityCallAuditEvent[] = [];
+    const { app, token, connectionId } = await createApp({
+      seen,
+      grants: ["commerce.orders.get"],
+      audit: (event) => audit.push(event),
+    });
+    const response = await rpc(
+      app,
+      toolCall("commerce.orders.get", { orderId: "order-1" }),
+      externalToken(token ?? ""),
+    );
+    expect(response.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      capability: "commerce.orders.get",
+      orgId: ORG,
+      actorId: USER,
+      actor: {
+        userId: USER,
+        agent: { kind: "external", id: connectionId },
+        grantId: connectionId,
+        channel: "mcp",
+      },
+      run: { runId: connectionId, rootRunId: connectionId, depth: 0 },
+    });
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      orgId: ORG,
+      actorId: USER,
+      capability: "commerce.orders.get",
+      surface: "mcp",
+      outcome: "allowed",
+      actor: {
+        userId: USER,
+        agent: { kind: "external", id: connectionId },
+        grantId: connectionId,
+        channel: "mcp",
+      },
+      run: { runId: connectionId, rootRunId: connectionId, depth: 0 },
+    });
+  });
+
+  it("takes revocation and expiry into effect on the next list and call", async () => {
+    const { app, token, service, connectionId, advance } = await createApp({
+      grants: ["commerce.orders.get"],
+      expiresAt: new Date("2026-12-20T01:00:00.000Z"),
+    });
+    expect(await listed(app, token ?? "")).toEqual(["commerce.orders.get"]);
+    await service.revoke(ORG, USER, connectionId ?? "");
+    expect(await listed(app, token ?? "")).toEqual([]);
+    const revokedCall = await rpc(
+      app,
+      toolCall("commerce.orders.get", { orderId: "order-1" }),
+      externalToken(token ?? ""),
+    );
+    expect(revokedCall.status).toBe(401);
+
+    const expiring = await createApp({
+      grants: ["commerce.orders.get"],
+      expiresAt: new Date("2026-12-20T01:00:00.000Z"),
+    });
+    expect(await listed(expiring.app, expiring.token ?? "")).toEqual(["commerce.orders.get"]);
+    expiring.advance(60 * 60 * 1000 + 1);
+    expect(await listed(expiring.app, expiring.token ?? "")).toEqual([]);
+    const expiredCall = await rpc(
+      expiring.app,
+      toolCall("commerce.orders.get", { orderId: "order-1" }),
+      externalToken(expiring.token ?? ""),
+    );
+    expect(expiredCall.status).toBe(401);
+    void advance;
+  });
+
+  it("applies grant removal and addition on the next request", async () => {
+    const { app, token, service, connectionId } = await createApp({
+      grants: ["commerce.orders.get"],
+    });
+    await service.replaceGrants({
+      orgId: ORG,
+      userId: USER,
+      connectionId: connectionId ?? "",
+      grants: ["commerce.orders.cancel"],
+    });
+    expect(await listed(app, token ?? "")).toEqual(["commerce.orders.cancel"]);
+    const removed = await rpc(
+      app,
+      toolCall("commerce.orders.get", { orderId: "order-1" }),
+      externalToken(token ?? ""),
+    );
+    expect(removed.status).toBe(403);
+    const added = await rpc(
+      app,
+      toolCall("commerce.orders.cancel", { orderId: "order-1" }, 3, "grant-add-1"),
+      externalToken(token ?? ""),
+    );
+    expect(added.status).toBe(200);
+
+    await service.replaceGrants({
+      orgId: ORG,
+      userId: USER,
+      connectionId: connectionId ?? "",
+      grants: [],
+    });
+    expect(await listed(app, token ?? "")).toEqual([]);
+  });
+
+  it("binds command idempotency to the connection/run", async () => {
+    const seen: SeenCall[] = [];
+    const { app, token, service } = await createApp({
+      seen,
+      grants: ["commerce.orders.cancel"],
+    });
+    const body = toolCall("commerce.orders.cancel", { orderId: "order-1" }, 1, "shared-key");
+    const first = await rpc(app, body, externalToken(token ?? ""));
+    const replay = await rpc(app, body, externalToken(token ?? ""));
+    expect(first.status).toBe(200);
+    expect(replay.status).toBe(200);
+    expect(await json(first)).toEqual(await json(replay));
+    expect(seen).toHaveLength(1);
+
+    const second = await service.create({
+      orgId: ORG,
+      userId: USER,
+      label: "second connection",
+      grants: ["commerce.orders.cancel"],
+    });
+    const conflict = await rpc(
+      app,
+      toolCall("commerce.orders.cancel", { orderId: "order-1" }, 2, "shared-key"),
+      externalToken(second.token),
+    );
+    expect(conflict.status).toBe(409);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("does not accept a connection credential presented through another organization", async () => {
+    const { app, token } = await createApp({ grants: ["commerce.orders.get"] });
+    expect(await listed(app, token ?? "", { "x-test-org": "org-2" })).toEqual([]);
+    const call = await rpc(
+      app,
+      toolCall("commerce.orders.get", { orderId: "order-1" }),
+      externalToken(token ?? "", { "x-test-org": "org-2" }),
+    );
+    expect(call.status).toBe(401);
+  });
+
   it("acknowledges notifications with 202 and no JSON-RPC response", async () => {
-    const app = createApp();
+    const { app } = await createApp({ noConnection: true });
     const response = await rpc(app, { jsonrpc: "2.0", method: "notifications/initialized" });
     expect(response.status).toBe(202);
     expect(await response.text()).toBe("");
   });
 
   it("answers ping", async () => {
-    const app = createApp();
+    const { app } = await createApp({ noConnection: true });
     expect((await json(await rpc(app, { jsonrpc: "2.0", id: 3, method: "ping" }))).result).toEqual(
       {},
     );
   });
 
   it("refuses a foreign Origin, a wrong content type and a non-POST method", async () => {
-    const app = createApp();
+    const { app } = await createApp({ noConnection: true });
     const foreign = await rpc(
       app,
       { jsonrpc: "2.0", id: 1, method: "ping" },
@@ -327,7 +635,7 @@ describe("MCP transport", () => {
   });
 
   it("accepts the trailing-slash mount the edge will match", async () => {
-    const app = createApp();
+    const { app } = await createApp({ noConnection: true });
     const response = await app.request("/api/mcp/", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -346,7 +654,7 @@ describe("MCP transport", () => {
   });
 
   it("rejects a malformed body, a batch and an unsupported protocol-version header", async () => {
-    const app = createApp();
+    const { app } = await createApp({ noConnection: true });
     const bad = await app.request("/api/mcp", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -372,163 +680,20 @@ describe("MCP transport", () => {
 
   it("names an unknown method and an unknown tool without executing anything", async () => {
     const seen: SeenCall[] = [];
-    const app = createApp({ seen });
+    const { app, token } = await createApp({
+      seen,
+      grants: ["commerce.orders.get"],
+    });
     const method = await rpc(app, { jsonrpc: "2.0", id: 1, method: "prompts/list" });
     expect(await json(method)).toMatchObject({ error: { code: -32601 } });
 
-    const tool = await rpc(app, toolCall("commerce.orders.delete", {}));
+    const tool = await rpc(app, toolCall("commerce.orders.delete", {}), externalToken(token ?? ""));
     expect(await json(tool)).toMatchObject({ error: { code: -32602 }, id: 1 });
     expect(seen).toEqual([]);
   });
 });
 
 describe("MCP tools/call authorization", () => {
-  it("denies a call the capability policy denies, as a 403 JSON-RPC error", async () => {
-    const seen: SeenCall[] = [];
-    const app = createApp({ seen });
-    const response = await rpc(
-      app,
-      toolCall("commerce.orders.get", { orderId: "00000000-0000-4000-8000-000000000001" }),
-      { authorization: `Bearer ${jwt("user-1", "customer")}` },
-    );
-    expect(response.status).toBe(403);
-    expect(await json(response)).toMatchObject({
-      jsonrpc: "2.0",
-      error: { code: -32002, message: "Forbidden" },
-    });
-    expect(seen).toEqual([]);
-  });
-
-  it("requires authentication when the capability is not public", async () => {
-    const app = createApp();
-    const response = await rpc(app, toolCall("commerce.orders.get", {}));
-    expect(response.status).toBe(401);
-    expect(await json(response)).toMatchObject({ error: { code: -32001 } });
-  });
-
-  it("refuses a token whose actor is not a member of the resolved organization", async () => {
-    const seen: SeenCall[] = [];
-    const app = createApp({
-      seen,
-      membership: async (orgId, actorId) => orgId === "org-a" && actorId === "user-a",
-    });
-    const response = await rpc(app, toolCall("commerce.orders.cancel", { orderId: "order-1" }), {
-      authorization: `Bearer ${jwt("user-a", "commerce:operator")}`,
-      "x-test-org": "org-b",
-    });
-    expect(response.status).toBe(403);
-    expect(await json(response)).toMatchObject({ error: { code: -32002 } });
-    expect(seen).toEqual([]);
-  });
-
-  it("refuses a request whose token subject and signed edge actor disagree", async () => {
-    const seen: SeenCall[] = [];
-    const app = createApp({ seen });
-    const response = await rpc(app, toolCall("commerce.orders.get", {}), {
-      authorization: `Bearer ${jwt("user-1", "commerce:viewer")}`,
-      "x-test-user": "someone-else",
-    });
-    expect(response.status).toBe(401);
-    expect(await json(response)).toMatchObject({ error: { code: -32001 } });
-    expect(seen).toEqual([]);
-  });
-
-  it("admits a publishable-key caller to a public capability only with the key and an explicit key", async () => {
-    const seen: SeenCall[] = [];
-    const app = createApp({ seen });
-    const without = await rpc(app, toolCall("commerce.checkout", { instanceId: "cart-1" }));
-    expect(without.status).toBe(401);
-
-    // A command from an anonymous caller must name its own idempotency key: the server cannot tell
-    // two anonymous callers with identical content apart. It is a protocol error (invalid params).
-    const anonymousNoKey = await rpc(app, toolCall("commerce.checkout", { instanceId: "cart-1" }), {
-      "x-publishable-key": "public-key",
-    });
-    expect(anonymousNoKey.status).toBe(200);
-    expect(await json(anonymousNoKey)).toMatchObject({
-      error: {
-        code: -32602,
-        message: "Anonymous command calls require an explicit idempotency key",
-      },
-    });
-
-    const withKey = await rpc(
-      app,
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "commerce.checkout",
-          arguments: { instanceId: "cart-1" },
-          _meta: { "noname/idempotency-key": "walk-checkout-1" },
-        },
-      },
-      { "x-publishable-key": "public-key" },
-    );
-    expect(withKey.status).toBe(200);
-    expect(seen).toHaveLength(1);
-    expect(seen[0]?.actorId).toBeUndefined();
-  });
-
-  it("scopes the call to the edge-resolved organization, not to the tool arguments", async () => {
-    const seen: SeenCall[] = [];
-    const app = createApp({ seen });
-    const response = await rpc(
-      app,
-      toolCall("commerce.orders.get", { orderId: "order-1", orgId: "org-other" }),
-      {
-        authorization: `Bearer ${jwt("operator-1", "commerce:viewer")}`,
-        "x-test-org": "org-b",
-      },
-    );
-    expect(response.status).toBe(200);
-    expect(seen[0]).toMatchObject({ orgId: "org-b", actorId: "operator-1" });
-    const body = (await json(response)).result as { content: Array<{ text: string }> };
-    expect(JSON.parse(body.content[0]?.text ?? "{}")).toMatchObject({
-      orgId: "org-b",
-      input: { orgId: "org-other" },
-    });
-  });
-
-  it("executes a command once for an identical retried call", async () => {
-    const seen: SeenCall[] = [];
-    const app = createApp({ seen });
-    const headers = { authorization: `Bearer ${jwt("operator-1", "commerce:operator")}` };
-    const body = toolCall("commerce.orders.cancel", {
-      orderId: "00000000-0000-4000-8000-000000000001",
-      expectedRevision: 2,
-      reason: "customer request",
-    });
-    const first = await rpc(app, body, headers);
-    const second = await rpc(app, body, headers);
-    expect(first.status).toBe(200);
-    expect(second.status).toBe(200);
-    expect(seen).toHaveLength(1);
-    expect(await json(first)).toEqual(await json(second));
-  });
-
-  it("honours the _meta idempotency key the way the HTTP header is honoured", async () => {
-    const seen: SeenCall[] = [];
-    const app = createApp({ seen });
-    const headers = { authorization: `Bearer ${jwt("operator-1", "commerce:operator")}` };
-    const call = (id: number, reason: string) => ({
-      jsonrpc: "2.0",
-      id,
-      method: "tools/call",
-      params: {
-        name: "commerce.orders.cancel",
-        arguments: { orderId: "order-1", expectedRevision: 2, reason },
-        _meta: { "noname/idempotency-key": "walk-key-1" },
-      },
-    });
-    await rpc(app, call(1, "first reason"), headers);
-    const conflicted = await rpc(app, call(2, "second reason"), headers);
-    expect(conflicted.status).toBe(409);
-    expect(await json(conflicted)).toMatchObject({ error: { code: -32009 } });
-    expect(seen).toHaveLength(1);
-  });
-
   it("reports a handler validation failure as Invalid params, not a tool result", async () => {
     const registry = createCapabilityRegistry(
       capabilityEntries({
@@ -541,107 +706,48 @@ describe("MCP tools/call authorization", () => {
         },
       }),
     );
-    const app = createApp({ registry });
-    const response = await rpc(app, toolCall("demo.validate", {}), {
-      authorization: `Bearer ${jwt("user-1", "admin")}`,
+    const { app, token } = await createApp({
+      registry,
+      grants: ["demo.validate"],
+      permissions: { [USER]: [PERMISSIONS.STOREFRONT_VIEW] },
     });
+    const response = await rpc(app, toolCall("demo.validate", {}), externalToken(token ?? ""));
     expect(await json(response)).toMatchObject({ error: { code: -32602 } });
   });
 });
 
 describe("capability audit parity between transports", () => {
-  it("records the same event for an HTTP call and an MCP call of one capability", async () => {
-    const events: CapabilityCallAuditEvent[] = [];
-    const app = createApp({ audit: (event) => events.push(event) });
-    // The edge signs `x-user-id: ""` on a public route and forwards the bearer; the actor must be
-    // the same on both transports, which is what this test now models.
-    const headers = {
-      authorization: `Bearer ${jwt("user-1", "commerce:viewer")}`,
-      "x-test-org": "org-1",
-    };
-
-    const http = await app.request("/api/capabilities/commerce.orders.get", {
-      method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: JSON.stringify({ input: { orderId: "order-1" } }),
-    });
-    expect(http.status).toBe(200);
-
-    const mcp = await rpc(app, toolCall("commerce.orders.get", { orderId: "order-1" }), headers);
-    expect(mcp.status).toBe(200);
-
-    const strip = (event: CapabilityCallAuditEvent) => ({
-      ...event,
-      surface: undefined,
-      requestId: undefined,
-      // AR-B1: the actor record carries the transport channel, which is surface-specific like the
-      // field above; everything else about the call must match across transports.
-      actor: event.actor ? { ...event.actor, channel: undefined } : undefined,
-    });
-    expect(events).toHaveLength(2);
-    expect(events[0]?.surface).toBe("http");
-    expect(events[1]?.surface).toBe("mcp");
-    expect(strip(events[0] as CapabilityCallAuditEvent)).toEqual(
-      strip(events[1] as CapabilityCallAuditEvent),
-    );
-    expect(events[1]).toMatchObject({
-      orgId: "org-1",
-      actorId: "user-1",
-      capability: "commerce.orders.get",
-      outcome: "allowed",
-      status: 200,
-    });
-  });
-
   it("records a denied MCP call as a denial with the response status", async () => {
     const events: CapabilityCallAuditEvent[] = [];
-    const app = createApp({ audit: (event) => events.push(event) });
-    const response = await rpc(app, toolCall("commerce.orders.get", {}), {
-      authorization: `Bearer ${jwt("user-1", "customer")}`,
+    const { app, token } = await createApp({
+      grants: ["commerce.orders.get"],
+      audit: (event) => events.push(event),
     });
+    const response = await rpc(
+      app,
+      toolCall("commerce.orders.cancel", {}),
+      externalToken(token ?? ""),
+    );
     expect(response.status).toBe(403);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
-      capability: "commerce.orders.get",
+      capability: "commerce.orders.cancel",
       surface: "mcp",
       outcome: "denied",
       status: 403,
+      actorId: USER,
     });
   });
 
   it("does not write the tamper-evident chain for a denial before identity", async () => {
     const events: CapabilityCallAuditEvent[] = [];
-    const app = createApp({ audit: (event) => events.push(event) });
-    const response = await rpc(app, toolCall("commerce.orders.get", {}));
+    const { app } = await createApp({ noConnection: true, audit: (event) => events.push(event) });
+    const response = await rpc(app, toolCall("commerce.orders.get", {}), {
+      authorization: "Bearer not-a-connection",
+    });
     expect(response.status).toBe(401);
     // A public endpoint must not let anyone append to a tenant's chain: the denial is counted
     // (`noname_capability_denials_total`) instead of audited.
     expect(events).toEqual([]);
-  });
-});
-
-describe("MCP capability actor context (AR-B1)", () => {
-  it("hands the MCP call's actor and channel to the handler", async () => {
-    let seen: CapabilityContext | undefined;
-    const registry = createCapabilityRegistry(
-      capabilityEntries({
-        "commerce.orders.search": {
-          kind: "query",
-          permission: COMMERCE_PERMISSION_KEYS.ORDERS_VIEW,
-          handler: async (_input, context) => {
-            seen = context;
-            return { ok: true };
-          },
-        },
-      }),
-    );
-    const app = createApp({ registry, membership: async () => true });
-    const response = await rpc(app, toolCall("commerce.orders.search", {}), {
-      authorization: `Bearer ${jwt("analyst-1", "analyst", "commerce:viewer")}`,
-      "x-test-org": "org-1",
-    });
-
-    expect(response.status).toBe(200);
-    expect(seen?.actor).toEqual({ userId: "analyst-1", channel: "mcp" });
   });
 });

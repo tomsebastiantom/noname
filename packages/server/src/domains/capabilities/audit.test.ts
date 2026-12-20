@@ -116,6 +116,49 @@ describe("capability call audit", () => {
     });
   });
 
+  it("names connection, user and channel for an external MCP call (AR-B3)", async () => {
+    const writes: Array<Record<string, unknown>> = [];
+    const audit = createEvidenceCapabilityAudit(async (input) => {
+      writes.push(input as Record<string, unknown>);
+      return {};
+    });
+    const actor = {
+      userId: "user-1",
+      agent: { kind: "external" as const, id: "connection-1" },
+      grantId: "connection-1",
+      channel: "mcp" as const,
+    };
+    const run = { runId: "connection-1", rootRunId: "connection-1", depth: 0 };
+
+    await audit({
+      orgId: "org-1",
+      actorId: "user-1",
+      capability: "commerce.orders.get",
+      surface: "mcp",
+      outcome: "allowed",
+      status: 200,
+      requestId: "req-1",
+      actor,
+      run,
+    });
+
+    expect(writes[0]).toMatchObject({
+      action: "capability.call",
+      actorType: "user",
+      actorId: "user-1",
+      metadata: {
+        surface: "mcp",
+        outcome: "allowed",
+        status: 200,
+        actor,
+        run,
+        connectionId: "connection-1",
+        userId: "user-1",
+        channel: "mcp",
+      },
+    });
+  });
+
   it("treats a missing sink as a no-op (the transports report it at registration)", async () => {
     await expect(recordCapabilityCall(undefined, denied)).resolves.toBeUndefined();
   });
