@@ -1,4 +1,4 @@
-﻿import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import type { ContentDocumentService, DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AgentRunContext } from "../../context";

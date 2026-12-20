@@ -1,4 +1,4 @@
-﻿import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { ToolsInput } from "@mastra/core/agent";
 import { createTool } from "@mastra/core/tools";
 import type { z } from "zod";
@@ -14,7 +14,7 @@ import type { AgentCapabilityRuntime } from "./runtime";
  * The tool is intentionally thin: id, description and schema come from the capability contract;
  * `execute` resolves the stored run/actor and calls `invokeCapabilityForRun`, so the extension
  * gate, run-authority snapshot, live revocation, command idempotency, resource authorization
- * and audit are the shared capability tail â€” not a second implementation beside it.
+ * and audit are the shared capability tail — not a second implementation beside it.
  *
  * The adapter is the only production Mastra path for the first-slice tools. The handler runs
  * under the capability seam and receives the already-bound per-run deps (draft sink, artifact
