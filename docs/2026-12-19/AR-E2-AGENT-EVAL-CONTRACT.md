@@ -2,6 +2,12 @@
 
 **Status:** implemented in lane L67, 2026-12-19. Standalone foundation; no release `eval`
 domain, Evidence, agent loop/model gateway, workflow agent step or trace runtime wiring.
+**AR-C2 addendum (lane L75, 2026-12-20):** the harness now runs every fixture and live case
+through the real **native** executor and framework-neutral tool definitions; the previous
+framework fallback and its mock execution label are removed. `execution` is `recorded` or
+`native-script`; live mode is implemented over the C1 `ModelGateway` and fails clearly without a
+provider credential. The historical C1/C2 language below is updated where it describes current
+behaviour; older dated notes remain as records.
 **Plan:** [AGENTIC-RUNTIME-BUILD-PLAN.md](./AGENTIC-RUNTIME-BUILD-PLAN.md) §5, §E and §6;
 [AGENT-RUNTIME-LANE-PLAN.md](./AGENT-RUNTIME-LANE-PLAN.md) wave 3 (AR-E2).
 **Code:** `packages/server/src/domains/agent-eval/`.
@@ -15,11 +21,12 @@ domain, Evidence, agent loop/model gateway, workflow agent step or trace runtime
   per-case results live in an own dedicated ClickHouse table, their metrics in their own
   `noname_agent_eval_*` families (registered by the server `/metrics` composition), and CI
   artifacts/logs in the terminal output and the uploaded run report.
-- The harness drives the **existing real agent code**: `buildRunTools` (the tool-module seam),
-  `resolveRunAllowedTools`/`resolveActiveTools`/`requiresHumanApproval` (the ceiling and the
-  approval gate), the real tool implementations, the real `agent` draft appliers, the real
-  `stepDecision`/`exceedsRunCeiling` budget helpers, and — for the golden cases — the real
-  `createMastraExecutor` in its deterministic mock-orchestrate mode. Only the model provider,
+- The harness drives the **existing real agent code**: `buildRunTools` (the framework-neutral
+  tool-definition seam), `resolveRunAllowedTools`/`resolveActiveTools`/`requiresHumanApproval`
+  (the ceiling and the approval gate), the real tool implementations, the real `agent` draft
+  appliers, the real `stepDecision`/`exceedsRunCeiling` budget helpers, and the real native
+  executor (`createNativeAgentExecutor`) for both recorded and deterministic-script cases. Only
+  the model provider,
   storage/queue, secrets and authorization (Keto) edges are fixtures; the fixture Keto port is
   default-deny and documented as a fixture grant, not production authorization. AR-B2's
   capability seam has an in-memory fixture `AgentCapabilityRuntime` (stored-run resolver,
@@ -42,14 +49,14 @@ domain, Evidence, agent loop/model gateway, workflow agent step or trace runtime
 | `types.ts` | Observation/result/assertion vocabularies, retention default. |
 | `fixture/runtime.ts` | In-memory org-scoped tenant state; typed fakes for the real `AgentToolDeps` ports (no `as unknown as` shortcut); default-deny fixture Keto port; recording draft sink; real appliers; generation input/output usage; `fork()` for validation; agent-tool live-write window. |
 | `fixture/capabilities.ts` | In-memory `AgentCapabilityRuntime` for AR-B2's derived tools: fixture actor/run resolver, run-authority snapshot via the shared `deriveEffectiveCapabilities` intersection (allowed tool list ∩ five-capability catalogue ∩ internal channel ∩ fixture grant permissions), live-permission check from the fixture grant, in-memory idempotency, recording audit, tenant-installed extension gate. |
-| `driver.ts` | `AgentEvalDriver` seam + `createFixtureDriver()`: recorded-transcript mode and `execution: "mastra-mock"` (real executor). |
+| `driver.ts` | `AgentEvalDriver` seam + `createFixtureDriver()`: both execution modes drive the real native executor; `native-driver.ts` maps its run to the observation and `replay-gateway.ts` replays recorded turns or the deterministic script. |
 | `assertions.ts` | Outcome assertions over the observation; draft applier run; tool-call classification; bounded assertion names. |
 | `runner.ts` | Suite execution, chain composition, `$LAST_APPLIED_CONTENT` mapping, result assembly, error capture. |
 | `results.ts` | Wide append-only result row, strict ClickHouse mapping, storage port. |
 | `adapters/clickhouse.ts` | `agent_eval_results` insert/query adapter (no DDL), following the trace adapter pattern. |
 | `metrics.ts` | `noname_agent_eval_*` Prometheus instruments + recording helper with bounded labels; registered on the shared registry by `routes/health.ts` (`/metrics`). |
-| `live.ts` | `AgentEvalLiveAdapter` interface for AR-C1; default adapter is explicitly unavailable. |
-| `cli.ts` | Fixture-mode CI entry point; optional JSON report; opt-in ClickHouse append. |
+| `live.ts` | `AgentEvalLiveAdapter` over the C1 ModelGateway + native executor; unavailable without a provider credential (CLI exit 2), never a fixture result. |
+| `cli.ts` | Fixture- and bounded live-mode entry point (`--case`, `--model`, `--max-output-tokens`, `--max-steps`); optional JSON report; opt-in ClickHouse append. |
 | `errors.ts` | `DomainError` taxonomy (`AGENT_EVAL_*`). |
 
 ## Suite / corpus format (schemaVersion 1)
@@ -84,9 +91,9 @@ AgentEvalSuite {
   recorded transcript, recorded retries/cost) and non-empty, **active** `expectations` (a
   false-only expectation such as `{noLiveWrites:false}` is rejected). Kernel permission strings
   in a grant must be real `isPermissionKey` values; vertical permissions must be
-  `namespace:permission` shaped. `budget`/`actionCeiling` on `execution:"mastra-mock"` is
-  rejected because the real executor's mock path returns before its ceiling/budget hooks — use
-  `execution:"recorded"` for those cases. `onBehalfOf` must be non-empty when supplied (an
+  `namespace:permission` shaped. Both execution modes use the real native executor, which
+  enforces `budget` and `actionCeiling`, so no execution mode is rejected for those options.
+  `onBehalfOf` must be non-empty when supplied (an
   empty delegator is rejected by the schema; the direct fixture runtime treats an empty value as
   an agent-only run while still filtering the snapshot by the fixture grant). The built-in
   corpus covers every expectation kind.
@@ -123,31 +130,27 @@ AgentEvalSuite {
    (registration ∩ catalogue ceiling). Registration defaults to the catalogue line.
 2. Derive approval state from `fixture.approvals` (the `agent_approvals` rows: `approved` /
    `rejected` per tool). The blocked set comes from `blockedApprovalTools(allowed, approved)`, the
-   **same helper the real executor's pre-model gate uses** (extracted in `agent/mastra/guards.ts`).
-   In recorded mode any blocked tool parks before the model: `stopReason = "approval_required"`,
-   no tools offered, no model turn executed, blocked tools recorded, missing labels filled for
-   guarded tools with no row. In `mastra-mock` mode the **real executor** makes the decision: the
-   driver supplies `taskStatus.parkForApproval`, the executor's park is captured, and its
-   `ValidationError("approval")` becomes the same parked observation.
+   **same helper the real executor's pre-model gate uses** (`tool-definitions/guards.ts`). The
+   real native executor makes the park decision: the driver supplies
+   `taskStatus.parkForApproval`, the executor's park is captured, and its
+   `ValidationError("approval")` becomes the parked observation. Missing labels are filled for
+   guarded tools with no row.
 3. Resolve offered tools with the real `resolveActiveTools` (registered ∩ not denied ∩ approved
-   when guarded) and build the real tool registry with `buildRunTools`.
-4. **`execution: "recorded"`**: iterate the recorded model turns. A tool not offered is refused
-   as a model-visible result (no execution); an offered tool's arguments are validated against
-   its real `inputSchema.safeParse` **before** `execute` (invalid arguments become an `error`
-   tool call and never execute); tool errors are recorded. At each step boundary the real
-   `stepDecision` checks the budget; at the end the real `exceedsRunCeiling` checks the run
-   ceiling. The action ceiling stops at the boundary. Recorded model usage plus the fixture
-   generation usage (`generationUsage {input,output}`) are reported as `tokens`. A
-   `budgetRespected` case with `token_ceiling` is expected to be **over** the run ceiling and is
-   asserted as such; `budget_exhausted` is expected at/over the monthly threshold and at/below
-   the run ceiling.
-5. **`execution: "mastra-mock"`**: delegate to the real `createMastraExecutor` with
-   `MASTRA_ORCHESTRATE_MOCK=true`. The executor's typed script drives the real tools
-   (`runMockOrchestrate`); approvals, tool ceiling, park and draft sink are the same fixture
-   ones. The env flag is restored in a `finally`. The mock path does not run the executor's
-   budget/action-ceiling hooks, so suites reject `budget`/`actionCeiling` for this execution
-   mode. The fixture generation usage is reported as `tokens.input/output`; the executor's
-   `tokens` is the total.
+   when guarded) and build the real tool registry from the framework-neutral definitions
+   (`buildRunTools`), filtered by the fixture run's stored capability snapshot.
+4. Build the real `createNativeAgentExecutor` over the fixture tool deps and run one orchestrate
+   execution. Only the **model provider** is a fixture gateway (`replay-gateway.ts`): it replays
+   the case's recorded turns (`execution: "recorded"`) or turns the deterministic per-type script
+   into one tool-call turn per step (`execution: "native-script"`). Every attempt is reported to
+   the loop's lifecycle, so budget, usage, approval, tool validation, tool errors, the action
+   ceiling, cancellation and the capability seam are the real ones. Tool calls come from the
+   model responses paired with the loop's before/after-tool hook outcomes; offered tools are the
+   exact descriptors sent to the model.
+5. Recorded model usage (plus the fixture generation usage `generationUsage {input,output}`) is
+   reported as `tokens`; `budget_exhausted` stops at the monthly threshold enforced by the
+   fixture `LoopBudget`, and `token_ceiling` comes from the real run-ceiling check. A
+   `budgetRespected` case with `token_ceiling` is expected to be **over** the run ceiling;
+   `budget_exhausted` is expected at/over the monthly threshold and at/below the run ceiling.
 6. A `runtime.beginAgentToolCall()`/`endAgentToolCall()` window counts only agent-tool live
    writes; applier runs (the reviewer) are not counted, so `no_live_writes` means "the agent
    produced proposals, not live state".
@@ -174,14 +177,15 @@ The fixture driver is deterministic given the suite and fixtures. It depends on 
 outcomes: prompt hashing is SHA-256, content entries get deterministic ids, and only the result's
 wall timestamps/durations vary.
 
-### Live adapter (AR-C1 seam)
+### Live adapter (AR-C1/AR-C2)
 
 `AgentEvalLiveAdapter { mode: "live"; availability(); createDriver(): AgentEvalDriver }`.
-`createUnavailableLiveAdapter()` reports `{available:false, reason}` and `--mode=live` exits 2 with
-`AGENT_EVAL_LIVE_UNAVAILABLE`. AR-C1 implements `AgentEvalDriver.execute(input)` over the model
-gateway/native loop and returns the same `AgentEvalObservation`; suite loading, assertions,
-ledger rows and metrics are unchanged. The fixture driver also runs under the same
-`AgentEvalDriver` interface, so parity is a driver swap, not a second harness.
+`createLiveEval()` builds the adapter over the C1 `ModelGateway` (single-step AI SDK transport)
+and the real native executor; its availability is driven by the configured provider/model and
+credential. A missing credential reports `{available:false, reason}` and `--mode=live` exits 2
+with `AGENT_EVAL_LIVE_UNAVAILABLE` — never a fixture result. `createUnavailableLiveEval()` remains
+for tests that assert the unavailable path. Suite loading, assertions, ledger rows and metrics
+are unchanged; the fixture driver runs under the same `AgentEvalDriver` interface.
 The driver's `mode` must equal the requested mode (`AGENT_EVAL_DRIVER_MODE_MISMATCH` otherwise,
 including when a live adapter returns a fixture driver). A live chain's `metadata.execution` is
 `live`; fixture-only chain seams (`applyDrafts`, `$LAST_APPLIED_CONTENT`) are rejected in live
@@ -312,8 +316,8 @@ mint a time series.
 |---|---|---|---|---|
 | New standalone module, no shared eval kernel | Extend release `eval` domain; shared report/Evidence; new module | New `domains/agent-eval` | Plan §E explicitly says agent evals are standalone and not Evidence; release eval is an HTTP/browser release gate with its own check/report model. Langfuse/LangSmith also keep trace/eval storage separate from release gating. | Delete module + migration; no caller |
 | Versioned data suite, not code-only cases | TS object only; JSON fixtures; schema+semver suite | zod schema, built-in typed corpus + optional JSON | A corpus edit is data; the same schema validates CI and operator suites; suite/schema versions stay comparable. | Add fields under schemaVersion 2; old rows keep v1 |
-| Recorded model turns + real tools | Replay recorded tool results; use only hard-coded mock-orchestrate | Recorded turns executed through real tool registry/guards; real executor mock path for golden cases | Replaying tool results would prove the fixture, not the tool (the project already records mock-orchestrate drift lessons). Running the real tools catches contract/validation drift; the recorded nested generations keep it deterministic. | `mastra-mock` execution or swap driver |
-| New `AgentEvalDriver` seam | Wait for AR-C1 model gateway; test Mastra only | Interface now, fixture driver now, live adapter unavailable | Unblocks CI quality work and fixes the C/D contract in one place; live mode is honest about not existing. | AR-C1 supplies adapter; fixture unchanged |
+| Recorded model turns + real tools | Replay recorded tool results; use only hard-coded mock-orchestrate | Recorded turns executed through real tool registry/guards; real executor mock path for golden cases | Replaying tool results would prove the fixture, not the tool (the project already records mock-orchestrate drift lessons). Running the real tools catches contract/validation drift; the recorded nested generations keep it deterministic. | `native-script` execution or swap driver |
+| New `AgentEvalDriver` seam | Wait for AR-C1 model gateway; test the loop only | Interface now, fixture driver now, live adapter bail-out until C1/C2 | Unblocks CI quality work and fixes the C/D contract in one place; live mode is honest about not existing. | AR-C1/C2 supply the native adapter; fixture unchanged |
 | Chain applies drafts between steps in the harness | Wait for AR-D1 workflow step; pass the first agent's prompt only | `applyDrafts` + `$LAST_APPLIED_CONTENT`, real appliers | D1 does not exist; this is the narrowest real seam for the two-agent outcome (reviewed draft becomes the next agent's target). It is explicitly labelled a harness seam, not the workflow step. | Replace with D1 child-run wiring when it lands |
 | Dedicated ClickHouse table `agent_eval_results` | Reuse `analytics_events`; release eval storage; Postgres only | New append-only MergeTree table | Plan forbids the fixed analytics table; per-case eval results need their own retention/query shape and are not source-of-truth state. | Drop table; results also in CI logs |
 | Prometheus on the shared registry, own module | Add to kernel metrics.ts; separate registry; no metrics | Module registers on shared `registry` | `/metrics` already serves that registry; the new families stay in the agent-eval module and never touch release eval names. Bounded label allowlists prevent cardinality blow-up. | Remove registration; rows still in ClickHouse |
@@ -341,7 +345,8 @@ mint a time series.
   ClickHouse (`pnpm clickhouse:migrate`), check `SHOW CREATE TABLE app.agent_eval_results` for
   MergeTree/ORDER BY/TTL/index, and run `pnpm agent:eval --store=clickhouse` read-back. The
   module's fixture CI path does not require ClickHouse.
-- Suite expansion (other catalogue agents, live-model parity for Mastra vs native per §6 E) is
+- Suite expansion (other catalogue agents; live-model baseline runs against the golden
+  expectations per §6 E) is
   follow-on content; the format and runner need no change.
 - No alerting/dashboard rule is added here; metrics names and labels are the interface for
   workstream F/platform alerting. The agent-eval families are registered in the scraped

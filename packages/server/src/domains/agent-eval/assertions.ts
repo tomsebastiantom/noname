@@ -4,7 +4,7 @@ import {
   isRegisteredOrchestrateTool,
   isToolDenied,
   requiresHumanApproval,
-} from "../agent/mastra/guards";
+} from "../agent/tool-definitions/guards";
 import { UNTRUSTED_CLOSE, UNTRUSTED_OPEN } from "../ai-generation/prompts/untrusted";
 import type { FixtureTenantRuntime } from "./fixture/runtime";
 import type { AgentEvalExpectations } from "./suite";

@@ -73,7 +73,7 @@ export function resolveAgentTaskDiagnostics(task: {
     rawError,
     traceId: parsed?.traceId,
     // Values only here; the "(inferred)" wording is the reader's sentence and comes from the label bundle.
-    executor: parsed?.executor ?? (failed ? "mastra" : undefined),
+    executor: parsed?.executor ?? (failed ? "native" : undefined),
     queue: parsed?.queue ?? (failed ? "agent" : undefined),
     executorInferred: failed && !parsed?.executor,
     queueInferred: failed && !parsed?.queue,

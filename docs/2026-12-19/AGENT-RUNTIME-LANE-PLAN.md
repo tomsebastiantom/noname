@@ -29,8 +29,8 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **BUILT (walk owed — W-AR-E2/shared ClickHouse)**; merged `3f5ce78d`; fixture 13/13; 72 eval tests; full test 6742 pass |
 | **AR-D1** | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-D1/shared Postgres+ClickHouse)**; merged `a09b03b1`; ephemeral PG 44/44; full test 6809 pass |
 | **AR-C1** | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-B2, AR-E1 | **BUILT (walk owed — W-AR-C1/live provider+shared infra)**; merged `e846a751`; full test 6920 pass; L73 follow-up `0e0207dd` |
-| **AR-C2a** | C | Complete native coverage: convert remaining Mastra tool wrappers to framework-neutral definitions/native tool dispatch; enable native selection for all catalogue agent types + untyped with rollback env; wire agent-eval live adapter using ModelGateway + run Mastra-vs-native parity on the golden corpus (fixture + live model smoke if provider reachable) | remaining agent tool modules/native tools/selection/executor/composition, agent-eval live adapter/parity CLI, tests | AR-C1, AR-D1, AR-E2 | **OPEN (wave 7, lane L75)** |
-| AR-C2b | C | Remove `@mastra/core`: delete Mastra executor/tool wrappers/types after parity, make native the only loop, clean dependencies/tests | agent mastra folder removal, native defaults, package.json/lockfile, tests | AR-C2a | OPEN (blocked; wave 8) |
+| **AR-C2a** | C | Complete native coverage: convert remaining framework tool wrappers to framework-neutral definitions/native tool dispatch; wire agent-eval live adapter using ModelGateway; validate native behaviour against the golden corpus/recorded baseline | remaining agent tool modules/native tools/executor/composition, agent-eval live adapter/CLI, tests | AR-C1, AR-D1, AR-E2 | **BUILT in lane L75 (2026-12-20; owner scope change merged C2a+C2b and removed the framework fallback)** |
+| AR-C2b | C | Remove `@mastra/core`: delete framework executor/tool wrappers/types, make native the only loop, clean dependencies/tests | agent tool-definition conversion, adapter-folder removal, package.json/lockfile, tests | AR-C2a | **MERGED INTO L75 (owner decision 2026-12-20: dev-only, no fallback)** |
 | AR-F1 | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep wiring, load tests, docs | AR-A1, AR-E1 | OPEN (blocked) |
 
 **Waves:** wave 1 = AR-A1 (merged `76cc0935`; walk owed on shared Postgres). **Wave 2 = AR-B1
@@ -446,3 +446,22 @@ Scope: agent native/tools/selection/executor/composition + agent-eval live/parit
 if needed (≤985 ratchet). Run scoped tests/typecheck/biome/agent:eval; parity CLI fixture and
 live smoke if credentials work. Commit on `lane/L75` in `C:\Workspace\noname-lane-L61`, ledger
 `docs/progress/L75.md`; report SHA, design, tools converted, parity numbers, gates, open issues.
+
+**Run update 2026-12-20 (lane L75, owner scope change):** the owner changed C2 from
+"parity first, remove later" to dev-only removal immediately. L75 therefore implemented C2a and
+C2b together: all 16 remaining tool definitions moved to framework-neutral
+`domains/agent/tool-definitions/` and the 5 capability-derived tools still execute through
+`invokeCapabilityForRun`; the native loop is the only `orchestrate` executor for every catalogue
+type and untyped runs; `AGENT_NATIVE_LOOP` selection, the Mastra wrapper folder
+(`domains/agent/mastra/**`), the Mastra capability adapter, `@mastra/core` and its lockfile entry
+were removed; `MASTRA_PLANNER_MODEL` became `AGENT_PLANNER_MODEL`; agent-eval runs both fixture
+execution modes through the real native executor and implements live mode over the C1
+ModelGateway. Scoped evidence: agent+agent-eval+composition+guard suites 94 files/636 passed
+(17 DB-gated skipped), `agent:eval` fixture **13/13**, `pnpm -r typecheck` exit 0, changed-file
+biome clean, platform/encoding/silent-catch/layering guards green. Live smoke used
+`openai/openai/gpt-4o-mini` through the OpenRouter base URL (the committed `.env` value
+`openai/stealth/ox-alpha` returned 404 from the provider); three bounded cases ran with real
+tokens/latency, cost unknown (AI SDK does not price), and failed golden assertions due to
+real-model tool-sequence divergence — recorded in `docs/progress/L75.md`. Remaining
+`check`/`check:contracts`/`check:surface` failures are pre-existing baseline budgets unrelated
+to this lane (the only new surface violation, adapter-factory naming, was removed).

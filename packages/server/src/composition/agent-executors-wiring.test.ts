@@ -2,16 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   createLegacyAgentExecutor: vi.fn(() => ({ handles: () => false, execute: vi.fn() })),
-  createMastraExecutor: vi.fn(() => ({ handles: () => false, execute: vi.fn() })),
   createNativeAgentExecutor: vi.fn(() => ({ handles: () => false, execute: vi.fn() })),
   createCompositeAgentExecutor: vi.fn(() => ({ handles: () => true, execute: vi.fn() })),
 }));
 
 vi.mock("../domains/agent/legacy-executor", () => ({
   createLegacyAgentExecutor: mocks.createLegacyAgentExecutor,
-}));
-vi.mock("../domains/agent/mastra/executor", () => ({
-  createMastraExecutor: mocks.createMastraExecutor,
 }));
 vi.mock("../domains/agent/native/executor", () => ({
   createNativeAgentExecutor: mocks.createNativeAgentExecutor,
@@ -22,8 +18,8 @@ vi.mock("../domains/agent/composite-executor", () => ({
 
 import { createAgentBudgetExecutorDeps, createAgentExecutorsForServer } from "./agent-executors";
 
-describe("AR-C1 executor composition wiring", () => {
-  it("passes the tenant budget policy to both the Mastra and native executors", () => {
+describe("AR-C1/AR-C2 executor composition wiring", () => {
+  it("wire the native executor as the only orchestrate path with the tenant budget policy", () => {
     const budget = {
       policy: vi.fn(async () => ({
         runCeiling: 1234,
@@ -39,15 +35,25 @@ describe("AR-C1 executor composition wiring", () => {
       secrets: {} as never,
       toolDeps: {} as never,
       budget,
-      env: { AGENT_NATIVE_LOOP_AGENT_TYPES: "site_builder" },
+      env: {},
     });
-    expect(mocks.createMastraExecutor).toHaveBeenCalledWith(expect.objectContaining({ budget }));
     expect(mocks.createNativeAgentExecutor).toHaveBeenCalledWith(
       expect.objectContaining({ budget }),
     );
+    expect(mocks.createCompositeAgentExecutor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        legacy: expect.any(Object),
+        native: expect.any(Object),
+      }),
+    );
+    const compositeDeps = mocks.createCompositeAgentExecutor.mock.calls[0]?.[0] as Record<
+      string,
+      unknown
+    >;
+    expect(Object.keys(compositeDeps).sort()).toEqual(["legacy", "native"]);
   });
 
-  it("resolves the tenant budget policy and spend reader for the executors", async () => {
+  it("resolves the tenant budget policy and spend reader for the executor", async () => {
     const settings = {
       get: vi.fn(async () => ({ agentBudget: { runCeiling: 4321, monthlyBudget: 9000 } })),
     };

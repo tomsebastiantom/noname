@@ -50,8 +50,8 @@ import {
  * The legacy tool ids (`readDocument`, ...) are preserved because `AGENT_CATALOGUE`,
  * `AGENT_TOOL_GUARDS`, approval rows and the per-agent modules all speak them. The canonical
  * capability names follow the registry's `namespace.action` vocabulary. This table is the one
- * mapping between the two; the Mastra adapter reads the description/schema from the capability
- * definition built from the same Zod schema.
+ * mapping between the two; the derived tool adapter reads the description/schema from the
+ * capability definition built from the same Zod schema.
  */
 export const FIRST_SLICE_AGENT_TOOL_IDS = [
   "readDocument",

@@ -3,9 +3,9 @@ import type { AgentBudgetPolicy } from "./spend";
 import type { AgentToolDeps } from "./tool-deps";
 
 /**
- * AR-C1 layering: the run-lifecycle ports every agent executor shares (approval gate, spend
- * policy, approval parking). Kept framework-neutral so the native executor does not import the
- * Mastra executor module for its dependency type.
+ * AR-C1 layering: the run-lifecycle ports the agent executor shares (approval gate, spend
+ * policy, approval parking). Kept framework-neutral so the native executor never imports an
+ * adapter module for its dependency type.
  */
 export interface AgentExecutorLifecycleDeps extends AgentToolDeps {
   /** Human tool approvals for this run (SRV-EX-08). Absent → no approval-guarded tool may run. */

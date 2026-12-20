@@ -6,7 +6,7 @@ import { grantHasPermission } from "../scope";
 /**
  * The shared read policy for agent read capabilities (F4 gap G2, §13 item 5).
  *
- * Kept framework-free so domain capability definitions can use it without importing the Mastra
+ * Kept framework-free so domain capability definitions can use it without importing a tool
  * adapter modules. The same policy is still used by the remaining direct read tools.
  */
 

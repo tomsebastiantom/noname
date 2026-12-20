@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildOrchestrateUserPrompt, type ConversationTurn } from "./mastra/orchestrate-prompt";
+import { buildOrchestrateUserPrompt, type ConversationTurn } from "./orchestrate-prompt";
 import {
   boundLatestMessage,
   boundPrompt,

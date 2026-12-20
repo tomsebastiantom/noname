@@ -59,7 +59,7 @@ function sampleResult(overrides: Partial<AgentEvalCaseResult> = {}): AgentEvalCa
     promptHash: "a".repeat(64),
     error: null,
     metadata: {
-      execution: "mastra-mock",
+      execution: "native-script",
       tenantId: "first-slice",
       chainSteps: ["site-builder", "localization"],
     },

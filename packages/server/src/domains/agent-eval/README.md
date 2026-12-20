@@ -36,14 +36,16 @@ fixture grant therefore needs `storefront:view` for `readDocument` plus `content
 against each tool's schema before
 execution, and `budget`/`actionCeiling` cases must use `execution: "recorded"` (the executor's
 mock path does not enforce them; the schema rejects that combination).
-`execution: "mastra-mock"` goes through the real `createMastraExecutor` deterministic mock
-script instead of a recorded transcript. Bump `suiteVersion` when case content changes.
+`execution: "native-script"` replays the deterministic per-type script through the real native
+executor instead of a recorded transcript. Both fixture modes use the real native loop and real
+tool definitions; only the model provider is replayed. Bump `suiteVersion` when case content
+changes.
 
 ## Files
 
 - `suite.ts` — zod suite schema + JSON parser; `corpus/` — first-slice v1.0.0.
 - `fixture/runtime.ts` — in-memory org-scoped tenant, real tool deps, real draft appliers.
-- `driver.ts` — `AgentEvalDriver` seam and fixture driver (recorded / mastra-mock).
+- `driver.ts` — `AgentEvalDriver` seam and the fixture driver (recorded / native-script replay).
 - `assertions.ts` — named outcome assertions (drafts via applier, tool choice, forbidden tool,
   approval, budget, injection, cross-tenant, live writes).
 - `runner.ts` — suite/chain execution and result assembly; `results.ts` + `adapters/clickhouse.ts`
@@ -51,5 +53,6 @@ script instead of a recorded transcript. Bump `suiteVersion` when case content c
 - `metrics.ts` — `noname_agent_eval_*` Prometheus counters/histogram with bounded labels;
   registered for `/metrics` via `routes/health.ts` (the CLI's own process is short-lived; CI
   uploads `agent-eval-report.json`).
-- `live.ts` — `AgentEvalLiveAdapter` seam for AR-C1 (unavailable by default).
+- `live.ts` — `AgentEvalLiveAdapter` over the C1 ModelGateway + native executor; unavailable
+  without a provider credential (CLI exit 2), never a fixture result.
 - `cli.ts` — CI entry point; `migration.test.ts` pins `0004_agent_eval_results.sql`.

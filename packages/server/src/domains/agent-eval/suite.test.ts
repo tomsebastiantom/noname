@@ -38,7 +38,7 @@ describe("agent eval suite/corpus format", () => {
       expect(AGENT_CATALOGUE.some((candidate) => candidate.type === entry.agentType)).toBe(true);
     }
     const parked = suite.cases.find((entry) => entry.id === "site-builder.approval-required");
-    expect(parked?.fixture.execution).toBe("mastra-mock");
+    expect(parked?.fixture.execution).toBe("native-script");
   });
 
   it("round-trips the corpus through JSON without losing cases or versions", () => {
@@ -130,20 +130,20 @@ describe("agent eval suite/corpus format", () => {
     );
   });
 
-  it("rejects budget/actionCeiling on the mastra-mock execution path", () => {
+  it("accepts budget/actionCeiling on the native-script execution path (the native executor enforces both)", () => {
     const budget = cloneSuite();
     const first = budget.cases[0];
     if (!first) throw new Error("corpus has no cases");
-    first.fixture.execution = "mastra-mock";
+    first.fixture.execution = "native-script";
     first.fixture.budget = { monthlyBudget: 100 };
-    expect(errorCode(() => parseAgentEvalSuite(budget))).toBe("AGENT_EVAL_INVALID_SUITE");
+    expect(errorCode(() => parseAgentEvalSuite(budget))).toBeUndefined();
 
     const ceiling = cloneSuite();
     const caseWithCeiling = ceiling.cases[0];
     if (!caseWithCeiling) throw new Error("corpus has no cases");
-    caseWithCeiling.fixture.execution = "mastra-mock";
+    caseWithCeiling.fixture.execution = "native-script";
     caseWithCeiling.fixture.actionCeiling = 2;
-    expect(errorCode(() => parseAgentEvalSuite(ceiling))).toBe("AGENT_EVAL_INVALID_SUITE");
+    expect(errorCode(() => parseAgentEvalSuite(ceiling))).toBeUndefined();
   });
 
   it("enforces the generationUsage input+output == generationTokens invariant", () => {

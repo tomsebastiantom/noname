@@ -16,7 +16,6 @@ import type { AgentDraftProposal } from "./draft/ports";
 import type { AgentDraftService } from "./draft/service";
 import { AgentTask } from "./entity";
 import type { AgentRunStop } from "./kill-switch/ports";
-import { nativeLoopSelectionFromEnv, shouldUseNativeLoop } from "./native/selection";
 import { mergeOrchestrateProgress } from "./orchestrate-progress";
 import type { AgentTaskDTO, AgentTaskOutcome, AgentTaskStorage } from "./ports";
 import type { AgentJobData } from "./queue";
@@ -437,8 +436,7 @@ export function startAgentWorker(
               return;
             }
             const agentPolicy = runPolicy.policy;
-            let executorLabel: "native" | "mastra" | "legacy" =
-              type === "orchestrate" ? "mastra" : "legacy";
+            let executorLabel: "native" | "legacy" = type === "orchestrate" ? "native" : "legacy";
 
             try {
               let executorInput: Record<string, unknown> = { ...input, taskId };
@@ -507,14 +505,7 @@ export function startAgentWorker(
                 }
               }
 
-              if (type === "orchestrate") {
-                executorLabel = shouldUseNativeLoop(nativeLoopSelectionFromEnv(), {
-                  type,
-                  input: executorInput,
-                })
-                  ? "native"
-                  : "mastra";
-              }
+              executorLabel = type === "orchestrate" ? "native" : "legacy";
 
               const result = await executor.execute(orgId, type, prompt, executorInput, {
                 onProgress: async (partialOutput) => {

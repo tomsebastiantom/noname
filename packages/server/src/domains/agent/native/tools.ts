@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { capabilityToolDescriptor } from "@noname/verticals";
 import type { z } from "zod";
 import { DomainError } from "../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { invokeCapabilityForRun } from "../../capabilities";
-import { firstSliceCatalogueForRun } from "../capabilities/first-slice";
+import { FIRST_SLICE_AGENT_TOOL_IDS, firstSliceCatalogueForRun } from "../capabilities/first-slice";
 import type { AgentCapabilityRuntime } from "../capabilities/runtime";
+import type { AgentToolDefinition } from "../tool-definitions/definition";
 import type { AgentToolDeps, AgentToolScope } from "../tool-deps";
+import "../tool-definitions/modules";
+import { buildRunToolDefinitions } from "../tool-definitions/registry";
+import { requiresHumanApproval } from "../tool-guards";
 import type { LoopTool, LoopToolEffect, LoopToolOutcome } from "./loop";
 
 /**
@@ -212,5 +217,124 @@ export function createNativeCapabilityTools(input: {
     tools,
     capabilityNames: [...new Set(capabilityNames)].sort(),
     unsupportedTools,
+  };
+}
+
+function loopEffectOf(definition: AgentToolDefinition): LoopToolEffect {
+  return definition.effect === "read"
+    ? "read"
+    : definition.effect === "apply"
+      ? "apply"
+      : "propose";
+}
+
+/**
+ * Adapt one framework-neutral tool definition into the native loop's validated `LoopTool`.
+ *
+ * `capabilityName` is set to the tool id for trace metadata only; the executor computes the
+ * capability authority names from capability-derived tools, never from converted legacy tools.
+ */
+function toNativeLegacyTool(definition: AgentToolDefinition): LoopTool {
+  const schema = definition.inputSchema;
+  const descriptor = capabilityToolDescriptor(definition.description, schema);
+  return {
+    name: definition.id,
+    description: definition.description,
+    inputSchema: descriptor.inputSchema,
+    capabilityName: definition.id,
+    exposure: "internal",
+    effect: loopEffectOf(definition),
+    approval: requiresHumanApproval(definition.id) ? "human" : "none",
+    validate(args: unknown) {
+      const parsed = schema.safeParse(args);
+      if (!parsed.success) {
+        return { ok: false, message: issueMessage(parsed.error) };
+      }
+      return { ok: true, value: parsed.data };
+    },
+    async execute(args: unknown): Promise<LoopToolOutcome> {
+      try {
+        const result = await definition.execute(args);
+        return { kind: "result", result };
+      } catch (cause) {
+        // Handler failure is a fixed/redacted model-visible tool error, matching the capability
+        // adapter; the native loop never forwards raw provider/storage messages to the model.
+        return {
+          kind: "error",
+          error: {
+            type: cause instanceof DomainError ? cause.code : "tool_execution_failed",
+            message: "The tool failed while executing",
+          },
+        };
+      }
+    },
+  };
+}
+
+export interface NativeRunToolset {
+  tools: LoopTool[];
+  /** Tool ids that are capability-derived (governed by the A1 run snapshot and grant re-check). */
+  capabilityTools: Set<string>;
+  /** Canonical capability names present in this run's capability-derived toolset. */
+  capabilityNames: string[];
+  /** Allowlist entries no converted tool can serve (the selection predicate should avoid this). */
+  unsupportedTools: string[];
+}
+
+/**
+ * AR-C2a: build the native loop's full tool surface from the converted definition registry.
+ *
+ * Every registered non-capability tool is a framework-neutral definition; the five first-slice
+ * tools are built from the B2 capability catalogue and execute through `invokeCapabilityForRun`
+ * (with the AR-C1 authority-failure abort semantics). No tool is built twice and no framework
+ * type is imported.
+ */
+export function createNativeTools(input: {
+  deps: AgentToolDeps;
+  scope: AgentToolScope;
+  invocation?: AgentCapabilityRuntime;
+  agentType: string | null;
+  allowedTools: readonly string[];
+}): NativeRunToolset {
+  const definitions = buildRunToolDefinitions(input.deps, input.scope, input.agentType);
+  const tools: LoopTool[] = [];
+  const capabilityTools = new Set<string>();
+  const capabilityNames: string[] = [];
+  const unsupportedTools: string[] = [];
+  const capabilityIds: string[] = [];
+  const firstSlice = new Set<string>(FIRST_SLICE_AGENT_TOOL_IDS);
+
+  for (const toolId of input.allowedTools) {
+    if (!definitions[toolId]) {
+      unsupportedTools.push(toolId);
+      continue;
+    }
+    if (firstSlice.has(toolId)) {
+      capabilityIds.push(toolId);
+      continue;
+    }
+    tools.push(toNativeLegacyTool(definitions[toolId]));
+  }
+
+  if (capabilityIds.length > 0) {
+    const capability = createNativeCapabilityTools({
+      deps: input.deps,
+      scope: input.scope,
+      ...(input.invocation ? { invocation: input.invocation } : {}),
+      allowedTools: capabilityIds,
+    });
+    for (const tool of capability.tools) {
+      tools.push(tool);
+      capabilityTools.add(tool.name);
+    }
+    capabilityNames.push(...capability.capabilityNames);
+    unsupportedTools.push(...capability.unsupportedTools);
+  }
+
+  return {
+    tools,
+    capabilityTools,
+    capabilityNames: [...new Set(capabilityNames)].sort(),
+    unsupportedTools: [...new Set(unsupportedTools)],
   };
 }

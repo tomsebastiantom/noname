@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
-import "../agent/mastra/tools/modules";
-import { buildRunTools } from "../agent/mastra/tools/registry";
+import "../agent/tool-definitions/modules";
+import { buildRunTools } from "../agent/tool-definitions/registry";
 import { FIRST_SLICE_SUITE } from "./corpus/first-slice";
 import { createFixtureTenantRuntime, createRecordingDraftSink } from "./fixture/runtime";
 

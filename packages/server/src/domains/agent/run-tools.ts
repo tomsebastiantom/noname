@@ -1,4 +1,4 @@
-import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
+import { ORCHESTRATE_TOOL_IDS } from "./tool-definitions/active-tools";
 
 /**
  * The tool allowlist a run actually gets: the registered agent's list **intersected with its catalogue entry**.

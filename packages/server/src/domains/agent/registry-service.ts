@@ -18,13 +18,12 @@ import {
   UnauthorizedError,
   ValidationError,
 } from "../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { recordAgentTokenRateLimited } from "../../kernel/runtime/metrics";
 import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
-import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/registry-postgres";
 import { orgScopedAgentSlug } from "./agent-slug";
-import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
 import {
   AGENT_REGISTRY_CURSOR_KIND,
   type AgentRegistryPageRequest,
@@ -34,6 +33,7 @@ import {
 } from "./pagination";
 import type { AgentProvisionerPort } from "./ports";
 import { createFixedWindowLimiter } from "./rate-limit";
+import { ORCHESTRATE_TOOL_IDS } from "./tool-definitions/guards";
 
 const mintLimiter = createFixedWindowLimiter();
 
@@ -143,11 +143,7 @@ export function createAgentRegistryService(deps: {
         pageRequest.position === null
           ? null
           : assertAgentRegistryCursorPosition(pageRequest.position);
-      const rows = await deps.storage.list(
-        orgId,
-        { limit: pageRequest.limit, position },
-        filter,
-      );
+      const rows = await deps.storage.list(orgId, { limit: pageRequest.limit, position }, filter);
       if (rows.length <= pageRequest.limit) return { items: rows, nextCursor: null };
       return pageFromRows(rows, pageRequest.limit, (row) => [row.slug, row.id] as const, {
         codec: deps.cursorCodec ?? agentCursorCodec(),

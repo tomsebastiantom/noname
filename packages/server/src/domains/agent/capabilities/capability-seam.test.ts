@@ -4,11 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { CapabilityCallAuditEvent } from "../../capabilities";
 import { documentRow } from "../../documents/test-helpers";
 import type { RunRefRow } from "../../run-tree";
-import { parseAgentRunContext } from "../context";
-import { createArtifactCollector } from "../mastra/artifacts";
-import { createTokenAccumulator } from "../mastra/context";
-import { fixtureToolDeps, fixtureToolScope } from "../mastra/tools/agents/fixtures";
-import { AGENT_TOOL_IMPLEMENTATIONS } from "../mastra/tools/registry";
+import { createArtifactCollector } from "../artifacts";
+import { createTokenAccumulator, parseAgentRunContext } from "../context";
+import { fixtureToolDeps, fixtureToolScope } from "../tool-definitions/agents/fixtures";
+import { AGENT_TOOL_IMPLEMENTATIONS } from "../tool-definitions/registry";
 import {
   createMemoryCapabilityIdempotencyStore,
   createPermissiveAgentCapabilityRuntime,

@@ -1,9 +1,8 @@
 import { AGENT_TOOL_GUARDS, type AgentToolGuard } from "@noname/contracts";
 
 /**
- * AR-C1 layering: the tool guard predicates shared by the Mastra executor and the native loop.
- * They are pure contract reads; the Mastra module re-exports them and adds its registry-derived
- * active-tool resolution.
+ * AR-C1 layering: the tool guard predicates shared by every executor path. They are pure
+ * contract reads; the active-tool resolution lives in `tool-definitions/active-tools.ts`.
  */
 export type ToolGuard = AgentToolGuard;
 

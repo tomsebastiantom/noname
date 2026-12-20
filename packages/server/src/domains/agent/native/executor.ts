@@ -26,7 +26,7 @@ import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../too
 import type { AgentStepRecord } from "../types";
 import type { AgentLoopResult } from "./loop";
 import { type AgentLoopHooks, type LoopBudget, type LoopTool, runAgentLoop } from "./loop";
-import { createNativeCapabilityTools } from "./tools";
+import { createNativeTools } from "./tools";
 import { createNativeLoopTracer } from "./trace";
 import type { AgentLoopTracer, ModelGateway } from "./types";
 
@@ -35,8 +35,8 @@ import type { AgentLoopTracer, ModelGateway } from "./types";
  *
  * Selection is done by the composite predicate (agent type + first-slice allowlist). This file
  * supplies the run-local capability tools, the model gateway, hooks/approval/budget/trace wiring
- * and maps the loop's explicit stop causes onto the existing task/worker/D1 terminologies. Mastra
- * remains the fallback for every other agent type and is not touched here.
+ * and maps the loop's explicit stop causes onto the existing task/worker/D1 terminologies. AR-C2
+ * made this the only orchestrate executor (the legacy framework fallback is deleted).
  */
 
 function orchestrateEnabled(): boolean {
@@ -139,6 +139,7 @@ export interface NativeAgentExecutorDeps extends AgentExecutorLifecycleDeps {
   hooks?: AgentLoopHooks;
   reserveTokensPerAttempt?: number;
   maxSteps?: number;
+  maxOutputTokens?: number;
   cancellationPollMs?: number;
 }
 
@@ -214,7 +215,10 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         if (isToolDenied(tool)) return false;
         if (grantedCapabilities == null) return true;
         const names = firstSliceCapabilityNamesForToolIds([tool]);
-        return names.length > 0 && names.every((name) => grantedCapabilities.includes(name));
+        // Legacy converted tools are not capability-snapshot members: they keep their own
+        // delegator-grant authorization and guard table. Only capability-derived tools are
+        // narrowed by the stored A1 snapshot (a never-granted capability cannot park a run).
+        return names.length === 0 || names.every((name) => grantedCapabilities.includes(name));
       });
 
       const approved =
@@ -233,7 +237,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           409,
         );
       }
-      // Re-read immediately before the park decision, mirroring the Mastra executor (D-3).
+      // Re-read immediately before the park decision (D-3).
       const approvedNow =
         deps.approvals && taskId !== "unknown"
           ? await deps.approvals.approvedTools(orgId, taskId)
@@ -281,10 +285,11 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         ...(options?.onDraft ? { drafts: options.onDraft } : {}),
         collabRuntime,
       };
-      const toolset = createNativeCapabilityTools({
+      const toolset = createNativeTools({
         deps,
         scope,
         invocation: deps.capabilities,
+        agentType,
         allowedTools: requestedTools,
       });
       if (toolset.unsupportedTools.length > 0) {
@@ -298,10 +303,16 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
       const activeTools = toolset.tools.filter(
         (tool) =>
           !isToolDenied(tool.name) &&
-          (grantedCapabilities == null || grantedCapabilities.includes(tool.capabilityName)),
+          (!toolset.capabilityTools.has(tool.name) ||
+            grantedCapabilities == null ||
+            grantedCapabilities.includes(tool.capabilityName)),
       );
       const activeCapabilityNames = [
-        ...new Set(activeTools.map((tool) => tool.capabilityName)),
+        ...new Set(
+          activeTools
+            .filter((tool) => toolset.capabilityTools.has(tool.name))
+            .map((tool) => tool.capabilityName),
+        ),
       ].sort();
 
       try {
@@ -347,7 +358,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
               }
             : undefined;
 
-        // Mirror the Mastra prompt's layout-spec shortcut: when the spec is already in the prompt,
+        // Mirror the existing prompt's layout-spec shortcut: when the spec is already in the prompt,
         // the read tools are not offered for that run.
         const effectiveToolIds = layoutSpecJson
           ? offeredToolIds.filter(
@@ -428,6 +439,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           prompt: buildOrchestrateUserPrompt(prompt, parseConversationHistory(input)),
           ...(deps.modelSpec ? { modelSpec: deps.modelSpec } : {}),
           ...(deps.fallbackModelSpecs ? { fallbackSpecs: deps.fallbackModelSpecs } : {}),
+          ...(deps.maxOutputTokens !== undefined ? { maxOutputTokens: deps.maxOutputTokens } : {}),
           maxSteps,
           maxToolCalls,
           reserveTokensPerAttempt: reservation,

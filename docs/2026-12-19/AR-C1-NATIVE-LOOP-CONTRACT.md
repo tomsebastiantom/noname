@@ -1,6 +1,12 @@
 # AR-C1 — native model gateway and agent loop
 
 **Status:** implemented in lane L72 (AR-C1), 2026-12-20, including the dual-review fix round.
+**AR-C2 addendum (lane L75, 2026-12-20):** complete. Every agent tool is now a framework-neutral
+definition (capability-derived first-slice tools still execute through `invokeCapabilityForRun`),
+the native loop is the only `orchestrate` executor for every catalogue agent type and untyped
+runs, the selection env switch/type lists and the framework fallback were removed, and
+`@mastra/core`/its wrapper folder were deleted. The interim scope/fallback paragraphs below
+describe C1; where they differ from this addendum, the addendum wins.
 **Plan:** [AGENT-RUNTIME-LANE-PLAN.md](./AGENT-RUNTIME-LANE-PLAN.md) wave 5,
 [AGENTIC-RUNTIME-BUILD-PLAN.md](./AGENTIC-RUNTIME-BUILD-PLAN.md) §5/§6,
 [AGENT-LOOP-PATTERN-SYNTHESIS.md](./research/AGENT-LOOP-PATTERN-SYNTHESIS.md) C-1…C-11.
@@ -139,4 +145,7 @@ consumed by both Mastra and the native loop. The Mastra capability adapter lives
   envelope documented above); the run ceiling includes them.
 - Workflow agent children have no `registeredAgentId` (pre-existing D1 defect; coordinator follow-up),
   so their run context/tool scope remains the documented gap.
-- Live model mode and native/Mastra parity are AR-C2 work; the golden eval remains fixture 13/13.
+- AR-C2 implemented the native live eval adapter (ModelGateway + real executor/tool driver);
+  parity/baseline is now the golden corpus expectations against the native run (fixture 13/13),
+  with bounded live smoke recording model, tokens, latency and divergences (cost is unknown
+  because the C1 gateway/AI SDK do not price tokens).

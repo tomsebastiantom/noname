@@ -3,7 +3,7 @@ import { evaluateExpectations } from "./assertions";
 import { type AgentEvalDriver, createFixtureDriver } from "./driver";
 import { agentEvalError, liveUnavailableError } from "./errors";
 import { createFixtureTenantRuntime } from "./fixture/runtime";
-import { type AgentEvalLiveAdapter, createUnavailableLiveAdapter } from "./live";
+import { type AgentEvalLiveAdapter, createLiveEval } from "./live";
 import { recordAgentEvalResult } from "./metrics";
 import type { AgentEvalResultStorage } from "./results";
 import {
@@ -351,7 +351,7 @@ async function runChain(args: {
       );
     }
     stepIds.push(step.id);
-    if (step.fixture.execution === "mastra-mock") mockSteps += 1;
+    if (step.fixture.execution === "native-script") mockSteps += 1;
     else recordedSteps += 1;
     let observation: AgentEvalObservation;
     try {
@@ -447,7 +447,7 @@ async function runChain(args: {
       : recordedSteps > 0 && mockSteps > 0
         ? "mixed"
         : mockSteps > 0
-          ? "mastra-mock"
+          ? "native-script"
           : "recorded";
 
   return {
@@ -502,7 +502,7 @@ async function resolveDriver(
     return options.driver;
   }
   if (mode === "fixture") return createFixtureDriver();
-  const adapter = options.liveAdapter ?? createUnavailableLiveAdapter();
+  const adapter = options.liveAdapter ?? createLiveEval();
   const availability = adapter.availability();
   if (!availability.available) {
     throw liveUnavailableError(availability.reason ?? "live adapter is unavailable");

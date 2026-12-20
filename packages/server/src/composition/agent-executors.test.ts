@@ -156,7 +156,7 @@ describe("AR-C1 composition budget ledger", () => {
   });
 });
 
-describe("AR-C1 composition credentials and native switch", () => {
+describe("AR-C1 composition credentials and native configuration", () => {
   it("refuses a credential whose provider does not match the requested provider", async () => {
     const mismatched = createLlmCredentialResolver({
       secrets: {
@@ -191,19 +191,16 @@ describe("AR-C1 composition credentials and native switch", () => {
     });
   });
 
-  it("does not parse native model configuration when the native loop is disabled", () => {
-    const executor = createAgentExecutorsForServer({
-      db: {} as never,
-      taskStorage: {} as never,
-      secrets: {} as never,
-      toolDeps: {} as never,
-      env: {
-        AGENT_NATIVE_LOOP: "off",
-        AGENT_NATIVE_MODEL: "bogus/invalid-config",
-        AGENT_NATIVE_LOOP_AGENT_TYPES: "site_builder",
-      },
-    });
-    expect(executor.handles("orchestrate")).toBe(true);
+  it("always wires the native executor and fails fast on invalid model configuration", () => {
+    expect(() =>
+      createAgentExecutorsForServer({
+        db: {} as never,
+        taskStorage: {} as never,
+        secrets: {} as never,
+        toolDeps: {} as never,
+        env: { AGENT_PLANNER_MODEL: "bogus/invalid-config" },
+      }),
+    ).toThrow(/Model configuration is invalid/);
   });
 });
 

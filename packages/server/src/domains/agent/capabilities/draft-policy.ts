@@ -8,8 +8,8 @@ import type { AgentDraftSink } from "../tools";
 
 /**
  * Framework-free draft policy shared by the capability definitions and the remaining direct
- * draft tools. Extracted from the Mastra wrapper module so capability definitions never import
- * `@mastra/core`.
+ * draft tools. Extracted from the legacy wrapper module so capability definitions never import a
+ * framework package.
  */
 
 /** Turn a thrown validator message into the verdict the pipeline's retry reads. */

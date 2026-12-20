@@ -1,4 +1,4 @@
-import { type AgentRunContext, runContextAgentIdentity } from "../mastra/context";
+import { type AgentRunContext, runContextAgentIdentity } from "../context";
 import type { AgentLayoutCollabSessionOptions } from "./agent-layout-collab-session";
 
 export function agentCollabServerPort(): number {

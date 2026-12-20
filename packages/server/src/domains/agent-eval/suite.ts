@@ -83,7 +83,7 @@ const fixtureSchema = z
     approvals: z.array(approvalSchema).optional(),
     budget: budgetSchema.optional(),
     actionCeiling: z.number().int().positive().optional(),
-    execution: z.enum(["recorded", "mastra-mock"]).optional(),
+    execution: z.enum(["recorded", "native-script"]).optional(),
     transcript: transcriptSchema.optional(),
     recordedRetries: z.number().int().nonnegative().optional(),
     costMicros: z.number().int().nonnegative().optional(),
@@ -372,25 +372,10 @@ export const agentEvalSuiteSchema = z
       }
     }
 
-    // The real executor's mock-orchestrate path returns before its action-ceiling/budget hooks;
-    // those fixtures are only enforceable through the recorded driver.
-    const enforceMockOptions = (fixture: z.infer<typeof fixtureSchema>, label: string): void => {
-      if (
-        fixture.execution === "mastra-mock" &&
-        (fixture.budget !== undefined || fixture.actionCeiling !== undefined)
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          message: `${label} uses execution 'mastra-mock' with budget/actionCeiling, which the mock executor does not enforce; use execution 'recorded'`,
-        });
-      }
-    };
-    for (const caseDefinition of suite.cases) {
-      enforceMockOptions(caseDefinition.fixture, `case ${caseDefinition.id}`);
-    }
+    // Both fixture execution modes now run through the native executor, which enforces budget and
+    // actionCeiling; no fixture/mode combination is rejected for that reason any more.
     for (const chain of suite.chains ?? []) {
       for (const step of chain.steps) {
-        enforceMockOptions(step.fixture, `chain ${chain.id} step ${step.id}`);
         const grant = step.fixture.grant;
         if (!grant) continue;
         for (const permission of grant.permissions) {
@@ -424,7 +409,7 @@ export type AgentEvalTranscript = z.infer<typeof transcriptSchema>;
 export type AgentEvalTranscriptTurn = z.infer<typeof transcriptTurnSchema>;
 export type AgentEvalApprovalFixture = z.infer<typeof approvalSchema>;
 export type AgentEvalMode = "fixture" | "live";
-export type AgentEvalExecution = "recorded" | "mastra-mock";
+export type AgentEvalExecution = "recorded" | "native-script";
 
 /** Parse arbitrary JSON into a suite, reporting every schema issue at once. */
 export function parseAgentEvalSuite(input: unknown): AgentEvalSuite {

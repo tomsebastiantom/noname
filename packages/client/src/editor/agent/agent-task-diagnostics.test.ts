@@ -36,7 +36,7 @@ describe("resolveAgentTaskDiagnostics", () => {
       phase: "llmPlanner",
       rawError: "401 from openai",
       traceId: undefined,
-      executor: "mastra",
+      executor: "native",
       queue: "agent",
       executorInferred: true,
       queueInferred: true,
@@ -48,7 +48,7 @@ describe("resolveAgentTaskDiagnostics", () => {
   it("does not mark what the orchestrator reported itself", () => {
     const diagnostics = resolveAgentTaskDiagnostics({
       error: null,
-      output: { diagnostics: { phase: "server-phase", executor: "mastra", queue: "agent" } },
+      output: { diagnostics: { phase: "server-phase", executor: "native", queue: "agent" } },
     });
 
     expect(diagnostics.executorInferred).toBe(false);
