@@ -137,4 +137,24 @@ describe("agent eval suite/corpus format", () => {
     caseWithCeiling.fixture.actionCeiling = 2;
     expect(errorCode(() => parseAgentEvalSuite(ceiling))).toBe("AGENT_EVAL_INVALID_SUITE");
   });
+
+  it("enforces the generationUsage input+output == generationTokens invariant", () => {
+    const mismatch = cloneSuite();
+    const tenantWithMismatch = mismatch.tenants[0];
+    if (!tenantWithMismatch) throw new Error("corpus has no tenant");
+    tenantWithMismatch.generationUsage = { input: 2, output: 2 };
+    expect(errorCode(() => parseAgentEvalSuite(mismatch))).toBe("AGENT_EVAL_INVALID_SUITE");
+
+    const onlyTokens = cloneSuite();
+    const tenantWithTokens = onlyTokens.tenants[0];
+    if (!tenantWithTokens) throw new Error("corpus has no tenant");
+    delete tenantWithTokens.generationUsage;
+    expect(errorCode(() => parseAgentEvalSuite(onlyTokens))).toBe("AGENT_EVAL_INVALID_SUITE");
+
+    const onlyUsage = cloneSuite();
+    const tenantWithUsage = onlyUsage.tenants[0];
+    if (!tenantWithUsage) throw new Error("corpus has no tenant");
+    delete tenantWithUsage.generationTokens;
+    expect(errorCode(() => parseAgentEvalSuite(onlyUsage))).toBe("AGENT_EVAL_INVALID_SUITE");
+  });
 });

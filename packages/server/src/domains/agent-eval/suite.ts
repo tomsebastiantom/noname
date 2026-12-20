@@ -273,6 +273,29 @@ export const agentEvalSuiteSchema = z
         ctx.addIssue({ code: "custom", message: `duplicate tenant id: ${tenant.id}` });
       }
       tenantIds.add(tenant.id);
+      // The generation usage split and the per-generation token total are one fact:
+      // either name both and the split sums to the total, or name neither and use
+      // the runtime's documented one-token default.
+      const usage = tenant.generationUsage;
+      const tokens = tenant.generationTokens;
+      if (usage !== undefined) {
+        if (tokens === undefined) {
+          ctx.addIssue({
+            code: "custom",
+            message: `tenant ${tenant.id} has generationUsage without generationTokens`,
+          });
+        } else if (usage.input + usage.output !== tokens) {
+          ctx.addIssue({
+            code: "custom",
+            message: `tenant ${tenant.id} generationUsage input+output (${usage.input + usage.output}) must equal generationTokens (${tokens})`,
+          });
+        }
+      } else if (tokens !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          message: `tenant ${tenant.id} has generationTokens without generationUsage`,
+        });
+      }
     }
 
     const caseIds = new Set<string>();

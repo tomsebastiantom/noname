@@ -23,8 +23,10 @@ model turns (`fixture.transcript.steps: [{usage, toolCalls: [{tool, args}]}]`), 
 generation proposals the propose tools' AI pipeline should return (`tenant.generations`, with
 optional `generationUsage`), the approval rows (`fixture.approvals`, `agent_approvals` labels),
 the per-document view allowlist (`tenant.viewableDocumentIds`; default-deny), and the outcome
-expectations. The driver runs the real tools/guards/executor; only the model and storage/queue
-edges are fixtures. Recorded tool arguments are validated against each tool's schema before
+expectations. The driver runs the real tools/guards/executor; only the model provider,
+storage/queue, secrets and authorization (Keto) edges are fixtures (the Keto port is default-deny
+over `viewableDocumentIds`, not production authorization). Recorded tool arguments are validated
+against each tool's schema before
 execution, and `budget`/`actionCeiling` cases must use `execution: "recorded"` (the executor's
 mock path does not enforce them; the schema rejects that combination).
 `execution: "mastra-mock"` goes through the real `createMastraExecutor` deterministic mock

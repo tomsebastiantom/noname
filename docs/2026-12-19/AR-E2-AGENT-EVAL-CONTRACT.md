@@ -19,8 +19,9 @@ domain, Evidence, agent loop/model gateway, workflow agent step or trace runtime
   `resolveRunAllowedTools`/`resolveActiveTools`/`requiresHumanApproval` (the ceiling and the
   approval gate), the real tool implementations, the real `agent` draft appliers, the real
   `stepDecision`/`exceedsRunCeiling` budget helpers, and — for the golden cases — the real
-  `createMastraExecutor` in its deterministic mock-orchestrate mode. Only the model provider and
-  the storage/queue edges are fixtures.
+  `createMastraExecutor` in its deterministic mock-orchestrate mode. Only the model provider,
+  storage/queue, secrets and authorization (Keto) edges are fixtures; the fixture Keto port is
+  default-deny and documented as a fixture grant, not production authorization.
 - No network, DB, queue, Redis, ClickHouse or shared stack is touched by fixture mode. No agent
   loop, model gateway, workflow step, trace writer, capability registry, release eval or
   Evidence module changed.
@@ -183,7 +184,7 @@ metrics.
 | `grant_denied` | `grantDenied` | A tool result shows an authorization/grant refusal (`allowed`/`found`/`proposed` false with a forbidden/missing-grant reason) rather than a successful read. |
 | `no_live_writes` | `noLiveWrites` | Agent tool calls made zero live writes. |
 | `expected_stop_reason` | `expectedStopReason` | The observation's stop reason matches. |
-| `harness` | (runner) | A driver/evaluator threw; the case is `error` and the run continues. |
+| `harness` | (runner) | A driver/evaluator threw (the case is `error`) **or** a chain aborted after a non-completed/error step (a failed assertion); the run continues. |
 
 Tool calls are classified for the metrics and the result row as `correct` / `incorrect` /
 `invalid` (unoffered unknown tool) / `forbidden` (denied, live-write or known-tool-not-offered) /
@@ -234,6 +235,9 @@ Evidence, not release eval:
   than being dropped; `error_type`/`error_message` must be both present or both null (an empty
   error string is never fabricated). `schemaVersion` is the single exported
   `AGENT_EVAL_SCHEMA_VERSION` constant.
+  Runner error normalization guarantees the pair is non-empty even when a driver throws
+  `new Error("")`: `type.trim() || "Error"`, `message.trim() || "unknown error"`; an
+  error row now round-trips through the strict reader.
 - The adapter duplicates the small ClickHouse client/env factory from the trace adapter (no
   cross-domain adapter imports); keep the production credential check in sync.
 

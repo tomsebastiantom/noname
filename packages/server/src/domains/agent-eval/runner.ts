@@ -88,9 +88,14 @@ function approvalLabelOf(counts: {
 }
 
 function errorText(cause: unknown): { type: string; message: string } {
+  // Stored error fields must be non-empty (the strict reader rejects empty strings),
+  // so a thrown Error("") still round-trips: type/message get explicit fallbacks.
+  const type = cause instanceof Error ? cause.name.trim() || "Error" : "Error";
+  const message =
+    (cause instanceof Error ? cause.message : String(cause)).trim() || "unknown error";
   return {
-    type: cause instanceof Error ? cause.name : "Error",
-    message: (cause instanceof Error ? cause.message : String(cause)).slice(0, 500),
+    type: type.slice(0, 128),
+    message: message.slice(0, 500),
   };
 }
 

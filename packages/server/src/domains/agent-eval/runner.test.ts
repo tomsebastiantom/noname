@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderMetrics, resetMetricsForTests } from "../../kernel/runtime/metrics";
 import { FIRST_SLICE_SUITE } from "./corpus/first-slice";
 import { createFixtureDriver } from "./driver";
-import { toClickHouseResultRow } from "./results";
+import { fromClickHouseResultRow, toClickHouseResultRow } from "./results";
 import { runAgentEvalSuite } from "./runner";
 import type { AgentEvalCaseResult } from "./types";
 
@@ -532,5 +532,32 @@ describe("fixture-mode agent eval runner", () => {
     });
     expect(mixed.results[0]?.costMicros).toBe(100);
     expect(mixed.results[0]?.costUnknown).toBe(true);
+  });
+
+  it("normalizes an empty thrown error so the strict stored row round-trips", async () => {
+    const trimmed = {
+      ...FIRST_SLICE_SUITE,
+      cases: FIRST_SLICE_SUITE.cases.slice(0, 1),
+      chains: [],
+    };
+    const driver = {
+      mode: "fixture" as const,
+      async execute(): Promise<never> {
+        throw new Error("");
+      },
+    };
+    const run = await runAgentEvalSuite({
+      suite: trimmed,
+      mode: "fixture",
+      driver,
+      recordMetrics: false,
+      runId: RUN_ID,
+    });
+    const broken = run.results[0];
+    if (!broken) throw new Error("expected an error result");
+    expect(broken.outcome).toBe("error");
+    expect(broken.error).toEqual({ type: "Error", message: "unknown error" });
+    const row = toClickHouseResultRow(broken) as unknown as Record<string, unknown>;
+    expect(fromClickHouseResultRow(row)).toEqual(broken);
   });
 });

@@ -156,7 +156,11 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
   const mutatedIds = new Set(seed?.mutatedIds ?? []);
   const layoutDocuments = seed?.layoutDocuments ?? new Map<string, DocumentDTO>();
   const viewable = new Set(tenant.viewableDocumentIds ?? []);
-  const generationUsagePerCall = tenant.generationUsage ?? { input: 0, output: 0 };
+  const generationTokensPerCall = tenant.generationTokens ?? 1;
+  const generationUsagePerCall = tenant.generationUsage ?? {
+    input: 0,
+    output: generationTokensPerCall,
+  };
 
   let liveWriteCount = 0;
   let countingAgentWrites = false;
@@ -495,7 +499,7 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
           );
         }
         sequence.generation += 1;
-        const tokens = tenant.generationTokens ?? 1;
+        const tokens = generationTokensPerCall;
         generation.input += generationUsagePerCall.input;
         generation.output += generationUsagePerCall.output;
         generation.total += tokens;

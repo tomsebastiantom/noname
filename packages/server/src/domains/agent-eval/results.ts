@@ -38,7 +38,6 @@ export interface AgentEvalResultStorage {
 
 /** The exact ClickHouse row, also the migration test's key contract. */
 export interface AgentEvalResultRow {
-  [key: string]: unknown;
   schema_version: number;
   org_id: string;
   run_id: string;
