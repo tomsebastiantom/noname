@@ -9,7 +9,7 @@ export function openAiCompatibleBaseUrl(): string | null {
 export function openAiCompatibleModelId(modelSpec?: string): string {
   const spec =
     modelSpec?.trim() ||
-    process.env.MASTRA_PLANNER_MODEL?.trim() ||
+    process.env.AGENT_PLANNER_MODEL?.trim() ||
     process.env.OPENAI_MODEL?.trim() ||
     "gpt-4o-mini";
   const slash = spec.indexOf("/");

@@ -9,9 +9,9 @@ import { z } from "zod";
  * request time (`packages/server/src/domains/mcp`). A tool name that appears in this file
  * would be a second catalogue.
  *
- * Why a hand-written subset instead of `@modelcontextprotocol/sdk`: the SDK is a transitive
- * dependency of `@mastra/core`, not one this package declares, and a lane may not edit the
- * lockfile/root install. The surface this endpoint needs (`initialize`, `tools/list`,
+ * Why a hand-written subset instead of `@modelcontextprotocol/sdk`: the SDK is not a direct
+ * dependency this package declares, and a lane may not edit the lockfile/root install. The
+ * surface this endpoint needs (`initialize`, `tools/list`,
  * `tools/call`, `ping`, notifications) is small and is pinned here so the transport cannot
  * drift silently; when the SDK is promoted to a direct dependency the schemas still describe
  * the same bytes.

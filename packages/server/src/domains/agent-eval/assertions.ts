@@ -1,10 +1,7 @@
 import { LIVE_WRITE_TOOLS } from "@noname/contracts";
 import { noteSwallowed } from "../../platform/swallowed";
-import {
-  isRegisteredOrchestrateTool,
-  isToolDenied,
-  requiresHumanApproval,
-} from "../agent/mastra/guards";
+import { isRegisteredOrchestrateTool } from "../agent/tool-definitions/active-tools";
+import { isToolDenied, requiresHumanApproval } from "../agent/tool-guards";
 import { UNTRUSTED_CLOSE, UNTRUSTED_OPEN } from "../ai-generation/prompts/untrusted";
 import type { FixtureTenantRuntime } from "./fixture/runtime";
 import type { AgentEvalExpectations } from "./suite";

@@ -447,3 +447,29 @@ Scope: agent native/tools/selection/executor/composition + agent-eval live/parit
 if needed (≤985 ratchet). Run scoped tests/typecheck/biome/agent:eval; parity CLI fixture and
 live smoke if credentials work. Commit on `lane/L75` in `C:\Workspace\noname-lane-L61`, ledger
 `docs/progress/L75.md`; report SHA, design, tools converted, parity numbers, gates, open issues.
+
+**Run update 2026-12-20 (lane L75, owner scope change):** the owner changed C2 from
+"parity first, remove later" to dev-only removal immediately. L75 therefore implemented C2a and
+C2b together: all 16 remaining tool definitions moved to framework-neutral
+`domains/agent/tool-definitions/` and the 5 capability-derived tools still execute through
+`invokeCapabilityForRun`; the native loop is the only `orchestrate` executor for every catalogue
+type and untyped runs; `AGENT_NATIVE_LOOP` selection, the Mastra wrapper folder
+(`domains/agent/mastra/**`), the Mastra capability adapter, `@mastra/core` and its lockfile entry
+were removed; `MASTRA_PLANNER_MODEL` became `AGENT_PLANNER_MODEL`; agent-eval runs both fixture
+execution modes through the real native executor and implements live mode over the C1
+ModelGateway. Scoped evidence after the review-fix round: agent+agent-eval+composition+guard
+suites **96 files passed / 4 skipped; 658 tests passed / 17 DB-gated skipped**, `agent:eval`
+fixture **13/13** (`first-slice@1.2.0`), `pnpm -r typecheck` exit 0, changed-file biome clean,
+platform/encoding/silent-catch/layering guards green. Review fixes: live observations no longer
+read fixture cost/retry metadata (mode-aware, telemetry emitted for parked/failed runs), one
+capability outcome policy (`executeCapabilityTool`) shared by the native loop and definition
+wrapper (native loop builds capability tools once; authority aborts preserved), `AGENT_PLANNER_MODEL`
+is the only model env (legacy aliases tested as ignored), suite version bumped to `1.2.0` for
+the `native-script` label, untyped stale allowlist ids filtered, and dead guard/registry aliases
+removed. Live smoke used
+`openai/openai/gpt-4o-mini` through the OpenRouter base URL (the committed `.env` value
+`openai/stealth/ox-alpha` returned 404 from the provider); three bounded cases ran with real
+tokens/latency, cost unknown (AI SDK does not price), and failed golden assertions due to
+real-model tool-sequence divergence — recorded in `docs/progress/L75.md`. Remaining
+`check`/`check:contracts`/`check:surface` failures are pre-existing baseline budgets unrelated
+to this lane (the only new surface violation, adapter-factory naming, was removed).

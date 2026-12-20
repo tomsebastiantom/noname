@@ -363,7 +363,9 @@ function usageFromApiError(cause: APICallError): unknown {
 export type AiSdkFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 /** The AI SDK-backed transport used in production composition; credentials come from the gateway. */
-export function createAiSdkTransport(options: { fetch?: AiSdkFetch } = {}): ModelTransport {
+export function createAiSdkTransport(
+  options: { fetch?: AiSdkFetch; baseURL?: string | null } = {},
+): ModelTransport {
   return {
     async generate(request: TransportRequest): Promise<TransportResponse> {
       try {
@@ -372,6 +374,7 @@ export function createAiSdkTransport(options: { fetch?: AiSdkFetch } = {}): Mode
           request.model,
           request.apiKey,
           options.fetch,
+          options.baseURL,
         );
         return await runAiSdkStep({ model, request });
       } catch (cause) {
@@ -386,9 +389,10 @@ function createProviderModel(
   modelId: string,
   apiKey: string,
   fetchImpl?: AiSdkFetch,
+  baseURLOverride?: string | null,
 ) {
   if (provider === "openai") {
-    const baseURL = openAiCompatibleBaseUrl();
+    const baseURL = baseURLOverride !== undefined ? baseURLOverride : openAiCompatibleBaseUrl();
     const client = createOpenAI({
       apiKey,
       ...(baseURL ? { baseURL } : {}),

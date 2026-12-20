@@ -4,7 +4,7 @@ import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import type { CanonicalMessage, TransportRequest } from "../types";
-import { runAiSdkStep, toAiSdkPrompt } from "./ai-sdk";
+import { createAiSdkTransport, runAiSdkStep, toAiSdkPrompt } from "./ai-sdk";
 
 const messages: CanonicalMessage[] = [
   { role: "system", content: [{ type: "text", text: "system prompt" }] },
@@ -197,6 +197,32 @@ describe("AR-C1 AI SDK adapter", () => {
     expect(JSON.stringify(assistant)).toContain("call_1");
     expect(JSON.stringify(assistant)).toContain("readDocument");
     expect(JSON.stringify(toolMessage)).toContain("call_1");
+  });
+
+  it("uses an explicit base URL override for the OpenAI-compatible transport", async () => {
+    let requestedUrl = "";
+    const transport = createAiSdkTransport({
+      baseURL: "https://override.example/v1",
+      fetch: async (input) => {
+        requestedUrl = typeof input === "string" ? input : input.toString();
+        return new Response(
+          JSON.stringify({
+            id: "chatcmpl-override",
+            object: "chat.completion",
+            created: 1,
+            model: "gpt-4o-mini",
+            choices: [
+              { index: 0, message: { role: "assistant", content: "done" }, finish_reason: "stop" },
+            ],
+            usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    const response = await transport.generate(baseRequest());
+    expect(requestedUrl).toContain("override.example");
+    expect(response.finishReason).toBe("stop");
   });
 
   it("sends Anthropic the signed thinking block and matching tool_use/tool_result ids", async () => {

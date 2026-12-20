@@ -1,6 +1,11 @@
 # AR-B2 — first-slice agent capabilities (site_builder + localization)
 
 **Status:** implemented in lane L66 (AR-B2), 2026-12-20. Contract for C/D and B3.
+**AR-C2 addendum (lane L75, 2026-12-20):** the five capability definitions are unchanged and
+still execute through `invokeCapabilityForRun`; the framework adapter derived from them was
+replaced by the neutral `tool-definitions` layer and the framework itself was removed. The
+descriptions below reference the B2-era adapter path; the definition/authority/run-local
+catalogue contract remains authoritative.
 **Plan:** [AGENT-RUNTIME-LANE-PLAN.md](./AGENT-RUNTIME-LANE-PLAN.md) wave 3 brief,
 [AGENTIC-RUNTIME-BUILD-PLAN.md](./AGENTIC-RUNTIME-BUILD-PLAN.md) §4.1/4.3/4.5,
 [AR-B1-CAPABILITY-CONTEXT-CONTRACT.md](./AR-B1-CAPABILITY-CONTEXT-CONTRACT.md),

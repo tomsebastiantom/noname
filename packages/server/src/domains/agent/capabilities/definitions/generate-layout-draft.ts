@@ -21,7 +21,7 @@ import { agentCapabilityDeclaration } from "../declaration";
  * that cannot create a layout (gap G4).
  *
  * AR-B2: the declaration is the capability contract (run-local, exposure `internal`); the old
- * hand-written Mastra tool wrapper is gone and the only production path is the capability seam.
+ * hand-written tool wrapper is gone and the only production path is the capability seam.
  */
 export const GENERATE_LAYOUT_DRAFT_CAPABILITY = {
   name: "documents.layout.propose",

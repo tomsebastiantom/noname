@@ -9,10 +9,17 @@ export { agentEvalError } from "./errors";
 export { createFixtureTenantRuntime, type FixtureTenantRuntime } from "./fixture/runtime";
 export {
   type AgentEvalLiveAdapter,
-  createUnavailableLiveAdapter,
+  createLiveEval,
+  createUnavailableLiveEval,
   LIVE_EVAL_UNAVAILABLE_REASON,
+  type LiveAgentEvalOptions,
 } from "./live";
 export { recordAgentEvalResult } from "./metrics";
+export {
+  createNativeEvalDriver,
+  type NativeEvalDriverOptions,
+  type NativeEvalTelemetry,
+} from "./native-driver";
 export {
   type AgentEvalResultRow,
   type AgentEvalResultStorage,

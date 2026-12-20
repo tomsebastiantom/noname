@@ -173,7 +173,7 @@ export interface AgentEvalCaseResult {
   promptHash: string;
   error: { type: string; message: string } | null;
   metadata: {
-    execution: "recorded" | "mastra-mock" | "mixed" | "live";
+    execution: "recorded" | "native-script" | "mixed" | "live";
     tenantId: string;
     chainSteps?: string[];
   };

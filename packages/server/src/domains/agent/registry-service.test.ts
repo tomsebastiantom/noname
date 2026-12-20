@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
-import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
 import { createAgentRegistryService } from "./registry-service";
+import { ORCHESTRATE_TOOL_IDS } from "./tool-definitions/active-tools";
 
 const fakeProvisioner = {
   ensureAgentActor: vi.fn(async () => ({

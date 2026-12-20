@@ -23,8 +23,7 @@ import type { AgentDraftSink } from "./tools";
 
 /**
  * AR-C1 layering: the tool dependency/scope vocabulary is framework-neutral and shared by the
- * Mastra adapter and the native loop. It used to live in `mastra/tools/registry.ts`, which forced
- * the native loop (and B2's first-slice catalogue) to import a Mastra module for types.
+ * tool definitions and the native loop. It no longer lives beside an adapter registration.
  */
 export interface AgentToolDeps {
   secrets: Pick<SecretsService, "resolveLlmApiKey">;

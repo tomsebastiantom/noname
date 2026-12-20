@@ -5,8 +5,8 @@ import { z } from "zod";
 import { agentRunAuthorityInput } from "../../../composition/run-tree";
 import { capabilityEntries, createCapabilityRegistry } from "../../capabilities";
 import { deriveEffectiveCapabilities } from "../../run-tree";
-import { fixtureToolDeps, fixtureToolScope } from "../mastra/tools/agents/fixtures";
-import { AGENT_TOOL_IMPLEMENTATIONS } from "../mastra/tools/registry";
+import { fixtureToolDeps, fixtureToolScope } from "../tool-definitions/agents/fixtures";
+import { AGENT_TOOL_IMPLEMENTATIONS } from "../tool-definitions/registry";
 import {
   FIRST_SLICE_AGENT_CAPABILITY_NAMES,
   FIRST_SLICE_AGENT_TOOL_IDS,
@@ -16,7 +16,7 @@ import {
 } from "./first-slice";
 
 /**
- * AR-B2: the five first-slice tools are capability definitions with a derived Mastra adapter.
+ * AR-B2/AR-C2: the five first-slice tools are capability definitions with a derived neutral adapter.
  *
  * These tests hold the capability contract (one name/description/schema/metadata source) against
  * the legacy tool surface the agent catalogue still speaks, and hold the per-agent authority
@@ -95,7 +95,7 @@ describe("the capability definitions are the one contract for the five tools", (
     }
   });
 
-  it("derives each Mastra tool id, description and input schema from the capability definition", () => {
+  it("derives each tool id, description and input schema from the capability definition", () => {
     const deps = fixtureToolDeps();
     for (const toolId of FIRST_SLICE_AGENT_TOOL_IDS) {
       const copy = fixtureToolScope({ agentType: "site_builder" });
@@ -112,7 +112,7 @@ describe("the capability definitions are the one contract for the five tools", (
         | undefined;
       expect(tool, toolId).toBeDefined();
       // Name, description and schema come from the capability contract, not a second hand-written
-      // tool definition. Mastra exposes the Zod schema it validates with; converting it back proves
+      // tool definition. The definition exposes the Zod schema it validates with; converting it back proves
       // it is the same schema the capability publishes as JSON Schema.
       expect(tool!.id, toolId).toBe(toolId);
       expect(tool!.description, toolId).toBe(definition?.tool?.description);

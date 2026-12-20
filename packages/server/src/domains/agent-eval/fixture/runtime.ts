@@ -10,16 +10,16 @@ import type {
   TenantSettingsDTO,
 } from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
+import { type ArtifactCollector, createArtifactCollector } from "../../agent/artifacts";
 import { createAgentCollabRuntime } from "../../agent/collab/agent-collab-runtime";
-import { createAgentDraftAppliers } from "../../agent/draft/appliers";
-import type { AgentDraftDTO, AgentDraftKind, AgentDraftProposal } from "../../agent/draft/ports";
-import { type ArtifactCollector, createArtifactCollector } from "../../agent/mastra/artifacts";
 import {
   type AgentRunContext,
   createTokenAccumulator,
   type TokenAccumulator,
-} from "../../agent/mastra/context";
-import type { AgentToolDeps, AgentToolScope } from "../../agent/mastra/tools/registry";
+} from "../../agent/context";
+import { createAgentDraftAppliers } from "../../agent/draft/appliers";
+import type { AgentDraftDTO, AgentDraftKind, AgentDraftProposal } from "../../agent/draft/ports";
+import type { AgentToolDeps, AgentToolScope } from "../../agent/tool-definitions/registry";
 import type { AgentDraftSink } from "../../agent/tools";
 import { AgentGenerationInvalidError } from "../../ai-generation/errors";
 import type { AIPipeline } from "../../ai-generation/ports";
@@ -64,6 +64,8 @@ export interface FixtureToolEnvironment {
   tokens: TokenAccumulator;
   /** Capability calls made by this environment's tools (for seam regression tests). */
   capabilityAudit: CapabilityCallAuditEvent[];
+  /** The fixture run's stored capability snapshot (A1 `effectiveCaps`) for the native executor. */
+  effectiveCaps: string[];
 }
 
 export interface FixtureTenantRuntime {
@@ -657,6 +659,7 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
         artifacts,
         tokens,
         capabilityAudit: capabilities.audit,
+        effectiveCaps: capabilities.effectiveCaps,
       };
     },
     beginAgentToolCall() {

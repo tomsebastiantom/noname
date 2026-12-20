@@ -1,4 +1,4 @@
-import { ORCHESTRATE_TOOL_IDS } from "./mastra/guards";
+import { ORCHESTRATE_TOOL_IDS } from "./tool-definitions/active-tools";
 
 /**
  * The tool allowlist a run actually gets: the registered agent's list **intersected with its catalogue entry**.
@@ -20,8 +20,10 @@ export function resolveRunAllowedTools(input: {
 }): string[] {
   const registered = input.registeredTools.filter((tool) => tool.trim().length > 0);
   if (!input.catalogueType) {
-    // Unknown/legacy agent: the registered allowlist is the only constraint, and an empty one allows nothing.
-    return registered;
+    // Unknown/legacy agent: the registered allowlist is the only constraint, and an empty one allows
+    // nothing. Unknown/stale ids are dropped here so the native executor never throws on an old
+    // registration; the executor's own hard failure remains for a hand-built invalid allowlist.
+    return registered.filter((tool) => (ORCHESTRATE_TOOL_IDS as readonly string[]).includes(tool));
   }
 
   const ceiling = new Set(input.catalogueTools ?? []);

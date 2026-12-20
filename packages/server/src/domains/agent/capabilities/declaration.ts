@@ -16,8 +16,8 @@ import type { CapabilityDeclaration, CapabilityHandler } from "../../capabilitie
  * The per-tool domain modules export the metadata const and the handler; this helper builds the
  * declaration so the run-local catalogue and the metadata-only authority registry cannot drift
  * in metadata or in the published tool descriptor. `capabilityToolDescriptor` derives the JSON
- * schema from the same Zod schema the handler validates with, and the Mastra adapter reads the
- * description/schema back from the registered definition.
+ * schema from the same Zod schema the handler validates with, and the derived tool adapter reads
+ * the description/schema back from the registered definition.
  */
 export interface AgentCapabilityMetadata {
   name: string;

@@ -91,4 +91,21 @@ describe("resolveRunAllowedTools", () => {
       }),
     ).toEqual(["readAnalytics"]);
   });
+
+  it("drops unknown/stale ids from an untyped (registration-only) allowlist", () => {
+    expect(
+      resolveRunAllowedTools({
+        registeredTools: ["readAnalytics", "staleTool", "removed_tool"],
+        catalogueTools: null,
+        catalogueType: null,
+      }),
+    ).toEqual(["readAnalytics"]);
+    expect(
+      resolveRunAllowedTools({
+        registeredTools: ["staleTool"],
+        catalogueTools: null,
+        catalogueType: null,
+      }),
+    ).toEqual([]);
+  });
 });

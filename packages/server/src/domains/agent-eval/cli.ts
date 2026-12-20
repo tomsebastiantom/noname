@@ -1,37 +1,66 @@
 #!/usr/bin/env tsx
 /**
- * Agent-eval CLI — the CI fixture-mode entry point (AR-E2).
+ * Agent-eval CLI — the CI fixture-mode and bounded live-smoke entry point (AR-E2/AR-C2).
  *
  * Usage:
  *   tsx packages/server/src/domains/agent-eval/cli.ts
  *   tsx .../cli.ts --mode=fixture --report=.dsh/scratch/agent-eval.json
  *   tsx .../cli.ts --suite=path/to/suite.json
- *   tsx .../cli.ts --mode=live         # exits 2 until AR-C1 supplies the gateway adapter
+ *   tsx .../cli.ts --case=site-builder.golden --mode=live --max-output-tokens=256 --max-steps=6
  *
  * Exit codes: 0 = every case passed; 1 = a case failed/errored; 2 = could not run
  * (invalid suite/args, live unavailable, unexpected error). Fixture mode reaches
  * no network, DB, queue or shared stack. `--store=clickhouse` is opt-in and only
- * appends results; it is never needed for CI.
+ * appends results; it is never needed for CI. Live mode uses the real native loop
+ * and C1 ModelGateway only — a missing provider credential exits 2, never a fake
+ * fixture result.
  */
+import "../../load-env";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { DomainError } from "../../kernel/errors/domain-error";
 import { createClickHouseAgentEvalResultStorage } from "./adapters/clickhouse";
 import { FIRST_SLICE_SUITE } from "./corpus/first-slice";
 import { agentEvalError } from "./errors";
+import { type AgentEvalLiveAdapter, createLiveEval } from "./live";
+import type { NativeEvalTelemetry } from "./native-driver";
 import { runAgentEvalSuite } from "./runner";
-import type { AgentEvalMode } from "./suite";
-import { type AgentEvalSuite, parseAgentEvalSuiteJson } from "./suite";
+import type { AgentEvalMode, AgentEvalSuite } from "./suite";
+import { parseAgentEvalSuiteJson } from "./suite";
 
 interface CliArgs {
   mode: AgentEvalMode;
   suitePath: string | null;
   reportPath: string | null;
   store: "none" | "clickhouse";
+  model: string | null;
+  caseIds: string[];
+  maxOutputTokens: number | null;
+  maxSteps: number | null;
+}
+
+function parsePositiveInt(value: string, flag: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw agentEvalError("AGENT_EVAL_INVALID_ARGUMENT", `${flag} must be a positive integer`, {
+      flag,
+      value,
+    });
+  }
+  return parsed;
 }
 
 function parseArgs(argv: readonly string[]): CliArgs {
-  const args: CliArgs = { mode: "fixture", suitePath: null, reportPath: null, store: "none" };
+  const args: CliArgs = {
+    mode: "fixture",
+    suitePath: null,
+    reportPath: null,
+    store: "none",
+    model: null,
+    caseIds: [],
+    maxOutputTokens: null,
+    maxSteps: null,
+  };
   for (const arg of argv) {
     if (arg === "--mode=fixture" || arg === "--mode=live") {
       args.mode = arg.slice("--mode=".length) as AgentEvalMode;
@@ -43,6 +72,23 @@ function parseArgs(argv: readonly string[]): CliArgs {
       args.store = "clickhouse";
     } else if (arg === "--store=none") {
       args.store = "none";
+    } else if (arg.startsWith("--model=")) {
+      args.model = arg.slice("--model=".length);
+    } else if (arg.startsWith("--case=")) {
+      args.caseIds.push(
+        ...arg
+          .slice("--case=".length)
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean),
+      );
+    } else if (arg.startsWith("--max-output-tokens=")) {
+      args.maxOutputTokens = parsePositiveInt(
+        arg.slice("--max-output-tokens=".length),
+        "--max-output-tokens",
+      );
+    } else if (arg.startsWith("--max-steps=")) {
+      args.maxSteps = parsePositiveInt(arg.slice("--max-steps=".length), "--max-steps");
     } else {
       throw agentEvalError("AGENT_EVAL_INVALID_ARGUMENT", `Unknown argument: ${arg}`, { arg });
     }
@@ -55,12 +101,55 @@ function loadSuite(path: string | null): AgentEvalSuite {
   return parseAgentEvalSuiteJson(readFileSync(path, "utf8"));
 }
 
+function filterSuite(suite: AgentEvalSuite, caseIds: readonly string[]): AgentEvalSuite {
+  if (caseIds.length === 0) return suite;
+  const wanted = new Set(caseIds);
+  const cases = suite.cases.filter((entry) => wanted.has(entry.id));
+  const chains = (suite.chains ?? []).filter((entry) => wanted.has(entry.id));
+  const found = new Set([...cases.map((entry) => entry.id), ...chains.map((entry) => entry.id)]);
+  const unknown = caseIds.filter((id) => !found.has(id));
+  if (unknown.length > 0) {
+    throw agentEvalError(
+      "AGENT_EVAL_INVALID_ARGUMENT",
+      `Unknown case id(s): ${unknown.join(", ")}`,
+      {
+        unknown,
+      },
+    );
+  }
+  return { ...suite, cases, chains };
+}
+
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
-  const suite = loadSuite(args.suitePath);
+  const suite = filterSuite(loadSuite(args.suitePath), args.caseIds);
+  const telemetry: NativeEvalTelemetry[] = [];
+  let liveAdapter: AgentEvalLiveAdapter | undefined;
+  if (args.mode === "live") {
+    liveAdapter = createLiveEval({
+      ...(args.model ? { modelSpec: args.model } : {}),
+      ...(args.maxOutputTokens !== null ? { maxOutputTokens: args.maxOutputTokens } : {}),
+      ...(args.maxSteps !== null ? { maxSteps: args.maxSteps } : {}),
+      telemetry: (entry) => telemetry.push(entry),
+    });
+    const availability = liveAdapter.availability();
+    if (!availability.available) {
+      throw agentEvalError(
+        "AGENT_EVAL_LIVE_UNAVAILABLE",
+        `Agent eval live mode is not available: ${availability.reason ?? "live adapter is unavailable"}`,
+        { reason: availability.reason },
+        503,
+      );
+    }
+    console.log(
+      `agent-eval live: model=${liveAdapter.modelSpec ?? "unknown"} ` +
+        `maxOutputTokens=${args.maxOutputTokens ?? "unset"} maxSteps=${args.maxSteps ?? "unset"}`,
+    );
+  }
   const run = await runAgentEvalSuite({
     suite,
     mode: args.mode,
+    ...(liveAdapter ? { liveAdapter } : {}),
     ...(args.store === "clickhouse"
       ? { resultStore: createClickHouseAgentEvalResultStorage() }
       : {}),
@@ -72,10 +161,20 @@ async function main(): Promise<number> {
       result.outcome === "passed" ? "PASS" : result.outcome === "failed" ? "FAIL" : "ERROR";
     console.log(
       `${label} ${result.caseId} [${result.agentType}] assertions=${result.assertionResults.length} ` +
-        `tools=${result.toolCalls.length} stopped=${result.stopReason} tokens=${result.tokens.total}`,
+        `tools=${result.toolCalls.length} stopped=${result.stopReason} tokens=${result.tokens.total} ` +
+        `costMicros=${result.costMicros ?? "unknown"} durationMs=${result.durationMs}`,
     );
     for (const assertion of failed) {
       console.log(`  - ${assertion.assertion}: ${assertion.detail}`);
+    }
+  }
+  if (args.mode === "live") {
+    for (const entry of telemetry) {
+      console.log(
+        `live telemetry case=${entry.caseId}${entry.stepId ? `:${entry.stepId}` : ""} ` +
+          `model=${entry.model ?? "unknown"} provider=${entry.provider ?? "unknown"} ` +
+          `attempts=${entry.attempts} requests=${entry.requests} costMicros=${entry.costMicros ?? "unknown"}`,
+      );
     }
   }
   console.log(

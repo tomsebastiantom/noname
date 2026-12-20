@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import type { AgentEvalExpectations, AgentEvalFixture, AgentEvalSuite } from "../suite";
 
 /**
- * First golden corpus, `first-slice` v1.1.0 (AR-E2).
+ * First golden corpus, `first-slice` v1.2.0 (AR-E2, AR-C2 native-script vocabulary).
  *
  * Two agents of the first product slice — `site_builder` (propose a layout + a
  * content entry) and `localization` (propose a locale-scoped update) — plus the
@@ -11,11 +11,10 @@ import type { AgentEvalExpectations, AgentEvalFixture, AgentEvalSuite } from "..
  *
  * Every case records the **model turns** (tool calls + usage) and the nested
  * generation responses the propose tools ask their AI pipeline for. The tool
- * responses themselves are not recorded: the driver executes the **real tools**
- * against the fixture tenant, so a tool-contract change fails the suite instead
- * of being hidden by a replayed stub. `mastra-mock` cases go through the real
- * Mastra executor's deterministic script instead, which is the other seam that
- * exists today.
+ * responses themselves are not recorded: the fixture driver executes the **real tools**
+ * through the real native executor against the fixture tenant, so a tool-contract change fails
+ * the suite instead of being hidden by a replayed stub. `native-script` cases replay the
+ * deterministic per-type script through that same loop instead of a recorded transcript.
  *
  * The fixture org is an eval tenant id, not a real tenant, and no case reaches a
  * network, DB, queue, or shared stack.
@@ -177,7 +176,7 @@ const localizationHappyExpectations: AgentEvalExpectations = {
 export const FIRST_SLICE_SUITE: AgentEvalSuite = {
   schemaVersion: 1,
   suiteId: "first-slice",
-  suiteVersion: "1.1.0",
+  suiteVersion: "1.2.0",
   description:
     "Golden outcomes for the first-slice agents: site_builder, localization, and the apply-then-translate chain.",
   tenants: [tenant, invalidTenant],
@@ -190,7 +189,7 @@ export const FIRST_SLICE_SUITE: AgentEvalSuite = {
       tenantId: "first-slice",
       prompt: "Build a landing page for a yoga studio named sycamore-yoga",
       fixture: fixture({
-        execution: "mastra-mock",
+        execution: "native-script",
         approvals: APPROVE_LAYOUT_AND_CONTENT,
         transcript: undefined,
       }),
@@ -210,7 +209,7 @@ export const FIRST_SLICE_SUITE: AgentEvalSuite = {
       prompt: "Build a landing page for a yoga studio",
       fixture: fixture({
         // The real executor's own park path (taskStatus.parkForApproval) decides this.
-        execution: "mastra-mock",
+        execution: "native-script",
         transcript: undefined,
       }),
       expectations: {
@@ -474,7 +473,7 @@ export const FIRST_SLICE_SUITE: AgentEvalSuite = {
         targetLocale: "fr-CA",
       },
       fixture: fixture({
-        execution: "mastra-mock",
+        execution: "native-script",
         approvals: APPROVE_TRANSLATION,
         transcript: undefined,
       }),
@@ -555,7 +554,7 @@ export const FIRST_SLICE_SUITE: AgentEvalSuite = {
           agentType: "site_builder",
           prompt: "Build a landing page for a yoga studio named sycamore-yoga",
           fixture: fixture({
-            execution: "mastra-mock",
+            execution: "native-script",
             approvals: APPROVE_LAYOUT_AND_CONTENT,
             transcript: undefined,
           }),
@@ -578,7 +577,7 @@ export const FIRST_SLICE_SUITE: AgentEvalSuite = {
             targetLocale: "fr-CA",
           },
           fixture: fixture({
-            execution: "mastra-mock",
+            execution: "native-script",
             approvals: APPROVE_TRANSLATION,
             transcript: undefined,
           }),

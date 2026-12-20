@@ -27,7 +27,7 @@ import { agentCapabilityDeclaration } from "../declaration";
  * check is skipped rather than refusing a draft the human route would accept; the create path stays the authority.
  *
  * AR-B2: the declaration is the capability contract (run-local, exposure `internal`); the old
- * hand-written Mastra tool wrapper is gone and the only production path is the capability seam.
+ * hand-written tool wrapper is gone and the only production path is the capability seam.
  */
 export const GENERATE_CONTENT_DRAFT_CAPABILITY = {
   name: "documents.content.propose",

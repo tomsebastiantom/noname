@@ -20,7 +20,7 @@ import { dataEnvelope } from "./untrusted";
  * The `analyst` entry is longer because it is the only read-only agent, and a read-only agent's instructions carry
  * things a proposing agent's do not: the bounds its read tools enforce (row cap, window), what a refusal means, and the
  * shape of the answer (the queries behind the numbers). The two numbers are the tools' own constants
- * (`AGENT_READ_ROW_CAP`, `MAX_READ_WINDOW_DAYS`); `mastra/tools/agents/analyst.test.ts` asserts this text contains
+ * (`AGENT_READ_ROW_CAP`, `MAX_READ_WINDOW_DAYS`); `tool-definitions/agents/analyst.test.ts` asserts this text contains
  * them, so prose cannot drift from enforcement.
  */
 const AGENT_BRIEFS: Record<string, string> = {

@@ -10,7 +10,9 @@ shared report/kernel with release eval. Full contract:
 pnpm agent:eval                         # built-in first-slice corpus, exit 0/1
 pnpm agent:eval --suite=my-suite.json   # external suite with the same schema
 pnpm agent:eval --report=run.json       # also write the JSON run
-pnpm agent:eval --mode=live             # exits 2 until AR-C1 supplies the gateway adapter
+pnpm agent:eval --mode=live             # native ModelGateway live run; exit 2 without credentials
+pnpm agent:eval --mode=live --case=site-builder.golden --model=openai/openai/gpt-4o-mini \
+  --max-output-tokens=256 --max-steps=6 # bounded live smoke (--case/--model/--max-* flags)
 pnpm agent:eval --store=clickhouse      # opt-in append to agent_eval_results
 ```
 
@@ -18,7 +20,7 @@ Tests: `corepack pnpm exec vitest run packages/server/src/domains/agent-eval`.
 
 ## Add a case
 
-Edit `corpus/first-slice.ts` (v1.1.0; or add a corpus file exporting `AgentEvalSuite`). A case records
+Edit `corpus/first-slice.ts` (v1.2.0; or add a corpus file exporting `AgentEvalSuite`). A case records
 model turns (`fixture.transcript.steps: [{usage, toolCalls: [{tool, args}]}]`), the nested
 generation proposals the propose tools' AI pipeline should return (`tenant.generations`;
 `generationTokens` and `generationUsage` are supplied together or neither, with
@@ -33,17 +35,20 @@ fixture grant permissions (shared `deriveEffectiveCapabilities`), fixture-grant 
 check, in-memory idempotency, recording audit and tenant-installed extension gate. The
 fixture grant therefore needs `storefront:view` for `readDocument` plus `content:draft_write` /
 `layout:draft_write` for the inventory/propose capabilities. Recorded tool arguments are validated
-against each tool's schema before
-execution, and `budget`/`actionCeiling` cases must use `execution: "recorded"` (the executor's
-mock path does not enforce them; the schema rejects that combination).
-`execution: "mastra-mock"` goes through the real `createMastraExecutor` deterministic mock
-script instead of a recorded transcript. Bump `suiteVersion` when case content changes.
+against each tool's schema before execution. Both `execution: "recorded"` and
+`execution: "native-script"` run the real native executor; the latter replays the deterministic
+per-type script instead of a recorded transcript. Only the model provider is replayed, and both
+modes enforce `budget`/`actionCeiling`. Bump `suiteVersion` when case content changes; `1.2.0`
+is the execution-label vocabulary change (`native-script` replaces the removed framework label;
+historical rows with that removed label are not parsed).
 
 ## Files
 
-- `suite.ts` — zod suite schema + JSON parser; `corpus/` — first-slice v1.0.0.
+- `suite.ts` — zod suite schema + JSON parser; `corpus/` — first-slice v1.2.0.
 - `fixture/runtime.ts` — in-memory org-scoped tenant, real tool deps, real draft appliers.
-- `driver.ts` — `AgentEvalDriver` seam and fixture driver (recorded / mastra-mock).
+- `driver.ts` — `AgentEvalDriver` seam and the fixture driver (recorded / native-script replay).
+- `native-driver.ts` / `replay-gateway.ts` / `eval-support.ts` — real native executor mapping,
+  deterministic replay/script model gateway and live/fixture metadata helpers.
 - `assertions.ts` — named outcome assertions (drafts via applier, tool choice, forbidden tool,
   approval, budget, injection, cross-tenant, live writes).
 - `runner.ts` — suite/chain execution and result assembly; `results.ts` + `adapters/clickhouse.ts`
@@ -51,5 +56,7 @@ script instead of a recorded transcript. Bump `suiteVersion` when case content c
 - `metrics.ts` — `noname_agent_eval_*` Prometheus counters/histogram with bounded labels;
   registered for `/metrics` via `routes/health.ts` (the CLI's own process is short-lived; CI
   uploads `agent-eval-report.json`).
-- `live.ts` — `AgentEvalLiveAdapter` seam for AR-C1 (unavailable by default).
-- `cli.ts` — CI entry point; `migration.test.ts` pins `0004_agent_eval_results.sql`.
+- `live.ts` — `AgentEvalLiveAdapter` over the C1 ModelGateway + native executor; unavailable
+  without a provider credential (CLI exit 2), never a fixture result.
+- `cli.ts` — fixture and bounded live entry point; `migration.test.ts` pins
+  `0004_agent_eval_results.sql`.

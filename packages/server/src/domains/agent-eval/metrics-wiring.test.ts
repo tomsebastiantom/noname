@@ -30,7 +30,7 @@ describe("agent-eval metrics are reachable from the server scrape target", () =>
     const sample: AgentEvalCaseResult = {
       schemaVersion: 1,
       suiteId: "first-slice",
-      suiteVersion: "1.1.0",
+      suiteVersion: "1.2.0",
       runId: "33333333-3333-4333-8333-333333333333",
       caseId: "site-builder.golden",
       agentType: "site_builder",

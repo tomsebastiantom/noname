@@ -32,7 +32,7 @@ export function parseConversationHistory(input: Record<string, unknown>): Conver
   return turns.slice(-MAX_HISTORY_TURNS);
 }
 
-/** Mastra gets one user string per task — prepend prior turns so "yes" retains context. */
+/** The planner gets one user string per task — prepend prior turns so "yes" retains context. */
 export function buildOrchestrateUserPrompt(prompt: string, history: ConversationTurn[]): string {
   // The newest message is concatenated here, so it needs its own bound (SRV-EX-09).
   const latest = boundLatestMessage(prompt);

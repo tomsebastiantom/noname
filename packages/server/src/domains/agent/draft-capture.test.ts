@@ -7,7 +7,7 @@ import type {
 } from "../ai-generation/ports";
 import { createGenerateContentDraftHandler } from "./capabilities/definitions/generate-content-draft";
 import { createGenerateLayoutDraftHandler } from "./capabilities/definitions/generate-layout-draft";
-import { createGenerateStateMachineDraftTool } from "./mastra/tools/generate-state-machine-draft";
+import { createGenerateStateMachineDraftDefinition } from "./tool-definitions/generate-state-machine-draft";
 
 /**
  * Generation tools propose, never write (F1).
@@ -66,7 +66,7 @@ describe("generateStateMachineDraft", () => {
   it("reports an aggregate draft instead of defining one", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-1" }));
     const aiPipeline = pipelineReturning(definition);
-    const tool = createGenerateStateMachineDraftTool(
+    const tool = createGenerateStateMachineDraftDefinition(
       { aiPipeline, artifacts, tokens, drafts },
       "org-1",
     );
@@ -91,7 +91,10 @@ describe("generateStateMachineDraft", () => {
 
   it("refuses instead of writing live when no sink is wired", async () => {
     const aiPipeline = pipelineReturning(definition);
-    const tool = createGenerateStateMachineDraftTool({ aiPipeline, artifacts, tokens }, "org-1");
+    const tool = createGenerateStateMachineDraftDefinition(
+      { aiPipeline, artifacts, tokens },
+      "org-1",
+    );
     const result = await tool.execute?.(
       { stateMachineType: "receipt-flow", description: "d" },
       {} as never,
@@ -109,7 +112,7 @@ describe("generateStateMachineDraft", () => {
       initial: "missing",
       states: { idle: {} },
     });
-    const tool = createGenerateStateMachineDraftTool(
+    const tool = createGenerateStateMachineDraftDefinition(
       { aiPipeline, artifacts, tokens, drafts },
       "org-1",
     );

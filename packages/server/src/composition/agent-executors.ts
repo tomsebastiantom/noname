@@ -1,15 +1,14 @@
 import { and, eq, lt } from "drizzle-orm";
 import { firstSliceAgentCapabilityAuthorityRegistry } from "../domains/agent/capabilities/first-slice";
 import { createCompositeAgentExecutor } from "../domains/agent/composite-executor";
+import type { AgentExecutorLifecycleDeps } from "../domains/agent/executor-deps";
 import type { AgentKillSwitchStorage } from "../domains/agent/kill-switch/ports";
 import { createAgentKillSwitchService } from "../domains/agent/kill-switch/service";
 import { createLegacyAgentExecutor } from "../domains/agent/legacy-executor";
-import { createMastraExecutor, type MastraExecutorDeps } from "../domains/agent/mastra/executor";
 import { createAiSdkTransport } from "../domains/agent/native/adapters/ai-sdk";
 import { createNativeAgentExecutor } from "../domains/agent/native/executor";
 import { createModelGateway, parseModelSpec } from "../domains/agent/native/gateway";
 import type { LoopBudget } from "../domains/agent/native/loop";
-import { nativeLoopSelectionFromEnv, shouldUseNativeLoop } from "../domains/agent/native/selection";
 import type { AgentTaskStorage } from "../domains/agent/ports";
 import { type AgentBudgetPolicy, resolveBudgetPolicy } from "../domains/agent/spend";
 import type { AgentExecutor } from "../domains/agent/tools";
@@ -54,9 +53,9 @@ export interface AgentExecutorCompositionDeps {
   db: Database;
   taskStorage: AgentTaskStorage & AgentKillSwitchStorage;
   secrets: Pick<SecretsService, "resolveLlmApiKey">;
-  /** The same deployment tool deps the Mastra executor receives (B2 run-local capabilities included). */
-  toolDeps: MastraExecutorDeps;
-  /** The tenant's spend policy, resolved by composition and passed to both executors. */
+  /** The deployment tool deps the native executor receives (B2 run-local capabilities included). */
+  toolDeps: AgentExecutorLifecycleDeps;
+  /** The tenant's spend policy, resolved by composition and passed to the native executor. */
   budget?: AgentExecutorBudgetDeps;
   trace?: TraceStore;
   env?: NodeJS.ProcessEnv;
@@ -97,85 +96,62 @@ export function agentExecutorBudget(
 }
 
 /**
- * AR-C1 production composition: legacy + Mastra + native executor in one composite.
+ * AR-C1/AR-C2 production composition: legacy + native executor in one composite.
  *
- * Native selection is driven by `AGENT_NATIVE_LOOP` / `AGENT_NATIVE_LOOP_AGENT_TYPES` (plus the
- * untyped flag) and the request's agent type + all-first-slice allowlist. Everything else keeps
- * Mastra, so removing or disabling the native switch is a config-only rollback.
+ * The native loop is the only execute path for `orchestrate` runs; there is no framework
+ * fallback and no selection switch (owner decision 2026-12-20: the legacy framework was removed completely).
+ * Model configuration is `AGENT_PLANNER_MODEL` only (the removed aliases are ignored).
  */
 export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps): AgentExecutor {
   const env = deps.env ?? process.env;
-  const selection = nativeLoopSelectionFromEnv(env);
   const executorBudget = deps.budget ?? deps.toolDeps.budget;
-  const nativeUsable =
-    selection.enabled && (selection.agentTypes.length > 0 || selection.includeUntyped);
+  const modelSpec = (env.AGENT_PLANNER_MODEL?.trim() || "openai/gpt-4o-mini").trim();
+  const parsedModel = parseModelSpec(modelSpec);
+  const primarySpec = `${parsedModel.provider}/${parsedModel.model}`;
+  const fallbackSpecs = envSpecs(env, "AGENT_NATIVE_FALLBACK_MODELS");
+  const configuredAllowlist = envSpecs(env, "AGENT_ALLOWED_MODELS");
+  const allowedModels =
+    configuredAllowlist.length > 0
+      ? configuredAllowlist
+      : [...new Set([primarySpec, ...fallbackSpecs])];
 
-  let native: AgentExecutor | undefined;
-  if (nativeUsable) {
-    const modelSpec = (
-      env.AGENT_NATIVE_MODEL?.trim() ||
-      env.MASTRA_PLANNER_MODEL?.trim() ||
-      "openai/gpt-4o-mini"
-    ).trim();
-    const parsedModel = parseModelSpec(modelSpec);
-    const primarySpec = `${parsedModel.provider}/${parsedModel.model}`;
-    const fallbackSpecs = envSpecs(env, "AGENT_NATIVE_FALLBACK_MODELS");
-    const configuredAllowlist = envSpecs(env, "AGENT_ALLOWED_MODELS");
-    const allowedModels =
-      configuredAllowlist.length > 0
-        ? configuredAllowlist
-        : [...new Set([primarySpec, ...fallbackSpecs])];
+  const gateway = createModelGateway({
+    allowedModels,
+    defaultModel: primarySpec,
+    transport: createAiSdkTransport(),
+    resolveCredential: createLlmCredentialResolver({ secrets: deps.secrets, env }),
+    retry: {
+      maxAttempts: envPositive(env, "AGENT_MODEL_MAX_ATTEMPTS", 3),
+      attemptTimeoutMs: envPositive(env, "AGENT_MODEL_ATTEMPT_TIMEOUT_MS", 60_000),
+      totalDeadlineMs: envPositive(env, "AGENT_MODEL_TOTAL_DEADLINE_MS", 300_000),
+    },
+  });
 
-    const gateway = createModelGateway({
-      allowedModels,
-      defaultModel: primarySpec,
-      transport: createAiSdkTransport(),
-      resolveCredential: createLlmCredentialResolver({ secrets: deps.secrets, env }),
-      retry: {
-        maxAttempts: envPositive(env, "AGENT_MODEL_MAX_ATTEMPTS", 3),
-        attemptTimeoutMs: envPositive(env, "AGENT_MODEL_ATTEMPT_TIMEOUT_MS", 60_000),
-        totalDeadlineMs: envPositive(env, "AGENT_MODEL_TOTAL_DEADLINE_MS", 300_000),
-      },
-    });
+  const killSwitch = createAgentKillSwitchService({ storage: deps.taskStorage });
 
-    const killSwitch = createAgentKillSwitchService({ storage: deps.taskStorage });
-
-    native = createNativeAgentExecutor({
-      ...deps.toolDeps,
-      ...(executorBudget ? { budget: executorBudget } : {}),
-      approvals: deps.taskStorage,
-      taskStatus: deps.taskStorage,
-      gateway,
-      budgetLedger: createRunTreeBudgetLedger(deps.db),
-      killSwitch,
-      checkGrant: createRunGrantCheck(deps.db),
-      resolveGrantedCapabilities: (input) => resolveRunGrantedCapabilities(deps.db, input),
-      ...(deps.trace ? { trace: deps.trace } : {}),
-      modelSpec: primarySpec,
-      ...(fallbackSpecs.length > 0 ? { fallbackModelSpecs: fallbackSpecs } : {}),
-      reserveTokensPerAttempt: envPositive(env, "AGENT_MODEL_ATTEMPT_RESERVE_TOKENS", 4096),
-      ...(env.AGENT_MAX_STEPS ? { maxSteps: envPositive(env, "AGENT_MAX_STEPS", 10) } : {}),
-    });
-  }
+  const native = createNativeAgentExecutor({
+    ...deps.toolDeps,
+    ...(executorBudget ? { budget: executorBudget } : {}),
+    approvals: deps.taskStorage,
+    taskStatus: deps.taskStorage,
+    gateway,
+    budgetLedger: createRunTreeBudgetLedger(deps.db),
+    killSwitch,
+    checkGrant: createRunGrantCheck(deps.db),
+    resolveGrantedCapabilities: (input) => resolveRunGrantedCapabilities(deps.db, input),
+    ...(deps.trace ? { trace: deps.trace } : {}),
+    modelSpec: primarySpec,
+    ...(fallbackSpecs.length > 0 ? { fallbackModelSpecs: fallbackSpecs } : {}),
+    reserveTokensPerAttempt: envPositive(env, "AGENT_MODEL_ATTEMPT_RESERVE_TOKENS", 4096),
+    ...(env.AGENT_MAX_STEPS ? { maxSteps: envPositive(env, "AGENT_MAX_STEPS", 10) } : {}),
+  });
 
   return createCompositeAgentExecutor({
     legacy: createLegacyAgentExecutor({
       aiPipeline: deps.toolDeps.aiPipeline,
       analytics: deps.toolDeps.analytics,
     }),
-    mastra: createMastraExecutor({
-      ...deps.toolDeps,
-      ...(executorBudget ? { budget: executorBudget } : {}),
-      approvals: deps.taskStorage,
-      taskStatus: deps.taskStorage,
-    }),
-    ...(native
-      ? {
-          native,
-          useNative: (request: { type: string; input: Record<string, unknown> }) =>
-            shouldUseNativeLoop(selection, request),
-        }
-      : {}),
+    native,
   });
 }
 

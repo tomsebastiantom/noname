@@ -5,9 +5,9 @@ import type { AgentExecutor } from "./tools";
 /**
  * `SRV-EX-02`: the composite routes on what an executor **declares**, not on a type tag it has to know.
  *
- * It used to be `type === "orchestrate"`, so every type Mastra took on meant editing the router too. These pin the new contract: the
- * composite asks `handles()`, a type nobody declares does not silently fall through to legacy, and an executor that gains a type needs no
- * change here.
+ * The native loop is the only orchestrate executor (AR-C2); the legacy pipeline handles the rest.
+ * These pin the contract: the composite asks `handles()`, and unknown types fall through to the
+ * legacy executor explicitly.
  */
 function executor(name: string, types: readonly string[]): AgentExecutor {
   return {
@@ -17,22 +17,22 @@ function executor(name: string, types: readonly string[]): AgentExecutor {
 }
 
 describe("composite executor dispatch", () => {
-  it("sends a declared type to the executor that declares it", async () => {
+  it("sends orchestrate runs to native and generator types to legacy", async () => {
     const legacy = executor("legacy", ["generate_layout"]);
-    const mastra = executor("mastra", ["orchestrate"]);
-    const composite = createCompositeAgentExecutor({ legacy, mastra });
+    const native = executor("native", ["orchestrate"]);
+    const composite = createCompositeAgentExecutor({ legacy, native });
 
     await composite.execute("org-1", "orchestrate", "p", {});
     await composite.execute("org-1", "generate_layout", "p", {});
 
-    expect(mastra.execute).toHaveBeenCalledTimes(1);
+    expect(native.execute).toHaveBeenCalledTimes(1);
     expect(legacy.execute).toHaveBeenCalledTimes(1);
   });
 
   it("knows the union of what its executors handle", () => {
     const composite = createCompositeAgentExecutor({
       legacy: executor("legacy", ["generate_layout"]),
-      mastra: executor("mastra", ["orchestrate"]),
+      native: executor("native", ["orchestrate"]),
     });
 
     expect(composite.handles("orchestrate")).toBe(true);
@@ -41,11 +41,10 @@ describe("composite executor dispatch", () => {
   });
 
   it("routes a type neither declares to legacy, which answers for unknowns", async () => {
-    // The legacy executor's switch has a default; that is the existing behaviour for an unknown type, and it stays explicit here.
     const legacy = executor("legacy", []);
     const composite = createCompositeAgentExecutor({
       legacy,
-      mastra: executor("mastra", ["orchestrate"]),
+      native: executor("native", ["orchestrate"]),
     });
 
     await composite.execute("org-1", "mystery", "p", {});

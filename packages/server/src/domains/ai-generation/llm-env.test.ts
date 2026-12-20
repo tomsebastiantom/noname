@@ -6,7 +6,7 @@ describe("llm-env", () => {
     delete process.env.OPENAI_BASE_URL;
     delete process.env.LITELLM_PROXY_URL;
     delete process.env.OPENAI_API_KEY;
-    delete process.env.MASTRA_PLANNER_MODEL;
+    delete process.env.AGENT_PLANNER_MODEL;
     delete process.env.OPENAI_MODEL;
     delete process.env.NODE_ENV;
   });
@@ -17,7 +17,7 @@ describe("llm-env", () => {
   });
 
   it("strips provider prefix for compatible model id", () => {
-    process.env.MASTRA_PLANNER_MODEL = "openai/playground-gpt-5-mini";
+    process.env.AGENT_PLANNER_MODEL = "openai/playground-gpt-5-mini";
     expect(openAiCompatibleModelId()).toBe("playground-gpt-5-mini");
   });
 

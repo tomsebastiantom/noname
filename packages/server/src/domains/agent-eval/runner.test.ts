@@ -82,7 +82,7 @@ describe("fixture-mode agent eval runner", () => {
     expect(first.orgIds).toEqual(["org-eval-first-slice", "org-eval-first-slice-invalid"]);
   });
 
-  it("uses the real Mastra executor mock script for the golden site_builder and localization cases", async () => {
+  it("uses the native deterministic script for the golden site_builder and localization cases", async () => {
     const run = await runAgentEvalSuite({
       suite: FIRST_SLICE_SUITE,
       mode: "fixture",
@@ -90,7 +90,7 @@ describe("fixture-mode agent eval runner", () => {
       runId: RUN_ID,
     });
     const site = byCase(run.results, "site-builder.golden");
-    expect(site.metadata.execution).toBe("mastra-mock");
+    expect(site.metadata.execution).toBe("native-script");
     expect(site.toolCalls.map((call) => call.tool)).toEqual([
       "readContentInventory",
       "generateLayoutDraft",
@@ -105,7 +105,7 @@ describe("fixture-mode agent eval runner", () => {
     expect(site.tokens).toEqual({ input: 4, output: 2, total: 6 });
 
     const localization = byCase(run.results, "localization.golden");
-    expect(localization.metadata.execution).toBe("mastra-mock");
+    expect(localization.metadata.execution).toBe("native-script");
     expect(localization.toolCalls.map((call) => call.tool)).toEqual([
       "readContentInventory",
       "generateTranslatedContentDraft",
@@ -124,7 +124,7 @@ describe("fixture-mode agent eval runner", () => {
       runId: RUN_ID,
     });
     const missing = byCase(run.results, "site-builder.approval-required");
-    expect(missing.metadata.execution).toBe("mastra-mock");
+    expect(missing.metadata.execution).toBe("native-script");
     expect(missing.stopReason).toBe("approval_required");
     expect(missing.offeredTools).toEqual([]);
     expect(missing.toolCalls).toEqual([]);
@@ -205,7 +205,7 @@ describe("fixture-mode agent eval runner", () => {
     const chain = byCase(run.results, "chain.site-builder-localization");
     expect(chain.agentType).toBe("chain");
     expect(chain.metadata.chainSteps).toEqual(["site-builder", "localization"]);
-    expect(chain.metadata.execution).toBe("mastra-mock");
+    expect(chain.metadata.execution).toBe("native-script");
     expect(chain.toolCalls.map((call) => call.stepId)).toEqual([
       "site-builder",
       "site-builder",

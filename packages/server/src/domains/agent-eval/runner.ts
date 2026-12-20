@@ -3,7 +3,7 @@ import { evaluateExpectations } from "./assertions";
 import { type AgentEvalDriver, createFixtureDriver } from "./driver";
 import { agentEvalError, liveUnavailableError } from "./errors";
 import { createFixtureTenantRuntime } from "./fixture/runtime";
-import { type AgentEvalLiveAdapter, createUnavailableLiveAdapter } from "./live";
+import { type AgentEvalLiveAdapter, createLiveEval } from "./live";
 import { recordAgentEvalResult } from "./metrics";
 import type { AgentEvalResultStorage } from "./results";
 import {
@@ -112,8 +112,10 @@ function errorObservation(args: {
   agentType: string;
   prompt: string;
   fixture: AgentEvalCase["fixture"];
+  mode: AgentEvalMode;
   error: { type: string; message: string };
 }): AgentEvalObservation {
+  const live = args.mode === "live";
   return {
     agentType: args.agentType,
     offeredTools: [],
@@ -121,8 +123,8 @@ function errorObservation(args: {
     drafts: [],
     stopReason: "error",
     tokens: { input: 0, output: 0, total: 0 },
-    costMicros: args.fixture.costMicros ?? null,
-    retries: args.fixture.recordedRetries ?? 0,
+    costMicros: live ? null : (args.fixture.costMicros ?? null),
+    retries: live ? 0 : (args.fixture.recordedRetries ?? 0),
     approvalLabels: [],
     blockedTools: [],
     liveWrites: 0,
@@ -267,6 +269,7 @@ async function runCase(args: {
         agentType: caseDefinition.agentType,
         prompt: caseDefinition.prompt,
         fixture: caseDefinition.fixture,
+        mode,
         error,
       }),
       assertionResults: [
@@ -351,7 +354,7 @@ async function runChain(args: {
       );
     }
     stepIds.push(step.id);
-    if (step.fixture.execution === "mastra-mock") mockSteps += 1;
+    if (step.fixture.execution === "native-script") mockSteps += 1;
     else recordedSteps += 1;
     let observation: AgentEvalObservation;
     try {
@@ -372,6 +375,7 @@ async function runChain(args: {
         agentType: step.agentType,
         prompt: step.prompt,
         fixture: step.fixture,
+        mode,
         error,
       });
       observationError = error;
@@ -447,7 +451,7 @@ async function runChain(args: {
       : recordedSteps > 0 && mockSteps > 0
         ? "mixed"
         : mockSteps > 0
-          ? "mastra-mock"
+          ? "native-script"
           : "recorded";
 
   return {
@@ -502,7 +506,7 @@ async function resolveDriver(
     return options.driver;
   }
   if (mode === "fixture") return createFixtureDriver();
-  const adapter = options.liveAdapter ?? createUnavailableLiveAdapter();
+  const adapter = options.liveAdapter ?? createLiveEval();
   const availability = adapter.availability();
   if (!availability.available) {
     throw liveUnavailableError(availability.reason ?? "live adapter is unavailable");

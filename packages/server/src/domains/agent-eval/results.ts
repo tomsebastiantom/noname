@@ -397,9 +397,11 @@ function parseMetadata(row: Record<string, unknown>): AgentEvalCaseResult["metad
     throw storedRowError("metadata_json", "object");
   }
   const record = value as Record<string, unknown>;
+  // v1.2.0 renamed the deterministic-script execution label to `native-script`. The strict reader
+  // rejects historical rows carrying the removed framework label (dev-only, no-compat decision).
   const execution = enumValue(
     record.execution,
-    ["recorded", "mastra-mock", "mixed", "live"] as const,
+    ["recorded", "native-script", "mixed", "live"] as const,
     "metadata_json.execution",
   );
   if (typeof record.tenantId !== "string" || record.tenantId.length === 0) {
