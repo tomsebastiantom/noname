@@ -192,6 +192,70 @@ describe("AR-C1 native executor", () => {
     expect(gateway.requests).toHaveLength(1);
   });
 
+  it("gives the typed prompt the tenant's registered content types and locales from storage", async () => {
+    const gateway = gatewayReturning("done");
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        documents: {
+          findContentTypes: vi.fn(async () => [
+            {
+              id: "type-1",
+              orgId: "org-1",
+              name: "page",
+              schema: { fields: [{ key: "SCHEMA_SECRET_FIELD", type: "text" }] },
+              data: { body: "CONTENT_BODY_SECRET" },
+            },
+          ]),
+          getTenantSettings: vi.fn(async () => ({
+            locales: ["en-US", "fr-CA"],
+            defaultLocale: "en-US",
+          })),
+        } as never,
+      }),
+    );
+
+    await executor.execute("org-1", "orchestrate", "build it", runInput());
+
+    const system = JSON.stringify(
+      gateway.requests[0]?.messages.find((message) => message.role === "system"),
+    );
+    expect(system).toContain("label=");
+    expect(system).toContain("tenant-vocabulary");
+    expect(system).toContain("page");
+    expect(system).toContain("fr-CA");
+    expect(system).toContain("defaultLocale");
+    // Content-type schemas and content bodies are never part of the prompt vocabulary.
+    expect(system).not.toContain("CONTENT_BODY_SECRET");
+    expect(system).not.toContain("SCHEMA_SECRET_FIELD");
+  });
+
+  it("starts the run when tenant vocabulary storage is unavailable", async () => {
+    const gateway = gatewayReturning("done");
+    const findContentTypes = vi.fn(async () => {
+      throw new Error("document types are unavailable");
+    });
+    const getTenantSettings = vi.fn(async () => {
+      throw new Error("tenant settings are unavailable");
+    });
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        documents: { findContentTypes, getTenantSettings } as never,
+      }),
+    );
+
+    const result = await executor.execute("org-1", "orchestrate", "build it", runInput());
+
+    expect(result.output).toMatchObject({ summary: "done", stopCause: "model_finished" });
+    const system = JSON.stringify(
+      gateway.requests[0]?.messages.find((message) => message.role === "system"),
+    );
+    expect(system).not.toContain("tenant-vocabulary");
+    expect(findContentTypes).toHaveBeenCalledOnce();
+    expect(getTenantSettings).toHaveBeenCalledOnce();
+  });
+
   it("parks an approval-gated allowlist before any model call, preserving D-3", async () => {
     const gateway = gatewayReturning("must not run");
     const parkForApproval = vi.fn(async () => true);

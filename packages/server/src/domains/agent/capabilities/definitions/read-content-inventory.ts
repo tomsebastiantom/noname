@@ -21,7 +21,7 @@ export const READ_CONTENT_INVENTORY_CAPABILITY = {
   exposure: "internal",
   approval: "none",
   description:
-    "List this tenant's content entries of one type (ids, keys, status, locales), optionally filtered by a text query, so you can see what exists and which locale is missing",
+    "List this tenant's content entries of one registered content type (ids, keys, status, locales), optionally narrowed by a text query. The optional locale argument is not a filter: it annotates each entry with hasLocale for that locale and is refused when the tenant does not enable it. This tool takes the type as input and does not enumerate content types; if the prompt's tenant vocabulary block is absent or lacks the type, say the vocabulary could not be loaded and ask which registered type to use instead of inventing one",
 } as const;
 
 export const readContentInventoryInput = z.object({
@@ -91,8 +91,8 @@ export function createReadContentInventoryHandler(
       query
         ? deps.content.search(orgId, type, query)
         : deps.content.findByType(orgId, type, { limit: clampReadLimit(limit) }),
-      // `locale` only changes which entries are reported as missing it; a locale the tenant disabled is a mistake
-      // worth naming, not a silently empty list.
+      // `locale` does not filter rows: it only annotates each returned entry with `hasLocale`. A locale the
+      // tenant disabled is a mistake worth naming, not a silently empty list.
       tenantLocales(deps, orgId),
     ]);
     if (locale && !locales.includes(locale)) {

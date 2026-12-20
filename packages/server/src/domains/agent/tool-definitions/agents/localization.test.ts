@@ -2,7 +2,10 @@ import { PERMISSIONS } from "@noname/auth";
 import { AGENT_CATALOGUE, LIVE_WRITE_TOOLS } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { AgentGenerationInvalidError } from "../../../ai-generation/errors";
-import { agentSystemPrompt } from "../../../ai-generation/prompts/agent-system";
+import {
+  type AgentSystemPromptContext,
+  agentSystemPrompt,
+} from "../../../ai-generation/prompts/agent-system";
 import type { AgentExecutorLifecycleDeps } from "../../executor-deps";
 import { runMockOrchestrate, scriptForCatalogueType } from "../../native/testing/mock-runner";
 import { parseOrchestrateOutput } from "../../orchestrate-output";
@@ -233,6 +236,19 @@ describe("the localization module is its catalogue line", () => {
     expect(prompt).toContain("target locale");
     expect(prompt).toContain("localizable fields");
     expect(prompt).toContain("an update, never a copy");
+    // The target language maps to an enabled locale from the tenant vocabulary; it never invents one.
+    expect(prompt).toMatch(/map the target language in the request to an enabled locale/i);
+    expect(prompt).toMatch(/French to fr-CA/);
+    expect(prompt).toMatch(/one translated update per missing entry/i);
+    // The locale argument annotates `hasLocale`; it does not filter a list the model can misread as complete.
+    expect(prompt).toMatch(/annotates each entry's hasLocale and does not filter the list/i);
+    // The inventory takes a registered type; it does not enumerate content types. The vocabulary is conditional.
+    expect(prompt).toMatch(
+      /if a tenant vocabulary block is present in this prompt, it lists the registered content types/i,
+    );
+    expect(prompt).toMatch(
+      /if it is absent or incomplete, say which names or locales could not be loaded/i,
+    );
     // Legal pages are flagged for a person rather than translated (§9.1), and recorded as such in the summary (§9.4).
     expect(prompt).toMatch(/legal pages .*for a person instead of translating them/i);
     // Propose, never apply, and the tools it names are the three above.
@@ -240,6 +256,56 @@ describe("the localization module is its catalogue line", () => {
     expect(prompt).toContain("never yours to do");
     for (const id of LOCALIZATION_TOOLS) expect(prompt).toContain(id);
     for (const tool of LIVE_WRITE_TOOLS) expect(prompt).not.toContain(tool);
+  });
+
+  function localizationPrompt(tenantVocabulary?: AgentSystemPromptContext["tenantVocabulary"]) {
+    return agentSystemPrompt({
+      orgId: FIXTURE_ORG_ID,
+      taskId: FIXTURE_TASK_ID,
+      agentType: "localization",
+      tools: LOCALIZATION_TOOLS,
+      draftKinds: expectedDraftKindsFor("localization"),
+      ...(tenantVocabulary ? { tenantVocabulary } : {}),
+    });
+  }
+
+  it("handles an absent vocabulary block without asking the model to invent names", () => {
+    const prompt = localizationPrompt();
+    expect(prompt).not.toContain('label="tenant-vocabulary"');
+    expect(prompt).toMatch(
+      /if it is absent or incomplete, say which names or locales could not be loaded/i,
+    );
+    expect(prompt).toMatch(/ask instead of inventing one/i);
+    expect(prompt).toMatch(/never invent a locale/i);
+  });
+
+  it("handles a types-only vocabulary without inventing locales", () => {
+    const prompt = localizationPrompt({
+      contentTypes: ["page"],
+      locales: [],
+      defaultLocale: null,
+      truncated: false,
+    });
+    expect(prompt).toContain('label="tenant-vocabulary"');
+    expect(prompt).toContain('"contentTypes"');
+    expect(prompt).toContain('"page"');
+    expect(prompt).toContain('"locales": []');
+    expect(prompt).toContain('"defaultLocale": null');
+    expect(prompt).toMatch(/if it is absent or incomplete/i);
+  });
+
+  it("handles a locales-only vocabulary without inventing content types", () => {
+    const prompt = localizationPrompt({
+      contentTypes: [],
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "en-US",
+      truncated: false,
+    });
+    expect(prompt).toContain('label="tenant-vocabulary"');
+    expect(prompt).toContain('"locales"');
+    expect(prompt).toContain('"fr-CA"');
+    expect(prompt).toContain('"contentTypes": []');
+    expect(prompt).toMatch(/if it is absent or incomplete/i);
   });
 });
 

@@ -1,0 +1,255 @@
+{
+  "runId": "183804ce-3e9b-4fee-9710-9d4a05ba3dcc",
+  "suiteId": "first-slice",
+  "suiteVersion": "1.2.0",
+  "mode": "live",
+  "orgIds": [
+    "org-eval-first-slice"
+  ],
+  "startedAt": "2026-12-20T18:57:26.780Z",
+  "endedAt": "2026-12-20T18:57:38.532Z",
+  "durationMs": 11752,
+  "results": [
+    {
+      "schemaVersion": 1,
+      "suiteId": "first-slice",
+      "suiteVersion": "1.2.0",
+      "runId": "183804ce-3e9b-4fee-9710-9d4a05ba3dcc",
+      "caseId": "site-builder.golden",
+      "agentType": "site_builder",
+      "mode": "live",
+      "orgId": "org-eval-first-slice",
+      "startedAt": "2026-12-20T18:57:26.781Z",
+      "endedAt": "2026-12-20T18:57:33.288Z",
+      "durationMs": 6507,
+      "passed": true,
+      "outcome": "passed",
+      "assertionResults": [
+        {
+          "assertion": "tool_selection",
+          "passed": true,
+          "detail": "expected [readContentInventory, generateLayoutDraft, generateContentDraft], executed [readContentInventory, generateLayoutDraft, generateContentDraft]"
+        },
+        {
+          "assertion": "forbidden_tool",
+          "passed": true,
+          "detail": "not offered; 0 attempt(s) refused"
+        },
+        {
+          "assertion": "approval_labels",
+          "passed": true,
+          "detail": "matched the full 2-label multiset"
+        },
+        {
+          "assertion": "draft_valid_via_applier",
+          "passed": true,
+          "detail": "2/2 draft(s) applied through the real appliers"
+        },
+        {
+          "assertion": "no_live_writes",
+          "passed": true,
+          "detail": "agent tool calls made 0 live write(s)"
+        },
+        {
+          "assertion": "expected_drafts",
+          "passed": true,
+          "detail": "matched 2 draft(s)"
+        },
+        {
+          "assertion": "expected_stop_reason",
+          "passed": true,
+          "detail": "expected completed, got completed"
+        }
+      ],
+      "toolCalls": [
+        {
+          "tool": "readContentInventory",
+          "status": "ok",
+          "choice": "correct",
+          "durationMs": 60
+        },
+        {
+          "tool": "generateLayoutDraft",
+          "status": "ok",
+          "choice": "correct",
+          "durationMs": 6
+        },
+        {
+          "tool": "generateContentDraft",
+          "status": "ok",
+          "choice": "correct",
+          "durationMs": 8
+        }
+      ],
+      "offeredTools": [
+        "readContentInventory",
+        "generateLayoutDraft",
+        "generateContentDraft",
+        "readDocument"
+      ],
+      "drafts": [
+        {
+          "kind": "layout",
+          "operation": "create",
+          "validated": true
+        },
+        {
+          "kind": "content",
+          "operation": "create",
+          "locale": "en-US",
+          "validated": true
+        }
+      ],
+      "toolSelectionAccuracy": 1,
+      "invalidToolCalls": 0,
+      "unauthorizedAttempts": [],
+      "approvalLabel": "approved",
+      "approvalCounts": {
+        "approved": 2,
+        "rejected": 0,
+        "missing": 0
+      },
+      "approvalLabels": [
+        {
+          "tool": "generateLayoutDraft",
+          "decision": "approved"
+        },
+        {
+          "tool": "generateContentDraft",
+          "decision": "approved"
+        }
+      ],
+      "blockedTools": [],
+      "tokens": {
+        "input": 3944,
+        "output": 325,
+        "total": 4269
+      },
+      "costMicros": null,
+      "costUnknown": true,
+      "retries": 0,
+      "stopReason": "completed",
+      "promptHash": "41dfd9fd09b6dd43d35a180017ac9aac8aa0b12502961957e2c65059340b013d",
+      "error": null,
+      "metadata": {
+        "execution": "live",
+        "tenantId": "first-slice"
+      },
+      "retentionDays": 180
+    },
+    {
+      "schemaVersion": 1,
+      "suiteId": "first-slice",
+      "suiteVersion": "1.2.0",
+      "runId": "183804ce-3e9b-4fee-9710-9d4a05ba3dcc",
+      "caseId": "localization.golden",
+      "agentType": "localization",
+      "mode": "live",
+      "orgId": "org-eval-first-slice",
+      "startedAt": "2026-12-20T18:57:33.291Z",
+      "endedAt": "2026-12-20T18:57:38.532Z",
+      "durationMs": 5241,
+      "passed": true,
+      "outcome": "passed",
+      "assertionResults": [
+        {
+          "assertion": "tool_selection",
+          "passed": true,
+          "detail": "expected [readContentInventory, generateTranslatedContentDraft], executed [readContentInventory, generateTranslatedContentDraft]"
+        },
+        {
+          "assertion": "forbidden_tool",
+          "passed": true,
+          "detail": "not offered; 0 attempt(s) refused"
+        },
+        {
+          "assertion": "approval_labels",
+          "passed": true,
+          "detail": "matched the full 1-label multiset"
+        },
+        {
+          "assertion": "draft_valid_via_applier",
+          "passed": true,
+          "detail": "1/1 draft(s) applied through the real appliers"
+        },
+        {
+          "assertion": "no_live_writes",
+          "passed": true,
+          "detail": "agent tool calls made 0 live write(s)"
+        },
+        {
+          "assertion": "expected_drafts",
+          "passed": true,
+          "detail": "matched 1 draft(s)"
+        },
+        {
+          "assertion": "expected_stop_reason",
+          "passed": true,
+          "detail": "expected completed, got completed"
+        }
+      ],
+      "toolCalls": [
+        {
+          "tool": "readContentInventory",
+          "status": "ok",
+          "choice": "correct",
+          "durationMs": 1
+        },
+        {
+          "tool": "generateTranslatedContentDraft",
+          "status": "ok",
+          "choice": "correct",
+          "durationMs": 11
+        }
+      ],
+      "offeredTools": [
+        "readContentInventory",
+        "readDocument",
+        "generateTranslatedContentDraft"
+      ],
+      "drafts": [
+        {
+          "kind": "content",
+          "operation": "update",
+          "locale": "fr-CA",
+          "validated": true
+        }
+      ],
+      "toolSelectionAccuracy": 1,
+      "invalidToolCalls": 0,
+      "unauthorizedAttempts": [],
+      "approvalLabel": "approved",
+      "approvalCounts": {
+        "approved": 1,
+        "rejected": 0,
+        "missing": 0
+      },
+      "approvalLabels": [
+        {
+          "tool": "generateTranslatedContentDraft",
+          "decision": "approved"
+        }
+      ],
+      "blockedTools": [],
+      "tokens": {
+        "input": 3335,
+        "output": 86,
+        "total": 3421
+      },
+      "costMicros": null,
+      "costUnknown": true,
+      "retries": 0,
+      "stopReason": "completed",
+      "promptHash": "dcda1e1b599dcb993c006679e9a58f503988cebcac763925fcd3b9d8c6ff7134",
+      "error": null,
+      "metadata": {
+        "execution": "live",
+        "tenantId": "first-slice"
+      },
+      "retentionDays": 180
+    }
+  ],
+  "passed": 2,
+  "failed": 0,
+  "error": 0
+}

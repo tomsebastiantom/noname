@@ -395,8 +395,22 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
       async createContentType() {
         return unsupported("documents.createContentType");
       },
-      async findContentTypes() {
-        return unsupported("documents.findContentTypes");
+      async findContentTypes(orgId, page) {
+        // Same keyset contract as the SQL adapter: `(name, id) > position`, `name ASC, id ASC`,
+        // at most `limit + 1` rows. The typed prompt's tenant vocabulary asks for a bounded page.
+        const rows = contentTypes
+          .filter((row) => row.orgId === orgId)
+          .filter((row) =>
+            page.position
+              ? row.name > page.position[0] ||
+                (row.name === page.position[0] && row.id > page.position[1])
+              : true,
+          )
+          .sort((a, b) =>
+            a.name === b.name ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.name < b.name ? -1 : 1,
+          )
+          .slice(0, page.limit + 1);
+        return structuredClone(rows);
       },
       async updateContentType() {
         return unsupported("documents.updateContentType");
