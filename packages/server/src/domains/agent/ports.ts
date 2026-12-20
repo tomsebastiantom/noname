@@ -45,6 +45,8 @@ export interface AgentTaskOutcome {
   reason?: string | null;
   /** The executor's structured stop reason when it stopped by one (token/action/steps). */
   stoppedReason?: string | null;
+  /** The real terminal instant (immutable; later review edits to `updatedAt` do not move it). */
+  finishedAt?: string | null;
 }
 
 export interface AgentTaskDTO {
@@ -190,8 +192,12 @@ export interface AgentTaskStorage {
    * prevent. The type is a property of the registration, so this is one join, not a stored duplicate.
    */
   sumTokensSinceForAgentType(orgId: string, since: Date, agentType: string): Promise<number>;
-  /** Park a run that is waiting for a human decision about these tools (SRV-EX-08). */
-  parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void>;
+  /**
+   * Park a running run that is waiting for a human decision about these tools (SRV-EX-08).
+   * CAS `running → awaiting_approval`; returns false when the run was cancelled/timed out
+   * concurrently (the caller must stop, not park).
+   */
+  parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<boolean>;
   /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */
   resumeFromApproval(orgId: string, taskId: string): Promise<AgentTaskDTO | null>;
   /**

@@ -115,8 +115,15 @@ function clearRetryCount(
   const carried =
     previous && typeof previous === "object" ? { ...(previous as Record<string, unknown>) } : {};
   delete carried.retries;
+  delete carried.agentAttempt;
   const merged = { ...rest, ...(extra ?? {}) };
-  if (Object.keys(carried).length > 0) merged[stepId] = carried;
+  if (Object.keys(carried).length > 0) {
+    const stepExtra = extra?.[stepId];
+    merged[stepId] =
+      stepExtra && typeof stepExtra === "object"
+        ? { ...carried, ...(stepExtra as Record<string, unknown>) }
+        : carried;
+  }
   return merged;
 }
 
@@ -1680,7 +1687,11 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
     const deadline = link.deadlineAt ? new Date(link.deadlineAt) : null;
     const terminal = isTerminalAgentChildStatus(child.status);
     if (terminal && deadline) {
-      const finishedAt = child.updatedAt ? new Date(child.updatedAt) : null;
+      const finishedAt = child.outcome?.finishedAt
+        ? new Date(child.outcome.finishedAt)
+        : child.updatedAt
+          ? new Date(child.updatedAt)
+          : null;
       const late =
         finishedAt !== null
           ? finishedAt.getTime() > deadline.getTime()
@@ -1730,6 +1741,9 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
   const stepTrace = createChildSpanContext(runContext);
   const childTrace = createChildRunContext(stepTrace, childRunId);
   const spanRef = agentSpanRef(context, stepTrace);
+  const deadlineAt = step.params.timeout
+    ? new Date(context.now.getTime() + durationToMs(step.params.timeout)).toISOString()
+    : undefined;
 
   let child: AgentStepChild;
   try {
@@ -1763,12 +1777,40 @@ async function executeAgent(step: StepOf<"agent">, context: StepContext): Promis
     };
   }
   if (isTerminalAgentChildStatus(child.status)) {
-    return finishAgentChild(step, context, child, spanRef, attempt);
+    const finishedAt = child.outcome?.finishedAt
+      ? new Date(child.outcome.finishedAt)
+      : child.updatedAt
+        ? new Date(child.updatedAt)
+        : null;
+    if (
+      deadlineAt &&
+      ((finishedAt !== null && finishedAt.getTime() > new Date(deadlineAt).getTime()) ||
+        (finishedAt === null && context.now.getTime() >= new Date(deadlineAt).getTime()))
+    ) {
+      return timeoutAgentChild(
+        step,
+        context,
+        {
+          childRunId,
+          agentType: step.params.agentType,
+          attempt,
+          trace: stepTrace,
+          ...(spanRef ? { spanRef } : {}),
+          ...(deadlineAt ? { deadlineAt } : {}),
+        },
+        child,
+        spanRef,
+      );
+    }
+    const finished = await finishAgentChild(step, context, child, spanRef, attempt);
+    return !persistedRunTrace && finished.kind === "next"
+      ? {
+          ...finished,
+          facts: { ...(finished.facts ?? {}), [RUN_TRACE_FACT]: { context: runContext } },
+        }
+      : finished;
   }
 
-  const deadlineAt = step.params.timeout
-    ? new Date(context.now.getTime() + durationToMs(step.params.timeout)).toISOString()
-    : undefined;
   const link: AgentLink = {
     childRunId,
     agentType: step.params.agentType,

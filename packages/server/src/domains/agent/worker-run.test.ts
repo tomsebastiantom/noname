@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ValidationError } from "../../kernel/errors/domain-error";
+import { eventBus } from "../../kernel/runtime/event-bus";
 import type { AgentTaskDTO } from "./ports";
 import { startAgentWorker } from "./worker";
 
@@ -112,6 +113,7 @@ function wire(input: {
   ) => Promise<{ output: Record<string, unknown>; model: string; tokens: number }>;
   onTaskTerminal?: (ctx: unknown) => Promise<void>;
   initial?: Partial<AgentTaskDTO>;
+  budget?: Record<string, unknown>;
 }) {
   const storage = memoryStorage(taskRow(input.initial));
   const drafts = { create: vi.fn(async () => ({ id: "draft-1" })) };
@@ -128,6 +130,7 @@ function wire(input: {
       killSwitch: { check: vi.fn(async () => null), auditBlocked: vi.fn(async () => {}) },
       drafts: drafts as never,
       ...(input.onTaskTerminal ? { onTaskTerminal: input.onTaskTerminal } : {}),
+      ...(input.budget ? { budget: input.budget as never } : {}),
     },
   );
   return { storage, drafts };
@@ -320,5 +323,60 @@ describe("agent worker run plan", () => {
     expect(storage.row.status).toBe("failed");
     expect(storage.row.error).toBe("timeout: workflow step deadline");
     expect(terminal).not.toHaveBeenCalled();
+  });
+
+  it("flushes the task.completed event after a successful completion CAS", async () => {
+    const publish = vi.spyOn(eventBus, "publish");
+    wire({
+      agent: registeredAgent(),
+      execute: async () => ({ output: { summary: "done" }, model: "m", tokens: 1 }),
+    });
+    try {
+      await processor?.(job);
+      expect(publish).toHaveBeenCalledWith(
+        "task.completed",
+        expect.objectContaining({ taskId: "task-1", orgId: "org-1", type: "orchestrate" }),
+      );
+    } finally {
+      publish.mockRestore();
+    }
+  });
+
+  it("flushes the task.failed event after a policy-blocked CAS failure", async () => {
+    const publish = vi.spyOn(eventBus, "publish");
+    const execute = vi.fn(async () => ({
+      output: { summary: "should not run" },
+      model: "m",
+      tokens: 1,
+    }));
+    wire({
+      agent: registeredAgent(),
+      execute,
+      budget: {
+        policy: vi.fn(async () => ({
+          runCeiling: 1000,
+          monthlyBudget: 100,
+          warnAtPercent: 80,
+          inflightOnExhaustion: "stop",
+        })),
+        policyForAgentType: vi.fn(async () => ({
+          runCeiling: 500,
+          monthlyBudget: 1,
+          actionsPerRun: 1,
+          runsPerMinute: 100,
+        })),
+        spendForAgentType: vi.fn(async () => 5),
+      },
+    });
+    try {
+      await processor?.(job);
+      expect(execute).not.toHaveBeenCalled();
+      expect(publish).toHaveBeenCalledWith(
+        "task.failed",
+        expect.objectContaining({ taskId: "task-1", orgId: "org-1" }),
+      );
+    } finally {
+      publish.mockRestore();
+    }
   });
 });

@@ -281,4 +281,19 @@ describe("createMastraExecutor", () => {
     ).rejects.toMatchObject({ code: "AGENT_CANCELLED" });
     expect(generateMock).not.toHaveBeenCalled();
   });
+
+  it("aborts instead of parking when a concurrent cancel/timeout won the park CAS", async () => {
+    const executor = createMastraExecutor({
+      ...baseExecutorDeps(vi.fn()),
+      approvals: { approvedTools: vi.fn(async () => []) },
+      taskStatus: { parkForApproval: vi.fn(async () => false) },
+    });
+    await expect(
+      executor.execute("org-1", "orchestrate", "Draft", {
+        taskId: "task-1",
+        allowedTools: ["generateLayoutDraft"],
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_CANCELLED" });
+    expect(generateMock).not.toHaveBeenCalled();
+  });
 });

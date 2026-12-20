@@ -96,4 +96,24 @@ describe("workflow event worker", () => {
       new Date("2026-12-20T00:00:00.000Z"),
     );
   });
+
+  it("fails a wake job retryably when the parent is still running (fast-child race)", async () => {
+    gate = true;
+    const { startWorkflowEventWorker } = await import("./event-worker");
+    service.wakeAgentChild.mockResolvedValueOnce({ advanced: false, retry: true });
+    startWorkflowEventWorker(service as never);
+    const workerCall = created.at(-1) as {
+      handler: (job: { data: unknown }) => Promise<void>;
+    };
+    await expect(
+      workerCall.handler({
+        data: {
+          kind: "agent-wake",
+          orgId: "org-1",
+          childRunId: "child-1",
+          terminalAt: null,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
 });

@@ -98,7 +98,9 @@ export interface MastraExecutorDeps extends AgentToolDeps {
     spendSince?(orgId: string, since: Date): Promise<number>;
   };
   /** Parking a run that is waiting for a human decision, and the resume that follows (SRV-EX-08). */
-  taskStatus?: { parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void> };
+  taskStatus?: {
+    parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<boolean>;
+  };
 }
 
 export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
@@ -173,9 +175,25 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
 
       // Park rather than proceed without the tools the caller asked for: a run told it may draft that cannot draft is a run whose output is misleading (SRV-EX-08).
       // The trigger is the *requested* allowlist, not a guess mid-model — "this run was created to draft" is known before it starts.
-      const blocked = blockedApprovalTools(allowedTools ?? [], approved);
+      // Re-read immediately before the park decision so a decision that landed while the run was
+      // being set up is honoured (the narrow race between this read and the park CAS is an
+      // accepted residual recorded in docs/progress/L71.md).
+      const approvedNow =
+        deps.approvals && taskId !== "unknown"
+          ? await deps.approvals.approvedTools(orgId, taskId)
+          : approved;
+      const blocked = blockedApprovalTools(allowedTools ?? [], approvedNow);
       if (blocked.length > 0 && deps.taskStatus) {
-        await deps.taskStatus.parkForApproval(orgId, taskId, blocked);
+        const won = await deps.taskStatus.parkForApproval(orgId, taskId, blocked);
+        if (!won) {
+          // Cancelled/timed out between our claim and the park: never park or continue as if
+          // still active; a later approval must not revive the failed child.
+          throw new DomainError(
+            "Agent run was cancelled before parking for approval",
+            "AGENT_CANCELLED",
+            409,
+          );
+        }
         throw new ValidationError(
           "approval",
           `This run needs a person's approval before it can use: ${blocked.join(", ")}`,
@@ -188,7 +206,7 @@ export function createMastraExecutor(deps: MastraExecutorDeps): AgentExecutor {
       // The policy is resolved once, before the run: the ceiling check at the end and the step-boundary check both read it (SRV-EX-09).
       const budgetPolicy = deps.budget ? await deps.budget.policy(orgId) : null;
 
-      const activeTools = resolveActiveTools(allowedTools, { approved }).filter(
+      const activeTools = resolveActiveTools(allowedTools, { approved: approvedNow }).filter(
         (name) => name in tools,
       );
 

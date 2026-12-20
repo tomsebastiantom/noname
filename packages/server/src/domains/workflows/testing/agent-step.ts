@@ -201,6 +201,7 @@ export function createFakeAgentStep(): FakeAgentStep {
               ? "timeout"
               : "cancelled",
           reason: request.error,
+          finishedAt: child.updatedAt.toISOString(),
         };
       }
     },
@@ -227,7 +228,7 @@ export function createFakeAgentStep(): FakeAgentStep {
       child.output = output;
       child.error = null;
       child.updatedAt = at;
-      child.outcome = completionOutcome(output);
+      child.outcome = { ...completionOutcome(output), finishedAt: at.toISOString() };
     },
     fail(id, error, options = {}) {
       const child = requireChild(id);
@@ -239,6 +240,7 @@ export function createFakeAgentStep(): FakeAgentStep {
         status: "failed",
         code: options.code ?? "failed",
         reason: error,
+        finishedAt: child.updatedAt.toISOString(),
       };
     },
     awaitApproval(id, at = new Date()) {

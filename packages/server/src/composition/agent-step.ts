@@ -97,13 +97,14 @@ function readOutcome(task: AgentTaskDTO): AgentTaskOutcome | null {
 }
 
 function outcomeForCancelError(error: string): AgentTaskOutcome {
+  const finishedAt = new Date().toISOString();
   if (error.startsWith("approval_timeout:")) {
-    return { status: "failed", code: "approval_timeout", reason: error };
+    return { status: "failed", code: "approval_timeout", reason: error, finishedAt };
   }
   if (error.startsWith("timeout:")) {
-    return { status: "failed", code: "timeout", reason: error };
+    return { status: "failed", code: "timeout", reason: error, finishedAt };
   }
-  return { status: "failed", code: "cancelled", reason: error };
+  return { status: "failed", code: "cancelled", reason: error, finishedAt };
 }
 
 function workflowMarkerOf(input: Record<string, unknown>): Record<string, unknown> | null {

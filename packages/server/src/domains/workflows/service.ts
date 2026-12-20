@@ -331,7 +331,7 @@ export interface WorkflowService {
     orgId: string,
     childRunId: string,
     terminalAt?: Date,
-  ): Promise<{ advanced: boolean }>;
+  ): Promise<{ advanced: boolean; retry?: boolean }>;
 }
 export interface WorkflowServiceDeps {
   store: WorkflowRunStore;
@@ -1876,6 +1876,12 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         return { advanced: false };
       }
       const parent = await deps.store.getRun(orgId, parentRunId);
+      if (parent && (parent.status === "running" || parent.status === "pending")) {
+        // Fast-child race: the terminal wake arrived while the parent's own advance still holds
+        // the run. Ask the queue to retry; the recovery sweep is the fallback if retries exhaust.
+        recordAgentChildWake({ outcome: "duplicate" });
+        return { advanced: false, retry: true };
+      }
       if (parent?.status !== "waiting" || !parent.currentStep) {
         recordAgentChildWake({ outcome: "duplicate" });
         return { advanced: false };

@@ -146,7 +146,7 @@ export async function stopRunIfSwitched(input: {
   orgId: string;
   taskId: string;
   registeredAgentId: string | null;
-}): Promise<AgentRunStop | null> {
+}): Promise<(AgentRunStop & { written: boolean }) | null> {
   const { storage, killSwitch, orgId, taskId, registeredAgentId } = input;
   const write = storage.updateRunning ?? storage.update;
   let stop: AgentRunStop | null;
@@ -154,13 +154,16 @@ export async function stopRunIfSwitched(input: {
     stop = await killSwitch.check(orgId, registeredAgentId);
   } catch (err) {
     const reason = "the kill-switch state could not be read";
+    let written = false;
     try {
       // Fail closed and finite: record the refusal on the run, then stop. Nothing will retry this row.
-      await write(orgId, taskId, {
-        status: "failed",
-        error: `Agent run not started: ${reason} (fail closed)`,
-        killSwitch: null,
-      });
+      written = Boolean(
+        await write(orgId, taskId, {
+          status: "failed",
+          error: `Agent run not started: ${reason} (fail closed)`,
+          killSwitch: null,
+        }),
+      );
     } catch (writeCause) {
       noteSwallowed("agent.worker#kill-switch-fail-closed-write", writeCause);
     }
@@ -179,21 +182,24 @@ export async function stopRunIfSwitched(input: {
       scope: "tenant",
       agentId: null,
       reason: `${reason}${err instanceof Error ? `: ${err.message}` : ""}`,
+      written,
     };
   }
   if (!stop) return null;
 
-  await write(orgId, taskId, {
-    status: "failed",
-    error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
-    killSwitch: stop.scope,
-  });
+  const written = Boolean(
+    await write(orgId, taskId, {
+      status: "failed",
+      error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
+      killSwitch: stop.scope,
+    }),
+  );
   try {
     await killSwitch.auditBlocked({ orgId, stop, taskId, phase: "start" });
   } catch (auditCause) {
     noteSwallowed("agent.worker#kill-switch-blocked-audit", auditCause);
   }
-  return stop;
+  return { ...stop, written };
 }
 
 /**
@@ -260,7 +266,38 @@ export function startAgentWorker(
             span.setAttribute("agent.org_id", orgId);
             span.setAttribute("agent.type", type);
 
-            await requireAgentTask(storage, orgId, taskId);
+            const initial = await requireAgentTask(storage, orgId, taskId);
+            if (initial.status !== "pending") {
+              span.setAttribute("agent.skipped_status", initial.status);
+              return;
+            }
+
+            // F2: the switch may have been flipped between enqueue and this claim. Refuse before
+            // `running` so the run state records a stop, not an execution that started and then
+            // failed. This check runs on the still-pending row (pre-claim), using the
+            // unconditional update because there is no running CAS to win yet.
+            const stop = await stopRunIfSwitched({
+              storage: {
+                update: (org, id, patch) => storage.update(org, id, patch),
+              },
+              killSwitch: deps.killSwitch,
+              orgId,
+              taskId,
+              registeredAgentId: initial.registeredAgentId,
+            });
+            if (stop) {
+              span.setAttribute("agent.kill_switch", stop.scope);
+              if (stop.written) {
+                await notifyTaskTerminal(deps, {
+                  orgId,
+                  taskId,
+                  status: "failed",
+                  error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
+                  killSwitch: stop.scope,
+                });
+              }
+              return;
+            }
 
             // AR-D1: an agent child has one job per attempt. The claim is an atomic
             // `pending → running` UPDATE: of two duplicate jobs only one gets the row, so the
@@ -268,27 +305,6 @@ export function startAgentWorker(
             const row = await storage.claimPending(orgId, taskId);
             if (!row) {
               span.setAttribute("agent.skipped_status", "not-pending");
-              return;
-            }
-
-            // F2: the switch may have been flipped between enqueue and this claim. Refuse before `running` so the
-            // run state records a stop, not an execution that started and then failed.
-            const stop = await stopRunIfSwitched({
-              storage,
-              killSwitch: deps.killSwitch,
-              orgId,
-              taskId,
-              registeredAgentId: row.registeredAgentId,
-            });
-            if (stop) {
-              span.setAttribute("agent.kill_switch", stop.scope);
-              await notifyTaskTerminal(deps, {
-                orgId,
-                taskId,
-                status: "failed",
-                error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
-                killSwitch: stop.scope,
-              });
               return;
             }
 
@@ -365,6 +381,7 @@ export function startAgentWorker(
                   status: "failed",
                   code: "budget_exhausted",
                   reason: runPolicy.reason,
+                  finishedAt: new Date().toISOString(),
                 } satisfies AgentTaskOutcome,
               };
               const saved = await storage.updateRunning(orgId, taskId, {
@@ -376,6 +393,7 @@ export function startAgentWorker(
                 span.setAttribute("agent.skipped_status", "not-running");
                 return;
               }
+              flushEvents(entity);
               span.setAttribute("agent.policy_blocked", agentType as string);
               await notifyTaskTerminal(deps, {
                 orgId,
@@ -458,7 +476,10 @@ export function startAgentWorker(
               span.setAttribute("agent.model", result.model);
               span.setAttribute("agent.tokens", result.tokens);
               entity.complete(result.output, result.model, result.tokens);
-              const outcome = completionOutcome(entity.output ?? {});
+              const outcome = {
+                ...completionOutcome(entity.output ?? {}),
+                finishedAt: new Date().toISOString(),
+              };
               entity.output = {
                 ...(entity.output ?? {}),
                 __agentOutcome: outcome,
@@ -483,6 +504,7 @@ export function startAgentWorker(
                 span.setAttribute("agent.skipped_status", "not-running");
                 return;
               }
+              flushEvents(entity);
               await notifyTaskTerminal(deps, {
                 orgId,
                 taskId,
@@ -547,7 +569,10 @@ export function startAgentWorker(
                 error: rawMessage,
               });
               const humanized = humanizeAgentTaskErrorFromUnknown(err);
-              const outcome = failureOutcome(err, humanized);
+              const outcome = {
+                ...failureOutcome(err, humanized),
+                finishedAt: new Date().toISOString(),
+              };
               entity.output = {
                 ...(entity.output ?? {}),
                 __agentOutcome: outcome,
@@ -562,6 +587,7 @@ export function startAgentWorker(
                 span.setAttribute("agent.skipped_status", "not-running");
                 return;
               }
+              flushEvents(entity);
               await notifyTaskTerminal(deps, {
                 orgId,
                 taskId,

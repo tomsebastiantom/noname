@@ -471,6 +471,18 @@ describe("AR-D1: the workflow agent step parks on a real child and wakes once", 
     expect(secondChild?.id).not.toBe(firstChild.childId);
     const reparked = await retryHarness.store.getRun(ORG, retryParent.id);
     expect(reparked?.status).toBe("waiting");
+    if (!secondChild) throw new Error("second child missing");
+    secondChild.draftIds = ["draft-from-second-attempt"];
+    retryHarness.fake.complete(secondChild.id, { summary: "second done" });
+    await retryHarness.service.wakeAgentChild(ORG, secondChild.id);
+    const completed = await retryHarness.service.getRun(ORG, retryParent.id);
+    expect(completed?.run.status).toBe("done");
+    expect(completed?.run.facts.draft).toEqual({
+      runId: secondChild.id,
+      output: { summary: "second done" },
+      draftIds: ["draft-from-second-attempt"],
+    });
+    expect(completed?.run.facts.after).toBe("parent-done");
   });
 
   it("does not settle a child whose terminal write landed after the step deadline", async () => {
@@ -483,6 +495,19 @@ describe("AR-D1: the workflow agent step parks on a real child and wakes once", 
     expect(after?.run.status).toBe("failed");
     expect(after?.run.error).toContain("agent_timeout:");
     expect(after?.run.facts.draft).toBeUndefined();
+  });
+
+  it("uses the immutable terminal outcome timestamp, not a later human edit to updatedAt", async () => {
+    const harness = setup();
+    const parent = await harness.start(parentDocument({ timeout: { minutes: 5 } }));
+    const { childId } = await linkedChild(harness, parent);
+    harness.fake.complete(childId, { summary: "done" }, new Date(T0.getTime() + MINUTE));
+    const child = harness.fake.children.get(childId);
+    if (child) child.updatedAt = new Date(T0.getTime() + 10 * MINUTE);
+    await harness.service.wakeAgentChild(ORG, childId);
+    const after = await harness.service.getRun(ORG, parent.id);
+    expect(after?.run.status).toBe("done");
+    expect(after?.run.facts.after).toBe("parent-done");
   });
 
   it("stays parked with the link when a child read fails transiently, then settles on re-read", async () => {

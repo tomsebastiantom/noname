@@ -57,14 +57,9 @@ type TaskRouteAuth = {
  * Whether this tool was actually part of the blocked set that parked the task. A decision for an
  * unguarded or unrelated tool is recorded but must not resume the run.
  */
-function wasBlockedForApproval(
-  task: { input: Record<string, unknown>; error: string | null },
-  tool: string,
-): boolean {
-  const allowed = Array.isArray(task.input.allowedTools)
-    ? task.input.allowedTools.filter((value): value is string => typeof value === "string")
-    : [];
-  if (allowed.includes(tool)) return true;
+function wasBlockedForApproval(task: { error: string | null }, tool: string): boolean {
+  // The parked error is the exact blocked set written by parkForApproval; a guarded tool merely
+  // being in the run's allowlist does not make it part of this park.
   const prefix = "Awaiting approval for:";
   if (typeof task.error !== "string" || !task.error.startsWith(prefix)) return false;
   return task.error
@@ -85,6 +80,7 @@ const RESERVED_AGENT_INPUT_KEYS = new Set([
   "agentSlug",
   "agentType",
   "allowedTools",
+  "maxSteps",
   "onBehalfOf",
   "registeredAgentId",
   "taskId",
@@ -383,6 +379,10 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     if (body.decision !== "approved" && body.decision !== "rejected") {
       return c.json({ error: "decision must be approved or rejected" }, 400);
     }
+    const guarded = (APPROVAL_GUARDED_TOOLS as readonly string[]).includes(tool);
+    if (!guarded) {
+      return c.json({ error: "tool is not approval-guarded" }, 400);
+    }
     const approval = await taskStorage.recordToolApproval({
       orgId,
       taskId: task.id,
@@ -402,8 +402,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     // and a later approval that corrects the row before the child reads it is still honoured (the
     // row is an upsert). Decisions for unguarded/unrelated tools, or after the task is no longer
     // parked, change nothing.
-    const guarded = (APPROVAL_GUARDED_TOOLS as readonly string[]).includes(tool);
-    if (task.status === "awaiting_approval" && guarded && wasBlockedForApproval(task, tool)) {
+    if (task.status === "awaiting_approval" && wasBlockedForApproval(task, tool)) {
       const resumed = await taskStorage.resumeFromApproval(orgId, task.id);
       // F1 review P1-3: the row going back to `pending` is not the same as the job existing. Enqueue it through
       // the one helper create uses, or park → approve → draft never runs (the only producer used to be create).

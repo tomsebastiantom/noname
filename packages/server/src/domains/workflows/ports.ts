@@ -585,6 +585,8 @@ export interface AgentChildTerminalOutcome {
   code: AgentChildTerminalOutcomeCode;
   reason?: string | null;
   stoppedReason?: string | null;
+  /** The child's real terminal instant, used for the deadline comparison. */
+  finishedAt?: string | null;
 }
 
 export interface AgentStepStartRequest {

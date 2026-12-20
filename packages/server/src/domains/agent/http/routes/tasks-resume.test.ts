@@ -46,7 +46,7 @@ function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
     prompt: "Draft a hero layout",
     input: { allowedTools: ["generateLayoutDraft"] },
     output: null,
-    error: null,
+    error: "Awaiting approval for: generateLayoutDraft",
     model: null,
     tokens: null,
     registeredAgentId: "agent-1",
@@ -235,7 +235,7 @@ describe("approval decisions on a parked run (AR-D1)", () => {
     expect(enqueueAgentTask).toHaveBeenCalledTimes(1);
   });
 
-  it("records a decision on an unguarded tool but does not resume the run", async () => {
+  it("refuses a decision on an unguarded tool before recording it", async () => {
     const storage = {
       recordToolApproval: vi.fn(async () => approval("approved", "readDocument")),
       resumeFromApproval: vi.fn(),
@@ -248,8 +248,8 @@ describe("approval decisions on a parked run (AR-D1)", () => {
       body: JSON.stringify({ tool: "readDocument", decision: "approved" }),
     });
 
-    expect(response.status).toBe(200);
-    expect(storage.recordToolApproval).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(400);
+    expect(storage.recordToolApproval).not.toHaveBeenCalled();
     expect(storage.resumeFromApproval).not.toHaveBeenCalled();
     expect(enqueueAgentTask).not.toHaveBeenCalled();
   });
@@ -260,7 +260,7 @@ describe("approval decisions on a parked run (AR-D1)", () => {
       resumeFromApproval: vi.fn(),
     };
     const { routes } = app(storage, {
-      task: task({ input: { allowedTools: ["readDocument"] } }),
+      task: task({ input: { allowedTools: ["readDocument"] }, error: null }),
     });
 
     await routes.request("/tasks/task-1/tool-approvals", {

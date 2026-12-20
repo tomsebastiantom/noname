@@ -243,14 +243,23 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
 
     async parkForApproval(orgId, taskId, tools) {
       // The tools are recorded in the error so the admin surface has something to explain the wait with; the status is what makes the run visibly parked.
-      await db
+      // CAS from `running`: a concurrent cancel/timeout wins and no late approval can revive it.
+      const rows = await db
         .update(agentTasks)
         .set({
           status: "awaiting_approval",
           error: `Awaiting approval for: ${tools.join(", ")}`,
           updated_at: new Date(),
         })
-        .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, taskId)));
+        .where(
+          and(
+            eq(agentTasks.orgId, orgId),
+            eq(agentTasks.id, taskId),
+            eq(agentTasks.status, "running"),
+          ),
+        )
+        .returning({ id: agentTasks.id });
+      return rows.length > 0;
     },
 
     async resumeFromApproval(orgId, taskId) {

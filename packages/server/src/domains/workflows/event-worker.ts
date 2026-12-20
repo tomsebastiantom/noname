@@ -1,4 +1,5 @@
 import { Worker } from "bullmq";
+import { ConflictError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
@@ -20,11 +21,16 @@ export function startWorkflowEventWorker(
     BULLMQ_QUEUES.WORKFLOWS,
     async (job) => {
       if (job.data.kind === "agent-wake") {
-        await service.wakeAgentChild(
+        const wake = await service.wakeAgentChild(
           job.data.orgId,
           job.data.childRunId,
           job.data.terminalAt ? new Date(job.data.terminalAt) : undefined,
         );
+        if (wake.retry) {
+          // The parent was still running its own advance; retry this durable wake later instead
+          // of losing it. The recovery sweep remains the final safety net.
+          throw new ConflictError("Workflow parent is still running; retry agent-child wake");
+        }
         return;
       }
       await service.deliverEvent(
