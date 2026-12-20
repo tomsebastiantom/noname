@@ -138,7 +138,9 @@ export function createAgentService(
       }
 
       const resolveAgentType = runDeps?.agentTypeOf ?? budget?.agentTypeOf;
-      const agentType = resolveAgentType ? await resolveAgentType(orgId, registeredAgentId) : null;
+      const agentType =
+        input.agentType?.trim() ||
+        (resolveAgentType ? await resolveAgentType(orgId, registeredAgentId) : null);
       // SRV-EX-09: a new run is refused once the org has spent its budget for the period, and the warn threshold fires once per period rather than per run.
       if (budget) {
         const policy = await budget.policy(orgId);
@@ -187,26 +189,32 @@ export function createAgentService(
         input.input || {},
         audit,
         registeredAgentId,
+        input.id,
       );
       const dto = entity.toDTO();
-      if (runDeps?.runTree) {
+      if (runDeps?.runTree && !input.runRefAlreadyCreated) {
         // Record the delegating user's real grant (the route writes `actorGrant`, never the body) and
         // the agent identity on the shared run tree before the task exists: a run-tree failure
         // refuses the creation instead of leaving a task that no authority-aware step will run.
         const grant = parseActorGrant(input.input?.actorGrant);
-        const permissions = grant
-          ? [...grant.permissions, ...(grant.verticalPermissions ?? [])]
-          : [];
-        const delegator =
-          audit?.actorType === "human" ? audit.actorId : (audit?.onBehalfOf ?? undefined);
-        const allowedTools = runDeps.runToolsOf
-          ? await runDeps.runToolsOf(orgId, registeredAgentId)
-          : null;
+        const permissions = input.runPermissions
+          ? [...input.runPermissions]
+          : grant
+            ? [...grant.permissions, ...(grant.verticalPermissions ?? [])]
+            : [];
+        const delegator = input.parentRunId
+          ? (input.delegatorUserId ?? undefined)
+          : audit?.actorType === "human"
+            ? audit.actorId
+            : (audit?.onBehalfOf ?? undefined);
+        const allowedTools =
+          input.allowedTools ??
+          (runDeps.runToolsOf ? await runDeps.runToolsOf(orgId, registeredAgentId) : null);
         await runDeps.runTree.create({
           orgId,
           runId: entity.id,
           kind: "agent",
-          parentRunId: null,
+          parentRunId: input.parentRunId ?? null,
           actor: {
             ...(delegator ? { userId: delegator } : {}),
             agent: {

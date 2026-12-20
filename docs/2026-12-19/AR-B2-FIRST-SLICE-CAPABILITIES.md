@@ -120,11 +120,17 @@ capability names mapped from the agent type's catalogue tools:
   into the handler run tree; the internal ceiling is mapped from that allowlist, so removing a
   tool in the registration removes its capability from the snapshot too. A1's single
   derivation then intersects the result with the caller's real permissions and the channel
-  exposure;
+  exposure. For a child run the catalogue/channel arrays are narrowed to the global names plus
+  this agent's internal names, so a parent workflow snapshot carrying other agent types'
+  internal names cannot leak them into this child (AR-D1 fix);
 - a legacy/untyped run gets all five internal names, then the same permission/channel
   intersection when no resolved allowlist was passed; the tool allowlist still narrows what is
   offered;
-- workflow runs keep the AR-B1 authority (the global registry alone);
+- workflow runs carry the global registry names **plus** the internal first-slice capability
+  names as an explicit delegation (AR-D1). This supersedes B2's earlier "global registry alone":
+  a workflow run is a ceiling for its agent-step children, and A1's child intersection still
+  narrows it to the child's catalogue/allowlist, user permissions and channel. No workflow
+  transport exposes the internal names;
 - without the internal registry the AR-B1 authority is unchanged.
 
 Old runs without the internal names in their stored snapshot fail closed

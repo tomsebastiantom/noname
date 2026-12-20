@@ -2,9 +2,11 @@ import type { WriteAudit } from "@noname/auth";
 import { agentCatalogueEntry } from "@noname/contracts";
 import { context, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
 import { Worker } from "bullmq";
+import { DomainError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../../kernel/runtime/redis";
+import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
@@ -15,7 +17,7 @@ import type { AgentDraftService } from "./draft/service";
 import { AgentTask } from "./entity";
 import type { AgentRunStop } from "./kill-switch/ports";
 import { mergeOrchestrateProgress } from "./orchestrate-progress";
-import type { AgentTaskStorage } from "./ports";
+import type { AgentTaskDTO, AgentTaskOutcome, AgentTaskStorage } from "./ports";
 import type { AgentJobData } from "./queue";
 import { resolveRunAllowedTools } from "./run-tools";
 import type { AgentKillSwitchGuard } from "./service";
@@ -26,7 +28,6 @@ import {
   type ResolvedAgentPolicy,
 } from "./spend";
 import { requireAgentTask } from "./task-guards";
-import { persistAgentTask } from "./task-lifecycle";
 import type { AgentExecutor } from "./tools";
 
 export interface AgentWorkerDeps extends AgentWorkerHooks {
@@ -59,11 +60,78 @@ export interface AgentTaskCompletedContext {
   tokens: number;
 }
 
+/** AR-D1: one terminal transition of a task, for explicit workflow-parent wake. */
+export interface AgentTaskTerminalContext {
+  orgId: string;
+  taskId: string;
+  status: "completed" | "failed";
+  error?: string | null;
+  killSwitch?: "tenant" | "agent" | null;
+  /** When the terminal row was written (for wake-latency metrics). */
+  at?: Date;
+  outcome?: AgentTaskOutcome;
+}
+
 export interface AgentWorkerHooks {
   onTaskCompleted?: (ctx: AgentTaskCompletedContext) => Promise<void>;
+  /**
+   * AR-D1: called after a task reaches completed/failed. A workflow parent is woken through its
+   * own `claimRun` CAS; the hook is best-effort because the recovery sweep is the safety net.
+   */
+  onTaskTerminal?: (ctx: AgentTaskTerminalContext) => Promise<void>;
 }
 
 const tracer = trace.getTracer("agent-worker");
+
+async function notifyTaskTerminal(
+  deps: AgentWorkerHooks,
+  ctx: AgentTaskTerminalContext,
+): Promise<void> {
+  if (!deps.onTaskTerminal) return;
+  try {
+    await deps.onTaskTerminal(ctx);
+  } catch (cause) {
+    // Terminal state is already durable; a lost wake is recovered by the stranded-parent sweep.
+    noteSwallowed("agent.worker#terminal-hook", cause);
+  }
+}
+
+function completionOutcome(output: Record<string, unknown>): AgentTaskOutcome {
+  const stoppedReason =
+    typeof output.stoppedReason === "string" ? output.stoppedReason : "completed";
+  const code: AgentTaskOutcome["code"] =
+    stoppedReason === "token_ceiling"
+      ? "budget_exhausted"
+      : stoppedReason === "denied"
+        ? "approval_rejected"
+        : stoppedReason === "error"
+          ? "failed"
+          : stoppedReason === "max_steps"
+            ? "max_steps"
+            : stoppedReason === "action_ceiling"
+              ? "action_ceiling"
+              : "completed";
+  return {
+    status: code === "failed" ? "failed" : "completed",
+    code,
+    stoppedReason,
+  };
+}
+
+function failureOutcome(err: unknown, message: string): AgentTaskOutcome {
+  if (err instanceof DomainError) {
+    if (err.code === "AGENT_APPROVAL_REJECTED") {
+      return { status: "failed", code: "approval_rejected", reason: message };
+    }
+    if (err.code === "AGENT_CANCELLED") {
+      return { status: "failed", code: "cancelled", reason: message };
+    }
+    if (err.details?.field === "budget") {
+      return { status: "failed", code: "budget_exhausted", reason: message };
+    }
+  }
+  return { status: "failed", code: "failed", reason: message };
+}
 
 /**
  * The run-start half of F2: refuse before the task becomes `running`.
@@ -73,25 +141,28 @@ const tracer = trace.getTracer("agent-worker");
  * orchestrate job is single-attempt and a pending row would otherwise never run again.
  */
 export async function stopRunIfSwitched(input: {
-  storage: Pick<AgentTaskStorage, "update">;
+  storage: Pick<AgentTaskStorage, "failActive">;
   killSwitch: AgentKillSwitchGuard;
   orgId: string;
   taskId: string;
   registeredAgentId: string | null;
-}): Promise<AgentRunStop | null> {
+}): Promise<(AgentRunStop & { written: boolean }) | null> {
   const { storage, killSwitch, orgId, taskId, registeredAgentId } = input;
   let stop: AgentRunStop | null;
   try {
     stop = await killSwitch.check(orgId, registeredAgentId);
   } catch (err) {
     const reason = "the kill-switch state could not be read";
+    let written = false;
     try {
       // Fail closed and finite: record the refusal on the run, then stop. Nothing will retry this row.
-      await storage.update(orgId, taskId, {
-        status: "failed",
-        error: `Agent run not started: ${reason} (fail closed)`,
-        killSwitch: null,
-      });
+      written = Boolean(
+        await storage.failActive(orgId, taskId, {
+          status: "failed",
+          error: `Agent run not started: ${reason} (fail closed)`,
+          killSwitch: null,
+        }),
+      );
     } catch (writeCause) {
       noteSwallowed("agent.worker#kill-switch-fail-closed-write", writeCause);
     }
@@ -110,21 +181,24 @@ export async function stopRunIfSwitched(input: {
       scope: "tenant",
       agentId: null,
       reason: `${reason}${err instanceof Error ? `: ${err.message}` : ""}`,
+      written,
     };
   }
   if (!stop) return null;
 
-  await storage.update(orgId, taskId, {
-    status: "failed",
-    error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
-    killSwitch: stop.scope,
-  });
+  const written = Boolean(
+    await storage.failActive(orgId, taskId, {
+      status: "failed",
+      error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
+      killSwitch: stop.scope,
+    }),
+  );
   try {
     await killSwitch.auditBlocked({ orgId, stop, taskId, phase: "start" });
   } catch (auditCause) {
     noteSwallowed("agent.worker#kill-switch-blocked-audit", auditCause);
   }
-  return stop;
+  return { ...stop, written };
 }
 
 /**
@@ -191,19 +265,43 @@ export function startAgentWorker(
             span.setAttribute("agent.org_id", orgId);
             span.setAttribute("agent.type", type);
 
-            const row = await requireAgentTask(storage, orgId, taskId);
+            const initial = await requireAgentTask(storage, orgId, taskId);
+            if (initial.status !== "pending") {
+              span.setAttribute("agent.skipped_status", initial.status);
+              return;
+            }
 
-            // F2: the switch may have been flipped between enqueue and this claim. Refuse before `running` so the
-            // run state records a stop, not an execution that started and then failed.
+            // F2: the switch may have been flipped between enqueue and this claim. Refuse before
+            // `running` so the run state records a stop, not an execution that started and then
+            // failed. The write is a conditional active-status update, so a concurrent
+            // claim/completion wins and this worker only notifies when it actually won.
             const stop = await stopRunIfSwitched({
               storage,
               killSwitch: deps.killSwitch,
               orgId,
               taskId,
-              registeredAgentId: row.registeredAgentId,
+              registeredAgentId: initial.registeredAgentId,
             });
             if (stop) {
               span.setAttribute("agent.kill_switch", stop.scope);
+              if (stop.written) {
+                await notifyTaskTerminal(deps, {
+                  orgId,
+                  taskId,
+                  status: "failed",
+                  error: `Stopped by the ${stop.scope} kill switch${stop.reason ? `: ${stop.reason}` : ""}`,
+                  killSwitch: stop.scope,
+                });
+              }
+              return;
+            }
+
+            // AR-D1: an agent child has one job per attempt. The claim is an atomic
+            // `pending → running` UPDATE: of two duplicate jobs only one gets the row, so the
+            // loser must not run the same child a second time.
+            const row = await storage.claimPending(orgId, taskId);
+            if (!row) {
+              span.setAttribute("agent.skipped_status", "not-pending");
               return;
             }
 
@@ -215,7 +313,17 @@ export function startAgentWorker(
             const catalogue = registeredAgent
               ? agentCatalogueEntry(registeredAgent.agentType ?? registeredAgent.slug)
               : null;
-            const agentType = catalogue?.type ?? null;
+            const workflowMarker =
+              typeof input?.__workflow === "object" && input.__workflow !== null
+                ? (input.__workflow as Record<string, unknown>)
+                : null;
+            const inputAgentType =
+              typeof workflowMarker?.agentType === "string" ? workflowMarker.agentType.trim() : "";
+            // A workflow child names a catalogue type without a registration; the worker resolves
+            // the same catalogue entry the registry path uses, so its draft sink can record the type.
+            const agentType =
+              catalogue?.type ??
+              (inputAgentType ? (agentCatalogueEntry(inputAgentType)?.type ?? null) : null);
 
             // F1: a registered agent may only propose through a catalogue entry. A legacy agent with neither a type
             // nor a catalogue slug gets no sink — the tools then refuse to write anything, which is the deny.
@@ -249,7 +357,8 @@ export function startAgentWorker(
 
             const entity = AgentTask.fromDTO(row);
             entity.start();
-            await persistAgentTask(storage, orgId, entity);
+            // The claim already wrote `running` + heartbeat; only the STARTED event remains.
+            flushEvents(entity);
 
             // F4 §5.4, enforcement point 2: resolve this agent type's policy **once** at run start, record it on the
             // row, and hand the action ceiling to the executor. Resolving it once is what makes "what the console shows"
@@ -263,8 +372,32 @@ export function startAgentWorker(
             });
             if (!runPolicy.ok) {
               entity.fail(runPolicy.reason);
-              await persistAgentTask(storage, orgId, entity);
+              entity.output = {
+                ...(entity.output ?? {}),
+                __agentOutcome: {
+                  status: "failed",
+                  code: "budget_exhausted",
+                  reason: runPolicy.reason,
+                  finishedAt: new Date().toISOString(),
+                } satisfies AgentTaskOutcome,
+              };
+              const saved = await storage.updateRunning(orgId, taskId, {
+                status: "failed",
+                error: entity.error,
+                output: entity.output,
+              });
+              if (!saved) {
+                span.setAttribute("agent.skipped_status", "not-running");
+                return;
+              }
+              flushEvents(entity);
               span.setAttribute("agent.policy_blocked", agentType as string);
+              await notifyTaskTerminal(deps, {
+                orgId,
+                taskId,
+                status: "failed",
+                error: runPolicy.reason,
+              });
               return;
             }
             const agentPolicy = runPolicy.policy;
@@ -296,28 +429,86 @@ export function startAgentWorker(
                   allowedTools,
                 };
               }
+              // AR-D1: a workflow child names its catalogue type without a registration; the
+              // per-agent action ceiling still applies to it (the policy was resolved above).
+              if (agentPolicy) {
+                executorInput = { ...executorInput, actionCeiling: agentPolicy.actionsPerRun };
+              }
+              // The workflow child's reserved marker is written by the internal adapter (never by
+              // the HTTP route): it is the trusted agent type/allowlist for an unregistered child.
+              if (workflowMarker) {
+                if (Array.isArray(workflowMarker.allowedTools)) {
+                  executorInput = {
+                    ...executorInput,
+                    allowedTools: workflowMarker.allowedTools.filter(
+                      (tool): tool is string => typeof tool === "string",
+                    ),
+                  };
+                }
+                if (agentType) executorInput = { ...executorInput, agentType };
+              }
 
               const result = await executor.execute(orgId, type, prompt, executorInput, {
                 onProgress: async (partialOutput) => {
                   entity.setProgressOutput(partialOutput);
-                  await persistAgentTask(storage, orgId, entity);
+                  const saved = await storage.updateRunning(orgId, taskId, {
+                    output: entity.output,
+                  });
+                  if (!saved) {
+                    throw new DomainError("Agent run is no longer active", "AGENT_CANCELLED", 409);
+                  }
+                },
+                isCancelled: async () => {
+                  let current: AgentTaskDTO | null;
+                  try {
+                    current = await storage.findById(orgId, taskId);
+                  } catch (cause) {
+                    noteSwallowed("agent.worker#cancel-check", cause);
+                    return false;
+                  }
+                  return current?.status !== "running";
                 },
                 ...(draftSink ? { onDraft: draftSink } : {}),
               });
               span.setAttribute("agent.model", result.model);
               span.setAttribute("agent.tokens", result.tokens);
               entity.complete(result.output, result.model, result.tokens);
+              const outcome = {
+                ...completionOutcome(entity.output ?? {}),
+                finishedAt: new Date().toISOString(),
+              };
+              entity.output = {
+                ...(entity.output ?? {}),
+                __agentOutcome: outcome,
+              };
               // The run's spend outcome (SRV-EX-09): the ceiling stopped it, or the org crossed a threshold once this spend landed.
+              let usageBudgetState: AgentTaskDTO["usageBudgetState"] | undefined;
               if (deps.budget) {
                 const policy = await deps.budget.policy(orgId);
                 const stopReason = (result.output as { stoppedReason?: unknown }).stoppedReason;
                 const stopped = stopReason === "token_ceiling" || stopReason === "action_ceiling";
                 const spend = await storage.sumTokensSince(orgId, periodStart(new Date()));
-                await storage.update(orgId, taskId, {
-                  usageBudgetState: stopped ? "stopped" : budgetStateFor(spend, policy),
-                });
+                usageBudgetState = stopped ? "stopped" : budgetStateFor(spend, policy);
               }
-              await persistAgentTask(storage, orgId, entity);
+              const saved = await storage.updateRunning(orgId, taskId, {
+                status: "completed",
+                output: entity.output,
+                model: entity.model,
+                tokens: entity.tokens,
+                ...(usageBudgetState ? { usageBudgetState } : {}),
+              });
+              if (!saved) {
+                span.setAttribute("agent.skipped_status", "not-running");
+                return;
+              }
+              flushEvents(entity);
+              await notifyTaskTerminal(deps, {
+                orgId,
+                taskId,
+                status: "completed",
+                at: saved.updatedAt,
+                outcome,
+              });
               if (deps.onTaskCompleted) {
                 await deps.onTaskCompleted({
                   orgId,
@@ -339,9 +530,20 @@ export function startAgentWorker(
               // P1-3: a run parked for a human decision is not a failed run. The executor called
               // `parkForApproval` before throwing, so the row is `awaiting_approval`; overwriting it with `failed`
               // is what made park → approve → resume impossible.
-              const parked = await requireAgentTask(storage, orgId, taskId).catch(() => null);
-              if (parked?.status === "awaiting_approval") {
+              let current: AgentTaskDTO | null = null;
+              try {
+                current = await storage.findById(orgId, taskId);
+              } catch (cause) {
+                noteSwallowed("agent.worker#catch-status-read", cause);
+              }
+              if (current?.status === "awaiting_approval") {
                 span.setAttribute("agent.parked", true);
+                return;
+              }
+              if (current && current.status !== "running") {
+                // Cancelled/timed out (or otherwise terminal) while the executor was running: the
+                // winner owns the outcome; this worker must not overwrite it with `failed`.
+                span.setAttribute("agent.skipped_status", current.status);
                 return;
               }
 
@@ -363,8 +565,34 @@ export function startAgentWorker(
                 traceId,
                 error: rawMessage,
               });
-              entity.fail(humanizeAgentTaskErrorFromUnknown(err));
-              await persistAgentTask(storage, orgId, entity);
+              const humanized = humanizeAgentTaskErrorFromUnknown(err);
+              const outcome = {
+                ...failureOutcome(err, humanized),
+                finishedAt: new Date().toISOString(),
+              };
+              entity.output = {
+                ...(entity.output ?? {}),
+                __agentOutcome: outcome,
+              };
+              entity.fail(humanized);
+              const saved = await storage.updateRunning(orgId, taskId, {
+                status: "failed",
+                error: entity.error,
+                output: entity.output,
+              });
+              if (!saved) {
+                span.setAttribute("agent.skipped_status", "not-running");
+                return;
+              }
+              flushEvents(entity);
+              await notifyTaskTerminal(deps, {
+                orgId,
+                taskId,
+                status: "failed",
+                error: entity.error,
+                at: saved.updatedAt,
+                outcome,
+              });
             }
           } finally {
             span.end();

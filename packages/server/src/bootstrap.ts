@@ -2,6 +2,9 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
+import { createWorkflowAgentStep } from "./composition/agent-step";
+import { createAgentTaskCompletedHook } from "./composition/agent-task-notify";
+import { createAgentTerminalWakeHook } from "./composition/agent-wake";
 import { warmBootCaches } from "./composition/boot-warm";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { createFormContactPort } from "./composition/form-contact";
@@ -9,6 +12,7 @@ import { createCapabilityHandlerRunTree } from "./composition/run-tree";
 import { createRuntimeComposition } from "./composition/runtime";
 import { createSecretStore } from "./composition/secrets";
 import { mountSignupSurface } from "./composition/signup";
+import { createTraceStoreForServer } from "./composition/trace-store";
 import { deleteZitadelOrg } from "./composition/zitadel-org";
 import type { DomainEventName } from "./domain-events";
 import { createAgentDomain } from "./domains/agent";
@@ -17,7 +21,6 @@ import { createAgentRegistryStorage } from "./domains/agent/adapters/registry-po
 import { createCompositeAgentExecutor } from "./domains/agent/composite-executor";
 import { createLegacyAgentExecutor } from "./domains/agent/legacy-executor";
 import { createMastraExecutor } from "./domains/agent/mastra/executor";
-import { parseTaskNotify, taskNotifyVariables } from "./domains/agent/task-notify";
 import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
 import { createAIGenerationRoutes, createAIPipelineDomain } from "./domains/ai-generation";
 import { createAIGenerationStorage } from "./domains/ai-generation/adapters/postgres";
@@ -551,20 +554,15 @@ export async function createApp(): Promise<Hono> {
     documentAccess: storage,
     runTree: handlerRunTree,
     workerHooks: {
-      async onTaskCompleted({ orgId, type, prompt, input, output }) {
-        const notify = parseTaskNotify(input);
-        if (!notify) return;
-
-        const templateId = notify.templateId ?? "agent-task-complete";
-        await notifications.service.notify(orgId, {
-          trigger: templateId,
-          to: notify.to,
-          userId: notify.userId,
-          variables: taskNotifyVariables(type, prompt, output, notify),
-          idempotencyKey: notify.userId ? `agent-task:${type}:${notify.userId}` : undefined,
-        });
-      },
+      onTaskTerminal: createAgentTerminalWakeHook(),
+      onTaskCompleted: createAgentTaskCompletedHook(notifications.service.notify),
     },
+  });
+  const agentStep = createWorkflowAgentStep({
+    db,
+    taskService: agent.taskService,
+    taskStorage: agentTaskStorage,
+    drafts: agent.drafts,
   });
   app.route("/api/agents", agent.routes);
   setAgentIdentityResolver((orgId, zitadelAgentUserId) =>
@@ -849,6 +847,8 @@ export async function createApp(): Promise<Hono> {
     tokenAudit: workflowTokenAudit,
     documentAudit: workflowDefinitionAudit,
     runTree: handlerRunTree,
+    agentStep,
+    traces: createTraceStoreForServer(),
   });
   app.route("/api/workflows", workflows.routes);
 

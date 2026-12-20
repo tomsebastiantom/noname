@@ -65,6 +65,7 @@ describe("workflow store: claim fairness and retention", () => {
       due: 1,
       oldestWaitingAt: past,
       parkedOnChild: 0,
+      parkedOnAgent: 0,
     });
   });
 
@@ -80,6 +81,7 @@ describe("workflow store: claim fairness and retention", () => {
       due: 1,
       oldestWaitingAt: past,
       parkedOnChild: 0,
+      parkedOnAgent: 0,
     });
   });
 

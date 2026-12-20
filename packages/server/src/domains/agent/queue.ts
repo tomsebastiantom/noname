@@ -1,4 +1,5 @@
 import { DEFAULT_RETRY_POLICY, SINGLE_ATTEMPT_POLICY, toBullmqRetry } from "@noname/retry";
+import { context as otelContext, trace as otelTrace } from "@opentelemetry/api";
 import { closeBullmqQueue, getBullmqQueue } from "../../kernel/runtime/bullmq-queue";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
@@ -36,21 +37,50 @@ export interface EnqueueableAgentTask {
  */
 export async function enqueueAgentTask(task: EnqueueableAgentTask): Promise<void> {
   const queue = getAgentQueue();
-  await queue.add(
-    task.type,
-    {
-      taskId: task.id,
-      orgId: task.orgId,
-      type: task.type,
-      prompt: task.prompt,
-      input: task.input,
-      ...injectTraceCarrier(),
-    },
-    {
-      // An orchestrate call already has an answer; retrying it risks a duplicate generation, so it is single-attempt.
-      ...toBullmqRetry(task.type === "orchestrate" ? SINGLE_ATTEMPT_POLICY : DEFAULT_RETRY_POLICY),
-    },
-  );
+  const add = () =>
+    queue.add(
+      task.type,
+      {
+        taskId: task.id,
+        orgId: task.orgId,
+        type: task.type,
+        prompt: task.prompt,
+        input: task.input,
+        ...injectTraceCarrier(),
+      },
+      {
+        // An orchestrate call already has an answer; retrying it risks a duplicate generation, so it is single-attempt.
+        ...toBullmqRetry(
+          task.type === "orchestrate" ? SINGLE_ATTEMPT_POLICY : DEFAULT_RETRY_POLICY,
+        ),
+      },
+    );
+  // A re-enqueue (approval resume, pending-child replay) must resume the child's stored trace,
+  // not the current request's trace. The reserved marker is written only by internal callers.
+  const stored = traceFromTaskInput(task.input);
+  await (stored
+    ? otelContext.with(
+        otelTrace.setSpanContext(otelContext.active(), {
+          traceId: stored.traceId,
+          spanId: stored.spanId,
+          traceFlags: 1,
+          isRemote: false,
+        }),
+        add,
+      )
+    : add());
+}
+
+/** The workflow-child trace stored on the task input, when present and well-formed. */
+export function traceFromTaskInput(
+  input: Record<string, unknown>,
+): { traceId: string; spanId: string } | null {
+  const value = input.__workflowTrace;
+  if (typeof value !== "object" || value === null) return null;
+  const trace = value as Record<string, unknown>;
+  return typeof trace.traceId === "string" && typeof trace.spanId === "string"
+    ? { traceId: trace.traceId, spanId: trace.spanId }
+    : null;
 }
 
 export async function closeQueue(): Promise<void> {

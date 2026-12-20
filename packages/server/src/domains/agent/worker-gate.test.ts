@@ -10,7 +10,7 @@ import { stopRunIfSwitched } from "./worker";
  * single-attempt, so a thrown retry would leave the row pending forever.
  */
 function storage() {
-  return { update: vi.fn(async () => ({}) as never) };
+  return { failActive: vi.fn(async () => ({}) as never) };
 }
 
 describe("stopRunIfSwitched", () => {
@@ -33,7 +33,7 @@ describe("stopRunIfSwitched", () => {
     });
 
     expect(stop).toMatchObject({ scope: "agent" });
-    expect(db.update).toHaveBeenCalledWith("org-1", "task-1", {
+    expect(db.failActive).toHaveBeenCalledWith("org-1", "task-1", {
       status: "failed",
       error: "Stopped by the agent kill switch: paused",
       killSwitch: "agent",
@@ -57,7 +57,7 @@ describe("stopRunIfSwitched", () => {
     });
 
     expect(stop).toBeNull();
-    expect(db.update).not.toHaveBeenCalled();
+    expect(db.failActive).not.toHaveBeenCalled();
   });
 
   it("fails closed and terminal when the switch cannot be read", async () => {
@@ -78,7 +78,7 @@ describe("stopRunIfSwitched", () => {
 
     // Not started, and not retried: the row carries the reason, the refusal is audited.
     expect(stop).toMatchObject({ scope: "tenant" });
-    expect(db.update).toHaveBeenCalledWith("org-1", "task-1", {
+    expect(db.failActive).toHaveBeenCalledWith("org-1", "task-1", {
       status: "failed",
       error: expect.stringMatching(/could not be read \(fail closed\)/),
       killSwitch: null,

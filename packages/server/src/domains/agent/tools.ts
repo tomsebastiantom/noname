@@ -11,6 +11,8 @@ export type AgentDraftSink = (proposal: AgentDraftProposal) => Promise<{ id: str
 
 export interface AgentExecuteOptions {
   onProgress?: (output: Record<string, unknown>) => Promise<void>;
+  /** AR-D1: re-read the task row at a step boundary; a cancelled/timed-out run must stop. */
+  isCancelled?: () => Promise<boolean>;
   /**
    * Report an agent-authored change as a draft (F1).
    *

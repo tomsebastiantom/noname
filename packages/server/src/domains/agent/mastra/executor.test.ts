@@ -250,4 +250,70 @@ describe("createMastraExecutor", () => {
     // Both behaviours, asserted: the same spend and different policy produce different outcomes.
     await expect(options.onStepFinish?.()).resolves.toBeUndefined();
   });
+
+  it("consumes a rejected guarded tool as a typed terminal outcome before any model call", async () => {
+    const executor = createMastraExecutor({
+      ...baseExecutorDeps(vi.fn()),
+      approvals: {
+        approvedTools: vi.fn(async () => []),
+        rejectedTools: vi.fn(async () => ["generateLayoutDraft"]),
+      },
+    });
+    await expect(
+      executor.execute("org-1", "orchestrate", "Draft", {
+        taskId: "task-1",
+        allowedTools: ["generateLayoutDraft"],
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_APPROVAL_REJECTED" });
+    expect(generateMock).not.toHaveBeenCalled();
+  });
+
+  it("stops at a step boundary when the task row is no longer running", async () => {
+    const executor = createMastraExecutor(baseExecutorDeps(vi.fn()));
+    await expect(
+      executor.execute(
+        "org-1",
+        "orchestrate",
+        "Draft",
+        { taskId: "task-1", allowedTools: ["generateLayoutDraft"] },
+        { isCancelled: async () => true },
+      ),
+    ).rejects.toMatchObject({ code: "AGENT_CANCELLED" });
+    expect(generateMock).not.toHaveBeenCalled();
+  });
+
+  it("aborts instead of parking when a concurrent cancel/timeout won the park CAS", async () => {
+    const executor = createMastraExecutor({
+      ...baseExecutorDeps(vi.fn()),
+      approvals: { approvedTools: vi.fn(async () => []) },
+      taskStatus: { parkForApproval: vi.fn(async () => false) },
+    });
+    await expect(
+      executor.execute("org-1", "orchestrate", "Draft", {
+        taskId: "task-1",
+        allowedTools: ["generateLayoutDraft"],
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_CANCELLED" });
+    expect(generateMock).not.toHaveBeenCalled();
+  });
+
+  it("re-reads a rejection recorded during setup immediately before parking", async () => {
+    const parkForApproval = vi.fn(async () => true);
+    const rejectedTools = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(["generateLayoutDraft"]);
+    const executor = createMastraExecutor({
+      ...baseExecutorDeps(vi.fn()),
+      approvals: { approvedTools: vi.fn(async () => []), rejectedTools },
+      taskStatus: { parkForApproval },
+    });
+    await expect(
+      executor.execute("org-1", "orchestrate", "Draft", {
+        taskId: "task-1",
+        allowedTools: ["generateLayoutDraft"],
+      }),
+    ).rejects.toMatchObject({ code: "AGENT_APPROVAL_REJECTED" });
+    expect(parkForApproval).not.toHaveBeenCalled();
+  });
 });

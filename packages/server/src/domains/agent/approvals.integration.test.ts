@@ -94,7 +94,8 @@ describe.skipIf(!databaseUrl)("agent tool approvals against a real database", ()
       id: parked,
       orgId: ORG,
       type: "orchestrate",
-      status: "pending",
+      // The real worker claims the row before the executor parks it for approval.
+      status: "running",
       prompt: "parked acceptance",
       input: {},
     });

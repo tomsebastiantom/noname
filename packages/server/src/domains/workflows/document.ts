@@ -1,3 +1,4 @@
+import { agentCatalogueEntry } from "@noname/contracts";
 import { z } from "zod";
 import { validateTransformExpression } from "./expressions";
 
@@ -256,6 +257,45 @@ const workflowParameters = z.strictObject({
   input: z.record(z.string().min(1).max(128), z.unknown()).optional(),
 });
 
+/**
+ * A bounded agent run delegated to the agent runtime (AR-D1).
+ *
+ * The workflow runner never runs a model loop: it creates or reuses one real agent-task child for
+ * `(workflowRunId, stepId)`, parks the parent on it, and relies on the child's terminal transition
+ * to wake the parent. The prompt can be literal or a data reference into `{ input, facts }`; the
+ * child's static input can also come from a reference. `outputMapping` is a pure JSONata mapping
+ * over `{ facts, input, result }` where `result` is `{ runId, output, draftIds }`.
+ */
+const agentPromptSchema = z.union([
+  z.string().min(1).max(4_000),
+  z.strictObject({ from: z.string().regex(FACT_PATH_RE).max(128) }),
+]);
+
+const agentParameters = z.strictObject({
+  /** The typed catalogue agent to run (`site_builder`, `localization`, …). */
+  agentType: z.string().min(1).max(64),
+  /** The prompt text, or a dot path into `{ input, facts }` resolving to one. */
+  prompt: agentPromptSchema,
+  /** Static input for the child; merged under `inputFrom` (this object wins). */
+  input: z.record(z.string().min(1).max(64), z.unknown()).optional(),
+  /** Dot path into `{ input, facts }` resolving to an input object. */
+  inputFrom: z.string().regex(FACT_PATH_RE).max(128).optional(),
+  /** Optional JSONata mapping of the child result (scope `{ facts, input, result }`). */
+  outputMapping: z.string().min(1).max(WORKFLOW_LIMITS.maxExpressionLength).optional(),
+  /** Parent-side deadline; also the approval deadline for the child. */
+  timeout: durationSchema.optional(),
+  /**
+   * Opt-in to an automatic retry after a **started child** failed: each retry gets a new child and
+   * a new reservation. Without it a started child is never re-run by the parent.
+   */
+  retryAfterFailure: z.boolean().optional(),
+  /**
+   * On approval denial / approval timeout, continue with a typed outcome fact
+   * `{ outcome: "denied" | "timed_out", reason }` instead of failing.
+   */
+  continueOnDenial: z.boolean().optional(),
+});
+
 const stepModifiers = {
   retry: workflowRetrySchema.optional(),
   catch: targetSchema.optional(),
@@ -400,6 +440,12 @@ const STEP_VARIANTS = [
     blocking: false,
     allowsNext: true,
   }),
+  defineStep("agent", agentParameters, stepBase, {
+    summary:
+      "Delegate one bounded agent run to the agent runtime; the parent parks on the real agent child and advances when that child reaches a terminal state.",
+    blocking: true,
+    allowsNext: true,
+  }),
   defineStep("export", exportParameters, stepBase, {
     summary:
       "Create a report export (dataset + declared filters) and put its id, link and row count into facts for a later send.",
@@ -498,7 +544,9 @@ export type WorkflowIssueCode =
   | "feature_not_yet"
   | "inline_driver_cannot_block"
   /** A `workflow` step names a workflow id that does not exist in this workspace. */
-  | "unknown_workflow_reference";
+  | "unknown_workflow_reference"
+  /** An `agent` step names a catalogue agent type that does not exist. */
+  | "unknown_agent_type";
 
 export interface WorkflowIssue {
   code: WorkflowIssueCode;
@@ -756,6 +804,9 @@ export function validateWorkflowDocument(
     if (step.kind === "await" && isPlainObject(step.params)) {
       durations.push({ path: `steps[${index}].params.timeout`, value: step.params.timeout });
     }
+    if (step.kind === "agent" && isPlainObject(step.params)) {
+      durations.push({ path: `steps[${index}].params.timeout`, value: step.params.timeout });
+    }
     for (const duration of durations) {
       if (!isPlainObject(duration.value)) continue;
       const units = Object.keys(duration.value);
@@ -887,6 +938,34 @@ export function validateWorkflowDocument(
           code: "unknown_workflow_reference",
           path: `steps[${index}].params.workflowId`,
           message: `No workflow with id "${step.params.workflowId}" exists in this workspace; pick an existing workflow.`,
+        });
+      }
+    }
+
+    if (step.kind === "agent") {
+      if (!agentCatalogueEntry(step.params.agentType)) {
+        issues.push({
+          code: "unknown_agent_type",
+          path: `steps[${index}].params.agentType`,
+          message: `Unknown agent type "${step.params.agentType}"; pick a catalogue agent type.`,
+        });
+      }
+      if (step.params.outputMapping) {
+        const problem = validateTransformExpression(step.params.outputMapping);
+        if (problem) {
+          issues.push({
+            code: "invalid_value",
+            path: `steps[${index}].params.outputMapping`,
+            message: problem,
+          });
+        }
+      }
+      if (step.params.retryAfterFailure === true && (step.retry?.attempts ?? 1) < 2) {
+        issues.push({
+          code: "invalid_value",
+          path: `steps[${index}].retryAfterFailure`,
+          message:
+            "retryAfterFailure needs `retry.attempts` greater than 1; otherwise there is no explicit retry to opt into.",
         });
       }
     }

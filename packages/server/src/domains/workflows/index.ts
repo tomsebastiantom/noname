@@ -1,11 +1,13 @@
 import type { EventSubscriber } from "../../kernel/runtime/event-bus";
 import type { HandlerRunTree } from "../run-tree/handler";
+import type { TraceStore } from "../traces";
 import type { WorkflowDocumentAudit } from "./definition-audit";
 import { startWorkflowDeliveryCallback } from "./delivery-callback";
 import { enqueueWorkflowAdvance } from "./event-queue";
 import { startWorkflowEventWorker } from "./event-worker";
 import { createWorkflowsRoutes } from "./http/api";
 import type {
+  AgentStepHandler,
   ExportExpiryHandler,
   ExportHandler,
   StateMachineRetirementBlastRadiusPort,
@@ -16,6 +18,24 @@ import { createWorkflowService, type WorkflowService, type WorkflowServiceDeps }
 import type { WorkflowTokenAudit } from "./token-audit";
 import type { WorkflowTokenService } from "./token-service";
 
+export {
+  AGENT_LINK_FACT,
+  type AgentChildOutcome,
+  type AgentChildOutcomeCode,
+  type AgentLink,
+  type AgentLinkRead,
+  agentLinks,
+  agentStepChildRunId,
+  classifyAgentChildOutcome,
+  dropAgentLink,
+  isTerminalAgentChildStatus,
+  RUN_TRACE_FACT,
+  readAgentLink,
+  readRunTrace,
+  type WorkflowRunTrace,
+  withAgentLink,
+  withRunTrace,
+} from "./agent-step";
 export { canonicalJson, fingerprintOf } from "./canonical";
 export type {
   WorkflowCapabilities,
@@ -185,6 +205,14 @@ export {
 export { createMemoryWorkflowStore } from "./memory-store";
 export { type CommsNotifyFn, createWorkflowNotifyPort } from "./notify-port";
 export type {
+  AgentChildTerminalOutcome,
+  AgentChildTerminalOutcomeCode,
+  AgentStepCancelRequest,
+  AgentStepChild,
+  AgentStepChildStatus,
+  AgentStepHandler,
+  AgentStepSettleRequest,
+  AgentStepStartRequest,
   AwaitedEvent,
   CreateDocumentInput,
   CreateRunInput,
@@ -272,6 +300,10 @@ export interface WorkflowsDomainOptions {
   export?: ExportHandler;
   /** Injected by composition: how a skipped send withdraws the export it carried (REPORTS-001 §8 rule 3). */
   exportExpiry?: ExportExpiryHandler;
+  /** AR-D1: how an `agent` step reaches the real agent runtime. Absent means the step refuses. */
+  agentStep?: AgentStepHandler;
+  /** Optional E1 trace store for workflow step/wake spans. */
+  traces?: TraceStore;
   /**
    * The event bus subscription seam, so a provider delivery callback can resolve an `await` (COMMS-005 §3).
    * Absent means only the `POST /events` intake exists — said rather than silently missing.
@@ -320,6 +352,8 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ...(options.now ? { now: options.now } : {}),
     ...(options.export ? { export: options.export } : {}),
     ...(options.exportExpiry ? { exportExpiry: options.exportExpiry } : {}),
+    ...(options.agentStep ? { agentStep: options.agentStep } : {}),
+    ...(options.traces ? { traces: options.traces } : {}),
     ...(options.stateMachineInstances
       ? { stateMachineInstances: options.stateMachineInstances }
       : {}),

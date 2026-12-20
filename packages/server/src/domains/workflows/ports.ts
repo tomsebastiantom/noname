@@ -1,5 +1,6 @@
 import type { PermissionName } from "@noname/auth";
 import type { CommsSkipReason } from "../notifications/skip-reasons";
+import type { TraceContext } from "../traces";
 import type { WorkflowDocument, WorkflowDriver } from "./document";
 
 /** RFC-WORKFLOW-002 §2. `waiting` is the only state the scanner looks at. */
@@ -385,6 +386,8 @@ export interface WorkflowRunStore {
     due: number;
     oldestWaitingAt: Date | null;
     parkedOnChild: number;
+    /** Waiting runs parked on an agent child (AR-D1), kept separate from the workflow-child count. */
+    parkedOnAgent: number;
   }>;
   /** Delete terminal runs (and their events) finished before `cutoff`. Bounded per call. */
   purgeFinishedBefore(cutoff: Date, limit: number): Promise<{ runs: number; events: number }>;
@@ -406,6 +409,12 @@ export interface WorkflowRunStore {
    * longer exists is returned too: the parent must fail with a named reason, not wait forever.
    */
   listParkedParentsOfTerminalChildren(limit: number): Promise<WorkflowRunRow[]>;
+  /**
+   * Waiting runs parked on an agent child with no deadline (AR-D1). The store cannot see
+   * `agent_tasks`; the service re-reads each linked child through the agent-step port and settles
+   * only terminal/gone children through the same `claimRun` CAS as the push wake.
+   */
+  listParkedAgentParents(limit: number): Promise<WorkflowRunRow[]>;
 
   /** Appends one event, assigning the next sequence number for the run inside the store. */
   appendEvent(
@@ -523,6 +532,110 @@ export interface SubWorkflowResult {
 }
 
 export type SubWorkflowHandler = (request: SubWorkflowRequest) => Promise<SubWorkflowResult>;
+
+/* -------------------------------------------------------------------------------------------------
+ * AR-D1 — the agent step's delegation seam
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * The child state the workflow needs. It is deliberately a projection of the real `agent_tasks`
+ * row, not a second agent model: the agent domain owns creation, approvals and execution.
+ */
+export type AgentStepChildStatus =
+  | "pending"
+  | "running"
+  | "awaiting_approval"
+  | "completed"
+  | "failed"
+  | "approved"
+  | "rejected";
+
+export interface AgentStepChild {
+  /** The real agent task id (also the A1 run id). `null` only for `missing`. */
+  runId: string | null;
+  status: AgentStepChildStatus | "missing";
+  output: Record<string, unknown> | null;
+  error: string | null;
+  /** Drafts proposed by this child (ids only; the draft store owns detail). */
+  draftIds: string[];
+  killSwitch?: "tenant" | "agent" | null;
+  tokens?: number | null;
+  /** The trace context stored on the child input, when one was created with it. */
+  trace?: TraceContext | null;
+  /** When the child row was last written; used to reject a terminal write after the step deadline. */
+  updatedAt?: Date | string | null;
+  /** The child's typed terminal outcome (never inferred from free-text error bodies). */
+  outcome?: AgentChildTerminalOutcome | null;
+}
+
+export type AgentChildTerminalOutcomeCode =
+  | "completed"
+  | "failed"
+  | "approval_rejected"
+  | "approval_timeout"
+  | "cancelled"
+  | "timeout"
+  | "budget_exhausted"
+  | "killed"
+  | "max_steps"
+  | "action_ceiling";
+
+export interface AgentChildTerminalOutcome {
+  status: "completed" | "failed";
+  code: AgentChildTerminalOutcomeCode;
+  reason?: string | null;
+  stoppedReason?: string | null;
+  /** The child's real terminal instant, used for the deadline comparison. */
+  finishedAt?: string | null;
+}
+
+export interface AgentStepStartRequest {
+  orgId: string;
+  parentRunId: string;
+  stepId: string;
+  /** Deterministic child run id for `(orgId, parentRunId, stepId, attempt)`. */
+  childRunId: string;
+  attempt: number;
+  agentType: string;
+  prompt: string;
+  input: Record<string, unknown>;
+  /** The parent run's recorded permissions (kernel + vertical). */
+  actorPermissions: readonly string[];
+  /** One TraceContext for the workflow step → child → wake chain. */
+  trace: TraceContext;
+}
+
+export interface AgentStepSettleRequest {
+  orgId: string;
+  parentRunId: string;
+  stepId: string;
+  childRunId: string;
+}
+
+export interface AgentStepCancelRequest {
+  orgId: string;
+  parentRunId: string;
+  stepId: string;
+  childRunId: string;
+  /** A typed prefix + reason written to the child's error (`cancelled: …` / `approval_timeout: …`). */
+  error: string;
+}
+
+/**
+ * How the workflow domain reaches the agent domain without importing its store or running its
+ * loop. Composition supplies the production implementation; tests supply a deterministic fake.
+ *
+ * `start` is **find-or-create**: an existing child for the deterministic id is returned, never a
+ * second one. `settle` validates that the child belongs to `(parentRunId, stepId)` before reading
+ * it and never creates anything.
+ */
+export interface AgentStepHandler {
+  start(request: AgentStepStartRequest): Promise<AgentStepChild>;
+  settle(request: AgentStepSettleRequest): Promise<AgentStepChild>;
+  cancel(request: AgentStepCancelRequest): Promise<void>;
+  /** The workflow parent of an agent child, read from the shared run tree, or null. */
+  parentOf(orgId: string, childRunId: string): Promise<string | null>;
+}
 
 /**
  * The reports seam (RFC-REPORTS-001 §8). The runner does not import the reports domain; the service

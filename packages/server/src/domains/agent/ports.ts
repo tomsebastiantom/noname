@@ -26,6 +26,29 @@ export type AgentTaskStatus =
   | "approved"
   | "rejected";
 
+/** Typed terminal outcome recorded on the task output (AR-D1). No free-text classification. */
+export type AgentTaskOutcomeCode =
+  | "completed"
+  | "failed"
+  | "approval_rejected"
+  | "approval_timeout"
+  | "cancelled"
+  | "timeout"
+  | "budget_exhausted"
+  | "killed"
+  | "max_steps"
+  | "action_ceiling";
+
+export interface AgentTaskOutcome {
+  status: "completed" | "failed";
+  code: AgentTaskOutcomeCode;
+  reason?: string | null;
+  /** The executor's structured stop reason when it stopped by one (token/action/steps). */
+  stoppedReason?: string | null;
+  /** The real terminal instant (immutable; later review edits to `updatedAt` do not move it). */
+  finishedAt?: string | null;
+}
+
 export interface AgentTaskDTO {
   id: string;
   orgId: string;
@@ -56,6 +79,29 @@ export interface CreateAgentTaskInput {
   prompt: string;
   input?: Record<string, unknown>;
   registeredAgentId?: string | null;
+  /**
+   * AR-D1: a workflow agent-step child is created with a deterministic id so a retried dispatch
+   * finds the same child instead of creating a second one.
+   */
+  id?: string;
+  /** AR-D1: the workflow run that owns this agent child. */
+  parentRunId?: string | null;
+  /** AR-D1: the catalogue agent type the workflow step named (no registration required). */
+  agentType?: string | null;
+  /** AR-D1: the child's tool allowlist (the catalogue ceiling ∩ any registration). */
+  allowedTools?: readonly string[];
+  /**
+   * AR-D1: the parent run's recorded permissions for the child's authority snapshot. The child
+   * grant can only narrow the parent's snapshot; this never replaces the A1 intersection.
+   */
+  runPermissions?: readonly string[];
+  /** AR-D1: the delegating user inherited from the parent run (null for engine/token starts). */
+  delegatorUserId?: string | null;
+  /**
+   * AR-D1 reconciliation: the run-tree child row + envelope already exist (created by a previous
+   * attempt that failed before the task insert). Skip `runTree.create` and only insert the task.
+   */
+  runRefAlreadyCreated?: boolean;
 }
 
 export interface AgentTaskFilters {
@@ -99,6 +145,26 @@ export interface AgentTaskStorage {
   ): Promise<AgentTaskListRow[]>;
   update(orgId: string, id: string, patch: Partial<AgentTaskDTO>): Promise<AgentTaskDTO>;
   /**
+   * AR-D1/SRV: atomically claim a pending task for this worker (`pending → running`) and
+   * start its heartbeat. Returns null when another worker already claimed it or it is terminal.
+   */
+  claimPending(orgId: string, id: string): Promise<AgentTaskDTO | null>;
+  /**
+   * CAS update while the task is still `running` (`... WHERE status = 'running'`). A worker
+   * completion/failure loses to a concurrent cancel/timeout and must not overwrite its outcome.
+   */
+  updateRunning(
+    orgId: string,
+    id: string,
+    patch: Partial<AgentTaskDTO>,
+  ): Promise<AgentTaskDTO | null>;
+  /**
+   * AR-D1/F2: conditional stop for an active task (`status IN ('pending','running')`). A
+   * concurrent claim/completion wins over the stop; only a returned row means this writer won
+   * and may notify.
+   */
+  failActive(orgId: string, id: string, patch: Partial<AgentTaskDTO>): Promise<AgentTaskDTO | null>;
+  /**
    * Record that a running task is still being worked on (SRV-EX-01).
    *
    * Without a heartbeat a task whose worker died is indistinguishable from a slow one, so nothing may safely claim it again.
@@ -132,10 +198,24 @@ export interface AgentTaskStorage {
    * prevent. The type is a property of the registration, so this is one join, not a stored duplicate.
    */
   sumTokensSinceForAgentType(orgId: string, since: Date, agentType: string): Promise<number>;
-  /** Park a run that is waiting for a human decision about these tools (SRV-EX-08). */
-  parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<void>;
+  /**
+   * Park a running run that is waiting for a human decision about these tools (SRV-EX-08).
+   * CAS `running → awaiting_approval`; returns false when the run was cancelled/timed out
+   * concurrently (the caller must stop, not park).
+   */
+  parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<boolean>;
   /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */
   resumeFromApproval(orgId: string, taskId: string): Promise<AgentTaskDTO | null>;
+  /**
+   * AR-D1: terminalize a still-active agent child with a typed error, CAS-style. Returns null when
+   * the child is already terminal, so a timeout/cancel cannot overwrite a completed run.
+   */
+  cancelActive(
+    orgId: string,
+    taskId: string,
+    error: string,
+    outcome?: AgentTaskOutcome,
+  ): Promise<AgentTaskDTO | null>;
   /** The tool names a person has approved for this run — exactly what the executor may use. */
   approvedTools(orgId: string, taskId: string): Promise<string[]>;
   /**

@@ -434,6 +434,7 @@ async function mastraMockObservation(
     taskStatus: {
       async parkForApproval(_orgId, _taskId, tools) {
         parkedTools = [...tools];
+        return true;
       },
     },
   };

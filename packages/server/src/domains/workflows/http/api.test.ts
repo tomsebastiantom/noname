@@ -108,6 +108,7 @@ describe("workflow contract routes (P0)", () => {
       "switch",
       "foreach",
       "workflow",
+      "agent",
       "export",
       "end",
     ]);

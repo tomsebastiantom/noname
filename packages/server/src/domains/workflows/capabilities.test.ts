@@ -63,11 +63,11 @@ describe("workflow capability manifest (P0 drift gate)", () => {
     }
   });
 
-  it("marks only wait and await as blocking, and the inline driver forbids exactly those", () => {
+  it("marks wait, await and agent as blocking, and the inline driver forbids exactly those", () => {
     const blocking = manifest.steps.filter((step) => step.blocking).map((step) => step.type);
-    expect(blocking).toEqual(["wait", "await"]);
+    expect(blocking).toEqual(["wait", "await", "agent"]);
     const inline = manifest.drivers.find((driver) => driver.id === "inline");
-    expect(inline?.forbids).toEqual(["wait", "await"]);
+    expect(inline?.forbids).toEqual(["wait", "await", "agent"]);
   });
 
   it("publishes allowsNext only where the validator accepts an explicit next", () => {
@@ -83,6 +83,7 @@ describe("workflow capability manifest (P0 drift gate)", () => {
       switch: false,
       foreach: false,
       workflow: true,
+      agent: true,
       export: true,
       end: false,
     });

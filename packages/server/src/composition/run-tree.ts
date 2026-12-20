@@ -46,7 +46,12 @@ export function createCapabilityHandlerRunTree(input: {
             permissions,
             channel,
           })
-        : capabilityRunAuthority(input.registry, { permissions, channel }),
+        : workflowRunAuthorityInput({
+            registry: input.registry,
+            agentCapabilities,
+            permissions,
+            channel,
+          }),
     budget: async ({ orgId, kind, agentType }) => {
       const settings = await input.tenantSettings.get(orgId);
       const orgPolicy = resolveBudgetPolicy(settings?.agentBudget ?? null);
@@ -60,6 +65,37 @@ export function createCapabilityHandlerRunTree(input: {
           : orgPolicy.runCeiling;
       return { tokenLimit };
     },
+  });
+}
+
+/**
+ * AR-D1 delegation for workflow runs.
+ *
+ * A workflow run's snapshot is the ceiling delegated to the agent children it may start. The
+ * first-slice internal capabilities are not in the global transport registry (B2 keeps them out
+ * of HTTP/MCP), so a workflow root that only saw the global catalogue could never pass
+ * `site_builder`/`localization` capabilities to its children — A1's child intersection would
+ * subtract them. The workflow run therefore carries the internal catalogue names as an explicit
+ * delegation; the agent child still intersects them with its own type allowlist, user
+ * permissions and channel. The workflow runner itself never invokes a capability.
+ */
+export function workflowRunAuthorityInput(input: {
+  registry: CapabilityRegistry;
+  agentCapabilities?: CapabilityRegistry;
+  permissions: readonly string[];
+  channel: RunChannel;
+}): RunAuthorityInput {
+  if (!input.agentCapabilities) {
+    return capabilityRunAuthority(input.registry, {
+      permissions: input.permissions,
+      channel: input.channel,
+    });
+  }
+  const combined = combineCapabilityRegistries(input.registry, input.agentCapabilities);
+  return capabilityRunAuthority(combined, {
+    permissions: input.permissions,
+    channel: input.channel,
+    grantCapabilities: [...input.registry.names(), ...input.agentCapabilities.names()],
   });
 }
 
@@ -89,9 +125,19 @@ export function agentRunAuthorityInput(input: {
     input.allowedTools !== undefined
       ? firstSliceCapabilityNamesForToolIds(input.allowedTools)
       : firstSliceCapabilityNamesForAgentType(input.agentType ?? null);
-  return capabilityRunAuthority(combined, {
+  const base = capabilityRunAuthority(combined, {
     permissions: input.permissions,
     channel: input.channel,
     grantCapabilities: [...input.registry.names(), ...internalNames],
   });
+  // The combined authority view carries every internal capability; only the names allowed for
+  // this agent belong in its catalogue and channel. A child agent intersects its parent's snapshot
+  // with this catalogue, so leaving the full internal catalogue here would let a child inherit
+  // another agent type's capabilities from the parent.
+  const allowed = new Set([...input.registry.names(), ...internalNames]);
+  return {
+    ...base,
+    catalogueCapabilities: base.catalogueCapabilities.filter((name) => allowed.has(name)),
+    channelCapabilities: base.channelCapabilities.filter((name) => allowed.has(name)),
+  };
 }

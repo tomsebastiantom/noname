@@ -1,5 +1,5 @@
-import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { CursorCodec } from "../../../../kernel/http/pagination";
+import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentDraftService } from "../../draft/service";
 import type { AgentKillSwitchService } from "../../kill-switch/service";
 import type { AgentService, AgentTaskStorage } from "../../ports";
