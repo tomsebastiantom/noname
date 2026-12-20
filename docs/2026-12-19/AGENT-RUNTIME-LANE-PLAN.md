@@ -23,10 +23,10 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 |---|---|---|---|---|---|
 | **AR-A1** | A | Shared run tree, authority snapshot, budget envelopes: contract types, migration, helpers (`createRunRef`, grant derivation/snapshot, budget reserve/consume/release), tests | new shared run module, `agent` schema/adapter for run refs/actor, `workflows` schema for root/depth/actor fields, migration + meta, relevant tests | — | **BUILT (walk owed — W-AR-A1/shared Postgres)**; merged at `76cc0935`; ephemeral PG 24/24; full tests 6527 pass; `pnpm verify` blocked by pre-existing check:contracts |
 | **AR-B1** | B | Capability contract + `invokeCapability` actor/run context; wire run-tree creation into pre-existing workflow start and agent task creation (real user permissions/catalogue/channel); capability test seam | capabilities domain/registry/invoke/audit, verticals capability types, workflows start/nested create, agent task create/adapters, bootstrap/DI, run-tree, tests | AR-A1 | **BUILT (walk owed — W-AR-B1/shared Postgres)**; merged `74b59c59`; ephemeral PG 43/43; full test 6643 pass |
-| AR-B2 | B | First-slice capabilities: convert the tools needed by `site_builder` + `localization` to domain-owned capability definitions; capability-derived Mastra tool adapter (no hand-written parallel tool path); tests | capabilities/verticals definitions for documents/layout/content/translation + agent tool adapter, tests | AR-B1 | OPEN (blocked; wave 2/3) |
+| **AR-B2** | B | First-slice capabilities: convert the tools needed by `site_builder` + `localization` to domain-owned capability definitions; capability-derived Mastra tool adapter (no hand-written parallel tool path); tests | capabilities/verticals definitions for documents/layout/content/translation + agent tool adapter, tests | AR-B1 | **OPEN (wave 3, lane L66)** |
 | AR-B3 | B | External connection identity + explicit per-user grant + connection-filtered `tools/list` + revocation tests | capabilities/mcp/auth-facing tables + routes, tests | AR-B1, AR-B2 | OPEN (blocked; must pass before any new MCP exposure) |
 | **AR-E1** | E | One trace store: ClickHouse observations tables + Postgres refs if needed; trace context API (run/step/model/tool/approval spans); write path; retention/redaction contract; tests | new trace module, ClickHouse migrations/adapters, telemetry wiring, tests | AR-A1 | **BUILT (walk owed — W-AR-E1/shared ClickHouse)**; merged `945716ca`; traces 73 tests; full test 6643 pass |
-| AR-E2 | E | Golden eval harness: corpus layout, fixture mode, live mode adapter, outcome assertions, metrics; CI fixture invocation | agent eval harness/corpus/tests, CI config | AR-E1, AR-B1 | OPEN (blocked) |
+| **AR-E2** | E | Standalone golden eval harness: versioned corpus, fixture mode, live-mode adapter, outcome assertions, metrics, own result store + CI fixture invocation | new agent-eval module/corpus/result store/ClickHouse migration, tests, CI config | AR-E1, AR-B1 | **OPEN (wave 3, lane L67)** |
 | AR-D1 | D | Workflow `agent` step + explicit wake/resume + existing approvals + trace propagation, idempotent child find-or-create; tests from research D-1…D-8 | `domains/workflows` step grammar/runner/ports, workflow <-> agent wake integration, tests | AR-A1, AR-B1 | OPEN (blocked) |
 | AR-C1 | C | Model gateway (AI SDK provider adapter) + native loop behind `AgentExecutor`; stop causes, tool dispatch via capabilities, budgets, trace; fixture tests | agent runtime/gateway/loop module, agent worker/executor wiring, tests | AR-A1, AR-B1, AR-E1 | OPEN (blocked) |
 | AR-C2 | C | Eval parity Mastra vs native loop; switch and remove `@mastra/core` | agent domain tool adapters/wiring, tests | AR-C1, AR-D1 (eval slice) | OPEN (blocked) |
@@ -37,6 +37,11 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 wiring vs trace module/ClickHouse). Do not jump to C/D before A/B/E foundations are merged and
 reviewed. After wave 2, re-plan from evidence: first-slice capabilities B2, external grants B3,
 golden eval E2, then D1/C1.
+
+**Wave 3 = AR-B2 (lane L66) + AR-E2 (lane L67) in parallel** — B2 owns the first-slice agent
+tool conversion/adapter; E2 owns the new standalone agent-eval module + its own ClickHouse result
+table. Disjoint files: do not edit each other's areas. D1/C1 follow B2; B3 stays blocked until
+external exposure enforcement is scheduled (never expose internal-only capabilities before then).
 
 ### Wave 2 briefs (2026-12-19)
 
@@ -65,6 +70,50 @@ large payload refs instead of inline blobs, redaction/retention policy fields; t
 the agent loop/executor/worker/tool calls yet (C/D will call the module), do not touch capabilities,
 workflows or agent schema; keep changes in new trace module + ClickHouse migrations + its tests/
 contract + ledger `docs/progress/L65.md`. Do not modify the release eval domain or Evidence. 
+
+### Wave 3 briefs (2026-12-19)
+
+**AR-B2 (first-slice capabilities — site_builder + localization).** Read the B1 contract
+(`docs/2026-12-19/AR-B1-CAPABILITY-CONTEXT-CONTRACT.md`), research synthesis C-9, existing agent
+tool modules (`mastra/tools/agents/site-builder.ts`, `localization.ts`, `read-tools.ts`,
+`draft-tools.ts`, `generate-content-draft.ts`, `generate-layout-draft.ts`, `read-document.ts`).
+Convert the tools needed by the first two-agent slice — `readDocument`, `readContentInventory`,
+`generateLayoutDraft`, `generateContentDraft`, `generateTranslatedContentDraft` — into
+domain-owned capability definitions with one contract each (name, description, input schema,
+effect `read`/`propose`, exposure/approval metadata, handler) preserving their existing
+validation/authorization semantics (per-document agent scope, draft sink, artifact/token
+collectors, AI-pipeline proposal validation, read caps, untrusted-data envelope, no live
+writes). Derive the Mastra tool definitions from those capability definitions (schema/name/
+description from one source) and execute through the single capability invocation seam with the
+run/actor context from B1 so authorization/idempotency/audit are shared — no hand-written parallel
+tool path. Per-run dependencies (draft sink, tokens, artifacts, runContext) may require a run-local
+capability catalogue/resolver built from the definitions; decide and record. **Do not register
+internal-only agent capabilities in the global HTTP/MCP registry** unless exposure is enforced
+(B1 exposure is declarative only; B3 owns that) — keep them internal to the run catalogue or
+otherwise unreachable via HTTP/MCP. Keep the per-agent allowlists and all existing safety tests.
+No B3 external grants, no C loop/model gateway, no D workflow step, no E trace wiring. Update/
+add tests for derived tools, metadata, authorization/audit/idempotency via the seam, parity with
+the old tool behaviour, and the existing site-builder/localization/read/draft suites. Ledger
+`docs/progress/L66.md`; commit only in worktree `C:\Workspace\noname-lane-L61` (branch lane/L66).
+
+**AR-E2 (standalone golden eval harness).** Read build-plan §E, synthesis, and the eval decisions:
+agent eval is standalone — not the release `eval` domain, no Evidence records, no shared kernel/
+report with release eval. Deliver a new agent-eval module (own domain/package location) with:
+(1) versioned suite/corpus format + first golden cases for the first-slice agents (site_builder,
+localization and the two-agent chain as the seam allows); (2) a fixture mode (recorded model/tool
+responses, no network) suitable for CI and a live-mode adapter interface for the coming model
+gateway (can be marked unavailable until C exists); run real agent tool/executor code where
+available (existing Mastra executor/mocks) or define the runner seam C/D must implement, but the
+harness and fixture path must work and be tested now; (3) outcome assertions: draft validates via
+the applier, correct tool chosen, forbidden tool refused/not offered, write requires approval,
+budget respected, injection refused, cross-tenant denied; use existing `agent_approvals` as
+labels where applicable; (4) per-case results in an own append-only ClickHouse eval table via a
+new migration (not `analytics_events`, not Evidence), plus Prometheus metrics with
+`noname_agent_eval_*` names and bounded labels per plan (success rate, tool-selection accuracy,
+invalid-tool rate, unauthorized attempts, approval acceptance, cost/run, p50/p95 latency,
+retries); (5) CI fixture-mode entry point/script + docs/contract. Do NOT touch the release eval
+domain, Evidence, agent loop/model gateway, workflow step or trace runtime wiring. Ledger
+`docs/progress/L67.md`; commit only in worktree `C:\Workspace\noname-lane-L62` (branch lane/L67).
 
 **AR-A1 handoff — handler wiring ownership (recorded 2026-12-19 after dual review):** AR-A1 ships
 the shared helpers and migration but no production handler calls `createRunRef` yet.
