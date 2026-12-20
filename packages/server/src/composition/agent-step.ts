@@ -7,6 +7,7 @@ import {
 import { agentCatalogueEntry } from "@noname/contracts";
 import { context as otelContext, trace as otelTrace } from "@opentelemetry/api";
 import type { AgentDraftService } from "../domains/agent/draft/service";
+import { withoutReservedAgentInput } from "../domains/agent/input-reserved";
 import type {
   AgentService,
   AgentTaskDTO,
@@ -240,9 +241,10 @@ export function createWorkflowAgentStep(deps: {
         );
       }
       const taskInput: Record<string, unknown> = {
-        ...request.input,
-        // Internal fields are written last: workflow input can never add tools, change the agent
-        // type, replace the parent grant or override the trace.
+        ...withoutReservedAgentInput(request.input),
+        // Reserved internal fields are written here: workflow input can never add tools, forge a
+        // registered-agent identity, change policy ceilings, replace the parent grant or override
+        // the trace.
         actorGrant,
         agentType: request.agentType,
         allowedTools: catalogue.tools,

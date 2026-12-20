@@ -404,6 +404,23 @@ export function startAgentWorker(
 
             try {
               let executorInput: Record<string, unknown> = { ...input, taskId };
+              // A task without a registration row (a catalogue-typed workflow child) must never
+              // take identity or policy fields from its stored input: those are reserved for the
+              // trusted marker/policy below. This closes forged registeredAgentId/agentLabel/
+              // maxSteps/actionCeiling/onBehalfOf values from request.input.
+              if (!row.registeredAgentId) {
+                delete executorInput.registeredAgentId;
+                delete executorInput.agentSlug;
+                delete executorInput.agentLabel;
+                delete executorInput.agentType;
+                delete executorInput.allowedTools;
+                delete executorInput.maxSteps;
+                delete executorInput.actionCeiling;
+                delete executorInput.onBehalfOf;
+                if (row.createdBy?.actorType === "human" && row.createdBy.actorId) {
+                  executorInput.onBehalfOf = row.createdBy.actorId;
+                }
+              }
               if (row.registeredAgentId) {
                 executorInput.registeredAgentId = row.registeredAgentId;
               }
