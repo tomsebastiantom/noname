@@ -1,5 +1,13 @@
 export { createEvidenceExternalConnectionAudit } from "./audit";
 export {
+  type ExternalConnectionDto,
+  externalConnectionCreateResponseSchema,
+  externalConnectionDtoOf,
+  externalConnectionDtoSchema,
+  externalConnectionListResponseSchema,
+  externalConnectionResponseSchema,
+} from "./http/contract";
+export {
   type ExternalConnectionMembership,
   type ExternalConnectionRouteDeps,
   registerExternalConnectionRoutes,
