@@ -10,7 +10,9 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
+import { createTraceContext } from "../traces";
 import { createPostgresAgentTaskStorage } from "./adapters/postgres";
+import { APPROVAL_PARK_OUTPUT_KEY, createApprovalParkRecord } from "./approval-park";
 import { agentApprovals, agentTasks } from "./schema";
 import { resolveActiveTools } from "./tool-definitions/active-tools";
 import { requiresHumanApproval } from "./tool-guards";
@@ -87,6 +89,47 @@ describe.skipIf(!databaseUrl)("agent tool approvals against a real database", ()
     expect(forTool).toHaveLength(1);
     expect(forTool[0]?.decision).toBe("rejected");
     expect(forTool[0]?.actorId).toBe("user-2");
+    const current = await storage.findToolApproval(ORG, taskId, "generateLayoutDraft");
+    expect(current?.decision).toBe("rejected");
+  });
+
+  it("merges parked tool calls + trace refs into existing output and finds the decision row", async () => {
+    const merged = randomUUID();
+    await db.insert(agentTasks).values({
+      id: merged,
+      orgId: ORG,
+      type: "orchestrate",
+      status: "running",
+      prompt: "jsonb merge acceptance",
+      input: {},
+      output: { keep: "yes" },
+    });
+    const trace = createTraceContext({ runId: merged, rootRunId: merged });
+    const record = createApprovalParkRecord({
+      orgId: ORG,
+      trace,
+      toolCalls: [{ toolName: "generateLayoutDraft", toolCallId: "call_provider_1" }],
+      now: new Date("2026-12-20T12:00:00.000Z"),
+    });
+
+    expect(await storage.parkForApproval(ORG, merged, ["generateLayoutDraft"], record)).toBe(true);
+    const [parked] = await db.select().from(agentTasks).where(eq(agentTasks.id, merged));
+    const output = parked?.output as Record<string, unknown>;
+    // The park merge preserves the progress output and stores the full record (with span ref).
+    expect(output.keep).toBe("yes");
+    expect(output[APPROVAL_PARK_OUTPUT_KEY]).toEqual(record);
+
+    expect(await storage.findToolApproval(ORG, merged, "generateLayoutDraft")).toBeNull();
+    await storage.recordToolApproval({
+      orgId: ORG,
+      taskId: merged,
+      tool: "generateLayoutDraft",
+      decision: "approved",
+      actorId: "user-1",
+    });
+    const found = await storage.findToolApproval(ORG, merged, "generateLayoutDraft");
+    expect(found?.decision).toBe("approved");
+    expect(found?.taskId).toBe(merged);
   });
 
   it("parks a run that needs an unapproved tool, and resumes it once approved (SRV-EX-08)", async () => {

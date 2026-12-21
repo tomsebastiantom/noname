@@ -13,12 +13,14 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
+import { APPROVAL_PARK_OUTPUT_KEY } from "../approval-park";
 import type { AgentDraftDTO, AgentDraftStorage } from "../draft/ports";
 import type { AgentKillSwitchDTO, AgentKillSwitchStorage } from "../kill-switch/ports";
 import type {
   AgentTaskDTO,
   AgentTaskOutcome,
   AgentTaskStorage,
+  ApprovalParkRecord,
   TaskAuditRecord,
   ToolApprovalDTO,
 } from "../ports";
@@ -256,7 +258,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return Number(row?.total ?? 0);
     },
 
-    async parkForApproval(orgId, taskId, tools) {
+    async parkForApproval(orgId, taskId, tools, park?: ApprovalParkRecord) {
       // The tools are recorded in the error so the admin surface has something to explain the wait with; the status is what makes the run visibly parked.
       // CAS from `running`: a concurrent cancel/timeout wins and no late approval can revive it.
       const rows = await db
@@ -265,6 +267,13 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
           status: "awaiting_approval",
           error: `Awaiting approval for: ${tools.join(", ")}`,
           updated_at: new Date(),
+          // AR-T1: the parked model tool calls + their trace refs live under one reserved output key;
+          // merged into the existing output so a progress snapshot and other keys survive the park.
+          ...(park
+            ? {
+                output: sql`jsonb_set(coalesce(${agentTasks.output}, '{}'::jsonb), ARRAY[${APPROVAL_PARK_OUTPUT_KEY}], ${JSON.stringify(park)}::jsonb, true)`,
+              }
+            : {}),
         })
         .where(
           and(
@@ -347,6 +356,21 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
         .returning();
       if (!row) throw new StorageError("Failed to record tool approval");
       return mapApproval(row);
+    },
+
+    async findToolApproval(orgId, taskId, tool) {
+      const [row] = await db
+        .select()
+        .from(agentApprovals)
+        .where(
+          and(
+            eq(agentApprovals.orgId, orgId),
+            eq(agentApprovals.taskId, taskId),
+            eq(agentApprovals.tool, tool),
+          ),
+        )
+        .limit(1);
+      return row ? mapApproval(row) : null;
     },
 
     async approvedTools(orgId, taskId) {

@@ -29,6 +29,7 @@ import type {
   WorkflowRunStatus,
   WorkflowRunStore,
 } from "./ports";
+import { detachWorkflowRunSpan, parseStoredRunSpanRef } from "./run-trace";
 import { SUBFLOW_LINK_FACT } from "./runner";
 import { workflowDocuments, workflowRunEvents, workflowRuns, workflows } from "./schema";
 
@@ -522,6 +523,46 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
         );
     },
 
+    async saveTerminalRun(run) {
+      const detached = detachWorkflowRunSpan(run.facts);
+      // One conditional UPDATE from non-terminal: the CTE captures the span ref this write removes
+      // from the stored row, the update writes the stripped facts, and only a returned row (this
+      // writer won the terminal transition) reports the ref to close.
+      const result = await db.execute(sql`
+        with target as (
+          select id, facts->'__trace'->'spanRef' as span_ref
+          from workflow_runs
+          where id = ${run.id}
+            and org_id = ${run.orgId}
+            and status not in (${sql.raw(quotedTerminalStatuses())})
+            and (${run.leaseToken}::text is null or lease_token = ${run.leaseToken})
+          for update
+        )
+        update workflow_runs r set
+          status = ${run.status},
+          current_step = ${run.currentStep},
+          facts = ${JSON.stringify(detached.facts)}::jsonb,
+          next_step_at = ${run.nextStepAt ? run.nextStepAt.toISOString() : null},
+          awaited_event = ${run.awaitedEvent ? JSON.stringify(run.awaitedEvent) : null}::jsonb,
+          attempt = ${run.attempt},
+          step_count = ${run.stepCount},
+          finished_at = ${run.finishedAt ? run.finishedAt.toISOString() : null},
+          error = ${run.error}
+        from target
+        where r.id = target.id
+        returning r.*, target.span_ref as _span_ref
+      `);
+      const rows = rawRows(result);
+      const row = rows[0];
+      if (!row) return { written: false };
+      const spanRef = parseStoredRunSpanRef(row._span_ref) ?? detached.spanRef;
+      return {
+        written: true,
+        row: toRunFromRaw(row),
+        ...(spanRef ? { spanRef } : {}),
+      };
+    },
+
     async listDueRuns(now, limit) {
       const rows = await db
         .select()
@@ -627,20 +668,38 @@ export function createWorkflowPostgresStore(db: Database): WorkflowRunStore {
     },
     async cancelRun(orgId, id, at) {
       const result = await db.execute(sql`
-        update workflow_runs set
+        with target as (
+          select id, facts->'__trace'->'spanRef' as span_ref
+          from workflow_runs
+          where id = ${id} and org_id = ${orgId} and status not in (${sql.raw(quotedTerminalStatuses())})
+          for update
+        )
+        update workflow_runs r set
           status = 'cancelled',
           current_step = null,
           next_step_at = null,
           awaited_event = null,
           lease_token = null,
           lease_expires_at = null,
-          finished_at = ${at.toISOString()}
-        where id = ${id} and org_id = ${orgId} and status not in (${sql.raw(quotedTerminalStatuses())})
-        returning *
+          finished_at = ${at.toISOString()},
+          facts = case
+            when jsonb_exists(r.facts, '__trace') and jsonb_typeof(r.facts->'__trace') = 'object'
+              then jsonb_set(r.facts, '{__trace}', (r.facts->'__trace') - 'spanRef', true)
+            else r.facts
+          end
+        from target
+        where r.id = target.id
+        returning r.*, target.span_ref as _span_ref
       `);
       const rows = rawRows(result);
       const row = rows[0];
-      return row ? toRunFromRaw(row) : null;
+      if (!row) return { written: false };
+      const spanRef = parseStoredRunSpanRef(row._span_ref);
+      return {
+        written: true,
+        row: toRunFromRaw(row),
+        ...(spanRef ? { spanRef } : {}),
+      };
     },
     async reclaimExpiredLeases(now) {
       const nowIso = now.toISOString();

@@ -14,6 +14,7 @@ import {
   type TraceContext,
   type TraceStore,
 } from "../../traces";
+import { createApprovalParkRecord, syntheticPreModelToolCallId } from "../approval-park";
 import { createArtifactCollector } from "../artifacts";
 import { firstSliceCapabilityNamesForToolIds } from "../capabilities/first-slice";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
@@ -77,35 +78,43 @@ export function resolveNativeRunTraceContext(input: {
   return createTraceContext({ runId: input.taskId, rootRunId: input.taskId });
 }
 
-function traceTracer(input: {
-  store?: TraceStore;
-  orgId: string;
+/** Resolve the run trace context once per execution without failing the run on a bad id. */
+function executionTraceContext(input: {
   taskId: string;
   workflowTrace: TraceContext | null;
-  agentType: string | null;
-  registeredAgentId: string | null;
-}): AgentLoopTracer | undefined {
-  if (!input.store) return undefined;
+}): TraceContext | null {
   try {
-    const context = resolveNativeRunTraceContext({
-      taskId: input.taskId,
-      workflowTrace: input.workflowTrace,
-    });
+    const context = resolveNativeRunTraceContext(input);
     if (!context) {
       noteSwallowed(
         "agent.native.executor#trace-context-mismatch",
         new Error("__workflowTrace runId does not match the agent task id"),
       );
-      return undefined;
     }
+    return context;
+  } catch (cause) {
+    // Invalid/absent ids are not a run failure; the run simply has no trace context.
+    noteSwallowed("agent.native.executor#trace-context", cause);
+    return null;
+  }
+}
+
+function traceTracer(input: {
+  store?: TraceStore;
+  /** The run context resolved once for this execution (shared with the approval park). */
+  context: TraceContext | null;
+  agentType: string | null;
+  registeredAgentId: string | null;
+}): AgentLoopTracer | undefined {
+  if (!input.store || !input.context) return undefined;
+  try {
     return createNativeLoopTracer({
       store: input.store,
-      context,
+      context: input.context,
       agentType: input.agentType,
       registeredAgentId: input.registeredAgentId,
     });
   } catch (cause) {
-    // Invalid/absent ids are not a run failure; the run simply has no trace context.
     noteSwallowed("agent.native.executor#trace-context", cause);
     return undefined;
   }
@@ -167,6 +176,17 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
       }
 
       const taskId = String(input.taskId ?? "unknown");
+      const workflowTrace = readWorkflowTrace(input);
+      // AR-T1: resolve the run's trace context once per execution and share it between the
+      // loop tracer and the approval park, so an approval span is parented under the same run
+      // span instead of minting a second random context for the task.
+      let resolvedRunTrace: TraceContext | null | undefined;
+      const runTraceContext = (): TraceContext | null => {
+        if (resolvedRunTrace === undefined) {
+          resolvedRunTrace = executionTraceContext({ taskId, workflowTrace });
+        }
+        return resolvedRunTrace;
+      };
       const runContext = parseAgentRunContext(orgId, input);
       const inputAgentType =
         typeof input.agentType === "string" && input.agentType.trim()
@@ -258,7 +278,21 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         (tool) => requiresHumanApproval(tool) && !approvedNow.includes(tool),
       );
       if (blocked.length > 0 && deps.taskStatus) {
-        const won = await deps.taskStatus.parkForApproval(orgId, taskId, blocked);
+        // Pre-model park: no provider tool call exists yet, so every parked tool carries the
+        // explicit synthetic marker (never a fabricated provider id) plus the park-time trace ref.
+        const park = createApprovalParkRecord({
+          orgId,
+          trace: runTraceContext(),
+          // A durable workflow carrier will have a run span later in the same trace; a top-level
+          // task's pre-model park has none, so its approval span is a root (no orphan parent).
+          parentToRun: workflowTrace !== null,
+          toolCalls: blocked.map((toolName) => ({
+            toolName,
+            toolCallId: syntheticPreModelToolCallId(toolName),
+            synthetic: true,
+          })),
+        });
+        const won = await deps.taskStatus.parkForApproval(orgId, taskId, blocked, park);
         if (!won) {
           throw new DomainError(
             "Agent run was cancelled before parking for approval",
@@ -413,9 +447,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         );
         const tracer = traceTracer({
           ...(deps.trace ? { store: deps.trace } : {}),
-          orgId,
-          taskId,
-          workflowTrace: readWorkflowTrace(input),
+          context: deps.trace ? runTraceContext() : null,
           agentType,
           registeredAgentId,
         });
@@ -487,11 +519,19 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           });
         }
         if (stopCause === "approval_required") {
-          const blockedTools = [
-            ...new Set((result.approvalRequired?.toolCalls ?? []).map((call) => call.toolName)),
-          ];
+          const parkedCalls = result.approvalRequired?.toolCalls ?? [];
+          const blockedTools = [...new Set(parkedCalls.map((call) => call.toolName))];
           if (deps.taskStatus && blockedTools.length > 0) {
-            const won = await deps.taskStatus.parkForApproval(orgId, taskId, blockedTools);
+            // Loop park: the model's pending tool calls carry the provider's real toolCallIds.
+            const park = createApprovalParkRecord({
+              orgId,
+              trace: runTraceContext(),
+              toolCalls: parkedCalls.map((call) => ({
+                toolName: call.toolName,
+                toolCallId: call.toolCallId,
+              })),
+            });
+            const won = await deps.taskStatus.parkForApproval(orgId, taskId, blockedTools, park);
             if (!won) {
               throw new DomainError(
                 "Agent run was cancelled before parking for approval",

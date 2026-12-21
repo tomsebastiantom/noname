@@ -28,7 +28,7 @@ describe("cancelRun racing an advance", () => {
     // The advance wins between the read and the write: the CAS returns no row, and the follow-up read sees
     // the finished run. The old read-then-write path returned success even though saveRun was dropped.
     const getRun = vi.fn().mockResolvedValueOnce(run("waiting")).mockResolvedValueOnce(run("done"));
-    const cancelRun = vi.fn(async () => null);
+    const cancelRun = vi.fn(async () => ({ written: false }));
     const saveRun = vi.fn(async () => undefined);
 
     const service = createWorkflowService({
@@ -44,7 +44,7 @@ describe("cancelRun racing an advance", () => {
 
   it("cancels through the CAS when the run is still non-terminal", async () => {
     const cancelledRow = run("cancelled");
-    const cancelRun = vi.fn(async () => cancelledRow);
+    const cancelRun = vi.fn(async () => ({ written: true, row: cancelledRow }));
     const appendEvent = vi.fn(async () => undefined);
 
     const service = createWorkflowService({

@@ -1,6 +1,6 @@
 import type { PermissionName } from "@noname/auth";
 import type { CommsSkipReason } from "../notifications/skip-reasons";
-import type { TraceContext } from "../traces";
+import type { TraceContext, TraceSpanRef } from "../traces";
 import type { WorkflowDocument, WorkflowDriver } from "./document";
 
 /** RFC-WORKFLOW-002 §2. `waiting` is the only state the scanner looks at. */
@@ -168,6 +168,17 @@ export interface WorkflowRunRow {
   startedAt: Date;
   finishedAt: Date | null;
   error: string | null;
+}
+
+/**
+ * AR-T1: outcome of a conditional terminal transition. `written` is true only for the writer whose
+ * UPDATE actually moved the row to a terminal status; `spanRef` is the root run span reference that
+ * the same write removed from `__trace` (so only that winner may close it).
+ */
+export interface WorkflowTerminalWrite {
+  written: boolean;
+  row?: WorkflowRunRow;
+  spanRef?: TraceSpanRef;
 }
 
 export type WorkflowRunEventType =
@@ -343,6 +354,12 @@ export interface WorkflowRunStore {
   /** The exact count of matching runs for a summary metric (never part of the page response). */
   countRuns(orgId: string, filter: WorkflowRunListFilter): Promise<number>;
   saveRun(run: WorkflowRunRow): Promise<void>;
+  /**
+   * Move a non-terminal run to its terminal status in one conditional statement. The write strips
+   * `__trace.spanRef` atomically and returns the removed ref + persisted row only when it won; a
+   * losing writer (e.g. a concurrent cancel) gets `{ written: false }` and must not close a span.
+   */
+  saveTerminalRun(run: WorkflowRunRow): Promise<WorkflowTerminalWrite>;
   listDueRuns(now: Date, limit: number): Promise<WorkflowRunRow[]>;
   /**
    * Atomically take up to `limit` due runs: `FOR UPDATE SKIP LOCKED` in Postgres, so N workers can
@@ -369,11 +386,11 @@ export interface WorkflowRunStore {
    */
   releaseClaim(orgId: string, id: string, leaseToken: string, resumeAt: Date): Promise<boolean>;
   /**
-   * Move a non-terminal run to `cancelled` in one statement and return the row, or null when the run is
-   * missing or already terminal. This is what makes cancel win against a concurrent advance: the loser's
-   * `saveRun` is excluded by the terminal-status guard.
+   * Move a non-terminal run to `cancelled` in one statement, stripping `__trace.spanRef` atomically
+   * and returning the removed ref + persisted row. `{ written: false }` when the run is missing,
+   * already terminal, or another terminal writer won (e.g. a concurrent runner finish).
    */
-  cancelRun(orgId: string, id: string, at: Date): Promise<WorkflowRunRow | null>;
+  cancelRun(orgId: string, id: string, at: Date): Promise<WorkflowTerminalWrite>;
   /** Return runs whose lease expired (a crashed worker) to `waiting`. */
   reclaimExpiredLeases(now: Date): Promise<number>;
   /**

@@ -1,4 +1,4 @@
-import type { AgentTaskStorage } from "./ports";
+import type { AgentTaskStorage, ApprovalParkRecord } from "./ports";
 import type { AgentBudgetPolicy } from "./spend";
 import type { AgentToolDeps } from "./tool-deps";
 
@@ -19,6 +19,11 @@ export interface AgentExecutorLifecycleDeps extends AgentToolDeps {
   };
   /** Parking a run that is waiting for a human decision, and the resume that follows (SRV-EX-08). */
   taskStatus?: {
-    parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<boolean>;
+    parkForApproval(
+      orgId: string,
+      taskId: string,
+      tools: string[],
+      park?: ApprovalParkRecord,
+    ): Promise<boolean>;
   };
 }

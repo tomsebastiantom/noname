@@ -73,6 +73,7 @@ import {
   type WorkflowRunSummary,
   type WorkflowView,
 } from "./ports";
+import { endWorkflowRunTrace } from "./run-trace";
 import { advance, publicRunFacts, readSubWorkflowLink, subWorkflowLinks } from "./runner";
 
 /**
@@ -848,13 +849,19 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // Captured before the CAS: the cancellation clears `current_step`, and "which step was it on" is the audit question.
       const stepId = child.currentStep;
       const cancelledChild = await deps.store.cancelRun(run.orgId, childId, now());
-      if (!cancelledChild) continue;
-      await deps.store.appendEvent(cancelledChild.id, {
+      if (!cancelledChild.written || !cancelledChild.row) continue;
+      const cancelledRow = cancelledChild.row;
+      await deps.store.appendEvent(cancelledRow.id, {
         type: "cancelled",
         stepId,
         payload: { reason: "parent cancelled", parentRunId: run.id },
       });
-      await cancelDescendants(cancelledChild, visited);
+      await endWorkflowRunTrace({
+        ...(deps.traces ? { traces: deps.traces } : {}),
+        run: cancelledRow,
+        ...(cancelledChild.spanRef ? { spanRef: cancelledChild.spanRef } : {}),
+      });
+      await cancelDescendants(cancelledRow, visited);
     }
   }
 
@@ -936,10 +943,21 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         error: "pinned definition is missing",
         finishedAt: now(),
       };
-      await deps.store.saveRun(failed);
+      const outcome = await deps.store.saveTerminalRun(failed);
+      if (!outcome.written || !outcome.row) {
+        // A concurrent terminal writer (e.g. an operator cancel) won the row; its path owns the
+        // span close and the parent settle. Report the persisted row instead of our failed one.
+        const current = (await deps.store.getRun(orgId, run.id)) ?? failed;
+        return runView(orgId, current);
+      }
+      await endWorkflowRunTrace({
+        ...(deps.traces ? { traces: deps.traces } : {}),
+        run: outcome.row,
+        ...(outcome.spanRef ? { spanRef: outcome.spanRef } : {}),
+      });
       // A failed child still settles its parent (the terminal transition is the trigger, whatever made it terminal).
-      await settleParentOf(failed, visited, signal);
-      return runView(orgId, failed);
+      await settleParentOf(outcome.row, visited, signal);
+      return runView(orgId, outcome.row);
     }
     const advanced = await advance(run, definition, {
       store: deps.store,
@@ -2033,16 +2051,23 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
       // One conditional UPDATE: the run is cancelled only if it is still non-terminal, so a cancel racing
       // an advance cannot read an old row and then overwrite the advance (its save is dropped by the
       // terminal-status guard, and this statement is the authority on the outcome).
-      const cancelled = await deps.store.cancelRun(orgId, runId, now());
-      if (!cancelled) {
+      const outcome = await deps.store.cancelRun(orgId, runId, now());
+      if (!outcome.written || !outcome.row) {
         const existing = await deps.store.getRun(orgId, runId);
         if (!existing) return { ok: false, status: 404, error: "Workflow run not found" };
         return { ok: false, status: 409, error: `Run is ${existing.status}` };
       }
+      const cancelled = outcome.row;
       await deps.store.appendEvent(cancelled.id, {
         type: "cancelled",
         stepId: before?.currentStep ?? null,
         payload: { reason: "requested by an operator", stepCount: cancelled.stepCount },
+      });
+      // AR-T1: close the cancelled run's root trace span once; only the CAS winner reaches here.
+      await endWorkflowRunTrace({
+        ...(deps.traces ? { traces: deps.traces } : {}),
+        run: cancelled,
+        ...(outcome.spanRef ? { spanRef: outcome.spanRef } : {}),
       });
       // A cancelled parent must not leave the child it was parked on running: cancel the chain down, then let the cancelled
       // run settle its own parent — cancellation is a terminal state, so a grandparent cancels too.

@@ -1,4 +1,5 @@
 import type { CursorCodec } from "../../../../kernel/http/pagination";
+import type { TraceStore } from "../../../traces";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentDraftService } from "../../draft/service";
 import type { AgentKillSwitchService } from "../../kill-switch/service";
@@ -25,6 +26,8 @@ export interface AgentRouteDeps {
   };
   /** The period clock; tests fix it. */
   now?: () => Date;
+  /** AR-T1: optional E1 trace store; approval spans are emitted only when composition wires it. */
+  traces?: TraceStore;
   /** F1: the review/apply surface. */
   drafts?: AgentDraftService;
   /** F2: the operator's stop surface. */

@@ -1,6 +1,7 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
 import type { CursorPage } from "@noname/contracts";
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
+import type { TraceContext, TraceSpanRef } from "../traces";
 import type { AgentListPageRequest } from "./pagination";
 
 export interface TaskAuditRecord {
@@ -134,6 +135,25 @@ export interface ToolApprovalDTO {
 /** A decision row with its exact sort key (`to_char(created_at, ...US)`) for the cursor position. */
 export type ToolApprovalListRow = ToolApprovalDTO & { cursorCreatedAt: string };
 
+/** One model tool call a parked run is waiting on; `synthetic` is the explicit pre-model marker. */
+export interface ParkedApprovalToolCall {
+  toolName: string;
+  toolCallId: string;
+  /** True only for the explicit pre-model marker; never a provider call id. */
+  synthetic?: boolean;
+  /** Park-time E1 approval span ref (startedAt = parkedAt), resumed and closed at the decision. */
+  spanRef?: TraceSpanRef;
+}
+
+/** The reserved `output.__approvalPark` record; no second approval model or schema. */
+export interface ApprovalParkRecord {
+  /** ISO-8601 instant the run parked; the approval span's real start. */
+  parkedAt: string;
+  /** The run's trace context at park time (the approval span's parent context). */
+  trace?: TraceContext;
+  toolCalls: ParkedApprovalToolCall[];
+}
+
 export interface AgentTaskStorage {
   create(orgId: string, input: AgentTaskDTO): Promise<AgentTaskDTO>;
   findById(orgId: string, id: string): Promise<AgentTaskDTO | null>;
@@ -188,6 +208,8 @@ export interface AgentTaskStorage {
     reason?: string | null;
     actorId: string;
   }): Promise<ToolApprovalDTO>;
+  /** The current decision row for one (task, tool), if any; decision trace emission is idempotent on it. */
+  findToolApproval(orgId: string, taskId: string, tool: string): Promise<ToolApprovalDTO | null>;
   /** Tokens this org spent since an instant (SRV-EX-09's period aggregate). */
   sumTokensSince(orgId: string, since: Date): Promise<number>;
   /**
@@ -203,7 +225,12 @@ export interface AgentTaskStorage {
    * CAS `running → awaiting_approval`; returns false when the run was cancelled/timed out
    * concurrently (the caller must stop, not park).
    */
-  parkForApproval(orgId: string, taskId: string, tools: string[]): Promise<boolean>;
+  parkForApproval(
+    orgId: string,
+    taskId: string,
+    tools: string[],
+    park?: ApprovalParkRecord,
+  ): Promise<boolean>;
   /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */
   resumeFromApproval(orgId: string, taskId: string): Promise<AgentTaskDTO | null>;
   /**

@@ -16,6 +16,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     budget: deps.budget,
     now: deps.now,
     drafts: deps.drafts,
+    ...(deps.traces ? { traces: deps.traces } : {}),
     cursorCodec: deps.cursorCodec,
   });
   if (deps.registry) {
