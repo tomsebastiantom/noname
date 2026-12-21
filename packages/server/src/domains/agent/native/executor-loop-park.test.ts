@@ -1,6 +1,9 @@
+import { PERMISSIONS } from "@noname/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTraceStore, type TraceObservation } from "../../traces";
-import type { ApprovalParkRecord } from "../ports";
+import { argsHashOf } from "../approval-call";
+import { emitApprovalDecisionSpans } from "../approval-park";
+import type { AgentApprovalRequestDTO, ApprovalParkInput } from "../ports";
 
 vi.mock("./loop", () => ({
   runAgentLoop: vi.fn(),
@@ -28,10 +31,15 @@ function deps(overrides: Partial<NativeAgentExecutorDeps> = {}): NativeAgentExec
   } as unknown as NativeAgentExecutorDeps;
 }
 
-function approvalRequiredResult(toolCallId: string) {
+function approvalRequiredResult(input: {
+  toolName: string;
+  toolCallId: string;
+  args: Record<string, unknown>;
+  effect: "external_effect" | "live_write";
+}) {
   return {
     stopCause: "approval_required",
-    reason: "Tool approval is required before this batch can run: generateLayoutDraft",
+    reason: `Tool approval is required before this batch can run: ${input.toolName}`,
     finalText: "",
     messages: [],
     steps: [],
@@ -53,59 +61,80 @@ function approvalRequiredResult(toolCallId: string) {
     toolCalls: 0,
     truncated: false,
     approvalRequired: {
-      toolCalls: [{ toolCallId, toolName: "generateLayoutDraft", args: {} }],
+      toolCalls: [
+        {
+          toolName: input.toolName,
+          toolCallId: input.toolCallId,
+          argsHash: argsHashOf(input.args),
+          argsPreview: input.args,
+          effect: input.effect,
+        },
+      ],
     },
     hookFailures: [],
   };
 }
 
-describe("AR-T1: loop approval park persistence", () => {
+const ARGS = { layoutDocumentId: "doc-1", spec: { root: "root" } };
+
+function guardedInput(taskId: string) {
+  return {
+    taskId,
+    registeredAgentId: "agent-1",
+    agentType: null,
+    allowedTools: ["patchLayoutDraft"],
+    actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+  };
+}
+
+describe("AR-AA1: park one request with the concrete guarded call", () => {
   beforeEach(() => {
     vi.mocked(runAgentLoop).mockReset();
   });
 
-  it("persists the provider's real toolCallId on the task park record", async () => {
-    vi.mocked(runAgentLoop).mockResolvedValue(approvalRequiredResult("call_provider_42") as never);
+  it("stores the provider toolCallId, canonical argsHash, preview and effect", async () => {
+    vi.mocked(runAgentLoop).mockResolvedValue(
+      approvalRequiredResult({
+        toolName: "patchLayoutDraft",
+        toolCallId: "call_provider_42",
+        args: ARGS,
+        effect: "live_write",
+      }) as never,
+    );
     const taskId = "99999999-9999-4999-8999-999999999999";
     const parkForApproval = vi.fn(async () => true);
     const executor = createNativeAgentExecutor(
       deps({
-        approvals: {
-          approvedTools: vi.fn(async () => ["generateLayoutDraft"]),
-          rejectedTools: vi.fn(async () => []),
-        },
+        approvals: { listApprovalDecisions: vi.fn(async () => []) },
         taskStatus: { parkForApproval },
       }),
     );
 
     await expect(
-      executor.execute("org-1", "orchestrate", "build it", {
-        taskId,
-        registeredAgentId: "agent-1",
-        agentType: "site_builder",
-        allowedTools: ["generateLayoutDraft"],
-      }),
+      executor.execute("org-1", "orchestrate", "build it", guardedInput(taskId)),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "approval" } });
 
-    const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[3] as
-      | ApprovalParkRecord
+    const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[2] as
+      | ApprovalParkInput
       | undefined;
-    expect(park?.toolCalls).toEqual([
-      expect.objectContaining({
-        toolName: "generateLayoutDraft",
+    expect(park?.items).toEqual([
+      {
+        tool: "patchLayoutDraft",
         toolCallId: "call_provider_42",
-      }),
+        argsHash: argsHashOf(ARGS),
+        argsPreview: ARGS,
+        effect: "live_write",
+      },
     ]);
-    expect(park?.toolCalls[0]?.synthetic).toBeUndefined();
-    expect(park?.toolCalls[0]?.spanRef?.kind).toBe("approval");
-    expect(park?.toolCalls[0]?.spanRef?.attributes.toolCallId).toBe("call_provider_42");
-    expect(park?.parkedAt).toBe(park?.toolCalls[0]?.spanRef?.startedAt);
-    expect(park?.trace?.runId).toBe(taskId);
+    expect(park?.traceContext?.runId).toBe(taskId);
+    expect(park?.traceContext?.traceId).toMatch(/^[0-9a-f]{32}$/);
+    // No synthetic pre-model marker exists any more.
+    expect(JSON.stringify(park)).not.toContain("synthetic");
   });
 
-  it("shares one top-level run trace context between the run span and the approval span", async () => {
+  it("shares one run trace context and emits one approval span per decided item with real ids", async () => {
     const taskId = "99999999-9999-4999-8999-999999999999";
-    const approvalId = "77777777-7777-4777-8777-777777777777";
+    const itemId = "77777777-7777-4777-8777-777777777777";
     const observations: TraceObservation[] = [];
     const store = createTraceStore({
       sink: {
@@ -123,54 +152,91 @@ describe("AR-T1: loop approval park persistence", () => {
         registeredAgentId: null,
       });
       await runSpan?.end({ status: "ok" });
-      return approvalRequiredResult("call_provider_42") as never;
+      return approvalRequiredResult({
+        toolName: "patchLayoutDraft",
+        toolCallId: "call_provider_42",
+        args: ARGS,
+        effect: "live_write",
+      }) as never;
     });
     const parkForApproval = vi.fn(async () => true);
     const executor = createNativeAgentExecutor(
       deps({
         trace: store,
-        approvals: {
-          approvedTools: vi.fn(async () => ["generateLayoutDraft"]),
-          rejectedTools: vi.fn(async () => []),
-        },
+        approvals: { listApprovalDecisions: vi.fn(async () => []) },
         taskStatus: { parkForApproval },
       }),
     );
 
     await expect(
-      executor.execute("org-1", "orchestrate", "build it", {
-        taskId,
-        registeredAgentId: "agent-1",
-        agentType: "site_builder",
-        allowedTools: ["generateLayoutDraft"],
-      }),
+      executor.execute("org-1", "orchestrate", "build it", guardedInput(taskId)),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "approval" } });
     await store.flush();
 
-    const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[3] as
-      | ApprovalParkRecord
+    const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[2] as
+      | ApprovalParkInput
       | undefined;
-    const call = park?.toolCalls[0];
     const runSpan = observations.find((row) => row.kind === "run" && row.name === "agent");
-    if (!runSpan || !park?.trace || !call?.spanRef)
-      throw new Error("expected run span and park ref");
-    // No __workflowTrace: the approval span is parented under the same execution's run span.
-    expect(park.trace.traceId).toBe(runSpan.traceId);
-    expect(park.trace.spanId).toBe(runSpan.spanId);
-    expect(call.spanRef.context.traceId).toBe(runSpan.traceId);
-    expect(call.spanRef.context.parentSpanId).toBe(runSpan.spanId);
+    if (!runSpan || !park?.traceContext) throw new Error("expected run span and trace carrier");
+    // No __workflowTrace: the decision span is parented under the same execution's run span.
+    expect(park.traceContext.traceId).toBe(runSpan.traceId);
+    expect(park.traceContext.spanId).toBe(runSpan.spanId);
 
-    await store.resumeSpan(call.spanRef).end({
-      status: "ok",
-      approvalId,
-      approvalDecision: "approved",
-      toolCallId: "call_provider_42",
+    const item = park.items[0];
+    if (!item) throw new Error("expected one parked item");
+    const parkedAt = new Date(Date.now() - 5_000);
+    const decidedAt = new Date();
+    const request: AgentApprovalRequestDTO = {
+      id: "88888888-8888-4888-8888-888888888888",
+      orgId: "org-1",
+      taskId,
+      runId: taskId,
+      status: "resolved",
+      createdAt: parkedAt,
+      resolvedAt: decidedAt,
+      expiresAt: null,
+      traceId: park.traceContext.traceId,
+      spanId: park.traceContext.spanId,
+      traceRootRunId: park.traceContext.rootRunId,
+      traceParentRunId: park.traceContext.parentRunId ?? null,
+      createdBy: null,
+      items: [
+        {
+          id: itemId,
+          requestId: "88888888-8888-4888-8888-888888888888",
+          orgId: "org-1",
+          taskId,
+          tool: item.tool,
+          toolCallId: item.toolCallId,
+          argsHash: item.argsHash,
+          argsPreview: item.argsPreview,
+          effect: item.effect,
+          decision: "approved",
+          decidedBy: "user-reviewer",
+          decidedAt,
+          reason: null,
+          createdAt: parkedAt,
+        },
+      ],
+    };
+    await emitApprovalDecisionSpans({
+      traces: store,
+      orgId: "org-1",
+      request,
+      decidedItemIds: [itemId],
     });
     await store.flush();
     const approvalSpan = observations.find((row) => row.kind === "approval");
     expect(approvalSpan?.traceId).toBe(runSpan.traceId);
     expect(approvalSpan?.parentSpanId).toBe(runSpan.spanId);
-    expect(approvalSpan?.approvalId).toBe(approvalId);
+    expect(approvalSpan?.approvalId).toBe(itemId);
     expect(approvalSpan?.toolCallId).toBe("call_provider_42");
+    expect(approvalSpan?.toolName).toBe("patchLayoutDraft");
+    expect(approvalSpan?.approvalDecision).toBe("approved");
+    // Real park → decision duration, not a fabricated instant.
+    expect(approvalSpan?.durationMs).toBeGreaterThanOrEqual(4_000);
+    expect(JSON.parse(approvalSpan?.metadataJson ?? "{}")).toMatchObject({
+      argsHash: item.argsHash,
+    });
   });
 });

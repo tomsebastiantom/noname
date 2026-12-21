@@ -30,6 +30,21 @@ export interface AgentRouteDeps {
   traces?: TraceStore;
   /** F1: the review/apply surface. */
   drafts?: AgentDraftService;
+  /**
+   * Evidence audit sink for approval decisions and draft review/apply attribution. Optional in
+   * tests; the route stays functional without it (the row is the system of record).
+   */
+  audit?: (input: {
+    orgId: string;
+    action: string;
+    actorType: "human" | "agent" | "service";
+    subjectType: string;
+    subjectId: string;
+    actorId?: string;
+    reason?: string;
+    idempotencyKey?: string;
+    metadata?: Record<string, unknown>;
+  }) => Promise<unknown>;
   /** F2: the operator's stop surface. */
   killSwitches?: AgentKillSwitchService;
   /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */

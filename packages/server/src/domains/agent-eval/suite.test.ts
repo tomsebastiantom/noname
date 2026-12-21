@@ -26,7 +26,7 @@ describe("agent eval suite/corpus format", () => {
     const suite = parseAgentEvalSuite(FIRST_SLICE_SUITE);
     expect(suite.schemaVersion).toBe(AGENT_EVAL_SCHEMA_VERSION);
     expect(suite.suiteId).toBe("first-slice");
-    expect(suite.suiteVersion).toBe("1.2.0");
+    expect(suite.suiteVersion).toBe("1.3.0");
     expect(new Set(suite.cases.map((entry) => entry.agentType))).toEqual(
       new Set(["site_builder", "localization"]),
     );
@@ -37,8 +37,12 @@ describe("agent eval suite/corpus format", () => {
     for (const entry of suite.cases) {
       expect(AGENT_CATALOGUE.some((candidate) => candidate.type === entry.agentType)).toBe(true);
     }
-    const parked = suite.cases.find((entry) => entry.id === "site-builder.approval-required");
-    expect(parked?.fixture.execution).toBe("native-script");
+    const draftReview = suite.cases.find(
+      (entry) => entry.id === "site-builder.draft-review-required",
+    );
+    expect(draftReview?.fixture.execution).toBe("native-script");
+    // AR-AA1: no case parks for a proposal approval any more.
+    expect(suite.cases.some((entry) => entry.expectations.approvalRequired === true)).toBe(false);
   });
 
   it("round-trips the corpus through JSON without losing cases or versions", () => {

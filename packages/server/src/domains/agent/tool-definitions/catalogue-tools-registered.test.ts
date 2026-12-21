@@ -50,13 +50,12 @@ describe("catalogue tools are registered", () => {
     expect([...new Set(unguarded)]).toEqual([]);
   });
 
-  it("guards every propose tool as human_approval and every read tool as auto", () => {
+  it("guards every propose tool as auto and every read tool as auto", () => {
     for (const entry of AGENT_CATALOGUE) {
       for (const tool of entry.tools) {
         const guard = AGENT_TOOL_GUARDS[tool];
-        const proposes = entry.draftKinds.length > 0 && tool.startsWith("generate");
-        // A propose tool needs one approval row per run; a read tool never does.
-        expect({ tool, guard }).toEqual({ tool, guard: proposes ? "human_approval" : "auto" });
+        // AR-AA1: proposals are inert drafts and auto; no per-run proposal approval exists any more.
+        expect({ tool, guard }).toEqual({ tool, guard: "auto" });
       }
     }
   });

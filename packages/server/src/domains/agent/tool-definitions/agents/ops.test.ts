@@ -347,34 +347,27 @@ describe("no live write is reachable from an ops run", () => {
       catalogueTools: OPS_IDS,
       catalogueType: "ops",
     });
-    const active = resolveActiveTools(allowed, {
-      approved: [...OPS_IDS, ...LIVE_WRITE_TOOLS, "publish"],
-    });
+    const active = resolveActiveTools(allowed);
     // The catalogue entry is the ceiling: nothing outside the ops line survives, however it was registered or approved.
     expect(active).toEqual([...OPS_IDS]);
     expect(active).not.toContain("publish");
   });
 
-  it("guards the reads as auto and the proposals as human_approval", () => {
+  it("guards the reads and the proposals as auto", () => {
     for (const id of OPS_IDS) {
       const guard = AGENT_TOOL_GUARDS[id];
       expect(guard).not.toBe("denied");
-      expect({ id, guard }).toEqual({
-        id,
-        guard: id.startsWith("generate") ? "human_approval" : "auto",
-      });
+      expect({ id, guard }).toEqual({ id, guard: "auto" });
     }
   });
 
-  it("gives a run with no approval rows only its reads — a proposal cannot happen by omission", () => {
+  it("offers the proposals without an approval row — a proposal is auto within the ceiling", () => {
     const allowed = resolveRunAllowedTools({
       registeredTools: OPS_IDS,
       catalogueTools: OPS_IDS,
       catalogueType: "ops",
     });
-    expect(resolveActiveTools(allowed, {})).toEqual(
-      OPS_IDS.filter((id) => !id.startsWith("generate")),
-    );
+    expect(resolveActiveTools(allowed)).toEqual([...OPS_IDS]);
   });
 });
 

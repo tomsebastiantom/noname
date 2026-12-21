@@ -141,6 +141,13 @@
       "when": 1797764881377,
       "tag": "0019_external_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797866519100,
+      "tag": "0020_agent_approval_requests",
+      "breakpoints": true
     }
   ]
 }

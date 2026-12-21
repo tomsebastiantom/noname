@@ -488,6 +488,224 @@ export const agentToolApprovalListQuerySchema = z.strictObject({
   ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
 });
 
+/**
+ * AR-AA1 effect approval model (RFC-APPROVAL-AUTHORITY-AND-DRAFT-REVIEW §6).
+ *
+ * A park creates one request with one item per concrete guarded call. An item binds the
+ * human decision to the provider `toolCallId` and the canonical `argsHash` of the parsed
+ * arguments, so a decision can never be reused for a different call or different arguments.
+ */
+export const agentApprovalRequestStatusSchema = z.enum([
+  "pending",
+  "partially_decided",
+  "resolved",
+  "cancelled",
+  "expired",
+]);
+export type AgentApprovalRequestStatus = z.infer<typeof agentApprovalRequestStatusSchema>;
+
+export const agentApprovalItemDecisionSchema = z.enum([
+  "pending",
+  "approved",
+  "rejected",
+  "expired",
+]);
+export type AgentApprovalItemDecision = z.infer<typeof agentApprovalItemDecisionSchema>;
+
+/**
+ * Effect classes a decision can guard. `legacy` is only produced by migration 0020 for a
+ * historical `agent_approvals` row that predates effect binding; it is never a new approval.
+ */
+export const agentApprovalEffectSchema = z.enum(["external_effect", "live_write", "legacy"]);
+export type AgentApprovalEffect = z.infer<typeof agentApprovalEffectSchema>;
+
+export const agentApprovalItemDtoSchema = z.object({
+  id: z.string(),
+  requestId: z.string(),
+  tool: z.string(),
+  toolCallId: z.string(),
+  argsHash: z.string(),
+  argsPreview: z.record(z.string(), z.unknown()),
+  effect: agentApprovalEffectSchema,
+  decision: agentApprovalItemDecisionSchema,
+  /** Projected per viewer from the review gate and any declared effect permission. */
+  canDecide: z.boolean(),
+  reason: z.string().nullable(),
+  decidedBy: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+});
+export type AgentApprovalItemDto = z.infer<typeof agentApprovalItemDtoSchema>;
+
+export const agentApprovalRequestDtoSchema = z.object({
+  id: z.string(),
+  taskId: z.string(),
+  runId: z.string(),
+  status: agentApprovalRequestStatusSchema,
+  createdAt: z.string(),
+  expiresAt: z.string().nullable(),
+  resolvedAt: z.string().nullable(),
+  items: z.array(agentApprovalItemDtoSchema),
+  /** True only when this viewer may decide every still-pending item of the request. */
+  canDecide: z.boolean(),
+});
+export type AgentApprovalRequestDto = z.infer<typeof agentApprovalRequestDtoSchema>;
+
+/** `GET /api/agents/tasks/:id/approval-requests` (RFC §8.2). */
+export const agentApprovalRequestListDtoSchema = z.object({
+  requests: z.array(agentApprovalRequestDtoSchema),
+});
+
+/** One item decision in a batch; `reason` is optional operator context. */
+export const agentApprovalDecisionSchema = z.strictObject({
+  itemId: z.string().trim().min(1),
+  decision: z.enum(["approved", "rejected"]),
+  reason: z.string().max(1_000).nullable().optional(),
+});
+
+/**
+ * Decision body. Either explicit item decisions, or all-or-nothing `approveAll`/`rejectAll`.
+ * Both forms together are refused: the batch is one operation, not two overlapping ones.
+ */
+export const agentApprovalDecisionInputSchema = z
+  .strictObject({
+    decisions: z.array(agentApprovalDecisionSchema).min(1).max(100).optional(),
+    approveAll: z.literal(true).optional(),
+    rejectAll: z.literal(true).optional(),
+  })
+  .superRefine((value, ctx) => {
+    const modes = [
+      value.decisions !== undefined,
+      value.approveAll === true,
+      value.rejectAll === true,
+    ].filter(Boolean).length;
+    if (modes !== 1) {
+      ctx.addIssue({
+        code: "custom",
+        message: "send exactly one of decisions, approveAll or rejectAll",
+      });
+    }
+  });
+export type AgentApprovalDecisionInput = z.infer<typeof agentApprovalDecisionInputSchema>;
+
+export const agentApprovalDecisionResultSchema = z.object({
+  request: agentApprovalRequestDtoSchema,
+  /** True only when this decision completed the request and won the task resume CAS. */
+  resumed: z.boolean(),
+});
+export type AgentApprovalDecisionResult = z.infer<typeof agentApprovalDecisionResultSchema>;
+
+/** `GET /api/agents/authority?agentType=…` (RFC §8.1). */
+export const agentAuthorityQuerySchema = z.strictObject({
+  agentType: z.string().trim().min(1).max(64),
+});
+
+export const agentAuthorityCannotSchema = z.object({
+  kind: z.string(),
+  reason: z.string(),
+});
+
+export const agentAuthoritySummaryDtoSchema = z.object({
+  agentType: z.string(),
+  actor: z.object({ userId: z.string() }),
+  /** Tools inside the actor's I1 ceiling, in catalogue order. Server-computed; never inferred by the client. */
+  allowedTools: z.array(z.string()),
+  canPropose: z.boolean(),
+  /** Draft kind → whether this actor may apply that kind (the human draft-kind permission). */
+  canApply: z.record(z.string(), z.boolean()),
+  cannot: z.array(agentAuthorityCannotSchema),
+});
+export type AgentAuthoritySummaryDto = z.infer<typeof agentAuthoritySummaryDtoSchema>;
+
+/** One draft inside the grouped run review (RFC §8.3). */
+export const agentRunReviewDraftDtoSchema = z.object({
+  id: z.string(),
+  kind: agentDraftKindSchema,
+  operation: z.string(),
+  status: agentDraftStatusSchema,
+  validated: z.boolean(),
+  summary: z.string(),
+  title: z.string().nullable(),
+  locale: z.string().nullable(),
+  target: z.string().nullable(),
+  /** The human permission the apply route takes for this kind; null when the kind has no applier. */
+  applyPermission: z.string().nullable(),
+  canApprove: z.boolean(),
+  canApply: z.boolean(),
+  diff: agentDraftDiffDtoSchema.nullable(),
+});
+export type AgentRunReviewDraftDto = z.infer<typeof agentRunReviewDraftDtoSchema>;
+
+export const agentReviewRequestStatusSchema = z.enum(["open", "resolved"]);
+export type AgentReviewRequestStatus = z.infer<typeof agentReviewRequestStatusSchema>;
+
+export const agentReviewRequestDtoSchema = z.object({
+  id: z.string(),
+  runId: z.string(),
+  draftIds: z.array(z.string()),
+  requestedBy: z.string(),
+  requestedAt: z.string(),
+  status: agentReviewRequestStatusSchema,
+  note: z.string().nullable(),
+});
+export type AgentReviewRequestDto = z.infer<typeof agentReviewRequestDtoSchema>;
+
+export const agentRunReviewDtoSchema = z.object({
+  run: z.object({ id: z.string(), status: agentTaskStatusSchema }),
+  drafts: z.array(agentRunReviewDraftDtoSchema),
+  canApplyAll: z.boolean(),
+  review: z.object({
+    requested: z.boolean(),
+    requestId: z.string().nullable(),
+    status: agentReviewRequestStatusSchema.nullable(),
+    requestedBy: z.string().nullable(),
+    requestedAt: z.string().nullable(),
+    note: z.string().nullable(),
+  }),
+});
+export type AgentRunReviewDto = z.infer<typeof agentRunReviewDtoSchema>;
+
+/** `POST /api/agents/runs/:runId/drafts/apply` body (RFC §8.3). */
+export const agentRunDraftApplyInputSchema = z.strictObject({
+  draftIds: z.array(z.string().trim().min(1)).min(1).max(100),
+});
+
+export const agentRunDraftApplyResultSchema = z.object({
+  draftId: z.string(),
+  ok: z.boolean(),
+  draft: agentDraftDtoSchema.nullable(),
+  error: z.string().nullable(),
+});
+
+export const agentRunDraftApplyResultDtoSchema = z.object({
+  results: z.array(agentRunDraftApplyResultSchema),
+});
+export type AgentRunDraftApplyResultDto = z.infer<typeof agentRunDraftApplyResultDtoSchema>;
+
+/** `POST /api/agents/runs/:runId/request-review` body (RFC §8.3). */
+export const agentReviewRequestInputSchema = z.strictObject({
+  draftIds: z.array(z.string().trim().min(1)).max(100).optional(),
+  note: z.string().max(1_000).optional(),
+});
+
+/** One queue row: the open review request plus the viewer's projected actions. */
+export const agentReviewQueueEntrySchema = z.object({
+  id: z.string(),
+  runId: z.string(),
+  runStatus: agentTaskStatusSchema.nullable(),
+  requestedBy: z.string(),
+  requestedAt: z.string(),
+  note: z.string().nullable(),
+  drafts: z.array(agentRunReviewDraftDtoSchema),
+  canReview: z.boolean(),
+  canApplyAll: z.boolean(),
+});
+export type AgentReviewQueueEntry = z.infer<typeof agentReviewQueueEntrySchema>;
+
+export const agentReviewQueueDtoSchema = z.object({
+  reviews: z.array(agentReviewQueueEntrySchema),
+});
+export type AgentReviewQueueDto = z.infer<typeof agentReviewQueueDtoSchema>;
+
 /** The tenant's spend situation for the current period (SRV-EX-09). */
 export const agentBudgetStatusDtoSchema = z.object({
   spend: z.number().int().nonnegative(),
@@ -535,6 +753,45 @@ export const agentRouteTable = {
     method: "PUT",
     path: "/api/agents/tasks/:id/tool-approvals",
     response: agentToolApprovalDtoSchema,
+  },
+  // AR-AA1: effect approvals bound to a concrete call (RFC §8.2).
+  approvalRequests: {
+    method: "GET",
+    path: "/api/agents/tasks/:id/approval-requests",
+    response: agentApprovalRequestListDtoSchema,
+  },
+  decideApprovalRequest: {
+    method: "POST",
+    path: "/api/agents/tasks/:id/approval-requests/:requestId/decisions",
+    response: agentApprovalDecisionResultSchema,
+  },
+  // AR-AA1: server-computed authority ceiling for start surfaces (RFC §8.1).
+  authority: {
+    method: "GET",
+    path: "/api/agents/authority",
+    query: agentAuthorityQuerySchema,
+    response: agentAuthoritySummaryDtoSchema,
+  },
+  // AR-AA1: grouped draft review/apply/request-review and reviewer queue (RFC §8.3).
+  runReview: {
+    method: "GET",
+    path: "/api/agents/runs/:runId/review",
+    response: agentRunReviewDtoSchema,
+  },
+  applyRunDrafts: {
+    method: "POST",
+    path: "/api/agents/runs/:runId/drafts/apply",
+    response: agentRunDraftApplyResultDtoSchema,
+  },
+  requestRunReview: {
+    method: "POST",
+    path: "/api/agents/runs/:runId/request-review",
+    response: agentReviewRequestDtoSchema,
+  },
+  reviews: {
+    method: "GET",
+    path: "/api/agents/reviews",
+    response: agentReviewQueueDtoSchema,
   },
   mintToken: {
     method: "POST",
@@ -620,49 +877,92 @@ export const agentRouteTable = {
 >;
 
 /**
- * What each orchestrate tool may do without a person (SRV-EX-08).
+ * The effect class of every agent tool (RFC-APPROVAL-AUTHORITY-AND-DRAFT-REVIEW §5).
  *
- * Shared for the same reason the run vocabulary is: the executor gates with it and the admin renders a decision surface from it, and two copies would drift into a tool
- * that is gated in code and invisible in the console.
+ * One table replaces the old two-way read/approval split: reads and `generate*Draft` proposals
+ * are inert and auto within the actor ceiling; live writes and external effects are approved per
+ * concrete call after the model chose its arguments; publishing/sending is denied for agents and
+ * remains a human route. `draft_apply` is not an agent tool at all — it is the human apply route.
  */
-export type AgentToolGuard = "auto" | "human_approval" | "denied";
+export const AGENT_TOOL_EFFECT_CLASSES = [
+  "read",
+  "propose",
+  "external_effect",
+  "live_write",
+  "publish_send",
+] as const;
+export type AgentToolEffectClass = (typeof AGENT_TOOL_EFFECT_CLASSES)[number];
 
-export const AGENT_TOOL_GUARDS: Record<string, AgentToolGuard> = {
+export const AGENT_TOOL_EFFECTS: Record<string, AgentToolEffectClass> = {
   // Reads. Every one resolves its org and its ids inside the run's org (F4 D9) and caps its own row count.
-  readAnalytics: "auto",
-  readDocument: "auto",
-  listFolderDocuments: "auto",
-  readContentInventory: "auto",
-  readActivityTypes: "auto",
-  readReportDataset: "auto",
-  readOrders: "auto",
-  readDeliveries: "auto",
-  readReplaySessions: "auto",
-  readFeatureFlags: "auto",
+  readAnalytics: "read",
+  readDocument: "read",
+  listFolderDocuments: "read",
+  readContentInventory: "read",
+  readActivityTypes: "read",
+  readReportDataset: "read",
+  readOrders: "read",
+  readDeliveries: "read",
+  readReplaySessions: "read",
+  readFeatureFlags: "read",
   // An external read, but egress: it answers only through a tenant-connected binding (F4 §5.3).
-  readExternalSite: "auto",
-  // A catalogue tool with an external side effect: an OAuth action is not a read, so it needs a decision per run.
-  nango_trigger: "human_approval",
-  // Proposals. They propose tenant-visible content, so each needs one approval row per run.
-  generateLayoutDraft: "human_approval",
-  generateContentDraft: "human_approval",
-  generateStateMachineDraft: "human_approval",
-  generateAudienceDraft: "human_approval",
-  generateTemplateDraft: "human_approval",
-  generateTranslatedContentDraft: "human_approval",
-  generateRedirectMapDraft: "human_approval",
+  readExternalSite: "read",
+  // Proposals are inert drafts; the human review of the generated draft is the consent to apply it.
+  generateLayoutDraft: "propose",
+  generateContentDraft: "propose",
+  generateStateMachineDraft: "propose",
+  generateAudienceDraft: "propose",
+  generateTemplateDraft: "propose",
+  generateTranslatedContentDraft: "propose",
+  generateRedirectMapDraft: "propose",
+  // A catalogue tool with an external side effect: an OAuth action is not a read, so each concrete call needs approval.
+  nango_trigger: "external_effect",
   // The two live writes: untyped/default runs only, never in a catalogue ceiling (D10).
-  updateDraftField: "human_approval",
-  patchLayoutDraft: "human_approval",
-  publish: "denied",
+  updateDraftField: "live_write",
+  patchLayoutDraft: "live_write",
+  publish: "publish_send",
 };
 
-/** The tools a person must decide about before a run may use them. */
-export const APPROVAL_GUARDED_TOOLS: readonly string[] = Object.entries(AGENT_TOOL_GUARDS)
-  .filter(([, guard]) => guard === "human_approval")
+/** What each orchestrate tool may do without a person (SRV-EX-08), derived from the effect class. */
+export type AgentToolGuard = "auto" | "human_approval" | "denied";
+
+export function agentToolGuardForEffect(effect: AgentToolEffectClass): AgentToolGuard {
+  switch (effect) {
+    case "read":
+    case "propose":
+      return "auto";
+    case "external_effect":
+    case "live_write":
+      return "human_approval";
+    case "publish_send":
+      return "denied";
+  }
+}
+
+export const AGENT_TOOL_GUARDS: Record<string, AgentToolGuard> = Object.fromEntries(
+  Object.entries(AGENT_TOOL_EFFECTS).map(([tool, effect]) => [
+    tool,
+    agentToolGuardForEffect(effect),
+  ]),
+);
+
+/** The effect class of a tool; null for an unknown tool (callers fail closed). */
+export function agentToolEffect(tool: string): AgentToolEffectClass | null {
+  return AGENT_TOOL_EFFECTS[tool] ?? null;
+}
+
+/** The guard of a tool; an unknown tool is denied rather than implicitly auto. */
+export function agentToolGuard(tool: string): AgentToolGuard {
+  const effect = agentToolEffect(tool);
+  return effect ? agentToolGuardForEffect(effect) : "denied";
+}
+
+/** The tools a person must decide about before concrete calls may run: effects, not proposals. */
+export const APPROVAL_GUARDED_TOOLS: readonly string[] = Object.entries(AGENT_TOOL_EFFECTS)
+  .filter(([, effect]) => effect === "external_effect" || effect === "live_write")
   .map(([tool]) => tool);
 
-/** The tools a run may call without a decision: the read surface (F4 §5.3). */
-export const AUTO_GUARDED_TOOLS: readonly string[] = Object.entries(AGENT_TOOL_GUARDS)
-  .filter(([, guard]) => guard === "auto")
+/** The tools a run may call without a per-call decision: reads and proposals. */
+export const AUTO_GUARDED_TOOLS: readonly string[] = Object.entries(AGENT_TOOL_EFFECTS)
+  .filter(([, effect]) => effect === "read" || effect === "propose")
   .map(([tool]) => tool);

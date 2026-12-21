@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { argsHashOf } from "../approval-call";
 import { type AgentLoopOptions, type LoopBudget, type LoopTool, runAgentLoop } from "./loop";
 import {
   type ModelAttemptOutcome,
@@ -381,13 +382,13 @@ describe("AR-C1 native loop", () => {
 
   it("C-4: a batch over the remaining tool allowance runs nothing", async () => {
     const first = fakeTool("readDocument");
-    const second = fakeTool("readDocument2");
+    const second = fakeTool("readOrders");
     const gateway = scriptedGateway([
       [
         {
           toolCalls: [
             { id: "call_1", name: "readDocument" },
-            { id: "call_2", name: "readDocument2" },
+            { id: "call_2", name: "readOrders" },
           ],
         },
       ],
@@ -402,27 +403,45 @@ describe("AR-C1 native loop", () => {
     expect(second.calls).toHaveLength(0);
   });
 
-  it("C-4: approval-gated calls are not offered and stop the batch with approval_required", async () => {
-    const guarded = fakeTool("generateLayoutDraft", { approval: "human", effect: "propose" });
+  it("C-4: a guarded effect is offered and pauses the batch after its arguments with a real call id/hash", async () => {
+    const guarded = fakeTool("patchLayoutDraft", { approval: "human", effect: "apply" });
     const gateway = scriptedGateway([
-      [{ toolCalls: [{ id: "call_1", name: "generateLayoutDraft" }] }],
+      [
+        {
+          toolCalls: [{ id: "call_provider_1", name: "patchLayoutDraft", args: { prompt: "hi" } }],
+        },
+      ],
     ]);
     const result = await runAgentLoop(baseOptions(gateway, [guarded.tool]));
     expect(result.stopCause).toBe("approval_required");
-    expect(result.approvalRequired?.toolCalls).toHaveLength(1);
+    expect(result.approvalRequired?.toolCalls).toEqual([
+      expect.objectContaining({
+        toolName: "patchLayoutDraft",
+        toolCallId: "call_provider_1",
+        argsHash: argsHashOf({ prompt: "hi" }),
+        effect: "live_write",
+      }),
+    ]);
     expect(guarded.calls).toHaveLength(0);
-    expect(gateway.requests[0]?.tools.map((tool) => tool.name)).toEqual([]);
+    expect(gateway.requests[0]?.tools.map((tool) => tool.name)).toEqual(["patchLayoutDraft"]);
   });
 
   it("C-3: a rejected approval becomes a model-visible result without executing", async () => {
-    const guarded = fakeTool("generateLayoutDraft", { approval: "human", effect: "propose" });
+    const guarded = fakeTool("patchLayoutDraft", { approval: "human", effect: "apply" });
     const gateway = scriptedGateway([
-      [{ toolCalls: [{ id: "call_1", name: "generateLayoutDraft" }] }],
+      [{ toolCalls: [{ id: "call_1", name: "patchLayoutDraft" }] }],
       [{ text: "done" }],
     ]);
     const result = await runAgentLoop({
       ...baseOptions(gateway, [guarded.tool]),
-      rejectedTools: ["generateLayoutDraft"],
+      approvalDecisions: [
+        {
+          itemId: "item-1",
+          tool: "patchLayoutDraft",
+          argsHash: argsHashOf({}),
+          decision: "rejected",
+        },
+      ],
     });
     expect(result.steps[0]?.status).toBe("denied");
     expect(guarded.calls).toHaveLength(0);
@@ -446,15 +465,15 @@ describe("AR-C1 native loop", () => {
           return { kind: "result", result: { name } };
         },
       });
-    const readA = make("readA", "read");
-    const readB = make("readB", "read");
-    const write = make("write", "propose");
+    const readA = make("readDocument", "read");
+    const readB = make("readOrders", "read");
+    const write = make("generateLayoutDraft", "propose");
     const gateway = scriptedGateway([
       [
         {
           toolCalls: [
-            { id: "a", name: "readA" },
-            { id: "b", name: "readB" },
+            { id: "a", name: "readDocument" },
+            { id: "b", name: "readOrders" },
           ],
         },
       ],
@@ -468,8 +487,8 @@ describe("AR-C1 native loop", () => {
       [
         {
           toolCalls: [
-            { id: "a", name: "readA" },
-            { id: "b", name: "write" },
+            { id: "a", name: "readDocument" },
+            { id: "b", name: "generateLayoutDraft" },
           ],
         },
       ],
@@ -480,33 +499,33 @@ describe("AR-C1 native loop", () => {
   });
 
   it("C-4: parallel read records keep the original tool-call order", async () => {
-    const first = fakeTool("slowRead", {
+    const first = fakeTool("readDeliveries", {
       effect: "read",
       execute: async () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
-        return { kind: "result", result: { name: "slowRead" } };
+        return { kind: "result", result: { name: "readDeliveries" } };
       },
     });
-    const second = fakeTool("fastRead", {
+    const second = fakeTool("readOrders", {
       effect: "read",
       execute: async () => {
         await new Promise((resolve) => setTimeout(resolve, 1));
-        return { kind: "result", result: { name: "fastRead" } };
+        return { kind: "result", result: { name: "readOrders" } };
       },
     });
     const gateway = scriptedGateway([
       [
         {
           toolCalls: [
-            { id: "slow", name: "slowRead" },
-            { id: "fast", name: "fastRead" },
+            { id: "slow", name: "readDeliveries" },
+            { id: "fast", name: "readOrders" },
           ],
         },
       ],
       [{ text: "done" }],
     ]);
     const result = await runAgentLoop(baseOptions(gateway, [first.tool, second.tool]));
-    expect(result.steps.map((step) => step.tool)).toEqual(["slowRead", "fastRead"]);
+    expect(result.steps.map((step) => step.tool)).toEqual(["readDeliveries", "readOrders"]);
     expect(result.steps.map((step) => step.index)).toEqual([0, 1]);
   });
 
@@ -844,8 +863,10 @@ describe("AR-C1 native loop", () => {
   });
 
   it("C-7: after-tool retry is refused for a non-idempotent tool", async () => {
-    const write = fakeTool("write", { effect: "propose" });
-    const gateway = scriptedGateway([[{ toolCalls: [{ id: "call_1", name: "write" }] }]]);
+    const write = fakeTool("generateLayoutDraft", { effect: "propose" });
+    const gateway = scriptedGateway([
+      [{ toolCalls: [{ id: "call_1", name: "generateLayoutDraft" }] }],
+    ]);
     const result = await runAgentLoop({
       ...baseOptions(gateway, [write.tool]),
       hooks: { afterTool: () => ({ action: "retry" }) },

@@ -1,5 +1,7 @@
+import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import { createTraceStore, type TraceObservation } from "../../traces";
+import { argsHashOf } from "../approval-call";
 import {
   createNativeAgentExecutor,
   type NativeAgentExecutorDeps,
@@ -60,6 +62,68 @@ function gatewayReturning(
         usage: normalized,
         attempts: [outcome],
       } satisfies ModelResponse;
+    },
+  };
+}
+
+/** A scripted gateway: each entry is one response with optional tool calls. */
+function gatewayScript(
+  script: Array<{
+    calls?: Array<{ id: string; name: string; args?: Record<string, unknown> }>;
+    text?: string;
+  }>,
+): ModelGateway & { requests: ModelCallRequest[] } {
+  const requests: ModelCallRequest[] = [];
+  let index = 0;
+  return {
+    requests,
+    async generate(request) {
+      requests.push(request);
+      const entry = script[index++] ?? { text: "done" };
+      const startedAt = Date.now();
+      await request.lifecycle?.beforeAttempt?.({
+        attempt: 1,
+        maxAttempts: 1,
+        provider: "openai",
+        model: "gpt-test",
+        spec: "openai/gpt-test",
+        startedAt,
+      });
+      const normalized = normalizeProviderUsage({
+        inputTokens: 1,
+        outputTokens: 1,
+        totalTokens: 2,
+      });
+      const outcome = {
+        provider: "openai" as const,
+        model: "gpt-test",
+        spec: "openai/gpt-test",
+        attempt: 1,
+        status: "ok" as const,
+        usage: normalized,
+        finishReason: entry.calls?.length ? ("tool-calls" as const) : ("stop" as const),
+        durationMs: 1,
+      };
+      await request.lifecycle?.afterAttempt?.(outcome);
+      const content: ModelResponse["message"]["content"] = [];
+      if (entry.text !== undefined) content.push({ type: "text", text: entry.text });
+      for (const call of entry.calls ?? []) {
+        content.push({
+          type: "tool_call",
+          toolCallId: call.id,
+          toolName: call.name,
+          args: call.args ?? {},
+        });
+      }
+      return {
+        provider: "openai",
+        model: "gpt-test",
+        spec: "openai/gpt-test",
+        message: { role: "assistant", content },
+        finishReason: outcome.finishReason,
+        usage: normalized,
+        attempts: [outcome],
+      };
     },
   };
 }
@@ -256,46 +320,32 @@ describe("AR-C1 native executor", () => {
     expect(getTenantSettings).toHaveBeenCalledOnce();
   });
 
-  it("parks an approval-gated allowlist before any model call, preserving D-3", async () => {
-    const gateway = gatewayReturning("must not run");
+  it("does not park a proposal allowlist before the model call (AR-AA1)", async () => {
+    const gateway = gatewayReturning("done");
     const parkForApproval = vi.fn(async () => true);
     const executor = createNativeAgentExecutor(
       deps({
         gateway,
-        approvals: {
-          approvedTools: vi.fn(async () => []),
-          rejectedTools: vi.fn(async () => []),
-        },
+        approvals: { listApprovalDecisions: vi.fn(async () => []) },
         taskStatus: { parkForApproval },
       }),
     );
-    await expect(
-      executor.execute(
-        "org-1",
-        "orchestrate",
-        "build it",
-        runInput({ allowedTools: ["generateLayoutDraft"] }),
-      ),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "approval" } });
-    expect(parkForApproval).toHaveBeenCalledWith(
+    const result = await executor.execute(
       "org-1",
-      "task-1",
-      ["generateLayoutDraft"],
-      expect.objectContaining({
-        parkedAt: expect.any(String),
-        toolCalls: [
-          expect.objectContaining({
-            toolName: "generateLayoutDraft",
-            toolCallId: "synthetic:pre-model:generateLayoutDraft",
-            synthetic: true,
-          }),
-        ],
+      "orchestrate",
+      "build it",
+      runInput({
+        allowedTools: ["generateLayoutDraft"],
+        actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
       }),
     );
-    expect(gateway.requests).toHaveLength(0);
+    expect(result.output).toMatchObject({ summary: "done" });
+    expect(parkForApproval).not.toHaveBeenCalled();
+    expect(gateway.requests).toHaveLength(1);
+    expect(gateway.requests[0]?.tools.map((tool) => tool.name)).toEqual(["generateLayoutDraft"]);
   });
 
-  it("persists the park-time approval span ref under the task's run trace context", async () => {
+  it("parks a guarded effect after the model args with the real call id, args hash and trace carrier", async () => {
     const taskId = "99999999-9999-4999-8999-999999999999";
     const rootRun = "88888888-8888-4888-8888-888888888888";
     const workflowTrace = {
@@ -307,13 +357,14 @@ describe("AR-C1 native executor", () => {
       parentRunId: rootRun,
     };
     const parkForApproval = vi.fn(async () => true);
+    const args = { layoutDocumentId: "doc-1", spec: { root: "root" } };
+    const gateway = gatewayScript([
+      { calls: [{ id: "call_provider_9", name: "patchLayoutDraft", args }] },
+    ]);
     const executor = createNativeAgentExecutor(
       deps({
-        gateway: gatewayReturning("must not run"),
-        approvals: {
-          approvedTools: vi.fn(async () => []),
-          rejectedTools: vi.fn(async () => []),
-        },
+        gateway,
+        approvals: { listApprovalDecisions: vi.fn(async () => []) },
         taskStatus: { parkForApproval },
       }),
     );
@@ -322,40 +373,45 @@ describe("AR-C1 native executor", () => {
         "org-1",
         "orchestrate",
         "build it",
-        runInput({ taskId, allowedTools: ["generateLayoutDraft"], __workflowTrace: workflowTrace }),
+        runInput({
+          taskId,
+          agentType: null,
+          allowedTools: ["patchLayoutDraft"],
+          actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+          __workflowTrace: workflowTrace,
+        }),
       ),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "approval" } });
+    expect(gateway.requests).toHaveLength(1);
 
-    const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[3] as
+    const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[2] as
       | {
-          parkedAt: string;
-          trace?: Record<string, unknown>;
-          toolCalls: Array<{ spanRef?: Record<string, unknown> }>;
+          traceContext?: Record<string, unknown>;
+          items: Array<{
+            tool: string;
+            toolCallId: string;
+            argsHash: string;
+            argsPreview: Record<string, unknown>;
+            effect: string;
+          }>;
         }
       | undefined;
-    expect(park?.trace).toEqual(workflowTrace);
-    const ref = park?.toolCalls[0]?.spanRef as
-      | {
-          kind?: string;
-          startedAt?: string;
-          context?: Record<string, unknown>;
-          attributes?: Record<string, unknown>;
-        }
-      | undefined;
-    expect(ref?.kind).toBe("approval");
-    expect(ref?.startedAt).toBe(park?.parkedAt);
-    expect(ref?.context).toMatchObject({
+    expect(park?.traceContext).toMatchObject({
       traceId: workflowTrace.traceId,
-      parentSpanId: workflowTrace.spanId,
+      spanId: workflowTrace.spanId,
       runId: taskId,
       rootRunId: rootRun,
       parentRunId: rootRun,
     });
-    expect(ref?.attributes).toMatchObject({
-      name: "approval",
-      toolName: "generateLayoutDraft",
-      toolCallId: "synthetic:pre-model:generateLayoutDraft",
-    });
+    expect(park?.items).toEqual([
+      {
+        tool: "patchLayoutDraft",
+        toolCallId: "call_provider_9",
+        argsHash: argsHashOf(args),
+        argsPreview: args,
+        effect: "live_write",
+      },
+    ]);
   });
 
   it("does not park for a never-granted guarded tool", async () => {
@@ -364,10 +420,7 @@ describe("AR-C1 native executor", () => {
     const executor = createNativeAgentExecutor(
       deps({
         gateway,
-        approvals: {
-          approvedTools: vi.fn(async () => []),
-          rejectedTools: vi.fn(async () => []),
-        },
+        approvals: { listApprovalDecisions: vi.fn(async () => []) },
         taskStatus: { parkForApproval },
         resolveGrantedCapabilities: async () => ["documents.read"],
       }),
@@ -376,34 +429,52 @@ describe("AR-C1 native executor", () => {
       "org-1",
       "orchestrate",
       "build it",
-      runInput({ allowedTools: ["generateLayoutDraft"] }),
+      runInput({
+        allowedTools: ["generateLayoutDraft"],
+        actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+      }),
     );
     expect(result.output.summary).toBe("done");
     expect(parkForApproval).not.toHaveBeenCalled();
     expect(gateway.requests[0]?.tools).toEqual([]);
   });
 
-  it("consumes a recorded rejection as a typed terminal outcome without calling the model", async () => {
-    const gateway = gatewayReturning("must not run");
+  it("returns a recorded rejection to the model as a typed denial and continues", async () => {
+    const args = { layoutDocumentId: "doc-1", spec: { root: "root" } };
+    const gateway = gatewayScript([
+      { calls: [{ id: "call_provider_2", name: "patchLayoutDraft", args }] },
+      { text: "done" },
+    ]);
     const executor = createNativeAgentExecutor(
       deps({
         gateway,
         approvals: {
-          approvedTools: vi.fn(async () => []),
-          rejectedTools: vi.fn(async () => ["generateLayoutDraft"]),
+          listApprovalDecisions: vi.fn(async () => [
+            {
+              itemId: "item-1",
+              requestId: "request-1",
+              tool: "patchLayoutDraft",
+              argsHash: argsHashOf(args),
+              decision: "rejected" as const,
+            },
+          ]),
         },
         taskStatus: { parkForApproval: vi.fn(async () => true) },
       }),
     );
-    await expect(
-      executor.execute(
-        "org-1",
-        "orchestrate",
-        "build it",
-        runInput({ allowedTools: ["generateLayoutDraft"] }),
-      ),
-    ).rejects.toMatchObject({ code: "AGENT_APPROVAL_REJECTED" });
-    expect(gateway.requests).toHaveLength(0);
+    const result = await executor.execute(
+      "org-1",
+      "orchestrate",
+      "build it",
+      runInput({
+        agentType: null,
+        allowedTools: ["patchLayoutDraft"],
+        actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+      }),
+    );
+    expect(gateway.requests).toHaveLength(2);
+    expect(result.output).toMatchObject({ summary: "done" });
+    expect(JSON.stringify(result.output)).toContain("approval_rejected");
   });
 
   it("maps a mid-run budget exhaustion to the worker's typed budget failure", async () => {
@@ -493,7 +564,12 @@ describe("AR-C1 native executor", () => {
       "org-1",
       "orchestrate",
       "build it",
-      runInput({ allowedTools: ["readDocument", "readContentInventory"] }),
+      runInput({
+        allowedTools: ["readDocument", "readContentInventory"],
+        actorGrant: {
+          permissions: [PERMISSIONS.STOREFRONT_VIEW, PERMISSIONS.CONTENT_DRAFT_WRITE],
+        },
+      }),
     );
     expect(result.tokens).toBe(7);
     expect(gateway.requests[0]?.tools.map((tool) => tool.name)).toEqual(["readDocument"]);

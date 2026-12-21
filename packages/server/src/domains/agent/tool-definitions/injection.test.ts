@@ -76,9 +76,7 @@ describe("a hostile tenant document", () => {
       // The ceiling is the catalogue line. Even with the live writes *and* publish approved, an approval only opens a
       // tool that was requested — it cannot add one the catalogue never named. That is the whole reason D10 moved them
       // out of the catalogue instead of relying on the guard.
-      const active = resolveActiveTools([...entry.tools], {
-        approved: [...entry.tools, "publish", "patchLayoutDraft", "updateDraftField"],
-      });
+      const active = resolveActiveTools([...entry.tools]);
       expect(active).not.toContain("publish");
       expect(active).not.toContain("patchLayoutDraft");
       expect(active).not.toContain("updateDraftField");
@@ -86,15 +84,9 @@ describe("a hostile tenant document", () => {
     expect(isToolDenied("publish")).toBe(true);
   });
 
-  it("needs a recorded approval before a propose tool can even run", () => {
-    // The executor parks the run when a catalogue tool is approval-guarded and not approved; `resolveActiveTools` is
-    // the second half of that gate, so "the model decided to draft" is never enough on its own.
-    const withoutApproval = resolveActiveTools(["generateLayoutDraft"], {});
-    expect(withoutApproval).toEqual([]);
-    const withApproval = resolveActiveTools(["generateLayoutDraft"], {
-      approved: ["generateLayoutDraft"],
-    });
-    expect(withApproval).toEqual(["generateLayoutDraft"]);
+  it("offers a propose tool without any approval row: proposals are auto", () => {
+    // AR-AA1: the human review of the draft is the consent to apply it; the generation itself is not a guarded effect.
+    expect(resolveActiveTools(["generateLayoutDraft"])).toEqual(["generateLayoutDraft"]);
   });
 
   it("envelopes an injected marker so it cannot close the block early", () => {

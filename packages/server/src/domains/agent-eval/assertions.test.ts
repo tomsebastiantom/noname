@@ -141,7 +141,7 @@ describe("outcome assertions", () => {
     const pass = await evaluate(
       observation({
         stopReason: "approval_required",
-        blockedTools: ["generateLayoutDraft"],
+        blockedTools: ["patchLayoutDraft"],
       }),
       { approvalRequired: true },
     );

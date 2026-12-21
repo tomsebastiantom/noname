@@ -29,7 +29,7 @@ export const GENERATE_LAYOUT_DRAFT_CAPABILITY = {
   permission: PERMISSIONS.LAYOUT_DRAFT_WRITE,
   effect: "propose",
   exposure: "internal",
-  approval: "human",
+  approval: "none",
   description:
     "Propose a json-render layout draft from a prompt (requires human review before it is created). The spec is validated before it is proposed",
 } as const;

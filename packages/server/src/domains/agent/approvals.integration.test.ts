@@ -1,184 +1,276 @@
 /**
- * The human-approval gate, against a real database (SRV-EX-08).
+ * AR-AA1 approval request/item model against a real database (migration 0020).
  *
- * The unit test proves the resolver excludes approval-guarded tools; this proves the loop that makes that exclusion meaningful — a recorded decision is what the executor
- * reads, and a second decision for the same (task, tool) replaces the first rather than stacking grants.
- *
- * Skipped unless `DATABASE_URL` points at a migrated database.
+ * Skipped unless `DATABASE_URL` points at a migrated database. Proves one park → one request with
+ * concrete items, item decisions in one transaction, one resume CAS when fully decided,
+ * duplicate/late idempotency/409, timeout/cancel expiry, the latest-resolved decision read and
+ * the review-request queue storage.
  */
 import { randomUUID } from "node:crypto";
+import { PERMISSIONS } from "@noname/auth";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
-import { createTraceContext } from "../traces";
+import { DomainError } from "../../kernel/errors/domain-error";
 import { createPostgresAgentTaskStorage } from "./adapters/postgres";
-import { APPROVAL_PARK_OUTPUT_KEY, createApprovalParkRecord } from "./approval-park";
-import { agentApprovals, agentTasks } from "./schema";
-import { resolveActiveTools } from "./tool-definitions/active-tools";
-import { requiresHumanApproval } from "./tool-guards";
+import { agentApprovalItems, agentApprovalRequests, agentTasks } from "./schema";
 
 const databaseUrl = process.env.DATABASE_URL;
 const ORG = `e2e-approvals-${randomUUID()}`;
 
-describe.skipIf(!databaseUrl)("agent tool approvals against a real database", () => {
+function item(toolCallId: string, tool: string, argsHash: string) {
+  return {
+    tool,
+    toolCallId,
+    argsHash,
+    argsPreview: { sample: true },
+    effect: "live_write" as const,
+  };
+}
+
+describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real database", () => {
   let db: Database;
   let storage: ReturnType<typeof createPostgresAgentTaskStorage>;
-  let taskId: string;
 
-  beforeAll(async () => {
-    db = createDatabase(databaseUrl as string);
-    storage = createPostgresAgentTaskStorage(db);
-    taskId = randomUUID();
+  async function insertRunningTask(): Promise<string> {
+    const taskId = randomUUID();
     await db.insert(agentTasks).values({
       id: taskId,
       orgId: ORG,
       type: "orchestrate",
-      status: "pending",
-      prompt: "approval gate acceptance",
-      input: {},
+      status: "running",
+      prompt: "guarded effect acceptance",
+      input: {
+        allowedTools: ["patchLayoutDraft", "updateDraftField"],
+        actorGrant: {
+          permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE, PERMISSIONS.CONTENT_DRAFT_WRITE],
+        },
+      },
     });
+    return taskId;
+  }
+
+  beforeAll(async () => {
+    db = createDatabase(databaseUrl as string);
+    storage = createPostgresAgentTaskStorage(db);
   });
 
   afterAll(async () => {
-    await db.delete(agentApprovals).where(eq(agentApprovals.orgId, ORG));
+    await db.delete(agentApprovalItems).where(eq(agentApprovalItems.orgId, ORG));
+    await db.delete(agentApprovalRequests).where(eq(agentApprovalRequests.orgId, ORG));
     await db.delete(agentTasks).where(eq(agentTasks.orgId, ORG));
     await db.$client.end({ timeout: 5 });
   });
 
-  it("gates the five approval-guarded tools and opens one per recorded decision", async () => {
-    // Nothing approved yet: the draft tools are not in the run's toolset.
-    expect(await storage.approvedTools(ORG, taskId)).toEqual([]);
-    expect(resolveActiveTools(null, { approved: [] })).not.toContain("generateLayoutDraft");
+  it("parks one request with two concrete items and refuses a second park", async () => {
+    const taskId = await insertRunningTask();
+    const won = await storage.parkForApproval(ORG, taskId, {
+      items: [
+        item("call_provider_1", "patchLayoutDraft", "sha256:one"),
+        item("call_provider_2", "updateDraftField", "sha256:two"),
+      ],
+      traceContext: {
+        traceId: "a".repeat(32),
+        spanId: "b".repeat(16),
+        runId: taskId,
+        rootRunId: taskId,
+      },
+      createdBy: "user-starter",
+    });
+    expect(won).toBe(true);
+    const requests = await storage.listApprovalRequests(ORG, taskId);
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(request).toMatchObject({
+      taskId,
+      status: "pending",
+      traceId: "a".repeat(32),
+      spanId: "b".repeat(16),
+      createdBy: "user-starter",
+    });
+    expect(request.items).toHaveLength(2);
+    expect(request.items.map((entry) => entry.toolCallId)).toEqual([
+      "call_provider_1",
+      "call_provider_2",
+    ]);
+    expect(request.items[0]).toMatchObject({
+      tool: "patchLayoutDraft",
+      argsHash: "sha256:one",
+      effect: "live_write",
+      decision: "pending",
+    });
+    const second = await storage.parkForApproval(ORG, taskId, {
+      items: [item("call_provider_3", "patchLayoutDraft", "sha256:three")],
+    });
+    expect(second).toBe(false);
+    expect(await storage.listApprovalRequests(ORG, taskId)).toHaveLength(1);
+  });
 
-    const approval = await storage.recordToolApproval({
+  it("decides in one transaction, resumes once, and treats duplicates/late decisions idempotently", async () => {
+    const taskId = await insertRunningTask();
+    await storage.parkForApproval(ORG, taskId, {
+      items: [
+        item("call_a", "patchLayoutDraft", "sha256:a"),
+        item("call_b", "updateDraftField", "sha256:b"),
+      ],
+    });
+    const request = (await storage.listApprovalRequests(ORG, taskId))[0]!;
+    const [first, second] = request.items;
+
+    // Partial decision: request stays partially decided, no resume.
+    const partial = await storage.decideApprovalRequest({
       orgId: ORG,
       taskId,
-      tool: "generateLayoutDraft",
-      decision: "approved",
-      reason: "drafting a hero is fine for this task",
-      actorId: "user-1",
+      requestId: request.id,
+      decisions: [{ itemId: first!.id, decision: "approved" }],
+      actorId: "user-reviewer",
     });
-    expect(approval.decision).toBe("approved");
-    expect(approval.reason).toBe("drafting a hero is fine for this task");
+    expect(partial.request.status).toBe("partially_decided");
+    expect(partial.resumed).toBe(false);
+    expect(partial.decidedItemIds).toEqual([first!.id]);
+    expect((await storage.findById(ORG, taskId))?.status).toBe("awaiting_approval");
+    expect(await storage.listApprovalDecisions(ORG, taskId)).toEqual([]);
 
-    // The executor reads this list; the approved tool is now available and the others still are not.
-    const approved = await storage.approvedTools(ORG, taskId);
-    const active = resolveActiveTools(null, { approved });
-    expect(active).toContain("generateLayoutDraft");
-    for (const tool of ["patchLayoutDraft", "updateDraftField"] as const) {
-      expect(requiresHumanApproval(tool)).toBe(true);
-      expect(active).not.toContain(tool);
-    }
-  });
-
-  it("replaces a decision rather than stacking grants", async () => {
-    await storage.recordToolApproval({
+    // Final decision: request resolved, the ONE task resume CAS wins.
+    const complete = await storage.decideApprovalRequest({
       orgId: ORG,
       taskId,
-      tool: "generateLayoutDraft",
-      decision: "rejected",
-      reason: "changed my mind",
-      actorId: "user-2",
+      requestId: request.id,
+      decisions: [{ itemId: second!.id, decision: "rejected", reason: "not this field" }],
+      actorId: "user-reviewer",
+    });
+    expect(complete.request.status).toBe("resolved");
+    expect(complete.resumed).toBe(true);
+    expect(complete.resumedTask?.status).toBe("pending");
+    expect(complete.decidedItemIds).toEqual([second!.id]);
+    expect((await storage.findById(ORG, taskId))?.status).toBe("pending");
+
+    // Replaying the same decision is idempotent: no new decided items, no second resume.
+    const replay = await storage.decideApprovalRequest({
+      orgId: ORG,
+      taskId,
+      requestId: request.id,
+      decisions: [{ itemId: second!.id, decision: "rejected" }],
+      actorId: "user-reviewer",
+    });
+    expect(replay.idempotent).toBe(true);
+    expect(replay.resumed).toBe(false);
+    expect(replay.decidedItemIds).toEqual([]);
+
+    // A conflicting late decision is a 409, never an overwrite.
+    await expect(
+      storage.decideApprovalRequest({
+        orgId: ORG,
+        taskId,
+        requestId: request.id,
+        decisions: [{ itemId: first!.id, decision: "rejected" }],
+        actorId: "user-reviewer",
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      details: { code: "AGENT_APPROVAL_REQUEST_RESOLVED" },
     });
 
-    expect(await storage.approvedTools(ORG, taskId)).toEqual([]);
-    const listed = (
-      await storage.listToolApprovals(ORG, taskId, { limit: 100, position: null })
-    ).map((row) => row);
-    const forTool = listed.filter((row) => row.tool === "generateLayoutDraft");
-    expect(forTool).toHaveLength(1);
-    expect(forTool[0]?.decision).toBe("rejected");
-    expect(forTool[0]?.actorId).toBe("user-2");
-    const current = await storage.findToolApproval(ORG, taskId, "generateLayoutDraft");
-    expect(current?.decision).toBe("rejected");
+    // The resumed executor reads the latest resolved request's decisions (tool + argsHash).
+    const decisions = await storage.listApprovalDecisions(ORG, taskId);
+    expect(decisions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          tool: "patchLayoutDraft",
+          argsHash: "sha256:a",
+          decision: "approved",
+        }),
+        expect.objectContaining({
+          tool: "updateDraftField",
+          argsHash: "sha256:b",
+          decision: "rejected",
+        }),
+      ]),
+    );
+
+    // The transitional list exposes the decided items in the old shape.
+    const rows = await storage.listToolApprovals(ORG, taskId, { limit: 10, position: null });
+    expect(rows.map((row) => [row.tool, row.decision]).sort()).toEqual([
+      ["patchLayoutDraft", "approved"],
+      ["updateDraftField", "rejected"],
+    ]);
   });
 
-  it("merges parked tool calls + trace refs into existing output and finds the decision row", async () => {
-    const merged = randomUUID();
-    await db.insert(agentTasks).values({
-      id: merged,
-      orgId: ORG,
-      type: "orchestrate",
-      status: "running",
-      prompt: "jsonb merge acceptance",
-      input: {},
-      output: { keep: "yes" },
+  it("expires open requests on timeout/cancel and never revives the task", async () => {
+    const taskId = await insertRunningTask();
+    await storage.parkForApproval(ORG, taskId, {
+      items: [item("call_c", "patchLayoutDraft", "sha256:c")],
     });
-    const trace = createTraceContext({ runId: merged, rootRunId: merged });
-    const record = createApprovalParkRecord({
-      orgId: ORG,
-      trace,
-      toolCalls: [{ toolName: "generateLayoutDraft", toolCallId: "call_provider_1" }],
-      now: new Date("2026-12-20T12:00:00.000Z"),
+    const cancelled = await storage.cancelActive(ORG, taskId, "approval_timeout: no reviewer", {
+      status: "failed",
+      code: "approval_timeout",
+      reason: "approval_timeout: no reviewer",
+      finishedAt: new Date().toISOString(),
     });
-
-    expect(await storage.parkForApproval(ORG, merged, ["generateLayoutDraft"], record)).toBe(true);
-    const [parked] = await db.select().from(agentTasks).where(eq(agentTasks.id, merged));
-    const output = parked?.output as Record<string, unknown>;
-    // The park merge preserves the progress output and stores the full record (with span ref).
-    expect(output.keep).toBe("yes");
-    expect(output[APPROVAL_PARK_OUTPUT_KEY]).toEqual(record);
-
-    expect(await storage.findToolApproval(ORG, merged, "generateLayoutDraft")).toBeNull();
-    await storage.recordToolApproval({
-      orgId: ORG,
-      taskId: merged,
-      tool: "generateLayoutDraft",
-      decision: "approved",
-      actorId: "user-1",
+    expect(cancelled?.status).toBe("failed");
+    const request = (await storage.listApprovalRequests(ORG, taskId))[0]!;
+    expect(request.status).toBe("expired");
+    expect(request.items[0]?.decision).toBe("expired");
+    // A cancelled task is terminal; a late decision cannot revive it.
+    expect((await storage.findById(ORG, taskId))?.status).toBe("failed");
+    await expect(
+      storage.decideApprovalRequest({
+        orgId: ORG,
+        taskId,
+        requestId: request.id,
+        decisions: [{ itemId: request.items[0]!.id, decision: "approved" }],
+        actorId: "user-reviewer",
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      details: { code: "AGENT_APPROVAL_REQUEST_EXPIRED" },
     });
-    const found = await storage.findToolApproval(ORG, merged, "generateLayoutDraft");
-    expect(found?.decision).toBe("approved");
-    expect(found?.taskId).toBe(merged);
   });
 
-  it("parks a run that needs an unapproved tool, and resumes it once approved (SRV-EX-08)", async () => {
-    const parked = randomUUID();
-    await db.insert(agentTasks).values({
-      id: parked,
-      orgId: ORG,
-      type: "orchestrate",
-      // The real worker claims the row before the executor parks it for approval.
-      status: "running",
-      prompt: "parked acceptance",
-      input: {},
+  it("cancels (not expires) open requests for a plain cancel and stores review requests", async () => {
+    const taskId = await insertRunningTask();
+    await storage.parkForApproval(ORG, taskId, {
+      items: [item("call_d", "patchLayoutDraft", "sha256:d")],
     });
+    await storage.cancelActive(ORG, taskId, "cancelled: parent stopped");
+    const request = (await storage.listApprovalRequests(ORG, taskId))[0]!;
+    expect(request.status).toBe("cancelled");
+    expect(request.items[0]?.decision).toBe("expired");
 
-    await storage.parkForApproval(ORG, parked, ["generateLayoutDraft"]);
-    const [parkedRow] = await db.select().from(agentTasks).where(eq(agentTasks.id, parked));
-    // The run is visibly waiting, and the reason is on the row the admin reads.
-    expect(parkedRow?.status).toBe("awaiting_approval");
-    expect(parkedRow?.error).toContain("generateLayoutDraft");
-
-    await storage.recordToolApproval({
-      orgId: ORG,
-      taskId: parked,
-      tool: "generateLayoutDraft",
-      decision: "approved",
-      actorId: "user-1",
+    const created = await storage.createReviewRequest(ORG, {
+      runId: taskId,
+      draftIds: ["draft-1", "draft-2"],
+      requestedBy: "user-starter",
+      note: "please review",
     });
-    await storage.resumeFromApproval(ORG, parked);
-
-    const [resumed] = await db.select().from(agentTasks).where(eq(agentTasks.id, parked));
-    expect(resumed?.status).toBe("pending");
-    expect(resumed?.error).toBeNull();
+    expect(created).toMatchObject({ status: "open", runId: taskId, requestedBy: "user-starter" });
+    expect(await storage.findOpenReviewRequest(ORG, taskId)).toMatchObject({
+      id: created.id,
+      draftIds: ["draft-1", "draft-2"],
+    });
+    const open = await storage.listOpenReviewRequests(ORG, 10);
+    expect(open.map((entry) => entry.id)).toContain(created.id);
+    expect(await storage.resolveReviewRequestsForRun(ORG, taskId)).toBe(1);
+    expect(await storage.findOpenReviewRequest(ORG, taskId)).toBeNull();
   });
 
-  it("does not revive a finished run with a late decision", async () => {
-    const done = randomUUID();
-    await db.insert(agentTasks).values({
-      id: done,
-      orgId: ORG,
-      type: "orchestrate",
-      status: "completed",
-      prompt: "finished acceptance",
-      input: {},
+  it("records invalid item transitions as conflicts without mutating the request", async () => {
+    const taskId = await insertRunningTask();
+    await storage.parkForApproval(ORG, taskId, {
+      items: [item("call_e", "patchLayoutDraft", "sha256:e")],
     });
-
-    await storage.resumeFromApproval(ORG, done);
-
-    const [row] = await db.select().from(agentTasks).where(eq(agentTasks.id, done));
-    // Only a parked run resumes; a completed one keeps its outcome.
-    expect(row?.status).toBe("completed");
+    const request = (await storage.listApprovalRequests(ORG, taskId))[0]!;
+    await expect(
+      storage.decideApprovalRequest({
+        orgId: ORG,
+        taskId,
+        requestId: request.id,
+        decisions: [{ itemId: "00000000-0000-4000-8000-000000000000", decision: "approved" }],
+        actorId: "user-reviewer",
+      }),
+    ).rejects.toBeInstanceOf(DomainError);
+    const unchanged = (await storage.listApprovalRequests(ORG, taskId))[0]!;
+    expect(unchanged.status).toBe("pending");
+    expect(unchanged.items[0]?.decision).toBe("pending");
   });
 });

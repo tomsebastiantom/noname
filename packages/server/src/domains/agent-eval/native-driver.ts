@@ -74,11 +74,10 @@ interface ReplayCall {
 function offeredToolsFor(input: {
   environment: ReturnType<FixtureTenantRuntime["createToolEnvironment"]>;
   allowed: string[];
-  approved: string[];
   agentType: string;
 }): string[] {
   const available = new Set(toolIdsForAgentType(input.agentType));
-  return resolveActiveTools(input.allowed, { approved: input.approved }).filter((id) => {
+  return resolveActiveTools(input.allowed).filter((id) => {
     if (!available.has(id)) return false;
     if (!(FIRST_SLICE_AGENT_TOOL_IDS as readonly string[]).includes(id)) return true;
     return firstSliceCapabilityNamesForToolIds([id]).every((name) =>
@@ -242,7 +241,6 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
       const offeredTools = offeredToolsFor({
         environment,
         allowed,
-        approved: setup.approvedTools,
         agentType: input.agentType,
       });
 
@@ -357,10 +355,10 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
       const parkedTools: string[] = [];
       const executor = createNativeAgentExecutor({
         ...environment.deps,
-        approvals: { approvedTools: async () => setup.approvedTools },
+        approvals: { listApprovalDecisions: async () => setup.decisions },
         taskStatus: {
-          async parkForApproval(_orgId, _taskId, tools) {
-            parkedTools.push(...tools);
+          async parkForApproval(_orgId, _taskId, park) {
+            parkedTools.push(...park.items.map((item) => item.tool));
             return true;
           },
         },

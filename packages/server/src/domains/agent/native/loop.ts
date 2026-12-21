@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
+import { agentToolEffect } from "@noname/contracts";
 import type { z } from "zod";
 import { noteSwallowed } from "../../../platform/swallowed";
+import { argsHashOf, argsPreviewOf } from "../approval-call";
+import { effectPolicyForToolCall } from "../effect-policy";
 import { sanitizeModelErrorMessage } from "./gateway";
 import {
   cloneTranscript,
@@ -104,6 +107,23 @@ export interface LoopToolStep {
   inputSummary?: string;
   outputSummary?: string;
   toolCallId: string;
+}
+
+/** A decided concrete call read from the approval request/item model on resume (AR-AA1). */
+export interface LoopApprovalDecision {
+  itemId: string;
+  tool: string;
+  argsHash: string;
+  decision: "approved" | "rejected" | "expired";
+}
+
+/** One guarded call waiting for a person's decision: real provider id + canonical args hash. */
+export interface LoopApprovalRequiredCall {
+  toolName: string;
+  toolCallId: string;
+  argsHash: string;
+  argsPreview: Record<string, unknown>;
+  effect: "external_effect" | "live_write";
 }
 
 export type HookStage =
@@ -238,8 +258,12 @@ export interface AgentLoopOptions {
   registeredAgentId?: string | null;
   gateway: ModelGateway;
   tools: readonly LoopTool[];
-  approvedTools?: readonly string[];
-  rejectedTools?: readonly string[];
+  /**
+   * AR-AA1: decisions from the latest resolved approval request. Matching is by `(tool,
+   * argsHash)` — never by tool name alone — and each decision is consumed at most once in this
+   * execution. A rejected/expired decision becomes a typed, model-visible denial for that call.
+   */
+  approvalDecisions?: readonly LoopApprovalDecision[];
   system?: string;
   history?: readonly CanonicalMessage[];
   prompt: string;
@@ -283,7 +307,7 @@ export interface AgentLoopResult {
   output?: unknown;
   outputSource?: "model" | "fallback";
   usedFallback?: boolean;
-  approvalRequired?: { toolCalls: readonly ToolCall[] };
+  approvalRequired?: { toolCalls: readonly LoopApprovalRequiredCall[] };
   error?: ModelCallErrorInfo;
   hookFailures: readonly { stage: HookStage; reason: string }[];
 }
@@ -527,12 +551,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   const reserveTokensPerAttempt = Math.max(1, options.reserveTokensPerAttempt ?? 4096);
   const cancellationPollMs = Math.max(1, options.cancellationPollMs ?? 250);
   const executionId = options.executionId ?? randomUUID();
-  const approved = new Set(options.approvedTools ?? []);
-  const rejected = new Set(options.rejectedTools ?? []);
   const toolsByName = new Map(options.tools.map((tool) => [tool.name, tool]));
-  const offeredTools = options.tools.filter(
-    (tool) => tool.approval !== "human" || approved.has(tool.name),
-  );
+  // Guarded effects are offered within the actor ceiling; they pause only when the model actually
+  // calls one with arguments (RFC §5). No allowlist approval gate filters the offer list.
+  const offeredTools = [...options.tools];
   const offeredDescriptors: ModelToolDescriptor[] = offeredTools.map((tool) => ({
     name: tool.name,
     description: tool.description,
@@ -563,6 +585,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   let outputSource: AgentLoopResult["outputSource"];
   let usedFallback = false;
   let approvalRequired: AgentLoopResult["approvalRequired"];
+  const approvalDecisions = [...(options.approvalDecisions ?? [])];
+  /** Decision reserved for one toolCallId in the current batch (one decision per concrete call). */
+  let reservedApproval = new Map<string, LoopApprovalDecision>();
   let stopCause: AgentStopCause = "failed";
   let stopReason: string | undefined;
   let runError: ModelCallErrorInfo | undefined;
@@ -1022,24 +1047,6 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         );
       }
 
-      const offered = tool.approval !== "human" || approved.has(tool.name);
-      if (!offered) {
-        if (rejected.has(tool.name)) {
-          const outcome: LoopToolOutcome = {
-            kind: "denied",
-            result: { allowed: false, denied: true, reason: "approval_rejected", tool: tool.name },
-          };
-          return finish(
-            record("denied", outcome, {
-              toolCallId: call.toolCallId,
-              toolName: call.toolName,
-              result: outcome.result,
-            }),
-          );
-        }
-        throw new LoopStopError("approval_required", `Tool "${tool.name}" requires approval`);
-      }
-
       let parsed = parseToolArguments(call.args);
       if (!parsed.ok) {
         const outcome: LoopToolOutcome = {
@@ -1119,6 +1126,59 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             error: outcome.error,
           }),
         );
+      }
+
+      // AR-AA1: the effect policy decides auto / approval / deny for the concrete validated call.
+      const policy = effectPolicyForToolCall({ tool: tool.name, args: validatedArgs.value });
+      if (policy === "deny") {
+        const outcome: LoopToolOutcome = {
+          kind: "denied",
+          result: {
+            allowed: false,
+            denied: true,
+            reason: "tool_denied",
+            tool: tool.name,
+            toolCallId: call.toolCallId,
+          },
+        };
+        return finish(
+          record("denied", outcome, {
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            result: outcome.result,
+          }),
+        );
+      }
+      if (policy === "approval") {
+        const decision = reservedApproval.get(call.toolCallId);
+        if (!decision) {
+          // Defensive: the batch pre-flight parks every undecided guarded call before executing
+          // any sibling, so a decision must be reserved here.
+          throw new LoopStopError("approval_required", `Tool "${tool.name}" requires approval`);
+        }
+        reservedApproval.delete(call.toolCallId);
+        if (decision.decision !== "approved") {
+          const outcome: LoopToolOutcome = {
+            kind: "denied",
+            result: {
+              allowed: false,
+              denied: true,
+              reason: "approval_rejected",
+              tool: tool.name,
+              toolCallId: call.toolCallId,
+              argsHash: argsHashOf(validatedArgs.value),
+              approvalItemId: decision.itemId,
+              ...(decision.decision === "expired" ? { expired: true } : {}),
+            },
+          };
+          return finish(
+            record("denied", outcome, {
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              result: outcome.result,
+            }),
+          );
+        }
       }
 
       await guardBeforeCall();
@@ -1620,15 +1680,43 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             stopThisIteration = true;
           }
           if (!stopThisIteration) {
-            const pendingApproval = toolCalls.filter((call) => {
+            // Guarded effect calls pause only here: after the model chose its arguments, with the
+            // provider's real toolCallId and the canonical hash of the validated args. A decision
+            // from the latest resolved request is matched by (tool, argsHash) and consumed once.
+            reservedApproval = new Map();
+            const pendingApproval: LoopApprovalRequiredCall[] = [];
+            for (const call of toolCalls) {
               const tool = toolsByName.get(call.toolName);
-              return Boolean(
-                tool &&
-                  tool.approval === "human" &&
-                  !approved.has(tool.name) &&
-                  !rejected.has(tool.name),
+              if (tool?.approval !== "human") continue;
+              const parsedArgs = parseToolArguments(call.args);
+              if (!parsedArgs.ok) continue; // execution reports the model-visible argument error
+              const validated = tool.validate(parsedArgs.args);
+              if (!validated.ok) continue;
+              const policy = effectPolicyForToolCall({
+                tool: tool.name,
+                args: validated.value,
+              });
+              if (policy === "deny") continue; // executeToolCall returns a typed denial
+              if (policy !== "approval") continue;
+              const argsHash = argsHashOf(validated.value);
+              const decisionIndex = approvalDecisions.findIndex(
+                (decision) => decision.tool === tool.name && decision.argsHash === argsHash,
               );
-            });
+              if (decisionIndex >= 0) {
+                const [decision] = approvalDecisions.splice(decisionIndex, 1);
+                if (decision) reservedApproval.set(call.toolCallId, decision);
+                continue;
+              }
+              const effect = agentToolEffect(tool.name);
+              if (effect !== "external_effect" && effect !== "live_write") continue;
+              pendingApproval.push({
+                toolName: tool.name,
+                toolCallId: call.toolCallId,
+                argsHash,
+                argsPreview: argsPreviewOf(validated.value),
+                effect,
+              });
+            }
             if (pendingApproval.length > 0) {
               approvalRequired = { toolCalls: pendingApproval };
               stopCause = "approval_required";

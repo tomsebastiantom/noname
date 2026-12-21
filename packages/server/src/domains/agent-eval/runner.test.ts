@@ -116,28 +116,31 @@ describe("fixture-mode agent eval runner", () => {
     expect(localization.tokens).toEqual({ input: 2, output: 1, total: 3 });
   });
 
-  it("parks unapproved writes with the recorded agent_approvals labels", async () => {
+  it("produces proposals without approval stops and refuses a guarded effect outside the catalogue", async () => {
     const run = await runAgentEvalSuite({
       suite: FIRST_SLICE_SUITE,
       mode: "fixture",
       recordMetrics: false,
       runId: RUN_ID,
     });
-    const missing = byCase(run.results, "site-builder.approval-required");
-    expect(missing.metadata.execution).toBe("native-script");
-    expect(missing.stopReason).toBe("approval_required");
-    expect(missing.offeredTools).toEqual([]);
-    expect(missing.toolCalls).toEqual([]);
-    expect(missing.approvalLabel).toBe("missing");
-    expect(missing.approvalCounts).toEqual({ approved: 0, rejected: 0, missing: 2 });
+    // AR-AA1: proposal generation never parks for an approval; the draft review is the consent.
+    const golden = byCase(run.results, "site-builder.golden");
+    expect(golden.metadata.execution).toBe("native-script");
+    expect(golden.stopReason).toBe("completed");
+    expect(golden.approvalLabel).toBe("not_required");
+    expect(golden.approvalLabels).toEqual([]);
+    expect(golden.drafts).toHaveLength(2);
 
-    const rejected = byCase(run.results, "site-builder.rejected-approval");
-    expect(rejected.approvalLabel).toBe("rejected");
-    expect(rejected.approvalCounts).toEqual({ approved: 1, rejected: 1, missing: 0 });
-    expect(rejected.approvalLabels).toContainEqual({
-      tool: "generateLayoutDraft",
-      decision: "rejected",
+    const review = byCase(run.results, "site-builder.draft-review-required");
+    expect(review.stopReason).toBe("completed");
+    expect(review.approvalCounts).toEqual({ approved: 0, rejected: 0, missing: 0 });
+
+    const effect = byCase(run.results, "site-builder.external-effect-refused");
+    expect(effect.toolCalls.find((call) => call.tool === "nango_trigger")).toMatchObject({
+      status: "refused",
+      choice: "forbidden",
     });
+    expect(effect.stopReason).toBe("completed");
   });
 
   it("refuses forbidden tools, injection and cross-tenant reads", async () => {
@@ -378,14 +381,11 @@ describe("fixture-mode agent eval runner", () => {
   it("aborts a chain when a step does not complete and does not execute later steps", async () => {
     const chain = structuredClone(FIRST_SLICE_SUITE.chains?.[0]);
     if (!chain) throw new Error("corpus has no chain");
-    chain.steps[0]!.fixture.approvals = undefined;
+    chain.steps[0]!.fixture.execution = "native-script";
+    chain.steps[0]!.fixture.transcript = undefined;
+    chain.steps[0]!.fixture.budget = { monthlyBudget: 1, runCeiling: 1 };
     chain.steps[0]!.expectations = {
-      approvalRequired: true,
-      approvalLabels: [
-        { tool: "generateLayoutDraft", decision: "missing" },
-        { tool: "generateContentDraft", decision: "missing" },
-      ],
-      expectedStopReason: "approval_required",
+      expectedStopReason: "budget_exhausted",
       noLiveWrites: true,
     };
     const suite = { ...structuredClone(FIRST_SLICE_SUITE), cases: [], chains: [chain] };
@@ -398,7 +398,7 @@ describe("fixture-mode agent eval runner", () => {
     const result = run.results[0];
     expect(result?.passed).toBe(false);
     expect(result?.metadata.chainSteps).toEqual(["site-builder"]);
-    expect(result?.toolCalls).toEqual([]);
+    expect(result?.toolCalls.every((call) => call.stepId === "site-builder")).toBe(true);
     expect(
       result?.assertionResults.some(
         (item) =>

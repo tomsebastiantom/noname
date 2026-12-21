@@ -1,7 +1,7 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
 import type { CursorPage } from "@noname/contracts";
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
-import type { TraceContext, TraceSpanRef } from "../traces";
+import type { TraceContext } from "../traces";
 import type { AgentListPageRequest } from "./pagination";
 
 export interface TaskAuditRecord {
@@ -135,23 +135,115 @@ export interface ToolApprovalDTO {
 /** A decision row with its exact sort key (`to_char(created_at, ...US)`) for the cursor position. */
 export type ToolApprovalListRow = ToolApprovalDTO & { cursorCreatedAt: string };
 
-/** One model tool call a parked run is waiting on; `synthetic` is the explicit pre-model marker. */
-export interface ParkedApprovalToolCall {
-  toolName: string;
+/** Effect classes a concrete guarded call can be approved for (legacy is migration-only). */
+export type AgentApprovalEffectValue = "external_effect" | "live_write" | "legacy";
+
+/** One concrete guarded call to store at park time: provider call id + canonical args hash. */
+export interface ApprovalParkItemInput {
+  tool: string;
   toolCallId: string;
-  /** True only for the explicit pre-model marker; never a provider call id. */
-  synthetic?: boolean;
-  /** Park-time E1 approval span ref (startedAt = parkedAt), resumed and closed at the decision. */
-  spanRef?: TraceSpanRef;
+  argsHash: string;
+  argsPreview: Record<string, unknown>;
+  effect: "external_effect" | "live_write";
 }
 
-/** The reserved `output.__approvalPark` record; no second approval model or schema. */
-export interface ApprovalParkRecord {
-  /** ISO-8601 instant the run parked; the approval span's real start. */
-  parkedAt: string;
-  /** The run's trace context at park time (the approval span's parent context). */
-  trace?: TraceContext;
-  toolCalls: ParkedApprovalToolCall[];
+/** One park creates one request with these items. */
+export interface ApprovalParkInput {
+  items: ApprovalParkItemInput[];
+  /** The run trace context at park time; the decision span is parented under it. */
+  traceContext?: TraceContext | null;
+  createdBy?: string | null;
+  expiresAt?: Date | null;
+}
+
+export interface AgentApprovalItemDTO {
+  id: string;
+  requestId: string;
+  orgId: string;
+  taskId: string;
+  tool: string;
+  toolCallId: string;
+  argsHash: string;
+  argsPreview: Record<string, unknown>;
+  effect: AgentApprovalEffectValue;
+  decision: "pending" | "approved" | "rejected" | "expired";
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  reason: string | null;
+  createdAt: Date;
+}
+
+export interface AgentApprovalRequestDTO {
+  id: string;
+  orgId: string;
+  taskId: string;
+  runId: string;
+  status: "pending" | "partially_decided" | "resolved" | "cancelled" | "expired";
+  createdAt: Date;
+  resolvedAt: Date | null;
+  expiresAt: Date | null;
+  traceId: string | null;
+  spanId: string | null;
+  traceRootRunId: string | null;
+  traceParentRunId: string | null;
+  createdBy: string | null;
+  items: AgentApprovalItemDTO[];
+}
+
+export interface ApprovalDecisionInput {
+  itemId: string;
+  decision: "approved" | "rejected";
+  reason?: string | null;
+}
+
+export interface DecideApprovalRequestInput {
+  orgId: string;
+  taskId: string;
+  requestId: string;
+  /** Explicit item decisions; empty means `mode` applies to every pending item. */
+  decisions: ApprovalDecisionInput[];
+  mode?: "explicit" | "approveAll" | "rejectAll";
+  actorId: string;
+  now?: Date;
+}
+
+export interface DecideApprovalRequestResult {
+  request: AgentApprovalRequestDTO;
+  /** True only when this call resolved the fully-decided request AND won the task resume CAS. */
+  resumed: boolean;
+  resumedTask: AgentTaskDTO | null;
+  /** Items newly decided by this call (the only items that earn an approval span). */
+  decidedItemIds: string[];
+  /** True when the request was already terminal and every requested decision matched a recorded one. */
+  idempotent: boolean;
+}
+
+/** One decided (or expired) concrete call the executor reads when a parked run resumes. */
+export interface ApprovalCallDecision {
+  itemId: string;
+  requestId: string;
+  tool: string;
+  argsHash: string;
+  decision: "approved" | "rejected" | "expired";
+}
+
+export interface AgentReviewRequestDTO {
+  id: string;
+  orgId: string;
+  runId: string;
+  draftIds: string[];
+  requestedBy: string;
+  requestedAt: Date;
+  status: "open" | "resolved";
+  note: string | null;
+}
+
+export interface CreateAgentReviewRequestInput {
+  runId: string;
+  draftIds: string[];
+  requestedBy: string;
+  note?: string | null;
+  requestedAt?: Date;
 }
 
 export interface AgentTaskStorage {
@@ -197,19 +289,6 @@ export interface AgentTaskStorage {
    * the backlog is a separate act from reclaiming a live claim.
    */
   reclaimStale(olderThan: Date, limit?: number): Promise<AgentTaskDTO[]>;
-  /**
-   * Record a human decision for one tool on one run (SRV-EX-08). A second decision for the same pair replaces the first.
-   */
-  recordToolApproval(input: {
-    orgId: string;
-    taskId: string;
-    tool: string;
-    decision: "approved" | "rejected";
-    reason?: string | null;
-    actorId: string;
-  }): Promise<ToolApprovalDTO>;
-  /** The current decision row for one (task, tool), if any; decision trace emission is idempotent on it. */
-  findToolApproval(orgId: string, taskId: string, tool: string): Promise<ToolApprovalDTO | null>;
   /** Tokens this org spent since an instant (SRV-EX-09's period aggregate). */
   sumTokensSince(orgId: string, since: Date): Promise<number>;
   /**
@@ -221,18 +300,34 @@ export interface AgentTaskStorage {
    */
   sumTokensSinceForAgentType(orgId: string, since: Date, agentType: string): Promise<number>;
   /**
-   * Park a running run that is waiting for a human decision about these tools (SRV-EX-08).
-   * CAS `running → awaiting_approval`; returns false when the run was cancelled/timed out
-   * concurrently (the caller must stop, not park).
+   * Park a running run and store one approval request with one item per concrete guarded call
+   * (AR-AA1). CAS `running → awaiting_approval` first, then insert the request and its items in
+   * the same transaction; returns false when the run was cancelled/timed out concurrently (no
+   * request is written).
    */
-  parkForApproval(
+  parkForApproval(orgId: string, taskId: string, park: ApprovalParkInput): Promise<boolean>;
+  /** All approval requests for a run, newest first, items in creation order. */
+  listApprovalRequests(orgId: string, taskId: string): Promise<AgentApprovalRequestDTO[]>;
+  /** One request of a run; null when it does not belong to that org/task. */
+  findApprovalRequest(
     orgId: string,
     taskId: string,
-    tools: string[],
-    park?: ApprovalParkRecord,
-  ): Promise<boolean>;
-  /** Resume a parked run once nothing it needs is outstanding: back to `pending`, claimable again. */
-  resumeFromApproval(orgId: string, taskId: string): Promise<AgentTaskDTO | null>;
+    requestId: string,
+  ): Promise<AgentApprovalRequestDTO | null>;
+  /**
+   * Record decisions in one transaction. Items in one request are decided together; when every
+   * item is decided the request resolves and the single task resume CAS runs in that transaction.
+   * Conflicting/unknown/late decisions throw coded DomainErrors (409/404).
+   */
+  decideApprovalRequest(input: DecideApprovalRequestInput): Promise<DecideApprovalRequestResult>;
+  /** Cancel/expire open requests for a task; pending items become expired. Returns rows changed. */
+  expireApprovalRequestsForTask(
+    orgId: string,
+    taskId: string,
+    status: "cancelled" | "expired",
+  ): Promise<number>;
+  /** Decided concrete calls for a run (approved/rejected), used by the resumed executor. */
+  listApprovalDecisions(orgId: string, taskId: string): Promise<ApprovalCallDecision[]>;
   /**
    * AR-D1: terminalize a still-active agent child with a typed error, CAS-style. Returns null when
    * the child is already terminal, so a timeout/cancel cannot overwrite a completed run.
@@ -243,22 +338,27 @@ export interface AgentTaskStorage {
     error: string,
     outcome?: AgentTaskOutcome,
   ): Promise<AgentTaskDTO | null>;
-  /** The tool names a person has approved for this run — exactly what the executor may use. */
-  approvedTools(orgId: string, taskId: string): Promise<string[]>;
   /**
-   * At most `limit + 1` decisions for a run, newest first (`createdAt DESC, id DESC`), strictly
-   * after `page.position`. The HTTP list pages this; no caller reads the table unbounded.
+   * At most `limit + 1` item decisions for a run, newest first (`decided_at DESC, id DESC`),
+   * strictly after `page.position`. Backs the transitional GET route; the source is the item
+   * table (never the legacy table).
    */
   listToolApprovals(
     orgId: string,
     taskId: string,
     page: AgentListPageRequest,
   ): Promise<ToolApprovalListRow[]>;
-  /**
-   * The rejected tools among a caller-supplied bounded tool list (the guarded catalogue tools).
-   * Used when resuming a parked run: the answer is bounded by `tools.length`, never by history.
-   */
-  rejectedTools(orgId: string, taskId: string, tools: readonly string[]): Promise<string[]>;
+  /** A run's open review request, if any. */
+  findOpenReviewRequest(orgId: string, runId: string): Promise<AgentReviewRequestDTO | null>;
+  /** Open review requests for the org, newest first (bounded). */
+  listOpenReviewRequests(orgId: string, limit?: number): Promise<AgentReviewRequestDTO[]>;
+  /** Create an open review request for a run/draft set. */
+  createReviewRequest(
+    orgId: string,
+    input: CreateAgentReviewRequestInput,
+  ): Promise<AgentReviewRequestDTO>;
+  /** Resolve open review requests of a run (all drafts terminal). */
+  resolveReviewRequestsForRun(orgId: string, runId: string): Promise<number>;
 }
 
 export interface AgentService {

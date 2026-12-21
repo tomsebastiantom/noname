@@ -19,6 +19,7 @@ import {
   agentTaskListQuerySchema,
   agentTaskPageSchema,
   agentTaskRejectionDtoSchema,
+  agentToolGuard,
   LIVE_WRITE_TOOLS,
   registeredAgentDtoSchema,
   resolvedAgentPolicySchema,
@@ -177,8 +178,17 @@ describe("agent wire shapes", () => {
       for (const tool of entry.tools) expect(AGENT_TOOL_GUARDS[tool]).toBeDefined();
     }
     expect(AGENT_TOOL_GUARDS.publish).toBe("denied");
-    expect(APPROVAL_GUARDED_TOOLS).toContain("generateAudienceDraft");
+    // AR-AA1: proposals are auto; only real effects need a per-call approval.
+    expect(AGENT_TOOL_GUARDS.generateAudienceDraft).toBe("auto");
+    expect(APPROVAL_GUARDED_TOOLS).not.toContain("generateAudienceDraft");
+    expect([...APPROVAL_GUARDED_TOOLS].sort()).toEqual([
+      "nango_trigger",
+      "patchLayoutDraft",
+      "updateDraftField",
+    ]);
     expect(AUTO_GUARDED_TOOLS).toContain("readReportDataset");
+    expect(AUTO_GUARDED_TOOLS).toContain("generateAudienceDraft");
+    expect(agentToolGuard("unknownTool")).toBe("denied");
     // The two vocabularies are disjoint and together cover every guarded tool exactly once.
     expect([...APPROVAL_GUARDED_TOOLS, ...AUTO_GUARDED_TOOLS].length).toBeLessThanOrEqual(
       Object.keys(AGENT_TOOL_GUARDS).length,

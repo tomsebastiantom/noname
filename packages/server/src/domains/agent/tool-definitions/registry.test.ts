@@ -63,7 +63,7 @@ describe("the ceiling still has the last word", () => {
   it("narrows a typed run to its catalogue entry, dropping the editor's live writes", () => {
     for (const entry of AGENT_CATALOGUE) {
       // The worst case: every catalogue tool is approved for the run.
-      const active = resolveActiveTools([...entry.tools], { approved: [...entry.tools] });
+      const active = resolveActiveTools([...entry.tools]);
       for (const tool of LIVE_WRITE_TOOLS) {
         expect(active, `${entry.type} reached ${tool}`).not.toContain(tool);
       }
@@ -74,14 +74,12 @@ describe("the ceiling still has the last word", () => {
   });
 
   it("cannot be widened by a registered agent naming a tool its catalogue does not grant", () => {
-    const active = resolveActiveTools(["patchLayoutDraft", "readOrders"], {
-      approved: ["patchLayoutDraft"],
-    });
+    const active = resolveActiveTools(["patchLayoutDraft", "readOrders"]);
     // `patchLayoutDraft` is a registered tool, but a site_builder ceiling asks for `readOrders` — both are the caller's
     // list here; the point is that the default set is not implied. This assertion is about the default: `null` means
     // "all", an empty array means "none".
-    expect(resolveActiveTools([], {})).toEqual([]);
-    expect(resolveActiveTools(null, {}).length).toBeGreaterThan(active.length);
+    expect(resolveActiveTools([])).toEqual([]);
+    expect(resolveActiveTools(null).length).toBeGreaterThan(active.length);
   });
 
   it("implements every catalogue tool id exactly once, in one map", () => {

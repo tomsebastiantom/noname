@@ -2,15 +2,15 @@ import { hasPermission, PERMISSIONS, type PermissionKey, writeAuditFromActor } f
 import {
   AGENT_CATALOGUE,
   AGENT_DRAFT_KINDS,
-  agentDraftListQuerySchema,
   agentDraftDtoSchema,
+  agentDraftListQuerySchema,
   agentRouteTable,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import {
-  type CursorPosition,
   type CursorCodec,
+  type CursorPosition,
   parsePageQuery,
   parsePageRequest,
 } from "../../../../kernel/http/pagination";
@@ -30,7 +30,7 @@ import {
 } from "../../pagination";
 import { canReviewAgentDraft, isStoreAgentAdmin } from "../../task-review-guard";
 
-type DraftRouteAuth = {
+export type DraftRouteAuth = {
   userId: string;
   permissions: PermissionKey[];
 };
@@ -49,7 +49,7 @@ const DRAFT_READ_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.AGENT_MANAGE,
 ];
 
-async function requireDraftAccess(c: Context): Promise<DraftRouteAuth | Response> {
+export async function requireDraftAccess(c: Context): Promise<DraftRouteAuth | Response> {
   const actor = await requireAuthenticatedActor(c);
   if (actor instanceof Response) return actor;
   if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
@@ -60,7 +60,7 @@ async function requireDraftAccess(c: Context): Promise<DraftRouteAuth | Response
   return { userId: actor.userId, permissions: actor.permissions };
 }
 
-function auditFor(auth: DraftRouteAuth) {
+export function auditFor(auth: DraftRouteAuth) {
   return writeAuditFromActor({
     type: "human",
     userId: auth.userId,
@@ -137,10 +137,7 @@ export function registerAgentDraftRoutes(
       };
     }
     const page = await draftService.list(orgId, filters, pageRequest);
-    return ok(
-      c,
-      parseWire(agentRouteTable.drafts.response, page, "agent drafts"),
-    );
+    return ok(c, parseWire(agentRouteTable.drafts.response, page, "agent drafts"));
   });
 
   routes.get("/drafts/:id", async (c) => {
