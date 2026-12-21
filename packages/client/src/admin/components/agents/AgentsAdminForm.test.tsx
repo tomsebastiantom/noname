@@ -11,7 +11,7 @@ import type { AgentsAdminLabels } from "./agents-admin-labels";
 /**
  * R1 (review round 2): the agents panel kept its **own** `/session` read in a mount effect, in addition to the route
  * state the wrapper reads. A failed read therefore emptied the ownership set and rendered
- * "Task review requires store admin or ownership…" — AUTH-03 one level down — and doubled the request per mount.
+ * "Run history requires store admin or ownership…" — AUTH-03 one level down — and doubled the request per mount.
  *
  * One session read. Unavailable → the shared "We couldn't check your access." + Retry, never the ownership message.
  * The task list still stays hidden: ownership scoping needs a verified identity, it just must not lie about why.
@@ -63,7 +63,7 @@ const LABELS = {
   tasksSectionTitle: "Tasks",
   tasksSectionDescription: "Agent runs and their review state.",
   tasksForbiddenLabel:
-    "Task review requires store admin or ownership of the agent linked to the task.",
+    "Run history requires store admin or ownership of the agent linked to the run.",
   emptyTasksMessage: "No agent tasks yet.",
   budgetSectionTitle: "Budget",
   budgetSpendLabel: "Spend",
