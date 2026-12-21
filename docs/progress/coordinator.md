@@ -13,6 +13,26 @@
 > archived at `docs/progress/run-state-snapshots/2026-12-21-agent-runtime-close.json`. Never resume
 > an old state file.
 
+### AR-AA1 — 2026-12-21 (backend authority/effect approvals/draft review)
+
+Lane L79 merged `fa1d7491` (tag `l79-merged`; impl `8eefb634`, review fixes `0f6e06c2`,
+split commits `17a4cc2f`/`c353bdfb`/`83867559`; silent-catch fix `56663442`). Reviews first
+FAIL (vertical permission split/readOrders; approval decisions not execution-scoped; then
+mixed guarded+auto batch transcript; P2 observability/action ceiling), final both delta PASS.
+Implemented effect policy (proposals auto, effect per-call), one authority resolver,
+migration 0020 request/items/review requests + legacy copy, production-fresh migration applied,
+durable transcript/args decisions consumed once, loop-path resumed batch with tool spans/hooks/
+guards/cumulative action ceiling/budget preflight, expiry typed fail, authority/review/queue APIs,
+batch apply permission precheck/reviewer audit, trace approval spans real toolCallId, eval
+suite 1.3.0. Loop diff reduced from 832 to 116 changed lines by extracting `native/resume-batch.ts`.
+Coordinator gates before AA2: `pnpm -r typecheck` 0; `pnpm agent:eval` first-slice@1.3.0 13/13;
+migration 0020 exit 0; approvals integration 8/8 on shared DB; full `pnpm test` pending/see
+below. AR-AA2 (UI L80) starts only after full gate and push. Full `pnpm test` on final
+`fa1d7491`: **1030 files passed | 27 skipped (1057); 7087 tests passed | 125 skipped (7212);
+exit 0** (the first run failed the silent-catch ratchet on the new resume-batch catch; fixed
+`56663442`; a later rerun timed out test-imports-resolve only because the old dev stack children
+were still consuming CPU; coordinator stopped the stale process tree and reran clean).
+
 > **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
 > docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at
 > docs/progress/run-state-snapshots/2026-12-09-close.json. Never resume that file.
