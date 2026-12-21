@@ -468,8 +468,10 @@ Final gates: full `pnpm test` **1027 files / 7053 tests passed**, `pnpm -r typec
 `pnpm -r build` 0, `pnpm agent:eval` fixture 13/13, live golden 2/2 with a real provider,
 shared Postgres/ClickHouse migrations and DB/CH walks, live MCP create/filter/deny/revoke,
 live two-agent workflow with approval/resume/trace/budget, embedded Postgres AR-T1 36 tests.
-Recorded limitations (not hidden): AR-T1's new ClickHouse spans could not be re-checked live
-because `192.168.2.16` went unreachable again (live re-check owed; tests+embedded PG passed);
+Recorded limitations (not hidden): AR-T1's new ClickHouse spans **were live-rechecked on
+2026-12-21 after the host returned** (run `f90c8210…`, trace `18d05f1c…`: 36 spans, 3 `run`
+spans, 3 `approval` spans, root duration 158,468 ms, approval waits 25,037/24,953/44,802 ms,
+real approval UUIDs; transient shared-infra timeout on first localization approval retried);
 F1 SLOs not met (SLO-F1-4 fail, SLO-F1-1 unstable; no scale claim); approval timeout-expired
 spans skipped (no UUID), concurrent distinct-tool CAS-noop span race, top-level pre-model
 separate trace, nested workflow trace trees, live chain fixture-only, cost unknown; pre-existing

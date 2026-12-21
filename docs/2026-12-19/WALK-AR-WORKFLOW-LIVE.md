@@ -80,3 +80,33 @@
   span; the loop path shares one execution trace with its run span. Nested workflow runs still get
   their own root trace. The ClickHouse re-check of the parent `run` span and approval spans is
   still owed after merge; this document records the earlier live walk without them.
+
+## AR-T1 live re-check — 2026-12-21 (merged main `c963e3d7`)
+
+After the Debian host returned, restarted the merged stack (`pnpm dev:stack` ready 33.3s) and
+started the same published workflow again: run `f90c8210-8162-47aa-aa7f-02a231e95063`
+(`status=done`, `stepCount=2`). Children: site_builder `fefb7794-19f6-58f5-9158-21d68e886bcb`
+(completed, 6,283 tokens, `openai/gpt-4o-mini`) and localization
+`227a206a-6c06-53a6-8fc4-58c70ee46bc2` (completed, 11,412 tokens, same model). Approvals were
+recorded via `PUT /api/agents/tasks/:id/tool-approvals` (both site_builder guarded tools approved
+from one park; localization's translated-draft tool approved after its park); the first approval
+PUT for localization hit a transient shared-infra ECONNRESET/timeout right after host wake and
+was retried successfully; no code change was made.
+
+Shared ClickHouse trace `18d05f1c65b772b62e3239b8915a6eda` (all one tree):
+
+- **36 spans total, 3 `run` spans, 3 `approval` spans** across parent + two agents.
+- Parent root `run` span `name=workflow`: started `2026-12-21 13:26:33.973`, ended
+  `13:29:12.441`, `duration_ms=158468`, `parent_span_id=null`, status ok.
+- Approval spans (all mapped to the child `run` span as parent, traceId matches):
+  - site_builder `c22e2f4b-ed35-428d-b67e-43c37cd2b208` — `generateLayoutDraft`,
+    `synthetic:pre-model:generateLayoutDraft`, decision approved, duration 25,037 ms;
+  - site_builder `0d3f79db-61cc-4d22-9cf2-85f6b994f806` — `generateContentDraft`,
+    `synthetic:pre-model:generateContentDraft`, approved, 24,953 ms;
+  - localization `b83bd36b-0828-452b-967f-527351927b43` — `generateTranslatedContentDraft`,
+    `synthetic:pre-model:generateTranslatedContentDraft`, approved, 44,802 ms.
+- Child run/model/tool spans (`run` agent, `iteration`, `model_attempt`, `tool_call`) are present
+  under the agent step spans; the earlier deferred gaps (parent root span and approval spans) are
+  now closed in the live trace. Pre-model toolCallIds remain the explicit synthetic markers
+  documented above; timeout-expired approval spans and concurrent/top-level boundaries remain as
+  recorded residuals.

@@ -32,7 +32,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-C2** | C | Complete native coverage: convert remaining tool wrappers to framework-neutral definitions; make native the only loop for every catalogue agent type + untyped; wire agent-eval live adapter using ModelGateway + parity against golden expectations/recorded baseline; **remove `@mastra/core`, all Mastra dependencies/wrappers/executor/types completely — no fallback/switch/backward compatibility** | remaining agent tool modules/native tools/selection/executor/composition, agent-eval live/parity, delete mastra/**, package.json/lockfile, tests | AR-C1, AR-D1, AR-E2 | **VERIFIED (Mastra removed; fixture 13/13; live golden 2/2 via L77; chain fixture-only)**; merged `6f3021a6`; full test 6962 pass |
 | **AR-F1** | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume + external/MCP calls), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep/external wiring, metrics, load tests, docs | AR-A1, AR-E1 | **BUILT (SLO tuning owed — SLO-F1-4 FAIL, SLO-F1-1 unstable; BullMQ gauges not live)**; merged `cb81b30e`; full test 7008 pass; shared infra 19 tests pass |
 | **AR-C2-live** | C | Live-model eval parity: tenant vocabulary in typed agent prompts (content types/locales from storage), correct agent briefs (no invented types/locales; one content draft in requested/default locale), bounded live smoke runs; fixture 13/13 unchanged | agent prompt/executor context vocabulary, tool definitions/briefs, tests, live eval evidence | AR-C2, AR-E2 | **VERIFIED (live golden 2/2 on merged main with gpt-4o-mini; chain fixture-only; live browser workflow walk separate)**; merged `3928e347`; full test 7031 pass |
-| **AR-T1** | E/D | Trace acceptance completion: workflow run-level root `run` span across park/resume + approval spans with real approvalId/toolCallId/decision/timing; no duplicate spans; trace failure never affects run/approval | workflow runner facts/spans, agent park persistence/toolCallIds, approval route trace emission, agent route trace store wiring, tests | AR-E1, AR-D1, AR-C2 | **BUILT (live ClickHouse re-check owed — remote host unreachable)**; merged `c963e3d7`; full test 7053 pass; embedded PG 36 tests |
+| **AR-T1** | E/D | Trace acceptance completion: workflow run-level root `run` span across park/resume + approval spans with real approvalId/toolCallId/decision/timing; no duplicate spans; trace failure never affects run/approval | workflow runner facts/spans, agent park persistence/toolCallIds, approval route trace emission, agent route trace store wiring, tests | AR-E1, AR-D1, AR-C2 | **VERIFIED live (run f90c8210 trace 18d05f1c: 36 spans, 3 run, 3 approval; embedded PG 36 tests)**; merged `c963e3d7`; full test 7053 pass |
 
 **Waves:** wave 1 = AR-A1 (merged `76cc0935`; walk owed on shared Postgres). **Wave 2 = AR-B1
 (lane L64) + AR-E1 (lane L65) in parallel** — write scopes are disjoint (capability/authority/
@@ -632,3 +632,12 @@ workflow store integration (12), approvals integration (5), tool-approvals trace
 (9) = **36 tests passed**. Shared infra `192.168.2.16` went unreachable again during the walk, so the
 ClickHouse re-check of the parent `run` span + `approval` spans remains owed; earlier live workflow
 walk evidence is in `WALK-AR-WORKFLOW-LIVE.md` (23 pre-AR-T1 spans).
+
+**Live re-check completed 2026-12-21 after host returned:** merged stack restarted (33.3s), new
+workflow run `f90c8210…` completed with site_builder + localization (6,283 / 11,412 tokens,
+`openai/gpt-4o-mini`), approvals resumed, parent `done` stepCount 2. Shared ClickHouse trace
+`18d05f1c…` has **36 spans, 3 `run` spans (root `workflow` + two agent runs), 3 `approval` spans**
+in one tree; root duration 158,468 ms; approvals carry real approval UUIDs, decisions approved,
+park→decision 25,037/24,953/44,802 ms, parent child-run spans, synthetic pre-model toolCallIds as
+documented. A transient shared-infra ECONNRESET/timeout during the first localization approval
+retry-after-host-wake was retried successfully; no code change. AR-T1 verified live.
