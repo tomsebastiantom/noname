@@ -1,5 +1,18 @@
 # Coordinator — progress
 
+> **CURRENT RUN: `2026-12-21-approval-authority`** (generation 1) — RFC
+> `docs/2026-12-21/RFC-APPROVAL-AUTHORITY-AND-DRAFT-REVIEW.md`, backlog
+> `docs/2026-12-21/RFC-BACKLOG-APPROVAL-AUTHORITY.md`, lane plan
+> `docs/2026-12-21/LANE-PLAN-APPROVAL-AUTHORITY.md`, live state
+> `.dsh/runs/2026-12-21-approval-authority/state.json`, scratch
+> `.dsh/scratch/2026-12-21-approval-authority/`. Owner direction: proposals auto within the
+> starter's authority; effect approvals per concrete call, grouped and bound to toolCallId/argsHash;
+> grouped draft review/apply with permission-aware UI; approval/reviewer permissions never widen a
+> run. Lanes: AR-AA1 backend (L79) then AR-AA2 UI (L80), W-AA live walk.
+> The earlier `2026-12-19-agent-runtime` run is closed and its goal complete; its live state is
+> archived at `docs/progress/run-state-snapshots/2026-12-21-agent-runtime-close.json`. Never resume
+> an old state file.
+
 > **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
 > docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at
 > docs/progress/run-state-snapshots/2026-12-09-close.json. Never resume that file.

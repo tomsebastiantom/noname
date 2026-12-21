@@ -1,0 +1,208 @@
+﻿{
+    "plan":  "docs/2026-12-19/AGENT-RUNTIME-LANE-PLAN.md",
+    "base":  "80b63b0e05a77393599af61061b6ddb8cd769ce3",
+    "state":  "running",
+    "locks":  {
+
+              },
+    "heavySlots":  {
+                       "limit":  2,
+                       "inUse":  [
+
+                                 ]
+                   },
+    "heartbeatAt":  "2026-12-21T13:31:10.0823118Z",
+    "backlog":  "docs/2026-12-19/AGENT-RUNTIME-LANE-PLAN.md",
+    "generation":  1,
+    "runId":  "2026-12-19-agent-runtime",
+    "queue":  [
+
+              ],
+    "createdAt":  "2026-12-19T20:55:13.3590473Z",
+    "round":  24,
+    "laneWorktrees":  "C:\\Workspace\\noname-lane-L61",
+    "lanes":  {
+                  "L61":  {
+                              "owner":  "lane-a1",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "branch":  "lane/L61",
+                              "writeScope":  [
+                                                 "shared run tree/authority/budget foundation"
+                                             ],
+                              "revision":  "86892a47",
+                              "status":  "built-walk-owed",
+                              "task":  "AR-A1",
+                              "base":  "80b63b0e",
+                              "merged":  "76cc0935",
+                              "walk":  "W-AR-A1: shared Postgres owed; ephemeral PG 24/24 pass on merged tree"
+                          },
+                  "L64":  {
+                              "task":  "AR-B1",
+                              "owner":  "lane-b1",
+                              "branch":  "lane/L64",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "built-walk-owed",
+                              "revision":  "840fa3ef",
+                              "base":  "952fcedd",
+                              "merged":  "74b59c59",
+                              "walk":  "W-AR-B1: ephemeral PG 43/43 on merged; shared PG walk owed"
+                          },
+                  "L65":  {
+                              "task":  "AR-E1",
+                              "owner":  "lane-e1",
+                              "branch":  "lane/L65",
+                              "worktree":  "C:\\Workspace\\noname-lane-L62",
+                              "status":  "built-walk-owed",
+                              "revision":  "ab8e8589",
+                              "base":  "952fcedd",
+                              "merged":  "945716ca",
+                              "walk":  "W-AR-E1: traces 73 tests; shared CH migrate walk owed"
+                          },
+                  "L66":  {
+                              "task":  "AR-B2",
+                              "owner":  "lane-b2",
+                              "branch":  "lane/L66",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "built-walk-owed",
+                              "revision":  "ea6db045",
+                              "base":  "7572ed76",
+                              "merged":  "d65e80ff",
+                              "walk":  "W-AR-B2: ephemeral PG 43/43; shared PG walk owed"
+                          },
+                  "L67":  {
+                              "task":  "AR-E2",
+                              "owner":  "lane-e2",
+                              "branch":  "lane/L67",
+                              "worktree":  "C:\\Workspace\\noname-lane-L62",
+                              "status":  "built-walk-owed",
+                              "revision":  "31f40ade",
+                              "base":  "7572ed76",
+                              "merged":  "3f5ce78d",
+                              "walk":  "W-AR-E2: fixture 13/13; shared ClickHouse walk owed"
+                          },
+                  "L68":  {
+                              "task":  "AR-E2/B2 integration fix",
+                              "owner":  "lane-e2",
+                              "branch":  "lane/L68",
+                              "worktree":  "C:\\Workspace\\noname-lane-L62",
+                              "status":  "merged-fix",
+                              "revision":  null,
+                              "base":  "d65e80ff",
+                              "walk":  "owed",
+                              "merged":  "yes"
+                          },
+                  "L69":  {
+                              "task":  "AR-E2 silent-catch guard fix",
+                              "owner":  "lane-e2",
+                              "branch":  "lane/L69",
+                              "worktree":  "C:\\Workspace\\noname-lane-L62",
+                              "status":  "merged-fix",
+                              "revision":  null,
+                              "base":  "2a1991fa",
+                              "walk":  "owed",
+                              "merged":  "yes"
+                          },
+                  "L70":  {
+                              "task":  "AR-B2 encoding guard fix",
+                              "owner":  "lane-b2",
+                              "branch":  "lane/L70",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "merged-fix",
+                              "revision":  null,
+                              "base":  "2a1991fa",
+                              "walk":  "owed",
+                              "merged":  "yes"
+                          },
+                  "L71":  {
+                              "task":  "AR-D1",
+                              "owner":  "lane-d1",
+                              "branch":  "lane/L71",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "built-walk-owed",
+                              "revision":  "ba6f120e",
+                              "base":  "d41b19b0",
+                              "merged":  "a09b03b1",
+                              "walk":  "W-AR-D1: ephemeral PG 44/44 on merged; shared PG/CH walk owed"
+                          },
+                  "L72":  {
+                              "task":  "AR-C1",
+                              "owner":  "lane-c1",
+                              "branch":  "lane/L72",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "built-walk-owed",
+                              "revision":  "4146cc95",
+                              "base":  "0bddecfa",
+                              "merged":  "e846a751",
+                              "walk":  "W-AR-C1: live provider/shared infra walk owed; full test 6920 pass"
+                          },
+                  "L73":  {
+                              "task":  "D1 workflow child context fix",
+                              "owner":  "lane-d1",
+                              "branch":  "lane/L73",
+                              "worktree":  "C:\\Workspace\\noname-lane-L62",
+                              "status":  "merged-fix",
+                              "revision":  "569987ed",
+                              "base":  "0bddecfa",
+                              "walk":  "owed",
+                              "merged":  "0e0207dd"
+                          },
+                  "L74":  {
+                              "task":  "AR-B3",
+                              "owner":  "lane-b3",
+                              "branch":  "lane/L74",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "built-walk-owed",
+                              "revision":  "0c64e138",
+                              "base":  "b140a2b0",
+                              "merged":  "be64f260",
+                              "walk":  "W-AR-B3: embedded PG 4/4; shared Postgres+live MCP walk owed"
+                          },
+                  "L75":  {
+                              "task":  "AR-C2a",
+                              "owner":  "lane-c2",
+                              "branch":  "lane/L75",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "built-walk-owed",
+                              "revision":  "b0486129",
+                              "base":  "3e61bd10",
+                              "merged":  "6f3021a6",
+                              "walk":  "W-AR-C2: fixture 13/13, live smoke 3 failures recorded, shared DB agent suites 690 pass, CH 1.2.0 rows; live parity/browser walk owed"
+                          },
+                  "L76":  {
+                              "task":  "AR-F1",
+                              "owner":  "lane-f1",
+                              "branch":  "lane/L76",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "built-slo-tuning-owed",
+                              "revision":  "18b4e6f7",
+                              "base":  "154a27b2",
+                              "merged":  "cb81b30e",
+                              "walk":  "W-AR-F1: SLO-F1-4 FAIL, SLO-F1-1 unstable; shared infra 19 tests pass; no scale claim"
+                          },
+                  "L77":  {
+                              "task":  "AR-C2-live",
+                              "owner":  "lane-live-parity",
+                              "branch":  "lane/L77",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "verified",
+                              "revision":  "383db76d",
+                              "base":  "4181fa50",
+                              "merged":  "3928e347",
+                              "walk":  "live golden 2/2 with gpt-4o-mini on merged main; fixture 13/13; chain fixture-only"
+                          },
+                  "L78":  {
+                              "task":  "AR-T1",
+                              "owner":  "lane-trace",
+                              "branch":  "lane/L78",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "built-walk-owed",
+                              "revision":  "a3f64d04",
+                              "base":  "fc6897ee",
+                              "merged":  "c963e3d7",
+                              "walk":  "AR-T1 live ClickHouse re-check owed (host down); embedded PG 36 tests; full test 7053 pass"
+                          }
+              },
+    "goalComplete":  true,
+    "lastGate":  "AR-T1 live re-check 2026-12-21: run f90c8210 done stepCount2; trace 18d05f1c 36 spans/3 run/3 approval; root duration 158468ms; approval waits 25037/24953/44802ms; host 192.168.2.16 returned; stack restarted 33.3s",
+    "closure":  "Build complete at 56403243 (code c963e3d7): A-F + workflow value slice + native/Mastra removal + approvals/traces/evals + AR-T1 merged, dual reviewed, live evidence recorded; AR-T1 ClickHouse spans live-verified 2026-12-21 (trace 18d05f1c: 36 spans/3 run/3 approval); F1 SLOs not met (no scale claim); pre-existing verify blockers unchanged."
+}
