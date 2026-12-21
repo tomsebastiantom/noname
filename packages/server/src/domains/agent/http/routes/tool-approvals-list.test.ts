@@ -93,8 +93,8 @@ function slice(rows: ToolApprovalListRow[], page: AgentListPageRequest): ToolApp
 }
 
 function app(rows: ToolApprovalListRow[], orgId = "org-1") {
-  const listToolApprovals = vi.fn(async (_orgId: string, _taskId: string, page: AgentListPageRequest) =>
-    slice(rows, page),
+  const listToolApprovals = vi.fn(
+    async (_orgId: string, _taskId: string, page: AgentListPageRequest) => slice(rows, page),
   );
   const routes = new Hono();
   routes.use("*", async (c, next) => {
@@ -103,20 +103,19 @@ function app(rows: ToolApprovalListRow[], orgId = "org-1") {
   });
   registerAgentTaskRoutes(routes, {
     service: {
-      get: vi.fn(async (org: string, id: string) => (org === "org-1" && id === TASK_ID ? task() : null)),
+      get: vi.fn(async (org: string, id: string) =>
+        org === "org-1" && id === TASK_ID ? task() : null,
+      ),
     } as never,
     taskStorage: {
       listToolApprovals,
-      approvedTools: vi.fn(async () => []),
-      rejectedTools: vi.fn(async () => []),
-      recordToolApproval: vi.fn(),
-      resumeFromApproval: vi.fn(async () => null),
     } as never,
     registryStorage: { findById: vi.fn(async () => null) } as never,
     cursorCodec: CODEC,
   });
   routes.onError((error, c) => {
-    if (error instanceof DomainError) return c.json({ error: error.message, code: error.code }, error.httpStatus);
+    if (error instanceof DomainError)
+      return c.json({ error: error.message, code: error.code }, error.httpStatus);
     throw error;
   });
   return { routes, listToolApprovals };

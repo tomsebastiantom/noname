@@ -1,0 +1,535 @@
+import { PERMISSIONS } from "@noname/auth";
+import { Hono } from "hono";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DomainError } from "../../../../kernel/errors/domain-error";
+import { ORG_ID_KEY } from "../../../../platform/org";
+import type { AgentDraftDTO } from "../../draft/ports";
+import type { AgentReviewRequestDTO, AgentTaskDTO } from "../../ports";
+import { registerAgentReviewRoutes } from "./review";
+
+/**
+ * AR-AA1 authority + grouped draft review/apply/request-review/reviewer queue (RFC §7, §8.1,
+ * §8.3). Permissions are the viewer's own: the review gate decides approve/reject, the draft-kind
+ * human permission decides apply, and a reviewer without the kind permission cannot apply.
+ */
+const { authState, audit } = vi.hoisted(() => ({
+  authState: { userId: "user-reviewer", permissions: [] as string[] },
+  audit: vi.fn(async () => {}),
+}));
+
+vi.mock("../../../auth/http/middleware", () => ({
+  requireAuthenticatedActor: vi.fn(async () => ({
+    type: "human",
+    userId: authState.userId,
+    userToken: "token",
+    orgId: "org-1",
+    permissions: authState.permissions,
+    verticalPermissions: [],
+  })),
+}));
+
+const RUN_ID = "11111111-1111-4111-8111-111111111111";
+const LAYOUT_DRAFT = "22222222-2222-4222-8222-222222222222";
+const CONTENT_DRAFT = "33333333-3333-4333-8333-333333333333";
+const AGENT_ID = "44444444-4444-4444-8444-444444444444";
+
+function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
+  return {
+    id: RUN_ID,
+    orgId: "org-1",
+    type: "orchestrate",
+    status: "completed",
+    prompt: "Build a landing page",
+    input: {},
+    output: null,
+    error: null,
+    model: null,
+    tokens: null,
+    registeredAgentId: AGENT_ID,
+    createdBy: {
+      actorType: "human",
+      actorId: "user-starter",
+      onBehalfOf: null,
+      at: new Date("2026-12-05T00:00:00Z"),
+    },
+    approvedBy: null,
+    rejectedBy: null,
+    createdAt: new Date("2026-12-05T00:00:00Z"),
+    updatedAt: new Date("2026-12-05T00:00:00Z"),
+    heartbeatAt: null,
+    ...overrides,
+  };
+}
+
+function draft(
+  overrides: Partial<AgentDraftDTO> & Pick<AgentDraftDTO, "id" | "kind">,
+): AgentDraftDTO {
+  return {
+    orgId: "org-1",
+    taskId: RUN_ID,
+    registeredAgentId: AGENT_ID,
+    agentType: "site_builder",
+    status: "draft",
+    summary: `${overrides.kind} proposal`,
+    payload: { operation: "create", title: "Home", locale: "en-US", templateName: "home" },
+    baseHash: null,
+    appliedRef: null,
+    applyClaimedAt: null,
+    createdBy: null,
+    approvedBy: null,
+    appliedBy: null,
+    rejectedBy: null,
+    createdAt: new Date("2026-12-05T00:00:00Z"),
+    updatedAt: new Date("2026-12-05T00:00:00Z"),
+    ...overrides,
+  };
+}
+
+function reviewRequest(overrides: Partial<AgentReviewRequestDTO> = {}): AgentReviewRequestDTO {
+  return {
+    id: "55555555-5555-4555-8555-555555555555",
+    orgId: "org-1",
+    runId: RUN_ID,
+    draftIds: [LAYOUT_DRAFT, CONTENT_DRAFT],
+    requestedBy: "user-starter",
+    requestedAt: new Date("2026-12-05T01:00:00Z"),
+    status: "open",
+    note: "please review",
+    ...overrides,
+  };
+}
+
+function app(
+  options: {
+    task?: AgentTaskDTO;
+    drafts?: AgentDraftDTO[];
+    owner?: string;
+    storage?: Record<string, unknown>;
+    draftService?: Record<string, unknown>;
+  } = {},
+) {
+  const drafts = options.drafts ?? [
+    draft({ id: LAYOUT_DRAFT, kind: "layout" }),
+    draft({ id: CONTENT_DRAFT, kind: "content" }),
+  ];
+  const draftService = {
+    permissionFor: (kind: string) =>
+      kind === "layout" ? PERMISSIONS.LAYOUT_DRAFT_WRITE : PERMISSIONS.CONTENT_DRAFT_WRITE,
+    list: vi.fn(async () => ({ items: drafts, nextCursor: null })),
+    get: vi.fn(async (_org: string, id: string) => drafts.find((entry) => entry.id === id) ?? null),
+    review: vi.fn(async (_org: string, id: string) => ({
+      ...(drafts.find((entry) => entry.id === id) ?? drafts[0]),
+      diff: {
+        hasBase: false,
+        baseHash: null,
+        currentHash: null,
+        drifted: false,
+        entries: [],
+        truncated: false,
+      },
+    })),
+    validate: vi.fn(async () => true),
+    approve: vi.fn(async (_org: string, id: string) => ({
+      ...(drafts.find((entry) => entry.id === id) ?? drafts[0]),
+      status: "approved",
+    })),
+    apply: vi.fn(async (_org: string, id: string) => ({
+      ...(drafts.find((entry) => entry.id === id) ?? drafts[0]),
+      status: "applied",
+      appliedRef: "applied-ref",
+    })),
+    ...options.draftService,
+  };
+  const storage = {
+    findOpenReviewRequest: vi.fn(async () => null),
+    createReviewRequest: vi.fn(
+      async (
+        _org: string,
+        input: { runId: string; draftIds: string[]; requestedBy: string; note: string | null },
+      ) =>
+        reviewRequest({
+          runId: input.runId,
+          draftIds: input.draftIds,
+          requestedBy: input.requestedBy,
+          note: input.note,
+        }),
+    ),
+    listOpenReviewRequests: vi.fn(async () => []),
+    resolveReviewRequestsForRun: vi.fn(async () => 1),
+    ...options.storage,
+  };
+  const routes = new Hono();
+  routes.use("*", async (c, next) => {
+    c.set(ORG_ID_KEY, "org-1");
+    await next();
+  });
+  registerAgentReviewRoutes(routes, {
+    service: {
+      get: vi.fn(async () => options.task ?? task()),
+    } as never,
+    registryStorage: {
+      findById: vi.fn(async () => ({
+        id: AGENT_ID,
+        orgId: "org-1",
+        slug: "site-builder",
+        label: "Site builder",
+        ownerUserId: options.owner ?? "user-reviewer",
+        zitadelAgentUserId: null,
+        allowedTools: [],
+        agentType: "site_builder",
+        createdAt: new Date("2026-12-05T00:00:00Z"),
+      })),
+    } as never,
+    taskStorage: storage as never,
+    draftService: draftService as never,
+    audit,
+  });
+  routes.onError((error, c) => {
+    if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);
+    throw error;
+  });
+  return { routes, draftService, storage };
+}
+
+describe("AR-AA1 GET /authority", () => {
+  beforeEach(() => {
+    audit.mockClear();
+    authState.userId = "user-reviewer";
+  });
+
+  it("reports the server-computed tools and draft-kind permissions", async () => {
+    authState.permissions = [
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.STOREFRONT_VIEW,
+    ];
+    const { routes } = app();
+    const response = await routes.request("/authority?agentType=site_builder");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: Record<string, unknown> };
+    expect(body.data).toMatchObject({
+      agentType: "site_builder",
+      actor: { userId: "user-reviewer" },
+      allowedTools: [
+        "readContentInventory",
+        "generateLayoutDraft",
+        "generateContentDraft",
+        "readDocument",
+      ],
+      canPropose: true,
+      canApply: { layout: true, content: true },
+      cannot: [],
+    });
+  });
+
+  it("explains the missing authority instead of exposing tools or kinds", async () => {
+    authState.permissions = ["agent:manage"];
+    const { routes } = app();
+    const response = await routes.request("/authority?agentType=site_builder");
+    const body = (await response.json()) as {
+      data: {
+        allowedTools: string[];
+        canPropose: boolean;
+        canApply: Record<string, boolean>;
+        cannot: Array<{ kind: string; reason: string }>;
+      };
+    };
+    expect(body.data.allowedTools).toEqual([]);
+    expect(body.data.canPropose).toBe(false);
+    expect(body.data.canApply).toEqual({ layout: false, content: false });
+    expect(body.data.cannot).toContainEqual({ kind: "start", reason: expect.any(String) });
+    expect(body.data.cannot).toContainEqual({
+      kind: "layout",
+      reason: "requires layout:draft_write",
+    });
+  });
+
+  it("rejects an unknown agent type", async () => {
+    authState.permissions = ["agent:manage"];
+    const { routes } = app();
+    const response = await routes.request("/authority?agentType=made_up");
+    expect(response.status).toBe(400);
+  });
+});
+
+describe("AR-AA1 grouped run review", () => {
+  beforeEach(() => {
+    audit.mockClear();
+    authState.userId = "user-reviewer";
+    authState.permissions = [
+      "agent:manage",
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+    ];
+  });
+
+  it("returns drafts with the viewer's own approve/apply projection", async () => {
+    const { routes } = app();
+    const response = await routes.request(`/runs/${RUN_ID}/review`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: {
+        drafts: Array<{
+          id: string;
+          status: string;
+          canApprove: boolean;
+          canApply: boolean;
+          applyPermission: string;
+        }>;
+        canApplyAll: boolean;
+        review: { requested: boolean };
+      };
+    };
+    expect(body.data.drafts).toHaveLength(2);
+    expect(body.data.drafts[0]).toMatchObject({
+      id: LAYOUT_DRAFT,
+      status: "draft",
+      canApprove: true,
+      canApply: true,
+      applyPermission: PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      operation: "create",
+      locale: "en-US",
+      target: "home",
+    });
+    expect(body.data.canApplyAll).toBe(true);
+    expect(body.data.review.requested).toBe(false);
+  });
+
+  it("reports validated from the draft applier, not from the permission/diff read", async () => {
+    const { routes } = app({ draftService: { validate: vi.fn(async () => false) } });
+    const response = await routes.request(`/runs/${RUN_ID}/review`);
+    const body = (await response.json()) as {
+      data: { drafts: Array<{ validated: boolean; canApply: boolean }> };
+    };
+    expect(body.data.drafts.every((entry) => entry.validated === false)).toBe(true);
+    expect(body.data.drafts.every((entry) => entry.canApply === true)).toBe(true);
+  });
+
+  it("lets the starter read the run but never approve or apply without the gate", async () => {
+    authState.userId = "user-starter";
+    authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.LAYOUT_DRAFT_WRITE];
+    const { routes } = app();
+    const response = await routes.request(`/runs/${RUN_ID}/review`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: { drafts: Array<{ canApprove: boolean; canApply: boolean }>; canApplyAll: boolean };
+    };
+    expect(body.data.drafts.every((entry) => !entry.canApprove && !entry.canApply)).toBe(true);
+    expect(body.data.canApplyAll).toBe(false);
+
+    // A different user without the review gate cannot read the run at all.
+    authState.userId = "user-outsider";
+    authState.permissions = [PERMISSIONS.LAYOUT_DRAFT_WRITE];
+    expect((await routes.request(`/runs/${RUN_ID}/review`)).status).toBe(403);
+  });
+});
+
+describe("AR-AA1 batch apply", () => {
+  beforeEach(() => {
+    audit.mockClear();
+    authState.userId = "user-reviewer";
+    authState.permissions = ["agent:manage", PERMISSIONS.CONTENT_DRAFT_WRITE];
+  });
+
+  it("refuses the whole batch (403, applies none) when one draft kind is not permitted", async () => {
+    const { routes, draftService, storage } = app({
+      task: task({ registeredAgentId: null }),
+      draftService: {
+        list: vi.fn(async () => ({
+          items: [
+            draft({ id: LAYOUT_DRAFT, kind: "layout", status: "applied" }),
+            draft({ id: CONTENT_DRAFT, kind: "content", status: "applied" }),
+          ],
+          nextCursor: null,
+        })),
+      },
+    });
+    const response = await routes.request(`/runs/${RUN_ID}/drafts/apply`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ draftIds: [LAYOUT_DRAFT, CONTENT_DRAFT] }),
+    });
+    expect(response.status).toBe(403);
+    expect(draftService.approve).not.toHaveBeenCalled();
+    expect(draftService.apply).not.toHaveBeenCalled();
+    expect(storage.resolveReviewRequestsForRun).not.toHaveBeenCalled();
+  });
+
+  it("approves and applies each permitted draft as the reviewer, then resolves the review request", async () => {
+    authState.permissions = [
+      "agent:manage",
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+    ];
+    const { routes, draftService, storage } = app({
+      task: task({ registeredAgentId: null }),
+      draftService: {
+        list: vi.fn(async () => ({
+          items: [
+            draft({ id: LAYOUT_DRAFT, kind: "layout", status: "applied" }),
+            draft({ id: CONTENT_DRAFT, kind: "content", status: "applied" }),
+          ],
+          nextCursor: null,
+        })),
+      },
+    });
+    const response = await routes.request(`/runs/${RUN_ID}/drafts/apply`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ draftIds: [LAYOUT_DRAFT, CONTENT_DRAFT] }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: { results: Array<{ draftId: string; ok: boolean }> };
+    };
+    expect(body.data.results).toEqual([
+      { draftId: LAYOUT_DRAFT, ok: true, draft: expect.any(Object), error: null },
+      { draftId: CONTENT_DRAFT, ok: true, draft: expect.any(Object), error: null },
+    ]);
+    expect(draftService.approve).toHaveBeenCalledTimes(2);
+    expect(draftService.apply).toHaveBeenCalledTimes(2);
+    // The audit is attributed to the human reviewer, never to the agent.
+    expect(draftService.apply).toHaveBeenCalledWith(
+      "org-1",
+      LAYOUT_DRAFT,
+      expect.objectContaining({ userId: "user-reviewer" }),
+      expect.objectContaining({ actorType: "human", actorId: "user-reviewer" }),
+      {},
+    );
+    expect(storage.resolveReviewRequestsForRun).toHaveBeenCalledWith("org-1", RUN_ID);
+  });
+
+  it("refuses a non-reviewer admin path (admin without kind permission cannot apply)", async () => {
+    authState.permissions = ["agent:manage"];
+    const { routes, draftService } = app({ task: task({ registeredAgentId: null }) });
+    const response = await routes.request(`/runs/${RUN_ID}/drafts/apply`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ draftIds: [CONTENT_DRAFT] }),
+    });
+    expect(response.status).toBe(403);
+    expect(draftService.apply).not.toHaveBeenCalled();
+  });
+
+  it("does not apply a draft from another run or unknown id", async () => {
+    authState.permissions = ["agent:manage", PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const { routes, draftService } = app({ task: task({ registeredAgentId: null }) });
+    const response = await routes.request(`/runs/${RUN_ID}/drafts/apply`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ draftIds: ["unknown-draft"] }),
+    });
+    expect(response.status).toBe(404);
+    expect(draftService.apply).not.toHaveBeenCalled();
+  });
+
+  it("maps an unexpected apply failure to a fixed message without leaking the raw cause", async () => {
+    authState.permissions = ["agent:manage", PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const { routes } = app({
+      task: task({ registeredAgentId: null }),
+      draftService: {
+        apply: vi.fn(async () => {
+          throw new Error("secret storage detail: connection refused");
+        }),
+        list: vi.fn(async () => ({
+          items: [draft({ id: CONTENT_DRAFT, kind: "content", status: "applied" })],
+          nextCursor: null,
+        })),
+      },
+    });
+    const response = await routes.request(`/runs/${RUN_ID}/drafts/apply`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ draftIds: [CONTENT_DRAFT] }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: { results: Array<{ ok: boolean; error: string | null }> };
+    };
+    expect(body.data.results[0]).toMatchObject({
+      ok: false,
+      error: "The draft could not be applied",
+    });
+    expect(JSON.stringify(body)).not.toContain("secret storage detail");
+  });
+});
+
+describe("AR-AA1 request-review and reviewer queue", () => {
+  beforeEach(() => {
+    audit.mockClear();
+    authState.userId = "user-starter";
+    authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
+  });
+
+  it("lets the starter open a review request and records the event for eligible reviewers", async () => {
+    const { routes, storage } = app();
+    const response = await routes.request(`/runs/${RUN_ID}/request-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ note: "needs a content reviewer" }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: { requestedBy: string; note: string; status: string };
+    };
+    expect(body.data).toMatchObject({
+      requestedBy: "user-starter",
+      note: "needs a content reviewer",
+      status: "open",
+    });
+    expect(storage.createReviewRequest).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({
+        runId: RUN_ID,
+        draftIds: [LAYOUT_DRAFT, CONTENT_DRAFT],
+        requestedBy: "user-starter",
+      }),
+    );
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "agent.review.requested",
+        subjectId: RUN_ID,
+        metadata: expect.objectContaining({ draftIds: [LAYOUT_DRAFT, CONTENT_DRAFT] }),
+      }),
+    );
+  });
+
+  it("filters the queue by the viewer's gates and shows apply disabled per kind", async () => {
+    authState.userId = "user-admin";
+    authState.permissions = ["agent:manage", PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const { routes } = app({
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+    });
+    const response = await routes.request("/reviews");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: {
+        reviews: Array<{
+          id: string;
+          canReview: boolean;
+          canApplyAll: boolean;
+          drafts: Array<{ id: string; canApply: boolean }>;
+        }>;
+      };
+    };
+    expect(body.data.reviews).toHaveLength(1);
+    const entry = body.data.reviews[0]!;
+    expect(entry.canReview).toBe(true);
+    expect(entry.canApplyAll).toBe(false);
+    expect(entry.drafts.find((d) => d.id === CONTENT_DRAFT)?.canApply).toBe(true);
+    expect(entry.drafts.find((d) => d.id === LAYOUT_DRAFT)?.canApply).toBe(false);
+  });
+
+  it("hides the queue from a user without any review gate", async () => {
+    authState.userId = "user-outsider";
+    authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const { routes } = app({
+      owner: "someone-else",
+      storage: { listOpenReviewRequests: vi.fn(async () => [reviewRequest()]) },
+    });
+    const response = await routes.request("/reviews");
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { reviews: unknown[] } };
+    expect(body.data.reviews).toEqual([]);
+  });
+});

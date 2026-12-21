@@ -53,7 +53,7 @@ const transcriptSchema = z
 const approvalSchema = z
   .object({
     tool: z.string().trim().min(1).max(128),
-    /** Mirrors the two labels `agent_approvals.decision` can hold. */
+    /** Fixture effect-decision labels (approved/rejected); proposals no longer have approval rows. */
     decision: z.enum(["approved", "rejected"]),
     actorId: z.string().max(128).optional(),
     reason: z.string().max(500).optional(),

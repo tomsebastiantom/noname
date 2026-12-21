@@ -39,7 +39,7 @@ export const GENERATE_TRANSLATED_CONTENT_DRAFT_CAPABILITY = {
   permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
   effect: "propose",
   exposure: "internal",
-  approval: "human",
+  approval: "none",
   description:
     "Propose a translation of one existing content entry into a target locale, as a locale-scoped content draft for human review. Validated against the content type and the tenant's enabled locales before it is proposed",
 } as const;

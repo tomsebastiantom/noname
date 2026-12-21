@@ -2,21 +2,22 @@ import { hasPermission, PERMISSIONS, type PermissionKey, writeAuditFromActor } f
 import {
   AGENT_CATALOGUE,
   AGENT_DRAFT_KINDS,
-  agentDraftListQuerySchema,
   agentDraftDtoSchema,
+  agentDraftListQuerySchema,
   agentRouteTable,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import {
-  type CursorPosition,
   type CursorCodec,
+  type CursorPosition,
   parsePageQuery,
   parsePageRequest,
 } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireAuthenticatedActor, requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentDraftFilters } from "../../draft/ports";
@@ -28,9 +29,10 @@ import {
   agentDraftsFingerprint,
   assertAgentListCursorPosition,
 } from "../../pagination";
+import type { AgentTaskStorage } from "../../ports";
 import { canReviewAgentDraft, isStoreAgentAdmin } from "../../task-review-guard";
 
-type DraftRouteAuth = {
+export type DraftRouteAuth = {
   userId: string;
   permissions: PermissionKey[];
 };
@@ -49,7 +51,7 @@ const DRAFT_READ_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.AGENT_MANAGE,
 ];
 
-async function requireDraftAccess(c: Context): Promise<DraftRouteAuth | Response> {
+export async function requireDraftAccess(c: Context): Promise<DraftRouteAuth | Response> {
   const actor = await requireAuthenticatedActor(c);
   if (actor instanceof Response) return actor;
   if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
@@ -60,7 +62,7 @@ async function requireDraftAccess(c: Context): Promise<DraftRouteAuth | Response
   return { userId: actor.userId, permissions: actor.permissions };
 }
 
-function auditFor(auth: DraftRouteAuth) {
+export function auditFor(auth: DraftRouteAuth) {
   return writeAuditFromActor({
     type: "human",
     userId: auth.userId,
@@ -75,9 +77,24 @@ export function registerAgentDraftRoutes(
     registryStorage: AgentRegistryStorage;
     /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */
     cursorCodec?: CursorCodec;
+    /** AR-AA1: single-draft terminal transitions also resolve an open run review request. */
+    taskStorage?: Pick<AgentTaskStorage, "resolveReviewRequestsForRun">;
   },
 ): void {
   const { draftService, registryStorage } = deps;
+
+  const resolveReviewIfTerminal = async (orgId: string, taskId: string | null): Promise<void> => {
+    if (!deps.taskStorage || !taskId) return;
+    try {
+      const page = await draftService.list(orgId, { taskId }, { limit: 100, position: null });
+      const terminal = page.items.every(
+        (entry) => entry.status === "applied" || entry.status === "rejected",
+      );
+      if (terminal) await deps.taskStorage.resolveReviewRequestsForRun(orgId, taskId);
+    } catch (cause) {
+      noteSwallowed("agent.review.resolve-after-draft", cause);
+    }
+  };
 
   // The catalogue is the vocabulary F1 asks for: what an agent may propose, not a UI.
   routes.get("/catalogue", async (c) => {
@@ -137,10 +154,7 @@ export function registerAgentDraftRoutes(
       };
     }
     const page = await draftService.list(orgId, filters, pageRequest);
-    return ok(
-      c,
-      parseWire(agentRouteTable.drafts.response, page, "agent drafts"),
-    );
+    return ok(c, parseWire(agentRouteTable.drafts.response, page, "agent drafts"));
   });
 
   routes.get("/drafts/:id", async (c) => {
@@ -221,6 +235,7 @@ export function registerAgentDraftRoutes(
       force,
       ...(forceReason ? { forceReason } : {}),
     });
+    await resolveReviewIfTerminal(orgId, draft.taskId);
     return ok(c, parseWire(agentDraftDtoSchema, applied, "draft"));
   });
 
@@ -241,6 +256,7 @@ export function registerAgentDraftRoutes(
     const body = (await c.req.json().catch(() => ({}))) as { reason?: unknown };
     const reason = typeof body.reason === "string" ? body.reason : undefined;
     const rejected = await draftService.reject(orgId, draft.id, auth, auditFor(auth), reason);
+    await resolveReviewIfTerminal(orgId, draft.taskId);
     return ok(c, parseWire(agentDraftDtoSchema, rejected, "draft"));
   });
 }

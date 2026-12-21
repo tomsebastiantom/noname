@@ -74,7 +74,8 @@ export function createNativeCapabilityTools(input: {
       capabilityName: entry.capabilityName,
       exposure: definition.exposure,
       effect,
-      approval: definition.approval === "human" ? "human" : "none",
+      // The effect table is the one policy: proposals are auto, real effects need a per-call decision.
+      approval: requiresHumanApproval(toolId) ? "human" : "none",
       validate(args: unknown) {
         const parsed = schema.safeParse(args);
         if (!parsed.success) {

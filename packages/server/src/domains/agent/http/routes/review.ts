@@ -1,0 +1,518 @@
+import { hasPermission } from "@noname/auth";
+import {
+  type AgentDraftKind,
+  agentAuthorityQuerySchema,
+  agentAuthoritySummaryDtoSchema,
+  agentCatalogueEntry,
+  agentReviewQueueDtoSchema,
+  agentReviewRequestDtoSchema,
+  agentReviewRequestInputSchema,
+  agentRunDraftApplyInputSchema,
+  agentRunDraftApplyResultDtoSchema,
+  agentRunReviewDtoSchema,
+  agentToolEffect,
+} from "@noname/contracts";
+import type { Hono } from "hono";
+import { DomainError, ValidationError } from "../../../../kernel/errors/domain-error";
+import { parseWire } from "../../../../kernel/http/parsed-response";
+import { ok } from "../../../../kernel/http/respond";
+import { getOrgId } from "../../../../platform/org";
+import { noteSwallowed } from "../../../../platform/swallowed";
+import { requireAuthenticatedActor } from "../../../auth/http/middleware";
+import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
+import { resolveRunAuthority } from "../../authority";
+import type { AgentDraftDTO } from "../../draft/ports";
+import type { AgentDraftService } from "../../draft/service";
+import type { AgentReviewRequestDTO, AgentService, AgentTaskStorage } from "../../ports";
+import { canReviewAgentTask } from "../../task-review-guard";
+import { auditFor, requireDraftAccess } from "./drafts";
+
+/**
+ * AR-AA1 draft review/apply and authority APIs (RFC §7, §8.1, §8.3).
+ *
+ * Authorization is always the viewer's own: the review gate decides who may approve/reject, the
+ * draft-kind human permission decides who may apply, and apply is attributed to the reviewer by
+ * the existing draft service evidence. Nothing here writes run authority, budgets or the
+ * starter's grant (I2). A different person applies with their own permission as themselves.
+ */
+export interface AgentReviewRouteDeps {
+  service: AgentService;
+  registryStorage: AgentRegistryStorage;
+  taskStorage: AgentTaskStorage;
+  draftService: AgentDraftService;
+  now?: () => Date;
+  audit?: (input: {
+    orgId: string;
+    action: string;
+    actorType: "human" | "agent" | "service";
+    subjectType: string;
+    subjectId: string;
+    actorId?: string;
+    reason?: string;
+    idempotencyKey?: string;
+    metadata?: Record<string, unknown>;
+  }) => Promise<unknown>;
+}
+
+function draftOperation(draft: AgentDraftDTO): string {
+  const value = draft.payload.operation;
+  return typeof value === "string" && value.trim() ? value.trim() : "create";
+}
+
+function draftTarget(draft: AgentDraftDTO): string | null {
+  for (const key of ["documentId", "layoutId", "templateName", "contentType", "key"]) {
+    const value = draft.payload[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+}
+
+function optionalField(draft: AgentDraftDTO, key: string): string | null {
+  const value = draft.payload[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function iso(value: Date | null | undefined): string | null {
+  return value ? value.toISOString() : null;
+}
+
+function reviewRequestDto(request: AgentReviewRequestDTO) {
+  return {
+    id: request.id,
+    runId: request.runId,
+    draftIds: request.draftIds,
+    requestedBy: request.requestedBy,
+    requestedAt: request.requestedAt.toISOString(),
+    status: request.status,
+    note: request.note,
+  };
+}
+
+export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDeps): void {
+  const { service, registryStorage, taskStorage, draftService } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  const auditEvent = async (input: {
+    orgId: string;
+    action: string;
+    subjectType: string;
+    subjectId: string;
+    actorId?: string;
+    reason?: string;
+    idempotencyKey?: string;
+    metadata?: Record<string, unknown>;
+  }): Promise<void> => {
+    if (!deps.audit) return;
+    try {
+      await deps.audit({ ...input, actorType: "human" });
+    } catch (cause) {
+      noteSwallowed("agent.review.audit", cause);
+    }
+  };
+
+  /** Project one draft for a viewer: action flags are the viewer's own gates, never role names. */
+  async function reviewDraftFor(
+    orgId: string,
+    draft: AgentDraftDTO,
+    viewer: { userId: string; permissions: Parameters<typeof hasPermission>[0] },
+    canReview: boolean,
+  ) {
+    const permission = draftService.permissionFor(draft.kind);
+    let diff = null;
+    try {
+      const reviewed = await draftService.review(orgId, draft.id);
+      diff = reviewed.diff ?? null;
+    } catch (cause) {
+      noteSwallowed("agent.review.diff", cause);
+    }
+    let validated = false;
+    if (permission !== null) {
+      try {
+        validated = await draftService.validate(orgId, draft.id);
+      } catch (cause) {
+        noteSwallowed("agent.review.validate", cause);
+        validated = false;
+      }
+    }
+    const applyableStatus = draft.status === "draft" || draft.status === "approved";
+    return {
+      id: draft.id,
+      kind: draft.kind,
+      operation: draftOperation(draft),
+      status: draft.status,
+      validated,
+      summary: draft.summary,
+      title: optionalField(draft, "title"),
+      locale: optionalField(draft, "locale"),
+      target: draftTarget(draft),
+      applyPermission: permission,
+      canApprove: canReview && draft.status === "draft",
+      canApply:
+        canReview &&
+        permission !== null &&
+        hasPermission(viewer.permissions, permission) &&
+        applyableStatus,
+      diff: diff as never,
+    };
+  }
+
+  async function listRunDrafts(
+    orgId: string,
+    taskId: string,
+    viewer: { userId: string; permissions: Parameters<typeof hasPermission>[0] },
+    canReview: boolean,
+  ) {
+    const page = await draftService.list(orgId, { taskId }, { limit: 100, position: null });
+    const drafts = [];
+    for (const draft of page.items) {
+      drafts.push(await reviewDraftFor(orgId, draft, viewer, canReview));
+    }
+    return drafts;
+  }
+
+  // RFC §8.1: the server-computed authority ceiling. The client renders the start action from
+  // this, never from role names or a hidden tool list.
+  routes.get("/authority", async (c) => {
+    const actor = await requireAuthenticatedActor(c);
+    if (actor instanceof Response) return actor;
+    if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
+    const parsed = agentAuthorityQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "agentType",
+        issue?.message ?? "agentType is required",
+      );
+    }
+    const entry = agentCatalogueEntry(parsed.data.agentType);
+    if (!entry) {
+      throw new ValidationError("agentType", `unknown agent type: ${parsed.data.agentType}`);
+    }
+    const verticalPermissions =
+      (actor as { verticalPermissions?: readonly string[] }).verticalPermissions ?? [];
+    const authority = resolveRunAuthority({
+      agentType: entry.type,
+      allowedTools: entry.tools,
+      catalogueTools: entry.tools,
+      actor: { permissions: actor.permissions, verticalPermissions },
+      channel: "internal",
+    });
+    const canApply: Record<string, boolean> = {};
+    const cannot: Array<{ kind: string; reason: string }> = [];
+    for (const kind of entry.draftKinds) {
+      const permission = draftService.permissionFor(kind);
+      const allowed = permission !== null && hasPermission(actor.permissions, permission);
+      canApply[kind] = allowed;
+      if (!allowed) {
+        cannot.push({
+          kind,
+          reason: permission
+            ? `requires ${permission}`
+            : `applying a ${kind} draft is not wired on this deployment`,
+        });
+      }
+    }
+    if (authority.allowedTools.length === 0) {
+      cannot.push({
+        kind: "start",
+        reason: "none of this agent's tools are within your permissions",
+      });
+    }
+    const canPropose = authority.allowedTools.some((tool) => agentToolEffect(tool) === "propose");
+    return ok(
+      c,
+      parseWire(
+        agentAuthoritySummaryDtoSchema,
+        {
+          agentType: entry.type,
+          actor: { userId: actor.userId },
+          allowedTools: authority.allowedTools,
+          canPropose,
+          canApply,
+          cannot,
+        },
+        "agent authority",
+      ),
+    );
+  });
+
+  // RFC §8.3: grouped run review (all drafts of a run in one read).
+  routes.get("/runs/:runId/review", async (c) => {
+    const auth = await requireDraftAccess(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const task = await service.get(orgId, c.req.param("runId"));
+    if (!task) return c.json({ error: "Not found" }, 404);
+    const reviewer = await canReviewAgentTask(
+      registryStorage,
+      orgId,
+      task,
+      auth.userId,
+      auth.permissions,
+    );
+    const starter = task.createdBy?.actorId === auth.userId;
+    if (!reviewer && !starter) return c.json({ error: "Forbidden" }, 403);
+    const drafts = await listRunDrafts(orgId, task.id, auth, reviewer);
+    const applyable = drafts.filter(
+      (draft) => draft.status === "draft" || draft.status === "approved",
+    );
+    const canApplyAll = applyable.length > 0 && applyable.every((draft) => draft.canApply);
+    const open = await taskStorage.findOpenReviewRequest(orgId, task.id);
+    return ok(
+      c,
+      parseWire(
+        agentRunReviewDtoSchema,
+        {
+          run: { id: task.id, status: task.status },
+          drafts,
+          canApplyAll,
+          review: {
+            requested: open !== null,
+            requestId: open?.id ?? null,
+            status: open?.status ?? null,
+            requestedBy: open?.requestedBy ?? null,
+            requestedAt: iso(open?.requestedAt),
+            note: open?.note ?? null,
+          },
+        },
+        "agent run review",
+      ),
+    );
+  });
+
+  // RFC §8.3: batch apply. The review gate and every draft-kind permission are checked BEFORE
+  // any draft is approved/applied; one forbidden kind means 403 and none are touched. The apply
+  // is the human draft service with the reviewer's own audit (no agent session).
+  routes.post("/runs/:runId/drafts/apply", async (c) => {
+    const auth = await requireDraftAccess(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const parsedBody = agentRunDraftApplyInputSchema.safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!parsedBody.success) {
+      const issue = parsedBody.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "draftIds",
+        issue?.message ?? "draftIds are required",
+      );
+    }
+    const task = await service.get(orgId, c.req.param("runId"));
+    if (!task) return c.json({ error: "Not found" }, 404);
+    const reviewer = await canReviewAgentTask(
+      registryStorage,
+      orgId,
+      task,
+      auth.userId,
+      auth.permissions,
+    );
+    if (!reviewer) {
+      throw new DomainError(
+        "Reviewing and applying a run's drafts requires the review gate",
+        "FORBIDDEN",
+        403,
+      );
+    }
+    const draftIds = [...new Set(parsedBody.data.draftIds)];
+    const drafts: AgentDraftDTO[] = [];
+    for (const draftId of draftIds) {
+      const draft = await draftService.get(orgId, draftId);
+      if (!draft || draft.taskId !== task.id) {
+        // A draft of another run/org is not found from this run's surface.
+        return c.json({ error: "Not found" }, 404);
+      }
+      drafts.push(draft);
+    }
+    // Pre-check every kind permission before applying any draft.
+    for (const draft of drafts) {
+      const kind = draft.kind as AgentDraftKind;
+      const permission = draftService.permissionFor(kind);
+      if (permission === null) {
+        throw new DomainError(
+          `Applying a ${kind} draft is not wired on this deployment`,
+          "SERVICE_UNAVAILABLE",
+          503,
+          { kind },
+        );
+      }
+      if (!hasPermission(auth.permissions, permission)) {
+        throw new DomainError(`Applying a ${kind} draft requires ${permission}`, "FORBIDDEN", 403, {
+          kind,
+          permission,
+        });
+      }
+    }
+    const audit = auditFor(auth);
+    const results: Array<{
+      draftId: string;
+      ok: boolean;
+      draft: AgentDraftDTO | null;
+      error: string | null;
+    }> = [];
+    for (const draft of drafts) {
+      try {
+        let current = draft;
+        if (current.status === "draft") {
+          current = await draftService.approve(orgId, current.id, auth, audit);
+        }
+        const applied = await draftService.apply(orgId, current.id, auth, audit, {});
+        results.push({ draftId: draft.id, ok: true, draft: applied, error: null });
+      } catch (cause) {
+        results.push({
+          draftId: draft.id,
+          ok: false,
+          draft: null,
+          // Never surface a raw storage/service exception to the client: map to the domain error's
+          // public message or a fixed message.
+          error: cause instanceof DomainError ? cause.message : "The draft could not be applied",
+        });
+      }
+    }
+    await auditEvent({
+      orgId,
+      action: "agent.run.drafts.applied",
+      subjectType: "agent_task",
+      subjectId: task.id,
+      actorId: auth.userId,
+      metadata: {
+        runId: task.id,
+        results: results.map((result) => ({
+          draftId: result.draftId,
+          ok: result.ok,
+        })),
+      },
+    });
+    // When every draft of the run is terminal, resolve its open review request.
+    try {
+      const remaining = await draftService.list(
+        orgId,
+        { taskId: task.id },
+        { limit: 100, position: null },
+      );
+      const allTerminal = remaining.items.every(
+        (draft) => draft.status === "applied" || draft.status === "rejected",
+      );
+      if (allTerminal) await taskStorage.resolveReviewRequestsForRun(orgId, task.id);
+    } catch (cause) {
+      noteSwallowed("agent.review.resolve", cause);
+    }
+    return ok(
+      c,
+      parseWire(agentRunDraftApplyResultDtoSchema, { results }, "agent run draft apply"),
+    );
+  });
+
+  // RFC §8.3: request review of a draft set. Same gates; no assignment/quorum; never changes run
+  // authority. The open request is the queue item and the audit event is the notification seam.
+  routes.post("/runs/:runId/request-review", async (c) => {
+    const auth = await requireDraftAccess(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const parsedBody = agentReviewRequestInputSchema.safeParse(
+      await c.req.json().catch(() => ({})),
+    );
+    if (!parsedBody.success) {
+      const issue = parsedBody.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "request",
+        issue?.message ?? "Invalid request-review body",
+      );
+    }
+    const task = await service.get(orgId, c.req.param("runId"));
+    if (!task) return c.json({ error: "Not found" }, 404);
+    const reviewer = await canReviewAgentTask(
+      registryStorage,
+      orgId,
+      task,
+      auth.userId,
+      auth.permissions,
+    );
+    const starter = task.createdBy?.actorId === auth.userId;
+    if (!reviewer && !starter) return c.json({ error: "Forbidden" }, 403);
+    const page = await draftService.list(
+      orgId,
+      { taskId: task.id },
+      { limit: 100, position: null },
+    );
+    const byId = new Map(page.items.map((draft) => [draft.id, draft]));
+    const requestedIds = parsedBody.data.draftIds ?? page.items.map((draft) => draft.id);
+    const draftIds = [...new Set(requestedIds)].filter((id) => byId.has(id));
+    if (requestedIds.length > 0 && draftIds.length !== new Set(requestedIds).size) {
+      throw new ValidationError("draftIds", "every draftId must belong to this run");
+    }
+    if (draftIds.length === 0) {
+      throw new ValidationError("draftIds", "this run has no drafts to review");
+    }
+    // Race-safe upsert: one open request per run (partial unique index). Re-requesting updates
+    // the draft set/note instead of silently ignoring the new selection.
+    const request = await taskStorage.createReviewRequest(orgId, {
+      runId: task.id,
+      draftIds,
+      requestedBy: auth.userId,
+      note: parsedBody.data.note ?? null,
+      requestedAt: now(),
+    });
+    await auditEvent({
+      orgId,
+      action: "agent.review.requested",
+      subjectType: "agent_run",
+      subjectId: task.id,
+      actorId: auth.userId,
+      ...(parsedBody.data.note ? { reason: parsedBody.data.note } : {}),
+      idempotencyKey: `agent.review.requested:${request.id}:${request.requestedAt.toISOString()}`,
+      metadata: { runId: task.id, draftIds: request.draftIds, requestId: request.id },
+    });
+    return ok(
+      c,
+      parseWire(agentReviewRequestDtoSchema, reviewRequestDto(request), "review request"),
+    );
+  });
+
+  // RFC §8.3: reviewer queue — open requests filtered by the viewer's review/apply gates.
+  routes.get("/reviews", async (c) => {
+    const auth = await requireDraftAccess(c);
+    if (auth instanceof Response) return auth;
+    const orgId = getOrgId(c);
+    const requests = await taskStorage.listOpenReviewRequests(orgId, 50);
+    const reviews = [];
+    for (const request of requests) {
+      const task = await service.get(orgId, request.runId);
+      if (!task) continue;
+      const canReview = await canReviewAgentTask(
+        registryStorage,
+        orgId,
+        task,
+        auth.userId,
+        auth.permissions,
+      );
+      // A viewer with neither the review gate nor any apply permission never sees the row.
+      if (!canReview) continue;
+      const page = await draftService.list(
+        orgId,
+        { taskId: task.id },
+        { limit: 100, position: null },
+      );
+      const wanted = new Set(request.draftIds);
+      const selected = page.items.filter((draft) => wanted.has(draft.id));
+      const drafts = [];
+      for (const draft of selected) {
+        drafts.push(await reviewDraftFor(orgId, draft, auth, canReview));
+      }
+      const applyable = drafts.filter(
+        (draft) => draft.status === "draft" || draft.status === "approved",
+      );
+      reviews.push({
+        id: request.id,
+        runId: request.runId,
+        runStatus: task.status,
+        requestedBy: request.requestedBy,
+        requestedAt: request.requestedAt.toISOString(),
+        note: request.note,
+        drafts,
+        canReview,
+        canApplyAll: applyable.length > 0 && applyable.every((draft) => draft.canApply),
+      });
+    }
+    return ok(c, parseWire(agentReviewQueueDtoSchema, { reviews }, "review queue"));
+  });
+}

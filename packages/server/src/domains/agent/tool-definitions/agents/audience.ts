@@ -18,7 +18,7 @@ import { agentModule } from "../registry";
  *   organization by construction (D9).
  * - `generateAudienceDraft` — L36's propose tool. It generates a candidate, validates it with the **applier's own**
  *   `validateDefinitionVersion` before proposing (bounded retry inside `AIPipeline.generateDraft`), and either records
- *   one `audience` draft or proposes nothing at all. It is `human_approval`-guarded and can write no live state.
+ *   one `audience` draft or proposes nothing at all. It is auto within the actor ceiling (inert draft) and can write no live state.
  *
  * **The ids are declared literally** (P2 S5), not derived from `AGENT_CATALOGUE` through the fixture: a derived list
  * made `audience.test.ts`'s equality check compare the contract with itself, so a catalogue edit that widened this

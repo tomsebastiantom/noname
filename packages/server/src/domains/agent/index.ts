@@ -323,6 +323,32 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       deps.layout && deps.layoutCollabRooms
         ? { layout: deps.layout, layoutCollabRooms: deps.layoutCollabRooms }
         : undefined,
+    ...(deps.evidence
+      ? {
+          audit: async (input: {
+            orgId: string;
+            action: string;
+            actorType: "human" | "agent" | "service";
+            subjectType: string;
+            subjectId: string;
+            actorId?: string;
+            reason?: string;
+            idempotencyKey?: string;
+            metadata?: Record<string, unknown>;
+          }) =>
+            deps.evidence?.audit({
+              orgId: input.orgId,
+              action: input.action,
+              actorType: input.actorType === "human" ? "user" : "service",
+              subjectType: input.subjectType,
+              subjectId: input.subjectId,
+              ...(input.actorId ? { actorId: input.actorId } : {}),
+              ...(input.reason ? { reason: input.reason } : {}),
+              ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+              ...(input.metadata ? { metadata: input.metadata } : {}),
+            }),
+        }
+      : {}),
     ...(deps.traces ? { traces: deps.traces } : {}),
   });
   const worker = startAgentWorker(taskStorage, deps.executor, {

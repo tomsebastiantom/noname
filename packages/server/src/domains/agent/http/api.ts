@@ -3,6 +3,7 @@ import type { AgentRouteDeps } from "./routes/deps";
 import { registerAgentDraftRoutes } from "./routes/drafts";
 import { registerAgentKillSwitchRoutes } from "./routes/kill-switches";
 import { registerAgentRegistryRoutes } from "./routes/registry";
+import { registerAgentReviewRoutes } from "./routes/review";
 import { registerAgentTaskRoutes } from "./routes/tasks";
 
 export function createAgentRoutes(deps: AgentRouteDeps) {
@@ -16,6 +17,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     budget: deps.budget,
     now: deps.now,
     drafts: deps.drafts,
+    ...(deps.audit ? { audit: deps.audit } : {}),
     ...(deps.traces ? { traces: deps.traces } : {}),
     cursorCodec: deps.cursorCodec,
   });
@@ -30,7 +32,16 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     registerAgentDraftRoutes(routes, {
       draftService: deps.drafts,
       registryStorage: deps.registryStorage,
+      taskStorage: deps.taskStorage,
       ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
+    });
+    registerAgentReviewRoutes(routes, {
+      service: deps.service,
+      registryStorage: deps.registryStorage,
+      taskStorage: deps.taskStorage,
+      draftService: deps.drafts,
+      ...(deps.now ? { now: deps.now } : {}),
+      ...(deps.audit ? { audit: deps.audit } : {}),
     });
   }
   if (deps.killSwitches && deps.registryStorage) {

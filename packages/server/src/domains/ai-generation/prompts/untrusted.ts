@@ -8,8 +8,8 @@
  * real instructions out of the window.
  *
  * Where the risk is actually *enforced* is elsewhere and deliberately so (a prompt is advice, not a control): no typed
- * run holds a write tool, every propose tool needs a per-run approval row, apply needs a human permission and a
- * separate transition, and publish is denied. The worst case of a successful injection is a wrong-but-valid draft a
+ * run holds a write tool, proposals are inert drafts, guarded effects need a per-call decision, apply needs a human
+ * permission and a separate transition, and publish is denied. The worst case of a successful injection is a wrong-but-valid draft a
  * person rejects. This helper is what makes that worst case *visible* instead of invisible.
  */
 

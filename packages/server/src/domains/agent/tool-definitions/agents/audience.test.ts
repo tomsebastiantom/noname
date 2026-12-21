@@ -209,9 +209,7 @@ describe("the audience module is its catalogue line", () => {
     }
     // The ceiling is the second line of the same defence: even with every catalogue tool approved, an audience run
     // cannot be handed `patchLayoutDraft`, `updateDraftField` or `publish`.
-    const active = resolveActiveTools([...expectedToolIdsFor("audience")], {
-      approved: [...expectedToolIdsFor("audience")],
-    });
+    const active = resolveActiveTools([...expectedToolIdsFor("audience")]);
     expect(active.sort()).toEqual(expectedToolIdsFor("audience"));
     for (const tool of LIVE_WRITE_TOOLS) expect(active).not.toContain(tool);
     expect(active).not.toContain("publish");
@@ -268,9 +266,7 @@ describe("registration through tools/modules.ts (the seam correction)", () => {
     // The ceiling is what a run may actually use, and it is the catalogue line even though the pre-ceiling union carries
     // the editor's live writes (D10).
     for (const tool of LIVE_WRITE_TOOLS) expect(preCeiling).toContain(tool);
-    const active = resolveActiveTools([...expectedToolIdsFor("audience")], {
-      approved: [...expectedToolIdsFor("audience")],
-    });
+    const active = resolveActiveTools([...expectedToolIdsFor("audience")]);
     expect(active.sort()).toEqual(expectedToolIdsFor("audience"));
   });
 });

@@ -171,8 +171,9 @@ export const agentApprovalDecision = pgEnum("agent_approval_decision", ["approve
 /**
  * A human decision about one tool on one run (SRV-EX-08).
  *
- * The five `human_approval` tools used to run like any other: the label was declared and nothing read it. A run can now use such a tool only when a row here says
- * `approved` for that (task, tool) pair — and the row keeps who, when and why, which is what "an approval record" means.
+ * Historical only (AR-AA1): migration 0020 copied every row into `agent_approval_requests`/`items`
+ * as a legacy one-item request, and new decisions never write here. Kept read-only so history is
+ * not lost; the old `(task, tool)` grant model is no longer a policy.
  */
 export const agentApprovals = pgTable(
   "agent_approvals",
@@ -197,6 +198,135 @@ export const agentApprovals = pgTable(
       t.createdAt.desc(),
       t.id.desc(),
     ),
+  ],
+);
+
+/**
+ * Legacy `agent_approvals` is kept **read-only history**: migration 0020 copied every row into
+ * the request/item model below. No new write goes here (no dual write), and the old
+ * `(task_id, tool)` grant model is not a second policy.
+ */
+
+export const agentApprovalRequestStatus = pgEnum("agent_approval_request_status", [
+  "pending",
+  "partially_decided",
+  "resolved",
+  "cancelled",
+  "expired",
+]);
+
+export const agentApprovalItemDecision = pgEnum("agent_approval_item_decision", [
+  "pending",
+  "approved",
+  "rejected",
+  "expired",
+]);
+
+export const agentApprovalEffect = pgEnum("agent_approval_effect", [
+  "external_effect",
+  "live_write",
+  // Migration-only: a historical agent_approvals row that predates effect binding.
+  "legacy",
+]);
+
+/**
+ * One park → one approval request with one item per concrete guarded tool call
+ * (RFC-APPROVAL-AUTHORITY-AND-DRAFT-REVIEW §6). The request carries the optional trace carrier
+ * so the decision-time span is parented under the run that parked without a second trace model.
+ */
+export const agentApprovalRequests = pgTable(
+  "agent_approval_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    taskId: uuid("task_id").notNull(),
+    /** Task id for agent runs; the child run id for workflow children. */
+    runId: uuid("run_id").notNull(),
+    status: agentApprovalRequestStatus("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    traceId: text("trace_id"),
+    spanId: text("span_id"),
+    traceRootRunId: text("trace_root_run_id"),
+    traceParentRunId: text("trace_parent_run_id"),
+    createdBy: text("created_by"),
+    /**
+     * AR-AA1 durable resume state: the canonical transcript up to the parked model response
+     * (including its tool_calls). The parked calls are executed from the item args/call ids on
+     * resume, never from model re-emission; consumed_at makes that execution at-most-once.
+     */
+    transcript: jsonb("transcript"),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("agent_approval_requests_org_task_created_idx").on(
+      t.orgId,
+      t.taskId,
+      t.createdAt.desc(),
+      t.id.desc(),
+    ),
+    index("agent_approval_requests_org_status_idx").on(t.orgId, t.status),
+  ],
+);
+
+/** One concrete guarded call awaiting a decision: tool, real provider call id, canonical args hash. */
+export const agentApprovalItems = pgTable(
+  "agent_approval_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => agentApprovalRequests.id, { onDelete: "cascade" }),
+    orgId: text("org_id").notNull(),
+    taskId: uuid("task_id").notNull(),
+    tool: text("tool").notNull(),
+    toolCallId: text("tool_call_id").notNull(),
+    argsHash: text("args_hash").notNull(),
+    /** The validated parsed arguments of the concrete call (null only on legacy migrated rows). */
+    args: jsonb("args"),
+    argsPreview: jsonb("args_preview").notNull().default({}),
+    effect: agentApprovalEffect("effect").notNull(),
+    decision: agentApprovalItemDecision("decision").notNull().default("pending"),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("agent_approval_items_request_tool_call_unique").on(t.requestId, t.toolCallId),
+    index("agent_approval_items_org_task_request_idx").on(t.orgId, t.taskId, t.requestId),
+  ],
+);
+
+/**
+ * A request to review a run's drafts (RFC §6.1, §8.3). No assignment or quorum: the queue is a
+ * read over open requests filtered by the viewer's review/apply gates.
+ */
+export const agentReviewRequests = pgTable(
+  "agent_review_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    orgId: text("org_id").notNull(),
+    runId: uuid("run_id").notNull(),
+    draftIds: jsonb("draft_ids").notNull().default([]),
+    requestedBy: text("requested_by").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    status: text("status").notNull().default("open"),
+    note: text("note"),
+  },
+  (t) => [
+    uniqueIndex("agent_review_requests_open_run_unique")
+      .on(t.orgId, t.runId)
+      .where(sql`${t.status} = 'open'`),
+    index("agent_review_requests_org_status_requested_idx").on(
+      t.orgId,
+      t.status,
+      t.requestedAt.desc(),
+      t.id.desc(),
+    ),
+    index("agent_review_requests_org_run_idx").on(t.orgId, t.runId),
+    check("agent_review_requests_status_check", sql`${t.status} IN ('open', 'resolved')`),
   ],
 );
 

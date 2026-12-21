@@ -53,12 +53,12 @@ describe("approvalRows", () => {
     const rows = approvalRows(
       { error: null },
       [],
-      ["readAnalytics", "generateLayoutDraft", "publish", "generateContentDraft"],
+      ["readAnalytics", "patchLayoutDraft", "publish", "nango_trigger"],
     );
-    // Reads need no decision and `publish` is denied, never approved — only the guarded proposals are offered.
+    // Reads need no decision and `publish` is denied, never approved — only the guarded effects are offered.
     expect(rows).toEqual([
-      { tool: "generateLayoutDraft", decision: null },
-      { tool: "generateContentDraft", decision: null },
+      { tool: "patchLayoutDraft", decision: null },
+      { tool: "nango_trigger", decision: null },
     ]);
   });
 
@@ -87,7 +87,10 @@ describe("awaitingDecision", () => {
 
 describe("isApprovalGuarded", () => {
   it("matches the shared guard table the executor enforces", () => {
-    expect(isApprovalGuarded("generateLayoutDraft")).toBe(true);
+    // AR-AA1: proposals are auto; only real effects are approval-guarded (AA2 removes this UI).
+    expect(isApprovalGuarded("generateLayoutDraft")).toBe(false);
+    expect(isApprovalGuarded("patchLayoutDraft")).toBe(true);
+    expect(isApprovalGuarded("nango_trigger")).toBe(true);
     expect(isApprovalGuarded("readAnalytics")).toBe(false);
     expect(isApprovalGuarded("publish")).toBe(false);
   });

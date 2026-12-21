@@ -25,6 +25,11 @@ export interface EnqueueableAgentTask {
   type: string;
   prompt: string;
   input: Record<string, unknown>;
+  /**
+   * Deduplication key for a replayable enqueue (approval resume). BullMQ treats an add with the
+   * same jobId as the existing job, so a retried decision/enqueue cannot run the resume twice.
+   */
+  jobId?: string;
 }
 
 /**
@@ -53,6 +58,7 @@ export async function enqueueAgentTask(task: EnqueueableAgentTask): Promise<void
         ...toBullmqRetry(
           task.type === "orchestrate" ? SINGLE_ATTEMPT_POLICY : DEFAULT_RETRY_POLICY,
         ),
+        ...(task.jobId ? { jobId: task.jobId } : {}),
       },
     );
   // A re-enqueue (approval resume, pending-child replay) must resume the child's stored trace,

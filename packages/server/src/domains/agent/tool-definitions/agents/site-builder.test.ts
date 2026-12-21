@@ -225,11 +225,11 @@ describe("no live write: the module matches D10's catalogue", () => {
     // D10 is a property of the entry, not just of this module: the ceiling itself names no live write.
     expect(entry!.tools).not.toContain("patchLayoutDraft");
     expect(entry!.tools).not.toContain("updateDraftField");
-    // The guard table agrees: reads are auto, the two proposals need a decision per run.
+    // The guard table agrees: reads and proposals are auto; only real effects need a per-call decision.
     expect(AGENT_TOOL_GUARDS.readContentInventory).toBe("auto");
     expect(AGENT_TOOL_GUARDS.readDocument).toBe("auto");
-    expect(AGENT_TOOL_GUARDS.generateLayoutDraft).toBe("human_approval");
-    expect(AGENT_TOOL_GUARDS.generateContentDraft).toBe("human_approval");
+    expect(AGENT_TOOL_GUARDS.generateLayoutDraft).toBe("auto");
+    expect(AGENT_TOOL_GUARDS.generateContentDraft).toBe("auto");
     // The editor path still has its two live writes: D10 removed them from typed ceilings, not from the product.
     for (const tool of LIVE_WRITE_TOOLS) {
       const defaultRun = resolveRunAllowedTools({
@@ -250,15 +250,11 @@ describe("no live write: the module matches D10's catalogue", () => {
       catalogueType: "site_builder",
     });
     expect(allowed).toEqual(SITE_BUILDER_TOOLS);
-    // An approval for the live write cannot add it back: the ceiling dropped it before the approvals are read. The two
-    // propose tools still need their own per-run approval rows (§5.3), and a proposal is still not a change.
-    const withoutProposalApprovals = resolveActiveTools(allowed, {
-      approved: ["patchLayoutDraft", "updateDraftField"],
-    });
-    expect(withoutProposalApprovals).toEqual(["readContentInventory", "readDocument"]);
-    const fullyApproved = resolveActiveTools(allowed, { approved: SITE_BUILDER_TOOLS });
-    expect(fullyApproved).toEqual(SITE_BUILDER_TOOLS);
-    for (const id of fullyApproved) expect(LIVE_WRITE_TOOLS).not.toContain(id);
+    // An approval for the live write cannot add it back: the ceiling dropped it before approvals are read.
+    // Proposals are auto within that ceiling (AR-AA1), and a live write is never part of a typed ceiling.
+    const active = resolveActiveTools(allowed);
+    expect(active).toEqual([...SITE_BUILDER_TOOLS]);
+    for (const id of active) expect(LIVE_WRITE_TOOLS).not.toContain(id);
   });
 
   it("refuses a module that names a tool the seam does not implement (publish is not a registration)", () => {

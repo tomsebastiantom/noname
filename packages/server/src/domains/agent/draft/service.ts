@@ -15,9 +15,9 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import { isStoreAdmin } from "../../auth/http/middleware";
 import {
   AGENT_DRAFTS_CURSOR_KIND,
+  type AgentListPageRequest,
   agentCursorCodec,
   agentDraftsFingerprint,
-  type AgentListPageRequest,
   assertAgentListCursorPosition,
 } from "../pagination";
 import type { AgentDraftApplier } from "./appliers";
@@ -78,6 +78,12 @@ export interface AgentDraftService {
   ): Promise<CursorPage<AgentDraftDTO>>;
   /** The review read: the draft plus its diff against live state. */
   review(orgId: string, id: string): Promise<AgentDraftDTO & { diff: AgentDraftDiff }>;
+  /**
+   * Whether the draft still validates through its kind's real applier: the live snapshot can be
+   * read and the proposed value projects without a validation error. This is the review surface's
+   * `validated` flag; it is not inferred from the viewer's permission or the diff read.
+   */
+  validate(orgId: string, id: string): Promise<boolean>;
   approve(
     orgId: string,
     id: string,
@@ -321,9 +327,7 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
 
     async list(orgId, filters, pageRequest) {
       const position =
-        pageRequest.position === null
-          ? null
-          : assertAgentListCursorPosition(pageRequest.position);
+        pageRequest.position === null ? null : assertAgentListCursorPosition(pageRequest.position);
       const rows = await deps.storage.listDrafts(orgId, filters, {
         limit: pageRequest.limit,
         position,
@@ -332,21 +336,16 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
       const page =
         rows.length <= pageRequest.limit
           ? { items: rows, nextCursor: null }
-          : pageFromRows(
-              rows,
-              pageRequest.limit,
-              (row) => [row.cursorCreatedAt, row.id] as const,
-              {
-                codec: deps.cursorCodec ?? agentCursorCodec(),
-                kind: AGENT_DRAFTS_CURSOR_KIND,
-                fingerprint: agentDraftsFingerprint({
-                  ...(filters.status ? { status: filters.status } : {}),
-                  ...(filters.kind ? { kind: filters.kind } : {}),
-                  ...(filters.taskId ? { taskId: filters.taskId } : {}),
-                  ...(filters.ownerUserId ? { ownerUserId: filters.ownerUserId } : {}),
-                }),
-              },
-            );
+          : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+              codec: deps.cursorCodec ?? agentCursorCodec(),
+              kind: AGENT_DRAFTS_CURSOR_KIND,
+              fingerprint: agentDraftsFingerprint({
+                ...(filters.status ? { status: filters.status } : {}),
+                ...(filters.kind ? { kind: filters.kind } : {}),
+                ...(filters.taskId ? { taskId: filters.taskId } : {}),
+                ...(filters.ownerUserId ? { ownerUserId: filters.ownerUserId } : {}),
+              }),
+            });
       // Drop the internal exact sort key before any DTO leaves the domain.
       return {
         items: page.items.map(({ cursorCreatedAt: _cursor, ...draft }) => draft),
@@ -370,6 +369,21 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
           baseHash: draft.baseHash,
         }),
       };
+    },
+
+    async validate(orgId, id) {
+      const draft = await deps.storage.findDraftById(orgId, id);
+      if (!draft) throw new NotFoundError("Agent draft", id);
+      const applier = deps.appliers[draft.kind];
+      if (!applier) return false;
+      try {
+        const base = await applier.snapshot(orgId, draft);
+        applier.proposedValue(draft, base);
+        return true;
+      } catch (cause) {
+        noteSwallowed("agent.draft#validate", cause);
+        return false;
+      }
     },
 
     async approve(orgId, id, _actor, audit) {

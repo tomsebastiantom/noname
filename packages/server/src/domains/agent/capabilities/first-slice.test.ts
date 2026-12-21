@@ -52,21 +52,21 @@ const EXPECTED: Record<
     kind: "command",
     effect: "propose",
     permission: PERMISSIONS.LAYOUT_DRAFT_WRITE,
-    approval: "human",
+    approval: "none",
   },
   generateContentDraft: {
     name: "documents.content.propose",
     kind: "command",
     effect: "propose",
     permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
-    approval: "human",
+    approval: "none",
   },
   generateTranslatedContentDraft: {
     name: "documents.content.translate",
     kind: "command",
     effect: "propose",
     permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
-    approval: "human",
+    approval: "none",
   },
 };
 
@@ -157,10 +157,10 @@ describe("the capability definitions are the one contract for the five tools", (
         approvalForGuard[guard as keyof typeof approvalForGuard],
       );
     }
-    // The three proposals need a person; the two reads do not.
-    expect(EXPECTED.generateLayoutDraft.approval).toBe("human");
-    expect(EXPECTED.generateContentDraft.approval).toBe("human");
-    expect(EXPECTED.generateTranslatedContentDraft.approval).toBe("human");
+    // AR-AA1: the three proposals are inert drafts and auto; the two reads are auto.
+    expect(EXPECTED.generateLayoutDraft.approval).toBe("none");
+    expect(EXPECTED.generateContentDraft.approval).toBe("none");
+    expect(EXPECTED.generateTranslatedContentDraft.approval).toBe("none");
     expect(EXPECTED.readDocument.approval).toBe("none");
     expect(EXPECTED.readContentInventory.approval).toBe("none");
   });

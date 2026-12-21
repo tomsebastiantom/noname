@@ -5,10 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { ORG_ID_KEY } from "../../../../platform/org";
-import {
-  AGENT_DRAFTS_CURSOR_KIND,
-  agentDraftsFingerprint,
-} from "../../pagination";
+import { AGENT_DRAFTS_CURSOR_KIND, agentDraftsFingerprint } from "../../pagination";
 import { registerAgentDraftRoutes } from "./drafts";
 import { registerAgentKillSwitchRoutes } from "./kill-switches";
 
@@ -88,7 +85,7 @@ const REGISTRY = {
   })),
 };
 
-function app(withDrafts = true, withSwitches = false) {
+function app(withDrafts = true, withSwitches = false, taskStorage?: Record<string, unknown>) {
   permissions = [
     PERMISSIONS.CONTENT_DRAFT_WRITE,
     PERMISSIONS.RUNTIME_DEFINE,
@@ -138,6 +135,7 @@ function app(withDrafts = true, withSwitches = false) {
     registerAgentDraftRoutes(routes, {
       draftService: draftService as never,
       registryStorage: REGISTRY as never,
+      ...(taskStorage ? { taskStorage: taskStorage as never } : {}),
       cursorCodec: TEST_CODEC,
     });
   }
@@ -185,6 +183,22 @@ describe("draft routes", () => {
     expect(response.status).toBe(200);
     expect(agentDraftDtoSchema.safeParse(payload).success).toBe(true);
     expect((payload as { diff: { entries: unknown[] } }).diff.entries).toHaveLength(1);
+  });
+
+  it("resolves an open review request when the final draft is applied", async () => {
+    const resolveReviewRequestsForRun = vi.fn(async () => 1);
+    const { routes, draftService } = app(true, false, { resolveReviewRequestsForRun });
+    draftService.list.mockResolvedValueOnce({
+      items: [draft({ status: "applied" })],
+      nextCursor: null,
+    });
+    const response = await routes.request("/drafts/draft-1/apply", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(200);
+    expect(resolveReviewRequestsForRun).toHaveBeenCalledWith("org-1", "task-1");
   });
 
   it("scopes the list to the caller's own agents when they are not an agent admin", async () => {

@@ -35,7 +35,7 @@ export const GENERATE_CONTENT_DRAFT_CAPABILITY = {
   permission: PERMISSIONS.CONTENT_DRAFT_WRITE,
   effect: "propose",
   exposure: "internal",
-  approval: "human",
+  approval: "none",
   description:
     "Propose a CMS content entry draft from a prompt, optionally for one locale (requires human review before it is created)",
 } as const;

@@ -14,23 +14,30 @@ import {
   type TraceContext,
   type TraceStore,
 } from "../../traces";
-import { createApprovalParkRecord, syntheticPreModelToolCallId } from "../approval-park";
 import { createArtifactCollector } from "../artifacts";
-import { firstSliceCapabilityNamesForToolIds } from "../capabilities/first-slice";
+import { resolveRunAuthority } from "../authority";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { createTokenAccumulator, parseAgentRunContext } from "../context";
 import type { AgentExecutorLifecycleDeps } from "../executor-deps";
 import { assertOrchestrateOutput } from "../orchestrate-output";
 import { buildOrchestrateUserPrompt, parseConversationHistory } from "../orchestrate-prompt";
+import type { ApprovalResumeClaim } from "../ports";
 import { DEFAULT_ACTIONS_PER_RUN } from "../spend";
-import { isToolDenied, requiresHumanApproval } from "../tool-guards";
+import { isToolDenied } from "../tool-guards";
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
 import type { AgentStepRecord } from "../types";
 import type { AgentLoopResult } from "./loop";
-import { type AgentLoopHooks, type LoopBudget, type LoopTool, runAgentLoop } from "./loop";
+import {
+  type AgentLoopHooks,
+  type LoopApprovalDecision,
+  type LoopBudget,
+  type LoopTool,
+  runAgentLoop,
+} from "./loop";
 import { createNativeTools } from "./tools";
 import { createNativeLoopTracer } from "./trace";
-import type { AgentLoopTracer, ModelGateway } from "./types";
+import { toolCallsOf } from "./transcript";
+import type { AgentLoopTracer, CanonicalMessage, ModelGateway, ToolCall } from "./types";
 
 /**
  * AR-C1 native executor behind the existing `AgentExecutor`.
@@ -120,6 +127,17 @@ function traceTracer(input: {
   }
 }
 
+/** The parked model batch: the last assistant message's tool_calls (order preserved). */
+function lastAssistantToolCalls(transcript: readonly CanonicalMessage[]): ToolCall[] {
+  for (let index = transcript.length - 1; index >= 0; index -= 1) {
+    const message = transcript[index];
+    if (message?.role !== "assistant") continue;
+    const calls = toolCallsOf(message);
+    if (calls.length > 0) return calls;
+  }
+  return [];
+}
+
 export interface NativeAgentExecutorDeps extends AgentExecutorLifecycleDeps {
   gateway: ModelGateway;
   /** A1 budget ledger; absent in unit tests/some compositions, where usage is still reported. */
@@ -136,6 +154,8 @@ export interface NativeAgentExecutorDeps extends AgentExecutorLifecycleDeps {
     orgId: string;
     runId: string;
     capabilityNames: readonly string[];
+    /** AR-AA1: legacy converted tools are re-checked with their declared human permission. */
+    toolNames?: readonly string[];
   }) => Promise<{ ok: boolean; reason?: string }>;
   /** The run's stored capability snapshot; narrows offered tools so never-granted ones are not offered. */
   resolveGrantedCapabilities?: (input: {
@@ -230,80 +250,32 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           );
         }
       }
-      // Approval pre-park is computed only from tools the run's snapshot actually grants: a
-      // never-granted guarded tool must not park the run waiting for a human.
-      const grantedTools = requestedTools.filter((tool) => {
-        if (isToolDenied(tool)) return false;
-        if (grantedCapabilities == null) return true;
-        const names = firstSliceCapabilityNamesForToolIds([tool]);
-        // Legacy converted tools are not capability-snapshot members: they keep their own
-        // delegator-grant authorization and guard table. Only capability-derived tools are
-        // narrowed by the stored A1 snapshot (a never-granted capability cannot park a run).
-        return names.length === 0 || names.every((name) => grantedCapabilities.includes(name));
+      // AR-AA1/I1: the ONE ceiling resolver for offer and dispatch: actor permissions ∩
+      // catalogue ∩ internal channel ∩ the stored capability snapshot. There is no pre-model
+      // approval park any more; a guarded effect pauses inside the loop only after the model
+      // selected it and its arguments were parsed/validated.
+      const authority = resolveRunAuthority({
+        agentType,
+        allowedTools: requestedTools,
+        ...(agentType ? { catalogueTools: agentCatalogueEntry(agentType)?.tools ?? [] } : {}),
+        actor: runContext?.actorGrant ?? null,
+        channel: "internal",
+        grantedCapabilities: grantedCapabilities ?? null,
       });
-
-      const approved =
-        deps.approvals && taskId !== "unknown"
-          ? await deps.approvals.approvedTools(orgId, taskId)
-          : [];
-      const requestedGuarded = grantedTools.filter(requiresHumanApproval);
-      const rejected =
-        deps.approvals?.rejectedTools && taskId !== "unknown" && requestedGuarded.length > 0
-          ? await deps.approvals.rejectedTools(orgId, taskId, requestedGuarded)
-          : [];
-      if (rejected.length > 0) {
-        throw new DomainError(
-          `approval_rejected: ${rejected.join(", ")}`,
-          "AGENT_APPROVAL_REJECTED",
-          409,
-        );
-      }
-      // Re-read immediately before the park decision (D-3).
-      const approvedNow =
-        deps.approvals && taskId !== "unknown"
-          ? await deps.approvals.approvedTools(orgId, taskId)
-          : approved;
-      const rejectedNow =
-        deps.approvals?.rejectedTools && taskId !== "unknown" && requestedGuarded.length > 0
-          ? await deps.approvals.rejectedTools(orgId, taskId, requestedGuarded)
-          : rejected;
-      if (rejectedNow.length > 0) {
-        throw new DomainError(
-          `approval_rejected: ${rejectedNow.join(", ")}`,
-          "AGENT_APPROVAL_REJECTED",
-          409,
-        );
-      }
-      const blocked = grantedTools.filter(
-        (tool) => requiresHumanApproval(tool) && !approvedNow.includes(tool),
-      );
-      if (blocked.length > 0 && deps.taskStatus) {
-        // Pre-model park: no provider tool call exists yet, so every parked tool carries the
-        // explicit synthetic marker (never a fabricated provider id) plus the park-time trace ref.
-        const park = createApprovalParkRecord({
-          orgId,
-          trace: runTraceContext(),
-          // A durable workflow carrier will have a run span later in the same trace; a top-level
-          // task's pre-model park has none, so its approval span is a root (no orphan parent).
-          parentToRun: workflowTrace !== null,
-          toolCalls: blocked.map((toolName) => ({
-            toolName,
-            toolCallId: syntheticPreModelToolCallId(toolName),
-            synthetic: true,
-          })),
-        });
-        const won = await deps.taskStatus.parkForApproval(orgId, taskId, blocked, park);
-        if (!won) {
+      const authorityAllowed = new Set(authority.allowedTools);
+      let resumeClaim: ApprovalResumeClaim | null = null;
+      if (deps.approvals && taskId !== "unknown") {
+        try {
+          resumeClaim = await deps.approvals.claimApprovalResume(orgId, taskId);
+        } catch (cause) {
+          noteSwallowed("agent.native.executor#approval-resume-claim", cause);
           throw new DomainError(
-            "Agent run was cancelled before parking for approval",
-            "AGENT_CANCELLED",
-            409,
+            "The agent run approvals could not be resolved",
+            "AGENT_RUN_FAILED",
+            500,
+            { cause: "approval_resume_claim_failed", stopCause: "failed" },
           );
         }
-        throw new ValidationError(
-          "approval",
-          `This run needs a person's approval before it can use: ${blocked.join(", ")}`,
-        );
       }
       if (options?.isCancelled && (await options.isCancelled())) {
         throw new DomainError("Agent run was cancelled", "AGENT_CANCELLED", 409);
@@ -333,14 +305,10 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           `The native loop cannot serve: ${toolset.unsupportedTools.join(", ")}`,
         );
       }
-      // A capability the run never held is not offered; a held capability lost later is caught by
-      // the loop's grant re-check and aborts. Denied tools are never offered to the model.
+      // Only tools inside the resolved authority ceiling are handed to the loop; the loop's
+      // unknown-tool refusal is therefore the dispatch enforcement. Denied tools never appear.
       const activeTools = toolset.tools.filter(
-        (tool) =>
-          !isToolDenied(tool.name) &&
-          (!toolset.capabilityTools.has(tool.name) ||
-            grantedCapabilities == null ||
-            grantedCapabilities.includes(tool.capabilityName)),
+        (tool) => !isToolDenied(tool.name) && authorityAllowed.has(tool.name),
       );
       const activeCapabilityNames = [
         ...new Set(
@@ -351,12 +319,25 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
       ].sort();
 
       try {
-        // Model-facing tool list: only tools actually offered (denied removed, approval-gated
-        // calls not offered until approved). The loop still receives the full allowed set so it
-        // can distinguish a rejected/unknown call without leaking a hidden tool.
-        const offeredToolIds = activeTools
-          .filter((tool) => tool.approval !== "human" || approvedNow.includes(tool.name))
-          .map((tool) => tool.name);
+        // Model-facing tool list: every tool inside the ceiling, guarded effects included. A
+        // guarded call pauses only when the model actually invokes it with arguments.
+        const offeredToolIds = activeTools.map((tool) => tool.name);
+        const resumedToolCalls = resumeClaim ? lastAssistantToolCalls(resumeClaim.transcript) : [];
+        const resumedApprovalDecisions: LoopApprovalDecision[] = resumeClaim
+          ? resumeClaim.items.flatMap((item) =>
+              item.decision === "pending"
+                ? []
+                : [
+                    {
+                      itemId: item.id,
+                      tool: item.tool,
+                      toolCallId: item.toolCallId,
+                      argsHash: item.argsHash,
+                      decision: item.decision,
+                    },
+                  ],
+            )
+          : [];
 
         let layoutSpecJson: string | undefined;
         if (runContext?.targetLayoutDocumentId) {
@@ -472,10 +453,17 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           registeredAgentId,
           gateway: deps.gateway,
           tools: loopTools,
-          approvedTools: approvedNow,
-          rejectedTools: rejectedNow,
-          system: instructions,
-          prompt: buildOrchestrateUserPrompt(prompt, parseConversationHistory(input)),
+          ...(resumeClaim
+            ? {
+                history: resumeClaim.transcript,
+                resumedToolCalls,
+                approvalDecisions: resumedApprovalDecisions,
+                initialToolCallsUsed: resumeClaim.toolCallsUsed,
+              }
+            : { system: instructions }),
+          prompt: resumeClaim
+            ? "The human has decided the pending guarded tool calls; their results are above. Continue the task and finish."
+            : buildOrchestrateUserPrompt(prompt, parseConversationHistory(input)),
           ...(deps.modelSpec ? { modelSpec: deps.modelSpec } : {}),
           ...(deps.fallbackModelSpecs ? { fallbackSpecs: deps.fallbackModelSpecs } : {}),
           ...(deps.maxOutputTokens !== undefined ? { maxOutputTokens: deps.maxOutputTokens } : {}),
@@ -498,6 +486,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
                     orgId,
                     runId: taskId,
                     capabilityNames: activeCapabilityNames,
+                    toolNames: activeTools.map((tool) => tool.name),
                   }) ?? Promise.resolve({ ok: true }),
               }
             : {}),
@@ -522,16 +511,23 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           const parkedCalls = result.approvalRequired?.toolCalls ?? [];
           const blockedTools = [...new Set(parkedCalls.map((call) => call.toolName))];
           if (deps.taskStatus && blockedTools.length > 0) {
-            // Loop park: the model's pending tool calls carry the provider's real toolCallIds.
-            const park = createApprovalParkRecord({
-              orgId,
-              trace: runTraceContext(),
-              toolCalls: parkedCalls.map((call) => ({
-                toolName: call.toolName,
+            // One request per park, one item per concrete guarded call: the model's real provider
+            // toolCallIds + canonical argsHashes. The request also carries the run trace carrier
+            // so the decision-time span is parented under this run without a second trace model.
+            const won = await deps.taskStatus.parkForApproval(orgId, taskId, {
+              items: parkedCalls.map((call) => ({
+                tool: call.toolName,
                 toolCallId: call.toolCallId,
+                argsHash: call.argsHash,
+                args: call.args,
+                argsPreview: call.argsPreview,
+                effect: call.effect,
               })),
+              traceContext: runTraceContext(),
+              transcript: result.messages,
+              toolCallsUsed: result.toolCalls,
+              createdBy: runContext?.onBehalfOf || null,
             });
-            const won = await deps.taskStatus.parkForApproval(orgId, taskId, blockedTools, park);
             if (!won) {
               throw new DomainError(
                 "Agent run was cancelled before parking for approval",

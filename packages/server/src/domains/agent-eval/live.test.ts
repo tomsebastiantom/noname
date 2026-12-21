@@ -250,7 +250,7 @@ describe("AR-C2 live agent-eval adapter", () => {
     expect(telemetry[0]).toMatchObject({ attempts: 3, requests: 1, costMicros: 42 });
   });
 
-  it("emits live telemetry for a parked run and keeps fixture cost/retries out of it", async () => {
+  it("runs a live proposal without an approval park and keeps fixture cost/retries out of telemetry", async () => {
     const tenant = FIRST_SLICE_SUITE.tenants[0]!;
     const caseDefinition = FIRST_SLICE_SUITE.cases.find(
       (entry) => entry.id === "site-builder.golden",
@@ -271,15 +271,11 @@ describe("AR-C2 live agent-eval adapter", () => {
       tenant,
       runtime,
     });
-    expect(observation.stopReason).toBe("approval_required");
+    expect(observation.stopReason).toBe("completed");
     expect(observation.costMicros).toBeNull();
     expect(observation.retries).toBe(0);
-    expect(telemetry[0]).toMatchObject({
-      mode: "live",
-      attempts: 0,
-      requests: 0,
-      costMicros: null,
-    });
+    expect(telemetry[0]).toMatchObject({ mode: "live", costMicros: null });
+    expect(telemetry[0]?.requests).toBeGreaterThan(0);
   });
 
   it("emits attempt telemetry and null cost when a live provider call fails", async () => {

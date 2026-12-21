@@ -1,4 +1,6 @@
+import { isPermissionKey } from "@noname/auth";
 import { and, eq, lt } from "drizzle-orm";
+import { agentToolPermission, grantHoldsPermission } from "../domains/agent/authority";
 import { firstSliceAgentCapabilityAuthorityRegistry } from "../domains/agent/capabilities/first-slice";
 import { createCompositeAgentExecutor } from "../domains/agent/composite-executor";
 import type { AgentExecutorLifecycleDeps } from "../domains/agent/executor-deps";
@@ -13,7 +15,11 @@ import type { AgentTaskStorage } from "../domains/agent/ports";
 import { type AgentBudgetPolicy, resolveBudgetPolicy } from "../domains/agent/spend";
 import type { AgentExecutor } from "../domains/agent/tools";
 import { envOpenAiApiKey } from "../domains/ai-generation/llm-env";
-import { type CapabilityInvocationDeps, capabilityLiveCheck } from "../domains/capabilities";
+import {
+  type CapabilityInvocationDeps,
+  capabilityLiveCheck,
+  projectAuthorizationPermissions,
+} from "../domains/capabilities";
 import {
   budgetReservations,
   checkRunCapability,
@@ -300,6 +306,17 @@ export function createRunTreeBudgetLedger(
     async release(input) {
       await releaseBudget(db, { orgId: input.orgId, reservationId: input.reservationId });
     },
+    async available(input) {
+      const envelope = await getBudgetEnvelope(db, { orgId: input.orgId, runId: input.runId });
+      if (!envelope) {
+        return { ok: false as const, reason: "The run has no budget envelope" };
+      }
+      const remaining = envelope.tokenLimit - envelope.tokenReserved - envelope.tokenSpent;
+      if (remaining <= 0) {
+        return { ok: false as const, reason: "The run budget is exhausted" };
+      }
+      return { ok: true as const };
+    },
     async releaseRunHolds(input) {
       // A crashed/reclaimed execution can leave held reservations. Release only holds older than
       // the stale threshold so a concurrent duplicate execution's fresh hold is never stolen; the
@@ -336,9 +353,10 @@ export function createRunGrantCheck(
   orgId: string;
   runId: string;
   capabilityNames: readonly string[];
+  toolNames?: readonly string[];
 }) => Promise<{ ok: boolean; reason?: string }> {
   const authority = firstSliceAgentCapabilityAuthorityRegistry();
-  return async ({ orgId, runId, capabilityNames }) => {
+  return async ({ orgId, runId, capabilityNames, toolNames }) => {
     const row = await getRunRef(db, orgId, runId);
     if (!row) return { ok: false, reason: "run_not_found" };
     if (row.effectiveCaps === null) return { ok: false, reason: "authority_snapshot_missing" };
@@ -353,6 +371,41 @@ export function createRunGrantCheck(
       });
       if (!decision.allowed) {
         return { ok: false, reason: decision.reason ?? "capability_not_granted" };
+      }
+    }
+    // AR-AA1/I1: legacy converted tools are rechecked at dispatch with their declared human
+    // permission, using the same live current-permission read as capabilities. A user whose
+    // permission was revoked after the run started loses the tool (the run stops fail-closed);
+    // approval decisions never add a permission here.
+    if (row.actorUserId && toolNames && toolNames.length > 0) {
+      const current = await (
+        options.invocationDeps?.currentPermissions ?? projectAuthorizationPermissions
+      )(orgId, {
+        userId: row.actorUserId,
+        ...(row.actorAgentKind
+          ? {
+              agent: {
+                kind: row.actorAgentKind,
+                ...(row.actorAgentId ? { id: row.actorAgentId } : {}),
+              },
+            }
+          : {}),
+        ...(row.grantId ? { grantId: row.grantId } : {}),
+        channel: row.channel,
+      });
+      // The live permission read is a flat role-expanded list containing both kernel keys and
+      // vertical keys (`commerce:orders_view`). Keep the two vocabularies apart exactly as the
+      // run's actor grant does; treating a vertical key as a kernel permission revoked readOrders.
+      const grant = {
+        permissions: current.filter(isPermissionKey),
+        verticalPermissions: current.filter((permission) => !isPermissionKey(permission)),
+      };
+      for (const tool of toolNames) {
+        const permission = agentToolPermission(tool);
+        if (!permission) continue;
+        if (!grantHoldsPermission(grant, permission)) {
+          return { ok: false, reason: `permission_revoked:${tool}` };
+        }
       }
     }
     return { ok: true };

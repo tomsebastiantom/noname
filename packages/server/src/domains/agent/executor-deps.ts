@@ -1,4 +1,4 @@
-import type { AgentTaskStorage, ApprovalParkRecord } from "./ports";
+import type { AgentTaskStorage, ApprovalParkInput } from "./ports";
 import type { AgentBudgetPolicy } from "./spend";
 import type { AgentToolDeps } from "./tool-deps";
 
@@ -8,9 +8,11 @@ import type { AgentToolDeps } from "./tool-deps";
  * adapter module for its dependency type.
  */
 export interface AgentExecutorLifecycleDeps extends AgentToolDeps {
-  /** Human tool approvals for this run (SRV-EX-08). Absent → no approval-guarded tool may run. */
-  approvals?: Pick<AgentTaskStorage, "approvedTools"> &
-    Partial<Pick<AgentTaskStorage, "rejectedTools">>;
+  /**
+   * AR-AA1 durable resume claim: the owning execution atomically claims the resolved request
+   * (consumed_at) and executes its persisted calls. Absent means no resume state exists.
+   */
+  approvals?: Pick<AgentTaskStorage, "claimApprovalResume">;
   /** The tenant's spend policy, so the per-run ceiling is the tenant's own (SRV-EX-09). */
   budget?: {
     policy(orgId: string): Promise<AgentBudgetPolicy>;
@@ -19,11 +21,6 @@ export interface AgentExecutorLifecycleDeps extends AgentToolDeps {
   };
   /** Parking a run that is waiting for a human decision, and the resume that follows (SRV-EX-08). */
   taskStatus?: {
-    parkForApproval(
-      orgId: string,
-      taskId: string,
-      tools: string[],
-      park?: ApprovalParkRecord,
-    ): Promise<boolean>;
+    parkForApproval(orgId: string, taskId: string, park: ApprovalParkInput): Promise<boolean>;
   };
 }

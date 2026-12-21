@@ -32,8 +32,9 @@ export type { AgentToolDeps, AgentToolReadPorts, AgentToolScope } from "../tool-
  * `LoopTool`s. The five first-slice tools remain capability-derived
  * (`capabilities/first-slice.ts`, AR-B2) and are composed alongside these.
  *
- * The ceiling is still `resolveActiveTools`: the catalogue entry ∩ registration ∩ approvals ∩
- * guard table narrows the union, so no module can widen a run by being registered.
+ * The ceiling is `resolveActiveTools` (registered id ∩ guard table) and, at the executor,
+ * `resolveRunAuthority` (actor permissions ∩ catalogue ∩ channel ∩ parent grant ∩ snapshot):
+ * no module can widen a run by being registered and no approval widens it either.
  */
 
 export type AgentToolDefinitionFactory = (

@@ -1,4 +1,6 @@
+import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
+import { argsHashOf } from "../approval-call";
 import { fixtureToolDeps, fixtureToolScope } from "../tool-definitions/agents/fixtures";
 import { createNativeAgentExecutor } from "./executor";
 import type { ModelCallRequest, ModelGateway, ModelResponse } from "./types";
@@ -8,7 +10,10 @@ import { normalizeProviderUsage } from "./usage";
  * AR-C2a integration: the native loop consumes the converted, framework-neutral tool definitions
  * end-to-end (real `readAnalytics` handler through the real executor), not fake LoopTools.
  */
-function scriptedGateway(toolName: string, args: Record<string, unknown>): ModelGateway {
+function scriptedGateway(
+  toolName: string | null,
+  args: Record<string, unknown> = {},
+): ModelGateway {
   let call = 0;
   return {
     async generate(request: ModelCallRequest): Promise<ModelResponse> {
@@ -22,11 +27,11 @@ function scriptedGateway(toolName: string, args: Record<string, unknown>): Model
         spec: "openai/gpt-test",
         startedAt,
       });
-      const withTool = call === 1;
+      const withTool = call === 1 && toolName !== null;
       const message: ModelResponse["message"] = withTool
         ? {
             role: "assistant",
-            content: [{ type: "tool_call", toolCallId: "call-1", toolName, args }],
+            content: [{ type: "tool_call", toolCallId: "call-1", toolName: toolName ?? "", args }],
           }
         : { role: "assistant", content: [{ type: "text", text: "done" }] };
       const usage = normalizeProviderUsage({ inputTokens: 4, outputTokens: 2, totalTokens: 6 });
@@ -71,6 +76,7 @@ describe("native loop with real converted tool definitions", () => {
       agentSlug: "analyst",
       onBehalfOf: "user-fixture",
       allowedTools: ["readAnalytics"],
+      actorGrant: { permissions: [PERMISSIONS.ANALYTICS_VIEW] },
     });
     expect(analyticsQuery).toHaveBeenCalled();
     const steps = (result.output as { steps?: { tool: string; status: string }[] }).steps ?? [];
@@ -104,13 +110,51 @@ describe("native loop with real converted tool definitions", () => {
     }));
     deps.layout.update = update as never;
     deps.layout.get = vi.fn(async () => null) as never;
+    const patchArgs = {
+      layoutDocumentId: "layout-1",
+      spec: { root: "root", elements: {} },
+    };
     const executor = createNativeAgentExecutor({
       ...deps,
-      approvals: { approvedTools: async () => ["patchLayoutDraft"] },
-      gateway: scriptedGateway("patchLayoutDraft", {
-        layoutDocumentId: "layout-1",
-        spec: { root: "root", elements: {} },
-      }),
+      approvals: {
+        claimApprovalResume: async () => ({
+          requestId: "request-1",
+          toolCallsUsed: 0,
+          transcript: [
+            {
+              role: "assistant" as const,
+              content: [
+                {
+                  type: "tool_call" as const,
+                  toolCallId: "call-1",
+                  toolName: "patchLayoutDraft",
+                  args: patchArgs,
+                },
+              ],
+            },
+          ],
+          items: [
+            {
+              id: "item-1",
+              requestId: "request-1",
+              orgId: "org-fixture",
+              taskId: "task-fixture-2",
+              tool: "patchLayoutDraft",
+              toolCallId: "call-1",
+              argsHash: argsHashOf(patchArgs),
+              args: patchArgs,
+              argsPreview: patchArgs,
+              effect: "live_write" as const,
+              decision: "approved" as const,
+              decidedBy: "user-reviewer",
+              decidedAt: new Date(),
+              reason: null,
+              createdAt: new Date(),
+            },
+          ],
+        }),
+      },
+      gateway: scriptedGateway(null),
       modelSpec: "openai/gpt-test",
     });
     const result = await executor.execute("org-fixture", "orchestrate", "patch the layout", {
@@ -120,6 +164,7 @@ describe("native loop with real converted tool definitions", () => {
       agentSlug: "editor",
       onBehalfOf: "user-fixture",
       allowedTools: ["patchLayoutDraft"],
+      actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
     });
     expect(update).toHaveBeenCalled();
     const steps = (result.output as { steps?: { tool: string; status: string }[] }).steps ?? [];

@@ -1,7 +1,8 @@
+import { PERMISSIONS } from "@noname/auth";
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import { parseOrchestrateOutput } from "../orchestrate-output";
-import { fixtureToolDeps } from "../tool-definitions/agents/fixtures";
+import { FIXTURE_GRANT, fixtureToolDeps } from "../tool-definitions/agents/fixtures";
 import { createNativeAgentExecutor } from "./executor";
 import type { ModelGateway, ModelResponse } from "./types";
 import { normalizeProviderUsage } from "./usage";
@@ -54,7 +55,7 @@ describe("native executor per catalogue agent type", () => {
       const gateway = gatewayRecording();
       const executor = createNativeAgentExecutor({
         ...fixtureToolDeps(),
-        approvals: { approvedTools: async () => [...entry.tools] },
+        approvals: { claimApprovalResume: async () => null },
         gateway,
         modelSpec: "openai/gpt-test",
       });
@@ -65,6 +66,15 @@ describe("native executor per catalogue agent type", () => {
         agentSlug: entry.type,
         onBehalfOf: "user-fixture",
         allowedTools: [...entry.tools],
+        actorGrant: {
+          permissions: [
+            ...FIXTURE_GRANT.permissions,
+            PERMISSIONS.RUNTIME_DEFINE,
+            PERMISSIONS.STOREFRONT_VIEW,
+            PERMISSIONS.INTEGRATIONS_MANAGE,
+          ],
+          verticalPermissions: FIXTURE_GRANT.verticalPermissions ?? [],
+        },
       });
       const output = parseOrchestrateOutput(result.output);
       expect(output?.stoppedReason).toBe("completed");

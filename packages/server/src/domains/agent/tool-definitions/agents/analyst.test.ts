@@ -161,9 +161,7 @@ describe("read-only by construction", () => {
     });
     expect(allowed).toEqual(ANALYST_TOOLS);
     // And an approval for a propose tool cannot add it back: the ceiling dropped it before the approvals are read.
-    const active = resolveActiveTools(allowed, {
-      approved: ["generateContentDraft", "patchLayoutDraft", "nango_trigger"],
-    });
+    const active = resolveActiveTools(allowed);
     expect([...active].sort()).toEqual(ANALYST_TOOLS);
     for (const id of active) expect(LIVE_WRITE_TOOLS).not.toContain(id);
   });

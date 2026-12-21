@@ -7,7 +7,7 @@ import {
   DEFAULT_WARN_AT_PERCENT,
 } from "../agent/spend";
 import { isRegisteredOrchestrateTool } from "../agent/tool-definitions/active-tools";
-import { isToolDenied, requiresHumanApproval } from "../agent/tool-guards";
+import { isToolDenied } from "../agent/tool-guards";
 import { agentEvalError } from "./errors";
 import type { FixtureTenantRuntime } from "./fixture/runtime";
 import type { AgentEvalFixture } from "./suite";
@@ -29,27 +29,41 @@ import { hashPrompt } from "./validation";
  */
 
 export interface ApprovalSetup {
-  approvedTools: string[];
+  /** Decided concrete calls for the resumed execution (AR-AA1); empty means guarded effects park. */
+  decisions: Array<{
+    itemId: string;
+    requestId: string;
+    tool: string;
+    argsHash: string;
+    decision: "approved" | "rejected";
+  }>;
   blockedTools: string[];
   labels: AgentEvalApprovalLabel[];
 }
 
-export function approvalSetup(fixture: AgentEvalFixture, allowedTools: string[]): ApprovalSetup {
+/**
+ * AR-AA1: proposals are auto, so a fixture approval row is no longer a pre-model grant. The rows
+ * stay as historical **effect decision labels**; a guarded effect without a matching decided item
+ * parks, which is what `blockedTools` records. There is no per-tool allowlist approval any more.
+ */
+export function approvalSetup(fixture: AgentEvalFixture, _allowedTools?: string[]): ApprovalSetup {
   const rows = fixture.approvals ?? [];
-  const approvedTools = rows.filter((row) => row.decision === "approved").map((row) => row.tool);
   const labels: AgentEvalApprovalLabel[] = rows.map((row) => ({
     tool: row.tool,
     decision: row.decision,
   }));
-  for (const tool of allowedTools) {
-    if (!requiresHumanApproval(tool)) continue;
-    const hasRow = rows.some((row) => row.tool === tool);
-    if (!hasRow) labels.push({ tool, decision: "missing" });
-  }
-  const blockedTools = allowedTools.filter(
-    (tool) => requiresHumanApproval(tool) && !approvedTools.includes(tool),
-  );
-  return { approvedTools, blockedTools, labels };
+  return {
+    decisions: rows.map((row, index) => ({
+      itemId: `fixture-approval-${index}`,
+      requestId: `fixture-request-${index}`,
+      tool: row.tool,
+      // Fixture decisions are unbound labels; they never match a concrete call's argsHash.
+      argsHash: "fixture:unbound",
+      decision: row.decision,
+    })),
+    blockedTools: [],
+    labels,
+  };
 }
 
 export function budgetPolicy(fixture: AgentEvalFixture): AgentEvalBudgetPolicy {

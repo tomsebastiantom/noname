@@ -1,511 +1,489 @@
-import type { PermissionKey } from "@noname/auth";
+import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
 import { ORG_ID_KEY } from "../../../../platform/org";
-import {
-  createTraceStore,
-  type TraceObservation,
-  type TraceSpanEndInput,
-  type TraceSpanRef,
-  type TraceStore,
-} from "../../../traces";
-import { APPROVAL_PARK_OUTPUT_KEY, createApprovalParkRecord } from "../../approval-park";
-import type { AgentTaskDTO, ToolApprovalDTO } from "../../ports";
+import { createTraceStore, type TraceObservation } from "../../../traces";
+import type { AgentApprovalRequestDTO, AgentTaskDTO } from "../../ports";
 import { registerAgentTaskRoutes } from "./tasks";
 
+/**
+ * AR-AA1: request/decision API + per-item trace spans (RFC §8.2, I8). A decision batch runs through
+ * one `decideApprovalRequest` transaction; the route enqueues on the single resume CAS and emits
+ * one span per newly decided item with the item UUID and real provider toolCallId. Replays emit
+ * nothing.
+ */
 const { enqueueAgentTask, authState } = vi.hoisted(() => ({
   enqueueAgentTask: vi.fn(async () => {}),
-  authState: { permissions: ["agent:manage"] as string[] },
+  authState: {
+    permissions: ["agent:manage", "layout:draft_write", "content:draft_write"] as string[],
+  },
 }));
 
 vi.mock("../../../auth/http/middleware", () => ({
-  requireActorPermission: vi.fn(async (_c: unknown, _permission: PermissionKey) => ({
+  requireActorPermission: vi.fn(
+    async (c: { json: (body: unknown, status: number) => Response }, permission: PermissionKey) => {
+      if (!authState.permissions.includes(permission)) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      return {
+        type: "human",
+        userId: "user-reviewer",
+        userToken: "token",
+        orgId: "org-1",
+        permissions: authState.permissions,
+        verticalPermissions: [],
+      };
+    },
+  ),
+  requireHumanPermission: vi.fn(async (_c: unknown, _permission: PermissionKey) => ({
+    userId: "user-reviewer",
+    userToken: "token",
+    permissions: authState.permissions,
+  })),
+  requireAuthenticatedActor: vi.fn(async () => ({
     type: "human",
-    userId: "user-1",
+    userId: "user-reviewer",
     userToken: "token",
     orgId: "org-1",
     permissions: authState.permissions,
     verticalPermissions: [],
   })),
-  requireHumanPermission: vi.fn(async () => ({
-    userId: "user-1",
-    userToken: "token",
-    permissions: authState.permissions,
-  })),
 }));
 
 vi.mock("../../queue", () => ({ enqueueAgentTask }));
 
-const ORG = "org-1";
 const TASK_ID = "11111111-1111-4111-8111-111111111111";
-const CHILD_RUN = "22222222-2222-4222-8222-222222222222";
-const ROOT_RUN = "33333333-3333-4333-8333-333333333333";
-const APPROVAL_ID = "44444444-4444-4444-8444-444444444444";
-const APPROVAL_ID_B = "55555555-5555-4555-8555-555555555555";
-const T0 = new Date("2026-12-20T12:00:00.000Z");
-const T1 = new Date("2026-12-20T12:05:00.000Z");
-const TOOL = "generateLayoutDraft";
-const TOOL_B = "generateContentDraft";
-
-const runTrace = {
-  traceId: "a".repeat(32),
-  spanId: "b".repeat(16),
-  parentSpanId: "c".repeat(16),
-  runId: CHILD_RUN,
-  rootRunId: ROOT_RUN,
-  parentRunId: ROOT_RUN,
-};
-
-function parking(
-  calls: Array<{ toolName: string; toolCallId: string; synthetic?: boolean }> = [
-    { toolName: TOOL, toolCallId: "call_provider_1" },
-  ],
-) {
-  const record = createApprovalParkRecord({
-    orgId: ORG,
-    trace: runTrace,
-    toolCalls: calls,
-    now: T0,
-  });
-  return { [APPROVAL_PARK_OUTPUT_KEY]: record };
-}
-
-function parkOutput(tool = TOOL, toolCallId = "call_provider_1", synthetic = false) {
-  return parking([{ toolName: tool, toolCallId, ...(synthetic ? { synthetic: true } : {}) }]);
-}
+const REQUEST_ID = "22222222-2222-4222-8222-222222222222";
+const ITEM_1 = "33333333-3333-4333-8333-333333333333";
+const ITEM_2 = "44444444-4444-4444-8444-444444444444";
+const TRACE_ID = "a".repeat(32);
+const SPAN_ID = "b".repeat(16);
 
 function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
   return {
     id: TASK_ID,
-    orgId: ORG,
+    orgId: "org-1",
     type: "orchestrate",
     status: "awaiting_approval",
-    prompt: "Draft a hero layout",
-    input: {},
-    output: parkOutput(),
-    error: `Awaiting approval for: ${TOOL}`,
+    prompt: "Patch and update",
+    input: {
+      allowedTools: ["patchLayoutDraft", "updateDraftField"],
+      actorGrant: {
+        permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE, PERMISSIONS.CONTENT_DRAFT_WRITE],
+      },
+    },
+    output: null,
+    error: "Awaiting approval for: patchLayoutDraft, updateDraftField",
     model: null,
     tokens: null,
-    registeredAgentId: "agent-1",
+    registeredAgentId: null,
     createdBy: {
       actorType: "human",
-      actorId: "user-1",
+      actorId: "user-starter",
       onBehalfOf: null,
-      at: T0,
+      at: new Date("2026-12-05T00:00:00Z"),
     },
     approvedBy: null,
     rejectedBy: null,
-    createdAt: T0,
-    updatedAt: T0,
+    createdAt: new Date("2026-12-05T00:00:00Z"),
+    updatedAt: new Date("2026-12-05T00:00:00Z"),
     heartbeatAt: null,
     ...overrides,
   };
 }
 
-function approval(
-  decision: "approved" | "rejected",
-  tool = TOOL,
-  id = APPROVAL_ID,
-): ToolApprovalDTO {
+function request(overrides: Partial<AgentApprovalRequestDTO> = {}): AgentApprovalRequestDTO {
+  const createdAt = new Date("2026-12-05T00:00:00Z");
   return {
-    id,
+    id: REQUEST_ID,
+    orgId: "org-1",
     taskId: TASK_ID,
-    tool,
-    decision,
-    reason: null,
-    actorId: "user-1",
-    createdAt: T1,
+    runId: TASK_ID,
+    status: "pending",
+    createdAt,
+    resolvedAt: null,
+    expiresAt: null,
+    traceId: TRACE_ID,
+    spanId: SPAN_ID,
+    traceRootRunId: TASK_ID,
+    traceParentRunId: null,
+    createdBy: "user-starter",
+    transcript: null,
+    consumedAt: null,
+    items: [
+      {
+        id: ITEM_1,
+        requestId: REQUEST_ID,
+        orgId: "org-1",
+        taskId: TASK_ID,
+        tool: "patchLayoutDraft",
+        toolCallId: "call_provider_patch",
+        argsHash: "sha256:patch",
+        args: { layoutDocumentId: "doc-1" },
+        argsPreview: { layoutDocumentId: "doc-1" },
+        effect: "live_write",
+        decision: "pending",
+        decidedBy: null,
+        decidedAt: null,
+        reason: null,
+        createdAt,
+      },
+      {
+        id: ITEM_2,
+        requestId: REQUEST_ID,
+        orgId: "org-1",
+        taskId: TASK_ID,
+        tool: "updateDraftField",
+        toolCallId: "call_provider_update",
+        argsHash: "sha256:update",
+        args: { documentId: "doc-2", field: "title" },
+        argsPreview: { documentId: "doc-2", field: "title" },
+        effect: "live_write",
+        decision: "pending",
+        decidedBy: null,
+        decidedAt: null,
+        reason: null,
+        createdAt,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function decidedRequest(): AgentApprovalRequestDTO {
+  const source = request();
+  const decidedAt = new Date("2026-12-05T00:01:00Z");
+  return {
+    ...source,
+    status: "resolved",
+    resolvedAt: decidedAt,
+    items: source.items.map((item) => ({
+      ...item,
+      decision: "approved",
+      decidedBy: "user-reviewer",
+      decidedAt,
+    })),
   };
 }
 
 function app(
   storage: Record<string, unknown>,
-  options: { task?: AgentTaskDTO | (() => AgentTaskDTO); traces?: TraceStore } = {},
+  options: { traces?: ReturnType<typeof createTraceStore>; task?: AgentTaskDTO } = {},
 ) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
-    c.set(ORG_ID_KEY, ORG);
+    c.set(ORG_ID_KEY, "org-1");
     await next();
   });
-  const service = {
-    get: vi.fn(async () =>
-      typeof options.task === "function" ? options.task() : (options.task ?? task()),
-    ),
-    reject: vi.fn(async () => task({ status: "rejected" })),
-  };
   registerAgentTaskRoutes(routes, {
-    service: service as never,
+    service: {
+      get: vi.fn(async () => options.task ?? task()),
+      reject: vi.fn(async () => task({ status: "rejected" })),
+    } as never,
     taskStorage: storage as never,
     registryStorage: {
-      findById: vi.fn(async () => ({
-        id: "agent-1",
-        orgId: ORG,
-        slug: "site_builder",
-        label: "Site builder",
-        ownerUserId: "user-1",
-        zitadelAgentUserId: null,
-        allowedTools: [],
-        agentType: "site_builder",
-        createdAt: T0,
-      })),
+      findById: vi.fn(async () => null),
+      findByZitadelAgentUserId: vi.fn(async () => null),
     } as never,
+    drafts: { rejectForTask: vi.fn(async () => 0) } as never,
     ...(options.traces ? { traces: options.traces } : {}),
   });
   routes.onError((error, c) => {
     if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);
     throw error;
   });
-  return { routes, service };
+  return { routes };
 }
 
-function decisionRequest(routes: Hono, decision: "approved" | "rejected", tool = TOOL) {
-  return routes.request(`/tasks/${TASK_ID}/tool-approvals`, {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ tool, decision }),
-  });
-}
-
-/** Let the fire-and-forget approval emission reach the trace store, then drain it. */
-async function settleEmission(traces?: { flush(): Promise<void> }) {
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  if (traces) await traces.flush();
-}
-
-function collectingStore() {
-  let traceNow = T0;
-  const observations: TraceObservation[] = [];
-  const traces = createTraceStore({
-    sink: {
-      async append(batch) {
-        observations.push(...batch);
-      },
-    },
-    clock: () => traceNow,
-    flushIntervalMs: 0,
-  });
-  return {
-    traces,
-    observations,
-    setClock(at: Date) {
-      traceNow = at;
-    },
-  };
-}
-
-describe("AR-T1: approval spans on tool-approvals decisions", () => {
+describe("AR-AA1 approval requests API", () => {
   beforeEach(() => {
     enqueueAgentTask.mockClear();
-    authState.permissions = ["agent:manage"];
+    authState.permissions = [
+      "agent:manage",
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+    ];
   });
 
-  it("emits an approval span with the real approval row id, provider toolCallId, decision, timing and parent context", async () => {
-    const emitted = collectingStore();
-    emitted.setClock(T1);
-    const storage = {
-      findToolApproval: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async () => approval("approved")),
-      resumeFromApproval: vi.fn(async () => task({ status: "pending" })),
-    };
-    const { routes } = app(storage, { traces: emitted.traces });
-
-    const response = await decisionRequest(routes, "approved");
-    expect(response.status).toBe(200);
-    await settleEmission(emitted.traces);
-
-    const spans = emitted.observations.filter((row) => row.kind === "approval");
-    expect(spans).toHaveLength(1);
-    const span = spans[0];
-    if (!span) throw new Error("expected an approval span");
-    expect(span.name).toBe("approval");
-    expect(span.approvalId).toBe(APPROVAL_ID);
-    expect(span.toolName).toBe(TOOL);
-    expect(span.toolCallId).toBe("call_provider_1");
-    expect(span.approvalDecision).toBe("approved");
-    expect(span.status).toBe("ok");
-    // Real waiting duration: park instant → decision instant.
-    expect(span.startedAt.toISOString()).toBe(T0.toISOString());
-    expect(span.endedAt.toISOString()).toBe(T1.toISOString());
-    expect(span.durationMs).toBe(5 * 60_000);
-    // Trace context comes from the task's run/workflow trace; the span is parented at the run span.
-    expect(span.traceId).toBe(runTrace.traceId);
-    expect(span.parentSpanId).toBe(runTrace.spanId);
-    expect(span.runId).toBe(CHILD_RUN);
-    expect(span.rootRunId).toBe(ROOT_RUN);
-    expect(span.parentRunId).toBe(ROOT_RUN);
-    expect(JSON.parse(span.metadataJson)).toMatchObject({ actorId: "user-1" });
-  });
-
-  it("emits the rejected decision with the same real identifiers", async () => {
-    const emitted = collectingStore();
-    emitted.setClock(T1);
-    const storage = {
-      findToolApproval: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async () => approval("rejected")),
-      resumeFromApproval: vi.fn(async () => task({ status: "pending" })),
-    };
-    const { routes } = app(storage, { traces: emitted.traces });
-
-    const response = await decisionRequest(routes, "rejected");
-    expect(response.status).toBe(200);
-    await settleEmission(emitted.traces);
-
-    const spans = emitted.observations.filter((row) => row.kind === "approval");
-    expect(spans).toHaveLength(1);
-    expect(spans[0]).toMatchObject({
-      approvalId: APPROVAL_ID,
-      toolCallId: "call_provider_1",
-      approvalDecision: "rejected",
-      status: "ok",
-      durationMs: 5 * 60_000,
-    });
-  });
-
-  it("uses the explicit synthetic marker for the pre-model park and labels it", async () => {
-    const emitted = collectingStore();
-    emitted.setClock(T1);
-    const storage = {
-      findToolApproval: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async () => approval("approved")),
-      resumeFromApproval: vi.fn(async () => task({ status: "pending" })),
-    };
-    const synthetic = "synthetic:pre-model:generateLayoutDraft";
-    const { routes } = app(storage, {
-      traces: emitted.traces,
-      task: task({ output: parkOutput(TOOL, synthetic, true) }),
-    });
-
-    const response = await decisionRequest(routes, "approved");
-    expect(response.status).toBe(200);
-    await settleEmission(emitted.traces);
-
-    const span = emitted.observations.find((row) => row.kind === "approval");
-    expect(span?.toolCallId).toBe(synthetic);
-    expect(JSON.parse(span?.metadataJson ?? "{}")).toMatchObject({
-      toolCallIdKind: "synthetic_pre_model",
-    });
-    expect(JSON.parse(span?.result.inlineJson ?? "{}")).toMatchObject({
-      syntheticToolCallId: true,
-    });
-  });
-
-  it("passes the persisted span ref and real decision patch to the trace store", async () => {
-    const ended: Array<{ ref: TraceSpanRef; patch?: TraceSpanEndInput }> = [];
-    const fakeStore: TraceStore = {
-      startSpan: () => {
-        throw new Error("approval spans are persisted refs, not started live");
-      },
-      resumeSpan: (ref) => ({
-        orgId: ref.orgId,
-        context: ref.context,
-        kind: ref.kind,
-        startedAt: new Date(ref.startedAt),
-        ref: () => ref,
-        end: async (patch) => {
-          ended.push({ ref, ...(patch ? { patch } : {}) });
-          return {} as never;
-        },
-      }),
-      endSpan: async () => {
-        throw new Error("not used");
-      },
-      flush: async () => {},
-      close: async () => {},
-      pendingCount: () => 0,
-    };
-    const storage = {
-      findToolApproval: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async () => approval("approved")),
-      resumeFromApproval: vi.fn(async () => task({ status: "pending" })),
-    };
-    const { routes } = app(storage, { traces: fakeStore });
-
-    const response = await decisionRequest(routes, "approved");
-    expect(response.status).toBe(200);
-    await settleEmission();
-    expect(ended).toHaveLength(1);
-    const [captured] = ended;
-    if (!captured) throw new Error("expected a resumed ref");
-    expect(captured.ref.kind).toBe("approval");
-    expect(captured.ref.startedAt).toBe(T0.toISOString());
-    expect(captured.ref.attributes.toolName).toBe(TOOL);
-    expect(captured.ref.attributes.toolCallId).toBe("call_provider_1");
-    expect(captured.ref.context.traceId).toBe(runTrace.traceId);
-    expect(captured.ref.context.parentSpanId).toBe(runTrace.spanId);
-    expect(captured.ref.context.runId).toBe(CHILD_RUN);
-    expect(captured.patch).toMatchObject({
-      approvalId: APPROVAL_ID,
-      approvalDecision: "approved",
-      toolCallId: "call_provider_1",
-      status: "ok",
-    });
-  });
-
-  it("does not emit again for a duplicate / CAS no-op decision", async () => {
-    const emitted = collectingStore();
-    let reads = 0;
-    const storage = {
-      findToolApproval: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(approval("approved")),
-      recordToolApproval: vi.fn(async () => approval("approved")),
-      resumeFromApproval: vi.fn(async () => task({ status: "pending" })),
-    };
-    const { routes } = app(storage, {
-      traces: emitted.traces,
-      task: () => {
-        reads += 1;
-        // First read is the parked task; the second read is the already-resumed row.
-        return reads === 1 ? task() : task({ status: "pending", error: null });
-      },
-    });
-
-    const first = await decisionRequest(routes, "approved");
-    expect(first.status).toBe(200);
-    await settleEmission(emitted.traces);
-    const second = await decisionRequest(routes, "approved");
-    expect(second.status).toBe(200);
-    await settleEmission(emitted.traces);
-
-    expect(storage.resumeFromApproval).toHaveBeenCalledTimes(1);
-    expect(enqueueAgentTask).toHaveBeenCalledTimes(1);
-    expect(emitted.observations.filter((row) => row.kind === "approval")).toHaveLength(1);
-  });
-
-  it("never blocks or denies the decision when the trace store fails", async () => {
-    const failing: TraceStore = {
-      startSpan: () => {
-        throw new Error("down");
-      },
-      resumeSpan: () => {
-        throw new Error("trace store down");
-      },
-      endSpan: async () => {
-        throw new Error("down");
-      },
-      flush: async () => {
-        throw new Error("down");
-      },
-      close: async () => {},
-      pendingCount: () => 0,
-    };
-    const storage = {
-      findToolApproval: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async () => approval("approved")),
-      resumeFromApproval: vi.fn(async () => task({ status: "pending" })),
-    };
-    const { routes } = app(storage, { traces: failing });
-
-    const response = await decisionRequest(routes, "approved");
-    expect(response.status).toBe(200);
-    expect(storage.recordToolApproval).toHaveBeenCalledTimes(1);
-    expect(storage.resumeFromApproval).toHaveBeenCalledTimes(1);
-    expect(enqueueAgentTask).toHaveBeenCalledTimes(1);
-  });
-
-  it("writes no span when no trace store is wired", async () => {
-    const storage = {
-      findToolApproval: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async () => approval("approved")),
-      resumeFromApproval: vi.fn(async () => task({ status: "pending" })),
-    };
+  it("projects canDecide per viewer: a reviewer without the effect permission sees disabled items", async () => {
+    const storage = { listApprovalRequests: vi.fn(async () => [request()]) };
     const { routes } = app(storage);
 
-    const response = await decisionRequest(routes, "approved");
-    expect(response.status).toBe(200);
-    expect(storage.recordToolApproval).toHaveBeenCalledTimes(1);
-    // Only the park record key is present on the output; no trace store was given.
-    expect(task().output).toHaveProperty(APPROVAL_PARK_OUTPUT_KEY);
-  });
-
-  it("emits both spans when two parked tools are approved without a second park", async () => {
-    const emitted = collectingStore();
-    let reads = 0;
-    const twoToolOutput = parking([
-      { toolName: TOOL, toolCallId: "call_a" },
-      { toolName: TOOL_B, toolCallId: "call_b" },
-    ]);
-    const storage = {
-      findToolApproval: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async (input: { tool: string }) =>
-        approval("approved", input.tool, input.tool === TOOL ? APPROVAL_ID : APPROVAL_ID_B),
-      ),
-      resumeFromApproval: vi.fn(async () => task({ status: "pending" })),
+    const allowed = await routes.request(`/tasks/${TASK_ID}/approval-requests`);
+    expect(allowed.status).toBe(200);
+    const allowedBody = (await allowed.json()) as {
+      data: { requests: Array<{ canDecide: boolean; items: Array<{ canDecide: boolean }> }> };
     };
-    const { routes } = app(storage, {
-      traces: emitted.traces,
-      task: () => {
-        reads += 1;
-        return reads === 1
-          ? task({ output: twoToolOutput, error: `Awaiting approval for: ${TOOL}, ${TOOL_B}` })
-          : task({ output: twoToolOutput, status: "pending", error: null });
-      },
+    expect(allowedBody.data.requests[0]).toMatchObject({
+      canDecide: true,
+      items: [{ canDecide: true, toolCallId: "call_provider_patch" }, { canDecide: true }],
     });
 
-    const first = await decisionRequest(routes, "approved", TOOL);
-    expect(first.status).toBe(200);
-    await settleEmission(emitted.traces);
-    const second = await decisionRequest(routes, "approved", TOOL_B);
-    expect(second.status).toBe(200);
-    await settleEmission(emitted.traces);
-
-    const spans = emitted.observations.filter((row) => row.kind === "approval");
-    expect(spans).toHaveLength(2);
-    expect(spans.map((row) => row.toolCallId).sort()).toEqual(["call_a", "call_b"]);
-    const byCall = new Map(spans.map((row) => [row.toolCallId, row]));
-    expect(byCall.get("call_a")?.approvalId).toBe(APPROVAL_ID);
-    expect(byCall.get("call_b")?.approvalId).toBe(APPROVAL_ID_B);
-    expect(byCall.get("call_a")?.approvalDecision).toBe("approved");
-    expect(byCall.get("call_b")?.approvalDecision).toBe("approved");
-    expect(storage.resumeFromApproval).toHaveBeenCalledTimes(1);
-    expect(enqueueAgentTask).toHaveBeenCalledTimes(1);
+    // Admin can review, but lacks LAYOUT_CONTENT/DRAFT write: buttons are disabled, not hidden.
+    authState.permissions = ["agent:manage"];
+    const restricted = await routes.request(`/tasks/${TASK_ID}/approval-requests`);
+    const restrictedBody = (await restricted.json()) as {
+      data: { requests: Array<{ canDecide: boolean; items: Array<{ canDecide: boolean }> }> };
+    };
+    expect(restrictedBody.data.requests[0]?.canDecide).toBe(false);
+    expect(restrictedBody.data.requests[0]?.items.every((item) => !item.canDecide)).toBe(true);
   });
 
-  it("emits nothing for a CAS no-op while the task still reads as awaiting", async () => {
-    const emitted = collectingStore();
+  it("rejects partial authority for approveAll with 403 instead of silently skipping items", async () => {
+    authState.permissions = ["agent:manage", PERMISSIONS.LAYOUT_DRAFT_WRITE];
     const storage = {
-      findToolApproval: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async () => approval("approved")),
-      resumeFromApproval: vi.fn(async () => null),
+      findApprovalRequest: vi.fn(async () => request()),
+      decideApprovalRequest: vi.fn(),
     };
-    const { routes } = app(storage, { traces: emitted.traces });
-
-    const response = await decisionRequest(routes, "approved");
-    expect(response.status).toBe(200);
-    await settleEmission(emitted.traces);
-    expect(storage.resumeFromApproval).toHaveBeenCalledTimes(1);
+    const { routes } = app(storage);
+    const response = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ approveAll: true }),
+      },
+    );
+    expect(response.status).toBe(403);
+    expect(storage.decideApprovalRequest).not.toHaveBeenCalled();
     expect(enqueueAgentTask).not.toHaveBeenCalled();
-    expect(emitted.observations.filter((row) => row.kind === "approval")).toHaveLength(0);
   });
 
-  it("does not block enqueue/response on a trace close that never settles", async () => {
-    const hanging: TraceStore = {
-      startSpan: () => {
-        throw new Error("not used");
-      },
-      resumeSpan: (ref) => ({
-        orgId: ref.orgId,
-        context: ref.context,
-        kind: ref.kind,
-        startedAt: new Date(ref.startedAt),
-        ref: () => ref,
-        end: () => new Promise<never>(() => {}),
-      }),
-      endSpan: async () => {
-        throw new Error("not used");
-      },
-      flush: async () => {},
-      close: async () => {},
-      pendingCount: () => 0,
-    };
+  it("refuses to approve an effect outside the starter's ceiling (I2: approval never widens)", async () => {
     const storage = {
-      findToolApproval: vi.fn(async () => null),
-      recordToolApproval: vi.fn(async () => approval("approved")),
-      resumeFromApproval: vi.fn(async () => task({ status: "pending" })),
+      findApprovalRequest: vi.fn(async () => request()),
+      decideApprovalRequest: vi.fn(),
     };
-    const { routes } = app(storage, { traces: hanging });
+    const { routes } = app(storage, {
+      task: task({
+        input: {
+          allowedTools: ["patchLayoutDraft"],
+          actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+        },
+      }),
+    });
+    // updateDraftField is in the request but not in the starter's stored ceiling.
+    const response = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          decisions: [{ itemId: ITEM_2, decision: "approved" }],
+        }),
+      },
+    );
+    expect(response.status).toBe(403);
+    expect(storage.decideApprovalRequest).not.toHaveBeenCalled();
+  });
 
-    const response = await decisionRequest(routes, "approved");
+  it("approves all in one transaction, resumes once and emits one span per item with real ids", async () => {
+    const observations: TraceObservation[] = [];
+    const store = createTraceStore({
+      sink: {
+        async append(batch) {
+          observations.push(...batch);
+        },
+      },
+      flushIntervalMs: 0,
+    });
+    const storage = {
+      findApprovalRequest: vi.fn(async () => request()),
+      decideApprovalRequest: vi.fn(async () => ({
+        request: decidedRequest(),
+        resumed: true,
+        resumedTask: task({ status: "pending", error: null }),
+        decidedItemIds: [ITEM_1, ITEM_2],
+        idempotent: false,
+      })),
+    };
+    const { routes } = app(storage, { traces: store });
+    const response = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ approveAll: true }),
+      },
+    );
     expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { resumed: boolean } };
+    expect(body.data.resumed).toBe(true);
+    expect(storage.decideApprovalRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "approveAll",
+        requestId: REQUEST_ID,
+        actorId: "user-reviewer",
+      }),
+    );
     expect(enqueueAgentTask).toHaveBeenCalledTimes(1);
+
+    // The route fires trace emission without awaiting it; let the microtask settle, then flush.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await store.flush();
+    const spans = observations.filter(
+      (row) => row.kind === "approval" && row.orgId === "org-1" && row.traceId === TRACE_ID,
+    );
+    expect(spans).toHaveLength(2);
+    expect(spans.map((span) => span.approvalId).sort()).toEqual([ITEM_1, ITEM_2].sort());
+    expect(spans.map((span) => span.toolCallId).sort()).toEqual([
+      "call_provider_patch",
+      "call_provider_update",
+    ]);
+    expect(spans.every((span) => span.approvalDecision === "approved")).toBe(true);
+    expect(spans.every((span) => span.parentSpanId === SPAN_ID)).toBe(true);
+    // No synthetic pre-model marker anywhere.
+    expect(JSON.stringify(spans)).not.toContain("synthetic");
+  });
+
+  it("replaying a decision emits no second span and does not enqueue again", async () => {
+    const observations: TraceObservation[] = [];
+    const store = createTraceStore({
+      sink: {
+        async append(batch) {
+          observations.push(...batch);
+        },
+      },
+      flushIntervalMs: 0,
+    });
+    const storage = {
+      findApprovalRequest: vi.fn(async () => request()),
+      decideApprovalRequest: vi.fn(async () => ({
+        request: decidedRequest(),
+        resumed: false,
+        resumedTask: null,
+        decidedItemIds: [],
+        idempotent: true,
+      })),
+    };
+    const { routes } = app(storage, { traces: store });
+    const response = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ approveAll: true }),
+      },
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { resumed: boolean } };
+    expect(body.data.resumed).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await store.flush();
+    expect(observations.filter((row) => row.kind === "approval")).toHaveLength(0);
+    expect(enqueueAgentTask).not.toHaveBeenCalled();
+  });
+
+  it("maps an expired/cancelled request to 409 and never resumes or enqueues", async () => {
+    const storage = {
+      findApprovalRequest: vi.fn(async () =>
+        request({ status: "expired", expiresAt: new Date("2026-12-05T00:00:00Z") }),
+      ),
+      decideApprovalRequest: vi.fn(async () => {
+        throw new DomainError("This approval request has expired", "CONFLICT", 409, {
+          code: "AGENT_APPROVAL_REQUEST_EXPIRED",
+        });
+      }),
+    };
+    const { routes } = app(storage);
+    const response = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ decisions: [{ itemId: ITEM_1, decision: "approved" }] }),
+      },
+    );
+    expect(response.status).toBe(409);
+    expect(enqueueAgentTask).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 for a request not belonging to the task", async () => {
+    const storage = {
+      findApprovalRequest: vi.fn(async () => null),
+      decideApprovalRequest: vi.fn(),
+    };
+    const { routes } = app(storage);
+    const response = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ decisions: [{ itemId: ITEM_1, decision: "approved" }] }),
+      },
+    );
+    expect(response.status).toBe(404);
+    expect(storage.decideApprovalRequest).not.toHaveBeenCalled();
+  });
+
+  it("lets AGENT_MANAGE + the effect permission read/decide without content:draft_write", async () => {
+    authState.permissions = ["agent:manage", PERMISSIONS.LAYOUT_DRAFT_WRITE];
+    const storage = {
+      listApprovalRequests: vi.fn(async () => [request()]),
+      findApprovalRequest: vi.fn(async () => request()),
+      decideApprovalRequest: vi.fn(async () => ({
+        request: {
+          ...request(),
+          status: "partially_decided" as const,
+          items: request().items.map((item) =>
+            item.id === ITEM_1
+              ? {
+                  ...item,
+                  decision: "approved" as const,
+                  decidedBy: "user-reviewer",
+                  decidedAt: new Date(),
+                }
+              : item,
+          ),
+        },
+        resumed: false,
+        resumedTask: null,
+        decidedItemIds: [ITEM_1],
+        idempotent: false,
+      })),
+    };
+    const { routes } = app(storage);
+    const read = await routes.request(`/tasks/${TASK_ID}/approval-requests`);
+    expect(read.status).toBe(200);
+    const decide = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ decisions: [{ itemId: ITEM_1, decision: "approved" }] }),
+      },
+    );
+    expect(decide.status).toBe(200);
+    expect(storage.decideApprovalRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-enqueues a pending task on an idempotent decision replay (lost enqueue recovery)", async () => {
+    const storage = {
+      findApprovalRequest: vi.fn(async () => request({ status: "resolved" })),
+      decideApprovalRequest: vi.fn(async () => ({
+        request: decidedRequest(),
+        resumed: false,
+        resumedTask: task({ status: "pending", error: null }),
+        decidedItemIds: [],
+        idempotent: true,
+      })),
+    };
+    const { routes } = app(storage);
+    const response = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ approveAll: true }),
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(enqueueAgentTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: TASK_ID,
+        jobId: `agent-approval-resume-${REQUEST_ID}`,
+      }),
+    );
   });
 });

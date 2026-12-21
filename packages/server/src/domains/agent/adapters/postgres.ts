@@ -12,22 +12,33 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
-import { StorageError } from "../../../kernel/errors/domain-error";
-import { APPROVAL_PARK_OUTPUT_KEY } from "../approval-park";
+import {
+  ConflictError,
+  DomainError,
+  NotFoundError,
+  StorageError,
+} from "../../../kernel/errors/domain-error";
 import type { AgentDraftDTO, AgentDraftStorage } from "../draft/ports";
 import type { AgentKillSwitchDTO, AgentKillSwitchStorage } from "../kill-switch/ports";
 import type {
+  AgentApprovalItemDTO,
+  AgentApprovalRequestDTO,
+  AgentReviewRequestDTO,
   AgentTaskDTO,
   AgentTaskOutcome,
   AgentTaskStorage,
-  ApprovalParkRecord,
+  ApprovalParkInput,
+  ApprovalResumeClaim,
+  DecideApprovalRequestInput,
+  DecideApprovalRequestResult,
   TaskAuditRecord,
-  ToolApprovalDTO,
 } from "../ports";
 import {
-  agentApprovals,
+  agentApprovalItems,
+  agentApprovalRequests,
   agentDrafts,
   agentKillSwitches,
+  agentReviewRequests,
   agentTasks,
   registeredAgents,
 } from "../schema";
@@ -258,168 +269,731 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       return Number(row?.total ?? 0);
     },
 
-    async parkForApproval(orgId, taskId, tools, park?: ApprovalParkRecord) {
-      // The tools are recorded in the error so the admin surface has something to explain the wait with; the status is what makes the run visibly parked.
-      // CAS from `running`: a concurrent cancel/timeout wins and no late approval can revive it.
-      const rows = await db
-        .update(agentTasks)
-        .set({
-          status: "awaiting_approval",
-          error: `Awaiting approval for: ${tools.join(", ")}`,
-          updated_at: new Date(),
-          // AR-T1: the parked model tool calls + their trace refs live under one reserved output key;
-          // merged into the existing output so a progress snapshot and other keys survive the park.
-          ...(park
-            ? {
-                output: sql`jsonb_set(coalesce(${agentTasks.output}, '{}'::jsonb), ARRAY[${APPROVAL_PARK_OUTPUT_KEY}], ${JSON.stringify(park)}::jsonb, true)`,
-              }
-            : {}),
-        })
-        .where(
-          and(
-            eq(agentTasks.orgId, orgId),
-            eq(agentTasks.id, taskId),
-            eq(agentTasks.status, "running"),
-          ),
-        )
-        .returning({ id: agentTasks.id });
-      return rows.length > 0;
-    },
-
-    async resumeFromApproval(orgId, taskId) {
-      // Only a parked run resumes; a completed one is not revived by a late decision. Returning the row (not void)
-      // lets the caller re-enqueue the job exactly when the transition happened.
-      const [row] = await db
-        .update(agentTasks)
-        .set({ status: "pending", error: null, updated_at: new Date() })
-        .where(
-          and(
-            eq(agentTasks.orgId, orgId),
-            eq(agentTasks.id, taskId),
-            eq(agentTasks.status, "awaiting_approval"),
-          ),
-        )
-        .returning();
-      return row ? mapTask(row) : null;
+    async parkForApproval(orgId, taskId, park: ApprovalParkInput) {
+      const tools = [...new Set(park.items.map((item) => item.tool))];
+      // One transaction: CAS `running → awaiting_approval`, then persist the request + its items.
+      // A concurrent cancel/timeout wins the CAS and no request is written.
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .update(agentTasks)
+          .set({
+            status: "awaiting_approval",
+            error: `Awaiting approval for: ${tools.join(", ")}`,
+            updated_at: new Date(),
+          })
+          .where(
+            and(
+              eq(agentTasks.orgId, orgId),
+              eq(agentTasks.id, taskId),
+              eq(agentTasks.status, "running"),
+            ),
+          )
+          .returning({ id: agentTasks.id });
+        if (rows.length === 0) return false;
+        const [request] = await tx
+          .insert(agentApprovalRequests)
+          .values({
+            orgId,
+            taskId,
+            runId: taskId,
+            status: "pending",
+            ...(park.expiresAt ? { expiresAt: park.expiresAt } : {}),
+            traceId: park.traceContext?.traceId ?? null,
+            spanId: park.traceContext?.spanId ?? null,
+            traceRootRunId: park.traceContext?.rootRunId ?? null,
+            traceParentRunId: park.traceContext?.parentRunId ?? null,
+            createdBy: park.createdBy ?? null,
+            // Existing jsonb column carries the resume state: transcript messages + cumulative
+            // tool-call usage (no schema change for the action-ceiling continuity).
+            transcript:
+              park.transcript != null || park.toolCallsUsed !== undefined
+                ? {
+                    messages: park.transcript ?? [],
+                    toolCallsUsed: Math.max(0, Math.floor(park.toolCallsUsed ?? 0)),
+                  }
+                : null,
+          })
+          .returning();
+        if (!request) throw new StorageError("Failed to create approval request");
+        const itemBase = Date.now();
+        await tx.insert(agentApprovalItems).values(
+          park.items.map((item, index) => ({
+            requestId: request.id,
+            orgId,
+            taskId,
+            tool: item.tool,
+            toolCallId: item.toolCallId,
+            argsHash: item.argsHash,
+            args: item.args,
+            argsPreview: item.argsPreview,
+            effect: item.effect,
+            decision: "pending" as const,
+            // Explicit monotonic order: items are a batch, but the decision UI/read must be stable.
+            createdAt: new Date(itemBase + index),
+          })),
+        );
+        return true;
+      });
     },
 
     async cancelActive(orgId, taskId, error, outcome) {
       // One conditional update: a child that already completed/failed is terminal and a late
       // cancel (parent timeout/cancel raced with completion) must not overwrite its outcome.
-      const existing = await db
-        .select({ output: agentTasks.output })
-        .from(agentTasks)
-        .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, taskId)))
-        .limit(1);
-      const currentOutput = (existing[0]?.output ?? null) as Record<string, unknown> | null;
-      const set: Partial<typeof agentTasks.$inferInsert> = {
-        status: "failed",
-        error,
-        updated_at: new Date(),
-        ...(outcome ? { output: outcomeOutput(currentOutput, outcome) } : {}),
-      };
-      const [row] = await db
-        .update(agentTasks)
-        .set(set)
+      return db.transaction(async (tx) => {
+        const existing = await tx
+          .select({ output: agentTasks.output })
+          .from(agentTasks)
+          .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, taskId)))
+          .limit(1);
+        const currentOutput = (existing[0]?.output ?? null) as Record<string, unknown> | null;
+        const set: Partial<typeof agentTasks.$inferInsert> = {
+          status: "failed",
+          error,
+          updated_at: new Date(),
+          ...(outcome ? { output: outcomeOutput(currentOutput, outcome) } : {}),
+        };
+        const [row] = await tx
+          .update(agentTasks)
+          .set(set)
+          .where(
+            and(
+              eq(agentTasks.orgId, orgId),
+              eq(agentTasks.id, taskId),
+              inArray(agentTasks.status, ["pending", "running", "awaiting_approval"]),
+            ),
+          )
+          .returning();
+        if (!row) return null;
+        // A timeout/cancel while awaiting a decision expires/cancels the open request with the
+        // task. Undecided items become `expired` (denied); no fabricated approval ids or spans.
+        const terminal: "expired" | "cancelled" = error.startsWith("approval_timeout:")
+          ? "expired"
+          : "cancelled";
+        const open = await tx
+          .select({ id: agentApprovalRequests.id })
+          .from(agentApprovalRequests)
+          .where(
+            and(
+              eq(agentApprovalRequests.orgId, orgId),
+              eq(agentApprovalRequests.taskId, taskId),
+              inArray(agentApprovalRequests.status, ["pending", "partially_decided"]),
+            ),
+          )
+          .for("update");
+        if (open.length > 0) {
+          const ids = open.map((entry) => entry.id);
+          await tx
+            .update(agentApprovalItems)
+            .set({ decision: "expired" })
+            .where(
+              and(
+                inArray(agentApprovalItems.requestId, ids),
+                eq(agentApprovalItems.decision, "pending"),
+              ),
+            );
+          await tx
+            .update(agentApprovalRequests)
+            .set({ status: terminal, resolvedAt: new Date() })
+            .where(inArray(agentApprovalRequests.id, ids));
+        }
+        return mapTask(row);
+      });
+    },
+
+    async listApprovalRequests(orgId, taskId) {
+      const requests = await db
+        .select()
+        .from(agentApprovalRequests)
+        .where(
+          and(eq(agentApprovalRequests.orgId, orgId), eq(agentApprovalRequests.taskId, taskId)),
+        )
+        .orderBy(desc(agentApprovalRequests.createdAt), desc(agentApprovalRequests.id));
+      if (requests.length === 0) return [];
+      const items = await db
+        .select()
+        .from(agentApprovalItems)
+        .where(and(eq(agentApprovalItems.orgId, orgId), eq(agentApprovalItems.taskId, taskId)))
+        .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id));
+      const byRequest = new Map<string, typeof items>();
+      for (const item of items) {
+        const list = byRequest.get(item.requestId) ?? [];
+        list.push(item);
+        byRequest.set(item.requestId, list);
+      }
+      return requests.map((request) =>
+        mapApprovalRequest(request, byRequest.get(request.id) ?? []),
+      );
+    },
+
+    async findApprovalRequest(orgId, taskId, requestId) {
+      const [request] = await db
+        .select()
+        .from(agentApprovalRequests)
         .where(
           and(
-            eq(agentTasks.orgId, orgId),
-            eq(agentTasks.id, taskId),
-            inArray(agentTasks.status, ["pending", "running", "awaiting_approval"]),
+            eq(agentApprovalRequests.orgId, orgId),
+            eq(agentApprovalRequests.taskId, taskId),
+            eq(agentApprovalRequests.id, requestId),
           ),
         )
-        .returning();
-      return row ? mapTask(row) : null;
-    },
-
-    async recordToolApproval(input) {
-      // One decision per (task, tool): a later decision replaces an earlier one rather than stacking grants.
-      const [row] = await db
-        .insert(agentApprovals)
-        .values({
-          orgId: input.orgId,
-          taskId: input.taskId,
-          tool: input.tool,
-          decision: input.decision,
-          reason: input.reason ?? null,
-          actorId: input.actorId,
-        })
-        .onConflictDoUpdate({
-          target: [agentApprovals.taskId, agentApprovals.tool],
-          set: {
-            decision: input.decision,
-            reason: input.reason ?? null,
-            actorId: input.actorId,
-            createdAt: new Date(),
-          },
-        })
-        .returning();
-      if (!row) throw new StorageError("Failed to record tool approval");
-      return mapApproval(row);
-    },
-
-    async findToolApproval(orgId, taskId, tool) {
-      const [row] = await db
-        .select()
-        .from(agentApprovals)
-        .where(
-          and(
-            eq(agentApprovals.orgId, orgId),
-            eq(agentApprovals.taskId, taskId),
-            eq(agentApprovals.tool, tool),
-          ),
-        )
         .limit(1);
-      return row ? mapApproval(row) : null;
+      if (!request) return null;
+      const items = await db
+        .select()
+        .from(agentApprovalItems)
+        .where(eq(agentApprovalItems.requestId, requestId))
+        .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id));
+      return mapApprovalRequest(request, items);
     },
 
-    async approvedTools(orgId, taskId) {
-      const rows = await db
-        .select()
-        .from(agentApprovals)
-        .where(
-          and(
-            eq(agentApprovals.orgId, orgId),
-            eq(agentApprovals.taskId, taskId),
-            eq(agentApprovals.decision, "approved"),
-          ),
+    async decideApprovalRequest(
+      input: DecideApprovalRequestInput,
+    ): Promise<DecideApprovalRequestResult> {
+      const now = input.now ?? new Date();
+      const outcome = await db.transaction(async (tx) => {
+        // Lock order: task → request → items. parkForApproval and cancelActive also touch the
+        // task first; locking the request first here could deadlock with a concurrent cancel.
+        await tx
+          .select({ id: agentTasks.id })
+          .from(agentTasks)
+          .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+          .for("update");
+        const [request] = await tx
+          .select()
+          .from(agentApprovalRequests)
+          .where(
+            and(
+              eq(agentApprovalRequests.orgId, input.orgId),
+              eq(agentApprovalRequests.taskId, input.taskId),
+              eq(agentApprovalRequests.id, input.requestId),
+            ),
+          )
+          .for("update");
+        if (!request) throw new NotFoundError("Approval request", input.requestId);
+        const items = await tx
+          .select()
+          .from(agentApprovalItems)
+          .where(eq(agentApprovalItems.requestId, request.id))
+          .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id))
+          .for("update");
+        // A request past its expiry is expired on first touch: pending items are denied and a
+        // decision is refused (409), never turned into an approval.
+        if (
+          (request.status === "pending" || request.status === "partially_decided") &&
+          request.expiresAt &&
+          request.expiresAt.getTime() <= now.getTime()
+        ) {
+          await tx
+            .update(agentApprovalItems)
+            .set({ decision: "expired" })
+            .where(
+              and(
+                eq(agentApprovalItems.requestId, request.id),
+                eq(agentApprovalItems.decision, "pending"),
+              ),
+            );
+          const [expired] = await tx
+            .update(agentApprovalRequests)
+            .set({ status: "expired", resolvedAt: now })
+            .where(eq(agentApprovalRequests.id, request.id))
+            .returning();
+          void expired;
+          // The parked run cannot wait forever for a request that expired on its own: fail it
+          // with the existing timeout outcome (typed approval_timeout), never leave it parked.
+          const [taskRow] = await tx
+            .select({ output: agentTasks.output })
+            .from(agentTasks)
+            .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+            .limit(1);
+          const outcome: AgentTaskOutcome = {
+            status: "failed",
+            code: "approval_timeout",
+            reason: "approval_timeout: approval request expired",
+            finishedAt: now.toISOString(),
+          };
+          await tx
+            .update(agentTasks)
+            .set({
+              status: "failed",
+              error: outcome.reason ?? "approval_timeout: approval request expired",
+              updated_at: now,
+              output: outcomeOutput(
+                (taskRow?.output ?? null) as Record<string, unknown> | null,
+                outcome,
+              ),
+            })
+            .where(
+              and(
+                eq(agentTasks.orgId, input.orgId),
+                eq(agentTasks.id, input.taskId),
+                eq(agentTasks.status, "awaiting_approval"),
+              ),
+            );
+          // Return (commit) the expiry state; the typed error is thrown AFTER the transaction so
+          // the persisted expired/cancelled items are not rolled back.
+          return { outcome: "expired" as const };
+        }
+        if (request.status === "expired" || request.status === "cancelled") {
+          // A timeout/cancel closed the request: its undecided items are denied and no late
+          // decision may fabricate an approval for them.
+          throw new ConflictError(
+            request.status === "expired"
+              ? "This approval request has expired"
+              : "This approval request was cancelled",
+            {
+              code:
+                request.status === "expired"
+                  ? "AGENT_APPROVAL_REQUEST_EXPIRED"
+                  : "AGENT_APPROVAL_REQUEST_CANCELLED",
+              status: request.status,
+            },
+          );
+        }
+        const itemById = new Map(items.map((item) => [item.id, item]));
+        const mode = input.mode ?? "explicit";
+        const requested: Array<{
+          itemId: string;
+          decision: "approved" | "rejected";
+          reason: string | null;
+          item: (typeof items)[number];
+        }> = [];
+        if (mode === "explicit") {
+          const seen = new Set<string>();
+          for (const decision of input.decisions) {
+            if (seen.has(decision.itemId)) {
+              throw new ConflictError("An item was decided twice in one request", {
+                code: "AGENT_APPROVAL_DUPLICATE_DECISION",
+                itemId: decision.itemId,
+              });
+            }
+            seen.add(decision.itemId);
+            const item = itemById.get(decision.itemId);
+            if (!item) throw new NotFoundError("Approval item", decision.itemId);
+            requested.push({
+              itemId: item.id,
+              decision: decision.decision,
+              reason: decision.reason ?? null,
+              item,
+            });
+          }
+          if (requested.length === 0) {
+            throw new DomainError("At least one decision is required", "VALIDATION_ERROR", 400, {
+              field: "decisions",
+            });
+          }
+        } else {
+          const decision = mode === "approveAll" ? "approved" : "rejected";
+          for (const item of items) {
+            if (item.decision === "pending") {
+              requested.push({ itemId: item.id, decision, reason: null, item });
+            }
+          }
+          if (requested.length === 0) {
+            // All-or-nothing replay: idempotent only if every item already has the same decision.
+            const matches = items.every((item) => item.decision === decision);
+            if (!matches) {
+              throw new ConflictError(
+                "The approval request is already resolved with different decisions",
+                {
+                  code: "AGENT_APPROVAL_REQUEST_RESOLVED",
+                  status: request.status,
+                },
+              );
+            }
+            const ranked = await tx
+              .select()
+              .from(agentApprovalItems)
+              .where(eq(agentApprovalItems.requestId, request.id))
+              .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id));
+            const [pendingTask] = await tx
+              .select()
+              .from(agentTasks)
+              .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+              .limit(1);
+            return {
+              outcome: "result" as const,
+              result: {
+                request: mapApprovalRequest(request, ranked),
+                resumed: false,
+                // A pending task means an earlier enqueue was lost: let the caller re-enqueue
+                // (idempotent job id) instead of leaving it pending with no job.
+                resumedTask: pendingTask?.status === "pending" ? mapTask(pendingTask) : null,
+                decidedItemIds: [],
+                idempotent: true,
+              },
+            };
+          }
+        }
+        const openStatus = request.status === "pending" || request.status === "partially_decided";
+        if (!openStatus) {
+          // Duplicate/late decision on a terminal request: idempotent only when every requested
+          // item already carries the same decision; a conflict otherwise.
+          const matches = requested.every((entry) => entry.item.decision === entry.decision);
+          if (!matches) {
+            throw new ConflictError("The approval request is already decided", {
+              code: "AGENT_APPROVAL_REQUEST_RESOLVED",
+              status: request.status,
+            });
+          }
+          const [pendingTask] = await tx
+            .select()
+            .from(agentTasks)
+            .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+            .limit(1);
+          return {
+            outcome: "result" as const,
+            result: {
+              request: mapApprovalRequest(request, items),
+              resumed: false,
+              resumedTask: pendingTask?.status === "pending" ? mapTask(pendingTask) : null,
+              decidedItemIds: [],
+              idempotent: true,
+            },
+          };
+        }
+        const toApply: typeof requested = [];
+        for (const entry of requested) {
+          if (entry.item.decision === "pending") {
+            toApply.push(entry);
+          } else if (entry.item.decision === entry.decision) {
+            // Same decision replayed while the request is still open: idempotent no-op.
+          } else {
+            throw new ConflictError("This approval item was already decided differently", {
+              code: "AGENT_APPROVAL_ITEM_CONFLICT",
+              itemId: entry.item.id,
+              status: entry.item.decision,
+            });
+          }
+        }
+        const decidedItemIds: string[] = [];
+        for (const entry of toApply) {
+          const updated = await tx
+            .update(agentApprovalItems)
+            .set({
+              decision: entry.decision,
+              decidedBy: input.actorId,
+              decidedAt: now,
+              reason: entry.reason,
+            })
+            .where(
+              and(
+                eq(agentApprovalItems.id, entry.itemId),
+                eq(agentApprovalItems.decision, "pending"),
+              ),
+            )
+            .returning({ id: agentApprovalItems.id });
+          if (updated.length === 0) {
+            throw new ConflictError("This approval item was decided concurrently", {
+              code: "AGENT_APPROVAL_ITEM_CONFLICT",
+              itemId: entry.itemId,
+            });
+          }
+          decidedItemIds.push(entry.itemId);
+        }
+        const remaining = items.filter(
+          (item) => item.decision === "pending" && !decidedItemIds.includes(item.id),
         );
-      return rows.map((row) => row.tool);
+        const fullyDecided = remaining.length === 0;
+        let resumed = false;
+        let resumedTask: AgentTaskDTO | null = null;
+        const nextStatus = fullyDecided ? "resolved" : "partially_decided";
+        await tx
+          .update(agentApprovalRequests)
+          .set({
+            status: nextStatus,
+            ...(fullyDecided ? { resolvedAt: now } : {}),
+          })
+          .where(eq(agentApprovalRequests.id, request.id));
+        if (fullyDecided) {
+          // The ONE resume CAS, in the same transaction as the final decision. A cancelled/failed
+          // task is not revived; the request still resolves (no second resume).
+          const [row] = await tx
+            .update(agentTasks)
+            .set({ status: "pending", error: null, updated_at: now })
+            .where(
+              and(
+                eq(agentTasks.orgId, input.orgId),
+                eq(agentTasks.id, input.taskId),
+                eq(agentTasks.status, "awaiting_approval"),
+              ),
+            )
+            .returning();
+          resumed = row !== undefined;
+          resumedTask = row ? mapTask(row) : null;
+          if (!row) {
+            const [currentTask] = await tx
+              .select()
+              .from(agentTasks)
+              .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+              .limit(1);
+            // Already pending (e.g. a replayed final decision after a lost enqueue): hand it back
+            // for an idempotent re-enqueue.
+            if (currentTask?.status === "pending") resumedTask = mapTask(currentTask);
+          }
+        }
+        const updatedItems = await tx
+          .select()
+          .from(agentApprovalItems)
+          .where(eq(agentApprovalItems.requestId, request.id))
+          .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id));
+        const [updatedRequest] = await tx
+          .select()
+          .from(agentApprovalRequests)
+          .where(eq(agentApprovalRequests.id, request.id));
+        if (!updatedRequest) throw new StorageError("Failed to read approval request");
+        return {
+          outcome: "result" as const,
+          result: {
+            request: mapApprovalRequest(updatedRequest, updatedItems),
+            resumed,
+            resumedTask,
+            decidedItemIds,
+            idempotent: decidedItemIds.length === 0,
+          },
+        };
+      });
+      if (outcome.outcome === "expired") {
+        throw new ConflictError("This approval request has expired", {
+          code: "AGENT_APPROVAL_REQUEST_EXPIRED",
+          status: "expired",
+        });
+      }
+      return outcome.result;
+    },
+
+    async expireApprovalRequestsForTask(orgId, taskId, status) {
+      return db.transaction(async (tx) => {
+        // Same lock order as decideApprovalRequest: task → request → items.
+        const [taskRow] = await tx
+          .select({ output: agentTasks.output })
+          .from(agentTasks)
+          .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, taskId)))
+          .for("update");
+        const open = await tx
+          .select({ id: agentApprovalRequests.id })
+          .from(agentApprovalRequests)
+          .where(
+            and(
+              eq(agentApprovalRequests.orgId, orgId),
+              eq(agentApprovalRequests.taskId, taskId),
+              inArray(agentApprovalRequests.status, ["pending", "partially_decided"]),
+            ),
+          )
+          .for("update");
+        if (open.length === 0) return 0;
+        const ids = open.map((entry) => entry.id);
+        await tx
+          .update(agentApprovalItems)
+          .set({ decision: "expired" })
+          .where(
+            and(
+              inArray(agentApprovalItems.requestId, ids),
+              eq(agentApprovalItems.decision, "pending"),
+            ),
+          );
+        await tx
+          .update(agentApprovalRequests)
+          .set({ status, resolvedAt: new Date() })
+          .where(inArray(agentApprovalRequests.id, ids));
+        if (status === "expired") {
+          const now = new Date();
+          const outcome: AgentTaskOutcome = {
+            status: "failed",
+            code: "approval_timeout",
+            reason: "approval_timeout: approval request expired",
+            finishedAt: now.toISOString(),
+          };
+          await tx
+            .update(agentTasks)
+            .set({
+              status: "failed",
+              error: outcome.reason ?? "approval_timeout: approval request expired",
+              updated_at: now,
+              output: outcomeOutput(
+                (taskRow?.output ?? null) as Record<string, unknown> | null,
+                outcome,
+              ),
+            })
+            .where(
+              and(
+                eq(agentTasks.orgId, orgId),
+                eq(agentTasks.id, taskId),
+                eq(agentTasks.status, "awaiting_approval"),
+              ),
+            );
+        }
+        return ids.length;
+      });
+    },
+
+    async claimApprovalResume(orgId, taskId): Promise<ApprovalResumeClaim | null> {
+      return db.transaction(async (tx) => {
+        // Latest resolved request that still has durable resume state and was not consumed. A
+        // row lock + conditional UPDATE is the atomic consumption: only one execution can claim
+        // it; a stale reclaim/retry or a replayed decision sees consumed_at set and gets null.
+        const [candidate] = await tx
+          .select({ id: agentApprovalRequests.id, transcript: agentApprovalRequests.transcript })
+          .from(agentApprovalRequests)
+          .where(
+            and(
+              eq(agentApprovalRequests.orgId, orgId),
+              eq(agentApprovalRequests.taskId, taskId),
+              eq(agentApprovalRequests.status, "resolved"),
+              isNull(agentApprovalRequests.consumedAt),
+              sql`${agentApprovalRequests.transcript} IS NOT NULL`,
+            ),
+          )
+          .orderBy(desc(agentApprovalRequests.createdAt), desc(agentApprovalRequests.id))
+          .limit(1)
+          .for("update");
+        if (!candidate) return null;
+        const [claimed] = await tx
+          .update(agentApprovalRequests)
+          .set({ consumedAt: new Date() })
+          .where(
+            and(
+              eq(agentApprovalRequests.id, candidate.id),
+              isNull(agentApprovalRequests.consumedAt),
+            ),
+          )
+          .returning({ id: agentApprovalRequests.id });
+        if (!claimed) return null;
+        const rows = await tx
+          .select()
+          .from(agentApprovalItems)
+          .where(
+            and(
+              eq(agentApprovalItems.requestId, candidate.id),
+              inArray(agentApprovalItems.decision, ["approved", "rejected", "expired"]),
+            ),
+          )
+          .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id));
+        const raw = candidate.transcript;
+        const messages = Array.isArray(raw)
+          ? (raw as ApprovalResumeClaim["transcript"])
+          : raw &&
+              typeof raw === "object" &&
+              Array.isArray((raw as { messages?: unknown }).messages)
+            ? (raw as { messages: ApprovalResumeClaim["transcript"] }).messages
+            : null;
+        const toolCallsUsed =
+          raw && typeof raw === "object" && !Array.isArray(raw)
+            ? Math.max(
+                0,
+                Math.floor(Number((raw as { toolCallsUsed?: unknown }).toolCallsUsed ?? 0)),
+              )
+            : 0;
+        if (!messages) return null;
+        return {
+          requestId: candidate.id,
+          transcript: messages,
+          toolCallsUsed: Number.isFinite(toolCallsUsed) ? toolCallsUsed : 0,
+          items: rows.map((row) => mapApprovalItem(row)),
+        };
+      });
     },
 
     async listToolApprovals(orgId, taskId, page) {
-      const conditions = [eq(agentApprovals.orgId, orgId), eq(agentApprovals.taskId, taskId)];
+      // Transitional GET source: decided items of this run. The legacy `agent_approvals` table
+      // is never read for new decisions (migration 0020 copied it into the item model).
+      const effective = sql`coalesce(${agentApprovalItems.decidedAt}, ${agentApprovalItems.createdAt})`;
+      const conditions = [
+        eq(agentApprovalItems.orgId, orgId),
+        eq(agentApprovalItems.taskId, taskId),
+        inArray(agentApprovalItems.decision, ["approved", "rejected"]),
+      ];
       if (page.position) {
         conditions.push(
-          sql`(${agentApprovals.createdAt}, ${agentApprovals.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+          sql`(${effective}, ${agentApprovalItems.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
         );
       }
       const rows = await db
         .select({
-          ...getTableColumns(agentApprovals),
-          cursorCreatedAt: sql<string>`to_char(${agentApprovals.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+          ...getTableColumns(agentApprovalItems),
+          cursorCreatedAt: sql<string>`to_char(${effective}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
         })
-        .from(agentApprovals)
+        .from(agentApprovalItems)
         .where(and(...conditions))
-        .orderBy(desc(agentApprovals.createdAt), desc(agentApprovals.id))
+        .orderBy(desc(effective), desc(agentApprovalItems.id))
         .limit(page.limit + 1);
-      return rows.map((row) => ({ ...mapApproval(row), cursorCreatedAt: row.cursorCreatedAt }));
+      return rows.map((row) => ({
+        id: row.id,
+        taskId: row.taskId,
+        tool: row.tool,
+        decision: row.decision as "approved" | "rejected",
+        reason: row.reason,
+        actorId: row.decidedBy ?? "",
+        createdAt: row.decidedAt ?? row.createdAt,
+        cursorCreatedAt: row.cursorCreatedAt,
+      }));
     },
 
-    async rejectedTools(orgId, taskId, tools) {
-      if (tools.length === 0) return [];
-      const rows = await db
-        .select({ tool: agentApprovals.tool })
-        .from(agentApprovals)
+    async findOpenReviewRequest(orgId, runId) {
+      const [row] = await db
+        .select()
+        .from(agentReviewRequests)
         .where(
           and(
-            eq(agentApprovals.orgId, orgId),
-            eq(agentApprovals.taskId, taskId),
-            eq(agentApprovals.decision, "rejected"),
-            inArray(agentApprovals.tool, [...tools]),
+            eq(agentReviewRequests.orgId, orgId),
+            eq(agentReviewRequests.runId, runId),
+            eq(agentReviewRequests.status, "open"),
           ),
-        );
-      return rows.map((row) => row.tool);
+        )
+        .orderBy(desc(agentReviewRequests.requestedAt), desc(agentReviewRequests.id))
+        .limit(1);
+      return row ? mapReviewRequest(row) : null;
+    },
+
+    async listOpenReviewRequests(orgId, limit = 50) {
+      const rows = await db
+        .select()
+        .from(agentReviewRequests)
+        .where(and(eq(agentReviewRequests.orgId, orgId), eq(agentReviewRequests.status, "open")))
+        .orderBy(desc(agentReviewRequests.requestedAt), desc(agentReviewRequests.id))
+        .limit(Math.max(1, Math.min(limit, 100)));
+      return rows.map(mapReviewRequest);
+    },
+
+    async createReviewRequest(orgId, input) {
+      const [row] = await db
+        .insert(agentReviewRequests)
+        .values({
+          orgId,
+          runId: input.runId,
+          draftIds: input.draftIds,
+          requestedBy: input.requestedBy,
+          ...(input.requestedAt ? { requestedAt: input.requestedAt } : {}),
+          status: "open",
+          note: input.note ?? null,
+        })
+        .onConflictDoUpdate({
+          target: [agentReviewRequests.orgId, agentReviewRequests.runId],
+          targetWhere: sql`${agentReviewRequests.status} = 'open'`,
+          set: {
+            draftIds: input.draftIds,
+            requestedBy: input.requestedBy,
+            requestedAt: input.requestedAt ?? new Date(),
+            note: input.note ?? null,
+          },
+        })
+        .returning();
+      if (!row) throw new StorageError("Failed to create review request");
+      return mapReviewRequest(row);
+    },
+
+    async resolveReviewRequestsForRun(orgId, runId) {
+      const rows = await db
+        .update(agentReviewRequests)
+        .set({ status: "resolved" })
+        .where(
+          and(
+            eq(agentReviewRequests.orgId, orgId),
+            eq(agentReviewRequests.runId, runId),
+            eq(agentReviewRequests.status, "open"),
+          ),
+        )
+        .returning({ id: agentReviewRequests.id });
+      return rows.length;
     },
 
     async reclaimStale(olderThan, limit = 50) {
@@ -769,15 +1343,60 @@ function mapAuditRecord(
   };
 }
 
-function mapApproval(row: typeof agentApprovals.$inferSelect): ToolApprovalDTO {
+function mapApprovalItem(row: typeof agentApprovalItems.$inferSelect): AgentApprovalItemDTO {
   return {
     id: row.id,
+    requestId: row.requestId,
+    orgId: row.orgId,
     taskId: row.taskId,
     tool: row.tool,
-    decision: row.decision,
+    toolCallId: row.toolCallId,
+    argsHash: row.argsHash,
+    args: row.args ?? null,
+    argsPreview: (row.argsPreview ?? {}) as Record<string, unknown>,
+    effect: row.effect as AgentApprovalItemDTO["effect"],
+    decision: row.decision as AgentApprovalItemDTO["decision"],
+    decidedBy: row.decidedBy,
+    decidedAt: row.decidedAt,
     reason: row.reason,
-    actorId: row.actorId,
     createdAt: row.createdAt,
+  };
+}
+
+function mapApprovalRequest(
+  row: typeof agentApprovalRequests.$inferSelect,
+  items: Array<typeof agentApprovalItems.$inferSelect>,
+): AgentApprovalRequestDTO {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    taskId: row.taskId,
+    runId: row.runId,
+    status: row.status as AgentApprovalRequestDTO["status"],
+    createdAt: row.createdAt,
+    resolvedAt: row.resolvedAt,
+    expiresAt: row.expiresAt,
+    traceId: row.traceId,
+    spanId: row.spanId,
+    traceRootRunId: row.traceRootRunId,
+    traceParentRunId: row.traceParentRunId,
+    createdBy: row.createdBy,
+    transcript: row.transcript ?? null,
+    consumedAt: row.consumedAt ?? null,
+    items: items.map(mapApprovalItem),
+  };
+}
+
+function mapReviewRequest(row: typeof agentReviewRequests.$inferSelect): AgentReviewRequestDTO {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    runId: row.runId,
+    draftIds: Array.isArray(row.draftIds) ? (row.draftIds as string[]) : [],
+    requestedBy: row.requestedBy,
+    requestedAt: row.requestedAt,
+    status: row.status as AgentReviewRequestDTO["status"],
+    note: row.note,
   };
 }
 

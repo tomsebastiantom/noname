@@ -210,9 +210,7 @@ describe("the localization module is its catalogue line", () => {
     }
     // The ceiling is the second line of the same defence: even with every catalogue tool approved, a localization run
     // cannot be handed `patchLayoutDraft`, `updateDraftField` or `publish`.
-    const active = resolveActiveTools([...LOCALIZATION_TOOLS], {
-      approved: [...LOCALIZATION_TOOLS],
-    });
+    const active = resolveActiveTools([...LOCALIZATION_TOOLS]);
     expect(active.sort()).toEqual(LOCALIZATION_TOOLS);
     for (const tool of LIVE_WRITE_TOOLS) expect(active).not.toContain(tool);
     expect(active).not.toContain("publish");

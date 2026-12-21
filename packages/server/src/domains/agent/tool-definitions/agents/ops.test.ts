@@ -32,7 +32,7 @@ import { opsModule } from "./ops";
  * 1. the module **is** its catalogue line (tools and the three granted draft kinds);
  * 2. the per-type mock script — the live walk's deterministic path — runs through the **real tools** and proposes
  *    exactly one draft per granted kind, reads first;
- * 3. **no live-write tool** is reachable, and a run without approval rows cannot propose at all;
+ * 3. **no live-write tool** is reachable, and proposals are auto within the ceiling without approval rows;
  * 4. a read the run **may not perform** is reported as a refusal, not routed around (missing grant, and a window
  *    beyond the cap);
  * 5. the instruction the run receives is §10.1's loop, and it says who owns the send.
@@ -333,7 +333,7 @@ describe("the ops mock script (W-F4-5's deterministic path)", () => {
   });
 });
 
-// ---- 3. no live write, and no proposal without an approval row ----------------------------------------------------
+// ---- 3. no live write, and proposals auto within the ceiling ----------------------------------------------------
 
 describe("no live write is reachable from an ops run", () => {
   it("keeps every live-write tool out of the declaration and the ceiling", () => {
@@ -347,34 +347,27 @@ describe("no live write is reachable from an ops run", () => {
       catalogueTools: OPS_IDS,
       catalogueType: "ops",
     });
-    const active = resolveActiveTools(allowed, {
-      approved: [...OPS_IDS, ...LIVE_WRITE_TOOLS, "publish"],
-    });
+    const active = resolveActiveTools(allowed);
     // The catalogue entry is the ceiling: nothing outside the ops line survives, however it was registered or approved.
     expect(active).toEqual([...OPS_IDS]);
     expect(active).not.toContain("publish");
   });
 
-  it("guards the reads as auto and the proposals as human_approval", () => {
+  it("guards the reads and the proposals as auto", () => {
     for (const id of OPS_IDS) {
       const guard = AGENT_TOOL_GUARDS[id];
       expect(guard).not.toBe("denied");
-      expect({ id, guard }).toEqual({
-        id,
-        guard: id.startsWith("generate") ? "human_approval" : "auto",
-      });
+      expect({ id, guard }).toEqual({ id, guard: "auto" });
     }
   });
 
-  it("gives a run with no approval rows only its reads — a proposal cannot happen by omission", () => {
+  it("offers the proposals without an approval row — a proposal is auto within the ceiling", () => {
     const allowed = resolveRunAllowedTools({
       registeredTools: OPS_IDS,
       catalogueTools: OPS_IDS,
       catalogueType: "ops",
     });
-    expect(resolveActiveTools(allowed, {})).toEqual(
-      OPS_IDS.filter((id) => !id.startsWith("generate")),
-    );
+    expect(resolveActiveTools(allowed)).toEqual([...OPS_IDS]);
   });
 });
 

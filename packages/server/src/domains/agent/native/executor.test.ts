@@ -1,5 +1,8 @@
+import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import { createTraceStore, type TraceObservation } from "../../traces";
+import { argsHashOf } from "../approval-call";
+import type { AgentApprovalItemDTO, ApprovalResumeClaim } from "../ports";
 import {
   createNativeAgentExecutor,
   type NativeAgentExecutorDeps,
@@ -61,6 +64,100 @@ function gatewayReturning(
         attempts: [outcome],
       } satisfies ModelResponse;
     },
+  };
+}
+
+/** A scripted gateway: each entry is one response with optional tool calls. */
+function gatewayScript(
+  script: Array<{
+    calls?: Array<{ id: string; name: string; args?: Record<string, unknown> }>;
+    text?: string;
+  }>,
+): ModelGateway & { requests: ModelCallRequest[] } {
+  const requests: ModelCallRequest[] = [];
+  let index = 0;
+  return {
+    requests,
+    async generate(request) {
+      requests.push(request);
+      const entry = script[index++] ?? { text: "done" };
+      const startedAt = Date.now();
+      await request.lifecycle?.beforeAttempt?.({
+        attempt: 1,
+        maxAttempts: 1,
+        provider: "openai",
+        model: "gpt-test",
+        spec: "openai/gpt-test",
+        startedAt,
+      });
+      const normalized = normalizeProviderUsage({
+        inputTokens: 1,
+        outputTokens: 1,
+        totalTokens: 2,
+      });
+      const outcome = {
+        provider: "openai" as const,
+        model: "gpt-test",
+        spec: "openai/gpt-test",
+        attempt: 1,
+        status: "ok" as const,
+        usage: normalized,
+        finishReason: entry.calls?.length ? ("tool-calls" as const) : ("stop" as const),
+        durationMs: 1,
+      };
+      await request.lifecycle?.afterAttempt?.(outcome);
+      const content: ModelResponse["message"]["content"] = [];
+      if (entry.text !== undefined) content.push({ type: "text", text: entry.text });
+      for (const call of entry.calls ?? []) {
+        content.push({
+          type: "tool_call",
+          toolCallId: call.id,
+          toolName: call.name,
+          args: call.args ?? {},
+        });
+      }
+      return {
+        provider: "openai",
+        model: "gpt-test",
+        spec: "openai/gpt-test",
+        message: { role: "assistant", content },
+        finishReason: outcome.finishReason,
+        usage: normalized,
+        attempts: [outcome],
+      };
+    },
+  };
+}
+
+function resumeClaim(
+  transcript: ApprovalResumeClaim["transcript"],
+  items: Array<
+    Partial<AgentApprovalItemDTO> & {
+      tool: string;
+      toolCallId: string;
+      args: unknown;
+      argsHash: string;
+      decision: "approved" | "rejected" | "expired";
+    }
+  >,
+): ApprovalResumeClaim {
+  return {
+    requestId: "request-1",
+    transcript,
+    toolCallsUsed: 0,
+    items: items.map((item, index) => ({
+      id: `item-${index + 1}`,
+      requestId: "request-1",
+      orgId: "org-1",
+      taskId: "task-1",
+      argsPreview: {},
+      effect: "live_write",
+      decidedBy: "user-reviewer",
+      decidedAt: new Date(),
+      reason: null,
+      createdAt: new Date(),
+      ...item,
+    })) as AgentApprovalItemDTO[],
   };
 }
 
@@ -256,46 +353,32 @@ describe("AR-C1 native executor", () => {
     expect(getTenantSettings).toHaveBeenCalledOnce();
   });
 
-  it("parks an approval-gated allowlist before any model call, preserving D-3", async () => {
-    const gateway = gatewayReturning("must not run");
+  it("does not park a proposal allowlist before the model call (AR-AA1)", async () => {
+    const gateway = gatewayReturning("done");
     const parkForApproval = vi.fn(async () => true);
     const executor = createNativeAgentExecutor(
       deps({
         gateway,
-        approvals: {
-          approvedTools: vi.fn(async () => []),
-          rejectedTools: vi.fn(async () => []),
-        },
+        approvals: { claimApprovalResume: vi.fn(async () => null) },
         taskStatus: { parkForApproval },
       }),
     );
-    await expect(
-      executor.execute(
-        "org-1",
-        "orchestrate",
-        "build it",
-        runInput({ allowedTools: ["generateLayoutDraft"] }),
-      ),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "approval" } });
-    expect(parkForApproval).toHaveBeenCalledWith(
+    const result = await executor.execute(
       "org-1",
-      "task-1",
-      ["generateLayoutDraft"],
-      expect.objectContaining({
-        parkedAt: expect.any(String),
-        toolCalls: [
-          expect.objectContaining({
-            toolName: "generateLayoutDraft",
-            toolCallId: "synthetic:pre-model:generateLayoutDraft",
-            synthetic: true,
-          }),
-        ],
+      "orchestrate",
+      "build it",
+      runInput({
+        allowedTools: ["generateLayoutDraft"],
+        actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
       }),
     );
-    expect(gateway.requests).toHaveLength(0);
+    expect(result.output).toMatchObject({ summary: "done" });
+    expect(parkForApproval).not.toHaveBeenCalled();
+    expect(gateway.requests).toHaveLength(1);
+    expect(gateway.requests[0]?.tools.map((tool) => tool.name)).toEqual(["generateLayoutDraft"]);
   });
 
-  it("persists the park-time approval span ref under the task's run trace context", async () => {
+  it("parks a guarded effect after the model args with the real call id, args hash and trace carrier", async () => {
     const taskId = "99999999-9999-4999-8999-999999999999";
     const rootRun = "88888888-8888-4888-8888-888888888888";
     const workflowTrace = {
@@ -307,13 +390,14 @@ describe("AR-C1 native executor", () => {
       parentRunId: rootRun,
     };
     const parkForApproval = vi.fn(async () => true);
+    const args = { layoutDocumentId: "doc-1", spec: { root: "root" } };
+    const gateway = gatewayScript([
+      { calls: [{ id: "call_provider_9", name: "patchLayoutDraft", args }] },
+    ]);
     const executor = createNativeAgentExecutor(
       deps({
-        gateway: gatewayReturning("must not run"),
-        approvals: {
-          approvedTools: vi.fn(async () => []),
-          rejectedTools: vi.fn(async () => []),
-        },
+        gateway,
+        approvals: { claimApprovalResume: vi.fn(async () => null) },
         taskStatus: { parkForApproval },
       }),
     );
@@ -322,40 +406,46 @@ describe("AR-C1 native executor", () => {
         "org-1",
         "orchestrate",
         "build it",
-        runInput({ taskId, allowedTools: ["generateLayoutDraft"], __workflowTrace: workflowTrace }),
+        runInput({
+          taskId,
+          agentType: null,
+          allowedTools: ["patchLayoutDraft"],
+          actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+          __workflowTrace: workflowTrace,
+        }),
       ),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "approval" } });
+    expect(gateway.requests).toHaveLength(1);
 
-    const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[3] as
+    const park = (parkForApproval.mock.calls[0] as unknown[] | undefined)?.[2] as
       | {
-          parkedAt: string;
-          trace?: Record<string, unknown>;
-          toolCalls: Array<{ spanRef?: Record<string, unknown> }>;
+          traceContext?: Record<string, unknown>;
+          items: Array<{
+            tool: string;
+            toolCallId: string;
+            argsHash: string;
+            argsPreview: Record<string, unknown>;
+            effect: string;
+          }>;
         }
       | undefined;
-    expect(park?.trace).toEqual(workflowTrace);
-    const ref = park?.toolCalls[0]?.spanRef as
-      | {
-          kind?: string;
-          startedAt?: string;
-          context?: Record<string, unknown>;
-          attributes?: Record<string, unknown>;
-        }
-      | undefined;
-    expect(ref?.kind).toBe("approval");
-    expect(ref?.startedAt).toBe(park?.parkedAt);
-    expect(ref?.context).toMatchObject({
+    expect(park?.traceContext).toMatchObject({
       traceId: workflowTrace.traceId,
-      parentSpanId: workflowTrace.spanId,
+      spanId: workflowTrace.spanId,
       runId: taskId,
       rootRunId: rootRun,
       parentRunId: rootRun,
     });
-    expect(ref?.attributes).toMatchObject({
-      name: "approval",
-      toolName: "generateLayoutDraft",
-      toolCallId: "synthetic:pre-model:generateLayoutDraft",
-    });
+    expect(park?.items).toEqual([
+      {
+        tool: "patchLayoutDraft",
+        toolCallId: "call_provider_9",
+        argsHash: argsHashOf(args),
+        args,
+        argsPreview: args,
+        effect: "live_write",
+      },
+    ]);
   });
 
   it("does not park for a never-granted guarded tool", async () => {
@@ -364,10 +454,7 @@ describe("AR-C1 native executor", () => {
     const executor = createNativeAgentExecutor(
       deps({
         gateway,
-        approvals: {
-          approvedTools: vi.fn(async () => []),
-          rejectedTools: vi.fn(async () => []),
-        },
+        approvals: { claimApprovalResume: vi.fn(async () => null) },
         taskStatus: { parkForApproval },
         resolveGrantedCapabilities: async () => ["documents.read"],
       }),
@@ -376,34 +463,562 @@ describe("AR-C1 native executor", () => {
       "org-1",
       "orchestrate",
       "build it",
-      runInput({ allowedTools: ["generateLayoutDraft"] }),
+      runInput({
+        allowedTools: ["generateLayoutDraft"],
+        actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+      }),
     );
     expect(result.output.summary).toBe("done");
     expect(parkForApproval).not.toHaveBeenCalled();
     expect(gateway.requests[0]?.tools).toEqual([]);
   });
 
-  it("consumes a recorded rejection as a typed terminal outcome without calling the model", async () => {
-    const gateway = gatewayReturning("must not run");
+  it("executes a claimed resume from persisted calls: a rejection becomes a model-visible denial", async () => {
+    const args = { layoutDocumentId: "doc-1", spec: { root: "root" } };
+    const gateway = gatewayScript([{ text: "done" }]);
+    const claim = vi.fn(async () => ({
+      requestId: "request-1",
+      transcript: [
+        {
+          role: "assistant" as const,
+          content: [
+            {
+              type: "tool_call" as const,
+              toolCallId: "call_provider_2",
+              toolName: "patchLayoutDraft",
+              args,
+            },
+          ],
+        },
+      ],
+      items: [
+        {
+          id: "item-1",
+          requestId: "request-1",
+          orgId: "org-1",
+          taskId: "task-1",
+          tool: "patchLayoutDraft",
+          toolCallId: "call_provider_2",
+          argsHash: argsHashOf(args),
+          args,
+          argsPreview: args,
+          effect: "live_write" as const,
+          decision: "rejected" as const,
+          decidedBy: "user-reviewer",
+          decidedAt: new Date(),
+          reason: "no",
+          createdAt: new Date(),
+        },
+      ],
+    }));
     const executor = createNativeAgentExecutor(
       deps({
         gateway,
-        approvals: {
-          approvedTools: vi.fn(async () => []),
-          rejectedTools: vi.fn(async () => ["generateLayoutDraft"]),
+        approvals: { claimApprovalResume: claim },
+      }),
+    );
+    const result = await executor.execute(
+      "org-1",
+      "orchestrate",
+      "build it",
+      runInput({
+        agentType: null,
+        allowedTools: ["patchLayoutDraft"],
+        actorGrant: { permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] },
+      }),
+    );
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(gateway.requests).toHaveLength(1);
+    expect(result.output).toMatchObject({ summary: "done" });
+    const steps =
+      (result.output as { steps?: Array<{ tool: string; status: string }> }).steps ?? [];
+    expect(steps.map((step) => `${step.tool}:${step.status}`)).toContain("patchLayoutDraft:denied");
+  });
+
+  it("executes an approved persisted call once from the transcript/args without model re-emission", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: { recordId: "r1" } };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              toolCallId: "call_provider_nango",
+              toolName: "nango_trigger",
+              args,
+            },
+          ],
         },
-        taskStatus: { parkForApproval: vi.fn(async () => true) },
+      ],
+      [
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_provider_nango",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const claimResume = vi.fn(async () => claim);
+    const gateway = gatewayScript([{ text: "done" }]);
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: claimResume },
+      }),
+    );
+    const result = await executor.execute("org-1", "orchestrate", "sync it", {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: null,
+      allowedTools: ["nango_trigger"],
+      actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+    });
+    expect(trigger).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveBeenCalledWith("org-1", "crm", "sync", { recordId: "r1" });
+    // The model was only asked to continue after the tool result; it never re-emitted the call.
+    expect(gateway.requests).toHaveLength(1);
+    expect(gateway.requests[0]?.messages.some((entry) => entry.role === "tool")).toBe(true);
+    const steps =
+      (result.output as { steps?: Array<{ tool: string; status: string }> }).steps ?? [];
+    expect(steps.map((step) => `${step.tool}:${step.status}`)).toContain("nango_trigger:ok");
+  });
+
+  it("executes a mixed decided batch: approved effect runs, rejected sibling becomes a denial", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const nangoArgs = { integrationId: "crm", actionName: "sync", input: {} };
+    const patchArgs = { layoutDocumentId: "doc-1", spec: { root: "root" } };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              toolCallId: "call_nango",
+              toolName: "nango_trigger",
+              args: nangoArgs,
+            },
+            {
+              type: "tool_call",
+              toolCallId: "call_patch",
+              toolName: "patchLayoutDraft",
+              args: patchArgs,
+            },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_nango",
+          args: nangoArgs,
+          argsHash: argsHashOf(nangoArgs),
+          decision: "approved",
+          effect: "external_effect",
+        },
+        {
+          tool: "patchLayoutDraft",
+          toolCallId: "call_patch",
+          args: patchArgs,
+          argsHash: argsHashOf(patchArgs),
+          decision: "rejected",
+          effect: "live_write",
+        },
+      ],
+    );
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+      }),
+    );
+    const result = await executor.execute("org-1", "orchestrate", "do both", {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: null,
+      allowedTools: ["nango_trigger", "patchLayoutDraft"],
+      actorGrant: {
+        permissions: [PERMISSIONS.INTEGRATIONS_MANAGE, PERMISSIONS.LAYOUT_DRAFT_WRITE],
+      },
+    });
+    expect(trigger).toHaveBeenCalledTimes(1);
+    const steps =
+      (result.output as { steps?: Array<{ tool: string; status: string }> }).steps ?? [];
+    expect(steps.map((step) => `${step.tool}:${step.status}`)).toEqual([
+      "nango_trigger:ok",
+      "patchLayoutDraft:denied",
+    ]);
+  });
+
+  it("does not duplicate an approved effect on a stale reclaim/retry after the claim was consumed", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              toolCallId: "call_nango",
+              toolName: "nango_trigger",
+              args,
+            },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_nango",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const claimResume = vi.fn().mockResolvedValueOnce(claim).mockResolvedValue(null);
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }, { text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: claimResume },
+      }),
+    );
+    const input = {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: null,
+      allowedTools: ["nango_trigger"],
+      actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+    };
+    await executor.execute("org-1", "orchestrate", "sync it", input);
+    await executor.execute("org-1", "orchestrate", "sync it", input);
+    expect(trigger).toHaveBeenCalledTimes(1);
+    expect(claimResume).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers every tool_call of a parked mixed batch in order (auto sibling + guarded effect)", async () => {
+    const analyticsQuery = vi.fn(async () => []);
+    const analyticsAggregate = vi.fn(async () => []);
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const patchArgs = { layoutDocumentId: "doc-1", spec: { root: "root" } };
+    const nangoArgs = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              toolCallId: "call_read",
+              toolName: "readAnalytics",
+              args: { limit: 5 },
+            },
+            {
+              type: "tool_call",
+              toolCallId: "call_patch",
+              toolName: "patchLayoutDraft",
+              args: patchArgs,
+            },
+            {
+              type: "tool_call",
+              toolCallId: "call_nango",
+              toolName: "nango_trigger",
+              args: nangoArgs,
+            },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "patchLayoutDraft",
+          toolCallId: "call_patch",
+          args: patchArgs,
+          argsHash: argsHashOf(patchArgs),
+          decision: "rejected",
+          effect: "live_write",
+        },
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_nango",
+          args: nangoArgs,
+          argsHash: argsHashOf(nangoArgs),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const gateway = gatewayScript([{ text: "done" }]);
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        analytics: { query: analyticsQuery, aggregate: analyticsAggregate } as never,
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+      }),
+    );
+    await executor.execute("org-1", "orchestrate", "read and patch", {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: null,
+      allowedTools: ["readAnalytics", "patchLayoutDraft", "nango_trigger"],
+      actorGrant: {
+        permissions: [
+          PERMISSIONS.ANALYTICS_VIEW,
+          PERMISSIONS.LAYOUT_DRAFT_WRITE,
+          PERMISSIONS.INTEGRATIONS_MANAGE,
+        ],
+      },
+    });
+    expect(analyticsQuery).toHaveBeenCalled();
+    expect(trigger).toHaveBeenCalledTimes(1);
+    // The next model request contains a tool result for EVERY tool_call in the parked batch.
+    const toolMessage = gateway.requests[0]?.messages.find((entry) => entry.role === "tool");
+    const resultIds = (toolMessage?.content ?? [])
+      .filter((part) => part.type === "tool_result")
+      .map((part) => (part as { toolCallId: string }).toolCallId);
+    expect(resultIds).toEqual(["call_read", "call_patch", "call_nango"]);
+    const messages = gateway.requests[0]?.messages ?? [];
+    const assistantIndex = messages.findIndex(
+      (entry) =>
+        entry.role === "assistant" && entry.content.some((part) => part.type === "tool_call"),
+    );
+    expect(assistantIndex).toBeGreaterThanOrEqual(0);
+    expect(messages[assistantIndex + 1]?.role).toBe("tool");
+    expect(messages[assistantIndex + 2]?.role).toBe("user");
+  });
+
+  it("routes resumed execution through loop hooks, spans and action accounting", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              toolCallId: "call_nango",
+              toolName: "nango_trigger",
+              args,
+            },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_nango",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const observations: TraceObservation[] = [];
+    const store = createTraceStore({
+      sink: {
+        async append(batch) {
+          observations.push(...batch);
+        },
+      },
+      flushIntervalMs: 0,
+    });
+    const beforeTool = vi.fn(() => ({ action: "allow" as const }));
+    const afterTool = vi.fn(() => ({ action: "allow" as const }));
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        trace: store,
+        hooks: { beforeTool, afterTool },
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+      }),
+    );
+    await executor.execute("org-1", "orchestrate", "sync it", {
+      taskId: "11111111-1111-4111-8111-111111111111",
+      registeredAgentId: "22222222-2222-4222-8222-222222222222",
+      agentType: null,
+      allowedTools: ["nango_trigger"],
+      actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+    });
+    await store.flush();
+    expect(beforeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: expect.objectContaining({ name: "nango_trigger" }) }),
+    );
+    expect(afterTool).toHaveBeenCalledTimes(1);
+    expect(
+      observations.some(
+        (row) =>
+          row.kind === "tool_call" &&
+          row.toolName === "nango_trigger" &&
+          row.toolCallId === "call_nango",
+      ),
+    ).toBe(true);
+  });
+
+  it("counts resumed calls against the action ceiling and refuses to execute over it", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_call", toolCallId: "call_1", toolName: "nango_trigger", args },
+            { type: "tool_call", toolCallId: "call_2", toolName: "nango_trigger", args },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_1",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_2",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+      }),
+    );
+    const result = await executor.execute("org-1", "orchestrate", "sync twice", {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: null,
+      allowedTools: ["nango_trigger"],
+      actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+      actionCeiling: 1,
+    });
+    expect(trigger).not.toHaveBeenCalled();
+    expect((result.output as { stoppedReason?: string }).stoppedReason).toBe("action_ceiling");
+  });
+
+  it("checks the run budget before executing a resumed approved batch", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_call", toolCallId: "call_nango", toolName: "nango_trigger", args },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_nango",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+        budgetLedger: {
+          reserve: async () => ({ ok: false, reason: "budget_exhausted" }),
+          consume: async () => ({ ok: true as const }),
+          release: async () => undefined,
+          available: async () => ({ ok: false, reason: "The run budget is exhausted" }),
+        },
       }),
     );
     await expect(
-      executor.execute(
-        "org-1",
-        "orchestrate",
-        "build it",
-        runInput({ allowedTools: ["generateLayoutDraft"] }),
+      executor.execute("org-1", "orchestrate", "sync it", {
+        taskId: "task-1",
+        registeredAgentId: "agent-1",
+        agentType: null,
+        allowedTools: ["nango_trigger"],
+        actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "budget" } });
+    expect(trigger).not.toHaveBeenCalled();
+  });
+
+  it("counts prior parked-execution tool usage against the cumulative action ceiling", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = {
+      ...resumeClaim(
+        [
+          {
+            role: "assistant",
+            content: [
+              { type: "tool_call", toolCallId: "call_1", toolName: "nango_trigger", args },
+              { type: "tool_call", toolCallId: "call_2", toolName: "nango_trigger", args },
+            ],
+          },
+        ],
+        [
+          {
+            tool: "nango_trigger",
+            toolCallId: "call_1",
+            args,
+            argsHash: argsHashOf(args),
+            decision: "approved",
+            effect: "external_effect",
+          },
+          {
+            tool: "nango_trigger",
+            toolCallId: "call_2",
+            args,
+            argsHash: argsHashOf(args),
+            decision: "approved",
+            effect: "external_effect",
+          },
+        ],
       ),
-    ).rejects.toMatchObject({ code: "AGENT_APPROVAL_REJECTED" });
-    expect(gateway.requests).toHaveLength(0);
+      // One tool call was already used by the earlier parked execution.
+      toolCallsUsed: 1,
+    };
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+      }),
+    );
+    const result = await executor.execute("org-1", "orchestrate", "sync twice", {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: null,
+      allowedTools: ["nango_trigger"],
+      actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+      actionCeiling: 2,
+    });
+    expect(trigger).not.toHaveBeenCalled();
+    expect((result.output as { stoppedReason?: string }).stoppedReason).toBe("action_ceiling");
   });
 
   it("maps a mid-run budget exhaustion to the worker's typed budget failure", async () => {
@@ -493,7 +1108,12 @@ describe("AR-C1 native executor", () => {
       "org-1",
       "orchestrate",
       "build it",
-      runInput({ allowedTools: ["readDocument", "readContentInventory"] }),
+      runInput({
+        allowedTools: ["readDocument", "readContentInventory"],
+        actorGrant: {
+          permissions: [PERMISSIONS.STOREFRONT_VIEW, PERMISSIONS.CONTENT_DRAFT_WRITE],
+        },
+      }),
     );
     expect(result.tokens).toBe(7);
     expect(gateway.requests[0]?.tools.map((tool) => tool.name)).toEqual(["readDocument"]);

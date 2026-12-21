@@ -168,9 +168,7 @@ describe("the migration agent module (F4 §8, L43)", () => {
 
     // The union a run starts from is deliberately generous (the default/editor module is shared); the *ceiling* is what
     // a run can actually use. This is the D10 rule at its real enforcement point, with every catalogue tool approved.
-    const active = resolveActiveTools(expectedToolIdsFor("migration"), {
-      approved: expectedToolIdsFor("migration"),
-    });
+    const active = resolveActiveTools(expectedToolIdsFor("migration"));
     for (const id of MIGRATION_TOOL_IDS) expect(active, id).toContain(id);
     for (const liveWrite of LIVE_WRITE_TOOLS) expect(active).not.toContain(liveWrite);
     expect(active).not.toContain("publish");
