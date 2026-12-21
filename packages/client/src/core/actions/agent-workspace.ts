@@ -4,7 +4,6 @@ import type {
   AgentAuthoritySummaryDto,
   AgentReviewQueueEntry,
 } from "@noname/contracts";
-import type { AgentStartBlockCode } from "../../admin/components/agents/agent-workspace-model";
 import {
   applyAgentDraft,
   applyAgentRunDrafts,
@@ -22,6 +21,7 @@ import {
   requestAgentRunReview,
 } from "../../auth/agents";
 import { readSessionSnapshot } from "../../auth/session-snapshot";
+import type { AgentStartBlockCode } from "../../components/agents/agent-start-block";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
