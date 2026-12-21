@@ -32,7 +32,7 @@ globally across lanes; full gates/benchmarks/walks exclusive, writers stopped.
 | **AR-C2** | C | Complete native coverage: convert remaining tool wrappers to framework-neutral definitions; make native the only loop for every catalogue agent type + untyped; wire agent-eval live adapter using ModelGateway + parity against golden expectations/recorded baseline; **remove `@mastra/core`, all Mastra dependencies/wrappers/executor/types completely — no fallback/switch/backward compatibility** | remaining agent tool modules/native tools/selection/executor/composition, agent-eval live/parity, delete mastra/**, package.json/lockfile, tests | AR-C1, AR-D1, AR-E2 | **VERIFIED (Mastra removed; fixture 13/13; live golden 2/2 via L77; chain fixture-only)**; merged `6f3021a6`; full test 6962 pass |
 | **AR-F1** | F | Tenant quota policy source, shared Redis limiter (agent worker + workflow resume + external/MCP calls), per-org concurrency, SLO metrics + multi-tenant load harness | policy/limiter module, worker/sweep/external wiring, metrics, load tests, docs | AR-A1, AR-E1 | **BUILT (SLO tuning owed — SLO-F1-4 FAIL, SLO-F1-1 unstable; BullMQ gauges not live)**; merged `cb81b30e`; full test 7008 pass; shared infra 19 tests pass |
 | **AR-C2-live** | C | Live-model eval parity: tenant vocabulary in typed agent prompts (content types/locales from storage), correct agent briefs (no invented types/locales; one content draft in requested/default locale), bounded live smoke runs; fixture 13/13 unchanged | agent prompt/executor context vocabulary, tool definitions/briefs, tests, live eval evidence | AR-C2, AR-E2 | **VERIFIED (live golden 2/2 on merged main with gpt-4o-mini; chain fixture-only; live browser workflow walk separate)**; merged `3928e347`; full test 7031 pass |
-| **AR-T1** | E/D | Trace acceptance completion: workflow run-level root `run` span across park/resume + approval spans with real approvalId/toolCallId/decision/timing; no duplicate spans; trace failure never affects run/approval | workflow runner facts/spans, agent park persistence/toolCallIds, approval route trace emission, agent route trace store wiring, tests | AR-E1, AR-D1, AR-C2 | **OPEN (wave 11, lane L78)** |
+| **AR-T1** | E/D | Trace acceptance completion: workflow run-level root `run` span across park/resume + approval spans with real approvalId/toolCallId/decision/timing; no duplicate spans; trace failure never affects run/approval | workflow runner facts/spans, agent park persistence/toolCallIds, approval route trace emission, agent route trace store wiring, tests | AR-E1, AR-D1, AR-C2 | **BUILT (live ClickHouse re-check owed — remote host unreachable)**; merged `c963e3d7`; full test 7053 pass; embedded PG 36 tests |
 
 **Waves:** wave 1 = AR-A1 (merged `76cc0935`; walk owed on shared Postgres). **Wave 2 = AR-B1
 (lane L64) + AR-E1 (lane L65) in parallel** — write scopes are disjoint (capability/authority/
@@ -617,3 +617,18 @@ bootstrap traceStore wiring, and live evidence `WALK-AR-WORKFLOW-LIVE.md`.
    typecheck/biome green; no B3/F1/loop semantics changes, no Evidence/eval coupling.
 Commit on `lane/L78` in `C:\Workspace\noname-lane-L61`, ledger `docs/progress/L78.md`; report SHA,
 design (how toolCallIds/timings persisted), tests/gates, residual boundaries.
+
+**Run update 2026-12-21 (AR-T1 merged):** lane L78 -> merged `c963e3d7` (tag `l78-merged`; lane tip
+`a3f64d04`, review fix `6fc8e47c`). Reviews: standards/spec FAIL (cancel paths kept `__trace.spanRef`;
+top-level approval trace context orphaned; second distinct-tool approval in a multi-tool park emitted
+no span; type cycle/tests) → fixed `6fc8e47c` (atomic terminal write strips ref + returns spanRef only
+to writer; top-level loop approval shares run trace, pre-model becomes explicit root; decision spans
+independent of resume CAS with idempotency/fire-and-forget; types moved; JSONB integration test) →
+both deltas PASS with documented residuals (concurrent distinct-tool CAS-noop race, replacement
+decisions, top-level pre-model separate trace, timeout expired spans). Coordinator: `pnpm -r
+typecheck` 0; `pnpm agent:eval` fixture 13/13; full `pnpm test` **1027 files passed | 27 skipped;
+7053 tests passed | 122 skipped; exit 0**; `pnpm -r build` exit 0; embedded Postgres 17 run of
+workflow store integration (12), approvals integration (5), tool-approvals trace (10), runner trace
+(9) = **36 tests passed**. Shared infra `192.168.2.16` went unreachable again during the walk, so the
+ClickHouse re-check of the parent `run` span + `approval` spans remains owed; earlier live workflow
+walk evidence is in `WALK-AR-WORKFLOW-LIVE.md` (23 pre-AR-T1 spans).

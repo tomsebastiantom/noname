@@ -435,6 +435,30 @@ children point at parent envelope; run_refs child caps narrowed by agent type; t
 live chain fixture-only, cost unknown, F1 SLOs not met (SLO-F1-4 fail/SLO-F1-1 unstable, no scale
 claim), pre-existing `verify` blockers. Goal closure decision after reading current goal.
 
+### Wave 11 — 2026-12-21 (AR-T1 trace completeness; lane L78)
+
+**AR-T1 (lane L78 -> merged `c963e3d7`, tag `l78-merged`; lane tip `a3f64d04`, impl `c2484087`,
+review fix `6fc8e47c`):** E1 workflow run-level root `run` span across park/resume/cancel (atomic
+terminal write strips `__trace.spanRef` and returns ref only to the winning writer; one span per
+run); approval spans with actual approval-row UUID, provider `toolCallId` for model-parks or
+explicit `synthetic:pre-model:<tool>` marker, approved/rejected decision, real park→decision
+duration, correct parent context; top-level loop approval shares the execution run trace;
+multi-tool decisions emit spans independent of resume CAS (idempotency/fire-and-forget; enqueue
+stays CAS-gated); no new schema. Reviews: standards/spec first FAIL (cancel paths kept open ref,
+top-level orphan trace, second tool decision unspanned, type cycle/tests) → fixed `6fc8e47c`;
+both deltas PASS with documented residuals (concurrent distinct-tool CAS-noop race, replacement
+decisions, timeout expired spans, top-level pre-model separate trace, nested workflow trees).
+
+**Coordinator on merged `c963e3d7`:** `pnpm -r typecheck` 0; `pnpm agent:eval` fixture 13/13;
+full `pnpm test` **1027 files passed | 27 skipped; 7053 tests passed | 122 skipped; exit 0**;
+`pnpm -r build` exit 0. Embedded Postgres 17 run: workflow store integration 12, approvals
+integration 5, tool-approvals trace 10, runner trace 9 = **36 tests passed** (shared Postgres
+tests initially timed out because `192.168.2.16` became unreachable during the run). Host is
+unreachable again, so the live ClickHouse re-check for the new parent `run` + `approval` spans
+is owed; earlier workflow/MCP/eval live evidence stands. AR-T1 recorded BUILT (live re-check
+owed) — `WALK-AR-WORKFLOW-LIVE.md`, `ACCEPTANCE-MATRIX.md`. F1 SLOs remain failed/unstable with
+no scale claim; pre-existing `verify` blockers unchanged.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
