@@ -5,6 +5,7 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import { argsHashOf, argsPreviewOf } from "../approval-call";
 import { effectPolicyForToolCall } from "../effect-policy";
 import { sanitizeModelErrorMessage } from "./gateway";
+import { executeResumedParkedBatch } from "./resume-batch";
 import {
   cloneTranscript,
   initialTranscript,
@@ -118,6 +119,18 @@ export interface LoopApprovalRequiredCall {
   args: unknown;
   argsPreview: Record<string, unknown>;
   effect: "external_effect" | "live_write";
+}
+
+/**
+ * A decided concrete call read from the durable approval claim on resume. Binding is by provider
+ * `toolCallId` AND `argsHash`, and the decision is consumed once in this execution.
+ */
+export interface LoopApprovalDecision {
+  itemId: string;
+  tool: string;
+  toolCallId: string;
+  argsHash: string;
+  decision: "approved" | "rejected" | "expired";
 }
 
 export type HookStage =
@@ -273,6 +286,10 @@ export interface AgentLoopOptions {
   checkKillSwitch?: () => Promise<{ stop: boolean; reason?: string } | null | undefined>;
   checkGrant?: () => Promise<{ ok: boolean; reason?: string }>;
   budget?: LoopBudget;
+  /** AR-AA1 resume: the parked model batch (last assistant message's tool_calls) to execute now. */
+  resumedToolCalls?: readonly ToolCall[];
+  /** AR-AA1 resume: persisted decisions bound to this batch's provider toolCallIds. */
+  approvalDecisions?: readonly LoopApprovalDecision[];
   tracer?: AgentLoopTracer;
   abortSignal?: AbortSignal;
   now?: () => number;
@@ -552,7 +569,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
 
   let transcript = initialTranscript({
     ...(options.system ? { system: options.system } : {}),
-    prompt: options.prompt,
+    // Resume: the continuation prompt is appended AFTER the parked batch's tool results so the
+    // transcript order is assistant(tool_calls) -> tool(result) -> user(continuation).
+    ...(options.resumedToolCalls?.length ? {} : { prompt: options.prompt }),
     ...(options.history ? { history: options.history } : {}),
   });
   let currentModelSpec = options.modelSpec;
@@ -560,6 +579,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   let stepsUsed = 0;
   let iterations = 0;
   let toolCallsUsed = 0;
+  const approvalDecisions = [...(options.approvalDecisions ?? [])];
+  let resumedBatchExecuted = false;
   let outputRepairsUsed = 0;
   let truncated = false;
   let pendingRepair = false;
@@ -1135,10 +1156,46 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         );
       }
       if (policy === "approval") {
-        // Guarded effects never execute inside the loop: the batch pre-flight parks the whole
-        // batch and the executor executes approved items from the persisted args/transcript on
-        // resume. Reaching here means a caller bypassed that park.
-        throw new LoopStopError("approval_required", `Tool "${tool.name}" requires approval`);
+        // A guarded call executes only when this execution owns a durable decision bound to this
+        // exact provider toolCallId AND argsHash. Without it the batch parks; a mismatch is never
+        // treated as approval. The decision is consumed once.
+        const argsHash = argsHashOf(validatedArgs.value);
+        const index = approvalDecisions.findIndex(
+          (decision) => decision.toolCallId === call.toolCallId,
+        );
+        const decision = index >= 0 ? approvalDecisions[index] : undefined;
+        if (!decision) {
+          throw new LoopStopError("approval_required", `Tool "${tool.name}" requires approval`);
+        }
+        if (decision.tool !== tool.name || decision.argsHash !== argsHash) {
+          throw new LoopStopError(
+            "approval_required",
+            `Approval decision does not match call ${call.toolCallId}`,
+          );
+        }
+        approvalDecisions.splice(index, 1);
+        if (decision.decision !== "approved") {
+          const outcome: LoopToolOutcome = {
+            kind: "denied",
+            result: {
+              allowed: false,
+              denied: true,
+              reason: "approval_rejected",
+              tool: tool.name,
+              toolCallId: call.toolCallId,
+              argsHash,
+              approvalItemId: decision.itemId,
+              ...(decision.decision === "expired" ? { expired: true } : {}),
+            },
+          };
+          return finish(
+            record("denied", outcome, {
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              result: outcome.result,
+            }),
+          );
+        }
       }
 
       await guardBeforeCall();
@@ -1392,6 +1449,36 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       // before-run blocked: no model call, no tokens, no tools.
     } else {
       for (;;) {
+        if (!resumedBatchExecuted) {
+          resumedBatchExecuted = true;
+          if (options.resumedToolCalls?.length) {
+            // AR-AA1 resume: execute the parked model batch through the normal tool path (spans,
+            // hooks, guards, action ceiling, authority) before the next model call. Every
+            // tool_call in the parked assistant message gets its result in order; the continuation
+            // prompt is appended AFTER those tool results.
+            const outcome = await executeResumedParkedBatch({
+              calls: options.resumedToolCalls,
+              maxToolCalls: options.maxToolCalls,
+              toolCallsUsed,
+              executeBatch,
+            });
+            // Decisions belong to the parked batch only; never leave them available to later calls.
+            approvalDecisions.length = 0;
+            if (outcome.kind === "ok") {
+              toolCallsUsed = outcome.toolCallsUsed;
+              transcript.push(message("user", options.prompt));
+            } else if (outcome.kind === "limit") {
+              stopCause = "stop_condition";
+              stopReason = `The run reached its tool-call limit (${options.maxToolCalls})`;
+              runError = { type: "stop_condition", message: stopReason };
+              break;
+            } else {
+              await failFill(outcome.cause);
+              break;
+            }
+          }
+          approvalDecisions.length = 0;
+        }
         if (stepsUsed >= options.maxSteps && !pendingRepair && !reentry) {
           stopCause = "max_steps";
           stopReason = `The run reached its step limit (${options.maxSteps})`;

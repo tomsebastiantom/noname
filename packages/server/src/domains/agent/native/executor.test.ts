@@ -705,6 +705,97 @@ describe("AR-C1 native executor", () => {
     expect(claimResume).toHaveBeenCalledTimes(2);
   });
 
+  it("answers every tool_call of a parked mixed batch in order (auto sibling + guarded effect)", async () => {
+    const analyticsQuery = vi.fn(async () => []);
+    const analyticsAggregate = vi.fn(async () => []);
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const patchArgs = { layoutDocumentId: "doc-1", spec: { root: "root" } };
+    const nangoArgs = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              toolCallId: "call_read",
+              toolName: "readAnalytics",
+              args: { limit: 5 },
+            },
+            {
+              type: "tool_call",
+              toolCallId: "call_patch",
+              toolName: "patchLayoutDraft",
+              args: patchArgs,
+            },
+            {
+              type: "tool_call",
+              toolCallId: "call_nango",
+              toolName: "nango_trigger",
+              args: nangoArgs,
+            },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "patchLayoutDraft",
+          toolCallId: "call_patch",
+          args: patchArgs,
+          argsHash: argsHashOf(patchArgs),
+          decision: "rejected",
+          effect: "live_write",
+        },
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_nango",
+          args: nangoArgs,
+          argsHash: argsHashOf(nangoArgs),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const gateway = gatewayScript([{ text: "done" }]);
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        analytics: { query: analyticsQuery, aggregate: analyticsAggregate } as never,
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+      }),
+    );
+    await executor.execute("org-1", "orchestrate", "read and patch", {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: null,
+      allowedTools: ["readAnalytics", "patchLayoutDraft", "nango_trigger"],
+      actorGrant: {
+        permissions: [
+          PERMISSIONS.ANALYTICS_VIEW,
+          PERMISSIONS.LAYOUT_DRAFT_WRITE,
+          PERMISSIONS.INTEGRATIONS_MANAGE,
+        ],
+      },
+    });
+    expect(analyticsQuery).toHaveBeenCalled();
+    expect(trigger).toHaveBeenCalledTimes(1);
+    // The next model request contains a tool result for EVERY tool_call in the parked batch.
+    const toolMessage = gateway.requests[0]?.messages.find((entry) => entry.role === "tool");
+    const resultIds = (toolMessage?.content ?? [])
+      .filter((part) => part.type === "tool_result")
+      .map((part) => (part as { toolCallId: string }).toolCallId);
+    expect(resultIds).toEqual(["call_read", "call_patch", "call_nango"]);
+    const messages = gateway.requests[0]?.messages ?? [];
+    const assistantIndex = messages.findIndex(
+      (entry) =>
+        entry.role === "assistant" && entry.content.some((part) => part.type === "tool_call"),
+    );
+    expect(assistantIndex).toBeGreaterThanOrEqual(0);
+    expect(messages[assistantIndex + 1]?.role).toBe("tool");
+    expect(messages[assistantIndex + 2]?.role).toBe("user");
+  });
+
   it("maps a mid-run budget exhaustion to the worker's typed budget failure", async () => {
     const gateway = gatewayReturning("never");
     const executor = createNativeAgentExecutor(

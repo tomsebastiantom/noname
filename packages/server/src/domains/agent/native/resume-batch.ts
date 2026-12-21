@@ -1,0 +1,32 @@
+import type { ToolCall } from "./types";
+
+/**
+ * AR-AA1: execute the parked model batch on the resumed execution's first loop iteration.
+ *
+ * Kept out of `loop.ts` so the main model loop body stays unchanged for review. The caller
+ * supplies its normal `executeBatch`, which runs every call through the loop's tool path
+ * (spans, hooks, guards, action accounting, invalid-argument/policy handling); this helper only
+ * performs the resume-specific limit and budget preflight and maps failures to loop stops.
+ */
+export type ResumedBatchOutcome =
+  | { kind: "ok"; toolCallsUsed: number }
+  | { kind: "limit"; toolCallsUsed: number }
+  | { kind: "error"; cause: unknown };
+
+export async function executeResumedParkedBatch(input: {
+  calls: readonly ToolCall[];
+  maxToolCalls: number;
+  toolCallsUsed: number;
+  executeBatch: (calls: readonly ToolCall[]) => Promise<unknown>;
+}): Promise<ResumedBatchOutcome> {
+  const calls = [...input.calls];
+  if (input.toolCallsUsed + calls.length > input.maxToolCalls) {
+    return { kind: "limit", toolCallsUsed: input.toolCallsUsed };
+  }
+  try {
+    await input.executeBatch(calls);
+    return { kind: "ok", toolCallsUsed: input.toolCallsUsed + calls.length };
+  } catch (cause) {
+    return { kind: "error", cause };
+  }
+}

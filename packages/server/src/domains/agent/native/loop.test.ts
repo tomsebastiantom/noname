@@ -502,6 +502,64 @@ describe("AR-C1 native loop", () => {
     expect(maxActive).toBe(1);
   });
 
+  it("C-4: a resumed parked batch answers every tool_call in order (auto sibling + guarded decision)", async () => {
+    const read = fakeTool("readDocument");
+    const guarded = fakeTool("patchLayoutDraft", { approval: "human", effect: "apply" });
+    const gateway = scriptedGateway([[{ text: "done" }]]);
+    const result = await runAgentLoop({
+      ...baseOptions(gateway, [read.tool, guarded.tool]),
+      prompt: "Continue after the parked batch",
+      history: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              toolCallId: "call_read",
+              toolName: "readDocument",
+              args: {},
+            },
+            {
+              type: "tool_call",
+              toolCallId: "call_patch",
+              toolName: "patchLayoutDraft",
+              args: {},
+            },
+          ],
+        },
+      ],
+      resumedToolCalls: [
+        { toolCallId: "call_read", toolName: "readDocument", args: {} },
+        { toolCallId: "call_patch", toolName: "patchLayoutDraft", args: {} },
+      ],
+      approvalDecisions: [
+        {
+          itemId: "item-1",
+          tool: "patchLayoutDraft",
+          toolCallId: "call_patch",
+          argsHash: argsHashOf({}),
+          decision: "rejected",
+        },
+      ],
+    });
+    expect(result.stopCause).toBe("model_finished");
+    expect(read.calls).toHaveLength(1);
+    expect(guarded.calls).toHaveLength(0);
+    const toolMessage = gateway.requests[0]?.messages.find((entry) => entry.role === "tool");
+    const resultIds = (toolMessage?.content ?? [])
+      .filter((part) => part.type === "tool_result")
+      .map((part) => (part as { toolCallId: string }).toolCallId);
+    expect(resultIds).toEqual(["call_read", "call_patch"]);
+    const messages = gateway.requests[0]?.messages ?? [];
+    const assistantIndex = messages.findIndex(
+      (entry) =>
+        entry.role === "assistant" && entry.content.some((part) => part.type === "tool_call"),
+    );
+    expect(assistantIndex).toBeGreaterThanOrEqual(0);
+    expect(messages[assistantIndex + 1]?.role).toBe("tool");
+    expect(messages[assistantIndex + 2]?.role).toBe("user");
+  });
+
   it("C-4: parallel read records keep the original tool-call order", async () => {
     const first = fakeTool("readDeliveries", {
       effect: "read",

@@ -75,13 +75,14 @@ export function cloneTranscript(messages: readonly CanonicalMessage[]): Canonica
 /** Build the initial transcript: system prompt (when supplied), prior user/assistant turns, prompt. */
 export function initialTranscript(input: {
   system?: string;
-  prompt: string;
+  /** Omitted on resume: the continuation prompt is appended after the parked batch results. */
+  prompt?: string;
   history?: readonly CanonicalMessage[];
 }): CanonicalMessage[] {
   const messages: CanonicalMessage[] = [];
   if (input.system?.trim()) messages.push(message("system", input.system.trim()));
   if (input.history?.length) messages.push(...cloneTranscript(input.history));
-  messages.push(message("user", input.prompt));
+  if (input.prompt !== undefined) messages.push(message("user", input.prompt));
   return messages;
 }
 
