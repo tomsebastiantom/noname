@@ -48,7 +48,7 @@ import type {
   WorkflowRunRow,
   WorkflowRunStore,
 } from "./ports";
-import { beginWorkflowRunTrace, detachWorkflowRunSpan, endWorkflowRunTrace } from "./run-trace";
+import { beginWorkflowRunTrace, endWorkflowRunTrace } from "./run-trace";
 
 /**
  * WORKFLOW P1 — `advance(run, definition)`.
@@ -884,15 +884,18 @@ async function saveTerminalRun(
   deps: Pick<AdvanceDeps, "store" | "traces">,
   terminal: WorkflowRunRow,
 ): Promise<WorkflowRunRow> {
-  const detached = detachWorkflowRunSpan(terminal.facts);
-  const saved = detached.spanRef ? { ...terminal, facts: detached.facts } : terminal;
-  await deps.store.saveRun(saved);
+  const outcome = await deps.store.saveTerminalRun(terminal);
+  if (!outcome.written || !outcome.row) {
+    // Another terminal writer (e.g. an operator cancel) won the same conditional UPDATE; its
+    // path owns the span close. Report the persisted row so the caller sees the real outcome.
+    return (await deps.store.getRun(terminal.orgId, terminal.id)) ?? terminal;
+  }
   await endWorkflowRunTrace({
     ...(deps.traces ? { traces: deps.traces } : {}),
-    run: saved,
-    ...(detached.spanRef ? { spanRef: detached.spanRef } : {}),
+    run: outcome.row,
+    ...(outcome.spanRef ? { spanRef: outcome.spanRef } : {}),
   });
-  return saved;
+  return outcome.row;
 }
 
 function followingStepId(steps: WorkflowStep[], step: WorkflowStep): string | null {

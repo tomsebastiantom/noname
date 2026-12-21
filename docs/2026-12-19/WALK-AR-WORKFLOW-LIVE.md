@@ -54,3 +54,29 @@
   span; live chain apply-then-translate remains fixture-only; demo tenant product-draft
   validation gaps noted above; F1 SLO tuning (SLO-F1-4 fail, SLO-F1-1 unstable) and final closure
   gates.
+
+## AR-T1 follow-up (lane L78 — implemented, live re-check owed)
+
+- **Workflow run root span:** one persisted `run` span (name `workflow`) per workflow run, started
+  on the first tick and closed exactly once on the terminal transition by the writer that won the
+  conditional terminal UPDATE (done / failed / cancelled; a runner finish racing an operator
+  cancel emits one span, and terminal rows no longer carry the open `__trace.spanRef`). No trace
+  store -> no span.
+- **Approval spans on this live walk:** the two-agent walk's first child park is the **pre-model**
+  guarded-tool park, which happens before any model call; there is no provider `toolCallId` yet.
+  Those approval spans therefore carry the explicit marker `synthetic:pre-model:<toolName>` with
+  `metadata.toolCallIdKind = "synthetic_pre_model"` (never a fabricated provider id). The **loop**
+  approval park path (`approvalRequired.toolCalls`) persists the provider's real `toolCallId`s and
+  is covered by fixtures/mocked-loop tests; the coordinator's live re-check should expect synthetic
+  markers for the pre-model parks it observes.
+- **Decision spans:** emitted for every decision whose tool is in the persisted
+  `output.__approvalPark`, with the real `agent_approvals.id`, decision approved/rejected,
+  park-to-decision duration and the task's run/workflow trace context. Emission is idempotent per
+  decision row (duplicate replacements and CAS no-ops emit nothing) and does not block the enqueue
+  or response. Two tools approved from one park emit two spans without needing a second park.
+- **Boundaries:** expired/timed-out approval waits have no approval row and E1 requires a UUID
+  `approvalId`, so no `expired` span is emitted (documented boundary). For a top-level task (no
+  `__workflowTrace`) a pre-model approval span is a root span because that execution has no run
+  span; the loop path shares one execution trace with its run span. Nested workflow runs still get
+  their own root trace. The ClickHouse re-check of the parent `run` span and approval spans is
+  still owed after merge; this document records the earlier live walk without them.

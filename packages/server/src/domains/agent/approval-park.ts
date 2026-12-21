@@ -7,7 +7,7 @@ import {
   type TraceSpanRef,
   type TraceStore,
 } from "../traces";
-import type { ToolApprovalDTO } from "./ports";
+import type { ApprovalParkRecord, ParkedApprovalToolCall, ToolApprovalDTO } from "./ports";
 
 /**
  * AR-T1 — persist the model tool calls a parked agent run is waiting to use.
@@ -26,23 +26,6 @@ import type { ToolApprovalDTO } from "./ports";
  */
 export const APPROVAL_PARK_OUTPUT_KEY = "__approvalPark";
 export const SYNTHETIC_PRE_MODEL_TOOL_CALL_PREFIX = "synthetic:pre-model:";
-
-export interface ParkedApprovalToolCall {
-  toolName: string;
-  toolCallId: string;
-  /** True only for the explicit pre-model marker; never a provider call id. */
-  synthetic?: boolean;
-  /** Built at park time (startedAt = parkedAt); resumed and closed at the decision. */
-  spanRef?: TraceSpanRef;
-}
-
-export interface ApprovalParkRecord {
-  /** ISO-8601 instant the run parked; the approval span's real start. */
-  parkedAt: string;
-  /** The run's trace context at park time (the approval span's parent context). */
-  trace?: TraceContext;
-  toolCalls: ParkedApprovalToolCall[];
-}
 
 /** Explicit, non-provider id for the pre-model park. Never silently passed off as a provider id. */
 export function syntheticPreModelToolCallId(toolName: string): string {
@@ -74,12 +57,20 @@ function isTraceSpanRef(value: unknown): value is TraceSpanRef {
   );
 }
 
-/** Build the persisted park record for a set of parked tool calls. Never throws. */
+/**
+ * Build the persisted park record for a set of parked tool calls. Never throws.
+ *
+ * `parentToRun: false` makes the approval span a root of its trace (no parent span): a top-level
+ * task's pre-model park has no run span in that execution, and the next execution mints its own
+ * context, so pointing at the would-be run span would orphan the approval span.
+ */
 export function createApprovalParkRecord(input: {
   orgId: string;
   /** The task's run trace context, or null when it could not be resolved. */
   trace: TraceContext | null;
   toolCalls: ReadonlyArray<{ toolName: string; toolCallId: string; synthetic?: boolean }>;
+  /** Default true: parent to the run span; false for a root approval span. */
+  parentToRun?: boolean;
   now?: Date;
 }): ApprovalParkRecord {
   const parkedAt = (input.now ?? new Date()).toISOString();
@@ -91,11 +82,14 @@ export function createApprovalParkRecord(input: {
     };
     if (!input.trace) return base;
     try {
+      const child = createChildSpanContext(input.trace);
+      const context: TraceContext =
+        input.parentToRun === false ? { ...child, parentSpanId: null } : child;
       return {
         ...base,
         spanRef: {
           orgId: input.orgId,
-          context: createChildSpanContext(input.trace),
+          context,
           kind: "approval",
           startedAt: parkedAt,
           attributes: resolveTraceAttributes(
@@ -155,19 +149,11 @@ export function readApprovalPark(
   };
 }
 
-/** Merge the park record into the task output without discarding existing output keys. */
-export function withApprovalPark(
-  output: Record<string, unknown> | null | undefined,
-  record: ApprovalParkRecord,
-): Record<string, unknown> {
-  return { ...(output ?? {}), [APPROVAL_PARK_OUTPUT_KEY]: record };
-}
-
 /**
  * Emit one E1 `approval` span per parked call of the decided tool, with the actual approval row
  * id, the parked call's real toolCallId, the decision, and the real park → decision duration.
  *
- * Observational only: every failure is swallowed and the caller's decision/resume path is never
+ * Observational only: every failure is swallowed and the caller's decision/enqueue path is never
  * affected. No persisted park record (or no trace store) means no span — never a fabricated id.
  */
 export async function emitApprovalDecisionSpans(input: {

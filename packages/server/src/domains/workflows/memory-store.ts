@@ -13,6 +13,7 @@ import type {
   WorkflowRunRow,
   WorkflowRunStore,
 } from "./ports";
+import { detachWorkflowRunSpan } from "./run-trace";
 import { readSubWorkflowLink, SUBFLOW_LINK_FACT } from "./runner";
 
 /**
@@ -379,6 +380,20 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
       runs[index] = { ...run };
     },
 
+    async saveTerminalRun(run) {
+      const index = runs.findIndex((entry) => entry.id === run.id);
+      const existing = index >= 0 ? runs[index] : undefined;
+      if (!existing || isTerminalWorkflowStatus(existing.status)) return { written: false };
+      // A claimed run is writable only by its lease holder; a reclaimed run rejects the stale writer.
+      if (run.leaseToken && existing.leaseToken !== run.leaseToken) return { written: false };
+      const detachedExisting = detachWorkflowRunSpan(existing.facts);
+      const detachedWritten = detachWorkflowRunSpan(run.facts);
+      const row = { ...run, facts: detachedWritten.facts };
+      runs[index] = row;
+      const spanRef = detachedExisting.spanRef ?? detachedWritten.spanRef;
+      return { written: true, row, ...(spanRef ? { spanRef } : {}) };
+    },
+
     async listDueRuns(now, limit) {
       return runs
         .filter(
@@ -478,7 +493,8 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
     },
     async cancelRun(orgId, id, at) {
       const entry = runs.find((candidate) => candidate.orgId === orgId && candidate.id === id);
-      if (!entry || ["done", "failed", "cancelled"].includes(entry.status)) return null;
+      if (!entry || isTerminalWorkflowStatus(entry.status)) return { written: false };
+      const detached = detachWorkflowRunSpan(entry.facts);
       entry.status = "cancelled";
       entry.currentStep = null;
       entry.nextStepAt = null;
@@ -486,7 +502,12 @@ export function createMemoryWorkflowStore(options: { now?: () => Date } = {}): W
       entry.leaseToken = null;
       entry.leaseExpiresAt = null;
       entry.finishedAt = at;
-      return entry;
+      entry.facts = detached.facts;
+      return {
+        written: true,
+        row: entry,
+        ...(detached.spanRef ? { spanRef: detached.spanRef } : {}),
+      };
     },
     async reclaimExpiredLeases(now) {
       let reclaimed = 0;

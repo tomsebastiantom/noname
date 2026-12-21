@@ -281,11 +281,77 @@ describe("AR-T1: workflow run root span", () => {
       status: "cancelled",
     });
     const terminal = (await store.getRun(ORG, started.id)) as WorkflowRunRow;
-    expect(readRunTrace(terminal.facts)?.spanRef).toBeDefined();
+    expect(readRunTrace(terminal.facts)?.spanRef).toBeUndefined();
+    expect(readRunTrace(terminal.facts)?.context.traceId).toBeDefined();
     // A second cancel is a no-op and cannot close a second span.
     const again = await service.cancelRun(ORG, ACTOR, started.id);
     expect(again.ok).toBe(false);
     await traces.flush();
     expect(observations.filter((row) => row.kind === "run")).toHaveLength(1);
+  });
+
+  it("emits one run span when a runner finish races an operator cancel", async () => {
+    let now = T0;
+    const store = createMemoryWorkflowStore({ now: () => now });
+    const { traces, observations } = createCollectingStore(() => now);
+    let serviceRef: WorkflowService | undefined;
+    let raced = false;
+    const racingStore: ReturnType<typeof createMemoryWorkflowStore> = {
+      ...store,
+      async saveTerminalRun(run) {
+        if (!raced) {
+          raced = true;
+          await serviceRef?.cancelRun(ORG, ACTOR, run.id);
+        }
+        return store.saveTerminalRun(run);
+      },
+    };
+    const service = createService(racingStore, () => now, traces);
+    serviceRef = service;
+
+    const started = await startRun(service, parkedDocument());
+    const parked = (await store.getRun(ORG, started.id)) ?? started;
+    now = new Date(T0.getTime() + 10 * MINUTE);
+    const resumed = await service.resumeRun(ORG, parked.id);
+    expect(resumed.ok).toBe(true);
+    if (resumed.ok) expect(resumed.value.run.status).toBe("cancelled");
+    await traces.flush();
+
+    const runSpans = observations.filter((row) => row.kind === "run");
+    expect(runSpans).toHaveLength(1);
+    expect(runSpans[0]?.status).toBe("cancelled");
+    const terminal = (await store.getRun(ORG, parked.id)) ?? parked;
+    expect(terminal.status).toBe("cancelled");
+    expect(readRunTrace(terminal.facts)?.spanRef).toBeUndefined();
+  });
+
+  it("strips and closes the root span when the pinned definition is missing", async () => {
+    let now = T0;
+    const base = createMemoryWorkflowStore({ now: () => now });
+    let hideDefinition = false;
+    const store: ReturnType<typeof createMemoryWorkflowStore> = {
+      ...base,
+      async getDocument(orgId, id) {
+        return hideDefinition ? null : base.getDocument(orgId, id);
+      },
+    };
+    const { traces, observations } = createCollectingStore(() => now);
+    const service = createService(store, () => now, traces);
+
+    const started = await startRun(service, parkedDocument());
+    const parked = (await base.getRun(ORG, started.id)) ?? started;
+    hideDefinition = true;
+    now = new Date(T0.getTime() + 10 * MINUTE);
+    const resumed = await service.resumeRun(ORG, parked.id);
+    expect(resumed.ok).toBe(true);
+    if (resumed.ok) expect(resumed.value.run.status).toBe("failed");
+    await traces.flush();
+
+    const runSpans = observations.filter((row) => row.kind === "run");
+    expect(runSpans).toHaveLength(1);
+    expect(runSpans[0]?.status).toBe("error");
+    expect(runSpans[0]?.error?.message).toContain("pinned definition is missing");
+    const terminal = (await base.getRun(ORG, parked.id)) ?? parked;
+    expect(readRunTrace(terminal.facts)?.spanRef).toBeUndefined();
   });
 });

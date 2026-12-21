@@ -13,13 +13,14 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
-import { APPROVAL_PARK_OUTPUT_KEY, type ApprovalParkRecord } from "../approval-park";
+import { APPROVAL_PARK_OUTPUT_KEY } from "../approval-park";
 import type { AgentDraftDTO, AgentDraftStorage } from "../draft/ports";
 import type { AgentKillSwitchDTO, AgentKillSwitchStorage } from "../kill-switch/ports";
 import type {
   AgentTaskDTO,
   AgentTaskOutcome,
   AgentTaskStorage,
+  ApprovalParkRecord,
   TaskAuditRecord,
   ToolApprovalDTO,
 } from "../ports";
@@ -355,6 +356,21 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
         .returning();
       if (!row) throw new StorageError("Failed to record tool approval");
       return mapApproval(row);
+    },
+
+    async findToolApproval(orgId, taskId, tool) {
+      const [row] = await db
+        .select()
+        .from(agentApprovals)
+        .where(
+          and(
+            eq(agentApprovals.orgId, orgId),
+            eq(agentApprovals.taskId, taskId),
+            eq(agentApprovals.tool, tool),
+          ),
+        )
+        .limit(1);
+      return row ? mapApproval(row) : null;
     },
 
     async approvedTools(orgId, taskId) {

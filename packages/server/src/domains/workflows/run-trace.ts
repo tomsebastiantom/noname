@@ -1,6 +1,6 @@
 import { noteSwallowed } from "../../platform/swallowed";
 import { createTraceContext, type TraceSpanRef, type TraceStore } from "../traces";
-import { readRunTrace, type WorkflowRunTrace, withRunTrace } from "./agent-step";
+import { RUN_TRACE_FACT, readRunTrace, type WorkflowRunTrace, withRunTrace } from "./agent-step";
 import type { WorkflowRunRow } from "./ports";
 
 /**
@@ -57,6 +57,18 @@ export function detachWorkflowRunSpan(facts: Record<string, unknown>): {
     facts: withRunTrace(facts, { context: trace.context }),
     spanRef: trace.spanRef,
   };
+}
+
+/**
+ * Validate a raw stored root-span ref returned by a store's terminal UPDATE (CTE
+ * `old.__trace->spanRef`). Undefined for a missing/invalid value — never a fabricated ref.
+ */
+export function parseStoredRunSpanRef(raw: unknown): TraceSpanRef | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const ref = raw as Record<string, unknown>;
+  if (typeof ref.context !== "object" || ref.context === null) return undefined;
+  const trace = readRunTrace({ [RUN_TRACE_FACT]: { context: ref.context, spanRef: raw } });
+  return trace?.spanRef?.kind === "run" ? trace.spanRef : undefined;
 }
 
 /** Close the run root span with the terminal row's real status and attributes. Never throws. */

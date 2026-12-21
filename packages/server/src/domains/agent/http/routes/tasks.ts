@@ -25,7 +25,7 @@ import { recordAgentApprovalDecision } from "../../../../kernel/runtime/metrics"
 import { getOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireActorPermission } from "../../../auth/http/middleware";
-import { emitApprovalDecisionSpans } from "../../approval-park";
+import { emitApprovalDecisionSpans, readApprovalPark } from "../../approval-park";
 import { withoutReservedAgentInput } from "../../input-reserved";
 import {
   AGENT_TASKS_CURSOR_KIND,
@@ -36,7 +36,7 @@ import {
   agentToolApprovalsFingerprint,
   assertAgentListCursorPosition,
 } from "../../pagination";
-import type { AgentTaskFilters, AgentTaskType } from "../../ports";
+import type { AgentTaskDTO, AgentTaskFilters, AgentTaskType } from "../../ports";
 import { boundPrompt } from "../../prompt-bounds";
 import { enqueueAgentTask } from "../../queue";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
@@ -361,6 +361,18 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     if (!guarded) {
       return c.json({ error: "tool is not approval-guarded" }, 400);
     }
+    // AR-T1 idempotency: a decision replaces the one row per (task, tool); only the first decision
+    // for a parked tool call emits its approval span (duplicates/replacements do not duplicate it).
+    let hadPriorDecision = true;
+    let priorDecisionKnown = false;
+    if (typeof taskStorage.findToolApproval === "function") {
+      try {
+        hadPriorDecision = (await taskStorage.findToolApproval(orgId, task.id, tool)) !== null;
+        priorDecisionKnown = true;
+      } catch (cause) {
+        noteSwallowed("agent.approval.decision-lookup", cause);
+      }
+    }
     const approval = await taskStorage.recordToolApproval({
       orgId,
       taskId: task.id,
@@ -375,38 +387,48 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         ? { waitSeconds: (now().getTime() - task.updatedAt.getTime()) / 1000 }
         : {}),
     });
+    const awaiting = task.status === "awaiting_approval";
+    const blocked = awaiting && wasBlockedForApproval(task, tool);
+    let resumed: AgentTaskDTO | null = null;
     // Resume the run after a decision on a guarded tool that actually blocked it. A rejection is
     // resumed too: the agent loop consumes it as an explicit `approval_rejected` terminal outcome,
     // and a later approval that corrects the row before the child reads it is still honoured (the
     // row is an upsert). Decisions for unguarded/unrelated tools, or after the task is no longer
     // parked, change nothing.
-    if (task.status === "awaiting_approval" && wasBlockedForApproval(task, tool)) {
-      const resumed = await taskStorage.resumeFromApproval(orgId, task.id);
+    if (blocked) {
+      resumed = await taskStorage.resumeFromApproval(orgId, task.id);
+    }
+    // AR-T1: emit for any decision whose tool is in the persisted park record, independent of the
+    // resume CAS (enqueue stays CAS-gated). A winning resume always emits; a later distinct tool
+    // decision on an already-resumed run emits once (no prior decision row). A CAS no-op while the
+    // row is still awaiting emits nothing — the winner owns the transition and its span.
+    const parkedTool = readApprovalPark(task.output)?.toolCalls.some(
+      (call) => call.toolName === tool,
+    );
+    const shouldEmit =
+      parkedTool === true &&
+      (resumed !== null || ((!awaiting || !blocked) && priorDecisionKnown && !hadPriorDecision));
+    if (shouldEmit) {
+      // Trace emission is observational and must never delay or block the enqueue/response.
+      void emitApprovalDecisionSpans({
+        ...(deps.traces ? { traces: deps.traces } : {}),
+        orgId,
+        task,
+        tool,
+        decision: body.decision,
+        approval,
+      }).catch((cause) => noteSwallowed("agent.approval.trace-decision-route", cause));
+    }
+    if (resumed) {
       // F1 review P1-3: the row going back to `pending` is not the same as the job existing. Enqueue it through
       // the one helper create uses, or park → approve → draft never runs (the only producer used to be create).
-      if (resumed) {
-        // AR-T1: close the E1 approval span(s) for this winning decision. Observational only —
-        // the emitted span never blocks or changes the recorded decision or the enqueue below.
-        try {
-          await emitApprovalDecisionSpans({
-            ...(deps.traces ? { traces: deps.traces } : {}),
-            orgId,
-            task,
-            tool,
-            decision: body.decision,
-            approval,
-          });
-        } catch (cause) {
-          noteSwallowed("agent.approval.trace-decision-route", cause);
-        }
-        await enqueueAgentTask({
-          id: resumed.id,
-          orgId,
-          type: resumed.type,
-          prompt: resumed.prompt,
-          input: resumed.input,
-        });
-      }
+      await enqueueAgentTask({
+        id: resumed.id,
+        orgId,
+        type: resumed.type,
+        prompt: resumed.prompt,
+        input: resumed.input,
+      });
     }
     return ok(c, parseWire(agentRouteTable.recordToolApproval.response, approval, "tool approval"));
   });

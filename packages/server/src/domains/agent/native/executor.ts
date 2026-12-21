@@ -78,48 +78,43 @@ export function resolveNativeRunTraceContext(input: {
   return createTraceContext({ runId: input.taskId, rootRunId: input.taskId });
 }
 
-/** Resolve the run trace context for park persistence without failing the run on a bad id. */
-function parkTraceContext(input: {
+/** Resolve the run trace context once per execution without failing the run on a bad id. */
+function executionTraceContext(input: {
   taskId: string;
   workflowTrace: TraceContext | null;
 }): TraceContext | null {
   try {
-    return resolveNativeRunTraceContext(input);
+    const context = resolveNativeRunTraceContext(input);
+    if (!context) {
+      noteSwallowed(
+        "agent.native.executor#trace-context-mismatch",
+        new Error("__workflowTrace runId does not match the agent task id"),
+      );
+    }
+    return context;
   } catch (cause) {
-    noteSwallowed("agent.native.executor#park-trace-context", cause);
+    // Invalid/absent ids are not a run failure; the run simply has no trace context.
+    noteSwallowed("agent.native.executor#trace-context", cause);
     return null;
   }
 }
 
 function traceTracer(input: {
   store?: TraceStore;
-  orgId: string;
-  taskId: string;
-  workflowTrace: TraceContext | null;
+  /** The run context resolved once for this execution (shared with the approval park). */
+  context: TraceContext | null;
   agentType: string | null;
   registeredAgentId: string | null;
 }): AgentLoopTracer | undefined {
-  if (!input.store) return undefined;
+  if (!input.store || !input.context) return undefined;
   try {
-    const context = resolveNativeRunTraceContext({
-      taskId: input.taskId,
-      workflowTrace: input.workflowTrace,
-    });
-    if (!context) {
-      noteSwallowed(
-        "agent.native.executor#trace-context-mismatch",
-        new Error("__workflowTrace runId does not match the agent task id"),
-      );
-      return undefined;
-    }
     return createNativeLoopTracer({
       store: input.store,
-      context,
+      context: input.context,
       agentType: input.agentType,
       registeredAgentId: input.registeredAgentId,
     });
   } catch (cause) {
-    // Invalid/absent ids are not a run failure; the run simply has no trace context.
     noteSwallowed("agent.native.executor#trace-context", cause);
     return undefined;
   }
@@ -182,6 +177,16 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
 
       const taskId = String(input.taskId ?? "unknown");
       const workflowTrace = readWorkflowTrace(input);
+      // AR-T1: resolve the run's trace context once per execution and share it between the
+      // loop tracer and the approval park, so an approval span is parented under the same run
+      // span instead of minting a second random context for the task.
+      let resolvedRunTrace: TraceContext | null | undefined;
+      const runTraceContext = (): TraceContext | null => {
+        if (resolvedRunTrace === undefined) {
+          resolvedRunTrace = executionTraceContext({ taskId, workflowTrace });
+        }
+        return resolvedRunTrace;
+      };
       const runContext = parseAgentRunContext(orgId, input);
       const inputAgentType =
         typeof input.agentType === "string" && input.agentType.trim()
@@ -277,7 +282,10 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         // explicit synthetic marker (never a fabricated provider id) plus the park-time trace ref.
         const park = createApprovalParkRecord({
           orgId,
-          trace: parkTraceContext({ taskId, workflowTrace }),
+          trace: runTraceContext(),
+          // A durable workflow carrier will have a run span later in the same trace; a top-level
+          // task's pre-model park has none, so its approval span is a root (no orphan parent).
+          parentToRun: workflowTrace !== null,
           toolCalls: blocked.map((toolName) => ({
             toolName,
             toolCallId: syntheticPreModelToolCallId(toolName),
@@ -439,9 +447,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         );
         const tracer = traceTracer({
           ...(deps.trace ? { store: deps.trace } : {}),
-          orgId,
-          taskId,
-          workflowTrace,
+          context: deps.trace ? runTraceContext() : null,
           agentType,
           registeredAgentId,
         });
@@ -519,7 +525,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
             // Loop park: the model's pending tool calls carry the provider's real toolCallIds.
             const park = createApprovalParkRecord({
               orgId,
-              trace: parkTraceContext({ taskId, workflowTrace }),
+              trace: runTraceContext(),
               toolCalls: parkedCalls.map((call) => ({
                 toolName: call.toolName,
                 toolCallId: call.toolCallId,
