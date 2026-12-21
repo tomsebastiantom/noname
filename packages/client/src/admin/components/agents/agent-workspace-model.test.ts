@@ -43,6 +43,7 @@ const START_LABELS = {
   startBlockedNoAuthorityLabel: "no authority",
   startBlockedServerReasonTemplate: "Start is unavailable: {reason}",
   startBlockedRegistryErrorLabel: "registry error",
+  startBlockedRegistryPermissionLabel: "registry permission",
   startBlockedAuthorityErrorLabel: "authority error",
 };
 
@@ -138,6 +139,7 @@ describe("start blockers", () => {
   it("explains no registered agent and ownership separately", () => {
     expect(startBlockReason("no_agent", null, START_LABELS)).toBe("no agent");
     expect(startBlockReason("not_owned", null, START_LABELS)).toBe("not owned");
+    expect(startBlockReason("registry_forbidden", null, START_LABELS)).toBe("registry permission");
     expect(startBlockReason("none", null, START_LABELS)).toBeNull();
   });
 });

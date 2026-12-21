@@ -48,6 +48,15 @@ type ResolvedStart = {
   error: string | null;
 };
 
+function isForbidden(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    (error as { status?: unknown }).status === 403
+  );
+}
+
 type RegistryPage = Awaited<ReturnType<typeof fetchRegisteredAgents>>;
 
 /**
@@ -86,25 +95,21 @@ async function findAgentCandidates(
  * the UI only projects them into a disabled explanation — it never widens what the start request can do.
  */
 async function resolveAgentStart(agentType: string): Promise<ResolvedStart> {
-  const [authorityResult, registryResult] = await Promise.allSettled([
-    fetchAgentAuthority(agentType),
-    fetchRegisteredAgents(100),
-  ]);
-  if (authorityResult.status === "rejected") {
-    const reason = message(authorityResult.reason);
+  let authority: AgentAuthoritySummaryDto;
+  try {
+    authority = await fetchAgentAuthority(agentType);
+  } catch (error) {
     return {
       authority: null,
       agent: null,
       blockCode: "authority_error",
       serverReason: null,
-      error: reason,
+      error: message(error),
     };
   }
-  const authority = authorityResult.value;
   const startReason = authority.cannot.find((entry) => entry.kind === "start")?.reason ?? null;
   let blockCode: AgentStartBlockCode = "none";
   let serverReason: string | null = null;
-  let error: string | null = null;
   let agent: RegisteredAgent | null = null;
 
   if (authority.allowedTools.length === 0) {
@@ -118,14 +123,40 @@ async function resolveAgentStart(agentType: string): Promise<ResolvedStart> {
     serverReason = startReason;
   }
 
-  if (registryResult.status === "rejected") {
-    error = message(registryResult.reason);
-    if (blockCode === "none") blockCode = "registry_error";
-  } else {
+  // A viewer who cannot propose has no start path to resolve; do not make a registry read (which requires
+  // content:draft_write) turn a legitimate reviewer into an authority error. Only a potentially startable actor
+  // needs the runnable agent.
+  if (blockCode !== "none") {
+    return { authority, agent: null, blockCode, serverReason, error: null };
+  }
+
+  let firstPage: RegistryPage;
+  try {
+    firstPage = await fetchRegisteredAgents(100);
+  } catch (error) {
+    if (isForbidden(error)) {
+      return {
+        authority,
+        agent: null,
+        blockCode: "registry_forbidden",
+        serverReason: null,
+        error: null,
+      };
+    }
+    return {
+      authority,
+      agent: null,
+      blockCode: "registry_error",
+      serverReason: null,
+      error: message(error),
+    };
+  }
+
+  try {
     const { first, owned } = await findAgentCandidates(
       agentType,
       authority.actor.userId,
-      registryResult.value,
+      firstPage,
     );
     if (owned) {
       agent = owned;
@@ -139,9 +170,26 @@ async function resolveAgentStart(agentType: string): Promise<ResolvedStart> {
     } else if (blockCode === "none") {
       blockCode = "no_agent";
     }
+  } catch (error) {
+    if (isForbidden(error)) {
+      return {
+        authority,
+        agent: null,
+        blockCode: "registry_forbidden",
+        serverReason: null,
+        error: null,
+      };
+    }
+    return {
+      authority,
+      agent: null,
+      blockCode: "registry_error",
+      serverReason: null,
+      error: message(error),
+    };
   }
 
-  return { authority, agent, blockCode, serverReason, error };
+  return { authority, agent, blockCode, serverReason, error: null };
 }
 
 async function loadRunWorkspaceState(
@@ -158,7 +206,6 @@ async function loadRunWorkspaceState(
     setState(ADMIN_STATE.agentRun.task, null);
     setState(ADMIN_STATE.agentRun.approvals, []);
     setState(ADMIN_STATE.agentRun.review, null);
-    setState(ADMIN_STATE.agentRun.applyResults, null);
   }
   setState(ADMIN_STATE.agentRun.loading, true);
   setState(ADMIN_STATE.agentRun.error, null);
@@ -378,7 +425,6 @@ export const agentWorkspaceActions = {
     if (!draftIds || draftIds.length === 0) throw new Error("Select at least one draft to apply.");
     const result = await applyAgentRunDrafts(runId, draftIds);
     await refreshLoadedSurfaces(setState, state, runId);
-    setState(ADMIN_STATE.agentRun.applyResults, result);
     const failed = result.results.find((entry) => !entry.ok);
     if (failed) throw new Error(failed.error ?? "The draft could not be applied");
   }) satisfies CatalogActionHandler,

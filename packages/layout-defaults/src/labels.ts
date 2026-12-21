@@ -1464,7 +1464,7 @@ export const agentsAdminLabels = {
   promptColumnHeader: "Prompt",
   reviewedByColumnHeader: "Reviewed by",
   tasksForbiddenLabel:
-    "Task review requires store admin or ownership of the agent linked to the task.",
+    "Run history requires store admin or ownership of the agent linked to the run.",
   viewTaskLabel: "Open run",
   budgetSectionTitle: "Agent spend",
   budgetSpendLabel: "Spent this period",
@@ -1990,6 +1990,11 @@ const agentDraftReviewBaseLabels = {
   bulkApplyCountTemplate: "Approve all & apply ({count})",
   bulkApplyDisabledLabel: "No drafts you can apply.",
   approveDisabledLabel: "You cannot approve this draft.",
+  rejectDisabledLabel: "You cannot reject this draft.",
+  approveAndApplyAriaTemplate: "Approve and apply {draft}",
+  approveOnlyAriaTemplate: "Approve {draft}",
+  applyAriaTemplate: "Apply {draft}",
+  rejectDraftAriaTemplate: "Reject {draft}",
   applyDisabledNeedsTemplate: "Apply is disabled: requires {permission}.",
   applyDisabledNotWiredLabel: "Applying this draft kind is not wired on this deployment.",
   draftAppliedMessage: "Draft applied.",
@@ -2010,14 +2015,16 @@ const agentAuthorityLineLabels = {
 
 const agentStartBlockLabels = {
   startBlockedLoadingLabel: "Checking whether you can start a run…",
-  startBlockedNoAgentLabel: "No site_builder agent is registered. Register one in Agent settings.",
+  startBlockedNoAgentLabel: "No agent of this type is registered. Register one in Agent settings.",
   startBlockedNotOwnedLabel:
-    "You can only start agents you own. This site_builder agent belongs to someone else.",
+    "You can only start agents you own. This agent belongs to someone else.",
   startBlockedNoProposalLabel: "You can read with this agent but cannot propose drafts.",
   startBlockedNoAuthorityLabel:
     "None of this agent's tools are within your permissions, so you cannot start a run.",
   startBlockedServerReasonTemplate: "Start is unavailable: {reason}",
   startBlockedRegistryErrorLabel: "Could not check the registered agents. Try again.",
+  startBlockedRegistryPermissionLabel:
+    "Listing registered agents requires content:draft_write, so a runnable agent cannot be checked.",
   startBlockedAuthorityErrorLabel: "Could not read your authority. Try again.",
 };
 
@@ -2039,9 +2046,13 @@ const agentEffectApprovalLabels = {
   rejectAllLabel: "Reject all",
   approveItemLabel: "Approve",
   rejectItemLabel: "Reject",
+  approveItemAriaTemplate: "Approve {item}",
+  rejectItemAriaTemplate: "Reject {item}",
   decidingLabel: "Recording…",
   cannotDecideLabel:
     "You cannot decide this effect. A reviewer with the effect permission must decide it.",
+  cannotDecidePartiallyLabel:
+    "Approve all / Reject all need a decision on every call. Use the per-call buttons for the calls you may decide, and request review for the rest.",
   requestReviewLabel: "Request review",
   requestReviewUnavailableLabel: "This run has no drafts to request review for yet.",
   argsPreviewLabel: "Arguments",
@@ -2130,7 +2141,6 @@ export const agentRunWorkspaceLabels = {
     "What the agent is doing, the effects it is waiting to perform, and the drafts it has proposed.",
   loadingLabel: "Loading the run…",
   errorLabel: "Could not load the run.",
-  retryLabel: "Try again",
   refreshLabel: "Refresh",
   refreshingLabel: "Refreshing…",
   backToCreateLabel: "Create another",
@@ -2172,6 +2182,8 @@ export const agentRunWorkspaceLabels = {
   requestReviewAwaitingTemplate: "Awaiting review by someone with {permission}.",
   requestReviewAwaitingGenericLabel: "Awaiting review by a reviewer with the needed permission.",
   requestReviewUnavailableLabel: "There are no drafts to request review for yet.",
+  requestReviewAutoFailedTemplate:
+    "Could not request review: {error}. Use Request review to try again.",
   applyDoneMessage: "Draft applied.",
   bulkApplyDoneMessage: "Drafts applied.",
   approvalDecisionMessage:

@@ -1,9 +1,10 @@
-import type {
-  AgentAuthoritySummaryDto,
-  AgentDraftKind,
-  AgentDraftStatus,
-  AgentRunReviewDraftDto,
-  AgentTaskStatusDto,
+import {
+  type AgentAuthoritySummaryDto,
+  type AgentDraftKind,
+  type AgentDraftStatus,
+  type AgentRunReviewDraftDto,
+  type AgentTaskStatusDto,
+  mapAgentTaskStatus,
 } from "@noname/contracts";
 
 /** The draft-kind vocabulary as a person reads it (the raw kind stays the secondary API word). */
@@ -171,6 +172,7 @@ export type AgentStartBlockCode =
   | "loading"
   | "authority_error"
   | "registry_error"
+  | "registry_forbidden"
   | "no_agent"
   | "not_owned"
   | "no_authority"
@@ -199,6 +201,7 @@ export type AgentStartReasonLabels = {
   startBlockedNoAuthorityLabel: string;
   startBlockedServerReasonTemplate: string;
   startBlockedRegistryErrorLabel: string;
+  startBlockedRegistryPermissionLabel: string;
   startBlockedAuthorityErrorLabel: string;
 };
 
@@ -227,6 +230,8 @@ export function startBlockReason(
       return labels.startBlockedServerReasonTemplate.replace("{reason}", serverReason ?? "");
     case "registry_error":
       return labels.startBlockedRegistryErrorLabel;
+    case "registry_forbidden":
+      return labels.startBlockedRegistryPermissionLabel;
     case "authority_error":
       return labels.startBlockedAuthorityErrorLabel;
     case "none":
@@ -248,19 +253,19 @@ export type AgentRunStatusLabels = {
 
 /** The shared run vocabulary as layout copy (the API's own status stays available as `title`). */
 export function runStatusLabel(status: AgentTaskStatusDto, labels: AgentRunStatusLabels): string {
-  switch (status) {
-    case "pending":
+  const runStatus = mapAgentTaskStatus(status);
+  switch (runStatus) {
+    case "queued":
       return labels.statusQueuedLabel;
     case "running":
       return labels.statusRunningLabel;
-    case "awaiting_approval":
+    case "waiting":
       return labels.statusWaitingLabel;
-    case "completed":
-    case "approved":
+    case "succeeded":
       return labels.statusSucceededLabel;
     case "failed":
       return labels.statusFailedLabel;
-    case "rejected":
+    case "cancelled":
       return labels.statusCancelledLabel;
   }
 }

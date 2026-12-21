@@ -37,6 +37,11 @@ export type AgentDraftReviewLabels = AgentDraftKindLabels &
     bulkApplyCountTemplate: string;
     bulkApplyDisabledLabel: string;
     approveDisabledLabel: string;
+    rejectDisabledLabel: string;
+    approveAndApplyAriaTemplate: string;
+    approveOnlyAriaTemplate: string;
+    applyAriaTemplate: string;
+    rejectDraftAriaTemplate: string;
     applyDisabledNeedsTemplate: string;
     applyDisabledNotWiredLabel: string;
     draftAppliedMessage: string;

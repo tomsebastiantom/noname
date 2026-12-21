@@ -311,6 +311,22 @@ describe("Create with AI launcher", () => {
     expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("no_proposal");
     expect(state[ADMIN_STATE.agentLaunch.reviewsAvailable]).toBe(true);
     expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(1);
+    expect(mocks.fetchRegisteredAgents).not.toHaveBeenCalled();
+    expect(state[ADMIN_STATE.agentLaunch.error]).toBeNull();
+  });
+
+  it("treats a forbidden registry read as a missing-permission blocker, not an authority error", async () => {
+    mocks.fetchRegisteredAgents.mockRejectedValue(
+      Object.assign(new Error("Forbidden"), { status: 403 }),
+    );
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentLauncher({}, setState);
+
+    expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("registry_forbidden");
+    expect(state[ADMIN_STATE.agentLaunch.error]).toBeNull();
+    expect(state[ADMIN_STATE.agentLaunch.reviewsAvailable]).toBe(true);
+    expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(1);
   });
 });
 
@@ -442,7 +458,7 @@ describe("effect approval decisions", () => {
 });
 
 describe("draft review actions", () => {
-  it("applies only the selected draft ids and stores per-draft results", async () => {
+  it("applies only the selected draft ids and refreshes the run review", async () => {
     const { state, setState } = harness();
     await agentWorkspaceActions.applyAgentRunDrafts(
       { runId: "run-1", draftIds: ["draft-1"] },
@@ -451,9 +467,7 @@ describe("draft review actions", () => {
     );
 
     expect(mocks.applyAgentRunDrafts).toHaveBeenCalledWith("run-1", ["draft-1"]);
-    expect(state[ADMIN_STATE.agentRun.applyResults]).toEqual({
-      results: [{ draftId: "draft-1", ok: true, draft: null, error: null }],
-    });
+    expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
   });
 
   it("reports a partial apply failure after refreshing the review", async () => {

@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { AgentDraft, AgentDraftDiff } from "../../../auth/agents";
+import type { AgentDraftDiff } from "../../../auth/agents";
 import {
-  draftActionState,
-  draftAgentLabel,
   draftChangeCounts,
   draftDiffRows,
   draftDriftState,
-  draftListDriftState,
   formatDiffValue,
 } from "./agent-draft-model";
 
@@ -28,29 +25,6 @@ function diff(overrides: Partial<AgentDraftDiff> = {}): AgentDraftDiff {
   };
 }
 
-function draft(overrides: Partial<AgentDraft> = {}): AgentDraft {
-  return {
-    id: "draft-1",
-    orgId: "org-1",
-    taskId: "task-1",
-    registeredAgentId: "agent-1",
-    agentType: "site_builder",
-    kind: "content",
-    status: "draft",
-    summary: "Add a French hero",
-    payload: {},
-    baseHash: null,
-    appliedRef: null,
-    createdBy: null,
-    approvedBy: null,
-    appliedBy: null,
-    rejectedBy: null,
-    createdAt: "2026-12-09T00:00:00.000Z",
-    updatedAt: "2026-12-09T00:00:00.000Z",
-    ...overrides,
-  };
-}
-
 describe("draftDriftState", () => {
   it("is unknown before the detail read (the list route carries no diff)", () => {
     expect(draftDriftState(null)).toBe("unknown");
@@ -61,27 +35,6 @@ describe("draftDriftState", () => {
     expect(draftDriftState(diff({ hasBase: false, baseHash: null }))).toBe("new");
     expect(draftDriftState(diff())).toBe("current");
     expect(draftDriftState(diff({ drifted: true, currentHash: "moved" }))).toBe("drifted");
-  });
-});
-
-describe("draftListDriftState (the queue row)", () => {
-  it("knows a create from the list row: a null baseHash means there is no live value to drift from", () => {
-    expect(draftListDriftState(draft({ baseHash: null }))).toBe("new");
-  });
-
-  it("does not claim a drift state the list read cannot compute", () => {
-    // DEF-WALKH-2: the list DTO carries no diff, so a row with a base hash can only say "open to inspect".
-    expect(draftListDriftState(draft({ baseHash: "base-hash" }))).toBe("unknown");
-  });
-
-  it("uses the detail diff when the row carries one, so the same function cannot contradict the review panel", () => {
-    expect(draftListDriftState(draft({ baseHash: "base-hash", diff: diff() }))).toBe("current");
-    expect(
-      draftListDriftState(draft({ baseHash: "base-hash", diff: diff({ drifted: true }) })),
-    ).toBe("drifted");
-    expect(draftListDriftState(draft({ baseHash: null, diff: diff({ hasBase: false }) }))).toBe(
-      "new",
-    );
   });
 });
 
@@ -142,57 +95,5 @@ describe("draftChangeCounts", () => {
         { path: "d", change: "changed", before: 2, after: 3 },
       ]),
     ).toEqual({ added: 1, removed: 1, changed: 2 });
-  });
-});
-
-describe("draftActionState", () => {
-  it("offers approve/reject on a pending draft, never apply", () => {
-    expect(draftActionState(draft({ status: "draft", diff: diff() }))).toEqual({
-      canApprove: true,
-      canApply: false,
-      canReject: true,
-      blockedByDrift: false,
-    });
-  });
-
-  it("offers apply only on an approved, undrifted draft", () => {
-    expect(draftActionState(draft({ status: "approved", diff: diff() }))).toEqual({
-      canApprove: false,
-      canApply: true,
-      canReject: true,
-      blockedByDrift: false,
-    });
-  });
-
-  it("names drift as the reason apply is withheld", () => {
-    expect(draftActionState(draft({ status: "approved", diff: diff({ drifted: true }) }))).toEqual({
-      canApprove: false,
-      canApply: false,
-      canReject: true,
-      blockedByDrift: true,
-    });
-  });
-
-  it("offers nothing on a draft that already left the queue", () => {
-    for (const status of ["applied", "rejected"] as const) {
-      expect(draftActionState(draft({ status }))).toEqual({
-        canApprove: false,
-        canApply: false,
-        canReject: false,
-        blockedByDrift: false,
-      });
-    }
-  });
-});
-
-describe("draftAgentLabel", () => {
-  it("uses the catalogue's label for a typed draft", () => {
-    expect(draftAgentLabel(draft({ agentType: "site_builder" }))).toBe("Site builder agent");
-    expect(draftAgentLabel(draft({ agentType: "analyst" }))).toBe("Analyst agent");
-  });
-
-  it("answers null for an untyped or unknown type, so the panel falls back to the raw id", () => {
-    expect(draftAgentLabel(draft({ agentType: null }))).toBeNull();
-    expect(draftAgentLabel(draft({ agentType: "not_a_catalogue_type" }))).toBeNull();
   });
 });

@@ -75,6 +75,7 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
 
   const [decidingKey, setDecidingKey] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
+  const [autoReviewError, setAutoReviewError] = useState<string | null>(null);
   const autoReviewRequestedRef = useRef(false);
   const { submit, error: submitError, success } = catalog;
 
@@ -119,7 +120,17 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
         action: "requestAgentRunReview",
         params: { runId, draftIds },
       })
-      .catch(() => undefined);
+      .then(() => {
+        setAutoReviewError(null);
+        // One-shot intent: drop the hand-off flag after a successful request so a later refresh cannot
+        // reinterpret it as a new request once the open request has resolved.
+        if (typeof window !== "undefined") {
+          window.history.replaceState(null, "", `/admin/agents/runs/${encodeURIComponent(runId)}`);
+        }
+      })
+      .catch((error: unknown) => {
+        setAutoReviewError(error instanceof Error ? error.message : String(error));
+      });
   }, [requestReviewOnLoad, review, runId, runSettled]);
 
   const runAction = (
@@ -258,6 +269,13 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
         <Alert>
           <AlertDescription>
             {props.draftsErrorLabel} {reviewError}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {autoReviewError && review && !review.review.requested ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {props.requestReviewAutoFailedTemplate.replace("{error}", autoReviewError)}
           </AlertDescription>
         </Alert>
       ) : null}

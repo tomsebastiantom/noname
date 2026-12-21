@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentEffectApprovalLabelProps } from "./agent-effect-labels";
 import { platformAdminManagerLabelsSchema } from "./platform-admin-manager-labels";
 import {
   contentAdminExtraLabelsSchema,
@@ -107,6 +108,11 @@ const agentDraftReviewLabelProps = {
   bulkApplyCountTemplate: z.string(),
   bulkApplyDisabledLabel: z.string(),
   approveDisabledLabel: z.string(),
+  rejectDisabledLabel: z.string(),
+  approveAndApplyAriaTemplate: z.string(),
+  approveOnlyAriaTemplate: z.string(),
+  applyAriaTemplate: z.string(),
+  rejectDraftAriaTemplate: z.string(),
   applyDisabledNeedsTemplate: z.string(),
   applyDisabledNotWiredLabel: z.string(),
   draftAppliedMessage: z.string(),
@@ -133,36 +139,8 @@ const agentStartBlockLabelProps = {
   startBlockedNoAuthorityLabel: z.string(),
   startBlockedServerReasonTemplate: z.string(),
   startBlockedRegistryErrorLabel: z.string(),
+  startBlockedRegistryPermissionLabel: z.string(),
   startBlockedAuthorityErrorLabel: z.string(),
-};
-
-export const agentEffectApprovalLabelProps = {
-  requestTitle: z.string(),
-  requestIdLabel: z.string(),
-  requestStatusPendingLabel: z.string(),
-  requestStatusPartiallyLabel: z.string(),
-  requestStatusResolvedLabel: z.string(),
-  requestStatusCancelledLabel: z.string(),
-  requestStatusExpiredLabel: z.string(),
-  effectExternalLabel: z.string(),
-  effectLiveWriteLabel: z.string(),
-  itemDecisionPendingLabel: z.string(),
-  itemDecisionApprovedLabel: z.string(),
-  itemDecisionRejectedLabel: z.string(),
-  itemDecisionExpiredLabel: z.string(),
-  approveAllLabel: z.string(),
-  rejectAllLabel: z.string(),
-  approveItemLabel: z.string(),
-  rejectItemLabel: z.string(),
-  decidingLabel: z.string(),
-  cannotDecideLabel: z.string(),
-  requestReviewLabel: z.string(),
-  requestReviewUnavailableLabel: z.string(),
-  argsPreviewLabel: z.string(),
-  toolCallLabel: z.string(),
-  argsHashLabel: z.string(),
-  targetLabel: z.string(),
-  emptyLabel: z.string(),
 };
 
 const agentRunStatusLabelProps = {
@@ -729,7 +707,6 @@ export const adminComponentSchemas = {
       ...agentRunStatusLabelProps,
       loadingLabel: z.string(),
       errorLabel: z.string(),
-      retryLabel: z.string(),
       refreshLabel: z.string(),
       refreshingLabel: z.string(),
       backToCreateLabel: z.string(),
@@ -769,6 +746,7 @@ export const adminComponentSchemas = {
       requestReviewAwaitingTemplate: z.string(),
       requestReviewAwaitingGenericLabel: z.string(),
       requestReviewUnavailableLabel: z.string(),
+      requestReviewAutoFailedTemplate: z.string(),
       applyDoneMessage: z.string(),
       bulkApplyDoneMessage: z.string(),
       approvalDecisionMessage: z.string(),

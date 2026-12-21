@@ -10,7 +10,6 @@ export type AgentRunWorkspaceLabels = AgentDraftReviewLabels &
     description: string | null;
     loadingLabel: string;
     errorLabel: string;
-    retryLabel: string;
     refreshLabel: string;
     refreshingLabel: string;
     backToCreateLabel: string;
@@ -50,6 +49,7 @@ export type AgentRunWorkspaceLabels = AgentDraftReviewLabels &
     requestReviewAwaitingTemplate: string;
     requestReviewAwaitingGenericLabel: string;
     requestReviewUnavailableLabel: string;
+    requestReviewAutoFailedTemplate: string;
     applyDoneMessage: string;
     bulkApplyDoneMessage: string;
     approvalDecisionMessage: string;

@@ -222,7 +222,6 @@ function baseState(): Record<string, unknown> {
     [ADMIN_STATE.agentRun.approvalsError]: null,
     [ADMIN_STATE.agentRun.review]: review(),
     [ADMIN_STATE.agentRun.reviewError]: null,
-    [ADMIN_STATE.agentRun.applyResults]: null,
     [ADMIN_STATE.agentRun.loading]: false,
     [ADMIN_STATE.agentRun.error]: null,
   };
@@ -460,6 +459,7 @@ describe("agent run workspace", () => {
       [ADMIN_STATE.agentRun.review]: review({
         drafts: [
           draft({
+            canApprove: false,
             canApply: false,
             applyPermission: "layout:draft_write",
           }),
@@ -471,6 +471,10 @@ describe("agent run workspace", () => {
     expect(container.textContent).toContain("You can apply: Layout ✗ (needs layout:draft_write)");
     expect(button("Approve all & apply").disabled).toBe(true);
     expect(container.textContent).toContain("Apply is disabled: requires layout:draft_write.");
+    expect(button("Approve & apply").disabled).toBe(true);
+    expect(button("Approve only").disabled).toBe(true);
+    expect(button("Reject").disabled).toBe(true);
+    expect(container.textContent).toContain("You cannot reject this draft.");
     await click("Request review");
     expect(hoisted.execute).toHaveBeenCalledWith({
       action: "requestAgentRunReview",
@@ -595,6 +599,56 @@ describe("agent run workspace", () => {
     expect(button("Request review").disabled).toBe(false);
   });
 
+  it("state 6 mixed authority: per-call buttons follow each item, while approve-all and reject-all need every call", () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.approvals]: [
+        approvalRequest({
+          canDecide: false,
+          items: [
+            { ...approvalRequest().items[0]!, canDecide: true },
+            {
+              id: "item-2",
+              requestId: "request-12345678",
+              tool: "nango_trigger",
+              toolCallId: "call_provider_2",
+              argsHash: "sha256:def",
+              argsPreview: { integrationId: "crm" },
+              effect: "external_effect",
+              decision: "pending",
+              canDecide: false,
+              reason: null,
+              decidedBy: null,
+              decidedAt: null,
+            },
+          ],
+        }),
+      ],
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    const approveHome = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Approve home"]',
+    );
+    const approveCrm = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Approve crm"]',
+    );
+    const rejectHome = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Reject home"]',
+    );
+    expect(approveHome?.disabled).toBe(false);
+    expect(rejectHome?.disabled).toBe(false);
+    expect(approveCrm?.disabled).toBe(true);
+    expect(button("Approve all").disabled).toBe(true);
+    expect(button("Reject all").disabled).toBe(true);
+    expect(container.textContent).toContain(
+      "Approve all / Reject all need a decision on every call. Use the per-call buttons for the calls you may decide, and request review for the rest.",
+    );
+    expect(container.textContent).not.toContain(
+      "You cannot decide this effect. A reviewer with the effect permission must decide it.",
+    );
+  });
+
   it("state 7: an approved draft can still be applied singly through the batch boundary", async () => {
     hoisted.state = {
       ...baseState(),
@@ -605,6 +659,7 @@ describe("agent run workspace", () => {
     render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
 
     await click("Apply");
+    expect(button("Reject").disabled).toBe(true);
     expect(hoisted.execute).toHaveBeenCalledWith({
       action: "applyAgentRunDrafts",
       params: { runId: "run-1", draftIds: ["draft-1"] },
@@ -640,9 +695,32 @@ describe("agent run workspace", () => {
     await act(async () => {
       root.render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
       await Promise.resolve();
+      await Promise.resolve();
     });
 
     expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "requestAgentRunReview",
+      params: { runId: "run-1", draftIds: ["draft-1"] },
+    });
+    expect(window.location.search).toBe("");
+  });
+
+  it("surfaces a failed automatic review request and keeps the manual retry path", async () => {
+    window.history.replaceState({}, "", "/admin/agents/runs/run-1?requestReview=1");
+    hoisted.execute.mockRejectedValueOnce(new Error("HTTP 500"));
+    await act(async () => {
+      root.render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain(
+      "Could not request review: HTTP 500. Use Request review to try again.",
+    );
+    expect(window.location.search).toBe("?requestReview=1");
+    expect(button("Request review").disabled).toBe(false);
+    await click("Request review");
+    expect(hoisted.execute).toHaveBeenLastCalledWith({
       action: "requestAgentRunReview",
       params: { runId: "run-1", draftIds: ["draft-1"] },
     });
@@ -690,10 +768,10 @@ describe("reviewer queue", () => {
     expect(container.textContent).toContain("Requested by user-1");
     expect(container.textContent).toContain("Please review");
     expect(container.textContent).toContain("You can review these drafts.");
-    const openRun = Array.from(container.querySelectorAll("button")).find(
+    const openRun = Array.from(container.querySelectorAll("a")).find(
       (candidate) => candidate.textContent?.trim() === "Open run",
     );
-    expect(openRun).toBeDefined();
+    expect(openRun?.getAttribute("href")).toBe("/admin/agents/runs/run-1");
     await click("Approve all & apply (1)");
     expect(hoisted.execute).toHaveBeenCalledWith({
       action: "applyAgentRunDrafts",

@@ -31,6 +31,9 @@ export type EffectApprovalLabels = {
   rejectItemLabel: string;
   decidingLabel: string;
   cannotDecideLabel: string;
+  cannotDecidePartiallyLabel: string;
+  approveItemAriaTemplate: string;
+  rejectItemAriaTemplate: string;
   requestReviewLabel: string;
   requestReviewUnavailableLabel: string;
   argsPreviewLabel: string;
@@ -112,7 +115,11 @@ export function EffectApprovalCard({
         const open = isOpenApprovalRequest(request);
         const pending = pendingApprovalItems(request);
         const pendingKeys = pending.map((item) => item.id);
-        const cannotDecideOpen = open && pending.some((item) => !item.canDecide);
+        const allPendingDecidable = pending.length > 0 && pending.every((item) => item.canDecide);
+        const canDecideAll = request.canDecide && allPendingDecidable;
+        const somePendingUndecidable = pending.some((item) => !item.canDecide);
+        const nonePendingDecidable = pending.length > 0 && pending.every((item) => !item.canDecide);
+        const cannotDecideAllOpen = open && pending.length > 0 && !canDecideAll;
         return (
           <Card key={request.id} className="border-amber-500/40">
             <CardHeader className="space-y-1">
@@ -132,6 +139,11 @@ export function EffectApprovalCard({
               <ul className="space-y-3">
                 {request.items.map((item) => {
                   const target = approvalItemTarget(item.argsPreview);
+                  const itemName =
+                    target ??
+                    (item.effect === "external_effect"
+                      ? labels.effectExternalLabel
+                      : labels.effectLiveWriteLabel);
                   return (
                     <li key={item.id} className="rounded-lg border p-3">
                       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -187,6 +199,7 @@ export function EffectApprovalCard({
                             type="button"
                             size="sm"
                             disabled={!item.canDecide || decidingKey !== null}
+                            aria-label={labels.approveItemAriaTemplate.replace("{item}", itemName)}
                             onClick={() =>
                               onDecide(request, {
                                 decisions: [{ itemId: item.id, decision: "approved" }],
@@ -200,6 +213,7 @@ export function EffectApprovalCard({
                             size="sm"
                             variant="outline"
                             disabled={!item.canDecide || decidingKey !== null}
+                            aria-label={labels.rejectItemAriaTemplate.replace("{item}", itemName)}
                             onClick={() =>
                               onDecide(request, {
                                 decisions: [{ itemId: item.id, decision: "rejected" }],
@@ -220,9 +234,7 @@ export function EffectApprovalCard({
                   <Button
                     type="button"
                     size="sm"
-                    disabled={
-                      !request.canDecide || pendingKeys.length === 0 || decidingKey !== null
-                    }
+                    disabled={!canDecideAll || pendingKeys.length === 0 || decidingKey !== null}
                     onClick={() => onDecide(request, { approveAll: true })}
                   >
                     {labels.approveAllLabel}
@@ -231,9 +243,7 @@ export function EffectApprovalCard({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={
-                      !request.canDecide || pendingKeys.length === 0 || decidingKey !== null
-                    }
+                    disabled={!canDecideAll || pendingKeys.length === 0 || decidingKey !== null}
                     onClick={() => onDecide(request, { rejectAll: true })}
                   >
                     {labels.rejectAllLabel}
@@ -244,9 +254,13 @@ export function EffectApprovalCard({
                 </div>
               ) : null}
 
-              {cannotDecideOpen ? (
+              {cannotDecideAllOpen ? (
                 <div className="space-y-2 rounded-md border border-dashed p-3">
-                  <p className="text-sm text-muted-foreground">{labels.cannotDecideLabel}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {nonePendingDecidable
+                      ? labels.cannotDecideLabel
+                      : labels.cannotDecidePartiallyLabel}
+                  </p>
                   {showRequestReview ? (
                     <Button
                       type="button"
@@ -260,7 +274,11 @@ export function EffectApprovalCard({
                   ) : null}
                 </div>
               ) : null}
-              {showRequestReview && cannotDecideOpen && requestReviewDisabled && onRequestReview ? (
+              {showRequestReview &&
+              cannotDecideAllOpen &&
+              somePendingUndecidable &&
+              requestReviewDisabled &&
+              onRequestReview ? (
                 <p className="text-xs text-muted-foreground">
                   {labels.requestReviewUnavailableLabel}
                 </p>

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentEffectApprovalLabelProps } from "./admin-components";
+import { agentEffectApprovalLabelProps } from "./agent-effect-labels";
 import {
   contentFieldLabelsSchema,
   mediaFieldLabelsSchema,

@@ -1,5 +1,4 @@
-import { agentCatalogueEntry } from "@noname/contracts";
-import type { AgentDraft, AgentDraftDiff, AgentDraftDiffEntry } from "../../../auth/agents";
+import type { AgentDraftDiff, AgentDraftDiffEntry } from "../../../auth/agents";
 
 /**
  * How a draft stands relative to the live value it would change.
@@ -14,19 +13,6 @@ export function draftDriftState(diff: AgentDraftDiff | null | undefined): DraftD
   if (!diff) return "unknown";
   if (!diff.hasBase) return "new";
   return diff.drifted ? "drifted" : "current";
-}
-
-/**
- * The drift state a **queue row** can honestly show.
- *
- * The list read (`GET /drafts?status=…`) carries no `diff` — comparing the base hash to live state is the detail
- * read's job — so the queue cannot name `current`/`drifted` without opening the draft. It can still tell a create
- * from an update: a row whose `baseHash` is null has no live value to drift from (`new`); every other row is
- * `unknown`, which the panel labels as "open to inspect" rather than claiming a state it did not read.
- */
-export function draftListDriftState(draft: Pick<AgentDraft, "diff" | "baseHash">): DraftDriftState {
-  if (draft.diff) return draftDriftState(draft.diff);
-  return draft.baseHash === null ? "new" : "unknown";
 }
 
 /**
@@ -72,35 +58,4 @@ export function draftChangeCounts(entries: readonly AgentDraftDiffEntry[] | null
   const counts = { added: 0, removed: 0, changed: 0 };
   for (const entry of entries ?? []) counts[entry.change] += 1;
   return counts;
-}
-
-export type DraftActionState = {
-  canApprove: boolean;
-  canApply: boolean;
-  canReject: boolean;
-  /** True when the draft is approved but the live value moved: apply would be refused with 409. */
-  blockedByDrift: boolean;
-};
-
-/**
- * Which transitions the reviewer may start from this draft's current status.
- *
- * `apply` needs `approved` (the lifecycle's own gate) and an undrifted base; offering the button on a drifted draft
- * would only reproduce the server's 409 after a click. Forcing a stale apply is deliberately absent from this surface:
- * the plan's control for a wrong-but-valid draft is a read diff, not an override button.
- */
-export function draftActionState(draft: AgentDraft): DraftActionState {
-  const drift = draftDriftState(draft.diff);
-  return {
-    canApprove: draft.status === "draft",
-    canApply: draft.status === "approved" && drift !== "drifted",
-    canReject: draft.status === "draft" || draft.status === "approved",
-    blockedByDrift: draft.status === "approved" && drift === "drifted",
-  };
-}
-
-/** The catalogue's human label for a draft's agent type; null for an untyped (legacy) registration. */
-export function draftAgentLabel(draft: AgentDraft): string | null {
-  if (!draft.agentType) return null;
-  return agentCatalogueEntry(draft.agentType)?.label ?? null;
 }

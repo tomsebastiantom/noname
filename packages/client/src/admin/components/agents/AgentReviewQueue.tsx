@@ -111,15 +111,16 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
               </p>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  navigateApp(`/admin/agents/runs/${encodeURIComponent(review.runId)}`)
-                }
-              >
-                {props.openRunLabel}
+              <Button asChild size="sm" variant="outline">
+                <a
+                  href={`/admin/agents/runs/${encodeURIComponent(review.runId)}`}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    navigateApp(`/admin/agents/runs/${encodeURIComponent(review.runId)}`);
+                  }}
+                >
+                  {props.openRunLabel}
+                </a>
               </Button>
               {review.canReview ? (
                 <span className="text-xs text-muted-foreground">{props.canReviewLabel}</span>

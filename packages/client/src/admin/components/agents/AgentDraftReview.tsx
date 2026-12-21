@@ -92,6 +92,7 @@ export function AgentDraftReview({ labels, drafts, actions }: AgentDraftReviewPr
         const applyReason = applyDisabledReason(draft, labels);
         const canApproveOnly = draft.status === "draft" && draft.canApprove;
         const canApplyApproved = draft.status === "approved" && draft.canApply;
+        const draftName = `${kindLabel}${draft.title ? ` · ${draft.title}` : ""}`;
         return (
           <Card key={draft.id}>
             <CardHeader className="space-y-2">
@@ -210,6 +211,10 @@ export function AgentDraftReview({ labels, drafts, actions }: AgentDraftReviewPr
                         type="button"
                         size="sm"
                         disabled={actions.pending || !draft.canApprove || !draft.canApply}
+                        aria-label={labels.approveAndApplyAriaTemplate.replace(
+                          "{draft}",
+                          draftName,
+                        )}
                         onClick={() => actions.onApproveAndApply(draft)}
                       >
                         {labels.approveAndApplyLabel}
@@ -219,6 +224,7 @@ export function AgentDraftReview({ labels, drafts, actions }: AgentDraftReviewPr
                         size="sm"
                         variant="outline"
                         disabled={actions.pending || !canApproveOnly}
+                        aria-label={labels.approveOnlyAriaTemplate.replace("{draft}", draftName)}
                         onClick={() => actions.onApprove(draft)}
                       >
                         {labels.approveOnlyLabel}
@@ -229,6 +235,7 @@ export function AgentDraftReview({ labels, drafts, actions }: AgentDraftReviewPr
                       type="button"
                       size="sm"
                       disabled={actions.pending || !canApplyApproved}
+                      aria-label={labels.applyAriaTemplate.replace("{draft}", draftName)}
                       onClick={() => actions.onApply(draft)}
                     >
                       {labels.applyOnlyLabel}
@@ -238,7 +245,8 @@ export function AgentDraftReview({ labels, drafts, actions }: AgentDraftReviewPr
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={actions.pending}
+                    disabled={actions.pending || !draft.canApprove}
+                    aria-label={labels.rejectDraftAriaTemplate.replace("{draft}", draftName)}
                     onClick={() => actions.onReject(draft)}
                   >
                     {labels.rejectDraftLabel}
@@ -252,6 +260,11 @@ export function AgentDraftReview({ labels, drafts, actions }: AgentDraftReviewPr
                   {draft.status === "draft" && !draft.canApprove ? (
                     <span className="text-xs text-muted-foreground">
                       {labels.approveDisabledLabel}
+                    </span>
+                  ) : null}
+                  {!draft.canApprove ? (
+                    <span className="text-xs text-muted-foreground">
+                      {labels.rejectDisabledLabel}
                     </span>
                   ) : null}
                 </div>

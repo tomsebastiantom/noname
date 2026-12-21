@@ -346,7 +346,6 @@ export const ADMIN_STATE = {
     approvalsError: "/admin/agent-run/approvalsError",
     review: "/admin/agent-run/review",
     reviewError: "/admin/agent-run/reviewError",
-    applyResults: "/admin/agent-run/applyResults",
     loading: "/admin/agent-run/loading",
     error: "/admin/agent-run/error",
   },
