@@ -1433,6 +1433,10 @@ export const agentsAdminLabels = {
   slugPlaceholder: "copy-assistant",
   labelLabel: "Display name",
   labelPlaceholder: "Copy assistant",
+  agentTypeLabel: "Agent type",
+  agentTypePlaceholder: "The catalogue type caps what this agent may propose and read.",
+  agentTypeUntypedLabel: "Untyped (legacy)",
+  agentTypeColumnHeader: "Agent type",
   registerLabel: "Register agent",
   registeringLabel: "Registering…",
   registerSuccessMessage: "Agent registered.",
@@ -1449,12 +1453,9 @@ export const agentsAdminLabels = {
   folderSelectLabel: "Folder",
   emptyRegistryMessage: "No agents yet — register one above.",
   tasksSectionTitle: "Agent tasks",
-  tasksSectionDescription: "Review completed agent work before it goes live.",
+  tasksSectionDescription:
+    "Run history for this inventory. Open a run to review its drafts and any effect approvals.",
   emptyTasksMessage: "No agent tasks yet.",
-  approveLabel: "Approve",
-  rejectLabel: "Reject",
-  taskApprovedMessage: "Task approved.",
-  taskRejectedMessage: "Task rejected.",
   slugColumnHeader: "Slug",
   labelColumnHeader: "Name",
   ownerColumnHeader: "Owner",
@@ -1463,32 +1464,8 @@ export const agentsAdminLabels = {
   promptColumnHeader: "Prompt",
   reviewedByColumnHeader: "Reviewed by",
   tasksForbiddenLabel:
-    "Task review requires store admin or ownership of the agent linked to the task.",
-  createTaskSectionTitle: "Run orchestrate task",
-  createTaskSectionDescription:
-    "Example: “Summarize last week’s signups and draft a hero layout.” The agent runs analytics → layout/content drafts; you approve before publish.",
-  taskPromptLabel: "Prompt",
-  taskPromptPlaceholder: "Summarize last week's signups and draft a hero layout",
-  taskAgentLabel: "Agent",
-  createTaskLabel: "Run task",
-  creatingTaskLabel: "Starting…",
-  createTaskSuccessMessage: "Task queued.",
-  viewTaskLabel: "View",
-  stepsSectionTitle: "Steps",
-  artifactsSectionTitle: "Artifacts",
-  runSummaryLabel: "Summary",
-  noArtifactsMessage: "No drafts were created.",
-  closeTaskLabel: "Close",
-  stepStatusOkLabel: "ok",
-  stepStatusDeniedLabel: "denied",
-  stepStatusErrorLabel: "error",
-  runningTaskLabel: "Task is running — refreshing every few seconds…",
-  approvalsSectionTitle: "Tool approvals",
-  approveToolLabel: "Approve",
-  rejectToolLabel: "Reject",
-  approvedToolLabel: "Approved",
-  rejectedToolLabel: "Rejected",
-  awaitingApprovalLabel: "This tool needs a person's decision before the run may use it.",
+    "Run history requires store admin or ownership of the agent linked to the run.",
+  viewTaskLabel: "Open run",
   budgetSectionTitle: "Agent spend",
   budgetSpendLabel: "Spent this period",
   budgetBudgetLabel: "Monthly budget (tokens)",
@@ -1501,7 +1478,7 @@ export const agentsAdminLabels = {
   budgetSavedLabel: "Budget saved",
   // F4 G7: the two sibling panels under this surface. They are linked from here because neither is its own sidebar
   // item (the nav id stays `agents`) — a URL-only panel nobody can reach is not a review surface.
-  reviewPanelLinkLabel: "Review drafts and tool approvals →",
+  reviewPanelLinkLabel: "Review queue →",
   policyPanelLinkLabel: "Per-agent policy and kill switches →",
 };
 
@@ -1956,72 +1933,289 @@ export const workflowsAdminLabels = {
   eventContinuationFallbackLabel: "the next sweep",
 };
 
-/** F4 G7 draft review panel (`AgentDraftsAdmin`) — all copy carried by the layout spec. */
-export const agentDraftsAdminLabels = {
-  title: "Agent drafts",
-  description:
-    "Every change an agent proposed, with the structural diff against live state. Approve, then apply — a drifted draft is refused instead of overwriting someone else's edit.",
-  loadingLabel: "Loading draft reviews…",
-  previousLabel: "Previous",
-  nextLabel: "Next",
-  forbiddenLabel: "Draft review requires a draft-writing, runtime or agent-management permission.",
-  draftsSectionTitle: "Pending drafts",
-  draftsSectionDescription:
-    "Drafts awaiting a person: `draft` needs approve or reject, `approved` still needs apply.",
-  emptyDraftsLabel: "No drafts are waiting for a review.",
-  agentColumnHeader: "Agent",
-  kindColumnHeader: "Kind",
-  statusColumnHeader: "Status",
-  driftColumnHeader: "Base",
-  // The summary sentence and the proposal timestamp are what these two columns actually render (walk-h:
-  // "Change" headed the sentence and "Proposed" the created-at, which read as two other columns).
-  summaryColumnHeader: "Summary",
-  createdColumnHeader: "Created",
-  reviewLabel: "Review",
-  closeDraftLabel: "Close review",
-  driftNewLabel: "New",
-  driftCurrentLabel: "Current",
-  driftDriftedLabel: "Drifted",
-  // The list route carries no `diff`, so it cannot compare the base hash to live state. The old copy ("Unread",
-  // copy-pasted from the inbox filter) claimed an inbox fact; this says what the reviewer must do to learn the state.
-  driftUnknownLabel: "Open to inspect",
-  reviewSectionTitle: "Structural diff",
-  baseHashLabel: "Base hash",
-  currentHashLabel: "Live hash",
-  noBaseLabel: "No live value",
-  diffTruncatedLabel: "The diff is longer than the review cap; the payload itself is complete.",
-  noDiffLabel: "No diff is available for this draft.",
-  diffPathColumnHeader: "Path",
-  diffChangeColumnHeader: "Change",
-  diffBeforeColumnHeader: "Live",
-  diffAfterColumnHeader: "Draft",
-  changeAddedLabel: "added",
-  changeRemovedLabel: "removed",
-  changeChangedLabel: "changed",
-  approveDraftLabel: "Approve draft",
-  applyDraftLabel: "Apply draft",
-  rejectDraftLabel: "Reject draft",
-  draftApprovedMessage: "Draft approved. Apply is a separate step.",
-  draftAppliedMessage: "Draft applied through the human write path.",
-  draftRejectedMessage: "Draft rejected.",
-  driftBlocksApplyLabel:
+/**
+ * Shared copy for the agent authority, draft-review and effect-approval surfaces (RFC §9).
+ *
+ * The kind/status words are the human vocabulary; raw tool names never appear as a primary label. The
+ * `applyAuthorityNeedsTemplate` parenthetical is appended to the authority line, while
+ * `applyDisabledNeedsTemplate` is the full sentence shown beside a disabled apply button.
+ */
+const agentDraftKindLabels = {
+  kindLayoutLabel: "Layout",
+  kindContentLabel: "Content",
+  kindAggregateTypeLabel: "Automation",
+  kindAudienceLabel: "Audience",
+  kindTemplateLabel: "Notification template",
+};
+
+const agentDraftStatusLabels = {
+  draftStatusDraftLabel: "Draft",
+  draftStatusApprovedLabel: "Approved",
+  draftStatusAppliedLabel: "Applied",
+  draftStatusRejectedLabel: "Rejected",
+};
+
+const agentDraftReviewBaseLabels = {
+  ...agentDraftKindLabels,
+  ...agentDraftStatusLabels,
+  draftsEmptyLabel: "No drafts are waiting for a review.",
+  draftTargetLabel: "Target",
+  draftLocaleLabel: "Locale",
+  draftValidationLabel: "Validation",
+  draftValidatedLabel: "Valid",
+  draftInvalidLabel: "Needs review",
+  draftOperationLabel: "Operation",
+  draftDiffLabel: "Changes",
+  draftNoDiffLabel: "No diff is available for this draft.",
+  draftDiffTruncatedLabel: "The diff is longer than the review cap.",
+  draftDiffPathLabel: "Path",
+  draftDiffChangeLabel: "Change",
+  draftDiffBeforeLabel: "Live",
+  draftDiffAfterLabel: "Draft",
+  draftChangeAddedLabel: "added",
+  draftChangeRemovedLabel: "removed",
+  draftChangeChangedLabel: "changed",
+  draftDriftedLabel:
     "The live value changed after this draft was written, so apply is refused. Ask the agent to propose again.",
-  approvalsSectionTitle: "Tool approvals",
-  approvalsSectionDescription:
-    "Runs parked because a guarded tool — a proposal, a live write or an external action — needs a person's decision per run.",
-  approvalsForbiddenLabel: "This section needs content draft access:",
-  emptyApprovalsLabel: "No run is waiting for a tool decision.",
-  approvalRunLabel: "Parked run",
-  approvalToolColumnHeader: "Tool",
-  approvalDecisionColumnHeader: "Decision",
-  approveToolLabel: "Approve",
-  rejectToolLabel: "Reject",
-  toolApprovedMessage: "Decision recorded. The run resumes once nothing it needs is still blocked.",
-  toolRejectedMessage: "Decision recorded. The run stays parked while the tool is not approved.",
-  toolDecisionPendingLabel: "Waiting",
-  loadMoreApprovalsLabel: "Load more approvals",
-  runResumesLabel:
-    "Approving the last outstanding tool resumes and enqueues the run; deciding a tool against it keeps the run parked.",
+  applyAuthorityPrefix: "You can apply:",
+  applyAuthorityAllowedMark: "✓",
+  applyAuthorityDeniedMark: "✗",
+  applyAuthorityNeedsTemplate: "(needs {permission})",
+  applyAuthorityNotWiredLabel: "not wired on this deployment",
+  approveAndApplyLabel: "Approve & apply",
+  approveOnlyLabel: "Approve only",
+  applyOnlyLabel: "Apply",
+  rejectDraftLabel: "Reject",
+  bulkApplyLabel: "Approve all & apply",
+  bulkApplyCountTemplate: "Approve all & apply ({count})",
+  bulkApplyDisabledLabel: "No drafts you can apply.",
+  approveDisabledLabel: "You cannot approve this draft.",
+  rejectDisabledLabel: "You cannot reject this draft.",
+  approveAndApplyAriaTemplate: "Approve and apply {draft}",
+  approveOnlyAriaTemplate: "Approve {draft}",
+  applyAriaTemplate: "Apply {draft}",
+  rejectDraftAriaTemplate: "Reject {draft}",
+  applyDisabledNeedsTemplate: "Apply is disabled: requires {permission}.",
+  applyDisabledNotWiredLabel: "Applying this draft kind is not wired on this deployment.",
+  draftAppliedMessage: "Draft applied.",
+  draftApprovedMessage: "Draft approved. Apply is a separate step.",
+  draftRejectedMessage: "Draft rejected.",
+};
+
+const agentAuthorityLineLabels = {
+  ...agentDraftKindLabels,
+  authorityRunningAsTemplate: "Running as: {actor}",
+  authorityCanProposeLabel: "can read + propose drafts",
+  authorityReadOnlyLabel: "can read only",
+  authorityNoToolsLabel: "no tools are within your permissions",
+  authorityCannotPublishLabel: "cannot publish",
+  authorityCanApplyTemplate: "can apply {kinds}",
+  authorityCannotApplyLabel: "cannot apply drafts",
+};
+
+const agentStartBlockLabels = {
+  startBlockedLoadingLabel: "Checking whether you can start a run…",
+  startBlockedNoAgentLabel: "No agent of this type is registered. Register one in Agent settings.",
+  startBlockedNotOwnedLabel:
+    "You can only start agents you own. This agent belongs to someone else.",
+  startBlockedNoProposalLabel: "You can read with this agent but cannot propose drafts.",
+  startBlockedNoAuthorityLabel:
+    "None of this agent's tools are within your permissions, so you cannot start a run.",
+  startBlockedServerReasonTemplate: "Start is unavailable: {reason}",
+  startBlockedRegistryErrorLabel: "Could not check the registered agents. Try again.",
+  startBlockedRegistryPermissionLabel:
+    "Listing registered agents requires content:draft_write, so a runnable agent cannot be checked.",
+  startBlockedAuthorityErrorLabel: "Could not read your authority. Try again.",
+};
+
+const agentEffectApprovalLabels = {
+  requestTitle: "Effect approval",
+  requestIdLabel: "Request",
+  requestStatusPendingLabel: "Waiting",
+  requestStatusPartiallyLabel: "Partly decided",
+  requestStatusResolvedLabel: "Decided",
+  requestStatusCancelledLabel: "Cancelled",
+  requestStatusExpiredLabel: "Expired",
+  effectExternalLabel: "External action",
+  effectLiveWriteLabel: "Live write",
+  itemDecisionPendingLabel: "Waiting",
+  itemDecisionApprovedLabel: "Approved",
+  itemDecisionRejectedLabel: "Rejected",
+  itemDecisionExpiredLabel: "Expired",
+  approveAllLabel: "Approve all",
+  rejectAllLabel: "Reject all",
+  approveItemLabel: "Approve",
+  rejectItemLabel: "Reject",
+  approveItemAriaTemplate: "Approve {item}",
+  rejectItemAriaTemplate: "Reject {item}",
+  decidingLabel: "Recording…",
+  cannotDecideLabel:
+    "You cannot decide this effect. A reviewer with the effect permission must decide it.",
+  cannotDecidePartiallyLabel:
+    "Approve all / Reject all need a decision on every call. Use the per-call buttons for the calls you may decide, and request review for the rest.",
+  requestReviewLabel: "Request review",
+  requestReviewUnavailableLabel: "This run has no drafts to request review for yet.",
+  argsPreviewLabel: "Arguments",
+  toolCallLabel: "Call",
+  argsHashLabel: "Argument hash",
+  targetLabel: "Target",
+  emptyLabel: "No effect approval is waiting.",
+};
+
+const agentRunStatusLabels = {
+  statusQueuedLabel: "Queued",
+  statusRunningLabel: "Running",
+  statusWaitingLabel: "Waiting for approval",
+  statusSucceededLabel: "Succeeded",
+  statusFailedLabel: "Failed",
+  statusCancelledLabel: "Cancelled",
+};
+
+/** Copy for the main dashboard's Create with AI launcher (`AgentLauncher`, RFC §9.0). */
+export const agentLauncherLabels = {
+  ...agentAuthorityLineLabels,
+  ...agentStartBlockLabels,
+  heading: "Create with AI",
+  description:
+    "Describe what you want built. The agent proposes drafts; you review them before anything changes.",
+  quickActionLabel: "Build a landing page",
+  openComposerLabel: "Open the composer",
+  siteBuilderPrompt: "Build a landing page for a yoga studio.",
+  authorityTitle: "Your authority",
+  loadingLabel: "Checking what you can run…",
+  errorLabel: "Could not check your agent authority.",
+  retryLabel: "Try again",
+  reviewQueueLabel: "Drafts to review",
+  manageAgentsLabel: "Agent settings",
+  createHref: "/admin/agents/create",
+  reviewQueueHref: "/admin/settings/agents/review",
+  agentsSettingsHref: "/admin/settings/agents",
+};
+
+/** Copy and targets for the `/admin/agents/create` composer (`AgentCreateComposer`, RFC §9.1). */
+export const agentCreateLabels = {
+  ...agentAuthorityLineLabels,
+  ...agentStartBlockLabels,
+  title: "Create with AI",
+  description:
+    "Describe what to build. The agent proposes drafts; you review them before anything is applied.",
+  loadingLabel: "Checking your authority…",
+  errorLabel: "Could not load this composer.",
+  retryLabel: "Try again",
+  authorityTitle: "Your authority",
+  authorityCannotTitle: "Not available to you",
+  backToDashboardLabel: "← Dashboard",
+  reviewQueueLabel: "Drafts to review",
+  agentsSettingsLabel: "Agent settings",
+  promptLabel: "What should the agent build?",
+  promptPlaceholder: "Describe the page or change you want…",
+  promptHint:
+    "This prompt is the request. The agent can only propose drafts within your authority.",
+  quickActionLabel: "Build a landing page",
+  siteBuilderPrompt: "Build a landing page for a yoga studio.",
+  modeLabel: "Mode",
+  modeDraftsLabel: "Generate drafts",
+  modeDraftsHint: "Creates drafts you can review. Nothing is applied.",
+  modeRequestReviewLabel: "Generate + request review",
+  modeRequestReviewHint:
+    "Creates drafts and opens a review request for someone with the apply permission. Nothing is applied.",
+  startLabel: "Start run",
+  startingLabel: "Starting…",
+  agentLabel: "Agent",
+  startBlockedPromptLabel: "Enter what the agent should build before starting.",
+  startBlockedAgentMissingLabel:
+    "No runnable agent is available for this agent type. Register one in Agent settings.",
+  createHref: "/admin/agents/create",
+  reviewQueueHref: "/admin/settings/agents/review",
+  agentsSettingsHref: "/admin/settings/agents",
+  dashboardHref: "/admin",
+};
+
+/** Copy and targets for the `/admin/agents/runs/:runId` workspace (`AgentRunWorkspace`, RFC §9.2/§9.3). */
+export const agentRunWorkspaceLabels = {
+  ...agentDraftReviewBaseLabels,
+  ...agentEffectApprovalLabels,
+  ...agentRunStatusLabels,
+  title: "Agent run",
+  description:
+    "What the agent is doing, the effects it is waiting to perform, and the drafts it has proposed.",
+  loadingLabel: "Loading the run…",
+  errorLabel: "Could not load the run.",
+  refreshLabel: "Refresh",
+  refreshingLabel: "Refreshing…",
+  backToCreateLabel: "Create another",
+  reviewQueueLabel: "Review queue",
+  agentsSettingsLabel: "Agent settings",
+  runIdLabel: "Run",
+  promptLabel: "Request",
+  statusLabel: "Status",
+  startedAtLabel: "Started",
+  updatedAtLabel: "Updated",
+  runErrorTitle: "Run error",
+  runNotFoundLabel: "This run is not available.",
+  taskUnavailableLabel: "The run's details are not available to this account:",
+  timelineTitle: "Timeline",
+  timelineDescription: "What the agent has done so far.",
+  timelineEmptyLabel: "No steps or drafts have been recorded yet.",
+  timelineStepLabel: "Step",
+  timelineToolLabel: "Tool",
+  timelineDraftCreatedLabel: "Draft created",
+  stepStatusOkLabel: "Completed",
+  stepStatusDeniedLabel: "Denied",
+  stepStatusErrorLabel: "Failed",
+  effectApprovalTitle: "Effect approval",
+  effectApprovalDescription:
+    "A guarded action waits for a person. One decision covers the whole group and resumes the run once.",
+  approvalsErrorLabel: "Could not load effect approvals:",
+  draftsTitle: "Drafts to review",
+  draftsDescription:
+    "Proposals from this run. Applying one is your decision and runs with your own permission.",
+  draftsErrorLabel: "Could not load the drafts for this run:",
+  reviewStatusTitle: "Review status",
+  requestReviewNotRequestedLabel: "No review has been requested for this run.",
+  requestReviewLabel: "Request review",
+  requestReviewNoteLabel: "Note for reviewers (optional)",
+  requestReviewNotePlaceholder: "What should a reviewer look at?",
+  requestReviewDoneMessage: "Review requested.",
+  requestReviewRequestedTitle: "Review requested",
+  requestReviewRequestedByTemplate: "Requested by {actor} · {when}",
+  requestReviewAwaitingTemplate: "Awaiting review by someone with {permission}.",
+  requestReviewAwaitingGenericLabel: "Awaiting review by a reviewer with the needed permission.",
+  requestReviewUnavailableLabel: "There are no drafts to request review for yet.",
+  requestReviewAutoFailedTemplate:
+    "Could not request review: {error}. Use Request review to try again.",
+  applyDoneMessage: "Draft applied.",
+  bulkApplyDoneMessage: "Drafts applied.",
+  approvalDecisionMessage:
+    "Effect decision recorded. The run resumes when the group is fully decided.",
+  approvalRejectMessage: "Effect rejected. The run continues with that typed denial.",
+  createHref: "/admin/agents/create",
+  reviewQueueHref: "/admin/settings/agents/review",
+  agentsSettingsHref: "/admin/settings/agents",
+};
+
+/** Copy for the reviewer queue (`AgentReviewQueue`, `/admin/settings/agents/review`, RFC §9.4). */
+export const agentReviewQueueLabels = {
+  ...agentDraftReviewBaseLabels,
+  ...agentRunStatusLabels,
+  title: "Review queue",
+  description:
+    "Open review requests for drafts, filtered by what you can review and apply. Apply needs the draft-kind permission; review alone does not apply.",
+  loadingLabel: "Loading the review queue…",
+  errorLabel: "Could not load the review queue.",
+  retryLabel: "Try again",
+  emptyLabel: "No open review requests are waiting for you.",
+  reviewRequestTitle: "Review request",
+  runLabel: "Run",
+  requestedByTemplate: "Requested by {actor}",
+  requestedAtLabel: "Requested",
+  noteLabel: "Note",
+  openRunLabel: "Open run",
+  canReviewLabel: "You can review these drafts.",
+  applyBlockedLabel:
+    "You can review but not apply; a reviewer with the apply permission must apply them.",
+  refreshLabel: "Refresh",
+  refreshingLabel: "Refreshing…",
 };
 
 /** F4 G5/G7 policy panel (`AgentPolicyForm`) — all copy carried by the layout spec. */
@@ -2803,6 +2997,12 @@ export const visualEditorShellLabels = {
   agentArtifactsLabel: "Artifacts",
   agentApproveLabel: "Approve",
   agentRejectLabel: "Reject",
+  // RFC §9.2: contextual agent chat surfaces guarded effect calls with the same grouped card.
+  ...agentEffectApprovalLabels,
+  agentEffectApprovalTitle: "Effect approval",
+  agentEffectApprovalDescription:
+    "This run wants to perform a guarded action. You decide the concrete calls before it continues.",
+  agentStatusWaitingLabel: "Waiting for approval",
   agentPeerBadgeLabel: "agent",
   agentConsoleTitle: "Console",
   agentConsoleQueuedLabel: "Task queued…",

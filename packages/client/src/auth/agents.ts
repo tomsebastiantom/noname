@@ -1,8 +1,16 @@
 import {
+  type AgentApprovalDecisionInput,
+  type AgentApprovalDecisionResult,
+  type AgentApprovalRequestDto,
+  type AgentAuthoritySummaryDto,
   type AgentDraftKind,
   type AgentDraftStatus,
   type AgentPolicies,
   type AgentPolicy,
+  type AgentReviewQueueDto,
+  type AgentReviewRequestDto,
+  type AgentRunDraftApplyResultDto,
+  type AgentRunReviewDto,
   type AgentTaskDto,
   agentDraftDtoSchema,
   agentDraftPageSchema,
@@ -85,6 +93,8 @@ export async function fetchRegisteredAgents(
 export async function registerAgent(input: {
   slug: string;
   label?: string;
+  /** The catalogue type the agent is built from; omitted for an untyped legacy agent. */
+  agentType?: string;
 }): Promise<RegisteredAgent> {
   return apiFetchDataParsed(agentRouteTable.register.path, registeredAgentDtoSchema, {
     method: "POST",
@@ -212,48 +222,105 @@ export function parseOrchestrateOutput(
   return { summary, steps, artifacts, stoppedReason };
 }
 
-export type ToolApproval = {
-  id: string;
-  taskId: string;
-  tool: string;
-  decision: "approved" | "rejected";
-  reason: string | null;
-  actorId: string;
-  createdAt: Date;
-};
-
-/** One cursor page of a tool's decisions for one run (SRV-EX-08), newest first. */
-export async function fetchToolApprovals(
-  taskId: string,
-  limit?: number,
-  cursor?: string | null,
+/**
+ * The server-computed authority ceiling for one catalogue agent type (RFC §8.1).
+ *
+ * The start surfaces render from this answer only: can the actor propose with this agent, which draft kinds
+ * may they apply, and what does the server say is missing. No role name or hidden tool list is consulted.
+ */
+export async function fetchAgentAuthority(
+  agentType: string,
   options: { signal?: AbortSignal } = {},
-): Promise<CursorPage<ToolApproval>> {
-  const url = buildPageUrl(
-    agentRouteTable.toolApprovals.path.replace(":id", encodeURIComponent(taskId)),
-    { limit, cursor },
-  );
+): Promise<AgentAuthoritySummaryDto> {
+  const url = buildPageUrl(agentRouteTable.authority.path, {}, { agentType });
   return apiFetchDataParsed(
     url,
-    agentRouteTable.toolApprovals.response,
+    agentRouteTable.authority.response,
     options.signal ? { signal: options.signal } : {},
   );
 }
 
-/** Record a person's decision about one tool on one run. */
-export async function recordToolApproval(
+/**
+ * Pending and historical effect approvals for one run, grouped by request (RFC §8.2).
+ * The server projects `canDecide` per viewer on both the request and each item.
+ */
+export async function fetchAgentApprovalRequests(
   taskId: string,
-  input: { tool: string; decision: "approved" | "rejected"; reason?: string },
-): Promise<ToolApproval> {
+  options: { signal?: AbortSignal } = {},
+): Promise<AgentApprovalRequestDto[]> {
+  const page = await apiFetchDataParsed(
+    agentRouteTable.approvalRequests.path.replace(":id", encodeURIComponent(taskId)),
+    agentRouteTable.approvalRequests.response,
+    options.signal ? { signal: options.signal } : {},
+  );
+  return page.requests;
+}
+
+/** Decide one or all items of a grouped effect approval request; the server resumes once when complete. */
+export async function decideAgentApprovalRequest(
+  taskId: string,
+  requestId: string,
+  input: AgentApprovalDecisionInput,
+): Promise<AgentApprovalDecisionResult> {
   return apiFetchDataParsed(
-    agentRouteTable.recordToolApproval.path.replace(":id", encodeURIComponent(taskId)),
-    agentRouteTable.recordToolApproval.response,
+    agentRouteTable.decideApprovalRequest.path
+      .replace(":id", encodeURIComponent(taskId))
+      .replace(":requestId", encodeURIComponent(requestId)),
+    agentRouteTable.decideApprovalRequest.response,
     {
-      method: "PUT",
+      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
     },
   );
+}
+
+/** One run's grouped draft review with preview/diff, validation and the viewer's own action flags. */
+export async function fetchAgentRunReview(runId: string): Promise<AgentRunReviewDto> {
+  return apiFetchDataParsed(
+    agentRouteTable.runReview.path.replace(":runId", encodeURIComponent(runId)),
+    agentRouteTable.runReview.response,
+  );
+}
+
+/**
+ * Apply a batch of drafts through the human apply route. The server checks the review gate and every
+ * kind permission before touching a draft; the UI sends only the drafts the viewer may apply.
+ */
+export async function applyAgentRunDrafts(
+  runId: string,
+  draftIds: string[],
+): Promise<AgentRunDraftApplyResultDto> {
+  return apiFetchDataParsed(
+    agentRouteTable.applyRunDrafts.path.replace(":runId", encodeURIComponent(runId)),
+    agentRouteTable.applyRunDrafts.response,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draftIds }),
+    },
+  );
+}
+
+/** Open (or update) the run's review request so eligible reviewers can find the drafts in their queue. */
+export async function requestAgentRunReview(
+  runId: string,
+  input: { draftIds?: string[]; note?: string } = {},
+): Promise<AgentReviewRequestDto> {
+  return apiFetchDataParsed(
+    agentRouteTable.requestRunReview.path.replace(":runId", encodeURIComponent(runId)),
+    agentRouteTable.requestRunReview.response,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+/** The open review queue, already filtered by the viewer's review/apply gates. */
+export async function fetchAgentReviewQueue(): Promise<AgentReviewQueueDto> {
+  return apiFetchDataParsed(agentRouteTable.reviews.path, agentRouteTable.reviews.response);
 }
 
 /**

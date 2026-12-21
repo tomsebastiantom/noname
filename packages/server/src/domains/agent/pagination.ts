@@ -40,7 +40,6 @@ export interface AgentKillSwitchPageRequest {
 export const AGENT_TASKS_CURSOR_KIND = "agents.tasks";
 export const AGENT_DRAFTS_CURSOR_KIND = "agents.drafts";
 export const AGENT_REGISTRY_CURSOR_KIND = "agents.registry";
-export const AGENT_TOOL_APPROVALS_CURSOR_KIND = "agents.tool-approvals";
 export const AGENT_KILL_SWITCHES_CURSOR_KIND = "agents.kill-switches";
 export const AGENT_LIST_SORT = "createdAt:desc,id:desc";
 export const AGENT_REGISTRY_SORT = "slug:asc,id:asc";
@@ -92,14 +91,6 @@ export function agentRegistryFingerprint(filter: { ownerUserId?: string } = {}):
   });
 }
 
-/** Tool decisions are always scoped to one task, so a cursor from another run is refused as wrong query. */
-export function agentToolApprovalsFingerprint(filter: { taskId: string }): string {
-  return pageCursorFingerprint({
-    filters: { taskId: filter.taskId },
-    sort: AGENT_LIST_SORT,
-  });
-}
-
 /** Kill switches have no filters; the sort is the only binding. */
 export function agentKillSwitchesFingerprint(): string {
   return pageCursorFingerprint({ filters: {}, sort: AGENT_KILL_SWITCH_SORT });
@@ -109,9 +100,7 @@ const TIMESTAMP_CURSOR_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Validate the decoded `[timestampLiteral, uuid]` position tuple owned by the agent lists. */
-export function assertAgentListCursorPosition(
-  raw: readonly unknown[],
-): AgentListCursorPosition {
+export function assertAgentListCursorPosition(raw: readonly unknown[]): AgentListCursorPosition {
   if (
     raw.length !== 2 ||
     typeof raw[0] !== "string" ||

@@ -1,10 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  fetchAgentKillSwitches,
-  fetchRegisteredAgents,
-  fetchToolApprovals,
-} from "./agents";
+import { fetchAgentKillSwitches, fetchRegisteredAgents } from "./agents";
 
 /**
  * The client consumers of the three former array endpoints now parse the shared cursor page
@@ -27,15 +23,6 @@ const AGENT = {
   ownerUserId: "user-1",
   zitadelAgentUserId: null,
   allowedTools: [],
-  createdAt: "2026-12-05T00:00:00.000Z",
-};
-const APPROVAL = {
-  id: "00000000-0000-4000-8000-000000000002",
-  taskId: "00000000-0000-4000-8000-000000000003",
-  tool: "generateLayoutDraft",
-  decision: "approved",
-  reason: null,
-  actorId: "user-1",
   createdAt: "2026-12-05T00:00:00.000Z",
 };
 const SWITCH = {
@@ -71,20 +58,6 @@ describe("agent collection page consumers", () => {
     );
   });
 
-  it("parses a tool-approval page and binds it to the task path", async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse({ data: { items: [APPROVAL], nextCursor: null } }),
-    );
-
-    const page = await fetchToolApprovals("task-1", 10, "next");
-
-    expect(page.items[0]).toMatchObject({ id: APPROVAL.id, tool: APPROVAL.tool });
-    expect(page.nextCursor).toBeNull();
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/agents/tasks/task-1/tool-approvals?limit=10&cursor=next",
-    );
-  });
-
   it("parses the kill-switch page", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse({ data: { items: [SWITCH], nextCursor: "next-switch" } }),
@@ -98,12 +71,9 @@ describe("agent collection page consumers", () => {
     );
   });
 
-  it("refuses the removed array-shaped registry, approvals and kill-switch responses", async () => {
+  it("refuses the removed array-shaped registry and kill-switch responses", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ data: [AGENT] }));
     await expect(fetchRegisteredAgents()).rejects.toThrow(/did not match its contract/);
-
-    fetchMock.mockResolvedValueOnce(jsonResponse({ data: { approvals: [APPROVAL] } }));
-    await expect(fetchToolApprovals("task-1")).rejects.toThrow(/did not match its contract/);
 
     fetchMock.mockResolvedValueOnce(jsonResponse({ data: { switches: [SWITCH] } }));
     await expect(fetchAgentKillSwitches()).rejects.toThrow(/did not match its contract/);

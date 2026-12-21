@@ -300,41 +300,54 @@ export const ADMIN_STATE = {
     error: "/admin/agents/error",
     mintedToken: "/admin/agents/mintedToken",
     mintedTokenExpiresAt: "/admin/agents/mintedTokenExpiresAt",
-    selectedTaskId: "/admin/agents/selectedTaskId",
-    selectedTaskDetail: "/admin/agents/selectedTaskDetail",
     /** The org spend policy the agents panel edits (SRV-EX-09), and whether the last save succeeded. */
     budget: "/admin/agents/budget",
     budgetSaved: "/admin/agents/budgetSaved",
-    /** The open task's per-tool decisions (SRV-EX-08), loaded by a catalog action. */
-    taskApprovals: "/admin/agents/taskApprovals",
-    taskApprovalsNextCursor: "/admin/agents/taskApprovalsNextCursor",
-    taskApprovalsCursors: "/admin/agents/taskApprovalsCursors",
-    taskApprovalsLoading: "/admin/agents/taskApprovalsLoading",
-    taskApprovalsError: "/admin/agents/taskApprovalsError",
   },
   /**
-   * The F4 human half (L37): drafts a person reviews and the per-task tool decisions that unblock a parked run.
-   *
-   * Separate from `agents` because the review panel is its own spec-driven surface (`/admin/settings/agents/review`):
-   * it loads on its own mount, and mixing it into the registry/task state would make one panel's failure blank another.
+   * The reviewer queue (`/admin/settings/agents/review`): open review requests filtered by the viewer's gate.
+   * Separate from `agents` because the panel is its own spec-driven surface and one panel's failure must not blank
+   * another.
    */
   agentReview: {
-    drafts: "/admin/agent-review/drafts",
-    draftsNextCursor: "/admin/agent-review/draftsNextCursor",
-    /** Cursor history for the draft queue: first page is `null`, Next pushes `nextCursor`. */
-    draftsCursors: "/admin/agent-review/draftsCursors",
-    selectedDraftId: "/admin/agent-review/selectedDraftId",
-    selectedDraft: "/admin/agent-review/selectedDraft",
+    reviews: "/admin/agent-review/reviews",
     loading: "/admin/agent-review/loading",
     error: "/admin/agent-review/error",
-    approvalQueue: "/admin/agent-review/approval-queue",
-    approvalQueueNextCursor: "/admin/agent-review/approval-queue-next-cursor",
-    approvalQueueCursors: "/admin/agent-review/approval-queue-cursors",
-    approvals: "/admin/agent-review/approvals",
-    /** Per-task continuation for the decision history shown on each approval card. */
-    approvalDecisionNextCursors: "/admin/agent-review/approval-decision-next-cursors",
-    approvalsLoading: "/admin/agent-review/approvals-loading",
-    approvalsError: "/admin/agent-review/approvals-error",
+  },
+  /** The main dashboard's Create with AI launcher card: authority, runnable agent and review-queue badge. */
+  agentLaunch: {
+    authority: "/admin/agent-launch/authority",
+    agent: "/admin/agent-launch/agent",
+    blockCode: "/admin/agent-launch/blockCode",
+    serverReason: "/admin/agent-launch/serverReason",
+    reviewsCount: "/admin/agent-launch/reviewsCount",
+    reviewsAvailable: "/admin/agent-launch/reviewsAvailable",
+    loading: "/admin/agent-launch/loading",
+    error: "/admin/agent-launch/error",
+  },
+  /** The dedicated `/admin/agents/create` composer: server authority, runnable agent and start hand-off. */
+  agentCreate: {
+    agentType: "/admin/agent-create/agentType",
+    authority: "/admin/agent-create/authority",
+    agent: "/admin/agent-create/agent",
+    blockCode: "/admin/agent-create/blockCode",
+    serverReason: "/admin/agent-create/serverReason",
+    loading: "/admin/agent-create/loading",
+    error: "/admin/agent-create/error",
+    startedRunId: "/admin/agent-create/startedRunId",
+    startedRequestReview: "/admin/agent-create/startedRequestReview",
+  },
+  /** The `/admin/agents/runs/:runId` workspace: task timeline, effect approvals and grouped draft review. */
+  agentRun: {
+    runId: "/admin/agent-run/runId",
+    task: "/admin/agent-run/task",
+    taskError: "/admin/agent-run/taskError",
+    approvals: "/admin/agent-run/approvals",
+    approvalsError: "/admin/agent-run/approvalsError",
+    review: "/admin/agent-run/review",
+    reviewError: "/admin/agent-run/reviewError",
+    loading: "/admin/agent-run/loading",
+    error: "/admin/agent-run/error",
   },
   /** The per-agent policy + kill-switch surface (`/admin/settings/agents/policy`). */
   agentPolicy: {

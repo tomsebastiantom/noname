@@ -1,0 +1,810 @@
+// @vitest-environment happy-dom
+import type {
+  AgentApprovalRequestDto,
+  AgentAuthoritySummaryDto,
+  AgentReviewQueueEntry,
+  AgentRunReviewDto,
+  AgentTaskDto,
+} from "@noname/contracts";
+import {
+  adminAgentCreateSpec,
+  adminAgentReviewSpec,
+  adminAgentRunSpec,
+  adminHomeSpec,
+} from "@noname/layout-defaults/specs";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import { AgentCreateComposer } from "./AgentCreateComposer";
+import { AgentLauncher } from "./AgentLauncher";
+import { AgentReviewQueue } from "./AgentReviewQueue";
+import { AgentRunWorkspace } from "./AgentRunWorkspace";
+
+/**
+ * RFC §9.5 states rendered from their server projections. The specs are the copy source, so a label drift in the
+ * layout seed also fails these tests. The action handlers are mocked: their request shapes are covered by
+ * `core/actions/agent-workspace.test.ts`.
+ */
+const hoisted = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+  execute: vi.fn(async () => undefined),
+  set: vi.fn(),
+  navigateApp: vi.fn(),
+}));
+
+vi.mock("@json-render/react", () => ({
+  useActions: () => ({ execute: hoisted.execute }),
+  useStateValue: (path: string) => hoisted.state[path],
+  useStateStore: () => ({ set: hoisted.set, get: () => hoisted.state }),
+}));
+
+vi.mock("../../../core/components/MountAction", () => ({
+  useMountAction: () => undefined,
+}));
+
+vi.mock("../../../platform/admin-manifest", () => ({
+  useAdminManifest: () => ({
+    status: "ready",
+    manifest: {
+      routes: [{ path: "/admin/settings/agents" }, { path: "/admin/settings/agents/review" }],
+    },
+    error: null,
+  }),
+}));
+
+vi.mock("../../../platform/app-navigation", () => ({
+  navigateApp: hoisted.navigateApp,
+}));
+
+function specProps(spec: unknown, type: string): Record<string, unknown> {
+  const elements = (spec as { elements: Record<string, { type?: string; props?: unknown }> })
+    .elements;
+  const element = Object.values(elements).find((candidate) => candidate.type === type);
+  if (!element) throw new Error(`missing spec element ${type}`);
+  return element.props as Record<string, unknown>;
+}
+
+const LAUNCHER_PROPS = specProps(adminHomeSpec, "AgentLauncher");
+const CREATE_PROPS = specProps(adminAgentCreateSpec, "AgentCreateComposer");
+const RUN_PROPS = specProps(adminAgentRunSpec, "AgentRunWorkspace");
+const QUEUE_PROPS = specProps(adminAgentReviewSpec, "AgentReviewQueue");
+
+const AUTHORITY: AgentAuthoritySummaryDto = {
+  agentType: "site_builder",
+  actor: { userId: "user-1" },
+  allowedTools: ["readContentInventory", "generateLayoutDraft", "generateContentDraft"],
+  canPropose: true,
+  canApply: { layout: true, content: false },
+  cannot: [{ kind: "content", reason: "requires content:draft_write" }],
+};
+
+const AGENT = {
+  id: "agent-1",
+  orgId: "org-1",
+  slug: "site-builder",
+  label: "Site builder",
+  ownerUserId: "user-1",
+  zitadelAgentUserId: null,
+  allowedTools: ["generateLayoutDraft"],
+  agentType: "site_builder",
+  createdAt: "2026-12-21T00:00:00.000Z",
+};
+
+const TASK: AgentTaskDto = {
+  id: "run-1",
+  orgId: "org-1",
+  type: "orchestrate",
+  status: "completed",
+  prompt: "Build a landing page for a yoga studio.",
+  input: {},
+  output: null,
+  error: null,
+  model: null,
+  tokens: null,
+  heartbeatAt: null,
+  usageBudgetState: null,
+  killSwitch: null,
+  registeredAgentId: "agent-1",
+  createdBy: null,
+  approvedBy: null,
+  rejectedBy: null,
+  createdAt: "2026-12-21T10:00:00.000Z",
+  updatedAt: "2026-12-21T10:01:00.000Z",
+};
+
+type Draft = AgentRunReviewDto["drafts"][number];
+
+function draft(overrides: Partial<Draft> = {}): Draft {
+  return {
+    id: "draft-1",
+    kind: "layout",
+    operation: "create",
+    status: "draft",
+    validated: true,
+    summary: "Landing page",
+    title: "Home",
+    locale: "en-US",
+    target: "home",
+    applyPermission: "layout:draft_write",
+    canApprove: true,
+    canApply: true,
+    diff: {
+      hasBase: false,
+      baseHash: null,
+      currentHash: null,
+      drifted: false,
+      entries: [{ path: "title", change: "added", before: undefined, after: "Home" }],
+      truncated: false,
+    },
+    ...overrides,
+  };
+}
+
+function review(overrides: Partial<AgentRunReviewDto> = {}): AgentRunReviewDto {
+  return {
+    run: { id: "run-1", status: "completed" },
+    drafts: [draft()],
+    canApplyAll: true,
+    review: {
+      requested: false,
+      requestId: null,
+      status: null,
+      requestedBy: null,
+      requestedAt: null,
+      note: null,
+    },
+    ...overrides,
+  };
+}
+
+function approvalRequest(
+  overrides: Partial<AgentApprovalRequestDto> = {},
+): AgentApprovalRequestDto {
+  return {
+    id: "request-12345678",
+    taskId: "run-1",
+    runId: "run-1",
+    status: "pending",
+    createdAt: "2026-12-21T10:00:00.000Z",
+    expiresAt: null,
+    resolvedAt: null,
+    items: [
+      {
+        id: "item-1",
+        requestId: "request-12345678",
+        tool: "patchLayoutDraft",
+        toolCallId: "call_provider_1",
+        argsHash: "sha256:abc",
+        argsPreview: { templateName: "home" },
+        effect: "live_write",
+        decision: "pending",
+        canDecide: true,
+        reason: null,
+        decidedBy: null,
+        decidedAt: null,
+      },
+    ],
+    canDecide: true,
+    ...overrides,
+  };
+}
+
+let container: HTMLDivElement;
+let root: Root;
+
+function render(element: React.ReactElement): void {
+  act(() => {
+    root.render(element);
+  });
+}
+
+function button(name: string): HTMLButtonElement {
+  const found = Array.from(container.querySelectorAll("button")).find(
+    (candidate) => candidate.textContent?.trim() === name,
+  );
+  if (!found) throw new Error(`button not found: ${name}`);
+  return found;
+}
+
+async function click(name: string): Promise<void> {
+  await act(async () => {
+    button(name).click();
+    await Promise.resolve();
+  });
+}
+
+function baseState(): Record<string, unknown> {
+  return {
+    [ADMIN_STATE.agentRun.task]: TASK,
+    [ADMIN_STATE.agentRun.taskError]: null,
+    [ADMIN_STATE.agentRun.approvals]: [],
+    [ADMIN_STATE.agentRun.approvalsError]: null,
+    [ADMIN_STATE.agentRun.review]: review(),
+    [ADMIN_STATE.agentRun.reviewError]: null,
+    [ADMIN_STATE.agentRun.loading]: false,
+    [ADMIN_STATE.agentRun.error]: null,
+  };
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  hoisted.state = baseState();
+  hoisted.execute.mockClear();
+  hoisted.set.mockClear();
+  hoisted.navigateApp.mockClear();
+  window.history.replaceState({}, "", "/admin/agents/runs/run-1");
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  window.history.replaceState({}, "", "/");
+});
+
+describe("dashboard Create with AI launcher", () => {
+  function launcherState(overrides: Record<string, unknown> = {}): void {
+    hoisted.state = {
+      [ADMIN_STATE.agentLaunch.authority]: AUTHORITY,
+      [ADMIN_STATE.agentLaunch.agent]: AGENT,
+      [ADMIN_STATE.agentLaunch.blockCode]: "none",
+      [ADMIN_STATE.agentLaunch.serverReason]: null,
+      [ADMIN_STATE.agentLaunch.reviewsCount]: 2,
+      [ADMIN_STATE.agentLaunch.reviewsAvailable]: true,
+      [ADMIN_STATE.agentLaunch.loading]: false,
+      [ADMIN_STATE.agentLaunch.error]: null,
+      ...overrides,
+    };
+  }
+
+  it("shows the authority line, the prefilled landing-page deep link and the permission-filtered review count", () => {
+    launcherState();
+    render(<AgentLauncher props={LAUNCHER_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Create with AI");
+    expect(container.textContent).toContain("Running as: user-1");
+    expect(container.textContent).toContain("can read + propose drafts");
+    const quick = Array.from(container.querySelectorAll("a")).find((link) =>
+      link.textContent?.includes("Build a landing page"),
+    );
+    expect(quick?.getAttribute("href")).toContain("/admin/agents/create?agentType=site_builder");
+    expect(quick?.getAttribute("href")).toContain("yoga%20studio");
+    const reviewLink = Array.from(container.querySelectorAll("a")).find((link) =>
+      link.textContent?.includes("Drafts to review"),
+    );
+    expect(reviewLink?.getAttribute("href")).toBe("/admin/settings/agents/review");
+    expect(reviewLink?.textContent).toContain("2");
+  });
+
+  it("disables the start action with the server's exact reason when the user cannot propose", () => {
+    launcherState({
+      [ADMIN_STATE.agentLaunch.authority]: {
+        ...AUTHORITY,
+        allowedTools: [],
+        canPropose: false,
+        canApply: {},
+        cannot: [
+          { kind: "start", reason: "none of this agent's tools are within your permissions" },
+        ],
+      },
+      [ADMIN_STATE.agentLaunch.blockCode]: "no_authority",
+      [ADMIN_STATE.agentLaunch.serverReason]:
+        "none of this agent's tools are within your permissions",
+    });
+    render(<AgentLauncher props={LAUNCHER_PROPS as never} emit={() => {}} />);
+
+    expect(button("Build a landing page").disabled).toBe(true);
+    expect(container.textContent).toContain(
+      "Start is unavailable: none of this agent's tools are within your permissions",
+    );
+  });
+
+  it("still gives a reviewer without start permission the review-queue link", () => {
+    launcherState({
+      [ADMIN_STATE.agentLaunch.authority]: {
+        ...AUTHORITY,
+        allowedTools: ["readDocument"],
+        canPropose: false,
+        canApply: {},
+      },
+      [ADMIN_STATE.agentLaunch.blockCode]: "no_proposal",
+    });
+    render(<AgentLauncher props={LAUNCHER_PROPS as never} emit={() => {}} />);
+
+    expect(button("Build a landing page").disabled).toBe(true);
+    const reviewLink = Array.from(container.querySelectorAll("a")).find((link) =>
+      link.textContent?.includes("Drafts to review"),
+    );
+    expect(reviewLink?.getAttribute("href")).toBe("/admin/settings/agents/review");
+  });
+});
+
+describe("deep-link agent composer", () => {
+  function composerState(overrides: Record<string, unknown> = {}): void {
+    hoisted.state = {
+      [ADMIN_STATE.agentCreate.agentType]: "site_builder",
+      [ADMIN_STATE.agentCreate.authority]: AUTHORITY,
+      [ADMIN_STATE.agentCreate.agent]: AGENT,
+      [ADMIN_STATE.agentCreate.blockCode]: "none",
+      [ADMIN_STATE.agentCreate.serverReason]: null,
+      [ADMIN_STATE.agentCreate.loading]: false,
+      [ADMIN_STATE.agentCreate.error]: null,
+      [ADMIN_STATE.agentCreate.startedRunId]: null,
+      [ADMIN_STATE.agentCreate.startedRequestReview]: false,
+      ...overrides,
+    };
+  }
+
+  it("prefills the editable prompt from the deep link and has no per-tool checkboxes", () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+yoga+studio.",
+    );
+    composerState();
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+
+    const input = container.querySelector("#agent-create-prompt") as HTMLInputElement;
+    expect(input.value).toBe("Build a landing page for a yoga studio.");
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+    expect(container.textContent).not.toMatch(/generateLayoutDraft|patchLayoutDraft|nango_trigger/);
+    expect(container.textContent).toContain("can read + propose drafts");
+    expect(button("Start run").disabled).toBe(false);
+  });
+
+  it("disables start with the server reason when no proposal is permitted", () => {
+    window.history.replaceState({}, "", "/admin/agents/create?agentType=site_builder");
+    composerState({
+      [ADMIN_STATE.agentCreate.authority]: {
+        ...AUTHORITY,
+        allowedTools: [],
+        canPropose: false,
+        canApply: {},
+        cannot: [
+          { kind: "start", reason: "none of this agent's tools are within your permissions" },
+        ],
+      },
+      [ADMIN_STATE.agentCreate.agent]: null,
+      [ADMIN_STATE.agentCreate.blockCode]: "no_authority",
+      [ADMIN_STATE.agentCreate.serverReason]:
+        "none of this agent's tools are within your permissions",
+    });
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+
+    expect(button("Start run").disabled).toBe(true);
+    expect(container.textContent).toContain(
+      "Start is unavailable: none of this agent's tools are within your permissions",
+    );
+  });
+
+  it("submits the run with the selected agent and mode", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page.",
+    );
+    composerState();
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+
+    const reviewMode = Array.from(container.querySelectorAll('input[type="radio"]')).find(
+      (input) => (input as HTMLInputElement).value === "review",
+    ) as HTMLInputElement;
+    await act(async () => {
+      reviewMode.click();
+    });
+    await click("Start run");
+
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "startAgentRun",
+      params: {
+        agentType: "site_builder",
+        registeredAgentId: "agent-1",
+        prompt: "Build a landing page.",
+        mode: "review",
+      },
+    });
+  });
+
+  it("navigates to the run workspace on start and carries the review mode in the URL", async () => {
+    window.history.replaceState({}, "", "/admin/agents/create?agentType=site_builder");
+    composerState({
+      [ADMIN_STATE.agentCreate.startedRunId]: "run-1",
+      [ADMIN_STATE.agentCreate.startedRequestReview]: true,
+    });
+    await act(async () => {
+      root.render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+      await Promise.resolve();
+    });
+
+    expect(hoisted.navigateApp).toHaveBeenCalledWith("/admin/agents/runs/run-1?requestReview=1");
+    expect(hoisted.set).toHaveBeenCalledWith(ADMIN_STATE.agentCreate.startedRunId, null);
+  });
+});
+
+describe("agent run workspace", () => {
+  it("state 1/8: a permitted starter reviews two drafts, sees no effect approval, and bulk-applies both", async () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [
+          draft(),
+          draft({
+            id: "draft-2",
+            kind: "content",
+            applyPermission: "content:draft_write",
+            title: "Hero copy",
+            target: "home",
+          }),
+        ],
+      }),
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).not.toContain("Effect approval");
+    expect(container.textContent).toContain("You can apply: Layout ✓ · Content ✓");
+    expect(button("Approve all & apply (2)").disabled).toBe(false);
+    await click("Approve all & apply (2)");
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "applyAgentRunDrafts",
+      params: { runId: "run-1", draftIds: ["draft-1", "draft-2"] },
+    });
+  });
+
+  it("state 2: a proposal-only starter sees read-only review, disabled apply and Request review", async () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [
+          draft({
+            canApprove: false,
+            canApply: false,
+            applyPermission: "layout:draft_write",
+          }),
+        ],
+      }),
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("You can apply: Layout ✗ (needs layout:draft_write)");
+    expect(button("Approve all & apply").disabled).toBe(true);
+    expect(container.textContent).toContain("Apply is disabled: requires layout:draft_write.");
+    expect(button("Approve & apply").disabled).toBe(true);
+    expect(button("Approve only").disabled).toBe(true);
+    expect(button("Reject").disabled).toBe(true);
+    expect(container.textContent).toContain("You cannot reject this draft.");
+    await click("Request review");
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "requestAgentRunReview",
+      params: { runId: "run-1", draftIds: ["draft-1"] },
+    });
+  });
+
+  it("state 3: content applies while layout is disabled with its missing permission", async () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [
+          draft({ canApply: false, applyPermission: "layout:draft_write" }),
+          draft({
+            id: "draft-2",
+            kind: "content",
+            title: "Hero copy",
+            applyPermission: "content:draft_write",
+          }),
+        ],
+      }),
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain(
+      "You can apply: Layout ✗ (needs layout:draft_write) · Content ✓",
+    );
+    expect(container.textContent).toContain("Apply is disabled: requires layout:draft_write.");
+    expect(button("Approve all & apply (1)").disabled).toBe(false);
+    await click("Approve all & apply (1)");
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "applyAgentRunDrafts",
+      params: { runId: "run-1", draftIds: ["draft-2"] },
+    });
+  });
+
+  it("state 4: an admin with AGENT_MANAGE but no kind permission reviews but cannot apply", () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [
+          draft({
+            canApply: false,
+            applyPermission: "layout:draft_write",
+          }),
+          draft({
+            id: "draft-2",
+            kind: "content",
+            title: "Hero copy",
+            canApply: false,
+            applyPermission: "content:draft_write",
+          }),
+        ],
+      }),
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Apply is disabled: requires layout:draft_write.");
+    expect(container.textContent).toContain("Apply is disabled: requires content:draft_write.");
+    expect(button("Approve all & apply").disabled).toBe(true);
+    expect(button("Approve only").disabled).toBe(false);
+    expect(button("Reject").disabled).toBe(false);
+    expect(button("Request review").disabled).toBe(false);
+  });
+
+  it("state 6: one grouped effect card; approve-all sends one request; a viewer without permission sees a disabled group", async () => {
+    const approvals = [
+      approvalRequest({
+        items: [
+          ...approvalRequest().items,
+          {
+            id: "item-2",
+            requestId: "request-12345678",
+            tool: "nango_trigger",
+            toolCallId: "call_provider_2",
+            argsHash: "sha256:def",
+            argsPreview: { integrationId: "crm", action: "createLead" },
+            effect: "external_effect",
+            decision: "pending",
+            canDecide: true,
+            reason: null,
+            decidedBy: null,
+            decidedAt: null,
+          },
+        ],
+        canDecide: true,
+      }),
+    ];
+    hoisted.state = { ...baseState(), [ADMIN_STATE.agentRun.approvals]: approvals };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Effect approval");
+    expect(container.textContent).toContain("Live write");
+    expect(container.textContent).toContain("External action");
+    expect(container.textContent).toContain("home");
+    expect(container.textContent).toContain("crm");
+    await click("Approve all");
+    expect(hoisted.execute).toHaveBeenCalledTimes(1);
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "decideAgentApprovalRequest",
+      params: { taskId: "run-1", requestId: "request-12345678", approveAll: true },
+    });
+
+    hoisted.execute.mockClear();
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.approvals]: [
+        approvalRequest({
+          items: [{ ...approvalRequest().items[0]!, canDecide: false }],
+          canDecide: false,
+        }),
+      ],
+    };
+    act(() => root.unmount());
+    root = createRoot(container);
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    expect(button("Approve all").disabled).toBe(true);
+    expect(container.textContent).toContain(
+      "You cannot decide this effect. A reviewer with the effect permission must decide it.",
+    );
+    expect(button("Request review").disabled).toBe(false);
+  });
+
+  it("state 6 mixed authority: per-call buttons follow each item, while approve-all and reject-all need every call", () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.approvals]: [
+        approvalRequest({
+          canDecide: false,
+          items: [
+            { ...approvalRequest().items[0]!, canDecide: true },
+            {
+              id: "item-2",
+              requestId: "request-12345678",
+              tool: "nango_trigger",
+              toolCallId: "call_provider_2",
+              argsHash: "sha256:def",
+              argsPreview: { integrationId: "crm" },
+              effect: "external_effect",
+              decision: "pending",
+              canDecide: false,
+              reason: null,
+              decidedBy: null,
+              decidedAt: null,
+            },
+          ],
+        }),
+      ],
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    const approveHome = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Approve home"]',
+    );
+    const approveCrm = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Approve crm"]',
+    );
+    const rejectHome = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Reject home"]',
+    );
+    expect(approveHome?.disabled).toBe(false);
+    expect(rejectHome?.disabled).toBe(false);
+    expect(approveCrm?.disabled).toBe(true);
+    expect(button("Approve all").disabled).toBe(true);
+    expect(button("Reject all").disabled).toBe(true);
+    expect(container.textContent).toContain(
+      "Approve all / Reject all need a decision on every call. Use the per-call buttons for the calls you may decide, and request review for the rest.",
+    );
+    expect(container.textContent).not.toContain(
+      "You cannot decide this effect. A reviewer with the effect permission must decide it.",
+    );
+  });
+
+  it("state 7: an approved draft can still be applied singly through the batch boundary", async () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [draft({ status: "approved", canApprove: false })],
+      }),
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    await click("Apply");
+    expect(button("Reject").disabled).toBe(true);
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "applyAgentRunDrafts",
+      params: { runId: "run-1", draftIds: ["draft-1"] },
+    });
+  });
+
+  it("shows the requested-review state with the permission a reviewer needs", () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [draft({ canApply: false, applyPermission: "layout:draft_write" })],
+        review: {
+          requested: true,
+          requestId: "review-1",
+          status: "open",
+          requestedBy: "reviewer-2",
+          requestedAt: "2026-12-21T10:05:00.000Z",
+          note: "Please check the hero copy",
+        },
+      }),
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Review requested");
+    expect(container.textContent).toContain("Requested by reviewer-2");
+    expect(container.textContent).toContain("Please check the hero copy");
+    expect(container.textContent).toContain("Awaiting review by someone with layout:draft_write.");
+    expect(container.querySelector("#agent-run-review-note")).toBeNull();
+  });
+
+  it("opens the review request once the run settles when the composer asked for review", async () => {
+    window.history.replaceState({}, "", "/admin/agents/runs/run-1?requestReview=1");
+    await act(async () => {
+      root.render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "requestAgentRunReview",
+      params: { runId: "run-1", draftIds: ["draft-1"] },
+    });
+    expect(window.location.search).toBe("");
+  });
+
+  it("surfaces a failed automatic review request and keeps the manual retry path", async () => {
+    window.history.replaceState({}, "", "/admin/agents/runs/run-1?requestReview=1");
+    hoisted.execute.mockRejectedValueOnce(new Error("HTTP 500"));
+    await act(async () => {
+      root.render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain(
+      "Could not request review: HTTP 500. Use Request review to try again.",
+    );
+    expect(window.location.search).toBe("?requestReview=1");
+    expect(button("Request review").disabled).toBe(false);
+    await click("Request review");
+    expect(hoisted.execute).toHaveBeenLastCalledWith({
+      action: "requestAgentRunReview",
+      params: { runId: "run-1", draftIds: ["draft-1"] },
+    });
+  });
+});
+
+describe("reviewer queue", () => {
+  function queueEntry(overrides: Partial<AgentReviewQueueEntry> = {}): AgentReviewQueueEntry {
+    return {
+      id: "review-1",
+      runId: "run-1",
+      runStatus: "completed",
+      requestedBy: "user-1",
+      requestedAt: "2026-12-21T10:00:00.000Z",
+      note: "Please review",
+      drafts: [draft()],
+      canReview: true,
+      canApplyAll: true,
+      ...overrides,
+    };
+  }
+
+  it("state 3/4: shows the requester and only bulk-applies the drafts the viewer may apply", async () => {
+    hoisted.state = {
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({
+          canApplyAll: false,
+          drafts: [
+            draft({ canApply: false, applyPermission: "layout:draft_write" }),
+            draft({
+              id: "draft-2",
+              kind: "content",
+              title: "Hero copy",
+              applyPermission: "content:draft_write",
+            }),
+          ],
+        }),
+      ],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Review request");
+    expect(container.textContent).toContain("Requested by user-1");
+    expect(container.textContent).toContain("Please review");
+    expect(container.textContent).toContain("You can review these drafts.");
+    const openRun = Array.from(container.querySelectorAll("a")).find(
+      (candidate) => candidate.textContent?.trim() === "Open run",
+    );
+    expect(openRun?.getAttribute("href")).toBe("/admin/agents/runs/run-1");
+    await click("Approve all & apply (1)");
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "applyAgentRunDrafts",
+      params: { runId: "run-1", draftIds: ["draft-2"] },
+    });
+  });
+
+  it("shows the empty queue after a permission-filtered read", () => {
+    hoisted.state = {
+      [ADMIN_STATE.agentReview.reviews]: [],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("No open review requests are waiting for you.");
+  });
+
+  it("shows the apply block when no draft in the request is applyable", () => {
+    hoisted.state = {
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({
+          canApplyAll: false,
+          drafts: [draft({ canApply: false, applyPermission: "layout:draft_write" })],
+        }),
+      ],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain(
+      "You can review but not apply; a reviewer with the apply permission must apply them.",
+    );
+  });
+});

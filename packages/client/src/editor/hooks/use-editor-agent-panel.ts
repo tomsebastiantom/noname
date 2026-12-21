@@ -1,8 +1,11 @@
+import type { AgentApprovalDecisionInput, AgentApprovalRequestDto } from "@noname/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AgentTask,
   approveAgentTask,
   createAgentTask,
+  decideAgentApprovalRequest,
+  fetchAgentApprovalRequests,
   fetchAgentTaskById,
   fetchAgentTasksForLayout,
   fetchRegisteredAgents,
@@ -10,6 +13,8 @@ import {
   type RegisteredAgent,
   rejectAgentTask,
 } from "../../auth/agents";
+import { useCursorPager } from "../../components/use-cursor-pager";
+import type { CursorPageFetcher } from "../../lib/pagination";
 import {
   type AgentThreadEntry,
   agentThreadFromTasks,
@@ -17,8 +22,6 @@ import {
 } from "../agent/agent-thread-from-tasks";
 import { buildConversationHistory } from "../agent/build-conversation-history";
 import type { AgentTargetField } from "../hooks/editor-session";
-import { useCursorPager } from "../../components/use-cursor-pager";
-import type { CursorPageFetcher } from "../../lib/pagination";
 
 export type { AgentThreadEntry };
 
@@ -56,6 +59,11 @@ export function useEditorAgentPanel({
   const [thread, setThread] = useState<AgentThreadEntry[]>([]);
   const [tasksById, setTasksById] = useState<Record<string, AgentTask>>({});
   const [reviewPending, setReviewPending] = useState(false);
+  const [approvalDeciding, setApprovalDeciding] = useState(false);
+  /** Pending/decided guarded effect requests per task, fetched while the run waits for a person. */
+  const [approvalsByTask, setApprovalsByTask] = useState<Record<string, AgentApprovalRequestDto[]>>(
+    {},
+  );
   const [loadingThread, setLoadingThread] = useState(false);
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
@@ -93,16 +101,19 @@ export function useEditorAgentPanel({
     return thread
       .map((entry) => tasksById[entry.taskId])
       .filter((task): task is AgentTask => Boolean(task))
-      .filter((task) => task.status === "pending" || task.status === "running")
+      .filter(
+        (task) =>
+          task.status === "pending" ||
+          task.status === "running" ||
+          task.status === "awaiting_approval",
+      )
       .map((task) => task.id);
   }, [thread, tasksById]);
 
   // The registry is a cursor page (max 100). The picker exposes Next/Previous so every agent is
   // reachable; it never pretends the first page is the complete registry.
   const agentQuery = useMemo(() => ({ enabled }), [enabled]);
-  const fetchAgentPage = useCallback<
-    CursorPageFetcher<RegisteredAgent, { enabled: boolean }>
-  >(
+  const fetchAgentPage = useCallback<CursorPageFetcher<RegisteredAgent, { enabled: boolean }>>(
     ({ query, cursor, limit, signal }) =>
       query.enabled
         ? fetchRegisteredAgents(limit ?? 100, cursor, {}, { signal })
@@ -120,7 +131,7 @@ export function useEditorAgentPanel({
     if (!enabled) return;
     setAgentId((current) => {
       if (current) return current;
-      return agentPageState.items.length === 1 ? (agentPageState.items[0]!.id) : current;
+      return agentPageState.items.length === 1 ? agentPageState.items[0]!.id : current;
     });
   }, [enabled, agentPageState.items]);
 
@@ -183,6 +194,7 @@ export function useEditorAgentPanel({
     if (!layoutDocumentId) {
       setThread([]);
       setTasksById({});
+      setApprovalsByTask({});
       hydratedKeyRef.current = null;
       return;
     }
@@ -191,6 +203,7 @@ export function useEditorAgentPanel({
 
     setThread([]);
     setTasksById({});
+    setApprovalsByTask({});
     let cancelled = false;
     setLoadingThread(true);
     setError(null);
@@ -225,11 +238,30 @@ export function useEditorAgentPanel({
     };
   }, [enabled, layoutDocumentId, chatClearedAt]);
 
-  const refreshTask = useCallback(async (taskId: string) => {
-    const task = await fetchAgentTaskById(taskId);
-    setTasksById((current) => ({ ...current, [taskId]: task }));
-    return task;
+  const refreshApprovals = useCallback(async (taskId: string) => {
+    const requests = await fetchAgentApprovalRequests(taskId);
+    setApprovalsByTask((current) => ({ ...current, [taskId]: requests }));
+    return requests;
   }, []);
+
+  const refreshTask = useCallback(
+    async (taskId: string) => {
+      const task = await fetchAgentTaskById(taskId);
+      setTasksById((current) => ({ ...current, [taskId]: task }));
+      if (task.status === "awaiting_approval") {
+        await refreshApprovals(taskId).catch(() => undefined);
+      } else {
+        setApprovalsByTask((current) => {
+          if (!(taskId in current)) return current;
+          const next = { ...current };
+          delete next[taskId];
+          return next;
+        });
+      }
+      return task;
+    },
+    [refreshApprovals],
+  );
 
   useEffect(() => {
     if (activeTaskIds.length === 0) return;
@@ -351,10 +383,32 @@ export function useEditorAgentPanel({
     [layoutDocumentId, onLayoutPatched, onLayoutReverted],
   );
 
+  /**
+   * Decide a grouped guarded effect for a contextual run. The editor never widens the run: the server projects
+   * `canDecide` per viewer and the hook only refreshes the task's actual state after the call.
+   */
+  const decideApproval = useCallback(
+    async (taskId: string, requestId: string, input: AgentApprovalDecisionInput) => {
+      setApprovalDeciding(true);
+      setError(null);
+      try {
+        await decideAgentApprovalRequest(taskId, requestId, input);
+        await refreshTask(taskId);
+        await refreshApprovals(taskId).catch(() => undefined);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setApprovalDeciding(false);
+      }
+    },
+    [refreshApprovals, refreshTask],
+  );
+
   const clearChat = useCallback(() => {
     onClearChat();
     setThread([]);
     setTasksById({});
+    setApprovalsByTask({});
     prevThreadLenRef.current = 0;
     liveScrollSignatureRef.current = "";
     stickToBottomRef.current = true;
@@ -385,6 +439,9 @@ export function useEditorAgentPanel({
     approveTask,
     rejectTask,
     reviewPending,
+    approvalsByTask,
+    decideApproval,
+    approvalDeciding,
     threadScrollRef,
     threadEndRef,
     clearChat,

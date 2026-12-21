@@ -30,11 +30,8 @@ import { flattenFoldersForSelect } from "../../folder-tree";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { AgentsAdminLabels } from "./agents-admin-labels";
-import { CreateTaskForm } from "./create-task-form";
-import { parseOrchestrateOutput } from "./orchestrate-output";
 import { RegistryCard } from "./registry-card";
 import { taskColumns } from "./task-columns";
-import { TaskDetail } from "./task-detail";
 
 /**
  * The panel body receives the **wrapper's single** session read. It used to fetch `/session` itself, so a failed read
@@ -98,41 +95,18 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     | string
     | null
     | undefined;
-  const selectedTaskId = useStateValue(ADMIN_STATE.agents.selectedTaskId) as
-    | string
-    | null
-    | undefined;
-  const selectedTaskDetail = useStateValue(ADMIN_STATE.agents.selectedTaskDetail) as
-    | AgentTask
-    | null
-    | undefined;
-
   const folders =
     (useStateValue(ADMIN_STATE.scope.collections) as ScopeCatalogEntry[] | undefined) ?? [];
   const [slug, setSlug] = useState("");
   const [label, setLabel] = useState("");
+  const [agentType, setAgentType] = useState("");
   const [selectedAgentId, setSelectedAgentId] = useState<string>("");
   const [folderSlug, setFolderSlug] = useState("");
-  const [taskPrompt, setTaskPrompt] = useState("");
-  const [taskAgentId, setTaskAgentId] = useState("");
 
   const canManageAllTasks = sessionHasPermission(session, PERMISSIONS.AGENT_MANAGE);
-  const ownedAgentIds = useMemo(
-    () =>
-      new Set(
-        registry.filter((agent) => agent.ownerUserId === session?.userId).map((agent) => agent.id),
-      ),
-    [registry, session?.userId],
-  );
   const canSeeTasks = canManageAllTasks || hasOwnedAgents;
-  const canCreateTask = canSeeTasks;
-  const creatableAgents = useMemo(
-    () => (canManageAllTasks ? registry : registry.filter((agent) => ownedAgentIds.has(agent.id))),
-    [canManageAllTasks, registry, ownedAgentIds],
-  );
   // The server scopes a non-admin's task list to owned agents; ownership itself now comes from the
   // registry's `mine` probe, not from whichever registry page happened to be loaded.
-  const canReviewTask = (_task: AgentTask): boolean => canSeeTasks;
   const folderCatalog = useMemo(
     () =>
       folders
@@ -146,41 +120,13 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
     [folders],
   );
   const folderOptions = useMemo(() => flattenFoldersForSelect(folderCatalog), [folderCatalog]);
-  const orchestrateOutput = useMemo(
-    () =>
-      selectedTaskDetail?.type === "orchestrate"
-        ? parseOrchestrateOutput(selectedTaskDetail.output)
-        : null,
-    [selectedTaskDetail],
-  );
-  const columns = taskColumns({
-    labels,
-    catalog,
-    selectedTaskId,
-    execute,
-    canReviewTask,
-  });
+  const columns = taskColumns(labels);
 
   useEffect(() => {
     if (registry.length > 0 && !selectedAgentId) {
       setSelectedAgentId(registry[0]!.id);
     }
   }, [registry, selectedAgentId]);
-
-  useEffect(() => {
-    if (creatableAgents.length > 0 && !taskAgentId) {
-      setTaskAgentId(creatableAgents[0]!.id);
-    }
-  }, [creatableAgents, taskAgentId]);
-
-  useEffect(() => {
-    const status = selectedTaskDetail?.status;
-    if (!selectedTaskId || (status !== "pending" && status !== "running")) return;
-    const timer = window.setInterval(() => {
-      void execute({ action: "loadAgentTaskDetail", params: { taskId: selectedTaskId } });
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [execute, selectedTaskDetail?.status, selectedTaskId]);
 
   function nextTasksPage(): void {
     if (!tasksNextCursor) return;
@@ -270,6 +216,8 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
         setSlug={setSlug}
         label={label}
         setLabel={setLabel}
+        agentType={agentType}
+        setAgentType={setAgentType}
         selectedAgentId={selectedAgentId}
         setSelectedAgentId={setSelectedAgentId}
         folderSlug={folderSlug}
@@ -295,18 +243,6 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
             </Alert>
           ) : (
             <>
-              {canCreateTask && creatableAgents.length > 0 ? (
-                <CreateTaskForm
-                  labels={labels}
-                  catalog={catalog}
-                  creatableAgents={creatableAgents}
-                  taskPrompt={taskPrompt}
-                  setTaskPrompt={setTaskPrompt}
-                  taskAgentId={taskAgentId}
-                  setTaskAgentId={setTaskAgentId}
-                />
-              ) : null}
-
               <DataTable
                 columns={columns}
                 rows={tasks}
@@ -334,15 +270,6 @@ function AgentsAdminFormBody({ props, session, writeState }: AgentsAdminFormBody
                     {labels.nextLabel}
                   </Button>
                 </div>
-              ) : null}
-
-              {selectedTaskDetail ? (
-                <TaskDetail
-                  labels={labels}
-                  selectedTaskDetail={selectedTaskDetail}
-                  orchestrateOutput={orchestrateOutput}
-                  execute={execute}
-                />
               ) : null}
             </>
           )}

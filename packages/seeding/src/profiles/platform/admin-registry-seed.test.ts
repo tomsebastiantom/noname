@@ -1,13 +1,19 @@
-import { PERMISSIONS, ROLE_PERMISSIONS, permissionsForServiceRoles, type WriteAudit } from "@noname/auth";
+import {
+  PERMISSIONS,
+  permissionsForServiceRoles,
+  ROLE_PERMISSIONS,
+  type WriteAudit,
+} from "@noname/auth";
+import type { AdminRouteData } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
+import { registerVerticalPermissions } from "../../../../server/src/composition/vertical-permissions";
+import { isRegisteredAdminPanelCapability } from "../../../../server/src/domains/platform-admin/panel-capabilities";
 import {
   createPlatformAdminService,
   PLATFORM_ADMIN_PANEL_LIST_CURSOR_KIND,
   PLATFORM_ADMIN_ROUTE_LIST_CURSOR_KIND,
   platformAdminListFingerprint,
 } from "../../../../server/src/domains/platform-admin/service";
-import { isRegisteredAdminPanelCapability } from "../../../../server/src/domains/platform-admin/panel-capabilities";
-import { registerVerticalPermissions } from "../../../../server/src/composition/vertical-permissions";
 import { createMemoryPlatformAdminStore } from "../../../../server/src/domains/platform-admin/test-store";
 import { createCursorCodec } from "../../../../server/src/kernel/http/pagination";
 import { adminSeedUuid, seedAdminRegistry } from "./admin-registry-seed";
@@ -16,7 +22,6 @@ import {
   ADMIN_ROUTE_SEEDS,
   PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
 } from "./admin-registry-seed-data";
-import type { AdminRouteData } from "@noname/contracts";
 
 const ORG = "platform-org";
 const TENANT = "tenant-org";
@@ -52,9 +57,10 @@ async function allPanels(service: ReturnType<typeof setup>["service"]) {
     const page = await service.listPanels(ORG, filter, { limit: 200, position });
     items.push(...page.items);
     if (!page.nextCursor) return items;
-    position = service
-      .codec()
-      .decode(page.nextCursor, { kind: PLATFORM_ADMIN_PANEL_LIST_CURSOR_KIND, fingerprint }) as never;
+    position = service.codec().decode(page.nextCursor, {
+      kind: PLATFORM_ADMIN_PANEL_LIST_CURSOR_KIND,
+      fingerprint,
+    }) as never;
   }
 }
 
@@ -67,9 +73,10 @@ async function allRoutes(service: ReturnType<typeof setup>["service"]) {
     const page = await service.listRoutes(ORG, filter, { limit: 200, position });
     items.push(...page.items);
     if (!page.nextCursor) return items;
-    position = service
-      .codec()
-      .decode(page.nextCursor, { kind: PLATFORM_ADMIN_ROUTE_LIST_CURSOR_KIND, fingerprint }) as never;
+    position = service.codec().decode(page.nextCursor, {
+      kind: PLATFORM_ADMIN_ROUTE_LIST_CURSOR_KIND,
+      fingerprint,
+    }) as never;
   }
 }
 
@@ -130,9 +137,7 @@ describe("admin registry seed", () => {
       (panel) => panel.data.panelKey === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
     );
     expect(managerPanel?.data.renderMode).toBe("capability");
-    const managerRoute = routes.find(
-      (route) => route.data.path === "/admin/platform/admin-routes",
-    );
+    const managerRoute = routes.find((route) => route.data.path === "/admin/platform/admin-routes");
     expect(managerRoute).toMatchObject({
       status: "published",
       data: {
@@ -164,6 +169,8 @@ describe("admin registry seed", () => {
       "/admin/settings/agents",
       "/admin/settings/agents/review",
       "/admin/settings/agents/policy",
+      "/admin/agents/create",
+      "/admin/agents/runs/:runId",
       "/admin/settings/account",
       "/admin/settings/security",
       "/admin/settings/analytics",
@@ -178,11 +185,20 @@ describe("admin registry seed", () => {
     expect(detail?.data.section).toBe("Navigation");
     const orders = routes.find((route) => route.data.path === "/admin/orders");
     expect(orders?.data.requiredExtension).toBe("commerce");
-    const review = routes.find(
-      (route) => route.data.path === "/admin/settings/agents/review",
-    );
+    const review = routes.find((route) => route.data.path === "/admin/settings/agents/review");
     expect(review?.data.nav).toBe(false);
     expect(review?.data.requiredAnyPermissions).toEqual(
+      expect.arrayContaining([PERMISSIONS.CONTENT_DRAFT_WRITE]),
+    );
+    // RFC §9.0: the launcher's composer and run workspace are real deep-link routes in the manifest.
+    for (const path of ["/admin/agents/create", "/admin/agents/runs/:runId"]) {
+      const route = routes.find((candidate) => candidate.data.path === path);
+      expect(route, path).toBeDefined();
+      expect(route?.data.nav).toBe(false);
+      expect(route?.data.surface).toBe("tenant");
+    }
+    const create = routes.find((route) => route.data.path === "/admin/agents/create");
+    expect(create?.data.requiredAnyPermissions).toEqual(
       expect.arrayContaining([PERMISSIONS.CONTENT_DRAFT_WRITE]),
     );
   });
@@ -198,7 +214,10 @@ describe("admin registry seed", () => {
     });
     expect(operator.orgType).toBe("platform");
     expect(operator.permissions).toEqual(
-      expect.arrayContaining([PERMISSIONS.RELEASES_PLATFORM_READ, PERMISSIONS.RELEASES_PLATFORM_WRITE]),
+      expect.arrayContaining([
+        PERMISSIONS.RELEASES_PLATFORM_READ,
+        PERMISSIONS.RELEASES_PLATFORM_WRITE,
+      ]),
     );
     expect(operator.routes.some((route) => route.path === "/admin")).toBe(true);
     expect(operator.routes.some((route) => route.path === "/admin/platform")).toBe(true);
@@ -222,11 +241,13 @@ describe("admin registry seed", () => {
       false,
     );
     expect(tenant.routes.some((route) => route.path === "/admin/platform")).toBe(false);
-    expect(tenant.panels.some((panel) => panel.panelKey === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY)).toBe(
-      false,
-    );
+    expect(
+      tenant.panels.some((panel) => panel.panelKey === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY),
+    ).toBe(false);
     expect(tenant.routes.some((route) => route.path === "/admin")).toBe(true);
     expect(tenant.routes.some((route) => route.path === "/admin/workflows/:workflowId")).toBe(true);
+    expect(tenant.routes.some((route) => route.path === "/admin/agents/create")).toBe(true);
+    expect(tenant.routes.some((route) => route.path === "/admin/agents/runs/:runId")).toBe(true);
 
     const customer = await service.manifest({
       platformOrgId: ORG,
@@ -289,12 +310,13 @@ describe("admin registry seed", () => {
       expect(row.revision).toBe(before.get(row.id));
       expect(row.publishedRevision).toBe(row.revision);
     }
-    const managerRoute = afterRoutes.find((route) => route.data.path === "/admin/platform/admin-routes");
-    const versions = await service.listRouteVersions(
-      ORG,
-      managerRoute!.id,
-      { limit: 50, position: null },
+    const managerRoute = afterRoutes.find(
+      (route) => route.data.path === "/admin/platform/admin-routes",
     );
+    const versions = await service.listRouteVersions(ORG, managerRoute!.id, {
+      limit: 50,
+      position: null,
+    });
     expect(versions.items).toHaveLength(1);
   });
 
@@ -316,7 +338,11 @@ describe("admin registry seed", () => {
       orgId: ORG,
       id: manager.id,
       actor: ACTOR,
-      input: { ...saveInput(manager.data), title: "Renamed manager", expectedRevision: manager.revision },
+      input: {
+        ...saveInput(manager.data),
+        title: "Renamed manager",
+        expectedRevision: manager.revision,
+      },
     });
 
     const third = await seedAdminRegistry(service, ORG, { actor: ACTOR });
@@ -340,7 +366,9 @@ describe("admin registry seed", () => {
     expect(managerAfter.data.title).toBe("Renamed manager");
     expect(managerAfter.revision).toBe(renamedManager.revision);
 
-    await expect(service.archiveRoute(ORG, manager.id, managerAfter.revision, ACTOR)).rejects.toMatchObject({
+    await expect(
+      service.archiveRoute(ORG, manager.id, managerAfter.revision, ACTOR),
+    ).rejects.toMatchObject({
       code: "SYSTEM_ROUTE_LOCKED",
     });
     // System routes also freeze nav membership, so the manager cannot be hidden from the sidebar.
@@ -349,7 +377,11 @@ describe("admin registry seed", () => {
         orgId: ORG,
         id: manager.id,
         actor: ACTOR,
-        input: { ...saveInput(managerAfter.data), nav: false, expectedRevision: managerAfter.revision },
+        input: {
+          ...saveInput(managerAfter.data),
+          nav: false,
+          expectedRevision: managerAfter.revision,
+        },
       }),
     ).rejects.toMatchObject({ code: "SYSTEM_ROUTE_LOCKED" });
     await expect(
@@ -372,24 +404,14 @@ describe("admin registry seed", () => {
     let failRoutePublish = true;
     const flaky = {
       ...service,
-      async publishPanel(
-        orgId: string,
-        id: string,
-        expectedRevision: number,
-        actor: WriteAudit,
-      ) {
+      async publishPanel(orgId: string, id: string, expectedRevision: number, actor: WriteAudit) {
         if (failPanelPublish) {
           failPanelPublish = false;
           throw new Error("simulated panel publish failure");
         }
         return service.publishPanel(orgId, id, expectedRevision, actor);
       },
-      async publishRoute(
-        orgId: string,
-        id: string,
-        expectedRevision: number,
-        actor: WriteAudit,
-      ) {
+      async publishRoute(orgId: string, id: string, expectedRevision: number, actor: WriteAudit) {
         if (failRoutePublish) {
           failRoutePublish = false;
           throw new Error("simulated route publish failure");
@@ -524,7 +546,11 @@ describe("admin registry seed", () => {
       ACTOR,
     );
     await service.publishRoute(ORG, hidden.id, hidden.revision, ACTOR);
-    const noRead = await service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] });
+    const noRead = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [],
+    });
     expect(noRead.routes.some((item) => item.path === "/admin/projection-platform")).toBe(false);
     const withRead = await service.manifest({
       platformOrgId: ORG,

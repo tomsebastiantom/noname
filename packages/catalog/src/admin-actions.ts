@@ -1,5 +1,4 @@
 import {
-  BULK_SUBMISSION_MAX,
   adminPanelDraftSchema,
   adminPanelDtoSchema,
   adminPanelListQuerySchema,
@@ -9,6 +8,7 @@ import {
   adminRouteDtoSchema,
   adminRouteListQuerySchema,
   adminRouteSaveSchema,
+  BULK_SUBMISSION_MAX,
   commsProviderSchema,
   FORM_PASSWORD_MAX_LENGTH,
   FORM_PASSWORD_MIN_LENGTH,
@@ -663,6 +663,18 @@ export const adminActionSchemas = {
   loadAgentsAdmin: {
     description: "Load registered agents and their access grants",
   },
+  registerAgent: {
+    params: z.object({
+      slug: z.string().min(1),
+      label: z.string().min(1).optional(),
+      agentType: z.string().min(1).optional(),
+    }),
+    description: "Register an agent with an optional catalogue type",
+  },
+  deleteRegisteredAgent: {
+    params: z.object({ agentId: z.string().min(1) }),
+    description: "Delete a registered agent",
+  },
   nextAgentTasksPage: { description: "Load the next agent task page" },
   previousAgentTasksPage: { description: "Return to the previous agent task page" },
   nextAgentRegistryPage: { description: "Load the next registered agent page" },
@@ -681,70 +693,81 @@ export const adminActionSchemas = {
     }),
     description: "Save the org's agent budget policy through the tenant settings route",
   },
-  loadAgentTaskApprovals: {
-    params: z.object({ taskId: z.string().min(1) }),
-    description: "Load the tool decisions recorded for one agent task",
+  // RFC §9 agent surfaces: server authority, run workspace, effect requests and grouped draft review.
+  loadAgentLauncher: {
+    description:
+      "Load the dashboard launcher's authority, runnable site_builder agent and review badge",
   },
-  nextAgentTaskApprovalsPage: { description: "Load the next tool-approvals page for the task" },
-  previousAgentTaskApprovalsPage: {
-    description: "Return to the previous tool-approvals page for the task",
+  loadAgentCreate: {
+    params: z.object({ agentType: z.string().min(1).optional() }),
+    description: "Load the composer's server authority and runnable agent for one catalogue type",
   },
-  recordAgentTaskToolApproval: {
+  startAgentRun: {
+    params: z.object({
+      agentType: z.string().min(1).optional(),
+      registeredAgentId: z.string().min(1),
+      prompt: z.string().trim().min(1),
+      mode: z.enum(["drafts", "review"]).optional(),
+    }),
+    description: "Start an orchestrate run as the current human actor",
+  },
+  loadAgentRunWorkspace: {
+    params: z.object({ runId: z.string().min(1) }),
+    description: "Load one run's task, grouped effect approval requests and grouped draft review",
+  },
+  decideAgentApprovalRequest: {
     params: z.object({
       taskId: z.string().min(1),
-      tool: z.string().min(1),
-      decision: z.enum(["approved", "rejected"]),
-      reason: z.string().trim().max(500).optional(),
+      requestId: z.string().min(1),
+      decisions: z
+        .array(
+          z.object({
+            itemId: z.string().min(1),
+            decision: z.enum(["approved", "rejected"]),
+            reason: z.string().max(1_000).nullable().optional(),
+          }),
+        )
+        .min(1)
+        .optional(),
+      approveAll: z.literal(true).optional(),
+      rejectAll: z.literal(true).optional(),
     }),
-    description: "Record a tool decision for one task and reload its approvals",
+    description: "Decide guarded effect calls for one parked run as the current human reviewer",
   },
-  // F4 G7 (L37): the review and policy panels' vocabulary. Drafts go through the existing lifecycle routes; policy
-  // through the existing settings route and switches through the existing kill-switch route — no new endpoint.
-  loadAgentReview: {
-    description: "Load the pending agent drafts the reviewer still has to act on",
+  loadAgentReviewQueue: {
+    description: "Load the open review requests filtered by the viewer's review/apply gates",
   },
-  nextAgentDraftsPage: { description: "Load the next agent draft page" },
-  previousAgentDraftsPage: { description: "Return to the previous agent draft page" },
-  loadAgentApprovalQueue: {
-    description: "Load parked agent runs and the per-tool decisions already recorded for them",
+  applyAgentRunDrafts: {
+    params: z.object({
+      runId: z.string().min(1),
+      draftIds: z.array(z.string().min(1)).min(1),
+    }),
+    description: "Apply selected drafts of one run through the human draft apply route",
   },
-  nextAgentApprovalQueuePage: { description: "Load the next parked-run approval page" },
-  previousAgentApprovalQueuePage: {
-    description: "Return to the previous parked-run approval page",
-  },
-  loadMoreAgentTaskApprovals: {
-    params: z.object({ taskId: z.string().min(1) }),
-    description: "Append the next decision-history page for one parked run",
-  },
-  selectAgentDraft: {
-    params: z.object({ draftId: z.string().min(1).nullable() }),
-    description: "Open one draft's structural diff against live state (null closes the review)",
+  requestAgentRunReview: {
+    params: z.object({
+      runId: z.string().min(1),
+      draftIds: z.array(z.string().min(1)).min(1).optional(),
+      note: z.string().max(1_000).optional(),
+    }),
+    description: "Open or update the run's review request for eligible reviewers",
   },
   approveAgentDraft: {
-    params: z.object({ draftId: z.string().min(1) }),
+    params: z.object({ draftId: z.string().min(1), runId: z.string().min(1).optional() }),
     description: "Approve a pending draft; apply stays a separate transition",
   },
   applyAgentDraft: {
-    params: z.object({ draftId: z.string().min(1) }),
+    params: z.object({ draftId: z.string().min(1), runId: z.string().min(1).optional() }),
     description:
       "Apply an approved draft through the human write path (a drifted draft is refused)",
   },
   rejectAgentDraft: {
     params: z.object({
       draftId: z.string().min(1),
+      runId: z.string().min(1).optional(),
       reason: z.string().trim().max(500).optional(),
     }),
     description: "Reject a pending draft and keep the rejection on its audit record",
-  },
-  recordAgentToolApproval: {
-    params: z.object({
-      taskId: z.string().min(1),
-      tool: z.string().min(1),
-      decision: z.enum(["approved", "rejected"]),
-      reason: z.string().trim().max(500).optional(),
-    }),
-    description:
-      "Record a person's decision about one guarded tool on one run; the run resumes when nothing blocks it",
   },
   loadAgentPolicy: {
     description:
@@ -1067,7 +1090,8 @@ export const adminActionSchemas = {
   },
   loadPlatformAdminRoutes: {
     params: adminRouteListQuerySchema.omit({ limit: true, cursor: true }).optional(),
-    description: "Load the platform admin route list from the first page (or reload without params)",
+    description:
+      "Load the platform admin route list from the first page (or reload without params)",
   },
   nextPlatformAdminRoutesPage: {
     description: "Load the next platform admin route list page",
@@ -1077,7 +1101,8 @@ export const adminActionSchemas = {
   },
   loadPlatformAdminPanels: {
     params: adminPanelListQuerySchema.omit({ limit: true, cursor: true }).optional(),
-    description: "Load the platform admin panel list from the first page (or reload without params)",
+    description:
+      "Load the platform admin panel list from the first page (or reload without params)",
   },
   loadPlatformAdminPanelReference: {
     params: z.object({ id: z.string().uuid() }),

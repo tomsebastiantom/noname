@@ -285,6 +285,9 @@ export function EditorAgentPanelSlot() {
       layoutDocumentId={layoutDocumentId}
       onRetry={agent.retryFailedTask}
       reviewPending={agent.reviewPending}
+      approvalsByTask={agent.approvalsByTask}
+      onDecideApproval={agent.decideApproval}
+      approvalDeciding={agent.approvalDeciding}
       threadScrollRef={agent.threadScrollRef}
       threadEndRef={agent.threadEndRef}
       onClearChat={agent.clearChat}

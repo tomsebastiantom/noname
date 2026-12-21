@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentEffectApprovalLabelProps } from "./agent-effect-labels";
 import {
   contentFieldLabelsSchema,
   mediaFieldLabelsSchema,
@@ -157,6 +158,11 @@ const editorShellChromeLabels = {
   agentArtifactsLabel: z.string().min(1),
   agentApproveLabel: z.string().min(1),
   agentRejectLabel: z.string().min(1),
+  // RFC §9.2: the editor's contextual chat shows the same grouped effect approval as the run workspace.
+  ...agentEffectApprovalLabelProps,
+  agentEffectApprovalTitle: z.string().min(1),
+  agentEffectApprovalDescription: z.string().min(1),
+  agentStatusWaitingLabel: z.string().min(1),
   agentPeerBadgeLabel: z.string().min(1),
   agentConsoleTitle: z.string().min(1),
   agentConsoleQueuedLabel: z.string().min(1),

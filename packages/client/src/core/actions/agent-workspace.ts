@@ -1,0 +1,445 @@
+import { PERMISSIONS } from "@noname/auth";
+import type {
+  AgentApprovalDecisionInput,
+  AgentAuthoritySummaryDto,
+  AgentReviewQueueEntry,
+} from "@noname/contracts";
+import type { AgentStartBlockCode } from "../../admin/components/agents/agent-workspace-model";
+import {
+  applyAgentDraft,
+  applyAgentRunDrafts,
+  approveAgentDraft,
+  createAgentTask,
+  decideAgentApprovalRequest,
+  fetchAgentApprovalRequests,
+  fetchAgentAuthority,
+  fetchAgentReviewQueue,
+  fetchAgentRunReview,
+  fetchAgentTaskById,
+  fetchRegisteredAgents,
+  type RegisteredAgent,
+  rejectAgentDraft,
+  requestAgentRunReview,
+} from "../../auth/agents";
+import { readSessionSnapshot } from "../../auth/session-snapshot";
+import { ADMIN_STATE } from "../admin-state";
+import type { CatalogActionHandler, CatalogSetState } from "./types";
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function sessionPermissions(): Promise<Set<string>> {
+  try {
+    const session = await readSessionSnapshot();
+    return new Set(session.permissions ?? []);
+  } catch {
+    // A session read failure is not a denial: it only means we cannot prove store-wide agent management,
+    // so a non-owned agent is treated as not runnable and the UI explains the ownership rule.
+    return new Set();
+  }
+}
+
+type ResolvedStart = {
+  authority: AgentAuthoritySummaryDto | null;
+  agent: RegisteredAgent | null;
+  blockCode: AgentStartBlockCode;
+  serverReason: string | null;
+  error: string | null;
+};
+
+function isForbidden(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    (error as { status?: unknown }).status === 403
+  );
+}
+
+type RegistryPage = Awaited<ReturnType<typeof fetchRegisteredAgents>>;
+
+/**
+ * Find this agent type across the registry pages: an owned agent wins wherever it is in the list, and the first
+ * candidate is kept for the `agent:manage` case. The registry is cursor-paged; a runnable site_builder beyond the
+ * first page must not be reported as "no agent". The loop is bounded so a huge registry cannot pin the dashboard.
+ */
+async function findAgentCandidates(
+  agentType: string,
+  userId: string,
+  firstPage: RegistryPage,
+): Promise<{ first: RegisteredAgent | null; owned: RegisteredAgent | null }> {
+  let first: RegisteredAgent | null = null;
+  let owned: RegisteredAgent | null = null;
+  let page = firstPage;
+  for (let pages = 0; pages < 10; pages += 1) {
+    for (const candidate of page.items) {
+      if (candidate.agentType !== agentType) continue;
+      first ??= candidate;
+      if (candidate.ownerUserId === userId) {
+        owned = candidate;
+        break;
+      }
+    }
+    if (owned || !page.nextCursor) break;
+    page = await fetchRegisteredAgents(100, page.nextCursor);
+  }
+  return { first, owned };
+}
+
+/**
+ * Resolve the one start question both the dashboard launcher and the composer ask.
+ *
+ * `GET /authority` answers whether the actor can propose with the catalogue type; the run route additionally
+ * needs a registered agent of that type and either ownership or `agent:manage`. Both rules are the server's, so
+ * the UI only projects them into a disabled explanation — it never widens what the start request can do.
+ */
+async function resolveAgentStart(agentType: string): Promise<ResolvedStart> {
+  let authority: AgentAuthoritySummaryDto;
+  try {
+    authority = await fetchAgentAuthority(agentType);
+  } catch (error) {
+    return {
+      authority: null,
+      agent: null,
+      blockCode: "authority_error",
+      serverReason: null,
+      error: message(error),
+    };
+  }
+  const startReason = authority.cannot.find((entry) => entry.kind === "start")?.reason ?? null;
+  let blockCode: AgentStartBlockCode = "none";
+  let serverReason: string | null = null;
+  let agent: RegisteredAgent | null = null;
+
+  if (authority.allowedTools.length === 0) {
+    blockCode = "no_authority";
+    serverReason = startReason;
+  } else if (!authority.canPropose) {
+    blockCode = "no_proposal";
+    serverReason = startReason;
+  } else if (startReason) {
+    blockCode = "server_reason";
+    serverReason = startReason;
+  }
+
+  // A viewer who cannot propose has no start path to resolve; do not make a registry read (which requires
+  // content:draft_write) turn a legitimate reviewer into an authority error. Only a potentially startable actor
+  // needs the runnable agent.
+  if (blockCode !== "none") {
+    return { authority, agent: null, blockCode, serverReason, error: null };
+  }
+
+  let firstPage: RegistryPage;
+  try {
+    firstPage = await fetchRegisteredAgents(100);
+  } catch (error) {
+    if (isForbidden(error)) {
+      return {
+        authority,
+        agent: null,
+        blockCode: "registry_forbidden",
+        serverReason: null,
+        error: null,
+      };
+    }
+    return {
+      authority,
+      agent: null,
+      blockCode: "registry_error",
+      serverReason: null,
+      error: message(error),
+    };
+  }
+
+  try {
+    const { first, owned } = await findAgentCandidates(
+      agentType,
+      authority.actor.userId,
+      firstPage,
+    );
+    if (owned) {
+      agent = owned;
+    } else if (first) {
+      const permissions = await sessionPermissions();
+      if (permissions.has(PERMISSIONS.AGENT_MANAGE)) {
+        agent = first;
+      } else if (blockCode === "none") {
+        blockCode = "not_owned";
+      }
+    } else if (blockCode === "none") {
+      blockCode = "no_agent";
+    }
+  } catch (error) {
+    if (isForbidden(error)) {
+      return {
+        authority,
+        agent: null,
+        blockCode: "registry_forbidden",
+        serverReason: null,
+        error: null,
+      };
+    }
+    return {
+      authority,
+      agent: null,
+      blockCode: "registry_error",
+      serverReason: null,
+      error: message(error),
+    };
+  }
+
+  return { authority, agent, blockCode, serverReason, error: null };
+}
+
+async function loadRunWorkspaceState(
+  setState: CatalogSetState,
+  runId: string,
+  state: Record<string, unknown>,
+): Promise<void> {
+  if (!runId) {
+    setState(ADMIN_STATE.agentRun.error, "A run id is required.");
+    return;
+  }
+  if (state[ADMIN_STATE.agentRun.runId] !== runId) {
+    setState(ADMIN_STATE.agentRun.runId, runId);
+    setState(ADMIN_STATE.agentRun.task, null);
+    setState(ADMIN_STATE.agentRun.approvals, []);
+    setState(ADMIN_STATE.agentRun.review, null);
+  }
+  setState(ADMIN_STATE.agentRun.loading, true);
+  setState(ADMIN_STATE.agentRun.error, null);
+  try {
+    const [taskResult, approvalsResult, reviewResult] = await Promise.allSettled([
+      fetchAgentTaskById(runId),
+      fetchAgentApprovalRequests(runId),
+      fetchAgentRunReview(runId),
+    ]);
+    if (taskResult.status === "fulfilled") {
+      setState(ADMIN_STATE.agentRun.task, taskResult.value);
+      setState(ADMIN_STATE.agentRun.taskError, null);
+    } else {
+      setState(ADMIN_STATE.agentRun.taskError, message(taskResult.reason));
+    }
+    if (approvalsResult.status === "fulfilled") {
+      setState(ADMIN_STATE.agentRun.approvals, approvalsResult.value);
+      setState(ADMIN_STATE.agentRun.approvalsError, null);
+    } else {
+      setState(ADMIN_STATE.agentRun.approvalsError, message(approvalsResult.reason));
+    }
+    if (reviewResult.status === "fulfilled") {
+      setState(ADMIN_STATE.agentRun.review, reviewResult.value);
+      setState(ADMIN_STATE.agentRun.reviewError, null);
+    } else {
+      setState(ADMIN_STATE.agentRun.reviewError, message(reviewResult.reason));
+    }
+    if (
+      taskResult.status === "rejected" &&
+      approvalsResult.status === "rejected" &&
+      reviewResult.status === "rejected"
+    ) {
+      setState(ADMIN_STATE.agentRun.error, message(taskResult.reason));
+    }
+  } finally {
+    setState(ADMIN_STATE.agentRun.loading, false);
+  }
+}
+
+async function loadReviewQueueState(setState: CatalogSetState): Promise<void> {
+  setState(ADMIN_STATE.agentReview.loading, true);
+  setState(ADMIN_STATE.agentReview.error, null);
+  try {
+    const queue = await fetchAgentReviewQueue();
+    setState(ADMIN_STATE.agentReview.reviews, queue.reviews);
+  } catch (error) {
+    setState(ADMIN_STATE.agentReview.error, message(error));
+    throw error;
+  } finally {
+    setState(ADMIN_STATE.agentReview.loading, false);
+  }
+}
+
+async function refreshLoadedSurfaces(
+  setState: CatalogSetState,
+  state: Record<string, unknown>,
+  runId?: string,
+): Promise<void> {
+  const tasks: Promise<unknown>[] = [];
+  if (runId) tasks.push(loadRunWorkspaceState(setState, runId, state));
+  if (state[ADMIN_STATE.agentReview.reviews] !== undefined) {
+    tasks.push(loadReviewQueueState(setState).catch(() => undefined));
+  }
+  await Promise.all(tasks);
+}
+
+function reviewCount(reviews: readonly AgentReviewQueueEntry[]): number {
+  const ids = new Set<string>();
+  for (const review of reviews) {
+    for (const draft of review.drafts) {
+      if (
+        (draft.canApprove || draft.canApply) &&
+        (draft.status === "draft" || draft.status === "approved")
+      ) {
+        ids.add(draft.id);
+      }
+    }
+  }
+  return ids.size;
+}
+
+export const agentWorkspaceActions = {
+  loadAgentLauncher: (async (_params, setState) => {
+    setState(ADMIN_STATE.agentLaunch.loading, true);
+    setState(ADMIN_STATE.agentLaunch.error, null);
+    const reviewsPromise = fetchAgentReviewQueue();
+    try {
+      const [start, reviewsResult] = await Promise.all([
+        resolveAgentStart("site_builder"),
+        reviewsPromise.then(
+          (queue) => ({ ok: true as const, queue }),
+          (error: unknown) => ({ ok: false as const, error }),
+        ),
+      ]);
+      setState(ADMIN_STATE.agentLaunch.authority, start.authority);
+      setState(ADMIN_STATE.agentLaunch.agent, start.agent);
+      setState(ADMIN_STATE.agentLaunch.blockCode, start.blockCode);
+      setState(ADMIN_STATE.agentLaunch.serverReason, start.serverReason);
+      if (start.error) setState(ADMIN_STATE.agentLaunch.error, start.error);
+      if (reviewsResult.ok) {
+        setState(ADMIN_STATE.agentLaunch.reviewsAvailable, true);
+        setState(ADMIN_STATE.agentLaunch.reviewsCount, reviewCount(reviewsResult.queue.reviews));
+      } else {
+        setState(ADMIN_STATE.agentLaunch.reviewsAvailable, false);
+        setState(ADMIN_STATE.agentLaunch.reviewsCount, 0);
+      }
+    } catch (error) {
+      setState(ADMIN_STATE.agentLaunch.error, message(error));
+    } finally {
+      setState(ADMIN_STATE.agentLaunch.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  loadAgentCreate: (async (params, setState) => {
+    const { agentType } = (params ?? {}) as { agentType?: string };
+    const resolvedType = agentType?.trim() || "site_builder";
+    setState(ADMIN_STATE.agentCreate.loading, true);
+    setState(ADMIN_STATE.agentCreate.error, null);
+    setState(ADMIN_STATE.agentCreate.agentType, resolvedType);
+    setState(ADMIN_STATE.agentCreate.startedRunId, null);
+    try {
+      const start = await resolveAgentStart(resolvedType);
+      setState(ADMIN_STATE.agentCreate.authority, start.authority);
+      setState(ADMIN_STATE.agentCreate.agent, start.agent);
+      setState(ADMIN_STATE.agentCreate.blockCode, start.blockCode);
+      setState(ADMIN_STATE.agentCreate.serverReason, start.serverReason);
+      if (start.error) setState(ADMIN_STATE.agentCreate.error, start.error);
+    } catch (error) {
+      setState(ADMIN_STATE.agentCreate.error, message(error));
+    } finally {
+      setState(ADMIN_STATE.agentCreate.loading, false);
+    }
+  }) satisfies CatalogActionHandler,
+
+  startAgentRun: (async (params, setState) => {
+    const { agentType, registeredAgentId, prompt, mode } = (params ?? {}) as {
+      agentType?: string;
+      registeredAgentId?: string;
+      prompt?: string;
+      mode?: "drafts" | "review";
+    };
+    if (!registeredAgentId) throw new Error("No runnable agent was selected.");
+    if (!prompt?.trim()) throw new Error("A prompt is required.");
+    void agentType;
+    const task = await createAgentTask({
+      type: "orchestrate",
+      prompt: prompt.trim(),
+      registeredAgentId,
+    });
+    setState(ADMIN_STATE.agentCreate.startedRunId, task.id);
+    setState(ADMIN_STATE.agentCreate.startedRequestReview, mode === "review");
+  }) satisfies CatalogActionHandler,
+
+  loadAgentRunWorkspace: (async (params, setState, state) => {
+    const { runId } = (params ?? {}) as { runId?: string };
+    await loadRunWorkspaceState(setState, runId?.trim() ?? "", state);
+  }) satisfies CatalogActionHandler,
+
+  decideAgentApprovalRequest: (async (params, setState, state) => {
+    const { taskId, requestId, decisions, approveAll, rejectAll } = (params ?? {}) as {
+      taskId?: string;
+      requestId?: string;
+      decisions?: AgentApprovalDecisionInput["decisions"];
+      approveAll?: boolean;
+      rejectAll?: boolean;
+    };
+    if (!taskId || !requestId) throw new Error("An approval request is required.");
+    const input: AgentApprovalDecisionInput = decisions
+      ? { decisions }
+      : approveAll
+        ? { approveAll: true }
+        : rejectAll
+          ? { rejectAll: true }
+          : (() => {
+              throw new Error("Send decisions, approveAll or rejectAll.");
+            })();
+    await decideAgentApprovalRequest(taskId, requestId, input);
+    await refreshLoadedSurfaces(setState, state, taskId);
+  }) satisfies CatalogActionHandler,
+
+  loadAgentReviewQueue: (async (_params, setState) => {
+    try {
+      await loadReviewQueueState(setState);
+    } catch {
+      // The panel renders the stored error; do not reject the mount action.
+    }
+  }) satisfies CatalogActionHandler,
+
+  approveAgentDraft: (async (params, setState, state) => {
+    const { draftId, runId } = (params ?? {}) as { draftId?: string; runId?: string };
+    if (!draftId) throw new Error("A draft is required.");
+    await approveAgentDraft(draftId);
+    await refreshLoadedSurfaces(setState, state, runId);
+  }) satisfies CatalogActionHandler,
+
+  applyAgentDraft: (async (params, setState, state) => {
+    const { draftId, runId } = (params ?? {}) as { draftId?: string; runId?: string };
+    if (!draftId) throw new Error("A draft is required.");
+    await applyAgentDraft(draftId);
+    await refreshLoadedSurfaces(setState, state, runId);
+  }) satisfies CatalogActionHandler,
+
+  rejectAgentDraft: (async (params, setState, state) => {
+    const { draftId, runId, reason } = (params ?? {}) as {
+      draftId?: string;
+      runId?: string;
+      reason?: string;
+    };
+    if (!draftId) throw new Error("A draft is required.");
+    await rejectAgentDraft(draftId, reason);
+    await refreshLoadedSurfaces(setState, state, runId);
+  }) satisfies CatalogActionHandler,
+
+  applyAgentRunDrafts: (async (params, setState, state) => {
+    const { runId, draftIds } = (params ?? {}) as { runId?: string; draftIds?: string[] };
+    if (!runId) throw new Error("A run is required.");
+    if (!draftIds || draftIds.length === 0) throw new Error("Select at least one draft to apply.");
+    const result = await applyAgentRunDrafts(runId, draftIds);
+    await refreshLoadedSurfaces(setState, state, runId);
+    const failed = result.results.find((entry) => !entry.ok);
+    if (failed) throw new Error(failed.error ?? "The draft could not be applied");
+  }) satisfies CatalogActionHandler,
+
+  requestAgentRunReview: (async (params, setState, state) => {
+    const { runId, draftIds, note } = (params ?? {}) as {
+      runId?: string;
+      draftIds?: string[];
+      note?: string;
+    };
+    if (!runId) throw new Error("A run is required.");
+    await requestAgentRunReview(runId, {
+      ...(draftIds && draftIds.length > 0 ? { draftIds } : {}),
+      ...(note?.trim() ? { note: note.trim() } : {}),
+    });
+    await refreshLoadedSurfaces(setState, state, runId);
+  }) satisfies CatalogActionHandler,
+};

@@ -1,3 +1,4 @@
+import type { AgentApprovalDecisionInput, AgentApprovalRequestDto } from "@noname/contracts";
 import { type KeyboardEvent, useRef } from "react";
 import type { AgentTask } from "../../../auth/agents";
 import { buildAgentPromptPlaceholder } from "../../agent/build-prompt-prefill";
@@ -53,6 +54,9 @@ export function AgentPanel({
   collabError = null,
   agentInPresence = false,
   agentTaskRunning = false,
+  approvalsByTask = {},
+  onDecideApproval,
+  approvalDeciding = false,
 }: Readonly<{
   labels: EditorShellLabels;
   agents: Array<{ id: string; label: string; slug: string }>;
@@ -89,6 +93,9 @@ export function AgentPanel({
   collabError?: string | null;
   agentInPresence?: boolean;
   agentTaskRunning?: boolean;
+  approvalsByTask?: Record<string, AgentApprovalRequestDto[]>;
+  onDecideApproval?: (taskId: string, requestId: string, input: AgentApprovalDecisionInput) => void;
+  approvalDeciding?: boolean;
 }>) {
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const selectedAgent = agents.find((agent) => agent.id === agentId);
@@ -185,6 +192,13 @@ export function AgentPanel({
               onRetry={onRetry ? () => onRetry(task.id) : undefined}
               reviewPending={reviewPending}
               retryPending={submitting}
+              approvals={approvalsByTask[task.id] ?? []}
+              onDecideApproval={
+                onDecideApproval
+                  ? (request, input) => onDecideApproval(task.id, request.id, input)
+                  : undefined
+              }
+              approvalDeciding={approvalDeciding}
             />
           ) : null}
         </div>
