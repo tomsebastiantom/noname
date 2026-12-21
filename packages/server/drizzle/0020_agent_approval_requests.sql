@@ -1,3 +1,5 @@
+-- AR-AA1. Edited in place on the unmerged lane/L79 branch during review (durable resume
+-- args/transcript/consumed_at + open-review uniqueness); the coordinator applies this fresh.
 CREATE TYPE "public"."agent_approval_effect" AS ENUM('external_effect', 'live_write', 'legacy');--> statement-breakpoint
 CREATE TYPE "public"."agent_approval_item_decision" AS ENUM('pending', 'approved', 'rejected', 'expired');--> statement-breakpoint
 CREATE TYPE "public"."agent_approval_request_status" AS ENUM('pending', 'partially_decided', 'resolved', 'cancelled', 'expired');--> statement-breakpoint

@@ -20,11 +20,11 @@ Tests: `corepack pnpm exec vitest run packages/server/src/domains/agent-eval`.
 
 ## Add a case
 
-Edit `corpus/first-slice.ts` (v1.2.0; or add a corpus file exporting `AgentEvalSuite`). A case records
+Edit `corpus/first-slice.ts` (v1.3.0; or add a corpus file exporting `AgentEvalSuite`). A case records
 model turns (`fixture.transcript.steps: [{usage, toolCalls: [{tool, args}]}]`), the nested
 generation proposals the propose tools' AI pipeline should return (`tenant.generations`;
 `generationTokens` and `generationUsage` are supplied together or neither, with
-`input + output == generationTokens`), the approval rows (`fixture.approvals`, `agent_approvals` labels),
+`input + output == generationTokens`), the effect approval labels (`fixture.approvals`; proposals no longer have approval rows),
 the per-document view allowlist (`tenant.viewableDocumentIds`; default-deny), and the outcome
 expectations. The driver runs the real tools/guards/executor; only the model provider,
 storage/queue, secrets and authorization (Keto) edges are fixtures (the Keto port is default-deny
@@ -39,12 +39,12 @@ against each tool's schema before execution. Both `execution: "recorded"` and
 `execution: "native-script"` run the real native executor; the latter replays the deterministic
 per-type script instead of a recorded transcript. Only the model provider is replayed, and both
 modes enforce `budget`/`actionCeiling`. Bump `suiteVersion` when case content changes; `1.2.0`
-is the execution-label vocabulary change (`native-script` replaces the removed framework label;
-historical rows with that removed label are not parsed).
+was the execution-label vocabulary change (`native-script` replaces the removed framework
+label); `1.3.0` is the AR-AA1 proposal-auto/effect-approval recast.
 
 ## Files
 
-- `suite.ts` — zod suite schema + JSON parser; `corpus/` — first-slice v1.2.0.
+- `suite.ts` — zod suite schema + JSON parser; `corpus/` — first-slice v1.3.0.
 - `fixture/runtime.ts` — in-memory org-scoped tenant, real tool deps, real draft appliers.
 - `driver.ts` — `AgentEvalDriver` seam and the fixture driver (recorded / native-script replay).
 - `native-driver.ts` / `replay-gateway.ts` / `eval-support.ts` — real native executor mapping,
