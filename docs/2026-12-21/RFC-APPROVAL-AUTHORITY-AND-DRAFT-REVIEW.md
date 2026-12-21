@@ -317,6 +317,32 @@ returns the queue filtered by the viewer's review/apply gates (no raw data leaka
 
 ## 9. UI specification
 
+### 9.0 Entry point: main dashboard + a dedicated agent workspace
+
+The primary creation path must not be buried under Agent settings. Add a **Create with AI**
+launcher card at the top of the main admin dashboard (`/admin`, above "What needs attention"):
+
+- Shows the authority line for the selected agent/workflow ("Running as you · can read + propose
+  drafts · cannot publish") and a one-click quick action **Build a landing page** (the
+  `site_builder` prompt pre-filled, editable). The start button is disabled with the server reason
+  when the user lacks the proposal ceiling.
+- A **Drafts to review** link/badge next to it when the user has drafts or review requests; the
+  badge count is permission-filtered.
+- The launcher opens a dedicated route **`/admin/agents/create`** (name may be finalized by the UI
+  lane, but it must be a real deep-link route in the admin manifest, not only dashboard-local
+  state), and starting a run navigates to **`/admin/agents/runs/:runId`** — the agent workspace
+  with the run timeline, effect approval cards, draft review/apply and request-review state.
+- The existing `/admin/settings/agents` stays the inventory/policy surface and
+  `/admin/settings/agents/review` stays the review queue (linked from the dashboard/launcher), not
+  the only way to start a build.
+- The visual editor right-panel chat remains **contextual editing of the current page**; it is not
+  the "build a new landing page" creation entry. Workflow templates (e.g. the two-agent
+  site_builder → localization chain) can appear as additional launcher cards on `/admin` that
+  start the published workflow with the same authority summary.
+- If a user has no runnable agent/workflow, the launcher renders a disabled explanation (which
+  permission is missing) rather than an empty card; a reviewer without start permission still gets
+  the review-queue link.
+
 ### 9.1 Start (user asks "Build a landing page")
 
 - Prompt/composer unchanged; add a compact **authority line** from 8.1:

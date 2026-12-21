@@ -89,6 +89,14 @@ user-facing copy/labels; no server changes (report contract bugs to coordinator)
 only via new requests.
 
 FIX:
+- Main dashboard entry (RFC §9.0): add the **Create with AI** launcher card at the top of `/admin`
+  (above "What needs attention") with the quick action "Build a landing page" for `site_builder`,
+  the authority line, and a permission-filtered "Drafts to review" count/link. Add a real
+  deep-link composer route `/admin/agents/create` and a run workspace route
+  `/admin/agents/runs/:runId` in the admin manifest; keep Agent settings as inventory/policy and
+  the existing review route as the queue. The right-panel editor chat stays contextual editing,
+  not the new-page creation entry. If the user cannot run an agent, render the disabled reason
+  (and review link if eligible) rather than an empty card.
 - Start/authority line from server authority endpoint; disabled start with server reason when no
   proposal path; no per-tool checkboxes; optional "Generate drafts" vs "Generate + request review".
 - Run timeline: no proposal approval stops; grouped Effect approval card with per-item args/labels,
