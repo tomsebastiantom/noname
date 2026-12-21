@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../../platform/swallowed";
 import type { ToolCall } from "./types";
 
 /**
@@ -35,7 +36,8 @@ export async function executeResumedParkedBatch(input: {
       const available = await input.budget.available({ orgId: input.orgId, runId: input.runId });
       if (!available.ok)
         return { kind: "budget", ...(available.reason ? { reason: available.reason } : {}) };
-    } catch {
+    } catch (cause) {
+      noteSwallowed("agent.native.resume-batch#budget-check", cause);
       return { kind: "budget_failed" };
     }
   }
