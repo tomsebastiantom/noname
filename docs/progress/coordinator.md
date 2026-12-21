@@ -459,6 +459,23 @@ is owed; earlier workflow/MCP/eval live evidence stands. AR-T1 recorded BUILT (l
 owed) — `WALK-AR-WORKFLOW-LIVE.md`, `ACCEPTANCE-MATRIX.md`. F1 SLOs remain failed/unstable with
 no scale claim; pre-existing `verify` blockers unchanged.
 
+### Goal closure — 2026-12-21
+
+All planned lanes A–F, the deterministic two-agent workflow value slice, the native loop with
+complete Mastra removal, governed approvals/traces/evals, AR-T1 trace completion, dual reviews,
+merges and live acceptance evidence are recorded on main at `406de08b` (code `c963e3d7`).
+Final gates: full `pnpm test` **1027 files / 7053 tests passed**, `pnpm -r typecheck` 0,
+`pnpm -r build` 0, `pnpm agent:eval` fixture 13/13, live golden 2/2 with a real provider,
+shared Postgres/ClickHouse migrations and DB/CH walks, live MCP create/filter/deny/revoke,
+live two-agent workflow with approval/resume/trace/budget, embedded Postgres AR-T1 36 tests.
+Recorded limitations (not hidden): AR-T1's new ClickHouse spans could not be re-checked live
+because `192.168.2.16` went unreachable again (live re-check owed; tests+embedded PG passed);
+F1 SLOs not met (SLO-F1-4 fail, SLO-F1-1 unstable; no scale claim); approval timeout-expired
+spans skipped (no UUID), concurrent distinct-tool CAS-noop span race, top-level pre-model
+separate trace, nested workflow trace trees, live chain fixture-only, cost unknown; pre-existing
+repo-wide `verify` blockers unchanged. Goal closed for the build with these boundaries documented
+in `ACCEPTANCE-MATRIX.md`.
+
 ## Resume here
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
