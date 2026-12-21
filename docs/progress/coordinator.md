@@ -52,7 +52,10 @@ completed with **no proposal approval stops**, 0 approval items, ClickHouse 10 s
 spans, layout draft `a4a71a92…` reviewed and **applied**; editor (non-owner) start blocked with
 “You can only start agents you own…”. Follow-ups explicitly open: restricted-reviewer and guarded-
 effect live browser paths (tests cover), AR-AA-NOTIFY, AR-AA-CONTRACT-1/2/3, approved-draft Reject
-disabled until `canReject`, legacy `agent_approvals` read-only history.
+disabled until `canReject`, legacy `agent_approvals` read-only history. Later in the same round the
+two-agent `live-two-agent-walk` workflow run `88d9f327…` completed both children with **0 approval
+items**; ClickHouse across the three runs: **36 spans, 3 run spans, 9 tool_call spans, 0 approval
+spans** (no proposal approval stops under the new policy).
 
 > **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
 > docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at

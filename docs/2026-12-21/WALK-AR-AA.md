@@ -48,6 +48,14 @@
 7. **Data check:** `agent_approval_items` for task `566f055d…` = **0**; ClickHouse trace for run
    `566f055d…` = **10 spans, 0 approval spans**, kinds `run`, `step`, `tool_call`, `model_attempt`.
    Proposal generation no longer produces approval rows/spans.
+8. **Two-agent workflow under the new policy:** after the admin session was re-established, started
+   the existing published `live-two-agent-walk` workflow (`562927fb…`): run
+   `88d9f327-25dc-4577-acf0-9a3c5fbc0af7` completed `status=done`, `stepCount=2`; site_builder child
+   `cb7e38e7-75d2-5adf-bcdf-d3fb57e0faf3` and localization child
+   `0be752f4-c2c3-58d5-a3ad-89b48cf658fe` both completed with **0 approval items** and no
+   approval stops. ClickHouse across the three runs: **36 spans, 3 `run` spans, 9 `tool_call`
+   spans, 0 `approval` spans** (kinds `run`, `step`, `model_attempt`, `tool_call`), first
+   22:18:04Z / last 22:20:25Z.
 
 ## What was not walked live
 
@@ -74,3 +82,4 @@ The primary product journey is live-verified: **dashboard launcher → composer 
 → site_builder run with no proposal approvals → grouped draft review → Approve all & apply →
 applied**, with restricted-starter blocking and no approval rows/spans for proposal generation.
 Restricted-reviewer/effect-card live paths and notifications remain the named follow-ups above.
+The two-agent workflow under the proposal-auto policy is live-verified with no approval rows/spans.
