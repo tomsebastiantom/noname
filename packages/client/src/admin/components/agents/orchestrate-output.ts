@@ -1,5 +1,4 @@
 import type { AgentArtifact, AgentStepRecord, OrchestrateOutput } from "../../../auth/agents";
-import type { AgentsAdminLabels } from "./agents-admin-labels";
 
 export function parseOrchestrateOutput(
   output: Record<string, unknown> | null,
@@ -26,7 +25,11 @@ export function artifactHref(artifact: AgentArtifact): string | null {
 
 export function stepStatusLabel(
   status: AgentStepRecord["status"],
-  labels: AgentsAdminLabels,
+  labels: {
+    stepStatusDeniedLabel: string;
+    stepStatusErrorLabel: string;
+    stepStatusOkLabel: string;
+  },
 ): string {
   if (status === "denied") return labels.stepStatusDeniedLabel;
   if (status === "error") return labels.stepStatusErrorLabel;

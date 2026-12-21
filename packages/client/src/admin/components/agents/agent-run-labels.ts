@@ -1,0 +1,60 @@
+import type { EffectApprovalLabels } from "../../../components/agents/effect-approval-card";
+import type { AgentDraftReviewLabels } from "./agent-draft-review-labels";
+import type { AgentRunStatusLabels } from "./agent-workspace-model";
+
+/** Flat copy and targets for the `/admin/agents/runs/:runId` workspace (`AgentRunWorkspace`). */
+export type AgentRunWorkspaceLabels = AgentDraftReviewLabels &
+  EffectApprovalLabels &
+  AgentRunStatusLabels & {
+    title: string;
+    description: string | null;
+    loadingLabel: string;
+    errorLabel: string;
+    retryLabel: string;
+    refreshLabel: string;
+    refreshingLabel: string;
+    backToCreateLabel: string;
+    reviewQueueLabel: string;
+    agentsSettingsLabel: string;
+    runIdLabel: string;
+    promptLabel: string;
+    statusLabel: string;
+    startedAtLabel: string;
+    updatedAtLabel: string;
+    runErrorTitle: string;
+    runNotFoundLabel: string;
+    taskUnavailableLabel: string;
+    timelineTitle: string;
+    timelineDescription: string;
+    timelineEmptyLabel: string;
+    timelineStepLabel: string;
+    timelineToolLabel: string;
+    timelineDraftCreatedLabel: string;
+    stepStatusOkLabel: string;
+    stepStatusDeniedLabel: string;
+    stepStatusErrorLabel: string;
+    effectApprovalTitle: string;
+    effectApprovalDescription: string;
+    approvalsErrorLabel: string;
+    draftsTitle: string;
+    draftsDescription: string;
+    draftsErrorLabel: string;
+    reviewStatusTitle: string;
+    requestReviewNotRequestedLabel: string;
+    requestReviewLabel: string;
+    requestReviewNoteLabel: string;
+    requestReviewNotePlaceholder: string;
+    requestReviewDoneMessage: string;
+    requestReviewRequestedTitle: string;
+    requestReviewRequestedByTemplate: string;
+    requestReviewAwaitingTemplate: string;
+    requestReviewAwaitingGenericLabel: string;
+    requestReviewUnavailableLabel: string;
+    applyDoneMessage: string;
+    bulkApplyDoneMessage: string;
+    approvalDecisionMessage: string;
+    approvalRejectMessage: string;
+    createHref: string;
+    reviewQueueHref: string;
+    agentsSettingsHref: string;
+  };

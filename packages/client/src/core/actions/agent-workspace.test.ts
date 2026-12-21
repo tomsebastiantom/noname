@@ -1,0 +1,535 @@
+import type {
+  AgentApprovalRequestDto,
+  AgentAuthoritySummaryDto,
+  AgentReviewQueueEntry,
+  AgentRunReviewDto,
+  AgentTaskDto,
+} from "@noname/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_STATE } from "../admin-state";
+
+const mocks = vi.hoisted(() => ({
+  fetchAgentAuthority: vi.fn(),
+  fetchRegisteredAgents: vi.fn(),
+  fetchAgentReviewQueue: vi.fn(),
+  fetchAgentTaskById: vi.fn(),
+  fetchAgentApprovalRequests: vi.fn(),
+  fetchAgentRunReview: vi.fn(),
+  decideAgentApprovalRequest: vi.fn(),
+  createAgentTask: vi.fn(),
+  applyAgentRunDrafts: vi.fn(),
+  requestAgentRunReview: vi.fn(),
+  approveAgentDraft: vi.fn(),
+  applyAgentDraft: vi.fn(),
+  rejectAgentDraft: vi.fn(),
+  readSessionSnapshot: vi.fn(),
+}));
+
+vi.mock("../../auth/agents", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../auth/agents")>();
+  return {
+    ...actual,
+    fetchAgentAuthority: mocks.fetchAgentAuthority,
+    fetchRegisteredAgents: mocks.fetchRegisteredAgents,
+    fetchAgentReviewQueue: mocks.fetchAgentReviewQueue,
+    fetchAgentTaskById: mocks.fetchAgentTaskById,
+    fetchAgentApprovalRequests: mocks.fetchAgentApprovalRequests,
+    fetchAgentRunReview: mocks.fetchAgentRunReview,
+    decideAgentApprovalRequest: mocks.decideAgentApprovalRequest,
+    createAgentTask: mocks.createAgentTask,
+    applyAgentRunDrafts: mocks.applyAgentRunDrafts,
+    requestAgentRunReview: mocks.requestAgentRunReview,
+    approveAgentDraft: mocks.approveAgentDraft,
+    applyAgentDraft: mocks.applyAgentDraft,
+    rejectAgentDraft: mocks.rejectAgentDraft,
+  };
+});
+
+vi.mock("../../auth/session-snapshot", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../auth/session-snapshot")>();
+  return { ...actual, readSessionSnapshot: mocks.readSessionSnapshot };
+});
+
+import { agentWorkspaceActions } from "./agent-workspace";
+
+const AUTHORITY: AgentAuthoritySummaryDto = {
+  agentType: "site_builder",
+  actor: { userId: "user-1" },
+  allowedTools: ["readContentInventory", "generateLayoutDraft", "generateContentDraft"],
+  canPropose: true,
+  canApply: { layout: true, content: false },
+  cannot: [{ kind: "content", reason: "requires content:draft_write" }],
+};
+
+const AGENT = {
+  id: "agent-1",
+  orgId: "org-1",
+  slug: "site-builder",
+  label: "Site builder",
+  ownerUserId: "user-1",
+  zitadelAgentUserId: null,
+  allowedTools: ["generateLayoutDraft"],
+  agentType: "site_builder",
+  createdAt: "2026-12-21T00:00:00.000Z",
+};
+
+const TASK: AgentTaskDto = {
+  id: "run-1",
+  orgId: "org-1",
+  type: "orchestrate",
+  status: "completed",
+  prompt: "Build a landing page for a yoga studio.",
+  input: {},
+  output: null,
+  error: null,
+  model: null,
+  tokens: null,
+  heartbeatAt: null,
+  usageBudgetState: null,
+  killSwitch: null,
+  registeredAgentId: "agent-1",
+  createdBy: null,
+  approvedBy: null,
+  rejectedBy: null,
+  createdAt: "2026-12-21T10:00:00.000Z",
+  updatedAt: "2026-12-21T10:01:00.000Z",
+};
+
+function draft(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "draft-1",
+    kind: "layout",
+    operation: "create",
+    status: "draft",
+    validated: true,
+    summary: "Landing page",
+    title: "Home",
+    locale: "en-US",
+    target: "home",
+    applyPermission: "layout:draft_write",
+    canApprove: true,
+    canApply: true,
+    diff: null,
+    ...overrides,
+  };
+}
+
+function review(overrides: Partial<AgentRunReviewDto> = {}): AgentRunReviewDto {
+  return {
+    run: { id: "run-1", status: "completed" },
+    drafts: [draft() as never],
+    canApplyAll: true,
+    review: {
+      requested: false,
+      requestId: null,
+      status: null,
+      requestedBy: null,
+      requestedAt: null,
+      note: null,
+    },
+    ...overrides,
+  };
+}
+
+function approvalRequest(
+  overrides: Partial<AgentApprovalRequestDto> = {},
+): AgentApprovalRequestDto {
+  return {
+    id: "req-1",
+    taskId: "run-1",
+    runId: "run-1",
+    status: "pending",
+    createdAt: "2026-12-21T10:00:00.000Z",
+    expiresAt: null,
+    resolvedAt: null,
+    items: [
+      {
+        id: "item-1",
+        requestId: "req-1",
+        tool: "patchLayoutDraft",
+        toolCallId: "call_provider_1",
+        argsHash: "sha256:abc",
+        argsPreview: { layoutDocumentId: "doc-1" },
+        effect: "live_write",
+        decision: "pending",
+        canDecide: true,
+        reason: null,
+        decidedBy: null,
+        decidedAt: null,
+      },
+    ],
+    canDecide: true,
+    ...overrides,
+  };
+}
+
+function queueEntry(): AgentReviewQueueEntry {
+  return {
+    id: "review-1",
+    runId: "run-1",
+    runStatus: "completed",
+    requestedBy: "user-1",
+    requestedAt: "2026-12-21T10:00:00.000Z",
+    note: "Please review",
+    drafts: [draft() as never],
+    canReview: true,
+    canApplyAll: true,
+  };
+}
+
+function harness() {
+  const state: Record<string, unknown> = {};
+  return {
+    state,
+    setState: (path: string, value: unknown) => {
+      state[path] = value;
+    },
+  };
+}
+
+function useDefaultWires(): void {
+  mocks.fetchAgentAuthority.mockResolvedValue(AUTHORITY);
+  mocks.fetchRegisteredAgents.mockResolvedValue({ items: [AGENT], nextCursor: null });
+  mocks.fetchAgentReviewQueue.mockResolvedValue({ reviews: [queueEntry()] });
+  mocks.fetchAgentTaskById.mockResolvedValue(TASK);
+  mocks.fetchAgentApprovalRequests.mockResolvedValue([]);
+  mocks.fetchAgentRunReview.mockResolvedValue(review());
+  mocks.decideAgentApprovalRequest.mockResolvedValue({
+    request: approvalRequest({ status: "resolved" }),
+    resumed: true,
+  });
+  mocks.createAgentTask.mockResolvedValue(TASK);
+  mocks.applyAgentRunDrafts.mockResolvedValue({
+    results: [{ draftId: "draft-1", ok: true, draft: null, error: null }],
+  });
+  mocks.requestAgentRunReview.mockResolvedValue({
+    id: "review-1",
+    runId: "run-1",
+    draftIds: ["draft-1"],
+    requestedBy: "user-1",
+    requestedAt: "2026-12-21T10:00:00.000Z",
+    status: "open",
+    note: null,
+  });
+  mocks.approveAgentDraft.mockResolvedValue({});
+  mocks.applyAgentDraft.mockResolvedValue({});
+  mocks.rejectAgentDraft.mockResolvedValue({});
+  mocks.readSessionSnapshot.mockRejectedValue(new Error("no session"));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useDefaultWires();
+});
+
+describe("Create with AI launcher", () => {
+  it("loads the server authority, runnable agent and permission-filtered review count", async () => {
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentLauncher({}, setState);
+    await Promise.resolve();
+
+    expect(state[ADMIN_STATE.agentLaunch.authority]).toEqual(AUTHORITY);
+    expect(state[ADMIN_STATE.agentLaunch.agent]).toEqual(AGENT);
+    expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("none");
+    expect(state[ADMIN_STATE.agentLaunch.reviewsAvailable]).toBe(true);
+    expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(1);
+    expect(mocks.fetchAgentAuthority).toHaveBeenCalledWith("site_builder");
+  });
+
+  it("blocks a user without a proposal path with the server's exact reason", async () => {
+    mocks.fetchAgentAuthority.mockResolvedValue({
+      ...AUTHORITY,
+      allowedTools: [],
+      canPropose: false,
+      canApply: {},
+      cannot: [{ kind: "start", reason: "none of this agent's tools are within your permissions" }],
+    });
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentLauncher({}, setState);
+
+    expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("no_authority");
+    expect(state[ADMIN_STATE.agentLaunch.serverReason]).toBe(
+      "none of this agent's tools are within your permissions",
+    );
+    expect(mocks.createAgentTask).not.toHaveBeenCalled();
+  });
+
+  it("blocks when no site_builder agent is registered", async () => {
+    mocks.fetchRegisteredAgents.mockResolvedValue({ items: [], nextCursor: null });
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentLauncher({}, setState);
+
+    expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("no_agent");
+    expect(state[ADMIN_STATE.agentLaunch.agent]).toBeNull();
+  });
+
+  it("finds a runnable agent beyond the first registry page instead of reporting none", async () => {
+    mocks.fetchRegisteredAgents
+      .mockResolvedValueOnce({
+        items: [{ ...AGENT, id: "other-agent", agentType: "automation" }],
+        nextCursor: "registry-page-2",
+      })
+      .mockResolvedValueOnce({ items: [AGENT], nextCursor: null });
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentLauncher({}, setState);
+
+    expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("none");
+    expect(state[ADMIN_STATE.agentLaunch.agent]).toMatchObject({ id: "agent-1" });
+    expect(mocks.fetchRegisteredAgents).toHaveBeenCalledWith(100, "registry-page-2");
+  });
+
+  it("does not offer someone else's agent to a non-owner; agent:manage may run it", async () => {
+    mocks.fetchRegisteredAgents.mockResolvedValue({
+      items: [{ ...AGENT, ownerUserId: "user-2" }],
+      nextCursor: null,
+    });
+    const { state: blocked, setState: setBlocked } = harness();
+    await agentWorkspaceActions.loadAgentLauncher({}, setBlocked);
+    expect(blocked[ADMIN_STATE.agentLaunch.blockCode]).toBe("not_owned");
+
+    mocks.readSessionSnapshot.mockResolvedValue({ permissions: ["agent:manage"] });
+    const { state: allowed, setState: setAllowed } = harness();
+    await agentWorkspaceActions.loadAgentLauncher({}, setAllowed);
+    expect(allowed[ADMIN_STATE.agentLaunch.blockCode]).toBe("none");
+    expect(allowed[ADMIN_STATE.agentLaunch.agent]).toMatchObject({ id: "agent-1" });
+  });
+
+  it("keeps the review link available to a reviewer who cannot start", async () => {
+    mocks.fetchAgentAuthority.mockResolvedValue({
+      ...AUTHORITY,
+      allowedTools: ["readDocument"],
+      canPropose: false,
+      canApply: {},
+    });
+    const { state, setState } = harness();
+    await agentWorkspaceActions.loadAgentLauncher({}, setState);
+
+    expect(state[ADMIN_STATE.agentLaunch.blockCode]).toBe("no_proposal");
+    expect(state[ADMIN_STATE.agentLaunch.reviewsAvailable]).toBe(true);
+    expect(state[ADMIN_STATE.agentLaunch.reviewsCount]).toBe(1);
+  });
+});
+
+describe("agent composer and start", () => {
+  it("loads one catalogue type's authority and runnable agent", async () => {
+    const { state, setState } = harness();
+    await agentWorkspaceActions.loadAgentCreate({ agentType: "site_builder" }, setState);
+
+    expect(state[ADMIN_STATE.agentCreate.agentType]).toBe("site_builder");
+    expect(state[ADMIN_STATE.agentCreate.authority]).toEqual(AUTHORITY);
+    expect(state[ADMIN_STATE.agentCreate.agent]).toEqual(AGENT);
+    expect(state[ADMIN_STATE.agentCreate.blockCode]).toBe("none");
+  });
+
+  it("starts the agent run as the human and hands the run workspace its mode", async () => {
+    const { state, setState } = harness();
+    await agentWorkspaceActions.startAgentRun(
+      {
+        agentType: "site_builder",
+        registeredAgentId: "agent-1",
+        prompt: "Build a landing page for a yoga studio.",
+        mode: "review",
+      },
+      setState,
+    );
+
+    expect(mocks.createAgentTask).toHaveBeenCalledWith({
+      type: "orchestrate",
+      prompt: "Build a landing page for a yoga studio.",
+      registeredAgentId: "agent-1",
+    });
+    expect(state[ADMIN_STATE.agentCreate.startedRunId]).toBe("run-1");
+    expect(state[ADMIN_STATE.agentCreate.startedRequestReview]).toBe(true);
+  });
+
+  it("refuses to start without an agent or prompt", async () => {
+    const { setState } = harness();
+    await expect(agentWorkspaceActions.startAgentRun({ prompt: "x" }, setState)).rejects.toThrow(
+      /No runnable agent/,
+    );
+    await expect(
+      agentWorkspaceActions.startAgentRun(
+        { registeredAgentId: "agent-1", prompt: "   " },
+        setState,
+      ),
+    ).rejects.toThrow(/prompt is required/);
+    expect(mocks.createAgentTask).not.toHaveBeenCalled();
+  });
+});
+
+describe("run workspace", () => {
+  it("loads the task, grouped approvals and grouped draft review", async () => {
+    mocks.fetchAgentApprovalRequests.mockResolvedValue([approvalRequest()]);
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, {});
+
+    expect(state[ADMIN_STATE.agentRun.task]).toEqual(TASK);
+    expect(state[ADMIN_STATE.agentRun.approvals]).toHaveLength(1);
+    expect(state[ADMIN_STATE.agentRun.review]).toEqual(review());
+    expect(state[ADMIN_STATE.agentRun.loading]).toBe(false);
+  });
+
+  it("keeps the draft review when the run detail is forbidden for this viewer", async () => {
+    mocks.fetchAgentTaskById.mockRejectedValue(new Error("Forbidden"));
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, {});
+
+    expect(state[ADMIN_STATE.agentRun.taskError]).toBe("Forbidden");
+    expect(state[ADMIN_STATE.agentRun.review]).toEqual(review());
+    expect(state[ADMIN_STATE.agentRun.task]).toBeNull();
+  });
+
+  it("has no approval park for a multi-tool proposal run", async () => {
+    mocks.fetchAgentApprovalRequests.mockResolvedValue([]);
+    mocks.fetchAgentRunReview.mockResolvedValue(
+      review({
+        drafts: [
+          draft() as never,
+          draft({
+            id: "draft-2",
+            kind: "content",
+            applyPermission: "content:draft_write",
+          }) as never,
+        ],
+      }),
+    );
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentRunWorkspace({ runId: "run-1" }, setState, {});
+
+    expect(state[ADMIN_STATE.agentRun.approvals]).toEqual([]);
+    expect((state[ADMIN_STATE.agentRun.review] as AgentRunReviewDto).drafts).toHaveLength(2);
+  });
+});
+
+describe("effect approval decisions", () => {
+  it("sends one grouped approve-all request and refreshes the run once", async () => {
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.decideAgentApprovalRequest(
+      { taskId: "run-1", requestId: "req-1", approveAll: true },
+      setState,
+      state,
+    );
+
+    expect(mocks.decideAgentApprovalRequest).toHaveBeenCalledTimes(1);
+    expect(mocks.decideAgentApprovalRequest).toHaveBeenCalledWith("run-1", "req-1", {
+      approveAll: true,
+    });
+    expect(mocks.fetchAgentTaskById).toHaveBeenCalledWith("run-1");
+  });
+
+  it("records a subset as explicit item decisions", async () => {
+    const { state, setState } = harness();
+    const decisions = [{ itemId: "item-1", decision: "rejected" as const }];
+
+    await agentWorkspaceActions.decideAgentApprovalRequest(
+      { taskId: "run-1", requestId: "req-1", decisions },
+      setState,
+      state,
+    );
+
+    expect(mocks.decideAgentApprovalRequest).toHaveBeenCalledWith("run-1", "req-1", {
+      decisions,
+    });
+  });
+});
+
+describe("draft review actions", () => {
+  it("applies only the selected draft ids and stores per-draft results", async () => {
+    const { state, setState } = harness();
+    await agentWorkspaceActions.applyAgentRunDrafts(
+      { runId: "run-1", draftIds: ["draft-1"] },
+      setState,
+      state,
+    );
+
+    expect(mocks.applyAgentRunDrafts).toHaveBeenCalledWith("run-1", ["draft-1"]);
+    expect(state[ADMIN_STATE.agentRun.applyResults]).toEqual({
+      results: [{ draftId: "draft-1", ok: true, draft: null, error: null }],
+    });
+  });
+
+  it("reports a partial apply failure after refreshing the review", async () => {
+    mocks.applyAgentRunDrafts.mockResolvedValue({
+      results: [
+        { draftId: "draft-1", ok: false, draft: null, error: "Apply requires content:draft_write" },
+      ],
+    });
+    const { state, setState } = harness();
+
+    await expect(
+      agentWorkspaceActions.applyAgentRunDrafts(
+        { runId: "run-1", draftIds: ["draft-1"] },
+        setState,
+        state,
+      ),
+    ).rejects.toThrow("Apply requires content:draft_write");
+    expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
+  });
+
+  it("requests review of the run's reviewable drafts", async () => {
+    const { state, setState } = harness();
+    await agentWorkspaceActions.requestAgentRunReview(
+      { runId: "run-1", draftIds: ["draft-1"], note: "Please review" },
+      setState,
+      state,
+    );
+
+    expect(mocks.requestAgentRunReview).toHaveBeenCalledWith("run-1", {
+      draftIds: ["draft-1"],
+      note: "Please review",
+    });
+    expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
+  });
+
+  it("still supports the historical single-draft approve, apply and reject wrappers", async () => {
+    const { state, setState } = harness();
+    await agentWorkspaceActions.approveAgentDraft(
+      { draftId: "draft-1", runId: "run-1" },
+      setState,
+      state,
+    );
+    await agentWorkspaceActions.applyAgentDraft(
+      { draftId: "draft-1", runId: "run-1" },
+      setState,
+      state,
+    );
+    await agentWorkspaceActions.rejectAgentDraft(
+      { draftId: "draft-1", runId: "run-1", reason: "Not what we asked for" },
+      setState,
+      state,
+    );
+
+    expect(mocks.approveAgentDraft).toHaveBeenCalledWith("draft-1");
+    expect(mocks.applyAgentDraft).toHaveBeenCalledWith("draft-1");
+    expect(mocks.rejectAgentDraft).toHaveBeenCalledWith("draft-1", "Not what we asked for");
+  });
+});
+
+describe("reviewer queue", () => {
+  it("loads the server-filtered queue", async () => {
+    const { state, setState } = harness();
+    await agentWorkspaceActions.loadAgentReviewQueue({}, setState);
+
+    expect(state[ADMIN_STATE.agentReview.reviews]).toEqual([queueEntry()]);
+    expect(state[ADMIN_STATE.agentReview.loading]).toBe(false);
+    expect(state[ADMIN_STATE.agentReview.error]).toBeNull();
+  });
+
+  it("keeps the queue error for the panel to render", async () => {
+    mocks.fetchAgentReviewQueue.mockRejectedValue(new Error("HTTP 403"));
+    const { state, setState } = harness();
+
+    await agentWorkspaceActions.loadAgentReviewQueue({}, setState);
+
+    expect(state[ADMIN_STATE.agentReview.error]).toBe("HTTP 403");
+    expect(state[ADMIN_STATE.agentReview.loading]).toBe(false);
+  });
+});

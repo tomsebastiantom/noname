@@ -1,3 +1,4 @@
+import { AGENT_CATALOGUE } from "@noname/contracts";
 import type { RegisteredAgent } from "../../../auth/agents";
 import { Button } from "../../../components/ui/button";
 import {
@@ -23,6 +24,8 @@ type RegistryCardProps = {
   setSlug: (value: string) => void;
   label: string;
   setLabel: (value: string) => void;
+  agentType: string;
+  setAgentType: (value: string) => void;
   selectedAgentId: string;
   setSelectedAgentId: (value: string) => void;
   folderSlug: string;
@@ -44,6 +47,8 @@ export function RegistryCard({
   setSlug,
   label,
   setLabel,
+  agentType,
+  setAgentType,
   selectedAgentId,
   setSelectedAgentId,
   folderSlug,
@@ -61,6 +66,15 @@ export function RegistryCard({
   const registryColumns: DataTableColumn<RegisteredAgent>[] = [
     { key: "slug", header: labels.slugColumnHeader, cell: (row) => row.slug },
     { key: "label", header: labels.labelColumnHeader, cell: (row) => row.label },
+    {
+      key: "agentType",
+      header: labels.agentTypeColumnHeader,
+      cell: (row) => (
+        <span className={row.agentType ? "" : "text-xs text-muted-foreground"}>
+          {row.agentType ?? labels.agentTypeUntypedLabel}
+        </span>
+      ),
+    },
     {
       key: "owner",
       header: labels.ownerColumnHeader,
@@ -125,6 +139,23 @@ export function RegistryCard({
               placeholder={labels.labelPlaceholder}
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="agent-type">{labels.agentTypeLabel}</Label>
+            <select
+              id="agent-type"
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+              value={agentType}
+              onChange={(e) => setAgentType(e.target.value)}
+            >
+              <option value="">{labels.agentTypeUntypedLabel}</option>
+              {AGENT_CATALOGUE.map((entry) => (
+                <option key={entry.type} value={entry.type}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">{labels.agentTypePlaceholder}</p>
+          </div>
         </div>
         <Button
           type="button"
@@ -133,11 +164,16 @@ export function RegistryCard({
             reset();
             void submit({
               action: "registerAgent",
-              params: { slug: slug.trim(), label: label.trim() || undefined },
+              params: {
+                slug: slug.trim(),
+                label: label.trim() || undefined,
+                agentType: agentType || undefined,
+              },
               successMessage: labels.registerSuccessMessage,
               onSuccess: () => {
                 setSlug("");
                 setLabel("");
+                setAgentType("");
               },
             });
           }}

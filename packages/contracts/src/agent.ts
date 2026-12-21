@@ -469,25 +469,6 @@ export const resolvedAgentPolicySchema = z.object({
 export type ResolvedAgentPolicy = z.infer<typeof resolvedAgentPolicySchema>;
 
 /** The agents API (mounted at `/api/agents`), as descriptors. */
-/** One human decision about one tool on one run (SRV-EX-08). */
-export const agentToolApprovalDtoSchema = z.object({
-  id: z.string(),
-  taskId: z.string(),
-  tool: z.string(),
-  decision: z.enum(["approved", "rejected"]),
-  reason: z.string().nullable(),
-  actorId: z.string(),
-  createdAt: z.coerce.date(),
-});
-
-/** One cursor page of a task's tool decisions, newest first (`createdAt DESC, id DESC`). */
-export const agentToolApprovalsPageSchema = cursorPageSchema(agentToolApprovalDtoSchema);
-
-/** The tool-approvals query: the standard `limit`/`cursor` fields only. Strict: `offset` is refused. */
-export const agentToolApprovalListQuerySchema = z.strictObject({
-  ...pageQueryFields({ defaultLimit: 50, maxLimit: 100 }),
-});
-
 /**
  * AR-AA1 effect approval model (RFC-APPROVAL-AUTHORITY-AND-DRAFT-REVIEW §6).
  *
@@ -741,18 +722,6 @@ export const agentRouteTable = {
     method: "GET",
     path: "/api/agents/budget",
     response: agentBudgetStatusDtoSchema,
-  },
-  // A person's decision about one tool on one run (SRV-EX-08).
-  toolApprovals: {
-    method: "GET",
-    path: "/api/agents/tasks/:id/tool-approvals",
-    query: agentToolApprovalListQuerySchema,
-    response: agentToolApprovalsPageSchema,
-  },
-  recordToolApproval: {
-    method: "PUT",
-    path: "/api/agents/tasks/:id/tool-approvals",
-    response: agentToolApprovalDtoSchema,
   },
   // AR-AA1: effect approvals bound to a concrete call (RFC §8.2).
   approvalRequests: {

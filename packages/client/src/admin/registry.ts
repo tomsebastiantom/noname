@@ -1,6 +1,9 @@
 import { AccountAdminForm } from "./components/account/AccountAdminForm";
-import { AgentDraftsAdmin } from "./components/agents/AgentDraftsAdmin";
+import { AgentCreateComposer } from "./components/agents/AgentCreateComposer";
+import { AgentLauncher } from "./components/agents/AgentLauncher";
 import { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
+import { AgentReviewQueue } from "./components/agents/AgentReviewQueue";
+import { AgentRunWorkspace } from "./components/agents/AgentRunWorkspace";
 import { AgentsAdminForm } from "./components/agents/AgentsAdminForm";
 import { AnalyticsEventsAdmin } from "./components/analytics/AnalyticsEventsAdmin";
 import { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
@@ -35,8 +38,11 @@ import { WorkflowEditorAdmin } from "./components/workflows/WorkflowEditorAdmin"
 import { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 
 export { AccountAdminForm } from "./components/account/AccountAdminForm";
-export { AgentDraftsAdmin } from "./components/agents/AgentDraftsAdmin";
+export { AgentCreateComposer } from "./components/agents/AgentCreateComposer";
+export { AgentLauncher } from "./components/agents/AgentLauncher";
 export { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
+export { AgentReviewQueue } from "./components/agents/AgentReviewQueue";
+export { AgentRunWorkspace } from "./components/agents/AgentRunWorkspace";
 export { AgentsAdminForm } from "./components/agents/AgentsAdminForm";
 export { AnalyticsEventsAdmin } from "./components/analytics/AnalyticsEventsAdmin";
 export { AudiencesAdmin } from "./components/audiences/AudiencesAdmin";
@@ -87,7 +93,10 @@ export const adminComponents = {
   AccountSecurityForm,
   UsersAdminForm,
   AgentsAdminForm,
-  AgentDraftsAdmin,
+  AgentLauncher,
+  AgentCreateComposer,
+  AgentRunWorkspace,
+  AgentReviewQueue,
   AgentPolicyForm,
   ScopeAdminForm,
   FeatureFlagsAdmin,

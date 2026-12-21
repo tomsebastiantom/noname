@@ -77,6 +77,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
 
   // dashboard
   AdminHome: { any: STAFF_PERMISSION_ANY },
+  /** RFC §9.0 launcher: staff can see the card; the server authority decides whether a start is possible. */
+  AgentLauncher: { any: STAFF_PERMISSION_ANY },
 
   // content, pages, layouts
   PageEntryAdmin: { all: [PERMISSIONS.PAGE_DRAFT_WRITE] },
@@ -101,11 +103,11 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   // agents
   AgentsAdminForm: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
   /**
-   * F4 G7 (L37): the review surface's read audience is the drafts routes' own list (`DRAFT_READ_PERMISSIONS` in
+   * RFC §9.4 reviewer queue: the read audience is the drafts routes' own access list (`DRAFT_READ_PERMISSIONS` in
    * `agent/http/routes/drafts.ts`): any permission that lets a person act on some draft kind may read the queue. Keep
    * the two lists equal by intent — a narrower component rule would hide from the browser a panel the API would answer.
    */
-  AgentDraftsAdmin: {
+  AgentReviewQueue: {
     any: [
       PERMISSIONS.CONTENT_DRAFT_WRITE,
       PERMISSIONS.LAYOUT_DRAFT_WRITE,
@@ -115,6 +117,13 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
       PERMISSIONS.AGENT_MANAGE,
     ],
   },
+  /**
+   * RFC §9.0/§9.1 composer and workspace. Both are real manifest routes, reachable by any staff member so the
+   * server's own authority/ownership answer can be shown as a disabled explanation instead of an empty card. The
+   * routes behind them still enforce the actor's permissions.
+   */
+  AgentCreateComposer: { any: STAFF_PERMISSION_ANY },
+  AgentRunWorkspace: { any: STAFF_PERMISSION_ANY },
   /** The policy panel edits tenant settings (`auth:manage`) and toggles switches (`agent:manage`). */
   AgentPolicyForm: { any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.AGENT_MANAGE] },
 

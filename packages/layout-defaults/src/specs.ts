@@ -6,8 +6,11 @@ import {
   accountSecurityLabels,
   adminAccountLabels,
   adminOverviewLabels,
-  agentDraftsAdminLabels,
+  agentCreateLabels,
+  agentLauncherLabels,
   agentPolicyAdminLabels,
+  agentReviewQueueLabels,
+  agentRunWorkspaceLabels,
   agentsAdminLabels,
   analyticsEventsAdminLabels,
   audiencesAdminLabels,
@@ -564,39 +567,63 @@ export const adminAgentsSpec = adminPanelSpec(["loadAgents", "agentsAdmin"], {
         policyPanelHref: "/admin/settings/agents/policy",
       },
       "Agents",
-      "Register agents, mint scoped tokens, and approve completed tasks.",
+      "Register agents with a catalogue type, manage their spend policy, and open their runs.",
       agentsAdminLabels,
     ),
   },
 });
 
 /**
- * F4 G7 — the draft review panel (L37). Two mounts, two reads: drafts are readable with any draft-kind permission, and
- * the parked-run queue only with the task list's `content:draft_write`. Declaring both as `MountAction` nodes keeps the
- * data load in the spec (no hand-written fetch wiring in a route) and lets one half degrade without the other.
+ * RFC §9.4 — the reviewer queue. One read (`GET /api/agents/reviews`) is already filtered by the viewer's
+ * review/apply gates; an admin without a draft-kind permission still sees the request and has apply disabled.
  */
-export const adminAgentReviewSpec = adminPanelSpec(
-  ["loadAgentReview", "loadAgentApprovalQueue", "agentDraftsAdmin"],
-  {
-    loadAgentReview: {
-      type: "MountAction",
-      props: specProps({ action: "loadAgentReview" }, {}),
-    },
-    loadAgentApprovalQueue: {
-      type: "MountAction",
-      props: specProps({ action: "loadAgentApprovalQueue" }, {}),
-    },
-    agentDraftsAdmin: {
-      type: "AgentDraftsAdmin",
-      props: panelProps(
-        {},
-        agentDraftsAdminLabels.title,
-        agentDraftsAdminLabels.description,
-        agentDraftsAdminLabels,
-      ),
-    },
+export const adminAgentReviewSpec = adminPanelSpec(["loadAgentReviewQueue", "agentReviewQueue"], {
+  loadAgentReviewQueue: {
+    type: "MountAction",
+    props: specProps({ action: "loadAgentReviewQueue" }, {}),
   },
-);
+  agentReviewQueue: {
+    type: "AgentReviewQueue",
+    props: panelProps(
+      {},
+      agentReviewQueueLabels.title,
+      agentReviewQueueLabels.description,
+      agentReviewQueueLabels,
+    ),
+  },
+});
+
+/**
+ * RFC §9.1 — the dedicated agent composer (`/admin/agents/create`). The component reads the agent type and
+ * optional prompt from the URL and loads its own authority, so the panel mounts only its component.
+ */
+export const adminAgentCreateSpec = adminPanelSpec(["agentCreateComposer"], {
+  agentCreateComposer: {
+    type: "AgentCreateComposer",
+    props: panelProps(
+      {},
+      agentCreateLabels.title,
+      agentCreateLabels.description,
+      agentCreateLabels,
+    ),
+  },
+});
+
+/**
+ * RFC §9.2/§9.3 — the dedicated run workspace (`/admin/agents/runs/:runId`): timeline, grouped effect approvals,
+ * grouped draft review/apply and request-review state. The component reads the run id from the URL.
+ */
+export const adminAgentRunSpec = adminPanelSpec(["agentRunWorkspace"], {
+  agentRunWorkspace: {
+    type: "AgentRunWorkspace",
+    props: panelProps(
+      {},
+      agentRunWorkspaceLabels.title,
+      agentRunWorkspaceLabels.description,
+      agentRunWorkspaceLabels,
+    ),
+  },
+});
 
 /** F4 D6 — the per-agent policy and kill-switch panel (L37), spec-driven like every other admin surface. */
 export const adminAgentPolicySpec = adminPanelSpec(["loadAgentPolicy", "agentPolicyForm"], {
@@ -710,23 +737,36 @@ export const adminLayoutSpec = adminPanelSpec(["layoutAdmin"], {
   },
 });
 
-export const adminHomeSpec = adminPanelSpec(["loadOverview", "home"], {
-  loadOverview: {
-    type: "MountAction",
-    props: specProps({ action: "loadAdminOverview" }, {}),
+export const adminHomeSpec = adminPanelSpec(
+  ["loadOverview", "loadAgentLauncher", "agentLauncher", "home"],
+  {
+    loadOverview: {
+      type: "MountAction",
+      props: specProps({ action: "loadAdminOverview" }, {}),
+    },
+    // RFC §9.0: the launcher sits above "What needs attention". The component carries its own heading copy (not
+    // `title`) so the panel chrome below still resolves to the Dashboard title.
+    loadAgentLauncher: {
+      type: "MountAction",
+      props: specProps({ action: "loadAgentLauncher" }, {}),
+    },
+    agentLauncher: {
+      type: "AgentLauncher",
+      props: specProps({}, agentLauncherLabels),
+    },
+    home: {
+      type: "AdminHome",
+      props: specProps(
+        {},
+        {
+          title: "Dashboard",
+          description: "What needs your attention right now, and what happened recently.",
+          ...adminOverviewLabels,
+        },
+      ),
+    },
   },
-  home: {
-    type: "AdminHome",
-    props: specProps(
-      {},
-      {
-        title: "Dashboard",
-        description: "What needs your attention right now, and what happened recently.",
-        ...adminOverviewLabels,
-      },
-    ),
-  },
-});
+);
 
 export const adminRoutesSpec = adminPanelSpec(["pagesAdmin"], {
   pagesAdmin: {

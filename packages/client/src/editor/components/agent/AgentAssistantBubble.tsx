@@ -1,5 +1,7 @@
+import type { AgentApprovalDecisionInput, AgentApprovalRequestDto } from "@noname/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { type AgentTask, parseOrchestrateOutput } from "../../../auth/agents";
+import { EffectApprovalCard } from "../../../components/agents/effect-approval-card";
 import { Button } from "../../../components/ui/button";
 import { jaegerTraceUrl } from "../../../lib/trace-url";
 import { resolveAgentTaskDiagnostics } from "../../agent/agent-task-diagnostics";
@@ -16,6 +18,7 @@ import { agentHasLiveProgress, agentLatestStep, agentLiveHeadline } from "./agen
 function statusLabel(task: AgentTask, labels: EditorShellLabels): string {
   if (task.status === "pending") return labels.agentStatusPendingLabel;
   if (task.status === "running") return labels.agentStatusRunningLabel;
+  if (task.status === "awaiting_approval") return labels.agentStatusWaitingLabel;
   if (task.status === "failed") return labels.agentStatusFailedLabel;
   if (task.status === "completed") return labels.agentStatusDoneLabel;
   if (task.status === "approved") return labels.agentApproveLabel;
@@ -143,6 +146,9 @@ export function AgentAssistantBubble({
   onRetry,
   reviewPending,
   retryPending,
+  approvals = [],
+  onDecideApproval,
+  approvalDeciding = false,
 }: Readonly<{
   task: AgentTask;
   agentLabel: string;
@@ -154,6 +160,9 @@ export function AgentAssistantBubble({
   onRetry?: () => void;
   reviewPending: boolean;
   retryPending?: boolean;
+  approvals?: AgentApprovalRequestDto[];
+  onDecideApproval?: (request: AgentApprovalRequestDto, input: AgentApprovalDecisionInput) => void;
+  approvalDeciding?: boolean;
 }>) {
   const orchestrate = useMemo(() => parseOrchestrateOutput(task.output), [task.output]);
   const running = task.status === "pending" || task.status === "running";
@@ -211,6 +220,19 @@ export function AgentAssistantBubble({
             onRetry={task.status === "failed" && onRetry ? onRetry : undefined}
             retryPending={retryPending}
           />
+
+          {approvals.length > 0 ? (
+            <div className="editor-agent-effect-approval">
+              <p className="editor-agent-tool-feed-label">{labels.agentEffectApprovalTitle}</p>
+              <p className="editor-agent-review-hint">{labels.agentEffectApprovalDescription}</p>
+              <EffectApprovalCard
+                labels={labels}
+                requests={approvals}
+                decidingKey={approvalDeciding ? "deciding" : null}
+                onDecide={(request, input) => onDecideApproval?.(request, input)}
+              />
+            </div>
+          ) : null}
 
           {!running && orchestrate && orchestrate.steps.length > 0 && !reviewable ? (
             <AgentToolSteps steps={orchestrate.steps} labels={labels} />

@@ -5,7 +5,6 @@ import {
   writeAuditFromActor,
 } from "@noname/auth";
 import {
-  APPROVAL_GUARDED_TOOLS,
   agentApprovalDecisionInputSchema,
   agentApprovalDecisionResultSchema,
   agentApprovalRequestListDtoSchema,
@@ -13,7 +12,6 @@ import {
   agentRouteTable,
   agentTaskListQuerySchema,
   agentTaskRejectionDtoSchema,
-  agentToolApprovalListQuerySchema,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import {
@@ -23,7 +21,6 @@ import {
 } from "../../../../kernel/errors/domain-error";
 import {
   type CursorPosition,
-  pageFromRows,
   parsePageQuery,
   parsePageRequest,
 } from "../../../../kernel/http/pagination";
@@ -43,11 +40,9 @@ import { resolveRunAuthority } from "../../authority";
 import { withoutReservedAgentInput } from "../../input-reserved";
 import {
   AGENT_TASKS_CURSOR_KIND,
-  AGENT_TOOL_APPROVALS_CURSOR_KIND,
   type AgentListPageRequest,
   agentCursorCodec,
   agentTasksFingerprint,
-  agentToolApprovalsFingerprint,
   assertAgentListCursorPosition,
 } from "../../pagination";
 import type { AgentTaskDTO, AgentTaskFilters, AgentTaskStorage, AgentTaskType } from "../../ports";
@@ -326,62 +321,6 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     return ok(c, parseWire(agentRouteTable.approveTask.response, approved, "agent task"));
   });
 
-  routes.get("/tasks/:id/tool-approvals", async (c) => {
-    const auth = await requireTaskListAccess(c);
-    if (auth instanceof Response) return auth;
-    const orgId = getOrgId(c);
-    const task = await service.get(orgId, c.req.param("id"));
-    if (!task) return c.json({ error: "Not found" }, 404);
-    const parsed = agentToolApprovalListQuerySchema.safeParse(c.req.query());
-    if (!parsed.success) {
-      if (
-        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
-      ) {
-        parsePageQuery(c, { defaultLimit: 50, maxLimit: 100 });
-      }
-      const issue = parsed.error.issues[0];
-      throw new ValidationError(
-        issue?.path.join(".") || "agent tool approvals query",
-        issue?.message ?? "Invalid agent tool approvals query",
-      );
-    }
-    let pageRequest: AgentListPageRequest = { limit: parsed.data.limit, position: null };
-    if (parsed.data.cursor !== undefined) {
-      const request = parsePageRequest<CursorPosition>(c, {
-        codec: deps.cursorCodec ?? agentCursorCodec(),
-        kind: AGENT_TOOL_APPROVALS_CURSOR_KIND,
-        fingerprint: agentToolApprovalsFingerprint({ taskId: task.id }),
-        defaultLimit: 50,
-        maxLimit: 100,
-      });
-      pageRequest = {
-        limit: request.limit,
-        position:
-          request.position === null ? null : assertAgentListCursorPosition(request.position),
-      };
-    }
-    const rows = await taskStorage.listToolApprovals(orgId, task.id, pageRequest);
-    const page =
-      rows.length <= pageRequest.limit
-        ? { items: rows, nextCursor: null }
-        : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
-            codec: deps.cursorCodec ?? agentCursorCodec(),
-            kind: AGENT_TOOL_APPROVALS_CURSOR_KIND,
-            fingerprint: agentToolApprovalsFingerprint({ taskId: task.id }),
-          });
-    return ok(
-      c,
-      parseWire(
-        agentRouteTable.toolApprovals.response,
-        {
-          items: page.items.map(({ cursorCreatedAt: _cursor, ...row }) => row),
-          nextCursor: page.nextCursor,
-        },
-        "tool approvals",
-      ),
-    );
-  });
-
   const auditApproval = async (input: {
     orgId: string;
     action: string;
@@ -634,155 +573,6 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         agentApprovalDecisionResultSchema,
         { request: projected.dto, resumed: result.resumed },
         "approval decision",
-      ),
-    );
-  });
-
-  /**
-   * Transitional (AR-AA1 §10): `PUT /tool-approvals` decides **every pending item for the named
-   * tool in the open request** (the old `(task,tool)` semantics) through the exact same
-   * request/item mechanism and returns the old approval shape. It is not a second policy:
-   * proposals are not guarded any more (400), the item must exist on a concrete guard, and the
-   * same transaction/CAS/resume path is used. Removed by AR-AA2.
-   */
-  routes.put("/tasks/:id/tool-approvals", async (c) => {
-    const auth = await requireApprovalActorAccess(c);
-    if (auth instanceof Response) return auth;
-    const orgId = getOrgId(c);
-    const task = await service.get(orgId, c.req.param("id"));
-    if (!task) return c.json({ error: "Not found" }, 404);
-    const allowed = await canReviewAgentTask(
-      registryStorage,
-      orgId,
-      task,
-      auth.userId,
-      auth.permissions,
-    );
-    if (!allowed) return c.json({ error: "Forbidden" }, 403);
-    const body = await c.req.json<{ tool?: unknown; decision?: unknown; reason?: unknown }>();
-    const tool = typeof body.tool === "string" ? body.tool.trim() : "";
-    if (!tool) return c.json({ error: "tool is required" }, 400);
-    if (body.decision !== "approved" && body.decision !== "rejected") {
-      return c.json({ error: "decision must be approved or rejected" }, 400);
-    }
-    const decision: "approved" | "rejected" = body.decision;
-    const guarded = (APPROVAL_GUARDED_TOOLS as readonly string[]).includes(tool);
-    if (!guarded) {
-      return c.json({ error: "tool is not approval-guarded" }, 400);
-    }
-    const requests = await taskStorage.listApprovalRequests(orgId, task.id);
-    const openWithTool = requests
-      .filter((request) => request.status === "pending" || request.status === "partially_decided")
-      .map((request) => ({
-        request,
-        items: request.items.filter((item) => item.tool === tool && item.decision === "pending"),
-      }))
-      .find((entry) => entry.items.length > 0);
-    if (!openWithTool) {
-      // Idempotent replay only when every already-decided item for this tool matches the request;
-      // an old pending item (if any) is handled above, so this is a late/duplicate decision.
-      const decided = requests
-        .flatMap((request) => request.items)
-        .filter(
-          (item) =>
-            item.tool === tool &&
-            (item.decision === "approved" ||
-              item.decision === "rejected" ||
-              item.decision === "expired"),
-        );
-      if (decided.length > 0 && decided.every((item) => item.decision === body.decision)) {
-        const item = decided[0]!;
-        return ok(
-          c,
-          parseWire(
-            agentRouteTable.recordToolApproval.response,
-            {
-              id: item.id,
-              taskId: task.id,
-              tool: item.tool,
-              decision: item.decision,
-              reason: item.reason,
-              actorId: item.decidedBy ?? auth.userId,
-              createdAt: item.decidedAt ?? now(),
-            },
-            "tool approval",
-          ),
-        );
-      }
-      throw new DomainError(
-        decided.length > 0
-          ? "This tool was already decided differently"
-          : "No pending approval request asks about this tool",
-        decided.length > 0 ? "AGENT_APPROVAL_ITEM_CONFLICT" : "AGENT_APPROVAL_REQUEST_NOT_FOUND",
-        409,
-        { tool },
-      );
-    }
-    for (const pendingItem of openWithTool.items) {
-      const canDecide = await canDecideApprovalItem({
-        registry: registryStorage,
-        orgId,
-        task,
-        viewer: { userId: auth.userId, permissions: auth.permissions },
-        item: pendingItem,
-      });
-      if (!canDecide) {
-        throw new DomainError("You cannot decide this approval item", "FORBIDDEN", 403, {
-          itemId: pendingItem.id,
-        });
-      }
-    }
-    const authorityTools = await resolveTaskAuthorityTools({
-      registry: registryStorage,
-      orgId,
-      task,
-    });
-    if (!authorityTools.includes(tool)) {
-      throw new DomainError(
-        "Approval cannot authorize a tool outside the starter's authority",
-        "FORBIDDEN",
-        403,
-        { tool },
-      );
-    }
-    const result = await taskStorage.decideApprovalRequest({
-      orgId,
-      taskId: task.id,
-      requestId: openWithTool.request.id,
-      decisions: openWithTool.items.map((pendingItem) => ({
-        itemId: pendingItem.id,
-        decision,
-        reason: typeof body.reason === "string" ? body.reason : null,
-      })),
-      mode: "explicit",
-      actorId: auth.userId,
-      now: now(),
-    });
-    await emitDecisionEffects({
-      task,
-      request: result.request,
-      decidedItemIds: result.decidedItemIds,
-      resumedTask: result.resumedTask,
-      actorId: auth.userId,
-    });
-    const firstDecidedId = openWithTool.items[0]!.id;
-    const item =
-      result.request.items.find((candidate) => candidate.id === firstDecidedId) ??
-      openWithTool.items[0]!;
-    return ok(
-      c,
-      parseWire(
-        agentRouteTable.recordToolApproval.response,
-        {
-          id: item.id,
-          taskId: task.id,
-          tool: item.tool,
-          decision: item.decision,
-          reason: item.reason,
-          actorId: item.decidedBy ?? auth.userId,
-          createdAt: item.decidedAt ?? now(),
-        },
-        "tool approval",
       ),
     );
   });

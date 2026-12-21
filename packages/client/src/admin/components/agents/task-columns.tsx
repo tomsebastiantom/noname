@@ -1,19 +1,10 @@
-import type { useActions } from "@json-render/react";
 import { mapAgentTaskStatus, type RunStatus } from "@noname/contracts";
 import type { AgentTask } from "../../../auth/agents";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
-import type { CatalogSubmit } from "../../../core/use-catalog-submit";
+import { navigateApp } from "../../../platform/app-navigation";
 import type { DataTableColumn } from "../shared/DataTable";
 import type { AgentsAdminLabels } from "./agents-admin-labels";
-
-type TaskColumnsProps = {
-  labels: AgentsAdminLabels;
-  catalog: CatalogSubmit;
-  selectedTaskId: string | null | undefined;
-  execute: ReturnType<typeof useActions>["execute"];
-  canReviewTask: (task: AgentTask) => boolean;
-};
 
 /** A run's outcome decides how loudly it should read. `failed` is not a quiet grey badge. */
 function badgeVariantForRunStatus(
@@ -32,22 +23,20 @@ export function formatReviewer(task: AgentTask): string | null {
   return `${record.actorId} · ${when}`;
 }
 
-export function taskColumns({
-  labels,
-  catalog,
-  selectedTaskId,
-  execute,
-  canReviewTask,
-}: TaskColumnsProps): DataTableColumn<AgentTask>[] {
-  const { submit, pending, reset } = catalog;
-
+/**
+ * Run history for the Agent settings inventory surface.
+ *
+ * Opening a run goes to the dedicated workspace (`/admin/agents/runs/:runId`), where effect approvals and the
+ * grouped draft review live. There is no task-level or per-tool approval button here: the draft review is the
+ * human consent, and the old proposal-approval UI is gone.
+ */
+export function taskColumns(labels: AgentsAdminLabels): DataTableColumn<AgentTask>[] {
   return [
     { key: "type", header: labels.typeColumnHeader, cell: (row) => row.type },
     {
       key: "status",
       header: labels.statusColumnHeader,
       cell: (row) => {
-        // The shared run vocabulary (SRV-EX-01): the domain's own word stays in the API, the surface shows what it means.
         const status: RunStatus = mapAgentTaskStatus(row.status);
         return (
           <span className="inline-flex items-center gap-2">
@@ -55,7 +44,6 @@ export function taskColumns({
               {status}
             </Badge>
             {row.usageBudgetState && row.usageBudgetState !== "ok" ? (
-              // The budget's judgement on this run: stopped by the ceiling, or the org crossed a threshold (SRV-EX-09).
               <Badge variant={row.usageBudgetState === "stopped" ? "muted" : "outline"}>
                 {row.usageBudgetState}
               </Badge>
@@ -81,54 +69,17 @@ export function taskColumns({
       key: "actions",
       header: "",
       cell: (row) => (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={selectedTaskId === row.id ? "default" : "outline"}
-            disabled={pending}
-            onClick={() => {
-              void execute({ action: "selectAgentTask", params: { taskId: row.id } });
+        <Button asChild type="button" size="sm" variant="outline">
+          <a
+            href={`/admin/agents/runs/${encodeURIComponent(row.id)}`}
+            onClick={(event) => {
+              event.preventDefault();
+              navigateApp(`/admin/agents/runs/${encodeURIComponent(row.id)}`);
             }}
           >
             {labels.viewTaskLabel}
-          </Button>
-          {row.status === "completed" && canReviewTask(row) ? (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                disabled={pending}
-                onClick={() => {
-                  reset();
-                  void submit({
-                    action: "approveAgentTask",
-                    params: { taskId: row.id },
-                    successMessage: labels.taskApprovedMessage,
-                  });
-                }}
-              >
-                {labels.approveLabel}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={pending}
-                onClick={() => {
-                  reset();
-                  void submit({
-                    action: "rejectAgentTask",
-                    params: { taskId: row.id },
-                    successMessage: labels.taskRejectedMessage,
-                  });
-                }}
-              >
-                {labels.rejectLabel}
-              </Button>
-            </>
-          ) : null}
-        </div>
+          </a>
+        </Button>
       ),
     },
   ];

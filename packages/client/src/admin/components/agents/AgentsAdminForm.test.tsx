@@ -125,8 +125,6 @@ beforeEach(() => {
     [ADMIN_STATE.agents.error]: null,
     [ADMIN_STATE.agents.mintedToken]: null,
     [ADMIN_STATE.agents.mintedTokenExpiresAt]: null,
-    [ADMIN_STATE.agents.selectedTaskId]: null,
-    [ADMIN_STATE.agents.selectedTaskDetail]: null,
   };
   container = document.createElement("div");
   document.body.append(container);
