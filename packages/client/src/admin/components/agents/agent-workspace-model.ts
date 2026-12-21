@@ -6,6 +6,7 @@ import {
   type AgentTaskStatusDto,
   mapAgentTaskStatus,
 } from "@noname/contracts";
+import type { AgentStartBlockCode } from "../../../components/agents/agent-start-block";
 
 /** The draft-kind vocabulary as a person reads it (the raw kind stays the secondary API word). */
 export type AgentDraftKindLabels = {
@@ -162,22 +163,6 @@ export function authorityLine(
 export function serverStartReason(authority: AgentAuthoritySummaryDto): string | null {
   return authority.cannot.find((entry) => entry.kind === "start")?.reason ?? null;
 }
-
-/**
- * Machine-readable start blockers. The layout supplies the sentence for each code; the server's own
- * `cannot` reason is carried verbatim in `serverReason` instead of being paraphrased.
- */
-export type AgentStartBlockCode =
-  | "none"
-  | "loading"
-  | "authority_error"
-  | "registry_error"
-  | "registry_forbidden"
-  | "no_agent"
-  | "not_owned"
-  | "no_authority"
-  | "no_proposal"
-  | "server_reason";
 
 /**
  * Read the run id from the real `/admin/agents/runs/:runId` URL. This is the deep-link/refresh-safe input; the
