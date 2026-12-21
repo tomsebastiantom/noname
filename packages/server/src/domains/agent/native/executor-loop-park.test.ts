@@ -66,6 +66,7 @@ function approvalRequiredResult(input: {
           toolName: input.toolName,
           toolCallId: input.toolCallId,
           argsHash: argsHashOf(input.args),
+          args: input.args,
           argsPreview: input.args,
           effect: input.effect,
         },
@@ -105,7 +106,7 @@ describe("AR-AA1: park one request with the concrete guarded call", () => {
     const parkForApproval = vi.fn(async () => true);
     const executor = createNativeAgentExecutor(
       deps({
-        approvals: { listApprovalDecisions: vi.fn(async () => []) },
+        approvals: { claimApprovalResume: vi.fn(async () => null) },
         taskStatus: { parkForApproval },
       }),
     );
@@ -122,10 +123,12 @@ describe("AR-AA1: park one request with the concrete guarded call", () => {
         tool: "patchLayoutDraft",
         toolCallId: "call_provider_42",
         argsHash: argsHashOf(ARGS),
+        args: ARGS,
         argsPreview: ARGS,
         effect: "live_write",
       },
     ]);
+    expect(park?.transcript).toEqual(expect.any(Array));
     expect(park?.traceContext?.runId).toBe(taskId);
     expect(park?.traceContext?.traceId).toMatch(/^[0-9a-f]{32}$/);
     // No synthetic pre-model marker exists any more.
@@ -163,7 +166,7 @@ describe("AR-AA1: park one request with the concrete guarded call", () => {
     const executor = createNativeAgentExecutor(
       deps({
         trace: store,
-        approvals: { listApprovalDecisions: vi.fn(async () => []) },
+        approvals: { claimApprovalResume: vi.fn(async () => null) },
         taskStatus: { parkForApproval },
       }),
     );
@@ -200,6 +203,8 @@ describe("AR-AA1: park one request with the concrete guarded call", () => {
       traceRootRunId: park.traceContext.rootRunId,
       traceParentRunId: park.traceContext.parentRunId ?? null,
       createdBy: null,
+      transcript: null,
+      consumedAt: null,
       items: [
         {
           id: itemId,
@@ -209,6 +214,7 @@ describe("AR-AA1: park one request with the concrete guarded call", () => {
           tool: item.tool,
           toolCallId: item.toolCallId,
           argsHash: item.argsHash,
+          args: item.args,
           argsPreview: item.argsPreview,
           effect: item.effect,
           decision: "approved",

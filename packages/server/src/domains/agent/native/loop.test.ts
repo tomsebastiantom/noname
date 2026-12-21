@@ -426,29 +426,33 @@ describe("AR-C1 native loop", () => {
     expect(gateway.requests[0]?.tools.map((tool) => tool.name)).toEqual(["patchLayoutDraft"]);
   });
 
-  it("C-3: a rejected approval becomes a model-visible result without executing", async () => {
+  it("C-3: a guarded call parks the whole batch with its validated args and executes no sibling", async () => {
     const guarded = fakeTool("patchLayoutDraft", { approval: "human", effect: "apply" });
+    const read = fakeTool("readDocument");
+    const args = { layoutDocumentId: "doc-1", spec: { root: "root" } };
     const gateway = scriptedGateway([
-      [{ toolCalls: [{ id: "call_1", name: "patchLayoutDraft" }] }],
-      [{ text: "done" }],
-    ]);
-    const result = await runAgentLoop({
-      ...baseOptions(gateway, [guarded.tool]),
-      approvalDecisions: [
+      [
         {
-          itemId: "item-1",
-          tool: "patchLayoutDraft",
-          argsHash: argsHashOf({}),
-          decision: "rejected",
+          toolCalls: [
+            { id: "call_read", name: "readDocument" },
+            { id: "call_guard", name: "patchLayoutDraft", args },
+          ],
         },
       ],
-    });
-    expect(result.steps[0]?.status).toBe("denied");
+    ]);
+    const result = await runAgentLoop(baseOptions(gateway, [read.tool, guarded.tool]));
+    expect(result.stopCause).toBe("approval_required");
+    expect(result.approvalRequired?.toolCalls).toEqual([
+      expect.objectContaining({
+        toolName: "patchLayoutDraft",
+        toolCallId: "call_guard",
+        args,
+        argsHash: argsHashOf(args),
+        effect: "live_write",
+      }),
+    ]);
     expect(guarded.calls).toHaveLength(0);
-    const toolMessage = result.messages.find((entry) => entry.role === "tool");
-    expect(toolMessage?.content[0]).toMatchObject({
-      result: { denied: true, reason: "approval_rejected" },
-    });
+    expect(read.calls).toHaveLength(0);
   });
 
   it("C-4: mixes with a side-effect call run sequentially; pure reads run in parallel", async () => {

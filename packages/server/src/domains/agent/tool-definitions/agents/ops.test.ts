@@ -32,7 +32,7 @@ import { opsModule } from "./ops";
  * 1. the module **is** its catalogue line (tools and the three granted draft kinds);
  * 2. the per-type mock script — the live walk's deterministic path — runs through the **real tools** and proposes
  *    exactly one draft per granted kind, reads first;
- * 3. **no live-write tool** is reachable, and a run without approval rows cannot propose at all;
+ * 3. **no live-write tool** is reachable, and proposals are auto within the ceiling without approval rows;
  * 4. a read the run **may not perform** is reported as a refusal, not routed around (missing grant, and a window
  *    beyond the cap);
  * 5. the instruction the run receives is §10.1's loop, and it says who owns the send.
@@ -333,7 +333,7 @@ describe("the ops mock script (W-F4-5's deterministic path)", () => {
   });
 });
 
-// ---- 3. no live write, and no proposal without an approval row ----------------------------------------------------
+// ---- 3. no live write, and proposals auto within the ceiling ----------------------------------------------------
 
 describe("no live write is reachable from an ops run", () => {
   it("keeps every live-write tool out of the declaration and the ceiling", () => {

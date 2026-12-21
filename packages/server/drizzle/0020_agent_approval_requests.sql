@@ -9,6 +9,7 @@ CREATE TABLE "agent_approval_items" (
 	"tool" text NOT NULL,
 	"tool_call_id" text NOT NULL,
 	"args_hash" text NOT NULL,
+	"args" jsonb,
 	"args_preview" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"effect" "agent_approval_effect" NOT NULL,
 	"decision" "agent_approval_item_decision" DEFAULT 'pending' NOT NULL,
@@ -31,7 +32,9 @@ CREATE TABLE "agent_approval_requests" (
 	"span_id" text,
 	"trace_root_run_id" text,
 	"trace_parent_run_id" text,
-	"created_by" text
+	"created_by" text,
+	"transcript" jsonb,
+	"consumed_at" timestamp with time zone
 );
 --> statement-breakpoint
 CREATE TABLE "agent_review_requests" (
@@ -51,6 +54,7 @@ CREATE UNIQUE INDEX "agent_approval_items_request_tool_call_unique" ON "agent_ap
 CREATE INDEX "agent_approval_items_org_task_request_idx" ON "agent_approval_items" USING btree ("org_id","task_id","request_id");--> statement-breakpoint
 CREATE INDEX "agent_approval_requests_org_task_created_idx" ON "agent_approval_requests" USING btree ("org_id","task_id","created_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
 CREATE INDEX "agent_approval_requests_org_status_idx" ON "agent_approval_requests" USING btree ("org_id","status");--> statement-breakpoint
+CREATE UNIQUE INDEX "agent_review_requests_open_run_unique" ON "agent_review_requests" USING btree ("org_id","run_id") WHERE "agent_review_requests"."status" = 'open';--> statement-breakpoint
 CREATE INDEX "agent_review_requests_org_status_requested_idx" ON "agent_review_requests" USING btree ("org_id","status","requested_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
 CREATE INDEX "agent_review_requests_org_run_idx" ON "agent_review_requests" USING btree ("org_id","run_id");
 -- Historical `agent_approvals` rows become legacy one-item requests. The old table stays

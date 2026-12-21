@@ -272,4 +272,39 @@ describe("AR-C1 composition run-grant check", () => {
       { ok: false, reason: "capability_policy_incomplete" },
     );
   });
+
+  it("keeps vertical permissions (readOrders) vertical in the live tool re-check", async () => {
+    mocks.getRunRef.mockResolvedValueOnce(row);
+    const currentPermissions = vi.fn(
+      async () => ["commerce:orders_view", "reports:read"] as readonly string[],
+    );
+    const check = createRunGrantCheck({} as never, { invocationDeps: { currentPermissions } });
+    expect(
+      await check({
+        orgId: "org-1",
+        runId: "run-1",
+        capabilityNames: [],
+        toolNames: ["readOrders"],
+      }),
+    ).toEqual({ ok: true });
+    expect(currentPermissions).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ userId: "user-1", channel: "internal" }),
+    );
+
+    mocks.getRunRef.mockResolvedValueOnce(row);
+    const revoked = createRunGrantCheck({} as never, {
+      invocationDeps: {
+        currentPermissions: async () => ["layout:draft_write"] as readonly string[],
+      },
+    });
+    expect(
+      await revoked({
+        orgId: "org-1",
+        runId: "run-1",
+        capabilityNames: [],
+        toolNames: ["readOrders"],
+      }),
+    ).toEqual({ ok: false, reason: "permission_revoked:readOrders" });
+  });
 });

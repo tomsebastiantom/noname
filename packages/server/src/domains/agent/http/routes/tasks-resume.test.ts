@@ -31,6 +31,14 @@ vi.mock("../../../auth/http/middleware", () => ({
     userToken: "token",
     permissions: authState.permissions,
   })),
+  requireAuthenticatedActor: vi.fn(async (_c: unknown) => ({
+    type: "human",
+    userId: "user-1",
+    userToken: "token",
+    orgId: "org-1",
+    permissions: authState.permissions,
+    verticalPermissions: [],
+  })),
 }));
 
 vi.mock("../../queue", () => ({ enqueueAgentTask }));
@@ -84,6 +92,8 @@ function request(overrides: Partial<AgentApprovalRequestDTO> = {}): AgentApprova
     traceRootRunId: null,
     traceParentRunId: null,
     createdBy: "user-1",
+    transcript: null,
+    consumedAt: null,
     items: [
       {
         id: "item-1",
@@ -93,6 +103,7 @@ function request(overrides: Partial<AgentApprovalRequestDTO> = {}): AgentApprova
         tool: "patchLayoutDraft",
         toolCallId: "call_provider_1",
         argsHash: "sha256:abc",
+        args: PATCH_ARGS,
         argsPreview: PATCH_ARGS,
         effect: "live_write",
         decision: "pending",
@@ -145,7 +156,10 @@ function app(
       get: vi.fn(async () => options.task ?? task()),
       reject: vi.fn(async () => task({ status: "rejected" })),
     } as never,
-    taskStorage: storage as never,
+    taskStorage: {
+      resolveReviewRequestsForRun: vi.fn(async () => 0),
+      ...storage,
+    } as never,
     registryStorage: {
       findById: vi.fn(async () => ({
         id: "agent-1",
@@ -204,6 +218,7 @@ describe("transitional PUT /tool-approvals adapter", () => {
       type: "orchestrate",
       prompt: "Patch the hero layout",
       input: task().input,
+      jobId: "agent-approval-resume-req-1",
     });
     const body = (await response.json()) as { data?: Record<string, unknown> };
     expect(body.data).toMatchObject({
@@ -229,6 +244,56 @@ describe("transitional PUT /tool-approvals adapter", () => {
     expect(response.status).toBe(200);
     expect(storage.decideApprovalRequest).toHaveBeenCalledTimes(1);
     expect(enqueueAgentTask).not.toHaveBeenCalled();
+  });
+
+  it("decides every pending same-tool item of the open request (old (task,tool) semantics)", async () => {
+    const base = request();
+    const secondItem = {
+      ...base.items[0]!,
+      id: "item-2",
+      toolCallId: "call_provider_2",
+      argsHash: "sha256:def",
+    };
+    const withDuplicates = {
+      ...base,
+      items: [base.items[0]!, secondItem],
+    };
+    const storage = {
+      listApprovalRequests: vi.fn(async () => [withDuplicates]),
+      decideApprovalRequest: vi.fn(async () => ({
+        request: {
+          ...withDuplicates,
+          status: "resolved" as const,
+          resolvedAt: new Date(),
+          items: withDuplicates.items.map((item) => ({
+            ...item,
+            decision: "approved" as const,
+            decidedBy: "user-1",
+            decidedAt: new Date(),
+          })),
+        },
+        resumed: true,
+        resumedTask: task({ status: "pending" }),
+        decidedItemIds: ["item-1", "item-2"],
+        idempotent: false,
+      })),
+    };
+    const { routes } = app(storage);
+    const response = await routes.request("/tasks/task-1/tool-approvals", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ tool: "patchLayoutDraft", decision: "approved" }),
+    });
+    expect(response.status).toBe(200);
+    expect(storage.decideApprovalRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        decisions: [
+          expect.objectContaining({ itemId: "item-1", decision: "approved" }),
+          expect.objectContaining({ itemId: "item-2", decision: "approved" }),
+        ],
+      }),
+    );
+    expect(enqueueAgentTask).toHaveBeenCalledTimes(1);
   });
 
   it("resumes after a rejection so the loop returns a typed denial to the model", async () => {

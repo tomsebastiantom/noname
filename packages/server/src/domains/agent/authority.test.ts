@@ -1,4 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
+import { AGENT_TOOL_EFFECTS } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import {
   AGENT_TOOL_PERMISSIONS,
@@ -132,5 +133,11 @@ describe("AR-AA1 authority ceiling resolver (I1/I2)", () => {
     expect(agentToolPermission("publish")).toBeNull();
     // Every catalogue tool carries a declared permission.
     for (const tool of SITE_BUILDER_TOOLS) expect(AGENT_TOOL_PERMISSIONS[tool]).toBeDefined();
+  });
+
+  it("declares a permission entry for every effect-table tool and no orphan entries", () => {
+    expect(Object.keys(AGENT_TOOL_PERMISSIONS).sort()).toEqual(
+      Object.keys(AGENT_TOOL_EFFECTS).sort(),
+    );
   });
 });

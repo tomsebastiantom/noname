@@ -2,6 +2,7 @@ import type { ActorType, WriteAudit } from "@noname/auth";
 import type { CursorPage } from "@noname/contracts";
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
 import type { TraceContext } from "../traces";
+import type { CanonicalMessage } from "./native/types";
 import type { AgentListPageRequest } from "./pagination";
 
 export interface TaskAuditRecord {
@@ -143,6 +144,8 @@ export interface ApprovalParkItemInput {
   tool: string;
   toolCallId: string;
   argsHash: string;
+  /** The parsed/validated concrete arguments; executed from here on resume, not from model re-emission. */
+  args: unknown;
   argsPreview: Record<string, unknown>;
   effect: "external_effect" | "live_write";
 }
@@ -152,6 +155,8 @@ export interface ApprovalParkInput {
   items: ApprovalParkItemInput[];
   /** The run trace context at park time; the decision span is parented under it. */
   traceContext?: TraceContext | null;
+  /** The canonical transcript up to the parked model response (durable resume state). */
+  transcript?: readonly CanonicalMessage[] | null;
   createdBy?: string | null;
   expiresAt?: Date | null;
 }
@@ -164,6 +169,7 @@ export interface AgentApprovalItemDTO {
   tool: string;
   toolCallId: string;
   argsHash: string;
+  args: unknown | null;
   argsPreview: Record<string, unknown>;
   effect: AgentApprovalEffectValue;
   decision: "pending" | "approved" | "rejected" | "expired";
@@ -187,6 +193,9 @@ export interface AgentApprovalRequestDTO {
   traceRootRunId: string | null;
   traceParentRunId: string | null;
   createdBy: string | null;
+  /** Durable resume payload (canonical transcript up to the parked model response). */
+  transcript: unknown;
+  consumedAt: Date | null;
   items: AgentApprovalItemDTO[];
 }
 
@@ -218,13 +227,15 @@ export interface DecideApprovalRequestResult {
   idempotent: boolean;
 }
 
-/** One decided (or expired) concrete call the executor reads when a parked run resumes. */
-export interface ApprovalCallDecision {
-  itemId: string;
+/**
+ * AR-AA1 durable resume claim: the latest resolved, not-yet-consumed request of a run, claimed
+ * atomically (consumed_at CAS) by the owning execution. Only this execution may execute its
+ * approved items; a stale reclaim/retry gets null and can never reuse the decision.
+ */
+export interface ApprovalResumeClaim {
   requestId: string;
-  tool: string;
-  argsHash: string;
-  decision: "approved" | "rejected" | "expired";
+  transcript: CanonicalMessage[];
+  items: AgentApprovalItemDTO[];
 }
 
 export interface AgentReviewRequestDTO {
@@ -326,8 +337,12 @@ export interface AgentTaskStorage {
     taskId: string,
     status: "cancelled" | "expired",
   ): Promise<number>;
-  /** Decided concrete calls for a run (approved/rejected), used by the resumed executor. */
-  listApprovalDecisions(orgId: string, taskId: string): Promise<ApprovalCallDecision[]>;
+  /**
+   * Atomically claim the latest resolved, not-yet-consumed approval request of a run for the
+   * owning execution. Sets `consumed_at` (WHERE consumed_at IS NULL) and returns its transcript
+   * and decided items; null when there is none (fresh run, or a stale retry after consumption).
+   */
+  claimApprovalResume(orgId: string, taskId: string): Promise<ApprovalResumeClaim | null>;
   /**
    * AR-D1: terminalize a still-active agent child with a typed error, CAS-style. Returns null when
    * the child is already terminal, so a timeout/cancel cannot overwrite a completed run.

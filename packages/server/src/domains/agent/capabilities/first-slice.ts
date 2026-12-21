@@ -48,7 +48,7 @@ import {
  * would expose them before B3 enforces connection grants and filtered `tools/list`.
  *
  * The legacy tool ids (`readDocument`, ...) are preserved because `AGENT_CATALOGUE`,
- * `AGENT_TOOL_GUARDS`, approval rows and the per-agent modules all speak them. The canonical
+ * `AGENT_TOOL_GUARDS`, the effect table and the per-agent modules all speak them. The canonical
  * capability names follow the registry's `namespace.action` vocabulary. This table is the one
  * mapping between the two; the derived tool adapter reads the description/schema from the
  * capability definition built from the same Zod schema.

@@ -32,6 +32,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     registerAgentDraftRoutes(routes, {
       draftService: deps.drafts,
       registryStorage: deps.registryStorage,
+      taskStorage: deps.taskStorage,
       ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     });
     registerAgentReviewRoutes(routes, {

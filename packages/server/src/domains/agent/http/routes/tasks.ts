@@ -32,7 +32,7 @@ import { created, ok } from "../../../../kernel/http/respond";
 import { recordAgentApprovalDecision } from "../../../../kernel/runtime/metrics";
 import { getOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
-import { requireActorPermission } from "../../../auth/http/middleware";
+import { requireActorPermission, requireAuthenticatedActor } from "../../../auth/http/middleware";
 import { emitApprovalDecisionSpans } from "../../approval-park";
 import {
   canDecideApprovalItem,
@@ -93,6 +93,23 @@ async function requireTaskActorAccess(c: Context): Promise<TaskRouteAuth | Respo
     userToken: actor.userToken,
     permissions: actor.permissions,
     // Copied into a mutable array: the actor's list is readonly and the task input must be serialisable as-is.
+    verticalPermissions: [...(actor.verticalPermissions ?? [])],
+  };
+}
+
+/**
+ * AR-AA1 approval routes: authentication + the review/effect gates, not content:draft_write.
+ * A reviewer with AGENT_MANAGE and an effect permission (without a content-draft key) must be
+ * able to read and decide an effect approval (RFC §7/§8.2).
+ */
+async function requireApprovalActorAccess(c: Context): Promise<TaskRouteAuth | Response> {
+  const actor = await requireAuthenticatedActor(c);
+  if (actor instanceof Response) return actor;
+  if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
+  return {
+    userId: actor.userId,
+    userToken: actor.userToken,
+    permissions: actor.permissions,
     verticalPermissions: [...(actor.verticalPermissions ?? [])],
   };
 }
@@ -436,13 +453,16 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         type: input.resumedTask.type,
         prompt: input.resumedTask.prompt,
         input: input.resumedTask.input,
+        // Replay of the final decision (or a crash after commit before enqueue) re-enqueues
+        // safely: BullMQ dedupes on this id, and a completed task is no longer pending.
+        jobId: `agent-approval-resume-${input.request.id}`,
       });
     }
   };
 
   // AR-AA1: pending effect approvals, request + items bound to concrete calls (RFC §8.2).
   routes.get("/tasks/:id/approval-requests", async (c) => {
-    const auth = await requireTaskListAccess(c);
+    const auth = await requireApprovalActorAccess(c);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     const task = await service.get(orgId, c.req.param("id"));
@@ -489,7 +509,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
   });
 
   routes.post("/tasks/:id/approval-requests/:requestId/decisions", async (c) => {
-    const auth = await requireTaskListAccess(c);
+    const auth = await requireApprovalActorAccess(c);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     const task = await service.get(orgId, c.req.param("id"));
@@ -619,13 +639,14 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
   });
 
   /**
-   * Transitional (AR-AA1 §10): `PUT /tool-approvals` decides **one item of one pending request**
-   * through the exact same request/item mechanism and returns the old approval shape. It is not
-   * a second policy: proposals are not guarded any more (400), the item must exist on a concrete
-   * guard, and the same transaction/CAS/resume path is used. Removed by AR-AA2.
+   * Transitional (AR-AA1 §10): `PUT /tool-approvals` decides **every pending item for the named
+   * tool in the open request** (the old `(task,tool)` semantics) through the exact same
+   * request/item mechanism and returns the old approval shape. It is not a second policy:
+   * proposals are not guarded any more (400), the item must exist on a concrete guard, and the
+   * same transaction/CAS/resume path is used. Removed by AR-AA2.
    */
   routes.put("/tasks/:id/tool-approvals", async (c) => {
-    const auth = await requireTaskListAccess(c);
+    const auth = await requireApprovalActorAccess(c);
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     const task = await service.get(orgId, c.req.param("id"));
@@ -644,27 +665,33 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     if (body.decision !== "approved" && body.decision !== "rejected") {
       return c.json({ error: "decision must be approved or rejected" }, 400);
     }
+    const decision: "approved" | "rejected" = body.decision;
     const guarded = (APPROVAL_GUARDED_TOOLS as readonly string[]).includes(tool);
     if (!guarded) {
       return c.json({ error: "tool is not approval-guarded" }, 400);
     }
     const requests = await taskStorage.listApprovalRequests(orgId, task.id);
-    // The latest pending request's pending item for this concrete tool.
-    const target = requests
+    const openWithTool = requests
       .filter((request) => request.status === "pending" || request.status === "partially_decided")
-      .flatMap((request) => request.items.map((item) => ({ request, item })))
-      .find((entry) => entry.item.tool === tool && entry.item.decision === "pending");
-    if (!target) {
-      // Idempotent replay of the same decision on the latest decided item for this tool.
+      .map((request) => ({
+        request,
+        items: request.items.filter((item) => item.tool === tool && item.decision === "pending"),
+      }))
+      .find((entry) => entry.items.length > 0);
+    if (!openWithTool) {
+      // Idempotent replay only when every already-decided item for this tool matches the request;
+      // an old pending item (if any) is handled above, so this is a late/duplicate decision.
       const decided = requests
-        .flatMap((request) => request.items.map((item) => ({ request, item })))
-        .find(
-          (entry) =>
-            entry.item.tool === tool &&
-            (entry.item.decision === "approved" || entry.item.decision === "rejected"),
+        .flatMap((request) => request.items)
+        .filter(
+          (item) =>
+            item.tool === tool &&
+            (item.decision === "approved" ||
+              item.decision === "rejected" ||
+              item.decision === "expired"),
         );
-      if (decided?.item.decision === body.decision) {
-        const item = decided.item;
+      if (decided.length > 0 && decided.every((item) => item.decision === body.decision)) {
+        const item = decided[0]!;
         return ok(
           c,
           parseWire(
@@ -683,23 +710,27 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         );
       }
       throw new DomainError(
-        "No pending approval request asks about this tool",
-        "AGENT_APPROVAL_REQUEST_NOT_FOUND",
+        decided.length > 0
+          ? "This tool was already decided differently"
+          : "No pending approval request asks about this tool",
+        decided.length > 0 ? "AGENT_APPROVAL_ITEM_CONFLICT" : "AGENT_APPROVAL_REQUEST_NOT_FOUND",
         409,
         { tool },
       );
     }
-    const canDecide = await canDecideApprovalItem({
-      registry: registryStorage,
-      orgId,
-      task,
-      viewer: { userId: auth.userId, permissions: auth.permissions },
-      item: target.item,
-    });
-    if (!canDecide) {
-      throw new DomainError("You cannot decide this approval item", "FORBIDDEN", 403, {
-        itemId: target.item.id,
+    for (const pendingItem of openWithTool.items) {
+      const canDecide = await canDecideApprovalItem({
+        registry: registryStorage,
+        orgId,
+        task,
+        viewer: { userId: auth.userId, permissions: auth.permissions },
+        item: pendingItem,
       });
+      if (!canDecide) {
+        throw new DomainError("You cannot decide this approval item", "FORBIDDEN", 403, {
+          itemId: pendingItem.id,
+        });
+      }
     }
     const authorityTools = await resolveTaskAuthorityTools({
       registry: registryStorage,
@@ -717,14 +748,12 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     const result = await taskStorage.decideApprovalRequest({
       orgId,
       taskId: task.id,
-      requestId: target.request.id,
-      decisions: [
-        {
-          itemId: target.item.id,
-          decision: body.decision,
-          reason: typeof body.reason === "string" ? body.reason : null,
-        },
-      ],
+      requestId: openWithTool.request.id,
+      decisions: openWithTool.items.map((pendingItem) => ({
+        itemId: pendingItem.id,
+        decision,
+        reason: typeof body.reason === "string" ? body.reason : null,
+      })),
       mode: "explicit",
       actorId: auth.userId,
       now: now(),
@@ -736,8 +765,10 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       resumedTask: result.resumedTask,
       actorId: auth.userId,
     });
+    const firstDecidedId = openWithTool.items[0]!.id;
     const item =
-      result.request.items.find((candidate) => candidate.id === target.item.id) ?? target.item;
+      result.request.items.find((candidate) => candidate.id === firstDecidedId) ??
+      openWithTool.items[0]!;
     return ok(
       c,
       parseWire(
@@ -787,6 +818,9 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       const revertedLayouts = await revertAgentTaskLayoutPatches(orgId, task, layoutPatchRevert);
       const rejected = await service.reject(orgId, c.req.param("id"), audit);
       await rejectDrafts();
+      await taskStorage.resolveReviewRequestsForRun(orgId, task.id).catch((cause) => {
+        noteSwallowed("agent.review.resolve-after-task-reject", cause);
+      });
       return ok(
         c,
         parseWire(
@@ -798,6 +832,9 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     }
     const rejected = await service.reject(orgId, c.req.param("id"), audit);
     await rejectDrafts();
+    await taskStorage.resolveReviewRequestsForRun(orgId, task.id).catch((cause) => {
+      noteSwallowed("agent.review.resolve-after-task-reject", cause);
+    });
     return ok(c, parseWire(agentRouteTable.rejectTask.response, rejected, "agent task"));
   });
 }

@@ -17,6 +17,7 @@ import {
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireAuthenticatedActor, requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentDraftFilters } from "../../draft/ports";
@@ -28,6 +29,7 @@ import {
   agentDraftsFingerprint,
   assertAgentListCursorPosition,
 } from "../../pagination";
+import type { AgentTaskStorage } from "../../ports";
 import { canReviewAgentDraft, isStoreAgentAdmin } from "../../task-review-guard";
 
 export type DraftRouteAuth = {
@@ -75,9 +77,24 @@ export function registerAgentDraftRoutes(
     registryStorage: AgentRegistryStorage;
     /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */
     cursorCodec?: CursorCodec;
+    /** AR-AA1: single-draft terminal transitions also resolve an open run review request. */
+    taskStorage?: Pick<AgentTaskStorage, "resolveReviewRequestsForRun">;
   },
 ): void {
   const { draftService, registryStorage } = deps;
+
+  const resolveReviewIfTerminal = async (orgId: string, taskId: string | null): Promise<void> => {
+    if (!deps.taskStorage || !taskId) return;
+    try {
+      const page = await draftService.list(orgId, { taskId }, { limit: 100, position: null });
+      const terminal = page.items.every(
+        (entry) => entry.status === "applied" || entry.status === "rejected",
+      );
+      if (terminal) await deps.taskStorage.resolveReviewRequestsForRun(orgId, taskId);
+    } catch (cause) {
+      noteSwallowed("agent.review.resolve-after-draft", cause);
+    }
+  };
 
   // The catalogue is the vocabulary F1 asks for: what an agent may propose, not a UI.
   routes.get("/catalogue", async (c) => {
@@ -218,6 +235,7 @@ export function registerAgentDraftRoutes(
       force,
       ...(forceReason ? { forceReason } : {}),
     });
+    await resolveReviewIfTerminal(orgId, draft.taskId);
     return ok(c, parseWire(agentDraftDtoSchema, applied, "draft"));
   });
 
@@ -238,6 +256,7 @@ export function registerAgentDraftRoutes(
     const body = (await c.req.json().catch(() => ({}))) as { reason?: unknown };
     const reason = typeof body.reason === "string" ? body.reason : undefined;
     const rejected = await draftService.reject(orgId, draft.id, auth, auditFor(auth), reason);
+    await resolveReviewIfTerminal(orgId, draft.taskId);
     return ok(c, parseWire(agentDraftDtoSchema, rejected, "draft"));
   });
 }

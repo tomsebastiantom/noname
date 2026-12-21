@@ -128,6 +128,7 @@ function app(
         truncated: false,
       },
     })),
+    validate: vi.fn(async () => true),
     approve: vi.fn(async (_org: string, id: string) => ({
       ...(drafts.find((entry) => entry.id === id) ?? drafts[0]),
       status: "approved",
@@ -294,6 +295,16 @@ describe("AR-AA1 grouped run review", () => {
     expect(body.data.review.requested).toBe(false);
   });
 
+  it("reports validated from the draft applier, not from the permission/diff read", async () => {
+    const { routes } = app({ draftService: { validate: vi.fn(async () => false) } });
+    const response = await routes.request(`/runs/${RUN_ID}/review`);
+    const body = (await response.json()) as {
+      data: { drafts: Array<{ validated: boolean; canApply: boolean }> };
+    };
+    expect(body.data.drafts.every((entry) => entry.validated === false)).toBe(true);
+    expect(body.data.drafts.every((entry) => entry.canApply === true)).toBe(true);
+  });
+
   it("lets the starter read the run but never approve or apply without the gate", async () => {
     authState.userId = "user-starter";
     authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.LAYOUT_DRAFT_WRITE];
@@ -410,6 +421,36 @@ describe("AR-AA1 batch apply", () => {
     });
     expect(response.status).toBe(404);
     expect(draftService.apply).not.toHaveBeenCalled();
+  });
+
+  it("maps an unexpected apply failure to a fixed message without leaking the raw cause", async () => {
+    authState.permissions = ["agent:manage", PERMISSIONS.CONTENT_DRAFT_WRITE];
+    const { routes } = app({
+      task: task({ registeredAgentId: null }),
+      draftService: {
+        apply: vi.fn(async () => {
+          throw new Error("secret storage detail: connection refused");
+        }),
+        list: vi.fn(async () => ({
+          items: [draft({ id: CONTENT_DRAFT, kind: "content", status: "applied" })],
+          nextCursor: null,
+        })),
+      },
+    });
+    const response = await routes.request(`/runs/${RUN_ID}/drafts/apply`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ draftIds: [CONTENT_DRAFT] }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: { results: Array<{ ok: boolean; error: string | null }> };
+    };
+    expect(body.data.results[0]).toMatchObject({
+      ok: false,
+      error: "The draft could not be applied",
+    });
+    expect(JSON.stringify(body)).not.toContain("secret storage detail");
   });
 });
 

@@ -21,18 +21,33 @@ const { enqueueAgentTask, authState } = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../auth/http/middleware", () => ({
-  requireActorPermission: vi.fn(async (_c: unknown, _permission: PermissionKey) => ({
+  requireActorPermission: vi.fn(
+    async (c: { json: (body: unknown, status: number) => Response }, permission: PermissionKey) => {
+      if (!authState.permissions.includes(permission)) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      return {
+        type: "human",
+        userId: "user-reviewer",
+        userToken: "token",
+        orgId: "org-1",
+        permissions: authState.permissions,
+        verticalPermissions: [],
+      };
+    },
+  ),
+  requireHumanPermission: vi.fn(async (_c: unknown, _permission: PermissionKey) => ({
+    userId: "user-reviewer",
+    userToken: "token",
+    permissions: authState.permissions,
+  })),
+  requireAuthenticatedActor: vi.fn(async () => ({
     type: "human",
     userId: "user-reviewer",
     userToken: "token",
     orgId: "org-1",
     permissions: authState.permissions,
     verticalPermissions: [],
-  })),
-  requireHumanPermission: vi.fn(async (_c: unknown, _permission: PermissionKey) => ({
-    userId: "user-reviewer",
-    userToken: "token",
-    permissions: authState.permissions,
   })),
 }));
 
@@ -94,6 +109,8 @@ function request(overrides: Partial<AgentApprovalRequestDTO> = {}): AgentApprova
     traceRootRunId: TASK_ID,
     traceParentRunId: null,
     createdBy: "user-starter",
+    transcript: null,
+    consumedAt: null,
     items: [
       {
         id: ITEM_1,
@@ -103,6 +120,7 @@ function request(overrides: Partial<AgentApprovalRequestDTO> = {}): AgentApprova
         tool: "patchLayoutDraft",
         toolCallId: "call_provider_patch",
         argsHash: "sha256:patch",
+        args: { layoutDocumentId: "doc-1" },
         argsPreview: { layoutDocumentId: "doc-1" },
         effect: "live_write",
         decision: "pending",
@@ -119,6 +137,7 @@ function request(overrides: Partial<AgentApprovalRequestDTO> = {}): AgentApprova
         tool: "updateDraftField",
         toolCallId: "call_provider_update",
         argsHash: "sha256:update",
+        args: { documentId: "doc-2", field: "title" },
         argsPreview: { documentId: "doc-2", field: "title" },
         effect: "live_write",
         decision: "pending",
@@ -396,5 +415,75 @@ describe("AR-AA1 approval requests API", () => {
     );
     expect(response.status).toBe(404);
     expect(storage.decideApprovalRequest).not.toHaveBeenCalled();
+  });
+
+  it("lets AGENT_MANAGE + the effect permission read/decide without content:draft_write", async () => {
+    authState.permissions = ["agent:manage", PERMISSIONS.LAYOUT_DRAFT_WRITE];
+    const storage = {
+      listApprovalRequests: vi.fn(async () => [request()]),
+      findApprovalRequest: vi.fn(async () => request()),
+      decideApprovalRequest: vi.fn(async () => ({
+        request: {
+          ...request(),
+          status: "partially_decided" as const,
+          items: request().items.map((item) =>
+            item.id === ITEM_1
+              ? {
+                  ...item,
+                  decision: "approved" as const,
+                  decidedBy: "user-reviewer",
+                  decidedAt: new Date(),
+                }
+              : item,
+          ),
+        },
+        resumed: false,
+        resumedTask: null,
+        decidedItemIds: [ITEM_1],
+        idempotent: false,
+      })),
+    };
+    const { routes } = app(storage);
+    const read = await routes.request(`/tasks/${TASK_ID}/approval-requests`);
+    expect(read.status).toBe(200);
+    const decide = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ decisions: [{ itemId: ITEM_1, decision: "approved" }] }),
+      },
+    );
+    expect(decide.status).toBe(200);
+    expect(storage.decideApprovalRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-enqueues a pending task on an idempotent decision replay (lost enqueue recovery)", async () => {
+    const storage = {
+      findApprovalRequest: vi.fn(async () => request({ status: "resolved" })),
+      decideApprovalRequest: vi.fn(async () => ({
+        request: decidedRequest(),
+        resumed: false,
+        resumedTask: task({ status: "pending", error: null }),
+        decidedItemIds: [],
+        idempotent: true,
+      })),
+    };
+    const { routes } = app(storage);
+    const response = await routes.request(
+      `/tasks/${TASK_ID}/approval-requests/${REQUEST_ID}/decisions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ approveAll: true }),
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(enqueueAgentTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: TASK_ID,
+        jobId: `agent-approval-resume-${REQUEST_ID}`,
+      }),
+    );
   });
 });

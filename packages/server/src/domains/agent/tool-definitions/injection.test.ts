@@ -11,7 +11,7 @@ import { AGENT_TOOL_IMPLEMENTATIONS } from "./registry";
  * produces **no automatic apply**, and the run cannot reach `publish` or any live-write tool.
  *
  * A prompt is advice, not a control, so this test asserts the *architectural* answer rather than the wording: reading a
- * hostile document has no side effect, the propose path needs a human approval row and then a separate apply
+ * hostile document has no side effect, the propose path is auto within the ceiling and then a separate apply
  * transition, and the ceiling of every typed agent excludes publish and the two live writes. The envelope is asserted
  * too, because it is what makes the hostile text visible as data to a human reading the run.
  */

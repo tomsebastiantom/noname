@@ -9,10 +9,10 @@ import type { AgentToolDeps } from "./tool-deps";
  */
 export interface AgentExecutorLifecycleDeps extends AgentToolDeps {
   /**
-   * AR-AA1 concrete-call decisions for a resumed run. Absent means no decision exists, so every
-   * guarded call pauses again (never auto-approved).
+   * AR-AA1 durable resume claim: the owning execution atomically claims the resolved request
+   * (consumed_at) and executes its persisted calls. Absent means no resume state exists.
    */
-  approvals?: Pick<AgentTaskStorage, "listApprovalDecisions">;
+  approvals?: Pick<AgentTaskStorage, "claimApprovalResume">;
   /** The tenant's spend policy, so the per-run ceiling is the tenant's own (SRV-EX-09). */
   budget?: {
     policy(orgId: string): Promise<AgentBudgetPolicy>;

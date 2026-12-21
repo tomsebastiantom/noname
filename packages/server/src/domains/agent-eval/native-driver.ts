@@ -355,7 +355,7 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
       const parkedTools: string[] = [];
       const executor = createNativeAgentExecutor({
         ...environment.deps,
-        approvals: { listApprovalDecisions: async () => setup.decisions },
+        approvals: { claimApprovalResume: async () => null },
         taskStatus: {
           async parkForApproval(_orgId, _taskId, park) {
             parkedTools.push(...park.items.map((item) => item.tool));

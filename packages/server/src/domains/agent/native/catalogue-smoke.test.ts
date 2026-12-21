@@ -55,7 +55,7 @@ describe("native executor per catalogue agent type", () => {
       const gateway = gatewayRecording();
       const executor = createNativeAgentExecutor({
         ...fixtureToolDeps(),
-        approvals: { listApprovalDecisions: async () => [] },
+        approvals: { claimApprovalResume: async () => null },
         gateway,
         modelSpec: "openai/gpt-test",
       });

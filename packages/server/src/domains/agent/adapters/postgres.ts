@@ -28,6 +28,7 @@ import type {
   AgentTaskOutcome,
   AgentTaskStorage,
   ApprovalParkInput,
+  ApprovalResumeClaim,
   DecideApprovalRequestInput,
   DecideApprovalRequestResult,
   TaskAuditRecord,
@@ -302,6 +303,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             traceRootRunId: park.traceContext?.rootRunId ?? null,
             traceParentRunId: park.traceContext?.parentRunId ?? null,
             createdBy: park.createdBy ?? null,
+            transcript: park.transcript ?? null,
           })
           .returning();
         if (!request) throw new StorageError("Failed to create approval request");
@@ -314,6 +316,7 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             tool: item.tool,
             toolCallId: item.toolCallId,
             argsHash: item.argsHash,
+            args: item.args,
             argsPreview: item.argsPreview,
             effect: item.effect,
             decision: "pending" as const,
@@ -439,7 +442,14 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       input: DecideApprovalRequestInput,
     ): Promise<DecideApprovalRequestResult> {
       const now = input.now ?? new Date();
-      return db.transaction(async (tx) => {
+      const outcome = await db.transaction(async (tx) => {
+        // Lock order: task → request → items. parkForApproval and cancelActive also touch the
+        // task first; locking the request first here could deadlock with a concurrent cancel.
+        await tx
+          .select({ id: agentTasks.id })
+          .from(agentTasks)
+          .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+          .for("update");
         const [request] = await tx
           .select()
           .from(agentApprovalRequests)
@@ -480,10 +490,9 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             .where(eq(agentApprovalRequests.id, request.id))
             .returning();
           void expired;
-          throw new ConflictError("This approval request has expired", {
-            code: "AGENT_APPROVAL_REQUEST_EXPIRED",
-            status: "expired",
-          });
+          // Return (commit) the expiry state; the typed error is thrown AFTER the transaction so
+          // the persisted expired/cancelled items are not rolled back.
+          return { outcome: "expired" as const };
         }
         if (request.status === "expired" || request.status === "cancelled") {
           // A timeout/cancel closed the request: its undecided items are denied and no late
@@ -557,12 +566,22 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
               .from(agentApprovalItems)
               .where(eq(agentApprovalItems.requestId, request.id))
               .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id));
+            const [pendingTask] = await tx
+              .select()
+              .from(agentTasks)
+              .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+              .limit(1);
             return {
-              request: mapApprovalRequest(request, ranked),
-              resumed: false,
-              resumedTask: null,
-              decidedItemIds: [],
-              idempotent: true,
+              outcome: "result" as const,
+              result: {
+                request: mapApprovalRequest(request, ranked),
+                resumed: false,
+                // A pending task means an earlier enqueue was lost: let the caller re-enqueue
+                // (idempotent job id) instead of leaving it pending with no job.
+                resumedTask: pendingTask?.status === "pending" ? mapTask(pendingTask) : null,
+                decidedItemIds: [],
+                idempotent: true,
+              },
             };
           }
         }
@@ -577,12 +596,20 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
               status: request.status,
             });
           }
+          const [pendingTask] = await tx
+            .select()
+            .from(agentTasks)
+            .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+            .limit(1);
           return {
-            request: mapApprovalRequest(request, items),
-            resumed: false,
-            resumedTask: null,
-            decidedItemIds: [],
-            idempotent: true,
+            outcome: "result" as const,
+            result: {
+              request: mapApprovalRequest(request, items),
+              resumed: false,
+              resumedTask: pendingTask?.status === "pending" ? mapTask(pendingTask) : null,
+              decidedItemIds: [],
+              idempotent: true,
+            },
           };
         }
         const toApply: typeof requested = [];
@@ -654,6 +681,16 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             .returning();
           resumed = row !== undefined;
           resumedTask = row ? mapTask(row) : null;
+          if (!row) {
+            const [currentTask] = await tx
+              .select()
+              .from(agentTasks)
+              .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+              .limit(1);
+            // Already pending (e.g. a replayed final decision after a lost enqueue): hand it back
+            // for an idempotent re-enqueue.
+            if (currentTask?.status === "pending") resumedTask = mapTask(currentTask);
+          }
         }
         const updatedItems = await tx
           .select()
@@ -666,13 +703,23 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
           .where(eq(agentApprovalRequests.id, request.id));
         if (!updatedRequest) throw new StorageError("Failed to read approval request");
         return {
-          request: mapApprovalRequest(updatedRequest, updatedItems),
-          resumed,
-          resumedTask,
-          decidedItemIds,
-          idempotent: decidedItemIds.length === 0,
+          outcome: "result" as const,
+          result: {
+            request: mapApprovalRequest(updatedRequest, updatedItems),
+            resumed,
+            resumedTask,
+            decidedItemIds,
+            idempotent: decidedItemIds.length === 0,
+          },
         };
       });
+      if (outcome.outcome === "expired") {
+        throw new ConflictError("This approval request has expired", {
+          code: "AGENT_APPROVAL_REQUEST_EXPIRED",
+          status: "expired",
+        });
+      }
+      return outcome.result;
     },
 
     async expireApprovalRequestsForTask(orgId, taskId, status) {
@@ -707,39 +754,58 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       });
     },
 
-    async listApprovalDecisions(orgId, taskId) {
-      // Only the latest resolved request's decisions can authorize the resumed execution: earlier
-      // requests' approvals were already consumed by earlier executions and must not be reused.
-      const [latest] = await db
-        .select({ id: agentApprovalRequests.id })
-        .from(agentApprovalRequests)
-        .where(
-          and(
-            eq(agentApprovalRequests.orgId, orgId),
-            eq(agentApprovalRequests.taskId, taskId),
-            eq(agentApprovalRequests.status, "resolved"),
-          ),
-        )
-        .orderBy(desc(agentApprovalRequests.createdAt), desc(agentApprovalRequests.id))
-        .limit(1);
-      if (!latest) return [];
-      const rows = await db
-        .select()
-        .from(agentApprovalItems)
-        .where(
-          and(
-            eq(agentApprovalItems.requestId, latest.id),
-            inArray(agentApprovalItems.decision, ["approved", "rejected", "expired"]),
-          ),
-        )
-        .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id));
-      return rows.map((row) => ({
-        itemId: row.id,
-        requestId: row.requestId,
-        tool: row.tool,
-        argsHash: row.argsHash,
-        decision: row.decision as "approved" | "rejected" | "expired",
-      }));
+    async claimApprovalResume(orgId, taskId): Promise<ApprovalResumeClaim | null> {
+      return db.transaction(async (tx) => {
+        // Latest resolved request that still has durable resume state and was not consumed. A
+        // row lock + conditional UPDATE is the atomic consumption: only one execution can claim
+        // it; a stale reclaim/retry or a replayed decision sees consumed_at set and gets null.
+        const [candidate] = await tx
+          .select({ id: agentApprovalRequests.id, transcript: agentApprovalRequests.transcript })
+          .from(agentApprovalRequests)
+          .where(
+            and(
+              eq(agentApprovalRequests.orgId, orgId),
+              eq(agentApprovalRequests.taskId, taskId),
+              eq(agentApprovalRequests.status, "resolved"),
+              isNull(agentApprovalRequests.consumedAt),
+              sql`${agentApprovalRequests.transcript} IS NOT NULL`,
+            ),
+          )
+          .orderBy(desc(agentApprovalRequests.createdAt), desc(agentApprovalRequests.id))
+          .limit(1)
+          .for("update");
+        if (!candidate) return null;
+        const [claimed] = await tx
+          .update(agentApprovalRequests)
+          .set({ consumedAt: new Date() })
+          .where(
+            and(
+              eq(agentApprovalRequests.id, candidate.id),
+              isNull(agentApprovalRequests.consumedAt),
+            ),
+          )
+          .returning({ id: agentApprovalRequests.id });
+        if (!claimed) return null;
+        const rows = await tx
+          .select()
+          .from(agentApprovalItems)
+          .where(
+            and(
+              eq(agentApprovalItems.requestId, candidate.id),
+              inArray(agentApprovalItems.decision, ["approved", "rejected", "expired"]),
+            ),
+          )
+          .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id));
+        const transcript = Array.isArray(candidate.transcript)
+          ? (candidate.transcript as ApprovalResumeClaim["transcript"])
+          : null;
+        if (!transcript) return null;
+        return {
+          requestId: candidate.id,
+          transcript,
+          items: rows.map((row) => mapApprovalItem(row)),
+        };
+      });
     },
 
     async listToolApprovals(orgId, taskId, page) {
@@ -814,6 +880,16 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
           ...(input.requestedAt ? { requestedAt: input.requestedAt } : {}),
           status: "open",
           note: input.note ?? null,
+        })
+        .onConflictDoUpdate({
+          target: [agentReviewRequests.orgId, agentReviewRequests.runId],
+          targetWhere: sql`${agentReviewRequests.status} = 'open'`,
+          set: {
+            draftIds: input.draftIds,
+            requestedBy: input.requestedBy,
+            requestedAt: input.requestedAt ?? new Date(),
+            note: input.note ?? null,
+          },
         })
         .returning();
       if (!row) throw new StorageError("Failed to create review request");
@@ -1191,6 +1267,7 @@ function mapApprovalItem(row: typeof agentApprovalItems.$inferSelect): AgentAppr
     tool: row.tool,
     toolCallId: row.toolCallId,
     argsHash: row.argsHash,
+    args: row.args ?? null,
     argsPreview: (row.argsPreview ?? {}) as Record<string, unknown>,
     effect: row.effect as AgentApprovalItemDTO["effect"],
     decision: row.decision as AgentApprovalItemDTO["decision"],
@@ -1219,6 +1296,8 @@ function mapApprovalRequest(
     traceRootRunId: row.traceRootRunId,
     traceParentRunId: row.traceParentRunId,
     createdBy: row.createdBy,
+    transcript: row.transcript ?? null,
+    consumedAt: row.consumedAt ?? null,
     items: items.map(mapApprovalItem),
   };
 }

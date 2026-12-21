@@ -171,8 +171,9 @@ export const agentApprovalDecision = pgEnum("agent_approval_decision", ["approve
 /**
  * A human decision about one tool on one run (SRV-EX-08).
  *
- * The five `human_approval` tools used to run like any other: the label was declared and nothing read it. A run can now use such a tool only when a row here says
- * `approved` for that (task, tool) pair — and the row keeps who, when and why, which is what "an approval record" means.
+ * Historical only (AR-AA1): migration 0020 copied every row into `agent_approval_requests`/`items`
+ * as a legacy one-item request, and new decisions never write here. Kept read-only so history is
+ * not lost; the old `(task, tool)` grant model is no longer a policy.
  */
 export const agentApprovals = pgTable(
   "agent_approvals",
@@ -250,6 +251,13 @@ export const agentApprovalRequests = pgTable(
     traceRootRunId: text("trace_root_run_id"),
     traceParentRunId: text("trace_parent_run_id"),
     createdBy: text("created_by"),
+    /**
+     * AR-AA1 durable resume state: the canonical transcript up to the parked model response
+     * (including its tool_calls). The parked calls are executed from the item args/call ids on
+     * resume, never from model re-emission; consumed_at makes that execution at-most-once.
+     */
+    transcript: jsonb("transcript"),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
   },
   (t) => [
     index("agent_approval_requests_org_task_created_idx").on(
@@ -275,6 +283,8 @@ export const agentApprovalItems = pgTable(
     tool: text("tool").notNull(),
     toolCallId: text("tool_call_id").notNull(),
     argsHash: text("args_hash").notNull(),
+    /** The validated parsed arguments of the concrete call (null only on legacy migrated rows). */
+    args: jsonb("args"),
     argsPreview: jsonb("args_preview").notNull().default({}),
     effect: agentApprovalEffect("effect").notNull(),
     decision: agentApprovalItemDecision("decision").notNull().default("pending"),
@@ -306,6 +316,9 @@ export const agentReviewRequests = pgTable(
     note: text("note"),
   },
   (t) => [
+    uniqueIndex("agent_review_requests_open_run_unique")
+      .on(t.orgId, t.runId)
+      .where(sql`${t.status} = 'open'`),
     index("agent_review_requests_org_status_requested_idx").on(
       t.orgId,
       t.status,

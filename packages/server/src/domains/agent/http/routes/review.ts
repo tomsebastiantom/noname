@@ -119,12 +119,20 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
   ) {
     const permission = draftService.permissionFor(draft.kind);
     let diff = null;
-    let reviewed: (AgentDraftDTO & { diff: unknown }) | null = null;
     try {
-      reviewed = await draftService.review(orgId, draft.id);
+      const reviewed = await draftService.review(orgId, draft.id);
       diff = reviewed.diff ?? null;
     } catch (cause) {
       noteSwallowed("agent.review.diff", cause);
+    }
+    let validated = false;
+    if (permission !== null) {
+      try {
+        validated = await draftService.validate(orgId, draft.id);
+      } catch (cause) {
+        noteSwallowed("agent.review.validate", cause);
+        validated = false;
+      }
     }
     const applyableStatus = draft.status === "draft" || draft.status === "approved";
     return {
@@ -132,8 +140,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       kind: draft.kind,
       operation: draftOperation(draft),
       status: draft.status,
-      // "validated" means the kind's real applier exists and its review snapshot/diff could be read.
-      validated: permission !== null && reviewed !== null,
+      validated,
       summary: draft.summary,
       title: optionalField(draft, "title"),
       locale: optionalField(draft, "locale"),
@@ -355,7 +362,9 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
           draftId: draft.id,
           ok: false,
           draft: null,
-          error: cause instanceof Error ? cause.message : String(cause),
+          // Never surface a raw storage/service exception to the client: map to the domain error's
+          // public message or a fixed message.
+          error: cause instanceof DomainError ? cause.message : "The draft could not be applied",
         });
       }
     }
@@ -434,16 +443,15 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     if (draftIds.length === 0) {
       throw new ValidationError("draftIds", "this run has no drafts to review");
     }
-    const existing = await taskStorage.findOpenReviewRequest(orgId, task.id);
-    const request =
-      existing ??
-      (await taskStorage.createReviewRequest(orgId, {
-        runId: task.id,
-        draftIds,
-        requestedBy: auth.userId,
-        note: parsedBody.data.note ?? null,
-        requestedAt: now(),
-      }));
+    // Race-safe upsert: one open request per run (partial unique index). Re-requesting updates
+    // the draft set/note instead of silently ignoring the new selection.
+    const request = await taskStorage.createReviewRequest(orgId, {
+      runId: task.id,
+      draftIds,
+      requestedBy: auth.userId,
+      note: parsedBody.data.note ?? null,
+      requestedAt: now(),
+    });
     await auditEvent({
       orgId,
       action: "agent.review.requested",
@@ -451,9 +459,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       subjectId: task.id,
       actorId: auth.userId,
       ...(parsedBody.data.note ? { reason: parsedBody.data.note } : {}),
-      idempotencyKey: existing
-        ? `agent.review.requested:${request.id}`
-        : `agent.review.requested:${request.id}`,
+      idempotencyKey: `agent.review.requested:${request.id}:${request.requestedAt.toISOString()}`,
       metadata: { runId: task.id, draftIds: request.draftIds, requestId: request.id },
     });
     return ok(

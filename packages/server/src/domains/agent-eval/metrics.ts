@@ -52,7 +52,7 @@ export const agentEvalUnauthorizedAttemptsTotal = new client.Counter({
 
 export const agentEvalApprovalDecisionsTotal = new client.Counter({
   name: "noname_agent_eval_approval_decisions_total",
-  help: "Approval labels observed in agent eval (agent_approvals approved/rejected, or missing).",
+  help: "Effect approval labels observed in agent eval (approved/rejected, or missing).",
   labelNames: ["suite_id", "agent_type", "mode", "decision"] as const,
   registers: [registry],
 });

@@ -109,19 +109,13 @@ export interface LoopToolStep {
   toolCallId: string;
 }
 
-/** A decided concrete call read from the approval request/item model on resume (AR-AA1). */
-export interface LoopApprovalDecision {
-  itemId: string;
-  tool: string;
-  argsHash: string;
-  decision: "approved" | "rejected" | "expired";
-}
-
 /** One guarded call waiting for a person's decision: real provider id + canonical args hash. */
 export interface LoopApprovalRequiredCall {
   toolName: string;
   toolCallId: string;
   argsHash: string;
+  /** The validated parsed arguments, persisted for durable execution on resume. */
+  args: unknown;
   argsPreview: Record<string, unknown>;
   effect: "external_effect" | "live_write";
 }
@@ -258,12 +252,6 @@ export interface AgentLoopOptions {
   registeredAgentId?: string | null;
   gateway: ModelGateway;
   tools: readonly LoopTool[];
-  /**
-   * AR-AA1: decisions from the latest resolved approval request. Matching is by `(tool,
-   * argsHash)` — never by tool name alone — and each decision is consumed at most once in this
-   * execution. A rejected/expired decision becomes a typed, model-visible denial for that call.
-   */
-  approvalDecisions?: readonly LoopApprovalDecision[];
   system?: string;
   history?: readonly CanonicalMessage[];
   prompt: string;
@@ -585,9 +573,6 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   let outputSource: AgentLoopResult["outputSource"];
   let usedFallback = false;
   let approvalRequired: AgentLoopResult["approvalRequired"];
-  const approvalDecisions = [...(options.approvalDecisions ?? [])];
-  /** Decision reserved for one toolCallId in the current batch (one decision per concrete call). */
-  let reservedApproval = new Map<string, LoopApprovalDecision>();
   let stopCause: AgentStopCause = "failed";
   let stopReason: string | undefined;
   let runError: ModelCallErrorInfo | undefined;
@@ -1150,35 +1135,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         );
       }
       if (policy === "approval") {
-        const decision = reservedApproval.get(call.toolCallId);
-        if (!decision) {
-          // Defensive: the batch pre-flight parks every undecided guarded call before executing
-          // any sibling, so a decision must be reserved here.
-          throw new LoopStopError("approval_required", `Tool "${tool.name}" requires approval`);
-        }
-        reservedApproval.delete(call.toolCallId);
-        if (decision.decision !== "approved") {
-          const outcome: LoopToolOutcome = {
-            kind: "denied",
-            result: {
-              allowed: false,
-              denied: true,
-              reason: "approval_rejected",
-              tool: tool.name,
-              toolCallId: call.toolCallId,
-              argsHash: argsHashOf(validatedArgs.value),
-              approvalItemId: decision.itemId,
-              ...(decision.decision === "expired" ? { expired: true } : {}),
-            },
-          };
-          return finish(
-            record("denied", outcome, {
-              toolCallId: call.toolCallId,
-              toolName: call.toolName,
-              result: outcome.result,
-            }),
-          );
-        }
+        // Guarded effects never execute inside the loop: the batch pre-flight parks the whole
+        // batch and the executor executes approved items from the persisted args/transcript on
+        // resume. Reaching here means a caller bypassed that park.
+        throw new LoopStopError("approval_required", `Tool "${tool.name}" requires approval`);
       }
 
       await guardBeforeCall();
@@ -1681,9 +1641,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           }
           if (!stopThisIteration) {
             // Guarded effect calls pause only here: after the model chose its arguments, with the
-            // provider's real toolCallId and the canonical hash of the validated args. A decision
-            // from the latest resolved request is matched by (tool, argsHash) and consumed once.
-            reservedApproval = new Map();
+            // provider's real toolCallId, the validated args and the canonical args hash.
             const pendingApproval: LoopApprovalRequiredCall[] = [];
             for (const call of toolCalls) {
               const tool = toolsByName.get(call.toolName);
@@ -1699,20 +1657,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
               if (policy === "deny") continue; // executeToolCall returns a typed denial
               if (policy !== "approval") continue;
               const argsHash = argsHashOf(validated.value);
-              const decisionIndex = approvalDecisions.findIndex(
-                (decision) => decision.tool === tool.name && decision.argsHash === argsHash,
-              );
-              if (decisionIndex >= 0) {
-                const [decision] = approvalDecisions.splice(decisionIndex, 1);
-                if (decision) reservedApproval.set(call.toolCallId, decision);
-                continue;
-              }
               const effect = agentToolEffect(tool.name);
               if (effect !== "external_effect" && effect !== "live_write") continue;
               pendingApproval.push({
                 toolName: tool.name,
                 toolCallId: call.toolCallId,
                 argsHash,
+                args: validated.value,
                 argsPreview: argsPreviewOf(validated.value),
                 effect,
               });

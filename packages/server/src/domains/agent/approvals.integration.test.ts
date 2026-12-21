@@ -23,10 +23,25 @@ function item(toolCallId: string, tool: string, argsHash: string) {
     tool,
     toolCallId,
     argsHash,
+    args: { sample: true },
     argsPreview: { sample: true },
     effect: "live_write" as const,
   };
 }
+
+const TRANSCRIPT = [
+  {
+    role: "assistant" as const,
+    content: [
+      {
+        type: "tool_call" as const,
+        toolCallId: "call_a",
+        toolName: "patchLayoutDraft",
+        args: { sample: true },
+      },
+    ],
+  },
+];
 
 describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real database", () => {
   let db: Database;
@@ -96,6 +111,7 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     expect(request.items[0]).toMatchObject({
       tool: "patchLayoutDraft",
       argsHash: "sha256:one",
+      args: { sample: true },
       effect: "live_write",
       decision: "pending",
     });
@@ -113,6 +129,7 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
         item("call_a", "patchLayoutDraft", "sha256:a"),
         item("call_b", "updateDraftField", "sha256:b"),
       ],
+      transcript: TRANSCRIPT,
     });
     const request = (await storage.listApprovalRequests(ORG, taskId))[0]!;
     const [first, second] = request.items;
@@ -129,7 +146,7 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     expect(partial.resumed).toBe(false);
     expect(partial.decidedItemIds).toEqual([first!.id]);
     expect((await storage.findById(ORG, taskId))?.status).toBe("awaiting_approval");
-    expect(await storage.listApprovalDecisions(ORG, taskId)).toEqual([]);
+    expect(await storage.claimApprovalResume(ORG, taskId)).toBeNull();
 
     // Final decision: request resolved, the ONE task resume CAS wins.
     const complete = await storage.decideApprovalRequest({
@@ -156,6 +173,9 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     expect(replay.idempotent).toBe(true);
     expect(replay.resumed).toBe(false);
     expect(replay.decidedItemIds).toEqual([]);
+    // The task is still pending from the lost-enqueue window: the replay hands it back so the
+    // route can enqueue it idempotently (no second decision/resume/spans).
+    expect(replay.resumedTask?.status).toBe("pending");
 
     // A conflicting late decision is a 409, never an overwrite.
     await expect(
@@ -171,22 +191,28 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
       details: { code: "AGENT_APPROVAL_REQUEST_RESOLVED" },
     });
 
-    // The resumed executor reads the latest resolved request's decisions (tool + argsHash).
-    const decisions = await storage.listApprovalDecisions(ORG, taskId);
-    expect(decisions).toEqual(
+    // The owning execution claims the durable resume state once: persisted args + transcript.
+    const claim = await storage.claimApprovalResume(ORG, taskId);
+    expect(claim?.requestId).toBe(request.id);
+    expect(claim?.transcript).toEqual(TRANSCRIPT);
+    expect(claim?.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           tool: "patchLayoutDraft",
           argsHash: "sha256:a",
+          args: { sample: true },
           decision: "approved",
         }),
         expect.objectContaining({
           tool: "updateDraftField",
           argsHash: "sha256:b",
+          args: { sample: true },
           decision: "rejected",
         }),
       ]),
     );
+    // A stale reclaim/retry cannot claim it again: the approved effect is never reused.
+    expect(await storage.claimApprovalResume(ORG, taskId)).toBeNull();
 
     // The transitional list exposes the decided items in the old shape.
     const rows = await storage.listToolApprovals(ORG, taskId, { limit: 10, position: null });
@@ -272,5 +298,98 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     const unchanged = (await storage.listApprovalRequests(ORG, taskId))[0]!;
     expect(unchanged.status).toBe("pending");
     expect(unchanged.items[0]?.decision).toBe("pending");
+  });
+
+  it("expires a due request on decide and persists the expired state", async () => {
+    const taskId = await insertRunningTask();
+    await storage.parkForApproval(ORG, taskId, {
+      items: [item("call_due", "patchLayoutDraft", "sha256:due")],
+      expiresAt: new Date(Date.now() - 1_000),
+      transcript: TRANSCRIPT,
+    });
+    const request = (await storage.listApprovalRequests(ORG, taskId))[0]!;
+    await expect(
+      storage.decideApprovalRequest({
+        orgId: ORG,
+        taskId,
+        requestId: request.id,
+        decisions: [{ itemId: request.items[0]!.id, decision: "approved" }],
+        actorId: "user-reviewer",
+      }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      details: { code: "AGENT_APPROVAL_REQUEST_EXPIRED" },
+    });
+    const after = (await storage.listApprovalRequests(ORG, taskId))[0]!;
+    expect(after.status).toBe("expired");
+    expect(after.items[0]?.decision).toBe("expired");
+    expect((await storage.findById(ORG, taskId))?.status).toBe("awaiting_approval");
+    expect(await storage.claimApprovalResume(ORG, taskId)).toBeNull();
+  });
+
+  it("claims each resolved request at most once; a second park needs its own decision", async () => {
+    const taskId = await insertRunningTask();
+    await storage.parkForApproval(ORG, taskId, {
+      items: [item("call_first", "patchLayoutDraft", "sha256:first")],
+      transcript: TRANSCRIPT,
+    });
+    const first = (await storage.listApprovalRequests(ORG, taskId))[0]!;
+    await storage.decideApprovalRequest({
+      orgId: ORG,
+      taskId,
+      requestId: first.id,
+      decisions: [{ itemId: first.items[0]!.id, decision: "approved" }],
+      actorId: "user-reviewer",
+    });
+    const firstClaim = await storage.claimApprovalResume(ORG, taskId);
+    expect(firstClaim?.requestId).toBe(first.id);
+    expect(await storage.claimApprovalResume(ORG, taskId)).toBeNull();
+
+    // The resumed execution runs the first effect, the model calls a second guarded tool and
+    // parks a new request: the old approval is not returned for it.
+    await storage.claimPending(ORG, taskId);
+    await storage.parkForApproval(ORG, taskId, {
+      // Same tool and same args hash, different concrete provider call: the old approval must
+      // not authorize it; only the new item's own decision can.
+      items: [item("call_second", "patchLayoutDraft", "sha256:first")],
+      transcript: TRANSCRIPT,
+    });
+    const second = (await storage.listApprovalRequests(ORG, taskId))[0]!;
+    expect(second.id).not.toBe(first.id);
+    expect(await storage.claimApprovalResume(ORG, taskId)).toBeNull();
+    await storage.decideApprovalRequest({
+      orgId: ORG,
+      taskId,
+      requestId: second.id,
+      decisions: [{ itemId: second.items[0]!.id, decision: "rejected" }],
+      actorId: "user-reviewer",
+    });
+    const secondClaim = await storage.claimApprovalResume(ORG, taskId);
+    expect(secondClaim?.requestId).toBe(second.id);
+    expect(secondClaim?.items.map((entry) => entry.toolCallId)).toEqual(["call_second"]);
+    expect(await storage.claimApprovalResume(ORG, taskId)).toBeNull();
+  });
+
+  it("upserts one open review request per run with the new draft set/note", async () => {
+    const taskId = await insertRunningTask();
+    const first = await storage.createReviewRequest(ORG, {
+      runId: taskId,
+      draftIds: ["draft-1"],
+      requestedBy: "user-starter",
+      note: "first",
+    });
+    const second = await storage.createReviewRequest(ORG, {
+      runId: taskId,
+      draftIds: ["draft-1", "draft-2"],
+      requestedBy: "user-starter",
+      note: "second",
+    });
+    expect(second.id).toBe(first.id);
+    expect(second.draftIds).toEqual(["draft-1", "draft-2"]);
+    expect(second.note).toBe("second");
+    const open = (await storage.listOpenReviewRequests(ORG, 100)).filter(
+      (entry) => entry.runId === taskId,
+    );
+    expect(open).toHaveLength(1);
   });
 });

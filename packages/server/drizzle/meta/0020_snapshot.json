@@ -1,5 +1,5 @@
 {
-  "id": "0c6e9d4c-90db-4ca1-a1d3-b2dc7e41321b",
+  "id": "e9bfa44c-441f-4a0e-a9c8-e0fb565fa4e9",
   "prevId": "3c92696e-7644-4ee8-ba28-4bec1695a004",
   "version": "7",
   "dialect": "postgresql",
@@ -6046,6 +6046,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "args": {
+          "name": "args",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "args_preview": {
           "name": "args_preview",
           "type": "jsonb",
@@ -6248,6 +6254,18 @@
         "created_by": {
           "name": "created_by",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "transcript": {
+          "name": "transcript",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consumed_at": {
+          "name": "consumed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -7033,6 +7051,28 @@
         }
       },
       "indexes": {
+        "agent_review_requests_open_run_unique": {
+          "name": "agent_review_requests_open_run_unique",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"agent_review_requests\".\"status\" = 'open'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "agent_review_requests_org_status_requested_idx": {
           "name": "agent_review_requests_org_status_requested_idx",
           "columns": [

@@ -21,6 +21,7 @@ import { createTokenAccumulator, parseAgentRunContext } from "../context";
 import type { AgentExecutorLifecycleDeps } from "../executor-deps";
 import { assertOrchestrateOutput } from "../orchestrate-output";
 import { buildOrchestrateUserPrompt, parseConversationHistory } from "../orchestrate-prompt";
+import type { ApprovalResumeClaim } from "../ports";
 import { DEFAULT_ACTIONS_PER_RUN } from "../spend";
 import { isToolDenied } from "../tool-guards";
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
@@ -29,7 +30,8 @@ import type { AgentLoopResult } from "./loop";
 import { type AgentLoopHooks, type LoopBudget, type LoopTool, runAgentLoop } from "./loop";
 import { createNativeTools } from "./tools";
 import { createNativeLoopTracer } from "./trace";
-import type { AgentLoopTracer, ModelGateway } from "./types";
+import { toolResultMessage } from "./transcript";
+import type { AgentLoopTracer, CanonicalMessage, ModelGateway } from "./types";
 
 /**
  * AR-C1 native executor behind the existing `AgentExecutor`.
@@ -244,19 +246,17 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         grantedCapabilities: grantedCapabilities ?? null,
       });
       const authorityAllowed = new Set(authority.allowedTools);
-      let approvalDecisions: Awaited<
-        ReturnType<NonNullable<typeof deps.approvals>["listApprovalDecisions"]>
-      > = [];
+      let resumeClaim: ApprovalResumeClaim | null = null;
       if (deps.approvals && taskId !== "unknown") {
         try {
-          approvalDecisions = await deps.approvals.listApprovalDecisions(orgId, taskId);
+          resumeClaim = await deps.approvals.claimApprovalResume(orgId, taskId);
         } catch (cause) {
-          noteSwallowed("agent.native.executor#approval-decisions", cause);
+          noteSwallowed("agent.native.executor#approval-resume-claim", cause);
           throw new DomainError(
             "The agent run approvals could not be resolved",
             "AGENT_RUN_FAILED",
             500,
-            { cause: "approval_resolution_failed", stopCause: "failed" },
+            { cause: "approval_resume_claim_failed", stopCause: "failed" },
           );
         }
       }
@@ -302,6 +302,160 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
       ].sort();
 
       try {
+        // AR-AA1 durable resume: the owning execution already claimed the resolved request
+        // (consumed_at CAS). Execute its approved calls from the persisted args/call ids and feed
+        // their results into the persisted transcript; never re-ask the model to call them again.
+        const resumedSteps: AgentStepRecord[] = [];
+        let resumeHistory: CanonicalMessage[] | undefined;
+        if (resumeClaim) {
+          if (options?.isCancelled && (await options.isCancelled())) {
+            throw new DomainError("Agent run was cancelled", "AGENT_CANCELLED", 409);
+          }
+          if (deps.killSwitch) {
+            const stop = await deps.killSwitch.check(orgId, registeredAgentId);
+            if (stop) {
+              throw new DomainError(
+                "Agent run was stopped by the kill switch",
+                "AGENT_KILLED",
+                409,
+                {
+                  stopCause: "cancelled",
+                },
+              );
+            }
+          }
+          if (deps.checkGrant) {
+            const grant = await deps.checkGrant({
+              orgId,
+              runId: taskId,
+              capabilityNames: activeCapabilityNames,
+              toolNames: activeTools.map((tool) => tool.name),
+            });
+            if (!grant.ok) {
+              throw new DomainError(
+                grant.reason
+                  ? `Run authority is no longer valid: ${grant.reason}`
+                  : "Run authority is no longer valid",
+                "AGENT_RUN_FAILED",
+                500,
+                { cause: "authority_revoked", stopCause: "failed" },
+              );
+            }
+          }
+          const toolsByName = new Map(activeTools.map((tool) => [tool.name, tool]));
+          const results: Array<{
+            toolCallId: string;
+            toolName: string;
+            result: unknown;
+            error?: { type: string; message: string };
+          }> = [];
+          const summarize = (value: unknown): string | undefined => {
+            try {
+              return JSON.stringify(value)?.slice(0, 160);
+            } catch {
+              return undefined;
+            }
+          };
+          for (const item of resumeClaim.items) {
+            const startedAt = new Date().toISOString();
+            const t0 = Date.now();
+            const tool = toolsByName.get(item.tool);
+            let modelResult: unknown = null;
+            let error: { type: string; message: string } | undefined;
+            let status: "ok" | "denied" | "error" = "ok";
+            if (item.decision === "rejected" || item.decision === "expired") {
+              status = "denied";
+              modelResult = {
+                allowed: false,
+                denied: true,
+                reason: "approval_rejected",
+                tool: item.tool,
+                toolCallId: item.toolCallId,
+                argsHash: item.argsHash,
+                approvalItemId: item.id,
+                ...(item.decision === "expired" ? { expired: true } : {}),
+              };
+            } else if (!tool) {
+              // I1: permission loss/revocation narrows; an approved call whose tool is no longer
+              // inside the current ceiling is reported as a denial, never executed.
+              status = "denied";
+              modelResult = {
+                allowed: false,
+                denied: true,
+                reason: "tool_not_available",
+                tool: item.tool,
+                toolCallId: item.toolCallId,
+                argsHash: item.argsHash,
+                approvalItemId: item.id,
+              };
+            } else {
+              const validated = tool.validate(item.args);
+              if (!validated.ok) {
+                status = "error";
+                error = {
+                  type: "invalid_arguments",
+                  message: "The approved tool arguments are no longer valid",
+                };
+              } else {
+                try {
+                  const outcome = await tool.execute(validated.value);
+                  if (outcome.kind === "abort") {
+                    throw new DomainError(outcome.error.message, "AGENT_RUN_FAILED", 500, {
+                      cause: "tool_authority_abort",
+                      stopCause: "failed",
+                    });
+                  }
+                  if (outcome.kind === "error") {
+                    status = "error";
+                    error = outcome.error;
+                  } else if (outcome.kind === "denied") {
+                    status = "denied";
+                    modelResult = outcome.result;
+                  } else if (tool.outputSchema) {
+                    const checked = tool.outputSchema.safeParse(outcome.result);
+                    if (!checked.success) {
+                      status = "error";
+                      error = {
+                        type: "invalid_tool_output",
+                        message: "The tool output did not match its declared schema",
+                      };
+                    } else {
+                      modelResult = outcome.result;
+                    }
+                  } else {
+                    modelResult = outcome.result;
+                  }
+                } catch (cause) {
+                  if (cause instanceof DomainError) throw cause;
+                  noteSwallowed("agent.native.executor#resumed-tool-execution", cause);
+                  status = "error";
+                  error = {
+                    type: "tool_execution_failed",
+                    message: "Tool execution failed",
+                  };
+                }
+              }
+            }
+            const durationMs = Math.max(0, Date.now() - t0);
+            resumedSteps.push({
+              index: resumedSteps.length,
+              tool: item.tool,
+              status,
+              startedAt,
+              durationMs,
+              inputSummary: summarize(item.args) ?? "",
+              outputSummary: summarize(modelResult ?? error) ?? "",
+            });
+            results.push({
+              toolCallId: item.toolCallId,
+              toolName: item.tool,
+              result: modelResult,
+              ...(error ? { error } : {}),
+            });
+          }
+          resumeHistory = [...resumeClaim.transcript, toolResultMessage(results)];
+        }
+
         // Model-facing tool list: every tool inside the ceiling, guarded effects included. A
         // guarded call pauses only when the model actually invokes it with arguments.
         const offeredToolIds = activeTools.map((tool) => tool.name);
@@ -420,9 +574,10 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           registeredAgentId,
           gateway: deps.gateway,
           tools: loopTools,
-          approvalDecisions,
-          system: instructions,
-          prompt: buildOrchestrateUserPrompt(prompt, parseConversationHistory(input)),
+          ...(resumeHistory ? { history: resumeHistory } : { system: instructions }),
+          prompt: resumeHistory
+            ? "The human has decided the pending guarded tool calls; their results are above. Continue the task and finish."
+            : buildOrchestrateUserPrompt(prompt, parseConversationHistory(input)),
           ...(deps.modelSpec ? { modelSpec: deps.modelSpec } : {}),
           ...(deps.fallbackModelSpecs ? { fallbackSpecs: deps.fallbackModelSpecs } : {}),
           ...(deps.maxOutputTokens !== undefined ? { maxOutputTokens: deps.maxOutputTokens } : {}),
@@ -478,10 +633,12 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
                 tool: call.toolName,
                 toolCallId: call.toolCallId,
                 argsHash: call.argsHash,
+                args: call.args,
                 argsPreview: call.argsPreview,
                 effect: call.effect,
               })),
               traceContext: runTraceContext(),
+              transcript: result.messages,
               createdBy: runContext?.onBehalfOf || null,
             });
             if (!won) {
@@ -543,15 +700,18 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           }
         }
 
-        const steps: AgentStepRecord[] = result.steps.map((step) => ({
-          index: step.index,
-          tool: step.tool,
-          status: step.status,
-          startedAt: step.startedAt,
-          durationMs: step.durationMs,
-          ...(step.inputSummary ? { inputSummary: step.inputSummary } : {}),
-          ...(step.outputSummary ? { outputSummary: step.outputSummary } : {}),
-        }));
+        const steps: AgentStepRecord[] = [
+          ...resumedSteps,
+          ...result.steps.map((step) => ({
+            index: step.index + resumedSteps.length,
+            tool: step.tool,
+            status: step.status,
+            startedAt: step.startedAt,
+            durationMs: step.durationMs,
+            ...(step.inputSummary ? { inputSummary: step.inputSummary } : {}),
+            ...(step.outputSummary ? { outputSummary: step.outputSummary } : {}),
+          })),
+        ];
         const pipelineTokens = tokens.total();
         const totalTokens = result.chargedTokens + pipelineTokens;
         const attributionAttempt =

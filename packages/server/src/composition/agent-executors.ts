@@ -1,3 +1,4 @@
+import { isPermissionKey } from "@noname/auth";
 import { and, eq, lt } from "drizzle-orm";
 import { agentToolPermission, grantHoldsPermission } from "../domains/agent/authority";
 import { firstSliceAgentCapabilityAuthorityRegistry } from "../domains/agent/capabilities/first-slice";
@@ -381,7 +382,13 @@ export function createRunGrantCheck(
         ...(row.grantId ? { grantId: row.grantId } : {}),
         channel: row.channel,
       });
-      const grant = { permissions: current };
+      // The live permission read is a flat role-expanded list containing both kernel keys and
+      // vertical keys (`commerce:orders_view`). Keep the two vocabularies apart exactly as the
+      // run's actor grant does; treating a vertical key as a kernel permission revoked readOrders.
+      const grant = {
+        permissions: current.filter(isPermissionKey),
+        verticalPermissions: current.filter((permission) => !isPermissionKey(permission)),
+      };
       for (const tool of toolNames) {
         const permission = agentToolPermission(tool);
         if (!permission) continue;

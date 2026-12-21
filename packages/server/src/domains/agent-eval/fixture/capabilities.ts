@@ -31,7 +31,7 @@ import { deriveEffectiveCapabilities, type RunRefRow } from "../../run-tree";
  *   fixture lists them (default-deny), and every call is appended to a recording audit sink.
  *
  * It is deliberately not production authorization: production wires the Postgres
- * `checkRunCapability` and the shared `agent_approvals`/evidence stores.
+ * `checkRunCapability` and the shared approval-request/evidence stores.
  */
 
 type StoredRow = {

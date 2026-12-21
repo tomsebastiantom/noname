@@ -2,7 +2,9 @@ import { PERMISSIONS } from "@noname/auth";
 import type { AgentEvalExpectations, AgentEvalFixture, AgentEvalSuite } from "../suite";
 
 /**
- * First golden corpus, `first-slice` v1.2.0 (AR-E2, AR-C2 native-script vocabulary).
+ * First golden corpus, `first-slice` v1.3.0 (AR-E2, AR-C2 native-script vocabulary, AR-AA1
+ * effect-bound approvals): proposals are generated without approval stops; guarded effects are
+ * the only approval-gated calls, and draft review is the human apply decision.
  *
  * Two agents of the first product slice — `site_builder` (propose a layout + a
  * content entry) and `localization` (propose a locale-scoped update) — plus the
