@@ -458,6 +458,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
                 history: resumeClaim.transcript,
                 resumedToolCalls,
                 approvalDecisions: resumedApprovalDecisions,
+                initialToolCallsUsed: resumeClaim.toolCallsUsed,
               }
             : { system: instructions }),
           prompt: resumeClaim
@@ -524,6 +525,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
               })),
               traceContext: runTraceContext(),
               transcript: result.messages,
+              toolCallsUsed: result.toolCalls,
               createdBy: runContext?.onBehalfOf || null,
             });
             if (!won) {

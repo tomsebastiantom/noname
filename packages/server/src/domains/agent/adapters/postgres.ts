@@ -303,7 +303,15 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             traceRootRunId: park.traceContext?.rootRunId ?? null,
             traceParentRunId: park.traceContext?.parentRunId ?? null,
             createdBy: park.createdBy ?? null,
-            transcript: park.transcript ?? null,
+            // Existing jsonb column carries the resume state: transcript messages + cumulative
+            // tool-call usage (no schema change for the action-ceiling continuity).
+            transcript:
+              park.transcript != null || park.toolCallsUsed !== undefined
+                ? {
+                    messages: park.transcript ?? [],
+                    toolCallsUsed: Math.max(0, Math.floor(park.toolCallsUsed ?? 0)),
+                  }
+                : null,
           })
           .returning();
         if (!request) throw new StorageError("Failed to create approval request");
@@ -490,6 +498,37 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             .where(eq(agentApprovalRequests.id, request.id))
             .returning();
           void expired;
+          // The parked run cannot wait forever for a request that expired on its own: fail it
+          // with the existing timeout outcome (typed approval_timeout), never leave it parked.
+          const [taskRow] = await tx
+            .select({ output: agentTasks.output })
+            .from(agentTasks)
+            .where(and(eq(agentTasks.orgId, input.orgId), eq(agentTasks.id, input.taskId)))
+            .limit(1);
+          const outcome: AgentTaskOutcome = {
+            status: "failed",
+            code: "approval_timeout",
+            reason: "approval_timeout: approval request expired",
+            finishedAt: now.toISOString(),
+          };
+          await tx
+            .update(agentTasks)
+            .set({
+              status: "failed",
+              error: outcome.reason ?? "approval_timeout: approval request expired",
+              updated_at: now,
+              output: outcomeOutput(
+                (taskRow?.output ?? null) as Record<string, unknown> | null,
+                outcome,
+              ),
+            })
+            .where(
+              and(
+                eq(agentTasks.orgId, input.orgId),
+                eq(agentTasks.id, input.taskId),
+                eq(agentTasks.status, "awaiting_approval"),
+              ),
+            );
           // Return (commit) the expiry state; the typed error is thrown AFTER the transaction so
           // the persisted expired/cancelled items are not rolled back.
           return { outcome: "expired" as const };
@@ -724,6 +763,12 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
 
     async expireApprovalRequestsForTask(orgId, taskId, status) {
       return db.transaction(async (tx) => {
+        // Same lock order as decideApprovalRequest: task → request → items.
+        const [taskRow] = await tx
+          .select({ output: agentTasks.output })
+          .from(agentTasks)
+          .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, taskId)))
+          .for("update");
         const open = await tx
           .select({ id: agentApprovalRequests.id })
           .from(agentApprovalRequests)
@@ -750,6 +795,33 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
           .update(agentApprovalRequests)
           .set({ status, resolvedAt: new Date() })
           .where(inArray(agentApprovalRequests.id, ids));
+        if (status === "expired") {
+          const now = new Date();
+          const outcome: AgentTaskOutcome = {
+            status: "failed",
+            code: "approval_timeout",
+            reason: "approval_timeout: approval request expired",
+            finishedAt: now.toISOString(),
+          };
+          await tx
+            .update(agentTasks)
+            .set({
+              status: "failed",
+              error: outcome.reason ?? "approval_timeout: approval request expired",
+              updated_at: now,
+              output: outcomeOutput(
+                (taskRow?.output ?? null) as Record<string, unknown> | null,
+                outcome,
+              ),
+            })
+            .where(
+              and(
+                eq(agentTasks.orgId, orgId),
+                eq(agentTasks.id, taskId),
+                eq(agentTasks.status, "awaiting_approval"),
+              ),
+            );
+        }
         return ids.length;
       });
     },
@@ -796,13 +868,26 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
             ),
           )
           .orderBy(asc(agentApprovalItems.createdAt), asc(agentApprovalItems.id));
-        const transcript = Array.isArray(candidate.transcript)
-          ? (candidate.transcript as ApprovalResumeClaim["transcript"])
-          : null;
-        if (!transcript) return null;
+        const raw = candidate.transcript;
+        const messages = Array.isArray(raw)
+          ? (raw as ApprovalResumeClaim["transcript"])
+          : raw &&
+              typeof raw === "object" &&
+              Array.isArray((raw as { messages?: unknown }).messages)
+            ? (raw as { messages: ApprovalResumeClaim["transcript"] }).messages
+            : null;
+        const toolCallsUsed =
+          raw && typeof raw === "object" && !Array.isArray(raw)
+            ? Math.max(
+                0,
+                Math.floor(Number((raw as { toolCallsUsed?: unknown }).toolCallsUsed ?? 0)),
+              )
+            : 0;
+        if (!messages) return null;
         return {
           requestId: candidate.id,
-          transcript,
+          transcript: messages,
+          toolCallsUsed: Number.isFinite(toolCallsUsed) ? toolCallsUsed : 0,
           items: rows.map((row) => mapApprovalItem(row)),
         };
       });

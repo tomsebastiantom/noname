@@ -247,6 +247,8 @@ export interface LoopBudget {
   release(input: { orgId: string; reservationId: string }): Promise<void>;
   /** Release held reservations left by a crashed/reclaimed execution before reserving anew. */
   releaseRunHolds?(input: { orgId: string; runId: string }): Promise<void>;
+  /** Preflight for a resumed approved batch: refuse to execute an effect after the run budget is gone. */
+  available?(input: { orgId: string; runId: string }): Promise<{ ok: boolean; reason?: string }>;
 }
 
 export interface StructuredOutputSpec {
@@ -290,6 +292,8 @@ export interface AgentLoopOptions {
   resumedToolCalls?: readonly ToolCall[];
   /** AR-AA1 resume: persisted decisions bound to this batch's provider toolCallIds. */
   approvalDecisions?: readonly LoopApprovalDecision[];
+  /** AR-AA1: cumulative tool calls already used by earlier parked executions of this run. */
+  initialToolCallsUsed?: number;
   tracer?: AgentLoopTracer;
   abortSignal?: AbortSignal;
   now?: () => number;
@@ -578,7 +582,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   let currentProviderOptions = options.providerOptions;
   let stepsUsed = 0;
   let iterations = 0;
-  let toolCallsUsed = 0;
+  let toolCallsUsed = Math.max(0, Math.floor(options.initialToolCallsUsed ?? 0));
   const approvalDecisions = [...(options.approvalDecisions ?? [])];
   let resumedBatchExecuted = false;
   let outputRepairsUsed = 0;
@@ -1461,6 +1465,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
               maxToolCalls: options.maxToolCalls,
               toolCallsUsed,
               executeBatch,
+              ...(options.budget ? { budget: options.budget } : {}),
+              orgId: options.orgId,
+              runId: options.runId,
             });
             // Decisions belong to the parked batch only; never leave them available to later calls.
             approvalDecisions.length = 0;
@@ -1471,6 +1478,16 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
               stopCause = "stop_condition";
               stopReason = `The run reached its tool-call limit (${options.maxToolCalls})`;
               runError = { type: "stop_condition", message: stopReason };
+              break;
+            } else if (outcome.kind === "budget") {
+              stopCause = "budget_exhausted";
+              stopReason = outcome.reason ?? "The run budget is exhausted";
+              runError = { type: "budget_exhausted", message: stopReason };
+              break;
+            } else if (outcome.kind === "budget_failed") {
+              stopCause = "failed";
+              stopReason = "The run budget could not be checked";
+              runError = { type: "budget_settlement_failed", message: stopReason };
               break;
             } else {
               await failFill(outcome.cause);

@@ -144,6 +144,7 @@ function resumeClaim(
   return {
     requestId: "request-1",
     transcript,
+    toolCallsUsed: 0,
     items: items.map((item, index) => ({
       id: `item-${index + 1}`,
       requestId: "request-1",
@@ -794,6 +795,230 @@ describe("AR-C1 native executor", () => {
     expect(assistantIndex).toBeGreaterThanOrEqual(0);
     expect(messages[assistantIndex + 1]?.role).toBe("tool");
     expect(messages[assistantIndex + 2]?.role).toBe("user");
+  });
+
+  it("routes resumed execution through loop hooks, spans and action accounting", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              toolCallId: "call_nango",
+              toolName: "nango_trigger",
+              args,
+            },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_nango",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const observations: TraceObservation[] = [];
+    const store = createTraceStore({
+      sink: {
+        async append(batch) {
+          observations.push(...batch);
+        },
+      },
+      flushIntervalMs: 0,
+    });
+    const beforeTool = vi.fn(() => ({ action: "allow" as const }));
+    const afterTool = vi.fn(() => ({ action: "allow" as const }));
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        trace: store,
+        hooks: { beforeTool, afterTool },
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+      }),
+    );
+    await executor.execute("org-1", "orchestrate", "sync it", {
+      taskId: "11111111-1111-4111-8111-111111111111",
+      registeredAgentId: "22222222-2222-4222-8222-222222222222",
+      agentType: null,
+      allowedTools: ["nango_trigger"],
+      actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+    });
+    await store.flush();
+    expect(beforeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: expect.objectContaining({ name: "nango_trigger" }) }),
+    );
+    expect(afterTool).toHaveBeenCalledTimes(1);
+    expect(
+      observations.some(
+        (row) =>
+          row.kind === "tool_call" &&
+          row.toolName === "nango_trigger" &&
+          row.toolCallId === "call_nango",
+      ),
+    ).toBe(true);
+  });
+
+  it("counts resumed calls against the action ceiling and refuses to execute over it", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_call", toolCallId: "call_1", toolName: "nango_trigger", args },
+            { type: "tool_call", toolCallId: "call_2", toolName: "nango_trigger", args },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_1",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_2",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+      }),
+    );
+    const result = await executor.execute("org-1", "orchestrate", "sync twice", {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: null,
+      allowedTools: ["nango_trigger"],
+      actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+      actionCeiling: 1,
+    });
+    expect(trigger).not.toHaveBeenCalled();
+    expect((result.output as { stoppedReason?: string }).stoppedReason).toBe("action_ceiling");
+  });
+
+  it("checks the run budget before executing a resumed approved batch", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = resumeClaim(
+      [
+        {
+          role: "assistant",
+          content: [
+            { type: "tool_call", toolCallId: "call_nango", toolName: "nango_trigger", args },
+          ],
+        },
+      ],
+      [
+        {
+          tool: "nango_trigger",
+          toolCallId: "call_nango",
+          args,
+          argsHash: argsHashOf(args),
+          decision: "approved",
+          effect: "external_effect",
+        },
+      ],
+    );
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+        budgetLedger: {
+          reserve: async () => ({ ok: false, reason: "budget_exhausted" }),
+          consume: async () => ({ ok: true as const }),
+          release: async () => undefined,
+          available: async () => ({ ok: false, reason: "The run budget is exhausted" }),
+        },
+      }),
+    );
+    await expect(
+      executor.execute("org-1", "orchestrate", "sync it", {
+        taskId: "task-1",
+        registeredAgentId: "agent-1",
+        agentType: null,
+        allowedTools: ["nango_trigger"],
+        actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "budget" } });
+    expect(trigger).not.toHaveBeenCalled();
+  });
+
+  it("counts prior parked-execution tool usage against the cumulative action ceiling", async () => {
+    const trigger = vi.fn(async () => ({ ok: true }));
+    const args = { integrationId: "crm", actionName: "sync", input: {} };
+    const claim = {
+      ...resumeClaim(
+        [
+          {
+            role: "assistant",
+            content: [
+              { type: "tool_call", toolCallId: "call_1", toolName: "nango_trigger", args },
+              { type: "tool_call", toolCallId: "call_2", toolName: "nango_trigger", args },
+            ],
+          },
+        ],
+        [
+          {
+            tool: "nango_trigger",
+            toolCallId: "call_1",
+            args,
+            argsHash: argsHashOf(args),
+            decision: "approved",
+            effect: "external_effect",
+          },
+          {
+            tool: "nango_trigger",
+            toolCallId: "call_2",
+            args,
+            argsHash: argsHashOf(args),
+            decision: "approved",
+            effect: "external_effect",
+          },
+        ],
+      ),
+      // One tool call was already used by the earlier parked execution.
+      toolCallsUsed: 1,
+    };
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([{ text: "done" }]),
+        integrations: { triggerOAuthAction: trigger } as never,
+        approvals: { claimApprovalResume: vi.fn(async () => claim) },
+      }),
+    );
+    const result = await executor.execute("org-1", "orchestrate", "sync twice", {
+      taskId: "task-1",
+      registeredAgentId: "agent-1",
+      agentType: null,
+      allowedTools: ["nango_trigger"],
+      actorGrant: { permissions: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+      actionCeiling: 2,
+    });
+    expect(trigger).not.toHaveBeenCalled();
+    expect((result.output as { stoppedReason?: string }).stoppedReason).toBe("action_ceiling");
   });
 
   it("maps a mid-run budget exhaustion to the worker's typed budget failure", async () => {

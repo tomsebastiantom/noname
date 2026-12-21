@@ -157,6 +157,8 @@ export interface ApprovalParkInput {
   traceContext?: TraceContext | null;
   /** The canonical transcript up to the parked model response (durable resume state). */
   transcript?: readonly CanonicalMessage[] | null;
+  /** Cumulative tool calls already used by this run before the park (action ceiling continuity). */
+  toolCallsUsed?: number;
   createdBy?: string | null;
   expiresAt?: Date | null;
 }
@@ -235,6 +237,8 @@ export interface DecideApprovalRequestResult {
 export interface ApprovalResumeClaim {
   requestId: string;
   transcript: CanonicalMessage[];
+  /** Cumulative tool calls used by earlier executions of this run, restored into the loop. */
+  toolCallsUsed: number;
   items: AgentApprovalItemDTO[];
 }
 

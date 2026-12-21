@@ -119,6 +119,7 @@ describe("native loop with real converted tool definitions", () => {
       approvals: {
         claimApprovalResume: async () => ({
           requestId: "request-1",
+          toolCallsUsed: 0,
           transcript: [
             {
               role: "assistant" as const,

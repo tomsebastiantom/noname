@@ -130,6 +130,7 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
         item("call_b", "updateDraftField", "sha256:b"),
       ],
       transcript: TRANSCRIPT,
+      toolCallsUsed: 3,
     });
     const request = (await storage.listApprovalRequests(ORG, taskId))[0]!;
     const [first, second] = request.items;
@@ -195,6 +196,7 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     const claim = await storage.claimApprovalResume(ORG, taskId);
     expect(claim?.requestId).toBe(request.id);
     expect(claim?.transcript).toEqual(TRANSCRIPT);
+    expect(claim?.toolCallsUsed).toBe(3);
     expect(claim?.items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -323,7 +325,12 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     const after = (await storage.listApprovalRequests(ORG, taskId))[0]!;
     expect(after.status).toBe("expired");
     expect(after.items[0]?.decision).toBe("expired");
-    expect((await storage.findById(ORG, taskId))?.status).toBe("awaiting_approval");
+    const failedTask = await storage.findById(ORG, taskId);
+    expect(failedTask?.status).toBe("failed");
+    expect(failedTask?.error).toContain("approval_timeout");
+    expect((failedTask?.output?.__agentOutcome as { code?: string } | undefined)?.code).toBe(
+      "approval_timeout",
+    );
     expect(await storage.claimApprovalResume(ORG, taskId)).toBeNull();
   });
 

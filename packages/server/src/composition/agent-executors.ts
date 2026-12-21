@@ -306,6 +306,17 @@ export function createRunTreeBudgetLedger(
     async release(input) {
       await releaseBudget(db, { orgId: input.orgId, reservationId: input.reservationId });
     },
+    async available(input) {
+      const envelope = await getBudgetEnvelope(db, { orgId: input.orgId, runId: input.runId });
+      if (!envelope) {
+        return { ok: false as const, reason: "The run has no budget envelope" };
+      }
+      const remaining = envelope.tokenLimit - envelope.tokenReserved - envelope.tokenSpent;
+      if (remaining <= 0) {
+        return { ok: false as const, reason: "The run budget is exhausted" };
+      }
+      return { ok: true as const };
+    },
     async releaseRunHolds(input) {
       // A crashed/reclaimed execution can leave held reservations. Release only holds older than
       // the stale threshold so a concurrent duplicate execution's fresh hold is never stolen; the

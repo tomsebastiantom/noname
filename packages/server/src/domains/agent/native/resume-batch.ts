@@ -11,6 +11,8 @@ import type { ToolCall } from "./types";
 export type ResumedBatchOutcome =
   | { kind: "ok"; toolCallsUsed: number }
   | { kind: "limit"; toolCallsUsed: number }
+  | { kind: "budget"; reason?: string }
+  | { kind: "budget_failed" }
   | { kind: "error"; cause: unknown };
 
 export async function executeResumedParkedBatch(input: {
@@ -18,10 +20,24 @@ export async function executeResumedParkedBatch(input: {
   maxToolCalls: number;
   toolCallsUsed: number;
   executeBatch: (calls: readonly ToolCall[]) => Promise<unknown>;
+  budget?: {
+    available?(args: { orgId: string; runId: string }): Promise<{ ok: boolean; reason?: string }>;
+  };
+  orgId: string;
+  runId: string;
 }): Promise<ResumedBatchOutcome> {
   const calls = [...input.calls];
   if (input.toolCallsUsed + calls.length > input.maxToolCalls) {
     return { kind: "limit", toolCallsUsed: input.toolCallsUsed };
+  }
+  if (input.budget?.available) {
+    try {
+      const available = await input.budget.available({ orgId: input.orgId, runId: input.runId });
+      if (!available.ok)
+        return { kind: "budget", ...(available.reason ? { reason: available.reason } : {}) };
+    } catch {
+      return { kind: "budget_failed" };
+    }
   }
   try {
     await input.executeBatch(calls);
