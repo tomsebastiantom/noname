@@ -33,6 +33,27 @@ exit 0** (the first run failed the silent-catch ratchet on the new resume-batch 
 `56663442`; a later rerun timed out test-imports-resolve only because the old dev stack children
 were still consuming CPU; coordinator stopped the stale process tree and reran clean).
 
+### AR-AA2 — 2026-12-21 (dashboard Create with AI + draft review/effect approval UI)
+
+Lane L80 merged `3d13a555`, import-graph fix `d5d29c1a` (tag `l80-merged`; impl `b9f938b4`,
+review fix `eb444146`, final `349401d3`, import fix `bfe4a35e`). Reviews: spec PASS with
+contract-limited follow-ups; standards initially FAIL on missing parent-failing proof, then PASS
+after proof + P2/P3 fixes. Added dashboard `AgentLauncher`, real `/admin/agents/create` and
+`/admin/agents/runs/:runId` routes, composer/authority line, run workspace, grouped effect
+approval cards, grouped draft review/apply/request-review, reviewer queue, agent-type registry
+selector, editor-chat effect card; removed old per-tool approval UI/actions and transitional
+server `GET`/`PUT /tool-approvals` routes. Coordinator gates on `d5d29c1a`: full `pnpm test`
+**1032 files; 7113 tests passed**, typecheck 0, `agent:eval` 1.3.0 13/13, build 0; migration 0020
+applied; `seed:admin-registry` created new panels/routes; changed existing panels
+`admin_home`/`admin_agents`/`admin_agents_review` republished through the platform-admin service
+(non-destructive seed does not overwrite existing panels). W-AA primary live walk recorded in
+`docs/2026-12-21/WALK-AR-AA.md`: dashboard launcher → composer → site_builder run `566f055d…`
+completed with **no proposal approval stops**, 0 approval items, ClickHouse 10 spans / 0 approval
+spans, layout draft `a4a71a92…` reviewed and **applied**; editor (non-owner) start blocked with
+“You can only start agents you own…”. Follow-ups explicitly open: restricted-reviewer and guarded-
+effect live browser paths (tests cover), AR-AA-NOTIFY, AR-AA-CONTRACT-1/2/3, approved-draft Reject
+disabled until `canReject`, legacy `agent_approvals` read-only history.
+
 > **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
 > docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at
 > docs/progress/run-state-snapshots/2026-12-09-close.json. Never resume that file.
