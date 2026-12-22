@@ -184,3 +184,29 @@ The runnable record is in [`RELEASE-VERIFICATION-LOG.md`](./RELEASE-VERIFICATION
 - At D16 launch a contract release was not specially allowed: the rule was “destructive is blocked by default”. Since
   2026-12-22 the release record carries the explicit `contractRelease` marker described in §3/§4; the marker permits a
   destructive set, it does not require one, and it does not replace review of the expand/backfill predecessors.
+
+## 10. Contract-release acknowledgement implementation (2026-12-22, L83)
+
+**Code**
+
+| Path | Role |
+|---|---|
+| `packages/contracts/src/release.ts` | `releaseCreateRequestSchema` (`contractRelease` default false), `releaseDtoSchema` field, create route request descriptor |
+| `packages/server/src/domains/release/schema.ts` + `drizzle/0022_add_release_contract_release.sql` | `releases.contract_release boolean NOT NULL DEFAULT false` |
+| `packages/server/src/domains/release/migration-policy.ts` | `assertMigrationsPromotable` permits a destructive report only when `release.contractRelease === true` |
+| `packages/server/src/domains/release/http/api.ts` | create-release body parsed with the contract schema, default false, non-boolean rejected |
+
+**Verification**
+
+| Check | Observed |
+|---|---|
+| Default release with destructive set | blocked (`packages/server/src/domains/release/migration-policy.test.ts`) |
+| Explicit `contractRelease: true` release | allowed, including real migration 0021 |
+| Additive set | still promotable with and without the marker |
+| Release API/contracts | omitted marker defaults false, explicit true round-trips, non-boolean is 400; `releaseRouteTable.create.request` is the schema |
+| Migration 0022 | generated journal + snapshot; journal test 4/4; classifier reports `expand` / safe; embedded Postgres creates a pre-0022 row, applies 0022 and reads false, then round-trips an explicit contract release |
+
+**Recorded migration sequence.** `0020_agent_approval_requests.sql` is the expand/copy step for the
+legacy approval rows; `0021_drop_legacy_agent_approvals.sql` is the **contract** step (drop table +
+enum) and therefore ships only in a release created with `contractRelease: true`; `0022` is additive
+and defaults every existing release to non-contract.
