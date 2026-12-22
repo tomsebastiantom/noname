@@ -54,10 +54,12 @@ jobs:
       - name: Verify (biome check, workspace typecheck, tests)
         run: pnpm verify
 
-      - name: Boundary - Hono only under domains/*/http/
+      - name: Boundary - Hono runtime imports only under domains/*/http/
         run: |
-          if git grep -n -E "from ['\"](hono|@hono)|import\(['\"]hono" -- packages/server/src/domains | grep -v '/http/'; then
-            echo "::error::Hono imports must stay under domains/*/http/"
+          # Tests may use a Hono app as their route harness, and `import type` is erased before
+          # runtime; only runtime Hono imports in production domain modules are part of this rule.
+          if git grep -n -E "from ['\"](hono|@hono)|import\(['\"]hono" -- packages/server/src/domains | grep -v '/http/' | grep -v '\.test\.ts:' | grep -v 'import type'; then
+            echo "::error::Hono runtime imports must stay under domains/*/http/"
             exit 1
           fi
 
