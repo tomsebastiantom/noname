@@ -149,6 +149,27 @@ earlier shared DB; the added concurrent `Promise.all` case and a fresh migration
 **infra-blocked** (host down, owner deferred). Final full `pnpm verify`/live walk were not run per
 owner instruction; the in-progress full run was stopped.
 
+### Unified live walk 2026-12-22 — all main lanes
+
+Owner restored the Debian k3s host after a reboot and asked for one live walk covering every lane
+merged on main (including the notifications/idempotency session `9b5f7413…`, which has no repo
+reference; all current main lanes were covered). Recovery: restored the local kubeconfig from the
+host's `/etc/rancher/k3s/k3s.yaml` (server rewritten to `192.168.2.16:6443`); Zitadel had
+CrashLoopBackOff after CNI raced the reboot (Postgres healthy but ClusterIP unreachable) and was
+fixed by deleting its pod; all remote probes and noname pods became Ready. Applied migrations
+**0022** and **0023** to the shared DB (journal id 24; `agent_approvals` null; `contract_release`
+and `idempotency_key` + unique index present) and started `pnpm dev:stack`.
+
+Live checks recorded in [WALK-UNIFIED-ALL-LANES.md](../2026-12-22/WALK-UNIFIED-ALL-LANES.md):
+admin dashboard Create with AI/authority; reviewer queue with two open requests and
+permission-aware actions; in-app notification and communication-preferences UI; flag evaluate
+malformed/legacy → 400, valid → 200; replay malformed → 400, valid → 201; re-request of run
+`712d6307` kept admin inbox 1 → 1; legacy table absent; AR-AA earlier run/effect/draft walk still
+valid. CI run `51136859989` on `e4555fe4` is **success** (verify, Hono runtime boundary,
+auth-http privacy, client cycles, hygiene). Remaining boundaries: email delivery is
+environment-blocked (no Resend creds); the L84 new-key duplicate insert is test/DB-index evidence
+in this walk; no fresh release with `contractRelease` was created.
+
 > **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
 > docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at
 > docs/progress/run-state-snapshots/2026-12-09-close.json. Never resume that file.
