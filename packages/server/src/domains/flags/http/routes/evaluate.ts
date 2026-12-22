@@ -93,21 +93,28 @@ function hasLegacyHashAlias(value: unknown): boolean {
   );
 }
 
+/** The route reads both `context.subject` and the top-level subject; either may carry an alias. */
+function hasLegacyContextAliases(context: unknown): boolean {
+  if (hasLegacyHashAlias(context)) return true;
+  if (!context || typeof context !== "object") return false;
+  return hasLegacyHashAlias((context as { subject?: unknown }).subject);
+}
+
 /**
  * Refuse the legacy hash/segment aliases anywhere they could be supplied: the top level, a single
- * context, or a batch envelope plus its nested subject/context. Checked before schema parsing so a
- * schema that strips unknown subject keys cannot make an alias look absent.
+ * context (including `context.subject`), or a batch envelope plus its nested subject/context. Checked
+ * before schema parsing so a schema that strips unknown subject keys cannot make an alias look absent.
  */
 function hasLegacyEvaluationAliases(value: unknown): boolean {
   if (hasLegacyHashAlias(value)) return true;
   if (!value || typeof value !== "object") return false;
   const body = value as { subject?: unknown; context?: unknown; contexts?: unknown };
-  if (hasLegacyHashAlias(body.subject) || hasLegacyHashAlias(body.context)) return true;
+  if (hasLegacyHashAlias(body.subject) || hasLegacyContextAliases(body.context)) return true;
   if (!Array.isArray(body.contexts)) return false;
   return body.contexts.some((entry) => {
     if (hasLegacyHashAlias(entry)) return true;
     if (!entry || typeof entry !== "object") return false;
     const envelope = entry as { subject?: unknown; context?: unknown };
-    return hasLegacyHashAlias(envelope.subject) || hasLegacyHashAlias(envelope.context);
+    return hasLegacyHashAlias(envelope.subject) || hasLegacyContextAliases(envelope.context);
   });
 }

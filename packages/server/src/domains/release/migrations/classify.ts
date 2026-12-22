@@ -63,13 +63,89 @@ export function splitMigrationStatements(sql: string): string[] {
 }
 
 // Drizzle emits `ADD COLUMN "x" boolean DEFAULT false NOT NULL`, where the default precedes NOT NULL.
-// A default anywhere in the statement makes the column safe to add; only a NOT NULL column with no
-// default at all needs a backfill first.
+// DEFAULT detection must stay inside the same ADD COLUMN action and ignore quoted identifiers/literals:
+// `ADD COLUMN "default" text NOT NULL` is an unsafe column named default, and a mixed ALTER can have
+// one safe action and one unsafe action.
 const ADD_COLUMN = /\badd\s+column\b/i;
 const NOT_NULL = /\bnot\s+null\b/i;
 const HAS_DEFAULT = /\bdefault\b/i;
+const SET_NOT_NULL = /\bset\s+not\s+null\b/i;
 const NON_CONCURRENT_INDEX = /^create\s+(unique\s+)?index\b(?!\s+concurrently)/i;
 // A unique index built non-concurrently also blocks writes; both non-CONCURRENTLY forms are flagged by the same check.
+
+/** Split a DDL statement on top-level commas, leaving quoted text and parenthesised lists intact. */
+function splitTopLevelActions(sql: string): string[] {
+  const actions: string[] = [];
+  let current = "";
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < sql.length; index += 1) {
+    const char = sql.charAt(index);
+    if (quote) {
+      current += char;
+      if (char === quote) {
+        if (sql.charAt(index + 1) === quote) {
+          current += sql.charAt(index + 1);
+          index += 1;
+        } else {
+          quote = null;
+        }
+      }
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      current += char;
+      continue;
+    }
+    if (char === "(") depth += 1;
+    else if (char === ")") depth = Math.max(0, depth - 1);
+    else if (char === "," && depth === 0) {
+      actions.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  actions.push(current);
+  return actions;
+}
+
+/** Replace quoted identifiers and string literals with spaces so keywords inside them are not counted. */
+function stripQuotedSql(sql: string): string {
+  let output = "";
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < sql.length; index += 1) {
+    const char = sql.charAt(index);
+    if (quote) {
+      if (char === quote) {
+        if (sql.charAt(index + 1) === quote) index += 1;
+        else quote = null;
+      }
+      output += " ";
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      output += " ";
+      continue;
+    }
+    output += char;
+  }
+  return output;
+}
+
+function columnConstraintBackfillReason(sql: string): string | null {
+  for (const action of splitTopLevelActions(sql)) {
+    const unquoted = stripQuotedSql(action);
+    // SET NOT NULL needs the existing rows filled first, even in a mixed ALTER with a safe ADD COLUMN.
+    if (SET_NOT_NULL.test(unquoted)) return "SET NOT NULL (needs backfill)";
+    if (ADD_COLUMN.test(unquoted) && NOT_NULL.test(unquoted) && !HAS_DEFAULT.test(unquoted)) {
+      return "ADD COLUMN NOT NULL (needs DEFAULT or backfill)";
+    }
+  }
+  return null;
+}
 
 export function classifyStatement(sql: string): {
   class: MigrationClass;
@@ -80,10 +156,11 @@ export function classifyStatement(sql: string): {
     if (rule.pattern.test(sql)) return { class: "destructive", reason: rule.reason, unsafe: true };
   }
   // Ordered before EXPAND: these match `ADD COLUMN` / `CREATE INDEX` too, and the narrower answer is the true one.
-  if (ADD_COLUMN.test(sql) && NOT_NULL.test(sql) && !HAS_DEFAULT.test(sql)) {
+  const backfillReason = columnConstraintBackfillReason(sql);
+  if (backfillReason) {
     return {
       class: "backfill",
-      reason: "ADD COLUMN NOT NULL (needs DEFAULT or backfill)",
+      reason: backfillReason,
       unsafe: true,
     };
   }

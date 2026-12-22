@@ -290,6 +290,13 @@ describe("flag evaluation route identity boundary", () => {
       body: JSON.stringify({ subject: { contextHash: "legacy" } }),
     });
     expect(rejectedSubjectAlias.status).toBe(400);
+
+    const rejectedContextSubjectAlias = await app.request("/evaluate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ context: { subject: { contextHash: "legacy" } } }),
+    });
+    expect(rejectedContextSubjectAlias.status).toBe(400);
     expect(service.evaluate).toHaveBeenCalledTimes(1);
   });
 });
