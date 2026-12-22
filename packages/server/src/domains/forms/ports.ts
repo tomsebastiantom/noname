@@ -1,3 +1,4 @@
+import type { CursorPage } from "@noname/contracts";
 import type {
   FormComputedValue,
   FormDefinition,
@@ -6,7 +7,6 @@ import type {
   FormLogicTestCase,
   FormStep,
 } from "@noname/documents";
-import type { CursorPage } from "@noname/contracts";
 import type { DocumentStatus } from "../../kernel/documents/ports";
 import type { DocumentDTO } from "../../kernel/documents/ports/common";
 import type { DocumentRowStore } from "../../kernel/documents/ports/document-row-store";

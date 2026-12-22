@@ -32,7 +32,9 @@ describe("flag evaluation beyond the adapter page cap", () => {
         const ordered = rows
           .slice()
           .sort((left, right) =>
-            left.key === right.key ? left.id.localeCompare(right.id) : left.key.localeCompare(right.key),
+            left.key === right.key
+              ? left.id.localeCompare(right.id)
+              : left.key.localeCompare(right.key),
           );
         const after = page.position
           ? ordered.filter((row) => {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../kernel/http/pagination";
+import type { SubmissionCursorPosition } from "./ports";
 import { createFormsService } from "./service";
 import {
   createFormSubmissionsService,
@@ -8,7 +9,6 @@ import {
   formSubmissionListFingerprint,
   MIN_FILL_MS,
 } from "./submissions.service";
-import type { SubmissionCursorPosition } from "./ports";
 import { memoryStorage } from "./test-storage";
 import { memorySubmissions } from "./test-submissions";
 

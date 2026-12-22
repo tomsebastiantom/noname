@@ -2,13 +2,13 @@ import { and, desc, eq, getTableColumns, inArray, isNull, lt, sql } from "drizzl
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { CommsContactStorage } from "../contacts";
+import type { NotificationListPageRequest } from "../pagination";
 import type {
   CommsDeliveryDTO,
   CommsDeliveryEventDTO,
   ListDeliveriesQuery,
   ListInboxQuery,
 } from "../ports";
-import type { NotificationListPageRequest } from "../pagination";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   mergeNotificationPreferences,

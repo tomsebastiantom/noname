@@ -137,8 +137,7 @@ export function createMemoryPlatformAdminStore() {
     async listOpenPlatformAdminRoutes(orgId) {
       return rows
         .filter(
-          (row) =>
-            row.orgId === orgId && row.type === "admin_route" && row.status !== "archived",
+          (row) => row.orgId === orgId && row.type === "admin_route" && row.status !== "archived",
         )
         .map((row) => structuredClone(row));
     },
@@ -177,7 +176,9 @@ export function createMemoryPlatformAdminStore() {
       if (
         rows.some(
           (candidate) =>
-            candidate.orgId === input.orgId && candidate.type === input.type && candidate.key === key,
+            candidate.orgId === input.orgId &&
+            candidate.type === input.type &&
+            candidate.key === key,
         )
       ) {
         throw new ConflictError(`Platform admin seed key '${key}' is already in use`, {
@@ -351,8 +352,7 @@ export function createMemoryPlatformAdminStore() {
       await tail;
       return rows
         .filter(
-          (row) =>
-            row.orgId === orgId && row.type === "admin_route" && row.status !== "archived",
+          (row) => row.orgId === orgId && row.type === "admin_route" && row.status !== "archived",
         )
         .map((row) => structuredClone(row));
     },

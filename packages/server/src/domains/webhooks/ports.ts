@@ -74,5 +74,6 @@ export interface WebhookOutboundJobData {
   eventId: string;
   body: string;
 }
+
 import type { CursorPage } from "@noname/contracts";
 import type { WebhookListPageRequest } from "./pagination";

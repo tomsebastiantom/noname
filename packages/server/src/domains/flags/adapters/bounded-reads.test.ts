@@ -31,7 +31,10 @@ describe("flag reads are bounded", () => {
     await storage.listEvaluationsPage(
       "flag-1",
       {},
-      { limit: 25, position: ["2026-11-30T10:00:00.000001", "00000000-0000-4000-8000-000000000001"] },
+      {
+        limit: 25,
+        position: ["2026-11-30T10:00:00.000001", "00000000-0000-4000-8000-000000000001"],
+      },
     );
 
     const sql = queries[0]?.sql ?? "";

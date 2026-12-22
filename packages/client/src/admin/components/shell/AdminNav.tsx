@@ -170,7 +170,7 @@ export function AdminNav(props: AdminNavProps) {
       <nav className="flex flex-1 flex-col gap-1 p-3">
         {props.sections.map((section, index) => (
           <AdminNavSectionBlock
-            key={`${index}:${section.label}`}
+            key={section.label}
             label={index === 0 ? undefined : section.label}
             items={section.items}
             activeNav={props.activeNav}

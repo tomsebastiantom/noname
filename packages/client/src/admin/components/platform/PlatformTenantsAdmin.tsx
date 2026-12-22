@@ -301,9 +301,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                               <button
                                 type="button"
                                 className="ml-2 text-xs underline"
-                                onClick={() =>
-                                  run("deletePlatformTenant", { orgId: tenant.orgId })
-                                }
+                                onClick={() => run("deletePlatformTenant", { orgId: tenant.orgId })}
                               >
                                 {props.deleteLabel}
                               </button>

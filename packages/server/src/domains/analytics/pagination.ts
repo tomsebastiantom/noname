@@ -15,14 +15,8 @@ import type { EventQueryFilters, ReplayUserFilter } from "./ports";
  * - events: `timestamp DESC, event_id DESC` (ClickHouse DateTime64(3), UUID tie-breaker);
  * - replay sessions: `max(timestamp) DESC, sessionId DESC` over replay chunk events.
  */
-export type AnalyticsEventCursorPosition = readonly [
-  lastTimestamp: string,
-  eventId: string,
-];
-export type ReplaySessionCursorPosition = readonly [
-  lastTimestamp: string,
-  sessionId: string,
-];
+export type AnalyticsEventCursorPosition = readonly [lastTimestamp: string, eventId: string];
+export type ReplaySessionCursorPosition = readonly [lastTimestamp: string, sessionId: string];
 
 export const ANALYTICS_EVENTS_CURSOR_KIND = "analytics.events";
 export const ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND = "analytics.replay.sessions";
@@ -83,9 +77,7 @@ const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 
 function isCursorTimestamp(value: unknown): value is string {
   return (
-    typeof value === "string" &&
-    TIMESTAMP_RE.test(value) &&
-    Number.isFinite(Date.parse(value))
+    typeof value === "string" && TIMESTAMP_RE.test(value) && Number.isFinite(Date.parse(value))
   );
 }
 

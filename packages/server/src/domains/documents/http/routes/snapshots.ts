@@ -6,7 +6,7 @@ import {
 } from "@noname/contracts/edge";
 import type { Context, Hono } from "hono";
 import { DomainError, ValidationError } from "../../../../kernel/errors/domain-error";
-import { parsePageQuery, parsePageRequest, pageFromRows } from "../../../../kernel/http/pagination";
+import { pageFromRows, parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, error, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";

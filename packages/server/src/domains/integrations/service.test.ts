@@ -120,7 +120,9 @@ describe("createIntegrationsService", () => {
       oauth,
     });
 
-    await expect(service.getOAuthConnections("org-1", { limit: 50, position: null })).rejects.toMatchObject({
+    await expect(
+      service.getOAuthConnections("org-1", { limit: 50, position: null }),
+    ).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
       httpStatus: 503,
     });

@@ -3,8 +3,8 @@ import {
   LAYOUT_LIST_DEFAULT_LIMIT,
   LAYOUT_LIST_MAX_LIMIT,
   layoutListQuerySchema,
-  layoutVersionAtDtoSchema,
   layoutRouteTable,
+  layoutVersionAtDtoSchema,
   layoutVersionsQuerySchema,
 } from "@noname/contracts";
 import type { Hono } from "hono";
@@ -25,18 +25,18 @@ import {
   requireActorPermission,
 } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "../../deps";
-import { parseCollectionId } from "../../shared/document-collection";
-import {
-  assertLayoutCursorPosition,
-  LAYOUT_LIST_CURSOR_KIND,
-  layoutListFingerprint,
-} from "../../services/layouts.service";
 import {
   assertTimestampIdCursorPosition,
   LAYOUT_VERSIONS_CURSOR_KIND,
   layoutVersionsFingerprint,
   type TimestampIdCursorPosition,
 } from "../../pagination";
+import {
+  assertLayoutCursorPosition,
+  LAYOUT_LIST_CURSOR_KIND,
+  layoutListFingerprint,
+} from "../../services/layouts.service";
+import { parseCollectionId } from "../../shared/document-collection";
 import { denyUnlessDocumentPublish, denyUnlessDocumentWrite } from "./document-write-guard";
 
 export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
@@ -136,10 +136,7 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
       if (Number.isNaN(parsed.getTime()))
         return c.json({ error: "at must be an ISO timestamp" }, 400);
       const version = await layout.versionAt(orgId, documentId, parsed);
-      return ok(
-        c,
-        parseWire(layoutVersionAtDtoSchema, { version }, "layout version"),
-      );
+      return ok(c, parseWire(layoutVersionAtDtoSchema, { version }, "layout version"));
     }
     const parsedQuery = layoutVersionsQuerySchema.safeParse(c.req.query());
     if (!parsedQuery.success) {

@@ -157,12 +157,14 @@ export function ContentEntryEditor({
   const loadedKeyRef = useRef<string | null>(null);
   const targetKey =
     target.kind === "new" ? `new:${target.type}` : `entry:${target.type}:${target.id}`;
+  const targetId = target.kind === "entry" ? target.id : "";
+  const loadKey = `${targetKey}:${loadNonce}`;
   const dirty = phase === "ready" && !valuesEqual(values, baseline);
   const busy = saving || publishing || deleting;
 
   // Load the editor once per entry/type; locale changes reuse the raw draft and publication data.
   useEffect(() => {
-    if (loadedKeyRef.current === targetKey) return;
+    if (loadedKeyRef.current === loadKey) return;
     let cancelled = false;
     setPhase("loading");
     setLoadError(null);
@@ -184,7 +186,7 @@ export function ContentEntryEditor({
       let nextDefaultLocale: string;
       let disabled: string[] = [];
       if (target.kind === "entry") {
-        rawEntry = await getContentEntry(target.type, target.id);
+        rawEntry = await getContentEntry(target.type, targetId);
         if (cancelled) return;
         const publication = rawEntry.publication;
         if (publication) {
@@ -213,7 +215,7 @@ export function ContentEntryEditor({
       }
       const active = activeLocaleFor(target.locale, locales, nextDefaultLocale);
       const nextValues = editorValuesForLocale(rawEntry, typeSchema, active);
-      loadedKeyRef.current = targetKey;
+      loadedKeyRef.current = loadKey;
       setSchema(typeSchema);
       setEntry(rawEntry);
       setLocale(active);
@@ -234,7 +236,15 @@ export function ContentEntryEditor({
     return () => {
       cancelled = true;
     };
-  }, [targetKey, loadNonce]);
+  }, [
+    loadKey,
+    target.kind,
+    target.type,
+    targetId,
+    target.locale,
+    fallbackLocale,
+    labels.contentTypeNotFoundTemplate,
+  ]);
 
   const fallbackHints = useMemo(
     () => (schema ? localizableFallbackHints(entry, schema, locale, defaultLocale) : {}),
@@ -505,8 +515,8 @@ export function ContentEntryEditor({
       {phase === "loading" ? (
         <div role="status" aria-label={labels.editorLoadingLabel} className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">{labels.editorLoadingLabel}</p>
-          {Array.from({ length: 4 }, (_, index) => (
-            <div key={index} className="h-10 w-full max-w-3xl animate-pulse rounded bg-muted" />
+          {["a", "b", "c", "d"].map((skeleton) => (
+            <div key={skeleton} className="h-10 w-full max-w-3xl animate-pulse rounded bg-muted" />
           ))}
         </div>
       ) : phase === "error" ? (

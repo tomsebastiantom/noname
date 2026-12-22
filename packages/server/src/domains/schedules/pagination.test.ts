@@ -3,13 +3,9 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../kernel/http/pagination";
-import type {
-  ScheduleCursorRow,
-  ScheduleRunCursorRow,
-  ScheduleStore,
-} from "./ports";
-import { createScheduleService } from "./service";
 import { createScheduleRoutes } from "./http/api";
+import type { ScheduleCursorRow, ScheduleRunCursorRow, ScheduleStore } from "./ports";
+import { createScheduleService } from "./service";
 
 const { operatorMock } = vi.hoisted(() => ({
   operatorMock: vi.fn(async () => ({
@@ -70,18 +66,17 @@ function runRow(
 }
 
 /** In-memory mirror of the Postgres keyset order and predicates used by the store. */
-function memoryStore(
-  schedules: ScheduleCursorRow[],
-  runs: ScheduleRunCursorRow[],
-): ScheduleStore {
+function memoryStore(schedules: ScheduleCursorRow[], runs: ScheduleRunCursorRow[]): ScheduleStore {
   const unused = async (): Promise<never> => {
     throw new Error("not used by this test");
   };
-  const byTupleDesc = <T extends { id: string }>(key: (row: T) => string) => (a: T, b: T) => {
-    const byKey = key(b).localeCompare(key(a));
-    if (byKey !== 0) return byKey;
-    return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
-  };
+  const byTupleDesc =
+    <T extends { id: string }>(key: (row: T) => string) =>
+    (a: T, b: T) => {
+      const byKey = key(b).localeCompare(key(a));
+      if (byKey !== 0) return byKey;
+      return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+    };
   return {
     async findById(id) {
       return schedules.find((row) => row.id === id) ?? null;
@@ -170,12 +165,7 @@ beforeEach(() => {
   });
 });
 
-async function pageIds(
-  routes: Hono,
-  path: string,
-  limit: number,
-  query = "",
-): Promise<string[]> {
+async function pageIds(routes: Hono, path: string, limit: number, query = ""): Promise<string[]> {
   const ids: string[] = [];
   let cursor: string | null = null;
   for (let index = 0; index < 20; index += 1) {
@@ -188,7 +178,9 @@ async function pageIds(
     expect(Object.keys(data).sort()).toEqual(
       path.endsWith("/runs") ? ["items", "nextCursor"] : ["definitions", "items", "nextCursor"],
     );
-    ids.push(...(data.items as Array<Record<string, string>>).map((item) => item.id ?? item.startedAt));
+    ids.push(
+      ...(data.items as Array<Record<string, string>>).map((item) => item.id ?? item.startedAt),
+    );
     cursor = data.nextCursor as string | null;
     if (!cursor) return ids;
   }
@@ -213,12 +205,16 @@ describe("schedule cursor pages", () => {
   it("changes page size without losing the keyset position", async () => {
     const routes = app(STORE);
     const first = await routes.request("/schedules?limit=1");
-    const firstPage = ((await first.json()) as { data: { items: Array<{ id: string }>; nextCursor: string } }).data;
+    const firstPage = (
+      (await first.json()) as { data: { items: Array<{ id: string }>; nextCursor: string } }
+    ).data;
     expect(firstPage.items.map((item) => item.id)).toEqual(["s-b"]);
     const rest = await routes.request(
       `/schedules?limit=2&cursor=${encodeURIComponent(firstPage.nextCursor)}`,
     );
-    const restPage = ((await rest.json()) as { data: { items: Array<{ id: string }>; nextCursor: string | null } }).data;
+    const restPage = (
+      (await rest.json()) as { data: { items: Array<{ id: string }>; nextCursor: string | null } }
+    ).data;
     expect(restPage.items.map((item) => item.id)).toEqual(["s-a", "s-c"]);
     expect(restPage.nextCursor).toBeNull();
   });

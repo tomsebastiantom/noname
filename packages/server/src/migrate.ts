@@ -162,8 +162,6 @@ export async function applyConcurrentIndexes(
   return { completed, rebuilt };
 }
 
-type PostgresClient = ReturnType<typeof postgres>;
-
 async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {

@@ -1,11 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../kernel/http/pagination";
+import { ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND, replaySessionsFingerprint } from "./pagination";
 import type { AnalyticsEventDTO } from "./ports";
-import {
-  ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
-  replaySessionsFingerprint,
-} from "./pagination";
 import { resetReplayIdentityCacheForTests } from "./replay-identity";
 import { defaultRetentionPolicy } from "./replay-retention";
 import {

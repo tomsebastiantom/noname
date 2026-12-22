@@ -167,10 +167,7 @@ export function createReleaseRoutes(
       parsePageQuery(c, listPage);
     }
     const issue = issues[0];
-    throw new ValidationError(
-      issue?.path.join(".") || label,
-      issue?.message ?? `Invalid ${label}`,
-    );
+    throw new ValidationError(issue?.path.join(".") || label, issue?.message ?? `Invalid ${label}`);
   };
 
   routes.post("/", async (c) => {
@@ -432,18 +429,9 @@ export function createReleaseRoutes(
     const page = await channels.listPage(getOrgId(c), {
       limit: request.limit,
       position:
-        request.position === null
-          ? null
-          : assertReleaseChannelCursorPosition(request.position),
+        request.position === null ? null : assertReleaseChannelCursorPosition(request.position),
     });
-    return ok(
-      c,
-      parseWire(
-        releaseRouteTable.channels.response,
-        page,
-        "release channels",
-      ),
-    );
+    return ok(c, parseWire(releaseRouteTable.channels.response, page, "release channels"));
   });
 
   routes.post("/channels/:channel/activate", async (c) => {
@@ -497,18 +485,9 @@ export function createReleaseRoutes(
     const page = await environments.listPage(getOrgId(c), {
       limit: request.limit,
       position:
-        request.position === null
-          ? null
-          : assertReleaseEnvironmentCursorPosition(request.position),
+        request.position === null ? null : assertReleaseEnvironmentCursorPosition(request.position),
     });
-    return ok(
-      c,
-      parseWire(
-        releaseRouteTable.environments.response,
-        page,
-        "release environments",
-      ),
-    );
+    return ok(c, parseWire(releaseRouteTable.environments.response, page, "release environments"));
   });
 
   routes.post("/environments/:name/rollback", async (c) => {

@@ -1,7 +1,7 @@
 import { documentOpRouteTable } from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";
-import { buildPageUrl } from "../lib/pagination";
 import { clientOpHeaders } from "../lib/client-op";
+import { buildPageUrl } from "../lib/pagination";
 
 export interface DocumentOpRow {
   id: string;

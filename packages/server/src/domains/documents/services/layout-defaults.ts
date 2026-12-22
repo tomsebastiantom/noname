@@ -14,10 +14,7 @@ import type {
   LayoutListPageRequest,
 } from "../../../kernel/documents/ports";
 import type { CursorCodec } from "../../../kernel/http/pagination";
-import {
-  LAYOUT_LIST_CURSOR_KIND,
-  layoutListFingerprint,
-} from "./layouts.service";
+import { LAYOUT_LIST_CURSOR_KIND, layoutListFingerprint } from "./layouts.service";
 
 export interface LayoutDefaultsReport {
   created: string[];
@@ -58,10 +55,14 @@ async function listAllLayouts(layouts: LayoutDefaultsStore, orgId: string): Prom
   const rows: LayoutDTO[] = [];
   let position: LayoutCursorPosition | null = null;
   for (;;) {
-    const page = await layouts.list(orgId, {}, {
-      limit: LAYOUT_DEFAULTS_PAGE_LIMIT,
-      position,
-    });
+    const page = await layouts.list(
+      orgId,
+      {},
+      {
+        limit: LAYOUT_DEFAULTS_PAGE_LIMIT,
+        position,
+      },
+    );
     rows.push(...page.items);
     if (!page.nextCursor) break;
     position = layouts.codec().decode<LayoutCursorPosition>(page.nextCursor, {

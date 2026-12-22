@@ -328,9 +328,7 @@ describe("the governance routes", () => {
     const body = (await response.json()) as {
       data: { items: { versions: { status: string }[] }[]; nextCursor: string | null };
     };
-    expect(body.data.items[0]?.versions.map((version) => version.status)).toEqual([
-      "published",
-    ]);
+    expect(body.data.items[0]?.versions.map((version) => version.status)).toEqual(["published"]);
     expect(body.data.nextCursor).toBeNull();
 
     // "Without engine internals" is checked as a key set, not by eye: the projection's keys are exactly the contract's.

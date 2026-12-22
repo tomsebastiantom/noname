@@ -1,6 +1,6 @@
 import {
-  type FlagDto,
   evaluationListQuerySchema,
+  type FlagDto,
   flagDtoSchema,
   flagListQuerySchema,
   flagsRoutes,
@@ -70,9 +70,9 @@ describe("flag route descriptors", () => {
     });
     expect(publicFlagListQuerySchema.safeParse({ limit: "9999" }).data).toEqual({ limit: 200 });
     expect(evaluationListQuerySchema.safeParse({ subjectKind: "device" }).success).toBe(false);
-    expect(
-      evaluationListQuerySchema.safeParse({ from: "not-a-date", cursor: "x" }).success,
-    ).toBe(false);
+    expect(evaluationListQuerySchema.safeParse({ from: "not-a-date", cursor: "x" }).success).toBe(
+      false,
+    );
     expect(
       evaluationListQuerySchema.safeParse({
         subjectKind: "account",

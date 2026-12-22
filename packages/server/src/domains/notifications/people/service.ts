@@ -8,7 +8,6 @@ import type { CommsContactStorage } from "../contacts";
 import { normalizeEmail } from "../contacts";
 import type { CommsGate } from "../gate";
 import { readGateMode } from "../gate-mode";
-import type { CommsContactDTO } from "../ports";
 import {
   assertNotificationCursorPosition,
   NOTIFICATION_CONTACTS_CURSOR_KIND,
@@ -16,6 +15,7 @@ import {
   notificationContactsFingerprint,
   notificationCursorCodec,
 } from "../pagination";
+import type { CommsContactDTO } from "../ports";
 import type { NotificationPreferencesUpdate } from "../preferences";
 import { localHourIn } from "../quiet-hours";
 
@@ -68,16 +68,11 @@ export function createPeopleModule(deps: PeopleDeps) {
       const page =
         rows.length <= pageRequest.limit
           ? { items: rows, nextCursor: null }
-          : pageFromRows(
-              rows,
-              pageRequest.limit,
-              (row) => [row.cursorCreatedAt, row.id] as const,
-              {
-                codec: deps.cursorCodec ?? notificationCursorCodec(),
-                kind: NOTIFICATION_CONTACTS_CURSOR_KIND,
-                fingerprint: notificationContactsFingerprint(),
-              },
-            );
+          : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+              codec: deps.cursorCodec ?? notificationCursorCodec(),
+              kind: NOTIFICATION_CONTACTS_CURSOR_KIND,
+              fingerprint: notificationContactsFingerprint(),
+            });
       const items = await Promise.all(
         page.items.map(async (contact) => ({
           id: contact.id,

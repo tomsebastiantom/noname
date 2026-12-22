@@ -86,17 +86,13 @@ describe.skipIf(!databaseUrl)("agent drafts and kill switches against a real dat
     expect(created.applyClaimedAt).toBeNull();
 
     expect(
-      (
-        await storage.listDrafts(ORG, { taskId: TASK_ID }, { limit: 50, position: null })
-      ).map((row) => row.id),
+      (await storage.listDrafts(ORG, { taskId: TASK_ID }, { limit: 50, position: null })).map(
+        (row) => row.id,
+      ),
     ).toContain(input.id);
     // The scoped list: an agent id filter that matches nothing returns nothing, not the org's drafts.
     expect(
-      await storage.listDrafts(
-        ORG,
-        { registeredAgentIds: [] },
-        { limit: 50, position: null },
-      ),
+      await storage.listDrafts(ORG, { registeredAgentIds: [] }, { limit: 50, position: null }),
     ).toEqual([]);
     expect(
       await storage.listDrafts(

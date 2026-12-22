@@ -186,7 +186,10 @@ export function createPostgresFlagStorage(db: Database): FlagStorage {
         .where(and(...conditions))
         .orderBy(desc(flagEvaluations.evaluated_at), desc(flagEvaluations.id))
         .limit(page.limit + 1);
-      return rows.map((row) => ({ ...mapEvaluation(row), cursorEvaluatedAt: row.cursorEvaluatedAt }));
+      return rows.map((row) => ({
+        ...mapEvaluation(row),
+        cursorEvaluatedAt: row.cursorEvaluatedAt,
+      }));
     },
   };
 }

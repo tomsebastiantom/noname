@@ -1,8 +1,9 @@
 import type {
+  ContentTypeCursorPosition,
   ContentTypeDocumentService,
   ContentTypeRegistry,
-  ContentTypeCursorPosition,
 } from "../../../kernel/documents/ports";
+import { CONTENT_TYPES_CURSOR_KIND } from "../../../kernel/documents/ports";
 import {
   type CursorCodec,
   cursorCodecFromEnv,
@@ -10,7 +11,6 @@ import {
   pageCursorFingerprint,
   pageFromRows,
 } from "../../../kernel/http/pagination";
-import { CONTENT_TYPES_CURSOR_KIND } from "../../../kernel/documents/ports";
 
 /** ContentTypeStores (SRV-CX-02 increment 5). */
 type ContentTypeStores = ContentTypeRegistry;
@@ -73,16 +73,11 @@ export function createContentTypesService(
     },
     async list(orgId, page) {
       const rows = await storage.findContentTypes(orgId, page);
-      return pageFromRows(
-        rows,
-        page.limit,
-        (row) => [row.name, row.id] as const,
-        {
-          codec: lazyCodec,
-          kind: CONTENT_TYPES_CURSOR_KIND,
-          fingerprint: contentTypeListFingerprint(orgId),
-        },
-      );
+      return pageFromRows(rows, page.limit, (row) => [row.name, row.id] as const, {
+        codec: lazyCodec,
+        kind: CONTENT_TYPES_CURSOR_KIND,
+        fingerprint: contentTypeListFingerprint(orgId),
+      });
     },
     get: (orgId, name) => storage.findContentTypeByName(orgId, name),
     async update(orgId, name, schema) {

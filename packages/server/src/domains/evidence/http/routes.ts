@@ -22,6 +22,7 @@ import { error, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { requireActorPermission, requirePermission } from "../../auth/http/middleware";
 import {
+  assertEvidenceCursorPosition,
   EVIDENCE_AUDIT_CURSOR_KIND,
   EVIDENCE_LINKS_CURSOR_KIND,
   EVIDENCE_RECORDS_CURSOR_KIND,
@@ -30,7 +31,6 @@ import {
   evidenceCursorCodec,
   evidenceLinksFingerprint,
   evidenceRecordsFingerprint,
-  assertEvidenceCursorPosition,
 } from "../pagination";
 import type { EvidenceService } from "../ports";
 
@@ -79,7 +79,8 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
     const permissionCache = new Map<PermissionName, boolean>();
     const excludeTypes: string[] = [];
     for (const [recordType, permission] of Object.entries(options.permissionsByRecordType ?? {})) {
-      if (!(await hasEvidencePermission(c, permission, permissionCache))) excludeTypes.push(recordType);
+      if (!(await hasEvidencePermission(c, permission, permissionCache)))
+        excludeTypes.push(recordType);
     }
     const excludeSubjectTypes: string[] = [];
     for (const [entryType, permission] of Object.entries(options.permissionsBySubjectType ?? {})) {
@@ -103,8 +104,7 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
       });
       pageRequest = {
         limit: request.limit,
-        position:
-          request.position === null ? null : assertEvidenceCursorPosition(request.position),
+        position: request.position === null ? null : assertEvidenceCursorPosition(request.position),
       };
     }
     const page = await service.listRecordsPage(
@@ -176,8 +176,7 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
       });
       pageRequest = {
         limit: request.limit,
-        position:
-          request.position === null ? null : assertEvidenceCursorPosition(request.position),
+        position: request.position === null ? null : assertEvidenceCursorPosition(request.position),
       };
     }
     const page = await service.listLinksPage(
@@ -238,8 +237,7 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
       });
       pageRequest = {
         limit: request.limit,
-        position:
-          request.position === null ? null : assertEvidenceCursorPosition(request.position),
+        position: request.position === null ? null : assertEvidenceCursorPosition(request.position),
       };
     }
     const page = await service.listAuditPage(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { InvalidCursorError, createCursorCodec } from "../../kernel/http/pagination";
+import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
 import {
   assertCollectionCursorPosition,
   assertDocumentMemberCursorPosition,
@@ -70,7 +70,9 @@ describe("auth keyset page helper", () => {
     expect(() => assertTeamMemberCursorPosition([1 as never])).toThrow(InvalidCursorError);
     expect(() => assertCollectionCursorPosition(["id"])).toThrow(InvalidCursorError);
     expect(() => assertScopeBindingCursorPosition(["c", "t", "extra"])).toThrow(InvalidCursorError);
-    expect(() => assertDocumentMemberCursorPosition(["x".repeat(1025)])).toThrow(InvalidCursorError);
+    expect(() => assertDocumentMemberCursorPosition(["x".repeat(1025)])).toThrow(
+      InvalidCursorError,
+    );
     expect(() => assertUserAccessCursorPosition(["team", "x"])).toThrow(InvalidCursorError);
     expect(assertUserAccessCursorPosition(["0", "x"])).toEqual(["0", "x"]);
   });

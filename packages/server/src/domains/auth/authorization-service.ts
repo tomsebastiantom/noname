@@ -1,6 +1,6 @@
 import type { CursorCodec } from "../../kernel/http/pagination";
-import type { AuthorizationService } from "./ports";
 import { authCursorCodec } from "./pagination";
+import type { AuthorizationService } from "./ports";
 import { createBindingOps } from "./scope/bindings";
 import { createCollectionOps } from "./scope/collections";
 import type { ScopeDeps } from "./scope/deps";

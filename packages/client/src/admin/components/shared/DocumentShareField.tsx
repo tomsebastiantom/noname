@@ -152,8 +152,7 @@ export function DocumentShareField({
       }),
   });
   const loading = membersPager.state.loading || usersPager.state.loading;
-  const loadError =
-    errorMessage(membersPager.state.error) ?? errorMessage(usersPager.state.error);
+  const loadError = errorMessage(membersPager.state.error) ?? errorMessage(usersPager.state.error);
   const members = membersPager.state.items;
   const users = usersPager.state.items;
   const [userId, setUserId] = useState("");
@@ -243,7 +242,9 @@ export function DocumentShareField({
         <PagerButtons
           previousLabel={resolved.sharePreviousLabel}
           nextLabel={resolved.shareNextLabel}
-          previousDisabled={membersPager.state.loading || membersPager.state.previousCursors.length === 0}
+          previousDisabled={
+            membersPager.state.loading || membersPager.state.previousCursors.length === 0
+          }
           nextDisabled={membersPager.state.loading || membersPager.state.nextCursor === null}
           onPrevious={() => void membersPager.pager.previous()}
           onNext={() => void membersPager.pager.next()}
@@ -271,7 +272,9 @@ export function DocumentShareField({
         <PagerButtons
           previousLabel={resolved.sharePreviousLabel}
           nextLabel={resolved.shareNextLabel}
-          previousDisabled={usersPager.state.loading || usersPager.state.previousCursors.length === 0}
+          previousDisabled={
+            usersPager.state.loading || usersPager.state.previousCursors.length === 0
+          }
           nextDisabled={usersPager.state.loading || usersPager.state.nextCursor === null}
           onPrevious={() => void usersPager.pager.previous()}
           onNext={() => void usersPager.pager.next()}

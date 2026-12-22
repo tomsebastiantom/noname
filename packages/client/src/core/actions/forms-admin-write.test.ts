@@ -82,7 +82,8 @@ function stubWire(definition: FormDefinitionDto = DEFINITION): Call[] {
       calls.push(call);
       // Order matters: the submissions read shares the form's URL prefix.
       let data: unknown = row;
-      if (call.method === "GET" && call.url === "/api/forms") data = { items: [row], nextCursor: null };
+      if (call.method === "GET" && call.url === "/api/forms")
+        data = { items: [row], nextCursor: null };
       else if (call.method === "GET" && call.url.includes("/submissions")) data = PAGE;
       return new Response(JSON.stringify({ data }), { status: 200 });
     }),

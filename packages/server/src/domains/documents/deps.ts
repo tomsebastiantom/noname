@@ -1,12 +1,12 @@
 import type { PreviewDecisionTrace } from "@noname/contracts/edge";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
-import type { CursorCodec } from "../../kernel/http/pagination";
 import type {
   DocumentService,
   DocumentStorage,
   TenantSettingsUpsert,
   TenantSettingsView,
 } from "../../kernel/documents/ports";
+import type { CursorCodec } from "../../kernel/http/pagination";
 
 export interface DocumentsRouteDeps {
   service: DocumentService;

@@ -18,10 +18,7 @@ function mirrorFlagsState(): void {
     ADMIN_STATE.flags.pageCursors,
     state.currentCursor === null && state.previousCursors.length === 0
       ? [null]
-      : [
-          ...state.previousCursors,
-          ...(state.currentCursor === null ? [] : [state.currentCursor]),
-        ],
+      : [...state.previousCursors, ...(state.currentCursor === null ? [] : [state.currentCursor])],
   );
   flagsSink(ADMIN_STATE.flags.loading, state.loading);
   flagsSink(

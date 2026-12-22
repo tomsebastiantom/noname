@@ -22,25 +22,25 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  ADMIN_PANEL_CAPABILITIES,
-  ADMIN_PANEL_CAPABILITY_KEYS,
-  isRegisteredAdminPanelCapability,
-} from "../../../platform/admin-panel-capabilities";
-import { ADMIN_STATE } from "../../../core/admin-state";
-import {
   PLATFORM_ADMIN_ERROR_CODES,
   type PlatformAdminError,
   type PlatformAdminListState,
   type PlatformAdminNotice,
-  type PlatformAdminPanelReferenceState,
   type PlatformAdminPanelQuery,
+  type PlatformAdminPanelReferenceState,
   type PlatformAdminRouteQuery,
   type PlatformAdminSelection,
   type PlatformAdminStatus,
   type PlatformAdminVersionsState,
 } from "../../../core/actions/platform-admin";
+import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
+import {
+  ADMIN_PANEL_CAPABILITIES,
+  ADMIN_PANEL_CAPABILITY_KEYS,
+  isRegisteredAdminPanelCapability,
+} from "../../../platform/admin-panel-capabilities";
 
 /**
  * Platform-only manager for admin panels and routes.
@@ -111,10 +111,7 @@ function statusLabel(props: AdminRoutesManagerProps, status: PlatformAdminStatus
   }
 }
 
-function surfaceLabel(
-  props: AdminRoutesManagerProps,
-  surface: AdminRouteSurface,
-): string {
+function surfaceLabel(props: AdminRoutesManagerProps, surface: AdminRouteSurface): string {
   switch (surface) {
     case "platform":
       return props.surfacePlatformLabel;
@@ -196,8 +193,8 @@ function IssueList({
     >
       <p className="font-medium">{props.validationErrorLabel}</p>
       <ul className="list-disc space-y-1 pl-5">
-        {issues.map((issue, index) => (
-          <li key={`${issue.path}-${index}`}>{issueText(props, issue)}</li>
+        {issues.map((issue) => (
+          <li key={`${issue.path}:${issue.message}`}>{issueText(props, issue)}</li>
         ))}
       </ul>
     </div>
@@ -338,8 +335,7 @@ function ArchiveConfirmDialog({
     if (!dialog) return;
     const trigger = triggerRef.current;
     const background = [...document.body.children].filter(
-      (child): child is HTMLElement =>
-        child !== dialog && child instanceof HTMLElement,
+      (child): child is HTMLElement => child !== dialog && child instanceof HTMLElement,
     );
     const restore = background.map((element) => ({
       element,
@@ -406,12 +402,7 @@ function ArchiveConfirmDialog({
       <div className="w-full max-w-md space-y-3 rounded border border-border bg-background p-4 text-sm text-foreground shadow-lg">
         <p id={labelId}>{filled(props.archiveConfirmTemplate, { title })}</p>
         <div className="flex flex-wrap justify-end gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            className={buttonClass}
-            onClick={onCancel}
-          >
+          <button ref={cancelRef} type="button" className={buttonClass} onClick={onCancel}>
             {props.cancelLabel}
           </button>
           <button type="button" className={dangerButtonClass} onClick={onConfirm}>
@@ -492,9 +483,7 @@ function RoutesList({
             id="platform-admin-routes-status"
             className={inputClass}
             value={status}
-            onChange={(event) =>
-              setStatus(event.target.value as PlatformAdminStatus | "")
-            }
+            onChange={(event) => setStatus(event.target.value as PlatformAdminStatus | "")}
             aria-label={props.statusFilterLabel}
           >
             <option value="">{props.statusFilterAnyLabel}</option>
@@ -508,9 +497,7 @@ function RoutesList({
             id="platform-admin-routes-surface"
             className={inputClass}
             value={surface}
-            onChange={(event) =>
-              setSurface(event.target.value as AdminRouteSurface | "")
-            }
+            onChange={(event) => setSurface(event.target.value as AdminRouteSurface | "")}
             aria-label={props.surfaceFilterLabel}
           >
             <option value="">{props.surfaceFilterAnyLabel}</option>
@@ -579,14 +566,30 @@ function RoutesList({
             >
               <thead className="border-b border-border text-xs text-muted-foreground">
                 <tr>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.routeColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.pathColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.statusColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.surfaceColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.sectionColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.permissionsColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.revisionColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.actionsColumnHeader}</th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.routeColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.pathColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.statusColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.surfaceColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.sectionColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.permissionsColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.revisionColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.actionsColumnHeader}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -661,7 +664,9 @@ function RoutesList({
                 <dl className="mt-3 grid grid-cols-1 gap-2 text-xs">
                   <div>
                     <dt className="text-muted-foreground">{props.pathColumnHeader}</dt>
-                    <dd><code>{route.data.path}</code></dd>
+                    <dd>
+                      <code>{route.data.path}</code>
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">{props.surfaceColumnHeader}</dt>
@@ -678,7 +683,9 @@ function RoutesList({
                   </div>
                   <div>
                     <dt className="text-muted-foreground">{props.permissionsColumnHeader}</dt>
-                    <dd><PermissionList props={props} permissions={route.data.requiredPermissions} /></dd>
+                    <dd>
+                      <PermissionList props={props} permissions={route.data.requiredPermissions} />
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">{props.revisionColumnHeader}</dt>
@@ -780,9 +787,7 @@ function PanelsList({
             id="platform-admin-panels-status"
             className={inputClass}
             value={status}
-            onChange={(event) =>
-              setStatus(event.target.value as PlatformAdminStatus | "")
-            }
+            onChange={(event) => setStatus(event.target.value as PlatformAdminStatus | "")}
             aria-label={props.statusFilterLabel}
           >
             <option value="">{props.statusFilterAnyLabel}</option>
@@ -831,11 +836,21 @@ function PanelsList({
             >
               <thead className="border-b border-border text-xs text-muted-foreground">
                 <tr>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.panelColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.renderModeColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.statusColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.revisionColumnHeader}</th>
-                  <th scope="col" className="px-3 py-2 font-medium">{props.actionsColumnHeader}</th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.panelColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.renderModeColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.statusColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.revisionColumnHeader}
+                  </th>
+                  <th scope="col" className="px-3 py-2 font-medium">
+                    {props.actionsColumnHeader}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -884,9 +899,7 @@ function PanelsList({
                   <div className="min-w-0">
                     <div className="font-medium">{panel.data.title}</div>
                     {panel.data.description ? (
-                      <div className="text-xs text-muted-foreground">
-                        {panel.data.description}
-                      </div>
+                      <div className="text-xs text-muted-foreground">{panel.data.description}</div>
                     ) : null}
                   </div>
                   <span className={badgeClass}>{statusLabel(props, panel.status)}</span>
@@ -1026,9 +1039,7 @@ function RouteForm({
     isRegisteredAdminPanelCapability(referencedPanel.data.panelKey)
       ? ADMIN_PANEL_CAPABILITIES[referencedPanel.data.panelKey]
       : null;
-  const allowedSurfaces = capability
-    ? (capability.surfaces as readonly AdminRouteSurface[])
-    : null;
+  const allowedSurfaces = capability ? (capability.surfaces as readonly AdminRouteSurface[]) : null;
   const needsPanelLookup =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(panelRefId) &&
     listedPanel === undefined &&
@@ -1042,11 +1053,7 @@ function RouteForm({
     });
   }, [needsPanelLookup, panelRefId]);
   useEffect(() => {
-    if (
-      allowedSurfaces &&
-      allowedSurfaces.length > 0 &&
-      !allowedSurfaces.includes(surface)
-    ) {
+    if (allowedSurfaces && allowedSurfaces.length > 0 && !allowedSurfaces.includes(surface)) {
       setSurface(allowedSurfaces[0] ?? surface);
     }
   }, [allowedSurfaces, surface]);
@@ -1061,20 +1068,18 @@ function RouteForm({
     surface,
     requiredPermissions: parsePermissions(permissionsText),
   };
-  const dirty = item ? routeComparable(fields) !== routeComparable(routeFieldsFromData(item.data)) : false;
+  const dirty = item
+    ? routeComparable(fields) !== routeComparable(routeFieldsFromData(item.data))
+    : false;
   const isArchived = item?.status === "archived";
   const isSystem = item?.data.system === true;
   const fieldsDisabled = isArchived || busy;
   const hasIssue = (field: string) =>
     issues.some((issue) => issue.path === field || issue.path.startsWith(`${field}.`));
   const publishCurrent =
-    item !== null &&
-    item.publishedRevision !== null &&
-    item.publishedRevision >= item.revision;
-  const canPublish =
-    item !== null && !isArchived && !busy && !dirty && !publishCurrent;
-  const canArchive =
-    item !== null && !isArchived && !isSystem && !busy && !dirty;
+    item !== null && item.publishedRevision !== null && item.publishedRevision >= item.revision;
+  const canPublish = item !== null && !isArchived && !busy && !dirty && !publishCurrent;
+  const canArchive = item !== null && !isArchived && !isSystem && !busy && !dirty;
 
   const run = (action: FormAction, params: Record<string, unknown>) => {
     void execute({ action, params });
@@ -1289,19 +1294,10 @@ function RouteForm({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <button
-          type="submit"
-          className={primaryButtonClass}
-          disabled={isArchived || busy}
-        >
+        <button type="submit" className={primaryButtonClass} disabled={isArchived || busy}>
           {busy ? props.savingLabel : props.saveDraftLabel}
         </button>
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={!canPublish}
-          onClick={publish}
-        >
+        <button type="button" className={buttonClass} disabled={!canPublish} onClick={publish}>
           {busy ? props.publishingLabel : props.publishLabel}
         </button>
         <button
@@ -1393,9 +1389,7 @@ function PanelForm({
   );
   const [panelKey, setPanelKey] = useState(initial?.panelKey ?? "");
   const [specText, setSpecText] = useState(
-    initial?.renderMode === "spec" && initial.spec
-      ? JSON.stringify(initial.spec, null, 2)
-      : "",
+    initial?.renderMode === "spec" && initial.spec ? JSON.stringify(initial.spec, null, 2) : "",
   );
   const [issues, setIssues] = useState<LocalIssue[]>([]);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
@@ -1423,19 +1417,15 @@ function PanelForm({
 
   const current = candidate();
   const dirty = item
-    ? current.fields === null ||
-      panelComparable(current.fields) !== panelComparable(item.data)
+    ? current.fields === null || panelComparable(current.fields) !== panelComparable(item.data)
     : false;
   const isArchived = item?.status === "archived";
   const fieldsDisabled = isArchived || busy;
   const hasIssue = (field: string) =>
     issues.some((issue) => issue.path === field || issue.path.startsWith(`${field}.`));
   const publishCurrent =
-    item !== null &&
-    item.publishedRevision !== null &&
-    item.publishedRevision >= item.revision;
-  const canPublish =
-    item !== null && !isArchived && !busy && !dirty && !publishCurrent;
+    item !== null && item.publishedRevision !== null && item.publishedRevision >= item.revision;
+  const canPublish = item !== null && !isArchived && !busy && !dirty && !publishCurrent;
   const canArchive = item !== null && !isArchived && !busy && !dirty;
 
   const run = (action: FormAction, params: Record<string, unknown>) => {
@@ -1603,19 +1593,10 @@ function PanelForm({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <button
-          type="submit"
-          className={primaryButtonClass}
-          disabled={isArchived || busy}
-        >
+        <button type="submit" className={primaryButtonClass} disabled={isArchived || busy}>
           {busy ? props.savingLabel : props.saveDraftLabel}
         </button>
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={!canPublish}
-          onClick={publish}
-        >
+        <button type="button" className={buttonClass} disabled={!canPublish} onClick={publish}>
           {busy ? props.publishingLabel : props.publishLabel}
         </button>
         <button
@@ -1653,9 +1634,9 @@ function VersionsPanel({
   const { execute } = useActions();
   const executeRef = useRef(execute);
   executeRef.current = execute;
-  const versions = useStateValue(
-    ADMIN_STATE.platformAdmin.versions,
-  ) as PlatformAdminVersionsState | undefined;
+  const versions = useStateValue(ADMIN_STATE.platformAdmin.versions) as
+    | PlatformAdminVersionsState
+    | undefined;
   const [open, setOpen] = useState(false);
   const matching =
     versions && versions.kind === selection.kind && versions.id === selection.item.id
@@ -1667,10 +1648,17 @@ function VersionsPanel({
   const load = () =>
     run("loadPlatformAdminVersions", { kind: selection.kind, id: selection.item.id });
 
+  const loadedRevisionRef = useRef<string | null>(null);
   // Opening the panel loads page one; a publish while it is open changes the document's
   // revision, which refreshes the history without closing the panel.
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      loadedRevisionRef.current = null;
+      return;
+    }
+    const key = `${selection.kind}:${selection.item.id}:${selection.item.revision}`;
+    if (loadedRevisionRef.current === key) return;
+    loadedRevisionRef.current = key;
     void executeRef.current({
       action: "loadPlatformAdminVersions",
       params: { kind: selection.kind, id: selection.item.id },
@@ -1705,11 +1693,7 @@ function VersionsPanel({
       {open ? (
         <div className="space-y-2">
           <h3 className="text-sm font-semibold">{props.versionsTitle}</h3>
-          <ErrorAlert
-            props={props}
-            error={matching?.error}
-            onRetry={load}
-          />
+          <ErrorAlert props={props} error={matching?.error} onRetry={load} />
           {!matching || (matching.loading && matching.items.length === 0) ? (
             <p className="text-xs text-muted-foreground">{props.loadingVersionsLabel}</p>
           ) : null}
@@ -1717,10 +1701,7 @@ function VersionsPanel({
             <p className="text-xs text-muted-foreground">{props.versionsEmptyLabel}</p>
           ) : null}
           {matching && matching.items.length > 0 ? (
-            <ul
-              className="space-y-2 text-xs"
-              aria-label={props.versionsListAriaLabel}
-            >
+            <ul className="space-y-2 text-xs" aria-label={props.versionsListAriaLabel}>
               {matching.items.map((version) => (
                 <li key={version.id} className="rounded border border-border p-2">
                   <div className="font-medium">
@@ -1758,19 +1739,13 @@ function VersionsPanel({
   );
 }
 
-export function AdminRoutesManager({
-  props,
-}: Readonly<ComponentCtx<AdminRoutesManagerProps>>) {
+export function AdminRoutesManager({ props }: Readonly<ComponentCtx<AdminRoutesManagerProps>>) {
   const { execute } = useActions();
   useMountAction("loadPlatformAdminRoutes");
   useMountAction("loadPlatformAdminPanels");
 
-  const routes = useStateValue(ADMIN_STATE.platformAdmin.routes) as
-    | RouteListState
-    | undefined;
-  const panels = useStateValue(ADMIN_STATE.platformAdmin.panels) as
-    | PanelListState
-    | undefined;
+  const routes = useStateValue(ADMIN_STATE.platformAdmin.routes) as RouteListState | undefined;
+  const panels = useStateValue(ADMIN_STATE.platformAdmin.panels) as PanelListState | undefined;
   const selection = useStateValue(ADMIN_STATE.platformAdmin.selection) as
     | PlatformAdminSelection
     | null
@@ -1833,15 +1808,13 @@ export function AdminRoutesManager({
     tabRefs.current[next]?.focus();
   };
 
-  const selectedRoute =
-    selection && selection.kind === "route" ? selection : null;
-  const selectedPanel =
-    selection && selection.kind === "panel" ? selection : null;
+  const selectedRoute = selection && selection.kind === "route" ? selection : null;
+  const selectedPanel = selection && selection.kind === "panel" ? selection : null;
   const formKind = creating ?? (selection ? selection.kind : null);
   const routeItem =
-    formKind === "route" ? (creating === "route" ? null : selectedRoute?.item ?? null) : null;
+    formKind === "route" ? (creating === "route" ? null : (selectedRoute?.item ?? null)) : null;
   const panelItem =
-    formKind === "panel" ? (creating === "panel" ? null : selectedPanel?.item ?? null) : null;
+    formKind === "panel" ? (creating === "panel" ? null : (selectedPanel?.item ?? null)) : null;
   const editorTitle =
     formKind === "route"
       ? routeItem
@@ -1889,11 +1862,7 @@ export function AdminRoutesManager({
               aria-selected={tab === "routes"}
               aria-controls={`${baseId}-panel-routes`}
               tabIndex={tab === "routes" ? 0 : -1}
-              className={
-                tab === "routes"
-                  ? `${primaryButtonClass}`
-                  : buttonClass
-              }
+              className={tab === "routes" ? `${primaryButtonClass}` : buttonClass}
               onClick={() => selectTab("routes")}
               onKeyDown={onTabKeyDown}
             >
@@ -1918,19 +1887,11 @@ export function AdminRoutesManager({
           </div>
           <div className="flex flex-wrap gap-2">
             {tab === "routes" ? (
-              <button
-                type="button"
-                className={primaryButtonClass}
-                onClick={() => openNew("route")}
-              >
+              <button type="button" className={primaryButtonClass} onClick={() => openNew("route")}>
                 {props.newRouteLabel}
               </button>
             ) : (
-              <button
-                type="button"
-                className={primaryButtonClass}
-                onClick={() => openNew("panel")}
-              >
+              <button type="button" className={primaryButtonClass} onClick={() => openNew("panel")}>
                 {props.newPanelLabel}
               </button>
             )}
@@ -1941,9 +1902,7 @@ export function AdminRoutesManager({
             aria-labelledby={`${baseId}-tab-routes`}
             hidden={tab !== "routes"}
           >
-            {tab === "routes" ? (
-              <RoutesList props={props} state={routes} panels={panels} />
-            ) : null}
+            {tab === "routes" ? <RoutesList props={props} state={routes} panels={panels} /> : null}
           </div>
           <div
             id={`${baseId}-panel-panels`}
@@ -1967,9 +1926,7 @@ export function AdminRoutesManager({
               {formKind === "route" ? (
                 <RouteForm
                   key={
-                    routeItem
-                      ? `route:${routeItem.id}:revision:${routeItem.revision}`
-                      : "new:route"
+                    routeItem ? `route:${routeItem.id}:revision:${routeItem.revision}` : "new:route"
                   }
                   props={props}
                   item={routeItem}
@@ -1978,9 +1935,7 @@ export function AdminRoutesManager({
               ) : (
                 <PanelForm
                   key={
-                    panelItem
-                      ? `panel:${panelItem.id}:revision:${panelItem.revision}`
-                      : "new:panel"
+                    panelItem ? `panel:${panelItem.id}:revision:${panelItem.revision}` : "new:panel"
                   }
                   props={props}
                   item={panelItem}

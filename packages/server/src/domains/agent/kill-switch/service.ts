@@ -1,6 +1,6 @@
 import type { CursorPage } from "@noname/contracts";
-import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import { DomainError } from "../../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import {
   AGENT_KILL_SWITCHES_CURSOR_KIND,
   type AgentKillSwitchPageRequest,

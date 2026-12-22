@@ -121,11 +121,9 @@ describe("loadAuthProviderEntries exact lookup", () => {
       expect(parsed.searchParams.get("dataField")).toBe("provider_key");
       expect(parsed.searchParams.get("cursor")).toBeNull();
     }
-    expect(calls.map((call) => new URL(call, "http://noname.invalid").searchParams.get("dataValue"))).toEqual([
-      "google",
-      "github",
-      "apple",
-    ]);
+    expect(
+      calls.map((call) => new URL(call, "http://noname.invalid").searchParams.get("dataValue")),
+    ).toEqual(["google", "github", "apple"]);
   });
 });
 

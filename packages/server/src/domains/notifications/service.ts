@@ -1,5 +1,5 @@
-import type { Queue } from "bullmq";
 import type { CursorPage } from "@noname/contracts";
+import type { Queue } from "bullmq";
 import type { ContentDocumentService, TenantSettingsService } from "../../kernel/documents/ports";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import type { SecretsService } from "../secrets/ports";
@@ -15,7 +15,6 @@ import type { CommsGate } from "./gate";
 import { createNotifyModule, type DigestPort, type SchedulePort } from "./message/notify";
 import { createTemplatedEmailModule } from "./message/templated-email";
 import { queueRenderedPush, queueRenderedSms } from "./outbound";
-import { createPeopleModule } from "./people/service";
 import {
   assertNotificationCursorPosition,
   NOTIFICATION_SCHEDULED_CURSOR_KIND,
@@ -23,6 +22,7 @@ import {
   notificationCursorCodec,
   notificationScheduledFingerprint,
 } from "./pagination";
+import { createPeopleModule } from "./people/service";
 import type { BroadcastStore, NotificationsService } from "./ports";
 import { unsubscribeByToken as applyUnsubscribeByToken } from "./unsubscribe";
 

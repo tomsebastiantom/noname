@@ -199,8 +199,11 @@ describe("the replay-retention sweep on the schedules surface", () => {
     expect(
       payload.definitions.find((item) => item.name === "replay-retention-sweep"),
     ).toMatchObject({ defaultPattern: "30 4 * * *", dryRunDefault: true });
-    expect(
-      payload.items.find((row) => row.definition === "replay-retention-sweep"),
-    ).toMatchObject({ pattern: "30 4 * * *", paused: false, dryRun: true, available: true });
+    expect(payload.items.find((row) => row.definition === "replay-retention-sweep")).toMatchObject({
+      pattern: "30 4 * * *",
+      paused: false,
+      dryRun: true,
+      available: true,
+    });
   });
 });

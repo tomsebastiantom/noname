@@ -36,15 +36,17 @@ export type DocumentShareLoaded = {
 async function readDocumentShare(
   documentId: string,
   slot: "editor" | "publisher",
-): Promise<Pick<
-  DocumentShareLoaded,
-  | "members"
-  | "users"
-  | "membersNextCursor"
-  | "usersNextCursor"
-  | "membersPageCursors"
-  | "usersPageCursors"
->> {
+): Promise<
+  Pick<
+    DocumentShareLoaded,
+    | "members"
+    | "users"
+    | "membersNextCursor"
+    | "usersNextCursor"
+    | "membersPageCursors"
+    | "usersPageCursors"
+  >
+> {
   const [membersPage, usersPage] = await Promise.all([
     slot === "editor" ? fetchDocumentEditors(documentId) : fetchDocumentPublishers(documentId),
     fetchTeamUsers(),

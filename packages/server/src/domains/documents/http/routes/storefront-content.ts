@@ -9,9 +9,9 @@ import type {
 } from "../../../../kernel/documents/ports";
 import {
   type CursorCodec,
+  pageFromRows,
   parsePageQuery,
   parsePageRequest,
-  pageFromRows,
 } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { error, notFound, ok } from "../../../../kernel/http/respond";

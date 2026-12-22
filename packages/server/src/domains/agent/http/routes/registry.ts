@@ -1,9 +1,5 @@
 import { isPermissionKey, PERMISSIONS, type PermissionKey } from "@noname/auth";
-import {
-  agentOkDtoSchema,
-  agentRegistryListQuerySchema,
-  agentRouteTable,
-} from "@noname/contracts";
+import { agentOkDtoSchema, agentRegistryListQuerySchema, agentRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { ValidationError } from "../../../../kernel/errors/domain-error";

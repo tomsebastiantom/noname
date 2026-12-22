@@ -12,8 +12,8 @@ import {
   CardTitle,
 } from "../../../../components/ui/card";
 import { Label } from "../../../../components/ui/label";
-import { PagerButtons } from "../../shared/PagerButtons";
 import { formatFolderOptionLabel } from "../../../folder-tree";
+import { PagerButtons } from "../../shared/PagerButtons";
 import { AccessToggle } from "./access-toggle";
 import type { ScopeAdminLabels } from "./labels";
 

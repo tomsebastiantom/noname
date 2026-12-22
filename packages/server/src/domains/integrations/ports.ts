@@ -86,8 +86,7 @@ export interface LlmIntegrationUpdate {
 import type { CursorPage } from "@noname/contracts";
 import type { OAuthConnectionsCursorPosition } from "./pagination";
 
-export interface OAuthConnectionsPublic
-  extends CursorPage<OAuthConnectionPublic> {
+export interface OAuthConnectionsPublic extends CursorPage<OAuthConnectionPublic> {
   oauthConfigured: boolean;
 }
 

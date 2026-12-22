@@ -8,13 +8,13 @@ import {
   adminRouteDraftSchema,
   adminRouteDtoSchema,
   adminRouteListQuerySchema,
-  adminRoutePathsOverlap,
   adminRoutePathSchema,
+  adminRoutePathsOverlap,
   adminRouteSaveSchema,
   isValidAdminRoutePath,
-  platformAdminRouteTable,
   PLATFORM_ADMIN_PANELS_PATH,
   PLATFORM_ADMIN_ROUTES_PATH,
+  platformAdminRouteTable,
 } from "./platform-admin";
 
 const PANEL_ID = "11111111-1111-4111-8111-111111111111";
@@ -103,9 +103,9 @@ describe("admin panel contract", () => {
     expect(
       adminPanelDraftSchema.safeParse({ ...validSpecPanel, panelKey: "admin_home" }).success,
     ).toBe(false);
-    expect(
-      adminPanelDraftSchema.safeParse({ ...validSpecPanel, spec: undefined }).success,
-    ).toBe(false);
+    expect(adminPanelDraftSchema.safeParse({ ...validSpecPanel, spec: undefined }).success).toBe(
+      false,
+    );
     expect(
       adminPanelDraftSchema.safeParse({
         title: "No render mode",
@@ -121,9 +121,9 @@ describe("admin panel contract", () => {
         contentRefs: [PANEL_ID, PANEL_ID],
       }).success,
     ).toBe(false);
-    expect(
-      adminPanelDraftSchema.safeParse({ ...validCapabilityPanel, title: "" }).success,
-    ).toBe(false);
+    expect(adminPanelDraftSchema.safeParse({ ...validCapabilityPanel, title: "" }).success).toBe(
+      false,
+    );
     expect(
       adminPanelDraftSchema.safeParse({ ...validCapabilityPanel, code: "process.exit(1)" }).success,
     ).toBe(false);
@@ -146,23 +146,20 @@ describe("admin route contract", () => {
   it("accepts a route draft with a declared permission requirement", () => {
     const parsed = adminRouteDraftSchema.parse(validRoute);
     expect(parsed.path).toBe("/admin/workflows/:workflowId");
-    expect(parsed.requiredPermissions).toEqual([
-      "runtime:define",
-      "platform:admin_routes_manage",
-    ]);
+    expect(parsed.requiredPermissions).toEqual(["runtime:define", "platform:admin_routes_manage"]);
   });
 
   it("rejects unknown fields, duplicate permissions and invalid surfaces", () => {
-    expect(
-      adminRouteDraftSchema.safeParse({ ...validRoute, handler: "eval" }).success,
-    ).toBe(false);
+    expect(adminRouteDraftSchema.safeParse({ ...validRoute, handler: "eval" }).success).toBe(false);
     expect(
       adminRouteDraftSchema.safeParse({
         ...validRoute,
         requiredPermissions: ["runtime:define", "runtime:define"],
       }).success,
     ).toBe(false);
-    expect(adminRouteDraftSchema.safeParse({ ...validRoute, surface: "admin" }).success).toBe(false);
+    expect(adminRouteDraftSchema.safeParse({ ...validRoute, surface: "admin" }).success).toBe(
+      false,
+    );
     expect(
       adminRouteDraftSchema.safeParse({ ...validRoute, requiredPermissions: ["not-a-key"] })
         .success,
@@ -174,9 +171,7 @@ describe("admin route contract", () => {
   });
 
   it("normalized stored data requires the system flag and nullable icon", () => {
-    expect(
-      adminRouteDataSchema.safeParse({ ...validStoredRoute, icon: null }).success,
-    ).toBe(true);
+    expect(adminRouteDataSchema.safeParse({ ...validStoredRoute, icon: null }).success).toBe(true);
     const withoutSystem = { ...validStoredRoute } as Record<string, unknown>;
     delete withoutSystem.system;
     expect(adminRouteDataSchema.safeParse(withoutSystem).success).toBe(false);
@@ -208,7 +203,8 @@ describe("admin route contract", () => {
     });
     expect(extensionDraft.requiredExtension).toBe("commerce");
     expect(
-      adminRouteDraftSchema.safeParse({ ...validRoute, requiredExtension: "Bad Extension" }).success,
+      adminRouteDraftSchema.safeParse({ ...validRoute, requiredExtension: "Bad Extension" })
+        .success,
     ).toBe(false);
     expect(
       adminRouteSaveSchema.safeParse({
@@ -218,7 +214,8 @@ describe("admin route contract", () => {
       }).success,
     ).toBe(true);
     expect(
-      adminRouteDataSchema.safeParse({ ...validStoredRoute, requiredExtension: "commerce" }).success,
+      adminRouteDataSchema.safeParse({ ...validStoredRoute, requiredExtension: "commerce" })
+        .success,
     ).toBe(true);
   });
 });
@@ -291,36 +288,32 @@ describe("admin wire shapes", () => {
     expect(platformAdminRouteTable.publishRoute.path).toBe(
       "/api/platform/admin/routes/:id/publish",
     );
-    expect(Object.values(platformAdminRouteTable).every((entry) => entry.path.startsWith("/api/"))).toBe(
-      true,
-    );
+    expect(
+      Object.values(platformAdminRouteTable).every((entry) => entry.path.startsWith("/api/")),
+    ).toBe(true);
   });
 });
 
 describe("semantic admin route path overlap", () => {
   it("treats parameter names as interchangeable and static-vs-parameter as overlapping", () => {
-    expect(
-      adminRoutePathsOverlap("/admin/workflows/:workflowId", "/admin/workflows/:id"),
-    ).toBe(true);
+    expect(adminRoutePathsOverlap("/admin/workflows/:workflowId", "/admin/workflows/:id")).toBe(
+      true,
+    );
     expect(adminRoutePathsOverlap("/admin/workflows/new", "/admin/workflows/:workflowId")).toBe(
       true,
     );
     expect(adminRoutePathsOverlap("/admin/workflows/:workflowId", "/admin/workflows/new")).toBe(
       true,
     );
-    expect(adminRoutePathsOverlap("/admin/workflows/:workflowId", "/admin/workflows/:workflowId")).toBe(
-      true,
-    );
+    expect(
+      adminRoutePathsOverlap("/admin/workflows/:workflowId", "/admin/workflows/:workflowId"),
+    ).toBe(true);
   });
 
   it("keeps structurally distinct patterns apart", () => {
     expect(adminRoutePathsOverlap("/admin/workflows/new", "/admin/workflows/archive")).toBe(false);
     expect(adminRoutePathsOverlap("/admin", "/admin/:id")).toBe(false);
-    expect(
-      adminRoutePathsOverlap("/admin/workflows/:id", "/admin/workflows/:id/edit"),
-    ).toBe(false);
-    expect(adminRoutePathsOverlap("/admin/settings/agents", "/admin/settings/:section")).toBe(
-      true,
-    );
+    expect(adminRoutePathsOverlap("/admin/workflows/:id", "/admin/workflows/:id/edit")).toBe(false);
+    expect(adminRoutePathsOverlap("/admin/settings/agents", "/admin/settings/:section")).toBe(true);
   });
 });

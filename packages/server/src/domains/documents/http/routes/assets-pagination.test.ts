@@ -47,24 +47,30 @@ const ROWS = [
 ];
 
 function app(rows = ROWS) {
-  const list = vi.fn(async (_orgId: string, _grant: unknown, page: {
-    limit: number;
-    position: { createdAt: string; id: string } | null;
-  }) => {
-    let ordered = [...rows].sort((left, right) => {
-      const byTime = right.cursorCreatedAt.localeCompare(left.cursorCreatedAt);
-      if (byTime !== 0) return byTime;
-      return left.asset.id < right.asset.id ? -1 : left.asset.id > right.asset.id ? 1 : 0;
-    });
-    if (page.position) {
-      ordered = ordered.filter(
-        (row) =>
-          row.cursorCreatedAt < page.position!.createdAt ||
-          (row.cursorCreatedAt === page.position!.createdAt && row.asset.id > page.position!.id),
-      );
-    }
-    return ordered.slice(0, page.limit + 1);
-  });
+  const list = vi.fn(
+    async (
+      _orgId: string,
+      _grant: unknown,
+      page: {
+        limit: number;
+        position: { createdAt: string; id: string } | null;
+      },
+    ) => {
+      let ordered = [...rows].sort((left, right) => {
+        const byTime = right.cursorCreatedAt.localeCompare(left.cursorCreatedAt);
+        if (byTime !== 0) return byTime;
+        return left.asset.id < right.asset.id ? -1 : left.asset.id > right.asset.id ? 1 : 0;
+      });
+      if (page.position) {
+        ordered = ordered.filter(
+          (row) =>
+            row.cursorCreatedAt < page.position!.createdAt ||
+            (row.cursorCreatedAt === page.position!.createdAt && row.asset.id > page.position!.id),
+        );
+      }
+      return ordered.slice(0, page.limit + 1);
+    },
+  );
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set("orgId", "org-1");
@@ -97,10 +103,13 @@ beforeEach(() => {
   requireActorMock.mockResolvedValue({ type: "human", userId: "editor-1" });
 });
 
-async function getPage(routes: Hono, query = ""): Promise<{
+async function getPage(
+  routes: Hono,
+  query = "",
+): Promise<{
   items: Array<{ id: string }>;
   nextCursor: string | null;
-} > {
+}> {
   const response = await routes.request(`/assets${query ? `?${query}` : ""}`);
   expect(response.status).toBe(200);
   const body = (await response.json()) as {

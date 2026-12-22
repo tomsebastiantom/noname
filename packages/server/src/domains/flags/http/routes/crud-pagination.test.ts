@@ -60,9 +60,7 @@ describe("flags cursor pagination", () => {
 
     const second = await routes.request(`/?limit=1&cursor=${encodeURIComponent(cursor1)}`);
     const page2 = await payload(second);
-    expect(
-      ((page2.data as { items: { key: string }[] }).items).map((row) => row.key),
-    ).toEqual(["b"]);
+    expect((page2.data as { items: { key: string }[] }).items.map((row) => row.key)).toEqual(["b"]);
     expect(second.status).toBe(200);
   });
 

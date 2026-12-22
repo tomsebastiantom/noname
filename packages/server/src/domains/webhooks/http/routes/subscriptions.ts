@@ -21,9 +21,9 @@ import { parseBody } from "../../../../platform/parse-body";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import {
   assertWebhookCursorPosition,
-  type WebhookListPageRequest,
   WEBHOOK_DELIVERIES_CURSOR_KIND,
   WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
+  type WebhookListPageRequest,
   webhookCursorCodec,
   webhookListFingerprint,
 } from "../../pagination";
@@ -175,7 +175,10 @@ export function registerWebhookSubscriptionRoutes(
       };
     }
     const page = await service.listOutboundDeliveries(orgId, pageRequest);
-    return ok(c, parseWire(webhookOutboundDeliveriesPageSchema, page, "webhook outbound deliveries"));
+    return ok(
+      c,
+      parseWire(webhookOutboundDeliveriesPageSchema, page, "webhook outbound deliveries"),
+    );
   });
 
   routes.post("/outbound/deliveries", async (c) => {

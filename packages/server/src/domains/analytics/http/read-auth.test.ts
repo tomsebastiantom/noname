@@ -137,10 +137,10 @@ describe("analytics read auth", () => {
       },
     });
     expect(res.status).toBe(200);
-    expect(listEvents).toHaveBeenCalledWith(
-      expect.objectContaining({ orgId: "org-1" }),
-      { limit: 5, position: null },
-    );
+    expect(listEvents).toHaveBeenCalledWith(expect.objectContaining({ orgId: "org-1" }), {
+      limit: 5,
+      position: null,
+    });
   });
 
   it("GET /audiences/:key/performance returns aggregate-only metrics for the trusted tenant", async () => {

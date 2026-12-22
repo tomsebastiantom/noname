@@ -13,16 +13,13 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import {
-  ConflictError,
-  DomainError,
-} from "../../../kernel/errors/domain-error";
+import { ConflictError, type DomainError } from "../../../kernel/errors/domain-error";
 import {
   isPostgresUniqueViolation,
   uniqueViolationConstraint,
 } from "../../../kernel/errors/postgres-errors";
-import { createPlatformAdminService } from "../../platform-admin/service";
 import type { PlatformAdminService } from "../../platform-admin/ports";
+import { createPlatformAdminService } from "../../platform-admin/service";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -113,14 +110,11 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
         callerOrgId: org,
         permissions: [],
       });
-      expect(manifest.routes.find((item) => item.id === route.id)?.title).toBe("/admin/integration");
-
-      const republished = await service.publishRoute(
-        org,
-        route.id,
-        draftRoute.revision,
-        ACTOR,
+      expect(manifest.routes.find((item) => item.id === route.id)?.title).toBe(
+        "/admin/integration",
       );
+
+      const republished = await service.publishRoute(org, route.id, draftRoute.revision, ACTOR);
       manifest = await service.manifest({ platformOrgId: org, callerOrgId: org, permissions: [] });
       expect(manifest.routes.find((item) => item.id === route.id)?.title).toBe("Draft title");
 
@@ -173,9 +167,7 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
         ACTOR,
       );
       manifest = await service.manifest({ platformOrgId: org, callerOrgId: org, permissions: [] });
-      expect(manifest.panels.find((item) => item.id === panel.id)?.title).toBe(
-        "Draft panel title",
-      );
+      expect(manifest.panels.find((item) => item.id === panel.id)?.title).toBe("Draft panel title");
 
       const stale = await service
         .publishPanel(org, panel.id, 1, ACTOR)
@@ -257,7 +249,9 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
         (result): result is PromiseRejectedResult => result.status === "rejected",
       );
       expect(rejected).toHaveLength(1);
-      expect((rejected[0]?.reason as DomainError).code).toBe("REVISION_CONFLICT");
+      const rejection = rejected[0];
+      if (!rejection) throw new Error("expected one rejected save");
+      expect((rejection.reason as DomainError).code).toBe("REVISION_CONFLICT");
       const latest = await service.getPanel(org, panel.id);
       expect(latest?.revision).toBe(panel.revision + 1);
     } finally {
@@ -284,8 +278,10 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
       );
       expect(fulfilled).toHaveLength(1);
       expect(rejected).toHaveLength(1);
+      const rejection = rejected[0];
+      if (!rejection) throw new Error("expected one rejected archive");
       expect(["LAST_PLATFORM_ROUTE", "LAST_ROUTE_MANAGER_ACCESS"]).toContain(
-        (rejected[0]?.reason as DomainError).code,
+        (rejection.reason as DomainError).code,
       );
       const live = await service.listRoutes(
         org,
@@ -315,9 +311,7 @@ describe.skipIf(!databaseUrl)("platform-admin store against a real database", ()
         throw new Error("expected the duplicate platform path index to reject");
       } catch (error) {
         expect(isPostgresUniqueViolation(error)).toBe(true);
-        expect(uniqueViolationConstraint(error)).toBe(
-          "documents_admin_route_platform_path_unique",
-        );
+        expect(uniqueViolationConstraint(error)).toBe("documents_admin_route_platform_path_unique");
       }
       // A tenant-only route at the same path is a different surface family and is allowed.
       await expect(

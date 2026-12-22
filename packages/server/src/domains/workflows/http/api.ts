@@ -9,8 +9,8 @@ import {
   workflowRunListQuerySchema,
   workflowSaveDraftBodySchema,
   workflowStartRunBodySchema,
-  workflowTokenMintBodySchema,
   workflowTokenListQuerySchema,
+  workflowTokenMintBodySchema,
   workflowValidateBodySchema,
 } from "@noname/contracts/workflows";
 import type { Context } from "hono";

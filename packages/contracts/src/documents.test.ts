@@ -253,13 +253,21 @@ describe("document asset wire shapes", () => {
       data: { path: "/about", locale: "en-US", layoutRef: "home", contentRef: null },
     };
 
-    expect(layoutListPageDtoSchema.safeParse({ items: [layout], nextCursor: null }).success).toBe(true);
+    expect(layoutListPageDtoSchema.safeParse({ items: [layout], nextCursor: null }).success).toBe(
+      true,
+    );
     expect(layoutListPageDtoSchema.safeParse([layout]).success).toBe(false);
-    expect(layoutRouteTable.list.response.safeParse({ items: [layout], nextCursor: null }).success).toBe(true);
+    expect(
+      layoutRouteTable.list.response.safeParse({ items: [layout], nextCursor: null }).success,
+    ).toBe(true);
     expect(layoutRouteTable.list.response.safeParse([layout]).success).toBe(false);
-    expect(routeListPageDtoSchema.safeParse({ items: [route], nextCursor: "opaque" }).success).toBe(true);
+    expect(routeListPageDtoSchema.safeParse({ items: [route], nextCursor: "opaque" }).success).toBe(
+      true,
+    );
     expect(routeListPageDtoSchema.safeParse({ items: [route] }).success).toBe(false);
-    expect(routeRouteTable.list.response.safeParse({ items: [route], nextCursor: null }).success).toBe(true);
+    expect(
+      routeRouteTable.list.response.safeParse({ items: [route], nextCursor: null }).success,
+    ).toBe(true);
 
     expect(
       layoutListQuerySchema.parse({
@@ -270,7 +278,12 @@ describe("document asset wire shapes", () => {
       }),
     ).toMatchObject({ limit: 200, q: "home", status: undefined, segment: "default" });
     expect(
-      routeListQuerySchema.parse({ limit: "10", q: " about ", status: "published", layoutRef: "home" }),
+      routeListQuerySchema.parse({
+        limit: "10",
+        q: " about ",
+        status: "published",
+        layoutRef: "home",
+      }),
     ).toMatchObject({ limit: 10, q: "about", status: "published", layoutRef: "home" });
     expect(routeListQuerySchema.safeParse({ limit: "0" }).success).toBe(false);
     expect(routeListQuerySchema.safeParse({ unknown: "x" }).success).toBe(false);

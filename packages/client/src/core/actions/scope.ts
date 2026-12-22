@@ -1,9 +1,8 @@
 import {
-  type CollectionAgentBinding,
-  type CollectionTeamBinding,
-  type ScopeCatalogEntry,
   bindCollectionTeamEditors,
   bindCollectionTeamPublishers,
+  type CollectionAgentBinding,
+  type CollectionTeamBinding,
   createScopeCollection,
   createScopeTeam,
   deleteScopeCollection,
@@ -16,16 +15,17 @@ import {
   grantTeamPublisher,
   revokeTeamEditor,
   revokeTeamPublisher,
+  type ScopeCatalogEntry,
   unbindCollectionAgentEditors,
   unbindCollectionTeamEditors,
   unbindCollectionTeamPublishers,
 } from "../../auth/document-scope";
-import { ADMIN_STATE } from "../admin-state";
 import type { CursorPager } from "../../lib/pagination";
-import { ActionPager, applyPagerQuery, pageCursors } from "./action-pager";
+import { ADMIN_STATE } from "../admin-state";
 import { actionError } from "./action-error";
-import type { CatalogActionHandler, CatalogSetState } from "./types";
+import { ActionPager, applyPagerQuery, pageCursors } from "./action-pager";
 import { reloadTeamUsersPage } from "./team-pager";
+import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 /** Stable codes for failures without a server message; `ScopeAdminForm` maps them to its label props. */
 export const SCOPE_ERROR_CODES = {
@@ -37,10 +37,6 @@ export const SCOPE_ERROR_CODES = {
 const STATE = ADMIN_STATE.scope;
 type ScopeListKey = "collections" | "teams" | "bindings" | "agentBindings";
 type EmptyQuery = Record<string, never>;
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 const collectionsPager = new ActionPager<ScopeCatalogEntry, EmptyQuery>(
   async ({ cursor, limit, signal }) =>

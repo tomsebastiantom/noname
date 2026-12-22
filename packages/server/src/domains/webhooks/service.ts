@@ -38,9 +38,7 @@ export function createWebhooksService(deps: {
   return {
     async listSubscriptions(orgId, pageRequest) {
       const position =
-        pageRequest.position === null
-          ? null
-          : assertWebhookCursorPosition(pageRequest.position);
+        pageRequest.position === null ? null : assertWebhookCursorPosition(pageRequest.position);
       const rows = await storage.listSubscriptions(orgId, {
         limit: pageRequest.limit,
         position,
@@ -49,16 +47,11 @@ export function createWebhooksService(deps: {
       const page =
         rows.length <= pageRequest.limit
           ? { items: rows, nextCursor: null }
-          : pageFromRows(
-              rows,
-              pageRequest.limit,
-              (row) => [row.cursorCreatedAt, row.id] as const,
-              {
-                codec: deps.cursorCodec ?? webhookCursorCodec(),
-                kind: WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
-                fingerprint: webhookListFingerprint(),
-              },
-            );
+          : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+              codec: deps.cursorCodec ?? webhookCursorCodec(),
+              kind: WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
+              fingerprint: webhookListFingerprint(),
+            });
       return {
         items: await Promise.all(
           page.items.map(async ({ cursorCreatedAt: _cursor, ...row }) =>
@@ -184,9 +177,7 @@ export function createWebhooksService(deps: {
 
     async listOutboundDeliveries(orgId, pageRequest) {
       const position =
-        pageRequest.position === null
-          ? null
-          : assertWebhookCursorPosition(pageRequest.position);
+        pageRequest.position === null ? null : assertWebhookCursorPosition(pageRequest.position);
       const rows = await storage.listOutboundDeliveries(orgId, {
         limit: pageRequest.limit,
         position,
@@ -194,20 +185,13 @@ export function createWebhooksService(deps: {
       const page =
         rows.length <= pageRequest.limit
           ? { items: rows, nextCursor: null }
-          : pageFromRows(
-              rows,
-              pageRequest.limit,
-              (row) => [row.cursorCreatedAt, row.id] as const,
-              {
-                codec: deps.cursorCodec ?? webhookCursorCodec(),
-                kind: WEBHOOK_DELIVERIES_CURSOR_KIND,
-                fingerprint: webhookListFingerprint(),
-              },
-            );
+          : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+              codec: deps.cursorCodec ?? webhookCursorCodec(),
+              kind: WEBHOOK_DELIVERIES_CURSOR_KIND,
+              fingerprint: webhookListFingerprint(),
+            });
       return {
-        items: page.items.map(({ cursorCreatedAt: _cursor, ...row }) =>
-          toOutboundDeliveryDTO(row),
-        ),
+        items: page.items.map(({ cursorCreatedAt: _cursor, ...row }) => toOutboundDeliveryDTO(row)),
         nextCursor: page.nextCursor,
       };
     },

@@ -207,10 +207,7 @@ describe("upsertPublished", () => {
 
     expect(result).toEqual({ id: "row-2", created: false, published: false });
     expect(api).toHaveBeenCalledWith("GET", `${base.listPath}&limit=200`);
-    expect(api).toHaveBeenCalledWith(
-      "GET",
-      `${base.listPath}&limit=200&cursor=next-1`,
-    );
+    expect(api).toHaveBeenCalledWith("GET", `${base.listPath}&limit=200&cursor=next-1`);
     expect(api).not.toHaveBeenCalledWith("POST", base.createPath, expect.anything());
   });
 });

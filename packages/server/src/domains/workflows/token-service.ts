@@ -289,16 +289,11 @@ export function createWorkflowTokenService(deps: WorkflowTokenServiceDeps): Work
         throw new ServiceUnavailableError("The workflow token store could not list credentials");
       }
       if (rows.length <= page.limit) return { items: rows, nextCursor: null };
-      return pageFromRows(
-        rows,
-        page.limit,
-        (row) => [row.cursorCreatedAt, row.id] as const,
-        {
-          codec: cursorCodec(),
-          kind: WORKFLOW_TOKEN_LIST_CURSOR_KIND,
-          fingerprint: workflowTokenListFingerprint(),
-        },
-      );
+      return pageFromRows(rows, page.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+        codec: cursorCodec(),
+        kind: WORKFLOW_TOKEN_LIST_CURSOR_KIND,
+        fingerprint: workflowTokenListFingerprint(),
+      });
     },
 
     async revoke(orgId, id) {

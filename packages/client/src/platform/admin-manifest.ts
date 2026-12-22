@@ -1,3 +1,4 @@
+import type { Spec } from "@json-render/core";
 import {
   ADMIN_MANIFEST_PATH,
   type AdminManifest,
@@ -6,13 +7,12 @@ import {
   adminManifestSchema,
 } from "@noname/contracts";
 import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
-import type { Spec } from "@json-render/core";
 import { useSyncExternalStore } from "react";
 import { apiHeaders } from "../auth/session";
 import { assertAdminPanelSpec } from "./admin-layout";
 import {
-  adminPanelCapabilitySpec,
   type AdminPanelCapabilityAccess,
+  adminPanelCapabilitySpec,
 } from "./admin-panel-capabilities";
 
 /**
@@ -88,8 +88,10 @@ export function resetAdminManifest(): void {
 }
 
 function manifestErrorForStatus(status: number): AdminManifestError {
-  if (status === 401) return new AdminManifestError("unauthorized", "Your session has ended. Sign in again.");
-  if (status === 403) return new AdminManifestError("forbidden", "Your account cannot load the admin manifest.");
+  if (status === 401)
+    return new AdminManifestError("unauthorized", "Your session has ended. Sign in again.");
+  if (status === 403)
+    return new AdminManifestError("forbidden", "Your account cannot load the admin manifest.");
   return new AdminManifestError("http", `The admin manifest could not be loaded (HTTP ${status}).`);
 }
 
@@ -233,7 +235,8 @@ export function adminPanelSpecForRender(
 
 export function normalizeAdminPathname(pathname: string): string {
   const withoutQuery = pathname.split("?")[0]?.split("#")[0] ?? "/";
-  if (withoutQuery.length > 1 && withoutQuery.endsWith("/")) return withoutQuery.replace(/\/+$/, "");
+  if (withoutQuery.length > 1 && withoutQuery.endsWith("/"))
+    return withoutQuery.replace(/\/+$/, "");
   return withoutQuery || "/";
 }
 
@@ -302,10 +305,7 @@ function compareSpecificity(a: AdminManifestRoute, b: AdminManifestRoute): numbe
 }
 
 /** Resolve one concrete admin URL to its manifest route + panel. */
-export function resolveAdminRoute(
-  manifest: AdminManifest,
-  pathname: string,
-): AdminRouteMatch {
+export function resolveAdminRoute(manifest: AdminManifest, pathname: string): AdminRouteMatch {
   const concrete = normalizeAdminPathname(pathname);
   const matches: Array<{ route: AdminManifestRoute; params: Record<string, string> }> = [];
   for (const route of manifest.routes) {
@@ -351,7 +351,10 @@ function isNavRoute(route: AdminManifestRoute): boolean {
  * aliases) stay resolvable but are not links. The first section is rendered unlabeled by AdminNav.
  */
 export function adminNavSections(manifest: AdminManifest): AdminNavSection[] {
-  const groups = new Map<string, { minOrder: number; items: Array<AdminNavLink & { order: number }> }>();
+  const groups = new Map<
+    string,
+    { minOrder: number; items: Array<AdminNavLink & { order: number }> }
+  >();
   for (const route of manifest.routes) {
     if (!isNavRoute(route)) continue;
     const group = groups.get(route.section) ?? { minOrder: Number.POSITIVE_INFINITY, items: [] };

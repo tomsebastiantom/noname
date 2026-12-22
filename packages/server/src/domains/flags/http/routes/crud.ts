@@ -27,12 +27,7 @@ import {
   PUBLIC_FLAG_LIST_CURSOR_KIND,
   publicFlagListFingerprint,
 } from "../../pagination";
-import type {
-  CreateFlagInput,
-  EvaluationFilters,
-  FlagFilters,
-  UpdateFlagInput,
-} from "../../ports";
+import type { CreateFlagInput, EvaluationFilters, FlagFilters, UpdateFlagInput } from "../../ports";
 import type { FlagRouteDeps } from "./deps";
 
 const LIST_PAGE = { defaultLimit: 50, maxLimit: 200 } as const;
@@ -84,8 +79,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
       { status: "active" },
       {
         limit: request.limit,
-        position:
-          request.position === null ? null : assertFlagCursorPosition(request.position),
+        position: request.position === null ? null : assertFlagCursorPosition(request.position),
       },
     );
     return ok(
@@ -168,9 +162,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     const filters: EvaluationFilters = {
       ...(parsed.data.from !== undefined ? { from: parsed.data.from } : {}),
       ...(parsed.data.to !== undefined ? { to: parsed.data.to } : {}),
-      ...(parsed.data.subjectKind !== undefined
-        ? { subjectKind: parsed.data.subjectKind }
-        : {}),
+      ...(parsed.data.subjectKind !== undefined ? { subjectKind: parsed.data.subjectKind } : {}),
     };
     const request = parsePageRequest<CursorPosition>(c, {
       codec: cursorCodec(),
@@ -180,10 +172,7 @@ export function registerFlagCrudRoutes(routes: Hono, deps: FlagRouteDeps): void 
     });
     const evaluationRecords = await service.listEvaluationsPage(orgId, flagId, filters, {
       limit: request.limit,
-      position:
-        request.position === null
-          ? null
-          : assertEvaluationCursorPosition(request.position),
+      position: request.position === null ? null : assertEvaluationCursorPosition(request.position),
     });
     return ok(
       c,

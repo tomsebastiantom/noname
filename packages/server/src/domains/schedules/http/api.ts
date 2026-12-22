@@ -1,5 +1,9 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
-import { scheduleListQuerySchema, scheduleRouteTable, scheduleRunsQuerySchema } from "@noname/contracts";
+import {
+  scheduleListQuerySchema,
+  scheduleRouteTable,
+  scheduleRunsQuerySchema,
+} from "@noname/contracts";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -134,10 +138,7 @@ export function createScheduleRoutes(
       limit: request.limit,
       position: decoded ? { startedAt: decoded[0], id: decoded[1] } : null,
     });
-    return ok(
-      c,
-      parseWire(scheduleRouteTable.runs.response, page, "schedule runs"),
-    );
+    return ok(c, parseWire(scheduleRouteTable.runs.response, page, "schedule runs"));
   });
 
   routes.post("/:id/run", async (c) => {

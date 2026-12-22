@@ -1,6 +1,10 @@
 import { PERMISSIONS } from "@noname/auth";
 import { contentTypeListQuerySchema, contentTypeRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
+import {
+  CONTENT_TYPES_CURSOR_KIND,
+  type ContentTypeCursorPosition,
+} from "../../../../kernel/documents/ports";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
 import { parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -12,7 +16,6 @@ import {
   assertContentTypeCursorPosition,
   contentTypeListFingerprint,
 } from "../../services/content-types.service";
-import { CONTENT_TYPES_CURSOR_KIND, type ContentTypeCursorPosition } from "../../../../kernel/documents/ports";
 
 export function registerContentTypeRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const { contentTypes } = deps.service;

@@ -1,12 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
-import {
-  createFormsService,
-  FORM_LIST_CURSOR_KIND,
-  formListFingerprint,
-} from "./service";
-import { memoryStorage } from "./test-storage";
 import type { FormListCursorPosition } from "./ports";
+import { createFormsService, FORM_LIST_CURSOR_KIND, formListFingerprint } from "./service";
+import { memoryStorage } from "./test-storage";
 
 const ORG = "org-list";
 const cursorCodec = createCursorCodec({ keys: [{ version: "test", secret: "l".repeat(32) }] });

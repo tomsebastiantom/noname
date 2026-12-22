@@ -47,7 +47,11 @@ export function createUserAccessOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
       );
 
       const entries: TeamUserAccessEntry[] = [
-        ...memberTeams.map((team) => ({ kind: "team" as const, slug: team.slug, label: team.label })),
+        ...memberTeams.map((team) => ({
+          kind: "team" as const,
+          slug: team.slug,
+          label: team.label,
+        })),
         ...collections.map((collection) => ({
           kind: "collection" as const,
           id: collection.id,
@@ -65,9 +69,9 @@ export function createUserAccessOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
           entry.slug,
         ],
         {
-        codec: cursorCodec,
-        kind: AUTH_USER_ACCESS_CURSOR_KIND,
-        fingerprint: authUserAccessFingerprint(userId),
+          codec: cursorCodec,
+          kind: AUTH_USER_ACCESS_CURSOR_KIND,
+          fingerprint: authUserAccessFingerprint(userId),
         },
       );
     },

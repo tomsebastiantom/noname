@@ -20,7 +20,13 @@ const LABELS = (() => {
 const SCHEMA = {
   fields: [
     { key: "title", type: "text" as const, required: true, isLocalizable: true, label: "Title" },
-    { key: "price", type: "number" as const, required: false, isLocalizable: false, label: "Price" },
+    {
+      key: "price",
+      type: "number" as const,
+      required: false,
+      isLocalizable: false,
+      label: "Price",
+    },
   ],
 };
 
@@ -142,7 +148,9 @@ describe("ContentPublishDialog scope selection", () => {
     await act(async () => {
       radioFor("Selected locales").click();
     });
-    const rowChecks = [...container.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]')];
+    const rowChecks = [
+      ...container.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]'),
+    ];
     expect(rowChecks.map((input) => input.disabled)).toEqual([true, false, true]);
 
     const confirm = buttonWithText("fr-FR");

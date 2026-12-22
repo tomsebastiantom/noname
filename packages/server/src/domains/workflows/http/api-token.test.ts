@@ -39,8 +39,7 @@ function harness(options: { tokens?: WorkflowTokenService } = {}) {
     keys: [{ version: "test", secret: "33".repeat(32) }],
   });
   const tokens =
-    options.tokens ??
-    createWorkflowTokenService({ store, now: () => NOW, cursorCodec });
+    options.tokens ?? createWorkflowTokenService({ store, now: () => NOW, cursorCodec });
   const service = {
     startRun: vi.fn(async () => ({ ok: true, value: runView() })),
     getRun: vi.fn(async () => runView()),

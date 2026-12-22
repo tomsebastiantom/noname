@@ -37,9 +37,7 @@ export const webhookOutboundDeliverySchema = z.object({
 });
 
 /** One cursor page of outbound deliveries, newest first (`createdAt DESC, id DESC`). */
-export const webhookOutboundDeliveriesPageSchema = cursorPageSchema(
-  webhookOutboundDeliverySchema,
-);
+export const webhookOutboundDeliveriesPageSchema = cursorPageSchema(webhookOutboundDeliverySchema);
 export const webhookOutboundDeliveryListQuerySchema = z.strictObject(
   pageQueryFields({ defaultLimit: 50, maxLimit: 200 }),
 );

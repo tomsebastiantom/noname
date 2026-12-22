@@ -72,7 +72,8 @@ export async function loadAuthProviderEntries(): Promise<AuthProviderEntryState[
     }
     return entries.sort(
       (left, right) =>
-        ALL_AUTH_PROVIDERS.indexOf(left.providerKey) - ALL_AUTH_PROVIDERS.indexOf(right.providerKey),
+        ALL_AUTH_PROVIDERS.indexOf(left.providerKey) -
+        ALL_AUTH_PROVIDERS.indexOf(right.providerKey),
     );
   } catch {
     return [];

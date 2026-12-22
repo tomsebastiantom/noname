@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, gt } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
 import { type ExtensionInstall, extensionInstalls } from "../schema";

@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
-  agentKillSwitchListQuerySchema,
   agentKillSwitchDtoSchema,
+  agentKillSwitchListQuerySchema,
   agentKillSwitchScopeSchema,
   agentRouteTable,
 } from "@noname/contracts";
@@ -20,6 +20,7 @@ import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
+import type { AgentKillSwitchService } from "../../kill-switch/service";
 import {
   AGENT_KILL_SWITCHES_CURSOR_KIND,
   type AgentKillSwitchPageRequest,
@@ -27,7 +28,6 @@ import {
   agentKillSwitchesFingerprint,
   assertAgentKillSwitchCursorPosition,
 } from "../../pagination";
-import type { AgentKillSwitchService } from "../../kill-switch/service";
 
 const setKillSwitchSchema = z.object({
   scope: agentKillSwitchScopeSchema,
@@ -80,9 +80,7 @@ export function registerAgentKillSwitchRoutes(
       pageRequest = {
         limit: request.limit,
         position:
-          request.position === null
-            ? null
-            : assertAgentKillSwitchCursorPosition(request.position),
+          request.position === null ? null : assertAgentKillSwitchCursorPosition(request.position),
       };
     }
     return ok(

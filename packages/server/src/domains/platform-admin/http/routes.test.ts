@@ -41,10 +41,7 @@ function testApp(callerOrgId: string, platformOrgId: () => string | null = () =>
     await next();
   });
   root.route("/api/platform/admin", createPlatformAdminRoutes(service));
-  root.route(
-    "/api/admin",
-    createAdminManifestRoutes(service, { platformOrgId }),
-  );
+  root.route("/api/admin", createAdminManifestRoutes(service, { platformOrgId }));
   root.onError((error, c) => handleDomainError(error, c) ?? c.json({ error: "Internal" }, 500));
   return { root, memory, service };
 }
@@ -65,12 +62,7 @@ async function seedPublishedDefinition(service: ReturnType<typeof createPlatform
     { title: "Home panel", renderMode: "capability", panelKey: "platform_admin_routes_manager" },
     ACTOR,
   );
-  const publishedPanel = await service.publishPanel(
-    PLATFORM_ORG,
-    panel.id,
-    panel.revision,
-    ACTOR,
-  );
+  const publishedPanel = await service.publishPanel(PLATFORM_ORG, panel.id, panel.revision, ACTOR);
   return publishedPanel;
 }
 
@@ -153,8 +145,16 @@ describe("platform admin API guard", () => {
       ["POST", "/api/platform/admin/routes", json("POST", { title: "X" })],
       ["GET", `/api/platform/admin/routes/${route.id}`],
       ["PUT", `/api/platform/admin/routes/${route.id}`, json("PUT", { title: "X" })],
-      ["POST", `/api/platform/admin/routes/${route.id}/publish`, json("POST", { expectedRevision: 1 })],
-      ["POST", `/api/platform/admin/routes/${route.id}/archive`, json("POST", { expectedRevision: 1 })],
+      [
+        "POST",
+        `/api/platform/admin/routes/${route.id}/publish`,
+        json("POST", { expectedRevision: 1 }),
+      ],
+      [
+        "POST",
+        `/api/platform/admin/routes/${route.id}/archive`,
+        json("POST", { expectedRevision: 1 }),
+      ],
       ["GET", `/api/platform/admin/routes/${route.id}/versions`],
     ];
     for (const [method, path, init] of requests) {
@@ -201,7 +201,9 @@ describe("platform admin API flow", () => {
       json("POST", { expectedRevision: 2 }),
     );
     expect(published.status).toBe(200);
-    const publishedPanel = (await published.json()) as { data: { revision: number; status: string } };
+    const publishedPanel = (await published.json()) as {
+      data: { revision: number; status: string };
+    };
     expect(publishedPanel.data.status).toBe("published");
     expect(publishedPanel.data.revision).toBe(3);
 

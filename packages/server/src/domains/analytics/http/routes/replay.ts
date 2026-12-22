@@ -9,6 +9,12 @@ import { getUserId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { requirePermission } from "../../../auth/http/middleware";
 import { createZitadelReplayUserDirectory } from "../../adapters/zitadel-user-directory";
+import {
+  ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
+  assertReplaySessionCursorPosition,
+  lazyAnalyticsCursorCodec,
+  replaySessionsFingerprint,
+} from "../../pagination";
 import { sharedReplayAvailabilityCache } from "../../replay-availability-cache";
 import { createReplayIdentityResolver } from "../../replay-identity";
 import { assertReplayStorageKey, isReplayPolicyKey } from "../../replay-ingest";
@@ -18,16 +24,7 @@ import {
   summarizeReplayUsage,
 } from "../../replay-retention";
 import { createReplayRetentionStore } from "../../replay-retention-store";
-import {
-  ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
-  assertReplaySessionCursorPosition,
-  lazyAnalyticsCursorCodec,
-  replaySessionsFingerprint,
-} from "../../pagination";
-import {
-  listReplaySessions,
-  parseReplayUserFilter,
-} from "../../replay-sessions";
+import { listReplaySessions, parseReplayUserFilter } from "../../replay-sessions";
 import { describeReplayStorage, replayStorageUnavailableMessage } from "../../replay-storage";
 import { denyUnlessSessionReplay, requireTrustedOrgId } from "../read-guards";
 import type { AnalyticsRouteDeps } from "./deps";
@@ -116,12 +113,8 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
       maxLimit: 100,
     });
     const position =
-      request.position === null
-        ? null
-        : assertReplaySessionCursorPosition(request.position);
-    const cursor = position
-      ? { lastTimestamp: position[0], sessionId: position[1] }
-      : null;
+      request.position === null ? null : assertReplaySessionCursorPosition(request.position);
+    const cursor = position ? { lastTimestamp: position[0], sessionId: position[1] } : null;
 
     const storageInfo = storage();
     const blobStorage = replayStorage;

@@ -9,8 +9,9 @@ import { registerAnalyticsQueryRoutes } from "./query";
 
 vi.mock("../read-guards", () => ({
   denyUnlessAnalyticsView: vi.fn(async () => null),
-  requireTrustedOrgId: vi.fn((c: { req: { header: (name: string) => string | undefined } }) =>
-    c.req.header("x-test-org") ?? "org-1",
+  requireTrustedOrgId: vi.fn(
+    (c: { req: { header: (name: string) => string | undefined } }) =>
+      c.req.header("x-test-org") ?? "org-1",
   ),
 }));
 

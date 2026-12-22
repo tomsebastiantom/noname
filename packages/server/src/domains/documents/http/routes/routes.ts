@@ -8,10 +8,7 @@ import {
 import type { Hono } from "hono";
 import type { RouteCursorPosition, RouteListFilter } from "../../../../kernel/documents/ports";
 import { DomainError, ValidationError } from "../../../../kernel/errors/domain-error";
-import {
-  parsePageQuery,
-  parsePageRequest,
-} from "../../../../kernel/http/pagination";
+import { parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, deleted, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";

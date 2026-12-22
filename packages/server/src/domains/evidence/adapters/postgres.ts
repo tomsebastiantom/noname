@@ -14,8 +14,8 @@ import {
   notExists,
   notInArray,
   or,
-  sql,
   type SQL,
+  sql,
 } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type { AuditExecutor } from "../../../kernel/audit/ports";
@@ -27,13 +27,13 @@ import {
   EVIDENCE_AUDIT_CURSOR_KIND,
   EVIDENCE_LINKS_CURSOR_KIND,
   EVIDENCE_RECORDS_CURSOR_KIND,
+  type EvidencePageRequest,
   evidenceAuditFingerprint,
   evidenceCursorCodec,
   evidenceLinksFingerprint,
   evidenceRecordsFingerprint,
   PLATFORM_AUDIT_CURSOR_KIND,
   platformAuditFingerprint,
-  type EvidencePageRequest,
 } from "../pagination";
 import type {
   EvidenceActivity,
@@ -187,16 +187,11 @@ export function createEvidencePostgresService(
     const built =
       rows.length <= page.limit
         ? { items: rows, nextCursor: null }
-        : pageFromRows(
-            rows,
-            page.limit,
-            (row) => [row.cursorRecordedAt, row.id] as const,
-            {
-              codec: resolveCursorCodec(),
-              kind: EVIDENCE_RECORDS_CURSOR_KIND,
-              fingerprint: evidenceRecordsFingerprint(query),
-            },
-          );
+        : pageFromRows(rows, page.limit, (row) => [row.cursorRecordedAt, row.id] as const, {
+            codec: resolveCursorCodec(),
+            kind: EVIDENCE_RECORDS_CURSOR_KIND,
+            fingerprint: evidenceRecordsFingerprint(query),
+          });
     return {
       items: built.items.map(({ cursorRecordedAt: _cursor, ...row }) => mapRecord(row)),
       nextCursor: built.nextCursor,
@@ -235,16 +230,11 @@ export function createEvidencePostgresService(
     const built =
       rows.length <= page.limit
         ? { items: rows, nextCursor: null }
-        : pageFromRows(
-            rows,
-            page.limit,
-            (row) => [row.cursorRecordedAt, row.id] as const,
-            {
-              codec: resolveCursorCodec(),
-              kind: EVIDENCE_AUDIT_CURSOR_KIND,
-              fingerprint: evidenceAuditFingerprint(query),
-            },
-          );
+        : pageFromRows(rows, page.limit, (row) => [row.cursorRecordedAt, row.id] as const, {
+            codec: resolveCursorCodec(),
+            kind: EVIDENCE_AUDIT_CURSOR_KIND,
+            fingerprint: evidenceAuditFingerprint(query),
+          });
     return {
       items: built.items.map(({ cursorRecordedAt: _cursor, ...row }) => mapAudit(row)),
       nextCursor: built.nextCursor,
@@ -262,8 +252,7 @@ export function createEvidencePostgresService(
       conditions.push(like(evidenceAuditEvents.action, `${query.actionPrefix}%`));
     if (query.actorType) conditions.push(eq(evidenceAuditEvents.actorType, query.actorType));
     if (query.actorId) conditions.push(eq(evidenceAuditEvents.actorId, query.actorId));
-    if (query.subjectType)
-      conditions.push(eq(evidenceAuditEvents.subjectType, query.subjectType));
+    if (query.subjectType) conditions.push(eq(evidenceAuditEvents.subjectType, query.subjectType));
     if (query.subjectId) conditions.push(eq(evidenceAuditEvents.subjectId, query.subjectId));
     if (query.from) conditions.push(gte(evidenceAuditEvents.recordedAt, query.from));
     if (query.to) conditions.push(lt(evidenceAuditEvents.recordedAt, query.to));
@@ -284,16 +273,11 @@ export function createEvidencePostgresService(
     const built =
       rows.length <= page.limit
         ? { items: rows, nextCursor: null }
-        : pageFromRows(
-            rows,
-            page.limit,
-            (row) => [row.cursorRecordedAt, row.id] as const,
-            {
-              codec: resolveCursorCodec(),
-              kind: PLATFORM_AUDIT_CURSOR_KIND,
-              fingerprint: platformAuditFingerprint(query),
-            },
-          );
+        : pageFromRows(rows, page.limit, (row) => [row.cursorRecordedAt, row.id] as const, {
+            codec: resolveCursorCodec(),
+            kind: PLATFORM_AUDIT_CURSOR_KIND,
+            fingerprint: platformAuditFingerprint(query),
+          });
     return {
       items: built.items.map(({ cursorRecordedAt: _cursor, ...row }) => mapAudit(row)),
       nextCursor: built.nextCursor,
@@ -314,14 +298,10 @@ export function createEvidencePostgresService(
     ];
     const hiddenRecordConditions: SQL[] = [];
     if (query.excludeRecordTypes?.length) {
-      hiddenRecordConditions.push(
-        inArray(evidenceRecords.type, query.excludeRecordTypes),
-      );
+      hiddenRecordConditions.push(inArray(evidenceRecords.type, query.excludeRecordTypes));
     }
     if (query.excludeSubjectTypes?.length) {
-      hiddenRecordConditions.push(
-        inArray(evidenceRecords.subjectType, query.excludeSubjectTypes),
-      );
+      hiddenRecordConditions.push(inArray(evidenceRecords.subjectType, query.excludeSubjectTypes));
     }
     if (hiddenRecordConditions.length > 0) {
       // A protected endpoint hidden from this caller hides the whole link, before the limit is applied.
@@ -356,16 +336,11 @@ export function createEvidencePostgresService(
     const built =
       rows.length <= page.limit
         ? { items: rows, nextCursor: null }
-        : pageFromRows(
-            rows,
-            page.limit,
-            (row) => [row.cursorCreatedAt, row.id] as const,
-            {
-              codec: resolveCursorCodec(),
-              kind: EVIDENCE_LINKS_CURSOR_KIND,
-              fingerprint: evidenceLinksFingerprint(recordId),
-            },
-          );
+        : pageFromRows(rows, page.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+            codec: resolveCursorCodec(),
+            kind: EVIDENCE_LINKS_CURSOR_KIND,
+            fingerprint: evidenceLinksFingerprint(recordId),
+          });
     return {
       items: built.items.map(({ cursorCreatedAt: _cursor, ...row }) => mapLink(row)),
       nextCursor: built.nextCursor,

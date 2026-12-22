@@ -1,10 +1,10 @@
 import type { Spec } from "@json-render/core";
+import { isAdminCandidatePath } from "../platform-routes";
 import {
   adminPanelSpecForRender,
   getAdminManifestState,
   resolveAdminRoute,
 } from "./admin-manifest";
-import { isAdminCandidatePath } from "../platform-routes";
 
 const panelCache = new Map<string, Spec>();
 let generation = 0;

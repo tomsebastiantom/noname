@@ -81,10 +81,12 @@ describe("analytics route contracts", () => {
   it("uses the shared page envelope and refuses the replaced replay shape", () => {
     const { items: _items, ...rest } = REPLAY_PAGE;
     expect(
-      analyticsReplayRouteTable.sessions.response.safeParse({ ...rest, sessions: [SESSION] }).success,
+      analyticsReplayRouteTable.sessions.response.safeParse({ ...rest, sessions: [SESSION] })
+        .success,
     ).toBe(false);
     expect(
-      analyticsReplayRouteTable.sessions.response.safeParse({ ...REPLAY_PAGE, sessions: [] }).success,
+      analyticsReplayRouteTable.sessions.response.safeParse({ ...REPLAY_PAGE, sessions: [] })
+        .success,
     ).toBe(false);
   });
 });

@@ -8,11 +8,11 @@ import {
   ADMIN_PANEL_CAPABILITIES,
   ADMIN_PANEL_CAPABILITY_COMPONENTS,
   ADMIN_PANEL_CAPABILITY_KEYS,
+  type AdminPanelCapabilityAccess,
   adminPanelCapabilityComponent,
   adminPanelCapabilitySpec,
   isAdminPanelCapabilityAllowedOnSurface,
   isRegisteredAdminPanelCapability,
-  type AdminPanelCapabilityAccess,
 } from "./admin-panel-capabilities";
 
 function panel(overrides: Partial<AdminManifestPanel> = {}): AdminManifestPanel {
@@ -28,9 +28,7 @@ function panel(overrides: Partial<AdminManifestPanel> = {}): AdminManifestPanel 
   };
 }
 
-function access(
-  overrides: Partial<AdminPanelCapabilityAccess> = {},
-): AdminPanelCapabilityAccess {
+function access(overrides: Partial<AdminPanelCapabilityAccess> = {}): AdminPanelCapabilityAccess {
   return {
     route: { surface: "platform" },
     grantedPermissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
@@ -42,15 +40,11 @@ describe("client admin panel capability registry", () => {
   it("uses the shared registered vocabulary and maps every registered key to a real renderer", () => {
     expect(ADMIN_PANEL_CAPABILITY_KEYS).toEqual(Object.keys(ADMIN_PANEL_CAPABILITIES));
     expect(ADMIN_PANEL_CAPABILITY_KEYS).toEqual(["platform_admin_routes_manager"]);
-    expect(Object.keys(ADMIN_PANEL_CAPABILITY_COMPONENTS)).toEqual(
-      ADMIN_PANEL_CAPABILITY_KEYS,
-    );
+    expect(Object.keys(ADMIN_PANEL_CAPABILITY_COMPONENTS)).toEqual(ADMIN_PANEL_CAPABILITY_KEYS);
     expect(ADMIN_PANEL_CAPABILITIES.platform_admin_routes_manager.requiredPermissions).toEqual(
       COMPONENT_PERMISSIONS.AdminRoutesManager?.all,
     );
-    expect(ADMIN_PANEL_CAPABILITIES.platform_admin_routes_manager.surfaces).toEqual([
-      "platform",
-    ]);
+    expect(ADMIN_PANEL_CAPABILITIES.platform_admin_routes_manager.surfaces).toEqual(["platform"]);
   });
 
   it("maps the manager capability to a spec naming the admin component only with surface and permission", () => {
@@ -71,39 +65,22 @@ describe("client admin panel capability registry", () => {
     // The registry test would import the whole admin/auth graph (which needs the unbuilt browser-sdk in this
     // worktree). Catalog/renderer parity checks every admin schema has a registration; pin the exact registry
     // entry here without importing that graph.
-    const registrySource = readFileSync(
-      new URL("../admin/registry.ts", import.meta.url),
-      "utf8",
-    );
+    const registrySource = readFileSync(new URL("../admin/registry.ts", import.meta.url), "utf8");
     expect(registrySource).toMatch(/^\s{2}AdminRoutesManager,$/m);
   });
 
   it("refuses tenant/both surfaces, missing caller permissions and unknown capabilities", () => {
     expect(adminPanelCapabilitySpec(panel(), access({ route: { surface: "tenant" } }))).toBeNull();
     expect(adminPanelCapabilitySpec(panel(), access({ route: { surface: "both" } }))).toBeNull();
+    expect(adminPanelCapabilitySpec(panel(), access({ grantedPermissions: [] }))).toBeNull();
     expect(
-      adminPanelCapabilitySpec(
-        panel(),
-        access({ grantedPermissions: [] }),
-      ),
+      adminPanelCapabilitySpec(panel(), access({ grantedPermissions: ["page:draft_write"] })),
     ).toBeNull();
     expect(
-      adminPanelCapabilitySpec(
-        panel(),
-        access({ grantedPermissions: ["page:draft_write"] }),
-      ),
+      adminPanelCapabilitySpec(panel({ panelKey: "missing_capability" }), access()),
     ).toBeNull();
     expect(
-      adminPanelCapabilitySpec(
-        panel({ panelKey: "missing_capability" }),
-        access(),
-      ),
-    ).toBeNull();
-    expect(
-      adminPanelCapabilitySpec(
-        panel({ renderMode: "spec", panelKey: undefined }),
-        access(),
-      ),
+      adminPanelCapabilitySpec(panel({ renderMode: "spec", panelKey: undefined }), access()),
     ).toBeNull();
     expect(adminPanelCapabilityComponent("missing_capability")).toBeNull();
     expect(adminPanelCapabilityComponent("platform_admin_routes_manager")).toBe(
@@ -111,9 +88,9 @@ describe("client admin panel capability registry", () => {
     );
     expect(isRegisteredAdminPanelCapability("platform_admin_routes_manager")).toBe(true);
     expect(isRegisteredAdminPanelCapability("missing_capability")).toBe(false);
-    expect(isAdminPanelCapabilityAllowedOnSurface("platform_admin_routes_manager", "platform")).toBe(
-      true,
-    );
+    expect(
+      isAdminPanelCapabilityAllowedOnSurface("platform_admin_routes_manager", "platform"),
+    ).toBe(true);
     expect(isAdminPanelCapabilityAllowedOnSurface("platform_admin_routes_manager", "tenant")).toBe(
       false,
     );

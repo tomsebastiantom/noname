@@ -1,13 +1,13 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
   DEFAULT_PAGE_LIMIT,
-  MAX_PAGE_LIMIT,
-  formAdminRowSchema,
   formAdminPageSchema,
+  formAdminRowSchema,
   formDistributionSchema,
   formExportPresetListSchema,
   formExportPresetSchema,
   formExportStatusSchema,
+  formListQuerySchema,
   formPasswordUnlockInputSchema,
   formPasswordUnlockResultSchema,
   formSettingsInputSchema,
@@ -17,8 +17,7 @@ import {
   formSubmissionListQuerySchema,
   formSubmissionPageSchema,
   formSubmissionRowSchema,
-  formSubmissionStatusSchema,
-  formListQuerySchema,
+  MAX_PAGE_LIMIT,
 } from "@noname/contracts";
 import type {
   FormComputedValue,
@@ -49,11 +48,6 @@ import { requireHumanPermission } from "../../auth/http/middleware";
 import { hashClientAddress } from "../client-address";
 import { formDistribution } from "../distribution";
 import { formAccessCookie, formAccessCookieName, readCookie } from "../password";
-import {
-  assertFormListCursorPosition,
-  FORM_LIST_CURSOR_KIND,
-  formListFingerprint,
-} from "../service";
 import type {
   CreateFormInput,
   FormDTO,
@@ -66,12 +60,17 @@ import type {
 } from "../ports";
 import { qrSvg } from "../qr";
 import {
+  assertFormListCursorPosition,
+  FORM_LIST_CURSOR_KIND,
+  formListFingerprint,
+} from "../service";
+import {
   assertFormSubmissionCursorPosition,
   DEFAULT_PASSWORD_MESSAGE,
   FORM_SUBMISSION_LIST_CURSOR_KIND,
+  type FormSubmissionsService,
   formSubmissionCursorCodec,
   formSubmissionListFingerprint,
-  type FormSubmissionsService,
   type SubmissionPage,
 } from "../submissions.service";
 import { embedScriptSnippet, iframeSnippet, popupSnippet } from "./snippets";
@@ -496,8 +495,7 @@ export function createFormsRoutes(
         maxLimit: MAX_PAGE_LIMIT,
       });
       limit = request.limit;
-      position =
-        request.position === null ? null : assertFormListCursorPosition(request.position);
+      position = request.position === null ? null : assertFormListCursorPosition(request.position);
     }
     const page = await forms.list(orgId, { limit, position });
     return ok(

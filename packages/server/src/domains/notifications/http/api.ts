@@ -5,8 +5,8 @@ import {
   notificationRouteTable,
   pageQueryFields,
 } from "@noname/contracts";
-import { Hono } from "hono";
 import type { Context } from "hono";
+import { Hono } from "hono";
 import { z } from "zod";
 import { requirePublicActor } from "../../../kernel/auth/public-actor";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
@@ -22,20 +22,20 @@ import { ok } from "../../../kernel/http/respond";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { parseBody } from "../../../platform/parse-body";
 import { requireAuthenticatedUser, requireHumanPermission } from "../../auth/http/middleware";
-import type { NotificationsService } from "../ports";
 import {
   assertNotificationCursorPosition,
   NOTIFICATION_CONTACTS_CURSOR_KIND,
   NOTIFICATION_DELIVERIES_CURSOR_KIND,
   NOTIFICATION_INBOX_CURSOR_KIND,
   NOTIFICATION_SCHEDULED_CURSOR_KIND,
+  type NotificationListPageRequest,
   notificationContactsFingerprint,
   notificationCursorCodec,
   notificationDeliveriesFingerprint,
   notificationInboxFingerprint,
-  type NotificationListPageRequest,
   notificationScheduledFingerprint,
 } from "../pagination";
+import type { NotificationsService } from "../ports";
 import { notificationPreferencesUpdateSchema } from "../preferences";
 import { verifyUnsubscribeToken } from "../unsubscribe-token";
 import { registerNotificationsStreamRoutes } from "./routes/stream";

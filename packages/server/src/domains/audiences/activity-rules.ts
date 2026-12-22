@@ -1,4 +1,3 @@
-import type { CursorPage } from "@noname/contracts";
 import type {
   AudienceCondition,
   AudienceExpiry,
@@ -8,6 +7,7 @@ import type {
   AudienceDefinitionSummary as ContractAudienceDefinitionSummary,
   AudienceDefinitionVersion as ContractAudienceDefinitionVersion,
   RegisteredActivityType as ContractRegisteredActivityType,
+  CursorPage,
   RegisteredActivityField,
 } from "@noname/contracts";
 import type { AudienceDefinitionPage, AudienceVersionPage } from "./pagination";
@@ -87,7 +87,10 @@ export interface AudienceRuleStorage {
   createDefinition(orgId: string, key: string, actorId: string): Promise<AudienceDefinitionSummary>;
   getDefinition(orgId: string, key: string): Promise<AudienceDefinition | null>;
   /** Keyset page (`key ASC, id ASC`) of definition summaries, at most `limit + 1` rows. */
-  listDefinitions(orgId: string, page: AudienceDefinitionPage): Promise<AudienceDefinitionSummary[]>;
+  listDefinitions(
+    orgId: string,
+    page: AudienceDefinitionPage,
+  ): Promise<AudienceDefinitionSummary[]>;
   /** Keyset page (`version ASC`) of one definition's versions, at most `limit + 1` rows. */
   listVersions(
     orgId: string,

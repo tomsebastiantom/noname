@@ -17,11 +17,11 @@ import { ApiFailureError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import {
   PLATFORM_ADMIN_ERROR_CODES,
-  platformAdminActions,
-  resetPlatformAdminPagersForTests,
   type PlatformAdminListState,
   type PlatformAdminNotice,
   type PlatformAdminSelection,
+  platformAdminActions,
+  resetPlatformAdminPagersForTests,
 } from "./platform-admin";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -151,9 +151,7 @@ describe("platform admin route list: filters, cursor paging and reset", () => {
     mocks.apiFetchDataParsed
       .mockResolvedValueOnce(page([routeDto({ id: ROUTE_ID })], "cursor-2"))
       .mockResolvedValueOnce(page([routeDto({ id: ROUTE_ID_2 })], "cursor-3"))
-      .mockResolvedValueOnce(
-        page([routeDto({ id: ROUTE_ID_3, status: "published" })], null),
-      );
+      .mockResolvedValueOnce(page([routeDto({ id: ROUTE_ID_3, status: "published" })], null));
     const { state, setState } = harness();
 
     await platformAdminActions.loadPlatformAdminRoutes(
@@ -206,7 +204,9 @@ describe("platform admin panels: filters, cursor paging and reset", () => {
     mocks.apiFetchDataParsed
       .mockResolvedValueOnce(page([panelDto({ id: PANEL_ID })], "p-cursor-2"))
       .mockResolvedValueOnce(page([panelDto({ id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" })], null))
-      .mockResolvedValueOnce(page([panelDto({ id: "ffffffff-ffff-4fff-8fff-ffffffffffff", status: "archived" })], null));
+      .mockResolvedValueOnce(
+        page([panelDto({ id: "ffffffff-ffff-4fff-8fff-ffffffffffff", status: "archived" })], null),
+      );
     const { state, setState } = harness();
 
     await platformAdminActions.loadPlatformAdminPanels({ q: "Routes", status: "draft" }, setState);
@@ -506,10 +506,7 @@ describe("platform admin version history", () => {
       .mockResolvedValueOnce(page([], null));
     const { state, setState } = harness();
 
-    await platformAdminActions.loadPlatformAdminVersions(
-      { kind: "route", id: ROUTE_ID },
-      setState,
-    );
+    await platformAdminActions.loadPlatformAdminVersions({ kind: "route", id: ROUTE_ID }, setState);
     expect(callUrl(0).pathname).toBe(`/api/platform/admin/routes/${ROUTE_ID}/versions`);
     await platformAdminActions.nextPlatformAdminVersionsPage({}, setState);
     expect(callUrl(1).searchParams.get("cursor")).toBe("v-2");
@@ -525,13 +522,10 @@ describe("platform admin version history", () => {
     expect(versions.items).toEqual([]);
 
     // Reopening/refreshing history resets to page one after a publish prepends a snapshot.
-    await platformAdminActions.loadPlatformAdminVersions(
-      { kind: "route", id: ROUTE_ID },
-      setState,
-    );
+    await platformAdminActions.loadPlatformAdminVersions({ kind: "route", id: ROUTE_ID }, setState);
     expect(callUrl(2).searchParams.has("cursor")).toBe(false);
-    expect(
-      (state[STATE.versions] as { pageCursors: Array<string | null> }).pageCursors,
-    ).toEqual([null]);
+    expect((state[STATE.versions] as { pageCursors: Array<string | null> }).pageCursors).toEqual([
+      null,
+    ]);
   });
 });

@@ -15,12 +15,7 @@ describe("orgMayOwnLayout", () => {
   });
 
   it("refuses every remaining build-owned layout: login, shells, public form page", () => {
-    for (const key of [
-      "login",
-      "admin_shell",
-      "visual_editor",
-      "form_page",
-    ]) {
+    for (const key of ["login", "admin_shell", "visual_editor", "form_page"]) {
       expect(orgMayOwnLayout(key)).toBe(false);
     }
     // Admin panel template keys are no longer layouts owned by either side: the page is a

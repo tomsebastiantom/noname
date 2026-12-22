@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
-import { createCursorCodec } from "../../../../kernel/http/pagination";
 import type {
   ContentTypeDocumentService,
   DocumentStorage,
   TenantSettingsService,
 } from "../../../../kernel/documents/ports";
+import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { createStorefrontContentRoutes } from "./storefront-content";
 
 const PUBLIC_KEY = "store-key-for-org-1";
@@ -67,7 +67,12 @@ function createTestApp(options: { publishableKey?: string; records?: unknown[] }
   });
   app.route(
     "/api/storefront/content",
-    createStorefrontContentRoutes({ contentTypes, storage, tenantSettings, cursorCodec: TEST_CURSOR_CODEC }),
+    createStorefrontContentRoutes({
+      contentTypes,
+      storage,
+      tenantSettings,
+      cursorCodec: TEST_CURSOR_CODEC,
+    }),
   );
   return { app, contentTypes, storage, tenantSettings };
 }
@@ -170,7 +175,9 @@ describe("keyed storefront published-content API", () => {
     });
 
     expect(bounded.status).toBe(200);
-    expect(storage.listPublishedContent).toHaveBeenCalledWith(expect.objectContaining({ limit: 101 }));
+    expect(storage.listPublishedContent).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: 101 }),
+    );
     expect(offsetRejected.status).toBe(400);
     expect(rejected.status).toBe(400);
   });

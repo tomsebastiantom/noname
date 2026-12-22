@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
 import {
-  type WebhookListCursorPosition,
-  type WebhookListPageRequest,
   WEBHOOK_DELIVERIES_CURSOR_KIND,
   WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
+  type WebhookListCursorPosition,
+  type WebhookListPageRequest,
   webhookListFingerprint,
 } from "./pagination";
 import { createWebhooksService } from "./service";
@@ -71,10 +71,8 @@ describe("webhook list cursor pages", () => {
     ];
     const service = createWebhooksService({
       storage: {
-        listOutboundDeliveries: (
-          _orgId: string,
-          page: WebhookListPageRequest,
-        ) => Promise.resolve(sliceRows(rows, page)),
+        listOutboundDeliveries: (_orgId: string, page: WebhookListPageRequest) =>
+          Promise.resolve(sliceRows(rows, page)),
       } as never,
       outboundQueue: {} as never,
       secrets: { putOrgSecret: vi.fn(), hasOrgSecret: vi.fn(async () => true) },
@@ -101,7 +99,10 @@ describe("webhook list cursor pages", () => {
       kind: WEBHOOK_DELIVERIES_CURSOR_KIND,
       fingerprint: webhookListFingerprint(),
     });
-    rows.splice(rows.findIndex((row) => row.id === D2), 1);
+    rows.splice(
+      rows.findIndex((row) => row.id === D2),
+      1,
+    );
     const second = await service.listOutboundDeliveries("org-1", { limit: 1, position: next });
     expect(second.items.map((row) => row.id)).toEqual([D1]);
   });

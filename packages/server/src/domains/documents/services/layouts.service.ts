@@ -15,15 +15,15 @@ import type {
   DocumentOpLog,
   DocumentRowStore,
   DocumentVersionHistory,
+  DocumentVersionPageRequest,
+  LayoutCursorPosition,
   LayoutDocumentService,
   LayoutDTO,
-  LayoutCursorPosition,
   LayoutFilters,
   LayoutListFilter,
   LayoutListPageRequest,
   LayoutListStore,
   ResolvedLayout,
-  DocumentVersionPageRequest,
 } from "../../../kernel/documents/ports";
 import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
 import {
@@ -33,14 +33,11 @@ import {
   pageCursorFingerprint,
   pageFromRows,
 } from "../../../kernel/http/pagination";
-import {
-  LAYOUT_VERSIONS_CURSOR_KIND,
-  layoutVersionsFingerprint,
-} from "../pagination";
 import { flushEvents } from "../../../platform/aggregate-root";
 import { LayoutDocument } from "../entity";
 import { LayoutEvents } from "../events";
 import { applyOverrides, deepClone } from "../merge";
+import { LAYOUT_VERSIONS_CURSOR_KIND, layoutVersionsFingerprint } from "../pagination";
 import { isPublished } from "../shared/document-status";
 import { requireLayoutDocument, requirePublishedLayout } from "./document-guards";
 import {
@@ -325,16 +322,11 @@ export function createLayoutService(
     async listVersions(orgId: string, id: string, page: DocumentVersionPageRequest) {
       await requireLayoutDocument(storage, id, orgId);
       const rows = await storage.listVersions(orgId, id, page);
-      return pageFromRows(
-        rows,
-        page.limit,
-        (row) => [row.cursorPublishedAt, row.id] as const,
-        {
-          codec: lazyCodec,
-          kind: LAYOUT_VERSIONS_CURSOR_KIND,
-          fingerprint: layoutVersionsFingerprint(orgId, id),
-        },
-      );
+      return pageFromRows(rows, page.limit, (row) => [row.cursorPublishedAt, row.id] as const, {
+        codec: lazyCodec,
+        kind: LAYOUT_VERSIONS_CURSOR_KIND,
+        fingerprint: layoutVersionsFingerprint(orgId, id),
+      });
     },
 
     /** The version that was live at `at`, or null before the first publish. */
@@ -346,16 +338,11 @@ export function createLayoutService(
     async list(orgId, filters: LayoutFilters, page: LayoutListPageRequest) {
       const normalized = normalizeLayoutFilters(filters);
       const rows = await storage.listLayoutRows(orgId, normalized, page);
-      const built = pageFromRows(
-        rows,
-        page.limit,
-        (row) => [row.key, row.id] as const,
-        {
-          codec: resolveCodec(),
-          kind: LAYOUT_LIST_CURSOR_KIND,
-          fingerprint: layoutListFingerprint(normalized),
-        },
-      );
+      const built = pageFromRows(rows, page.limit, (row) => [row.key, row.id] as const, {
+        codec: resolveCodec(),
+        kind: LAYOUT_LIST_CURSOR_KIND,
+        fingerprint: layoutListFingerprint(normalized),
+      });
       return {
         items: built.items.map((row) => row as unknown as LayoutDTO),
         nextCursor: built.nextCursor,

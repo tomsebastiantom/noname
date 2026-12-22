@@ -135,7 +135,8 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
     },
 
     async list(orgId, filters: SubmissionListFilters = {}, page) {
-      return rows
+      return (
+        rows
           .filter((row) => row.orgId === orgId && row.deletedAt === null)
           .filter((row) => !filters.formId || row.formId === filters.formId)
           .filter((row) => !filters.status || row.status === filters.status)
@@ -155,19 +156,23 @@ export function memorySubmissions(): FormSubmissionsRepository & { rows: Submiss
               values.some((value) => value.includes(term.toLowerCase())),
             );
           })
-          .map((row): SubmissionListRow => ({ ...row, cursorCreatedAt: cursorTimestamp(row.createdAt) }))
+          .map(
+            (row): SubmissionListRow => ({
+              ...row,
+              cursorCreatedAt: cursorTimestamp(row.createdAt),
+            }),
+          )
           .filter((row) => {
             if (!page.position) return true;
             const [at, id] = page.position;
-            return (
-              row.cursorCreatedAt < at || (row.cursorCreatedAt === at && row.id < id)
-            );
+            return row.cursorCreatedAt < at || (row.cursorCreatedAt === at && row.id < id);
           })
           .sort((a, b) => {
             const byTime = b.createdAt.getTime() - a.createdAt.getTime();
             return byTime !== 0 ? byTime : a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
           })
-          .slice(0, page.limit + 1);
+          .slice(0, page.limit + 1)
+      );
     },
 
     async exportRows(orgId, formId, limit, filters = {}) {

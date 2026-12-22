@@ -254,8 +254,7 @@ export function formSubmissionCursorCodec(): CursorCodec {
 }
 
 const SUBMISSION_CURSOR_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
-const SUBMISSION_CURSOR_UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SUBMISSION_CURSOR_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Validate the decoded position tuple. The codec authenticates but treats positions as opaque primitives;
@@ -1375,11 +1374,15 @@ export function createFormSubmissionsService(deps: {
       // the read returns a page that is short for a reason nobody can see, and a "no results" that is false.
       const tag = filters.tag === undefined ? undefined : requireListTag(filters.tag);
       const q = filters.q === undefined ? undefined : normalizeSearch(filters.q);
-      const rows = await submissions.list(orgId, {
-        ...filters,
-        ...(tag === undefined ? {} : { tag }),
-        ...(q === undefined ? {} : { q }),
-      }, { limit: pageRequest.limit, position });
+      const rows = await submissions.list(
+        orgId,
+        {
+          ...filters,
+          ...(tag === undefined ? {} : { tag }),
+          ...(q === undefined ? {} : { q }),
+        },
+        { limit: pageRequest.limit, position },
+      );
       // The store returned at most `limit + 1` rows. Only the first `limit` are serialized; the continuation
       // is encoded from the last returned row only when the extra row exists. Final/short/empty pages do not
       // need a cursor, so they must not force cursor-key provisioning.

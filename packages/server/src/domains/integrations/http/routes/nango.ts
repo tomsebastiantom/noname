@@ -15,8 +15,8 @@ import {
   assertOAuthConnectionsCursorPosition,
   lazyIntegrationsCursorCodec,
   OAUTH_CONNECTIONS_CURSOR_KIND,
-  oauthConnectionsFingerprint,
   type OAuthConnectionsCursorPosition,
+  oauthConnectionsFingerprint,
 } from "../../pagination";
 import type { IntegrationOAuthPort, IntegrationsService } from "../../ports";
 
@@ -64,9 +64,7 @@ export function registerIntegrationsNangoRoutes(
       await service.getOAuthConnections(orgId, {
         limit: request.limit,
         position:
-          request.position === null
-            ? null
-            : assertOAuthConnectionsCursorPosition(request.position),
+          request.position === null ? null : assertOAuthConnectionsCursorPosition(request.position),
       }),
     );
   });

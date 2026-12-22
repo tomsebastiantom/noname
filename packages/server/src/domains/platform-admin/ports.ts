@@ -1,9 +1,10 @@
+import type { WriteAudit } from "@noname/auth";
 import type {
   AdminDocumentVersionPageDto,
   AdminManifest,
   AdminPanelData,
-  AdminPanelDto,
   AdminPanelDraft,
+  AdminPanelDto,
   AdminPanelPageDto,
   AdminPanelSaveInput,
   AdminRouteData,
@@ -13,7 +14,6 @@ import type {
   AdminRouteSaveInput,
   AdminRouteSurface,
 } from "@noname/contracts";
-import type { WriteAudit } from "@noname/auth";
 import type { DocumentOpPayload } from "../../kernel/documents/document-op-payload";
 import type {
   DocumentDTO,

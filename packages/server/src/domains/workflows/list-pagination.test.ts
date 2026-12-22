@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vitest";
-import {
-  createCursorCodec,
-  InvalidCursorError,
-} from "../../kernel/http/pagination";
+import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
 import { createMemoryWorkflowStore } from "./memory-store";
-import type { WorkflowRunnerPorts, WorkflowRunStore } from "./ports";
+import type { WorkflowRunnerPorts, WorkflowRunStore, WorkflowView } from "./ports";
 import {
   assertWorkflowListCursorPosition,
   createWorkflowService,
   WORKFLOW_LIST_CURSOR_KIND,
   workflowListFingerprint,
 } from "./service";
-import type { WorkflowView } from "./ports";
 
 const ACTOR = { kind: "human" as const, id: "admin-1" };
 const TEST_CURSOR_CODEC = createCursorCodec({
@@ -64,7 +60,7 @@ function positionOf(token: string): readonly [string, string] {
 
 describe("workflow management list pagination", () => {
   it("walks tied updatedAt rows in id DESC order at page size 1 without gaps or duplicates", async () => {
-    let now = new Date("2026-12-05T10:00:00.000Z");
+    const now = new Date("2026-12-05T10:00:00.000Z");
     const { service } = setup(() => now);
     const views: WorkflowView[] = [];
     for (const name of ["alpha", "beta", "gamma", "delta", "epsilon"]) {
@@ -142,10 +138,7 @@ describe("workflow management list pagination", () => {
     hidden = third.id;
     const page2 = await service.listWorkflowPage("org-1", { limit: 1, position });
     expect(page2.items.map((item) => item.id)).toEqual([second.id]);
-    expect(position).toEqual([
-      String(third.updatedAt.getTime() * 1000),
-      third.id,
-    ]);
+    expect(position).toEqual([String(third.updatedAt.getTime() * 1000), third.id]);
     if (!page2.nextCursor) throw new Error("expected a continuation");
     const page3 = await service.listWorkflowPage("org-1", {
       limit: 1,

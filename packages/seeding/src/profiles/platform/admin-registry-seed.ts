@@ -147,7 +147,9 @@ export async function seedAdminRegistry(
     const id = adminSeedUuid(orgId, seed.seedKey);
     const panelRef = panelIds.get(seed.panelKey);
     if (!panelRef) {
-      throw new Error(`admin registry seed: route ${seed.key} references missing panel ${seed.panelKey}`);
+      throw new Error(
+        `admin registry seed: route ${seed.key} references missing panel ${seed.panelKey}`,
+      );
     }
     let current = await service.getRoute(orgId, id);
     let created = false;

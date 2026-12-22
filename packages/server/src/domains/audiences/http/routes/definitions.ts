@@ -1,13 +1,13 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
-  audienceRouteTable,
-  audienceDefinitionVersionsQuerySchema,
   audienceDefinitionListQuerySchema,
-  experienceBindingListQuerySchema,
+  audienceDefinitionVersionsQuerySchema,
+  audienceRouteTable,
   audienceVersionValidationInputSchema,
   createAudienceDefinitionInputSchema,
   createAudienceVersionInputSchema,
   experienceBindingInputSchema,
+  experienceBindingListQuerySchema,
 } from "@noname/contracts";
 import { Hono } from "hono";
 import { DomainError, ValidationError } from "../../../../kernel/errors/domain-error";
@@ -26,15 +26,15 @@ import type { AudienceRuleService } from "../../activity-rules";
 import type { AudienceExperienceBindingService } from "../../experience-attribution";
 import {
   AUDIENCE_BINDINGS_CURSOR_KIND,
-  assertAudienceDefinitionCursorPosition,
-  assertAudienceVersionCursorPosition,
   AUDIENCE_DEFINITIONS_CURSOR_KIND,
   AUDIENCE_VERSIONS_CURSOR_KIND,
+  type AudienceVersionCursorPosition,
+  assertAudienceDefinitionCursorPosition,
+  assertAudienceVersionCursorPosition,
   audienceBindingListFingerprint,
   audienceCursorCodec,
   audienceDefinitionListFingerprint,
   audienceVersionListFingerprint,
-  type AudienceVersionCursorPosition,
 } from "../../pagination";
 
 type AudienceDefinitionRoutesService = AudienceRuleService & AudienceExperienceBindingService;
@@ -72,9 +72,7 @@ export function createAudienceDefinitionRoutes(
     const parsed = audienceDefinitionListQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
       if (
-        parsed.error.issues.some(
-          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
-        )
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
       ) {
         parsePageQuery(c, listPage);
       }
@@ -93,18 +91,9 @@ export function createAudienceDefinitionRoutes(
     const page = await service.listDefinitions(getOrgId(c), {
       limit: request.limit,
       position:
-        request.position === null
-          ? null
-          : assertAudienceDefinitionCursorPosition(request.position),
+        request.position === null ? null : assertAudienceDefinitionCursorPosition(request.position),
     });
-    return ok(
-      c,
-      parseWire(
-        audienceRouteTable.list.response,
-        page,
-        "audience definitions",
-      ),
-    );
+    return ok(c, parseWire(audienceRouteTable.list.response, page, "audience definitions"));
   });
   routes.post("/definitions", async (c) => {
     const denied = await protect(c);
@@ -157,9 +146,7 @@ export function createAudienceDefinitionRoutes(
     const parsed = audienceDefinitionVersionsQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
       if (
-        parsed.error.issues.some(
-          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
-        )
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
       ) {
         parsePageQuery(c, listPage);
       }
@@ -180,9 +167,7 @@ export function createAudienceDefinitionRoutes(
     const page = await service.listVersions(orgId, key, {
       limit: request.limit,
       position:
-        request.position === null
-          ? null
-          : assertAudienceVersionCursorPosition(request.position),
+        request.position === null ? null : assertAudienceVersionCursorPosition(request.position),
     });
     return ok(c, parseWire(audienceRouteTable.versions.response, page, "audience versions"));
   });
@@ -267,9 +252,7 @@ export function createAudienceDefinitionRoutes(
     const parsed = experienceBindingListQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
       if (
-        parsed.error.issues.some(
-          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
-        )
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
       ) {
         parsePageQuery(c, listPage);
       }
@@ -288,9 +271,7 @@ export function createAudienceDefinitionRoutes(
     const bindings = await service.listBindings(orgId, key, {
       limit: request.limit,
       position:
-        request.position === null
-          ? null
-          : assertAudienceVersionCursorPosition(request.position),
+        request.position === null ? null : assertAudienceVersionCursorPosition(request.position),
     });
     return ok(
       c,

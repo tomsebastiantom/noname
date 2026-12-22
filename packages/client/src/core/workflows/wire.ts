@@ -160,11 +160,11 @@ export async function loadWorkflowAudiences(): Promise<AudienceOption[]> {
   do {
     const page: { items: AudienceDefinitionSummary[]; nextCursor: string | null } =
       await apiFetchDataParsed(
-      buildPageUrl(audienceRouteTable.list.path, {
-        limit: 200,
-        ...(cursor !== null ? { cursor } : {}),
-      }),
-      audienceRouteTable.list.response,
+        buildPageUrl(audienceRouteTable.list.path, {
+          limit: 200,
+          ...(cursor !== null ? { cursor } : {}),
+        }),
+        audienceRouteTable.list.response,
       );
     definitions.push(...page.items);
     cursor = page.nextCursor;

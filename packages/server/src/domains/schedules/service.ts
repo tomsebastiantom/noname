@@ -93,14 +93,17 @@ function assertPattern(pattern: string): string {
   return trimmed;
 }
 
-export function createScheduleService(deps: {
-  store: ScheduleStore;
-  handlers: Record<string, ScheduleHandler>;
-  onMissingHandler?: (name: string, reason: string) => void;
-}, options: {
-  /** Test/deployment injection; production resolves the shared env codec lazily. */
-  cursorCodec?: CursorCodec;
-} = {}): ScheduleService {
+export function createScheduleService(
+  deps: {
+    store: ScheduleStore;
+    handlers: Record<string, ScheduleHandler>;
+    onMissingHandler?: (name: string, reason: string) => void;
+  },
+  options: {
+    /** Test/deployment injection; production resolves the shared env codec lazily. */
+    cursorCodec?: CursorCodec;
+  } = {},
+): ScheduleService {
   const { store, handlers } = deps;
   const cursorCodec = options.cursorCodec ?? lazySchedulesCursorCodec();
 
@@ -215,10 +218,7 @@ export function createScheduleService(deps: {
       await store.updateSchedule(id, { dryRun: dryRun ? "true" : "false" });
     },
 
-    async runs(
-      id,
-      page: SchedulePageRequest<ScheduleRunPosition> = { limit: 50, position: null },
-    ) {
+    async runs(id, page: SchedulePageRequest<ScheduleRunPosition> = { limit: 50, position: null }) {
       const row = await rowOf(id);
       const rows = await store.runsPage(row.id, { limit: page.limit, position: page.position });
       const built = pageFromRows(

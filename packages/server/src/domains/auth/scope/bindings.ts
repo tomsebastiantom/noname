@@ -7,8 +7,7 @@ import {
   authScopeBindingsFingerprint,
   pageSortedRows,
 } from "../pagination";
-import type { CollectionAgentBinding, CollectionTeamBinding } from "../ports";
-import type { AuthPageWindow } from "../ports";
+import type { AuthPageWindow, CollectionAgentBinding, CollectionTeamBinding } from "../ports";
 import type { ScopeDeps } from "./deps";
 import { ensureCollectionExists, ensureTeamExists, scopedId, slugOrThrow } from "./helpers";
 

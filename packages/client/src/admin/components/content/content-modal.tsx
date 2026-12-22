@@ -78,7 +78,9 @@ export function ContentModal({
           </button>
         </header>
         {children}
-        {footer ? <footer className="mt-4 flex flex-wrap justify-end gap-2">{footer}</footer> : null}
+        {footer ? (
+          <footer className="mt-4 flex flex-wrap justify-end gap-2">{footer}</footer>
+        ) : null}
       </div>
     </div>
   );

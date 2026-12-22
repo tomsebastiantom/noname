@@ -38,10 +38,9 @@ const event = {
 
 function app(events = [event], nextCursor: string | null = null) {
   const listAuditAcrossPage = vi.fn(async () => ({ items: events, nextCursor }));
-  const routes = createPlatformAuditRoutes(
-    { listAuditAcrossPage } as never,
-    { cursorCodec: CODEC },
-  );
+  const routes = createPlatformAuditRoutes({ listAuditAcrossPage } as never, {
+    cursorCodec: CODEC,
+  });
   const instance = new Hono();
   instance.route("/audit", routes);
   instance.onError((error, c) => {

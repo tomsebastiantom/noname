@@ -1,23 +1,21 @@
 import type { Spec } from "@json-render/core";
 import {
-  ADMIN_PANEL_CAPABILITIES,
-  ADMIN_PANEL_CAPABILITY_KEYS,
-  adminPanelCapabilityRequiredPermissions,
   type AdminManifestPanel,
   type AdminManifestRoute,
+  type AdminPanelCapabilityKey,
+  adminPanelCapabilityRequiredPermissions,
   isAdminPanelCapabilityAllowedOnSurface,
   isRegisteredAdminPanelCapability,
-  type AdminPanelCapabilityKey,
 } from "@noname/contracts";
 import { platformAdminManagerLabels } from "@noname/layout-defaults/platform-admin-manager-labels";
 
 export {
   ADMIN_PANEL_CAPABILITIES,
   ADMIN_PANEL_CAPABILITY_KEYS,
+  type AdminPanelCapabilityKey,
   adminPanelCapabilityRequiredPermissions,
   isAdminPanelCapabilityAllowedOnSurface,
   isRegisteredAdminPanelCapability,
-  type AdminPanelCapabilityKey,
 } from "@noname/contracts";
 
 /**

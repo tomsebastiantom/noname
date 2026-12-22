@@ -34,7 +34,10 @@ describe("agent keyset indexes", () => {
     expect(names(agentApprovals)).toContain("agent_approvals_org_task_created_id_idx");
     expect(names(agentKillSwitches)).toContain("agent_kill_switches_org_scope_created_id_idx");
     expect(names(registeredAgents)).toEqual(
-      expect.arrayContaining(["registered_agents_org_slug_id_idx", "registered_agents_org_owner_idx"]),
+      expect.arrayContaining([
+        "registered_agents_org_slug_id_idx",
+        "registered_agents_org_owner_idx",
+      ]),
     );
   });
 });

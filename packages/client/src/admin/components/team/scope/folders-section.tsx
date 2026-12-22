@@ -9,9 +9,9 @@ import {
 } from "../../../../components/ui/card";
 import { Input } from "../../../../components/ui/input";
 import { Label } from "../../../../components/ui/label";
-import { PagerButtons } from "../../shared/PagerButtons";
 import type { FolderSelectOption } from "../../../folder-tree";
 import { indentFolderLabel } from "../../../folder-tree";
+import { PagerButtons } from "../../shared/PagerButtons";
 import type { ScopeAdminLabels } from "./labels";
 
 export function FoldersSection({
