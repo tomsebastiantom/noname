@@ -1,5 +1,5 @@
 /**
- * Inbox delivery idempotency against a real database (migration 0022).
+ * Inbox delivery idempotency against a real database (migration 0023).
  *
  * Skipped unless `DATABASE_URL` points at a migrated database. Mirrors email's
  * `(org_id, idempotency_key)` dedupe: the same key returns the existing inbox item with
@@ -65,5 +65,22 @@ describe.skipIf(!databaseUrl)("inbox item idempotency against a real database", 
     expect(first.duplicate).toBe(false);
     expect(second.duplicate).toBe(false);
     expect(second.row.id).not.toBe(first.row.id);
+  });
+
+  it("lets only one concurrent first send insert the keyed item", async () => {
+    const key = `agent-review-requested:${randomUUID()}:user-inbox-idem:in_app`;
+    const [first, second] = await Promise.all([
+      storage.insertInboxItem(inboxInput(key)),
+      storage.insertInboxItem(inboxInput(key)),
+    ]);
+
+    expect([first.duplicate, second.duplicate].filter(Boolean)).toHaveLength(1);
+    expect(first.row.id).toBe(second.row.id);
+    const rows = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(commsInboxItems)
+      .where(eq(commsInboxItems.orgId, ORG));
+    // One keyed row from the first test + two unkeyed rows from the second + one here.
+    expect(rows[0]?.n).toBe(4);
   });
 });

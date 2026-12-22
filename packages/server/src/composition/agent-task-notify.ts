@@ -12,7 +12,7 @@ import type { NotifyInput } from "../domains/notifications/ports";
 export function createAgentTaskCompletedHook(
   notify: (orgId: string, input: NotifyInput) => Promise<unknown>,
 ): NonNullable<AgentWorkerHooks["onTaskCompleted"]> {
-  return async ({ orgId, type, prompt, input, output }) => {
+  return async ({ orgId, taskId, type, prompt, input, output }) => {
     const parsed = parseTaskNotify(input);
     if (!parsed) return;
     const templateId = parsed.templateId ?? "agent-task-complete";
@@ -21,7 +21,9 @@ export function createAgentTaskCompletedHook(
       to: parsed.to,
       userId: parsed.userId,
       variables: taskNotifyVariables(type, prompt, output, parsed),
-      idempotencyKey: parsed.userId ? `agent-task:${type}:${parsed.userId}` : undefined,
+      // Include the task: a per-type key would make every task after the first look like a
+      // duplicate once in-app also honors idempotency keys.
+      idempotencyKey: parsed.userId ? `agent-task:${type}:${taskId}:${parsed.userId}` : undefined,
     });
   };
 }
