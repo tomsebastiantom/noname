@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import type { AgentTaskDTO } from "./ports";
-import { canReviewAgentTask } from "./task-review-guard";
+import { canReviewAgentTask, roleCanReviewAgents } from "./task-review-guard";
 
 function task(registeredAgentId: string | null): AgentTaskDTO {
   return {
@@ -74,5 +74,14 @@ describe("canReviewAgentTask", () => {
     await expect(canReviewAgentTask(registry, "org-1", task(null), "owner-1", [])).resolves.toBe(
       false,
     );
+  });
+});
+
+describe("roleCanReviewAgents", () => {
+  it("recognises the platform roles whose bundle includes agent:manage", () => {
+    expect(roleCanReviewAgents("admin")).toBe(true);
+    expect(roleCanReviewAgents("editor")).toBe(false);
+    expect(roleCanReviewAgents("analyst")).toBe(false);
+    expect(roleCanReviewAgents("not-a-role")).toBe(false);
   });
 });

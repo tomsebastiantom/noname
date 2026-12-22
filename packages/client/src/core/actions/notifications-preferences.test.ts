@@ -1,3 +1,4 @@
+import { coreActionSchemas } from "@noname/catalog";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_NOTIFICATION_PREFS_STATE } from "../login-state";
 
@@ -83,5 +84,19 @@ describe("saveNotificationPreferences action", () => {
       channels: CHANNELS,
       categories: CATEGORIES,
     });
+  });
+});
+
+describe("saveNotificationPreferences catalog schema", () => {
+  it("accepts and retains push, the trigger map and the timezone", () => {
+    const payload = {
+      channels: CHANNELS,
+      categories: CATEGORIES,
+      triggers: TRIGGERS,
+      timezone: "Europe/Paris",
+    };
+    const parsed = coreActionSchemas.saveNotificationPreferences.params.safeParse(payload);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data).toEqual(payload);
   });
 });

@@ -149,6 +149,27 @@ describe("AR-AA-NOTIFY review-request notification hook", () => {
     expect(swallowed.noteSwallowed).not.toHaveBeenCalled();
   });
 
+  it("sends in-app to an eligible reviewer without an email and skips the email channel", async () => {
+    const { notify, hook } = harness({
+      roster: [member({ userId: "admin-no-email", role: "admin", email: "" })],
+    });
+
+    await hook(EVENT);
+
+    expect(sentTo(notify)).toEqual(["admin-no-email:in_app"]);
+    expect(notify).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({
+        trigger: AGENT_REVIEW_REQUESTED_TRIGGER,
+        to: "",
+        userId: "admin-no-email",
+        channel: "in_app",
+        idempotencyKey: "agent-review-requested:request-1:admin-no-email:in_app",
+        variables: expect.objectContaining({ name: "User admin-no-email" }),
+      }),
+    );
+  });
+
   it("records a failed send and still attempts the remaining recipients and channels", async () => {
     const failure = new Error("provider down");
     let attempts = 0;

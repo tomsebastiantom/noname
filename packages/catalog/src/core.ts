@@ -564,12 +564,15 @@ export const coreActionSchemas = {
       channels: z.object({
         email: z.boolean(),
         sms: z.boolean(),
+        push: z.boolean(),
         in_app: z.boolean(),
       }),
       categories: z.object({
         marketing: z.boolean(),
         operational: z.boolean(),
       }),
+      triggers: z.record(z.string(), z.object({ enabled: z.boolean() })).optional(),
+      timezone: z.string().nullable().optional(),
     }),
     description: "Update signed-in user communication preferences",
   },

@@ -1,9 +1,9 @@
-import { hasPermission, PERMISSIONS, ROLE_PERMISSIONS } from "@noname/auth";
 import { AGENT_REVIEW_REQUESTED_TRIGGER } from "@noname/contracts";
 import {
   type AgentReviewRequestedHook,
   agentReviewNotifyVariables,
 } from "../domains/agent/review-notify";
+import { roleCanReviewAgents } from "../domains/agent/task-review-guard";
 import type { TeamUser } from "../domains/auth/ports";
 import { USER_STATE_ACTIVE } from "../domains/auth/scope/last-admin";
 import type { NotifyInput } from "../domains/notifications/ports";
@@ -20,7 +20,7 @@ import { noteSwallowed } from "../platform/swallowed";
 export interface AgentReviewNotifyDeps {
   notify: (orgId: string, input: NotifyInput) => Promise<unknown>;
   listTeamUsers: (orgId: string) => Promise<TeamUser[]>;
-  findRegisteredAgent?: (
+  findRegisteredAgent: (
     orgId: string,
     registeredAgentId: string,
   ) => Promise<{ ownerUserId: string | null } | null>;
@@ -28,15 +28,10 @@ export interface AgentReviewNotifyDeps {
 
 const REVIEW_CHANNELS = ["email", "in_app"] as const;
 
-function isActiveEmailHolder(user: TeamUser): boolean {
-  return user.state === USER_STATE_ACTIVE && user.email.trim().length > 0;
-}
-
 function isEligibleReviewer(user: TeamUser, ownerUserId: string | null): boolean {
-  if (!isActiveEmailHolder(user)) return false;
+  if (user.state !== USER_STATE_ACTIVE) return false;
   if (ownerUserId !== null && user.userId === ownerUserId) return true;
-  const rolePermissions = ROLE_PERMISSIONS[user.role] ?? [];
-  return hasPermission(rolePermissions, PERMISSIONS.AGENT_MANAGE);
+  return roleCanReviewAgents(user.role);
 }
 
 /**
@@ -73,7 +68,7 @@ export function createAgentReviewRequestedHook(
     }
 
     let ownerUserId: string | null = null;
-    if (event.registeredAgentId && deps.findRegisteredAgent) {
+    if (event.registeredAgentId) {
       try {
         ownerUserId =
           (await deps.findRegisteredAgent(event.orgId, event.registeredAgentId))?.ownerUserId ??
@@ -96,7 +91,10 @@ export function createAgentReviewRequestedHook(
         recipientName: recipient.displayName.trim() || recipient.email,
         requester: requesterLabel,
       });
-      for (const channel of REVIEW_CHANNELS) {
+      // In-app only needs the person; email needs an address. A reviewer with no email still
+      // receives the in-app item, and the email channel is simply not offered for them.
+      const channels = recipient.email.trim() ? REVIEW_CHANNELS : (["in_app"] as const);
+      for (const channel of channels) {
         try {
           await deps.notify(event.orgId, {
             trigger: AGENT_REVIEW_REQUESTED_TRIGGER,
@@ -104,8 +102,8 @@ export function createAgentReviewRequestedHook(
             userId: recipient.userId,
             variables,
             channel,
-            // One notification per request, recipient and channel; the route's request upsert
-            // keeps the same request id while this review stays open.
+            // Stable per request/recipient/channel. The route invokes this hook only when it
+            // opens a new request, so a re-request edits the open row without re-notifying.
             idempotencyKey: `agent-review-requested:${event.requestId}:${recipient.userId}:${channel}`,
           });
         } catch (cause) {

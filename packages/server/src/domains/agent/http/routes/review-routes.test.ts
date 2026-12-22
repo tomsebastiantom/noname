@@ -550,6 +550,51 @@ describe("AR-AA1 request-review and reviewer queue", () => {
     expect(noteSwallowed).toHaveBeenCalledWith("agent.review-notify", failure);
   });
 
+  it("updates an existing open request without notifying again", async () => {
+    const onReviewRequested = vi.fn(async () => {});
+    const existing = reviewRequest();
+    let current: ReturnType<typeof reviewRequest> | null = null;
+    const { routes, storage } = app({
+      onReviewRequested,
+      storage: {
+        findOpenReviewRequest: vi.fn(async () => current),
+        createReviewRequest: vi.fn(
+          async (
+            _org: string,
+            input: { runId: string; draftIds: string[]; requestedBy: string; note: string | null },
+          ) => {
+            current = existing;
+            return reviewRequest({
+              runId: input.runId,
+              draftIds: input.draftIds,
+              requestedBy: input.requestedBy,
+              note: input.note,
+            });
+          },
+        ),
+      },
+    });
+    const first = await routes.request(`/runs/${RUN_ID}/request-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ note: "first note" }),
+    });
+    expect(first.status).toBe(200);
+    expect(onReviewRequested).toHaveBeenCalledTimes(1);
+
+    const second = await routes.request(`/runs/${RUN_ID}/request-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ note: "updated note" }),
+    });
+    expect(second.status).toBe(200);
+    const body = (await second.json()) as { data: { id: string; note: string } };
+    expect(body.data).toMatchObject({ id: existing.id, note: "updated note" });
+    expect(storage.findOpenReviewRequest).toHaveBeenCalledWith("org-1", RUN_ID);
+    expect(storage.createReviewRequest).toHaveBeenCalledTimes(2);
+    expect(onReviewRequested).toHaveBeenCalledTimes(1);
+  });
+
   it("does not notify when the review request is rejected", async () => {
     const onReviewRequested = vi.fn(async () => {});
     const { routes } = app({ onReviewRequested });
