@@ -93,13 +93,29 @@ Coordinator shared-DB apply: `pnpm --filter @noname/server db:migrate` exit 0; d
 independently reran on main: `pnpm check:contracts` exit 0 (`wire-named interfaces: 0 (baseline 18)`),
 `pnpm check` exit 0 (0 errors, 7 warnings).
 
-### L82 — AR-AA-NOTIFY (building)
+### L82 — AR-AA-NOTIFY (merged/verified; email live env-blocked)
 
-Lane L82 in `C:\Workspace\noname-lane-L62`, branch `lane/L82` from L81 tip `f5aa7b21`, owner
-`lane-aa3`. Implements email + in-app `agent-review-requested` notifications (existing
-notifications service; eligible = `AGENT_MANAGE` staff + registered agent owner, requester
-excluded; per-user trigger preference; no per-user admin override), a per-user Account →
-Preferences toggle, and an admin-account preferences link. Coordinator witness pending.
+Lane L82 merged `0e599459` (tag `l82-merged`; impl `6a872bf3`, review fix `31ff1024`, docs
+`487a5576`/`50695a6d`). Standards PASS; Spec initially FAIL on in-app re-request duplication and a
+misleading reseed instruction, then PASS after fixes: request-review pre-reads
+`findOpenReviewRequest` and only calls the hook when it opens a new request (re-request upserts
+without re-notifying), force-seed `pnpm seed:demo --force` documented, `admin_account` republish
+required, seeded operational category asserted, catalog action params include triggers/timezone/push,
+shared `roleCanReviewAgents`, required registry lookup, in-app without email. Post-merge fix
+`71dca580`: extracted `composition/agent-hooks.ts` to keep bootstrap at 980 lines (ratchet 985) and
+hardened Windows temp cleanup (EPERM catch after retries in test fixtures). Full `pnpm verify` on
+merged tree: 1036 files passed / 28 skipped; 7137 tests passed / 127 skipped; check:contracts 0;
+biome 0 errors / 7 pre-existing warnings (`.dsh/scratch/cleanup-notify-verify2.log`).
+Shared DB migrated 0021; seed `pnpm seed:demo --force` published `notification_email` template
+`agent-review-requested` (operational, channels.in_app); republished `admin_account` panel
+(revision 4). Live walk in `docs/2026-12-21/WALK-CLEANUP-NOTIFY.md`: editor run `712d6307`
+review request created 2 admin in-app items + 2 queued email rows, requester excluded; admin1
+toggled trigger off, new run `6a21a0ea` request notified only admin2 (admin1 remained at 1 item);
+same-open re-request kept counts unchanged; admin1 restored trigger on. Email rows failed at the
+worker with `No comms credentials configured for org (resend)` — environment-blocked; in-app
+delivery live-verified. Residuals: in-app storage-level idempotency/concurrent first-open race,
+email-less roster path unreachable from ZITADEL listing, RFC copy “Review requested” vs “Drafts
+ready for review”, no per-user admin override (owner decision).
 
 > **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
 > docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at

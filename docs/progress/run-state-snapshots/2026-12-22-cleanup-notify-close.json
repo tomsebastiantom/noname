@@ -1,0 +1,49 @@
+﻿{
+    "runId":  "2026-12-21-cleanup-notify",
+    "generation":  1,
+    "state":  "complete",
+    "round":  2,
+    "base":  "71dca580",
+    "startedAt":  "2026-12-22T03:42:39.3138647Z",
+    "heartbeatAt":  "2026-12-22T05:46:00.6483025Z",
+    "contract":  "docs/AGENT-OPERATING-CONTRACT.md",
+    "plan":  "docs/2026-12-21/LANE-PLAN-APPROVAL-AUTHORITY.md",
+    "gate":  "pnpm verify",
+    "ui":  "DSH sidebar live walk on merged head",
+    "walkDir":  "docs/2026-12-21/WALK-AR-AA.md",
+    "lanes":  {
+                  "L81":  {
+                              "task":  "CLEAN-VERIFY + CLEAN-LEGACY",
+                              "branch":  "lane/L81",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "verified",
+                              "revision":  "63b1b31f",
+                              "merged":  "47343e03",
+                              "gate":  "full verify 1032 files/7113 tests; check:contracts 0; biome 0 errors; embedded PG migration 10/10"
+                          },
+                  "L82":  {
+                              "task":  "AR-AA-NOTIFY email+in-app review notifications + per-user preference UI",
+                              "branch":  "lane/L82",
+                              "worktree":  "C:\\Workspace\\noname-lane-L62",
+                              "status":  "verified-in-app-email-env-blocked",
+                              "base":  "f5aa7b21",
+                              "owner":  "lane-aa3",
+                              "merged":  "0e599459",
+                              "fix":  "71dca580",
+                              "walk":  "WALK-CLEANUP-NOTIFY: request review gave 2 admin in-app items + 2 queued email rows, requester excluded; admin1 off blocked new item while admin2 got one; re-request no duplicate; email failed no Resend creds (env)",
+                              "gate":  "full verify 1036 files/7137 tests; check:contracts 0; biome 0 errors; L82 tests 97; seed force; live walk",
+                              "revision":  "50695a6d"
+                          }
+              },
+    "locks":  {
+
+              },
+    "queue":  [
+
+              ],
+    "heavy":  [
+
+              ],
+    "closure":  "Cleanup + AR-AA-NOTIFY complete: L81 merged 47343e03 (check:contracts 0, biome 0 errors, drop legacy agent_approvals migration 0021) and L82 merged 0e599459 + 71dca580; full pnpm verify 1036 files/7137 tests; forced seed + admin_account republish; per-user email+in-app review notifications live in-app; email env-blocked no Resend credentials; snapshot docs/progress/run-state-snapshots/2026-12-22-cleanup-notify-close.json",
+    "lastGate":  "L82 merged 0e599459 + fix 71dca580: full pnpm verify 1036 files/7137 tests green; check:contracts 0; biome 0; seed force; live walk in-app verified, email env-blocked no Resend creds"
+}
