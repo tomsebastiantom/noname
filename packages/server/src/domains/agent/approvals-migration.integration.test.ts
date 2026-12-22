@@ -157,7 +157,7 @@ describe.skipIf(!adminUrl)(
           // copies the legacy rows into items and then 0021 drops the old table.
           await migrate(db, { migrationsFolder: MIGRATIONS });
         } finally {
-          fs.rmSync(prefix, { recursive: true, force: true });
+          fs.rmSync(prefix, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
         }
 
         const legacyTable = await client.unsafe(

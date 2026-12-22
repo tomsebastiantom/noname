@@ -61,7 +61,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 function provisioner(overrides: { now?: () => number; maxKeyAgeDays?: number } = {}) {
