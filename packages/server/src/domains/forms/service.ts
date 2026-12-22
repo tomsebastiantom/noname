@@ -36,7 +36,7 @@ import {
   FORM_VERSION_DOCUMENT_TYPE,
   type FormDTO,
   type FormListCursorPosition,
-  type FormListPageRequest,
+  type FormListPageQuery,
   type FormSnapshot,
   type FormsService,
   type FormsStorage,
@@ -273,7 +273,7 @@ export function createFormsService(deps: {
   }
 
   return {
-    async list(orgId, pageRequest: FormListPageRequest) {
+    async list(orgId, pageRequest: FormListPageQuery) {
       const position =
         pageRequest.position === null ? null : assertFormListCursorPosition(pageRequest.position);
       const rows = await storage.listFormRows(orgId, {

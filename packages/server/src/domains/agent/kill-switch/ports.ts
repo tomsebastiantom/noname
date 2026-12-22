@@ -1,4 +1,4 @@
-import type { AgentKillSwitchPageRequest } from "../pagination";
+import type { AgentKillSwitchPageQuery } from "../pagination";
 
 /**
  * Kill switches: the per-tenant and per-agent stop (F2, RFC-AGENTIC-OPERATING-LAYER §3 rule 4).
@@ -51,7 +51,7 @@ export interface AgentKillSwitchStorage {
   /** At most `limit + 1` rows in `scope ASC, createdAt ASC, id ASC` order, strictly after `page.position`. */
   listKillSwitches(
     orgId: string,
-    page: AgentKillSwitchPageRequest,
+    page: AgentKillSwitchPageQuery,
   ): Promise<AgentKillSwitchListRow[]>;
   /**
    * Enabled stops relevant to a bounded page of registered agent ids: the tenant row (if enabled)

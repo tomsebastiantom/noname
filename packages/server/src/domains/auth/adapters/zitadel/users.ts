@@ -21,7 +21,7 @@ interface ZitadelUserRow {
   };
 }
 
-interface ListUsersResponse {
+interface ListUsersResult {
   result?: ZitadelUserRow[];
   /** ZITADEL v2 list responses may carry the full count; used only to stop early, never as a cap. */
   details?: { totalResult?: string | number };
@@ -170,7 +170,7 @@ export async function listOrgUsers(orgId: string): Promise<OrgUserSummary[]> {
   const rows: ZitadelUserRow[] = [];
   let previousPage: string | null = null;
   for (let page = 0; ; page += 1) {
-    const body = await v2Request<ListUsersResponse>(orgId, "POST", "/users", {
+    const body = await v2Request<ListUsersResult>(orgId, "POST", "/users", {
       queries: [],
       limit: USER_PAGE_SIZE,
       offset: page * USER_PAGE_SIZE,

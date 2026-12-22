@@ -5,16 +5,16 @@ import {
   type ModelAttemptContext,
   type ModelAttemptOutcome,
   type ModelCallErrorInfo,
-  type ModelCallRequest,
+  type ModelCallInput,
   type ModelGateway,
   ModelGatewayError,
+  type ModelOutput,
   type ModelProviderName,
-  type ModelResponse,
   type ModelTarget,
   type ModelTransport,
   ModelTransportError,
   type TokenUsage,
-  type TransportRequest,
+  type TransportInput,
 } from "./types";
 import { normalizeProviderUsage, sumUsage } from "./usage";
 
@@ -95,7 +95,7 @@ export function parseModelSpec(spec: string): { provider: ModelProviderName; mod
   return { provider, model: model.trim() };
 }
 
-function modelTargets(request: ModelCallRequest, config: ModelGatewayConfig): ModelTarget[] {
+function modelTargets(request: ModelCallInput, config: ModelGatewayConfig): ModelTarget[] {
   const allowed = new Set(config.allowedModels.map((entry) => entry.trim()));
   const specs = [request.modelSpec?.trim() || config.defaultModel];
   for (const fallback of request.fallbackSpecs ?? []) {
@@ -236,11 +236,11 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
     target: ModelTarget;
     spec: string;
     apiKey: string;
-    request: ModelCallRequest;
+    request: ModelCallInput;
     attempt: number;
     deadlineAt: number | undefined;
   }): Promise<{
-    response: ModelResponse["message"];
+    response: ModelOutput["message"];
     finishReason: string;
     rawFinishReason?: string;
     usage: TokenUsage;
@@ -277,7 +277,7 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
     // Do not keep the process alive just for a provider timeout.
     timer.unref?.();
 
-    const transportRequest: TransportRequest = {
+    const transportRequest: TransportInput = {
       provider: target.provider,
       model: target.model,
       apiKey: input.apiKey,
@@ -363,7 +363,7 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
   }
 
   return {
-    async generate(request: ModelCallRequest): Promise<ModelResponse> {
+    async generate(request: ModelCallInput): Promise<ModelOutput> {
       const targets = modelTargets(request, config);
       const deadlineAt =
         request.deadlineAt ??

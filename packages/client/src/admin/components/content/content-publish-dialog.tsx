@@ -14,7 +14,7 @@ import {
 import type { ContentEntryAdminLabels } from "./content-entry-types";
 import { ContentModal } from "./content-modal";
 
-export interface PublishRequest {
+export interface PublishInput {
   locales?: string[];
   all?: boolean;
   shared?: boolean;
@@ -28,7 +28,7 @@ export interface ContentPublishDialogProps {
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onPublish: (request: PublishRequest) => void;
+  onPublish: (request: PublishInput) => void;
 }
 
 function localeOptionLabel(locale: string): string {

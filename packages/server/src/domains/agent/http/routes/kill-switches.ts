@@ -23,7 +23,7 @@ import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentKillSwitchService } from "../../kill-switch/service";
 import {
   AGENT_KILL_SWITCHES_CURSOR_KIND,
-  type AgentKillSwitchPageRequest,
+  type AgentKillSwitchPageQuery,
   agentCursorCodec,
   agentKillSwitchesFingerprint,
   assertAgentKillSwitchCursorPosition,
@@ -68,7 +68,7 @@ export function registerAgentKillSwitchRoutes(
         issue?.message ?? "Invalid agent kill switches query",
       );
     }
-    let pageRequest: AgentKillSwitchPageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: AgentKillSwitchPageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       const request = parsePageRequest<CursorPosition>(c, {
         codec: deps.cursorCodec ?? agentCursorCodec(),

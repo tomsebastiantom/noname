@@ -4,7 +4,7 @@ import {
   WEBHOOK_DELIVERIES_CURSOR_KIND,
   WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
   type WebhookListCursorPosition,
-  type WebhookListPageRequest,
+  type WebhookListPageQuery,
   webhookListFingerprint,
 } from "./pagination";
 import { createWebhooksService } from "./service";
@@ -25,7 +25,7 @@ const S2 = "00000000-0000-4000-8000-000000000012";
 
 function sliceRows<T extends { id: string; cursorCreatedAt: string }>(
   rows: T[],
-  page: WebhookListPageRequest,
+  page: WebhookListPageQuery,
 ): T[] {
   const sorted = [...rows].sort((left, right) => {
     if (left.cursorCreatedAt !== right.cursorCreatedAt) {
@@ -71,7 +71,7 @@ describe("webhook list cursor pages", () => {
     ];
     const service = createWebhooksService({
       storage: {
-        listOutboundDeliveries: (_orgId: string, page: WebhookListPageRequest) =>
+        listOutboundDeliveries: (_orgId: string, page: WebhookListPageQuery) =>
           Promise.resolve(sliceRows(rows, page)),
       } as never,
       outboundQueue: {} as never,
@@ -136,7 +136,7 @@ describe("webhook list cursor pages", () => {
     ];
     const service = createWebhooksService({
       storage: {
-        listSubscriptions: (_orgId: string, page: WebhookListPageRequest) =>
+        listSubscriptions: (_orgId: string, page: WebhookListPageQuery) =>
           Promise.resolve(sliceRows(rows, page)),
       } as never,
       outboundQueue: {} as never,

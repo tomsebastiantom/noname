@@ -15,7 +15,7 @@ import {
  */
 export type WebhookListCursorPosition = readonly [at: string, id: string];
 
-export interface WebhookListPageRequest {
+export interface WebhookListPageQuery {
   limit: number;
   position: WebhookListCursorPosition | null;
 }

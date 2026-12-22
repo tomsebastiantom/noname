@@ -52,7 +52,7 @@ export interface StateMachineInstancePage {
  */
 export type StateMachineInstanceCursorPosition = readonly [sortAtMicros: string, id: string];
 
-export interface StateMachineInstancePageRequest {
+export interface StateMachineInstancePageQuery {
   /** The effective page size after endpoint capping. */
   limit: number;
   /** Decoded keyset position; raw ciphertext never reaches a store. */
@@ -75,7 +75,7 @@ export interface StateMachineInstanceCursorRow extends StateMachineInstanceDTO {
 /** A self-contained position in the definition list order `name ASC, version ASC`. */
 export type StateMachineDefinitionCursorPosition = readonly [name: string, version: number];
 
-export interface StateMachineDefinitionPageRequest {
+export interface StateMachineDefinitionPageQuery {
   limit: number;
   position: StateMachineDefinitionCursorPosition | null;
 }
@@ -152,7 +152,7 @@ export interface StateMachineStorage {
    */
   listDefinitions(
     orgId: string,
-    page: StateMachineDefinitionPageRequest,
+    page: StateMachineDefinitionPageQuery,
   ): Promise<StateMachineDefinition[]>;
 
   createInstance(
@@ -178,7 +178,7 @@ export interface StateMachineStorage {
   listInstancePage(
     orgId: string,
     scope: StateMachineInstanceListScope,
-    page: StateMachineInstancePageRequest,
+    page: StateMachineInstancePageQuery,
   ): Promise<StateMachineInstanceCursorRow[]>;
   /**
    * Filtered search ordered by the selected context date (or `createdAt`) DESC, id DESC. The
@@ -187,7 +187,7 @@ export interface StateMachineStorage {
   searchInstances(
     orgId: string,
     query: StateMachineInstanceSearchFilter,
-    page: StateMachineInstancePageRequest,
+    page: StateMachineInstancePageQuery,
   ): Promise<StateMachineInstanceCursorRow[]>;
 
   logTransition(
@@ -247,7 +247,7 @@ export interface StateMachineRuntime {
   define(orgId: string, definition: StateMachineDefinition): Promise<StateMachineDefinition>;
   listDefinitions(
     orgId: string,
-    page: StateMachineDefinitionPageRequest,
+    page: StateMachineDefinitionPageQuery,
   ): Promise<CursorPage<StateMachineDefinition>>;
   start(
     orgId: string,
@@ -264,7 +264,7 @@ export interface StateMachineRuntime {
   listInstances(
     orgId: string,
     scope: StateMachineInstanceListScope,
-    page: StateMachineInstancePageRequest,
+    page: StateMachineInstancePageQuery,
   ): Promise<CursorPage<StateMachineInstanceDTO>>;
   searchInstances(
     orgId: string,

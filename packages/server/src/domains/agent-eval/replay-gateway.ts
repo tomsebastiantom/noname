@@ -1,9 +1,9 @@
 import type {
   CanonicalMessage,
   CanonicalPart,
-  ModelCallRequest,
+  ModelCallInput,
   ModelGateway,
-  ModelResponse,
+  ModelOutput,
   TokenUsage,
 } from "../agent/native/types";
 import { scriptForCatalogueType, slugFromPrompt } from "../agent/tool-definitions/mock-script";
@@ -85,7 +85,7 @@ export function createReplayGateway(
   const model = input.fixture.transcript?.model ?? "fixture-replay";
   let index = 0;
   return {
-    async generate(request: ModelCallRequest): Promise<ModelResponse> {
+    async generate(request: ModelCallInput): Promise<ModelOutput> {
       const startedAt = Date.now();
       const turn: ReplayTurn = turns[index] ?? { text: "The run completed.", finishReason: "stop" };
       index += 1;

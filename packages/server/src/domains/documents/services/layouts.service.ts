@@ -15,13 +15,13 @@ import type {
   DocumentOpLog,
   DocumentRowStore,
   DocumentVersionHistory,
-  DocumentVersionPageRequest,
+  DocumentVersionPageQuery,
   LayoutCursorPosition,
   LayoutDocumentService,
   LayoutDTO,
   LayoutFilters,
   LayoutListFilter,
-  LayoutListPageRequest,
+  LayoutListPageQuery,
   LayoutListStore,
   ResolvedLayout,
 } from "../../../kernel/documents/ports";
@@ -319,7 +319,7 @@ export function createLayoutService(
     },
 
     /** What was live, and when (SRV-CX-03): one standard cursor page. */
-    async listVersions(orgId: string, id: string, page: DocumentVersionPageRequest) {
+    async listVersions(orgId: string, id: string, page: DocumentVersionPageQuery) {
       await requireLayoutDocument(storage, id, orgId);
       const rows = await storage.listVersions(orgId, id, page);
       return pageFromRows(rows, page.limit, (row) => [row.cursorPublishedAt, row.id] as const, {
@@ -335,7 +335,7 @@ export function createLayoutService(
       return storage.versionAt(orgId, id, at);
     },
 
-    async list(orgId, filters: LayoutFilters, page: LayoutListPageRequest) {
+    async list(orgId, filters: LayoutFilters, page: LayoutListPageQuery) {
       const normalized = normalizeLayoutFilters(filters);
       const rows = await storage.listLayoutRows(orgId, normalized, page);
       const built = pageFromRows(rows, page.limit, (row) => [row.key, row.id] as const, {

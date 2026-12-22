@@ -1,7 +1,7 @@
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { NotFoundError, StorageError } from "../../../kernel/errors/domain-error";
-import type { WebhookListPageRequest } from "../pagination";
+import type { WebhookListPageQuery } from "../pagination";
 import type { WebhookOutboundDeliveryDTO, WebhookSubscriptionDTO } from "../ports";
 
 import { webhookOutboundDeliveries, webhookSubscriptions } from "../schema";
@@ -47,7 +47,7 @@ export interface WebhooksStorage {
   /** At most `limit + 1` rows in `createdAt DESC, id DESC` order, keyset after `position`. */
   listSubscriptions(
     orgId: string,
-    page: WebhookListPageRequest,
+    page: WebhookListPageQuery,
   ): Promise<WebhookSubscriptionListRow[]>;
   findSubscription(orgId: string, id: string): Promise<WebhookSubscriptionRow | null>;
   insertSubscription(
@@ -99,7 +99,7 @@ export interface WebhooksStorage {
   /** At most `limit + 1` rows in `createdAt DESC, id DESC` order, keyset after `position`. */
   listOutboundDeliveries(
     orgId: string,
-    page: WebhookListPageRequest,
+    page: WebhookListPageQuery,
   ): Promise<WebhookOutboundDeliveryListRow[]>;
   /** Exact failed outbound-delivery count for one org (admin overview attention). */
   countFailedOutboundDeliveries(orgId: string): Promise<number>;

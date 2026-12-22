@@ -500,7 +500,7 @@ export function parsePageQuery(c: Pick<Context, "req">, options: PageQueryOption
 
 export interface PageRequestOptions extends PageBuilderOptions, PageQueryConfig {}
 
-export interface PageRequest<TPosition extends CursorPosition = CursorPosition> {
+export interface PageWindow<TPosition extends CursorPosition = CursorPosition> {
   limit: number;
   maxLimit: number;
   capped: boolean;
@@ -516,7 +516,7 @@ export interface PageRequest<TPosition extends CursorPosition = CursorPosition> 
 export function parsePageRequest<TPosition extends CursorPosition = CursorPosition>(
   c: Pick<Context, "req">,
   options: PageRequestOptions,
-): PageRequest<TPosition> {
+): PageWindow<TPosition> {
   const query = parsePageQuery(c, options);
   const position =
     query.cursor === null

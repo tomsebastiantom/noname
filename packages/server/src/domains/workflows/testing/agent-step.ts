@@ -5,8 +5,8 @@ import type {
   AgentChildTerminalOutcomeCode,
   AgentStepChild,
   AgentStepHandler,
-  AgentStepSettleRequest,
-  AgentStepStartRequest,
+  AgentStepSettleInput,
+  AgentStepStartInput,
 } from "../ports";
 
 /** Test-fixture failure (not a production error path); kept out of the raw-Error ratchet by type. */
@@ -104,7 +104,7 @@ export function createFakeAgentStep(): FakeAgentStep {
   const startFailures: FakeStartFailure[] = [];
   const settleFailures: unknown[] = [];
 
-  function ensureChild(request: AgentStepStartRequest): FakeAgentChild {
+  function ensureChild(request: AgentStepStartInput): FakeAgentChild {
     const existing = children.get(request.childRunId);
     if (existing) return existing;
     const child: FakeAgentChild = {
@@ -147,7 +147,7 @@ export function createFakeAgentStep(): FakeAgentStep {
   }
 
   const handler: AgentStepHandler = {
-    async start(request: AgentStepStartRequest): Promise<AgentStepChild> {
+    async start(request: AgentStepStartInput): Promise<AgentStepChild> {
       const failure = startFailures.shift();
       if (failure) {
         if (failure.afterCreate) ensureChild(request);
@@ -165,7 +165,7 @@ export function createFakeAgentStep(): FakeAgentStep {
       return project(ensureChild(request));
     },
 
-    async settle(request: AgentStepSettleRequest): Promise<AgentStepChild> {
+    async settle(request: AgentStepSettleInput): Promise<AgentStepChild> {
       const failure = settleFailures.shift();
       if (failure !== undefined) throw failure;
       const child = children.get(request.childRunId);

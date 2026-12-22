@@ -96,7 +96,7 @@ export interface ModelTarget {
   spec: string;
 }
 
-export interface ModelCallRequest {
+export interface ModelCallInput {
   orgId: string;
   /** Requested `provider/model`; the gateway validates it against its allowlist. */
   modelSpec?: string;
@@ -165,7 +165,7 @@ export interface ModelCallErrorInfo {
   reachedModel?: boolean;
 }
 
-export interface ModelResponse {
+export interface ModelOutput {
   provider: ModelProviderName;
   model: string;
   spec: string;
@@ -181,7 +181,7 @@ export interface ModelResponse {
 }
 
 export interface ModelGateway {
-  generate(request: ModelCallRequest): Promise<ModelResponse>;
+  generate(request: ModelCallInput): Promise<ModelOutput>;
 }
 
 /** Typed gateway failure. The message never contains credentials or raw provider payloads. */
@@ -207,7 +207,7 @@ export class ModelTransportError extends Error {
   }
 }
 
-export interface TransportRequest {
+export interface TransportInput {
   provider: ModelProviderName;
   model: string;
   apiKey: string;
@@ -220,7 +220,7 @@ export interface TransportRequest {
   abortSignal?: AbortSignal;
 }
 
-export interface TransportResponse {
+export interface TransportOutput {
   /** Assistant content; tool calls are included in `message` as `tool_call` parts. */
   message: CanonicalMessage;
   finishReason: string;
@@ -232,7 +232,7 @@ export interface TransportResponse {
 }
 
 export interface ModelTransport {
-  generate(request: TransportRequest): Promise<TransportResponse>;
+  generate(request: TransportInput): Promise<TransportOutput>;
 }
 
 /** What a loop span close records; the concrete tracer maps this to the E1 trace store. */

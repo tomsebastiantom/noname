@@ -3,7 +3,7 @@ import type { CursorPage } from "@noname/contracts";
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
 import type { TraceContext } from "../traces";
 import type { CanonicalMessage } from "./native/types";
-import type { AgentListPageRequest } from "./pagination";
+import type { AgentListPageQuery } from "./pagination";
 
 export interface TaskAuditRecord {
   actorType: ActorType;
@@ -268,7 +268,7 @@ export interface AgentTaskStorage {
   list(
     orgId: string,
     filters: AgentTaskFilters | undefined,
-    page: AgentListPageRequest,
+    page: AgentListPageQuery,
   ): Promise<AgentTaskListRow[]>;
   update(orgId: string, id: string, patch: Partial<AgentTaskDTO>): Promise<AgentTaskDTO>;
   /**
@@ -365,7 +365,7 @@ export interface AgentTaskStorage {
   listToolApprovals(
     orgId: string,
     taskId: string,
-    page: AgentListPageRequest,
+    page: AgentListPageQuery,
   ): Promise<ToolApprovalListRow[]>;
   /** A run's open review request, if any. */
   findOpenReviewRequest(orgId: string, runId: string): Promise<AgentReviewRequestDTO | null>;
@@ -385,7 +385,7 @@ export interface AgentService {
   list(
     orgId: string,
     filters: AgentTaskFilters,
-    page: AgentListPageRequest,
+    page: AgentListPageQuery,
   ): Promise<CursorPage<AgentTaskDTO>>;
   get(orgId: string, id: string): Promise<AgentTaskDTO | null>;
   approve(orgId: string, id: string, audit?: WriteAudit): Promise<AgentTaskDTO>;

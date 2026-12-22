@@ -102,7 +102,7 @@ export interface TracePayloadRef {
 }
 
 /** The payload columns as an observation carries them. Large content is replaced by a marker. */
-export interface TracePayload {
+export interface TraceContent {
   /** Inline JSON, `"null"`, or a small `_trace_omitted` marker. Never a blob. */
   inlineJson: string;
   ref: TracePayloadRef | null;
@@ -233,8 +233,8 @@ export interface TraceObservation {
   toolName: string | null;
   toolVersion: string | null;
   toolCallId: string | null;
-  args: TracePayload;
-  result: TracePayload;
+  args: TraceContent;
+  result: TraceContent;
   error: TraceSpanError | null;
   capabilityId: string | null;
   grantId: string | null;

@@ -40,7 +40,7 @@ export interface LoginResult {
   displayName: string | null;
 }
 
-export interface LoginResponse {
+export interface LoginFlowResult {
   accessToken?: string;
   expiresIn?: number;
   mfaRequired?: boolean;
@@ -294,7 +294,7 @@ export interface TeamUserState {
 }
 
 export interface IdentityService {
-  login(input: LoginCredentials): Promise<LoginResponse>;
+  login(input: LoginCredentials): Promise<LoginFlowResult>;
   verifyMfa(input: MfaVerifyInput): Promise<LoginResult>;
   startTotpEnrollment(input: {
     userId: string;

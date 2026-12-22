@@ -11,8 +11,8 @@ import {
   type ModelToolDescriptor,
   type ModelTransport,
   ModelTransportError,
-  type TransportRequest,
-  type TransportResponse,
+  type TransportInput,
+  type TransportOutput,
 } from "../types";
 
 /**
@@ -194,7 +194,7 @@ function responseMessageOf(content: readonly unknown[]): CanonicalMessage {
 export interface AiSdkStepOptions {
   /** A real provider model or an `ai/test` mock. */
   model: Parameters<typeof generateText>[0]["model"];
-  request: TransportRequest;
+  request: TransportInput;
 }
 
 /**
@@ -202,7 +202,7 @@ export interface AiSdkStepOptions {
  * tests can pass an `ai/test` mock model and assert the exact call settings (no retries, no tool
  * execution) and canonical mapping without a network or credentials.
  */
-export async function runAiSdkStep(input: AiSdkStepOptions): Promise<TransportResponse> {
+export async function runAiSdkStep(input: AiSdkStepOptions): Promise<TransportOutput> {
   const prompt = toAiSdkPrompt(input.request.messages);
   const tools = toAiSdkTools(input.request.tools);
   const result = await generateText({
@@ -367,7 +367,7 @@ export function createAiSdkTransport(
   options: { fetch?: AiSdkFetch; baseURL?: string | null } = {},
 ): ModelTransport {
   return {
-    async generate(request: TransportRequest): Promise<TransportResponse> {
+    async generate(request: TransportInput): Promise<TransportOutput> {
       try {
         const model = createProviderModel(
           request.provider,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PreviewSessionPayload } from "./token";
+import type { PreviewSessionClaims } from "./token";
 import {
   canonicalLocale,
   canonicalSnapshotId,
@@ -17,7 +17,7 @@ import {
 
 const SNAPSHOT = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
 
-function session(overrides: Partial<PreviewSessionPayload> = {}): PreviewSessionPayload {
+function session(overrides: Partial<PreviewSessionClaims> = {}): PreviewSessionClaims {
   return {
     orgId: "org-1",
     environment: "preview",
@@ -32,7 +32,7 @@ function session(overrides: Partial<PreviewSessionPayload> = {}): PreviewSession
 
 function resolve(
   input: Partial<Parameters<typeof resolvePreviewRequest>[0]> & {
-    session?: PreviewSessionPayload | null;
+    session?: PreviewSessionClaims | null;
   } = {},
 ) {
   return resolvePreviewRequest({

@@ -80,7 +80,7 @@ type CommerceCatalog = {
   ): Promise<Array<{ data: Record<string, unknown>; status?: string }>>;
 };
 
-export interface CheckoutSessionRequest {
+export interface CheckoutSessionCommand {
   orgId: string;
   integrationId: string;
   amount: number;
@@ -97,7 +97,7 @@ export interface CheckoutSessionResult {
 
 export interface CheckoutProviderAdapter {
   createSession(
-    request: CheckoutSessionRequest,
+    request: CheckoutSessionCommand,
     integrations: CommerceIntegrations,
   ): Promise<CheckoutSessionResult>;
 }
@@ -131,7 +131,7 @@ export function createCheckoutProviderRegistry(
   );
 }
 
-export interface RefundRequest {
+export interface RefundCommand {
   orgId: string;
   integrationId: string;
   /** Provider payment reference to refund against (Stripe: the payment intent). */
@@ -150,7 +150,7 @@ export interface RefundResult {
 }
 
 export interface RefundProviderAdapter {
-  createRefund(request: RefundRequest, integrations: CommerceIntegrations): Promise<RefundResult>;
+  createRefund(request: RefundCommand, integrations: CommerceIntegrations): Promise<RefundResult>;
 }
 
 export function createStripeRefundAdapter(): RefundProviderAdapter {
@@ -778,7 +778,7 @@ function readOrderSnapshot(value: unknown): CheckoutSnapshot | null {
   return read.ok ? read.snapshot : null;
 }
 
-function _encodeStripeCheckoutForm(request: CheckoutSessionRequest): string {
+function _encodeStripeCheckoutForm(request: CheckoutSessionCommand): string {
   const values = new URLSearchParams({
     mode: "payment",
     success_url: request.metadata.successUrl ?? "",

@@ -15,7 +15,7 @@ import {
  */
 export type EvidenceCursorPosition = readonly [at: string, id: string];
 
-export interface EvidencePageRequest {
+export interface EvidencePageQuery {
   limit: number;
   position: EvidenceCursorPosition | null;
 }

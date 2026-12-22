@@ -25,7 +25,7 @@ import {
 import type {
   WorkflowTokenListCursorPosition,
   WorkflowTokenListRow,
-  WorkflowTokenPageRequest,
+  WorkflowTokenPageQuery,
   WorkflowTokenRecord,
   WorkflowTokenStore,
 } from "./token-store";
@@ -81,7 +81,7 @@ export interface WorkflowTokenService {
     required: { scope: WorkflowTokenScope; claimedOrgId?: string | null },
   ): Promise<WorkflowTokenAuthorization>;
   /** One cursor page of this tenant's tokens, newest first (`createdAt DESC, id DESC`). */
-  list(orgId: string, page: WorkflowTokenPageRequest): Promise<CursorPage<WorkflowTokenListRow>>;
+  list(orgId: string, page: WorkflowTokenPageQuery): Promise<CursorPage<WorkflowTokenListRow>>;
   /** Idempotent; null means "no such token in this tenant". */
   revoke(orgId: string, id: string): Promise<WorkflowTokenRecord | null>;
 }

@@ -5,10 +5,10 @@ import { type AgentLoopOptions, type LoopBudget, type LoopTool, runAgentLoop } f
 import {
   type ModelAttemptOutcome,
   type ModelCallErrorInfo,
-  type ModelCallRequest,
+  type ModelCallInput,
   type ModelGateway,
   ModelGatewayError,
-  type ModelResponse,
+  type ModelOutput,
   type TokenUsage,
 } from "./types";
 import { emptyUsage, normalizeProviderUsage } from "./usage";
@@ -32,7 +32,7 @@ function usageOf(partial: Partial<TokenUsage> = {}): TokenUsage {
 }
 
 function responseMessage(attempt: FakeAttempt) {
-  const parts: ModelResponse["message"]["content"] = [];
+  const parts: ModelOutput["message"]["content"] = [];
   for (const thought of attempt.reasoning ?? []) {
     parts.push({
       type: "reasoning",
@@ -59,9 +59,9 @@ function responseMessage(attempt: FakeAttempt) {
  */
 function scriptedGateway(
   script: FakeAttempt[][],
-): ModelGateway & { requests: ModelCallRequest[]; attempts: ModelAttemptOutcome[] } {
+): ModelGateway & { requests: ModelCallInput[]; attempts: ModelAttemptOutcome[] } {
   let call = 0;
-  const requests: ModelCallRequest[] = [];
+  const requests: ModelCallInput[] = [];
   const attempts: ModelAttemptOutcome[] = [];
   return {
     requests,
@@ -772,7 +772,7 @@ describe("AR-C1 native loop", () => {
     let cancelled = false;
     const gateway: ModelGateway = {
       async generate(request) {
-        return new Promise<ModelResponse>((_resolve, reject) => {
+        return new Promise<ModelOutput>((_resolve, reject) => {
           const onAbort = () =>
             reject(
               new ModelGatewayError(

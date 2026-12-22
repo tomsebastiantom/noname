@@ -14,7 +14,7 @@ export interface AuthorizationRow {
   roles?: AuthorizationRole[];
 }
 
-interface ListAuthorizationsResponse {
+interface ListAuthorizationsResult {
   authorizations?: AuthorizationRow[];
 }
 
@@ -30,7 +30,7 @@ export async function listProjectAuthorizations(
   const rows: AuthorizationRow[] = [];
   let previousPage: string | null = null;
   for (let offset = 0; ; offset += 1000) {
-    const body = await connectRequest<ListAuthorizationsResponse>(
+    const body = await connectRequest<ListAuthorizationsResult>(
       orgId,
       `${AUTH_SERVICE}/ListAuthorizations`,
       {

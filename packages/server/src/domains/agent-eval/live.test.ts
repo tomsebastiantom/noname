@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  type ModelCallRequest,
+  type ModelCallInput,
   type ModelGateway,
   ModelGatewayError,
-  type ModelResponse,
+  type ModelOutput,
 } from "../agent/native/types";
 import { normalizeProviderUsage } from "../agent/native/usage";
 import { FIRST_SLICE_SUITE } from "./corpus/first-slice";
@@ -15,8 +15,8 @@ import { runAgentEvalSuite } from "./runner";
 function gatewayReturningText(
   text = "done",
   options: { attempts?: number; costMicros?: number } = {},
-): ModelGateway & { requests: ModelCallRequest[] } {
-  const requests: ModelCallRequest[] = [];
+): ModelGateway & { requests: ModelCallInput[] } {
+  const requests: ModelCallInput[] = [];
   return {
     requests,
     async generate(request) {
@@ -60,7 +60,7 @@ function gatewayReturningText(
         finishReason: "stop",
         usage,
         attempts,
-      } satisfies ModelResponse;
+      } satisfies ModelOutput;
     },
   };
 }

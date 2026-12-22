@@ -62,7 +62,7 @@ import type {
   SubmissionCursorPosition,
   SubmissionDTO,
   SubmissionListFilters,
-  SubmissionListPageRequest,
+  SubmissionListPageQuery,
   SubmissionLogic,
   SubmissionPayment,
   SubmissionStatus,
@@ -192,7 +192,7 @@ export interface FormAccessGrant {
   expiresAt: string;
 }
 
-export interface SubmitFormPayload {
+export interface FormSubmissionInput {
   formId: string;
   formVersion: number;
   answers: Record<string, unknown>;
@@ -383,7 +383,7 @@ export interface FormSubmissionsService {
   resumeAccess(orgId: string, slug: string, token: string): Promise<FormAccessGrant | null>;
   submit(
     orgId: string,
-    payload: SubmitFormPayload,
+    payload: FormSubmissionInput,
     context: { idempotencyKey: string; ipHash?: string },
   ): Promise<SubmitFormResult>;
   /**
@@ -400,7 +400,7 @@ export interface FormSubmissionsService {
   list(
     orgId: string,
     filters: SubmissionListFilters,
-    page: SubmissionListPageRequest,
+    page: SubmissionListPageQuery,
   ): Promise<SubmissionPage>;
   get(orgId: string, submissionId: string): Promise<SubmissionDTO | null>;
   /**

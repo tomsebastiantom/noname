@@ -632,7 +632,7 @@ function buildSchemaResponse(input: {
   };
 }
 
-interface PageRequest {
+interface PageRenderInput {
   template: string;
   contentRef: string | null;
   locale: string | null;
@@ -650,7 +650,7 @@ async function resolvePageRequest(
   settings: () => Promise<TenantSettingsView>,
   siteId: string,
   options: GetSchemaOptions,
-): Promise<PageRequest> {
+): Promise<PageRenderInput> {
   let template = options.template ?? "home";
   let contentRef = options.contentRef ?? null;
   let locale: string | null = options.locale ?? null;

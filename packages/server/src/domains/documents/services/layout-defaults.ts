@@ -11,7 +11,7 @@ import type {
   LayoutCursorPosition,
   LayoutDTO,
   LayoutFilters,
-  LayoutListPageRequest,
+  LayoutListPageQuery,
 } from "../../../kernel/documents/ports";
 import type { CursorCodec } from "../../../kernel/http/pagination";
 import { LAYOUT_LIST_CURSOR_KIND, layoutListFingerprint } from "./layouts.service";
@@ -33,7 +33,7 @@ export type LayoutDefaultsStore = {
   list(
     orgId: string,
     filters: LayoutFilters,
-    page: LayoutListPageRequest,
+    page: LayoutListPageQuery,
   ): Promise<CursorPage<LayoutDTO>>;
   create(orgId: string, input: CreateLayoutInput): Promise<LayoutDTO>;
   publish(orgId: string, id: string): Promise<LayoutDTO>;

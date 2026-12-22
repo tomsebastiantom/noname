@@ -1,4 +1,4 @@
-import type { AssetListPageRequest } from "./asset-document-store";
+import type { AssetListPageQuery } from "./asset-document-store";
 import type { DocumentDTO } from "./common";
 
 /** One generated image variant of an asset, as it appears on the wire: a URL the server minted for this response. */
@@ -71,7 +71,7 @@ export interface AssetDocumentService {
   list(
     orgId: string,
     grant: AssetReadGrant | undefined,
-    page: AssetListPageRequest,
+    page: AssetListPageQuery,
   ): Promise<AssetPageRow[]>;
   update(
     orgId: string,

@@ -1,29 +1,11 @@
-import { documentOpRouteTable } from "@noname/contracts";
+import { type DocumentOpDto, type DocumentOpsDto, documentOpRouteTable } from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";
 import { clientOpHeaders } from "../lib/client-op";
 import { buildPageUrl } from "../lib/pagination";
 
-export interface DocumentOpRow {
-  id: string;
-  orgId: string;
-  documentId: string;
-  serverVersion: number;
-  operation: string;
-  actorType: string;
-  actorId: string;
-  onBehalfOf: string | null;
-  taskId: string | null;
-  clientId: string | null;
-  clientSeq: number | null;
-  payload: Record<string, unknown> | null;
-  createdAt: string;
-}
+export type DocumentOpRow = DocumentOpDto;
 
-export interface DocumentOpsResponse {
-  documentId: string;
-  items: DocumentOpRow[];
-  nextCursor: string | null;
-}
+export type DocumentOpsResponse = DocumentOpsDto;
 
 export async function listDocumentOps(
   documentId: string,

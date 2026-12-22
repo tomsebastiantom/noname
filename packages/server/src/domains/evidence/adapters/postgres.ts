@@ -27,7 +27,7 @@ import {
   EVIDENCE_AUDIT_CURSOR_KIND,
   EVIDENCE_LINKS_CURSOR_KIND,
   EVIDENCE_RECORDS_CURSOR_KIND,
-  type EvidencePageRequest,
+  type EvidencePageQuery,
   evidenceAuditFingerprint,
   evidenceCursorCodec,
   evidenceLinksFingerprint,
@@ -153,7 +153,7 @@ export function createEvidencePostgresService(
 
   const listRecordsPage = async (
     query: EvidenceRecordQuery,
-    page: EvidencePageRequest,
+    page: EvidencePageQuery,
   ): Promise<CursorPage<EvidenceRecord>> => {
     const conditions = [eq(evidenceRecords.orgId, query.orgId)];
     if (query.type) conditions.push(eq(evidenceRecords.type, query.type));
@@ -205,7 +205,7 @@ export function createEvidencePostgresService(
       subjectId?: string;
       excludeSubjectTypes?: string[];
     },
-    page: EvidencePageRequest,
+    page: EvidencePageQuery,
   ): Promise<CursorPage<EvidenceAuditEvent>> => {
     const conditions = [eq(evidenceAuditEvents.orgId, orgId)];
     if (query.subjectType) conditions.push(eq(evidenceAuditEvents.subjectType, query.subjectType));
@@ -243,7 +243,7 @@ export function createEvidencePostgresService(
 
   const listAuditAcrossPage = async (
     query: EvidenceAuditQuery,
-    page: EvidencePageRequest,
+    page: EvidencePageQuery,
   ): Promise<CursorPage<EvidenceAuditEvent>> => {
     const conditions = [];
     if (query.orgId) conditions.push(eq(evidenceAuditEvents.orgId, query.orgId));
@@ -288,7 +288,7 @@ export function createEvidencePostgresService(
     orgId: string,
     recordId: string,
     query: EvidenceLinkQuery,
-    page: EvidencePageRequest,
+    page: EvidencePageQuery,
   ): Promise<CursorPage<EvidenceLink>> => {
     const conditions = [
       eq(evidenceLinks.orgId, orgId),

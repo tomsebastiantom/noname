@@ -16,7 +16,7 @@ import { noteSwallowed } from "../../platform/swallowed";
  *   lookup cheap.
  */
 
-export interface PreviewSessionPayload {
+export interface PreviewSessionClaims {
   orgId: string;
   /**
    * `live` or `preview`. Legacy tokens (minted before the view context existed) carry no field and mean
@@ -178,10 +178,7 @@ export function signPreviewSession(
   return { token, expiresAt: new Date(exp) };
 }
 
-export function verifyPreviewSession(
-  token: string,
-  now = Date.now(),
-): PreviewSessionPayload | null {
+export function verifyPreviewSession(token: string, now = Date.now()): PreviewSessionClaims | null {
   const payload = open(token);
   if (!payload) return null;
   if (typeof payload.orgId !== "string") return null;

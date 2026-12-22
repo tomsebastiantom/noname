@@ -5,7 +5,7 @@ import type { AgentTaskDTO, AgentTaskStorage } from "../domains/agent/ports";
 import { createAgentService } from "../domains/agent/service";
 import type { HandlerRunInput, HandlerRunTree, RunRefRow } from "../domains/run-tree";
 import { agentStepChildRunId } from "../domains/workflows/agent-step";
-import type { AgentStepStartRequest } from "../domains/workflows/ports";
+import type { AgentStepStartInput } from "../domains/workflows/ports";
 import { createWorkflowAgentStep } from "./agent-step";
 
 const h = vi.hoisted(() => ({
@@ -146,7 +146,7 @@ function recordingTree(created: HandlerRunInput[]): HandlerRunTree {
   };
 }
 
-function request(overrides: Partial<AgentStepStartRequest> = {}): AgentStepStartRequest {
+function request(overrides: Partial<AgentStepStartInput> = {}): AgentStepStartInput {
   return {
     orgId: ORG,
     parentRunId: PARENT,

@@ -76,7 +76,7 @@ export interface WorkflowView extends WorkflowRow {
  */
 export type WorkflowListCursorPosition = readonly [updatedAtMicros: string, id: string];
 
-export interface WorkflowListPageRequest {
+export interface WorkflowListPageQuery {
   limit: number;
   position: WorkflowListCursorPosition | null;
 }
@@ -201,7 +201,7 @@ export type WorkflowRunEventType =
  * stop"), plus the cause that explains it when there is one — `stepCount` for an operator cancel, `parentRunId` for a
  * cascade, `childRunId` for a callee's cancellation. Three writers, one contract; the reader never has to guess.
  */
-export interface WorkflowCancelledPayload {
+export interface WorkflowCancelledEvent {
   reason: string;
   stepCount?: number;
   parentRunId?: string;
@@ -285,7 +285,7 @@ export type WorkflowRunCursorPosition = readonly [startedAtMicros: string, id: s
  * The typed page request a service/adapter receives. `position` is the decoded cursor position,
  * never raw ciphertext; `limit` is the effective limit after endpoint capping.
  */
-export interface WorkflowRunPageRequest {
+export interface WorkflowRunPageQuery {
   limit: number;
   position: WorkflowRunCursorPosition | null;
 }
@@ -310,7 +310,7 @@ export interface WorkflowRunStore {
    * Management list: `updatedAt DESC, id DESC`, keyset-filtered at the store, at most
    * `limit + 1` rows. The extra row is what makes `nextCursor` factual; this never counts.
    */
-  listWorkflowPage(orgId: string, page: WorkflowListPageRequest): Promise<WorkflowListRow[]>;
+  listWorkflowPage(orgId: string, page: WorkflowListPageQuery): Promise<WorkflowListRow[]>;
   getWorkflow(orgId: string, workflowId: string): Promise<WorkflowRow | null>;
   /** The stable generated-workflow identity: one workflow per (org, state machine, event), across machine versions. */
   findWorkflowByOrigin(orgId: string, origin: WorkflowOrigin): Promise<WorkflowRow | null>;
@@ -349,7 +349,7 @@ export interface WorkflowRunStore {
   listRuns(
     orgId: string,
     filter: WorkflowRunListFilter,
-    page: WorkflowRunPageRequest,
+    page: WorkflowRunPageQuery,
   ): Promise<WorkflowRunListRow[]>;
   /** The exact count of matching runs for a summary metric (never part of the page response). */
   countRuns(orgId: string, filter: WorkflowRunListFilter): Promise<number>;
@@ -612,7 +612,7 @@ export interface AgentChildTerminalOutcome {
   finishedAt?: string | null;
 }
 
-export interface AgentStepStartRequest {
+export interface AgentStepStartInput {
   orgId: string;
   parentRunId: string;
   stepId: string;
@@ -628,14 +628,14 @@ export interface AgentStepStartRequest {
   trace: TraceContext;
 }
 
-export interface AgentStepSettleRequest {
+export interface AgentStepSettleInput {
   orgId: string;
   parentRunId: string;
   stepId: string;
   childRunId: string;
 }
 
-export interface AgentStepCancelRequest {
+export interface AgentStepCancelInput {
   orgId: string;
   parentRunId: string;
   stepId: string;
@@ -653,9 +653,9 @@ export interface AgentStepCancelRequest {
  * it and never creates anything.
  */
 export interface AgentStepHandler {
-  start(request: AgentStepStartRequest): Promise<AgentStepChild>;
-  settle(request: AgentStepSettleRequest): Promise<AgentStepChild>;
-  cancel(request: AgentStepCancelRequest): Promise<void>;
+  start(request: AgentStepStartInput): Promise<AgentStepChild>;
+  settle(request: AgentStepSettleInput): Promise<AgentStepChild>;
+  cancel(request: AgentStepCancelInput): Promise<void>;
   /** The workflow parent of an agent child, read from the shared run tree, or null. */
   parentOf(orgId: string, childRunId: string): Promise<string | null>;
 }
@@ -665,7 +665,7 @@ export interface AgentStepHandler {
  * injects a handler that creates the export and mints its link. The idempotency key is
  * `{runId}:{stepId}`, so a resumed run reuses the row instead of producing a second file.
  */
-export interface ExportRequest {
+export interface ExportInput {
   orgId: string;
   dataset: string;
   filters?: Record<string, string>;
@@ -687,7 +687,7 @@ export interface ExportResult {
   expiresAt: string;
 }
 
-export type ExportHandler = (request: ExportRequest) => Promise<ExportResult>;
+export type ExportHandler = (request: ExportInput) => Promise<ExportResult>;
 
 /**
  * The reports withdrawal seam (RFC-REPORTS-001 §8 rule 3), workflows' half of the call site.

@@ -2,7 +2,7 @@ import type { WriteAudit } from "@noname/auth";
 import type { CursorPage } from "@noname/contracts";
 import type { CursorCodec } from "../../http/pagination";
 import type { DocumentDTO, DocumentEnvironment, DocumentVersionDTO } from "./common";
-import type { DocumentVersionPageRequest } from "./document-version-history";
+import type { DocumentVersionPageQuery } from "./document-version-history";
 
 export type LayoutStatus = "draft" | "published" | "archived";
 
@@ -25,7 +25,7 @@ export interface LayoutListFilter {
 /** Self-contained keyset position for the layout list: `[templateName, id]`. */
 export type LayoutCursorPosition = readonly [string, string];
 
-export interface LayoutListPageRequest {
+export interface LayoutListPageQuery {
   limit: number;
   position: LayoutCursorPosition | null;
 }
@@ -39,7 +39,7 @@ export interface LayoutListStore {
   listLayoutRows(
     orgId: string,
     filters: LayoutListFilter,
-    page: LayoutListPageRequest,
+    page: LayoutListPageQuery,
   ): Promise<DocumentDTO[]>;
 }
 
@@ -110,7 +110,7 @@ export interface LayoutDocumentService {
   list(
     orgId: string,
     filters: LayoutFilters,
-    page: LayoutListPageRequest,
+    page: LayoutListPageQuery,
   ): Promise<CursorPage<LayoutDTO>>;
   get(orgId: string, id: string): Promise<LayoutDTO | null>;
   resolve(
@@ -122,7 +122,7 @@ export interface LayoutDocumentService {
   listVersions(
     orgId: string,
     id: string,
-    page: DocumentVersionPageRequest,
+    page: DocumentVersionPageQuery,
   ): Promise<CursorPage<DocumentVersionDTO>>;
   versionAt(orgId: string, id: string, at: Date): Promise<DocumentVersionDTO | null>;
 }

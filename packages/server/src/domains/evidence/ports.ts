@@ -1,6 +1,6 @@
 import type { CursorPage } from "@noname/contracts";
 import type { AuditExecutor } from "../../kernel/audit/ports";
-import type { EvidencePageRequest } from "./pagination";
+import type { EvidencePageQuery } from "./pagination";
 
 export type EvidenceRecordInput = {
   orgId: string;
@@ -140,7 +140,7 @@ export interface EvidenceService {
   listRecords(query: EvidenceListQuery): Promise<EvidenceRecord[]>;
   listRecordsPage(
     query: EvidenceRecordQuery,
-    page: EvidencePageRequest,
+    page: EvidencePageQuery,
   ): Promise<CursorPage<EvidenceRecord>>;
   findRecord(orgId: string, recordId: string): Promise<EvidenceRecord | null>;
   /**
@@ -152,21 +152,21 @@ export interface EvidenceService {
     orgId: string,
     recordId: string,
     query: EvidenceLinkQuery,
-    page: EvidencePageRequest,
+    page: EvidencePageQuery,
   ): Promise<CursorPage<EvidenceLink>>;
   /** Internal bounded top-N audit read (admin overview, previews, chain helpers). */
   listAudit(orgId: string, subjectType?: string, subjectId?: string): Promise<EvidenceAuditEvent[]>;
   listAuditPage(
     orgId: string,
     query: EvidenceAuditListQuery,
-    page: EvidencePageRequest,
+    page: EvidencePageQuery,
   ): Promise<CursorPage<EvidenceAuditEvent>>;
   /** Cross-org audit query. Only the platform audit surface may call this. */
   listAuditAcross(query: EvidenceAuditQuery): Promise<EvidenceAuditEvent[]>;
   /** Cursor page of the cross-org audit query, for the platform audit surface. */
   listAuditAcrossPage(
     query: EvidenceAuditQuery,
-    page: EvidencePageRequest,
+    page: EvidencePageQuery,
   ): Promise<CursorPage<EvidenceAuditEvent>>;
   /**
    * Audit rows for one org with `sequence > afterSequence`, ascending — the chain verifier pages forward from 1.

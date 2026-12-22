@@ -74,7 +74,7 @@ function getJwt(config: ApnsConfig): string {
   return token;
 }
 
-export interface ApnsTransportResponse {
+export interface ApnsTransportResult {
   status: number;
   apnsId: string | null;
   body: string;
@@ -85,7 +85,7 @@ export type ApnsTransport = (input: {
   path: string;
   headers: Record<string, string>;
   body: string;
-}) => Promise<ApnsTransportResponse>;
+}) => Promise<ApnsTransportResult>;
 
 /** HTTP/2 is mandatory; Node's global fetch is HTTP/1.1, so this uses `node:http2` directly. */
 const defaultTransport: ApnsTransport = ({ host, path, headers, body }) =>

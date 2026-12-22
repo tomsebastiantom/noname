@@ -3,7 +3,7 @@ import type { FormPatchDto } from "@noname/contracts/ai";
 import type { FormFieldType } from "@noname/documents";
 import type { AIGenerationTarget } from "./targets";
 
-export interface LLMRequest {
+export interface LLMInput {
   prompt: string;
   /**
    * Instructions for this call. A target's registry entry is the fallback, so a target that needs
@@ -16,14 +16,14 @@ export interface LLMRequest {
   maxTokens?: number;
 }
 
-export interface LLMResponse {
+export interface LLMOutput {
   response: unknown;
   model: string;
   tokens: number;
 }
 
 export interface LLMProvider {
-  generate(req: LLMRequest): Promise<LLMResponse>;
+  generate(req: LLMInput): Promise<LLMOutput>;
   /**
    * `mock` means the no-credential double answered — no provider is configured for this tenant, so the
    * result is a sample rather than a generation. Absent is treated as `live` (a test double, a wired

@@ -40,7 +40,7 @@ import {
   valuesEqual,
 } from "./content-entry-editor-state";
 import type { ContentEntryAdminLabels } from "./content-entry-types";
-import { ContentPublishDialog, type PublishRequest } from "./content-publish-dialog";
+import { ContentPublishDialog, type PublishInput } from "./content-publish-dialog";
 
 export interface ContentEntryEditorProps {
   target: ContentEditorTarget;
@@ -400,7 +400,7 @@ export function ContentEntryEditor({
     setPublishOpen(true);
   };
 
-  const publish = async (request: PublishRequest) => {
+  const publish = async (request: PublishInput) => {
     if (target.kind !== "entry" || !entry || !schema || publishing) return;
     setPublishing(true);
     setPublishError(null);

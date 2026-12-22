@@ -5,7 +5,7 @@ import type { ContentTypeDTO } from "./content";
 export const CONTENT_TYPES_CURSOR_KIND = "documents.content-types";
 /** Self-contained keyset position: unique `(name, id)` in `name ASC, id ASC` order. */
 export type ContentTypeCursorPosition = readonly [name: string, id: string];
-export interface ContentTypeListPageRequest {
+export interface ContentTypeListPageQuery {
   limit: number;
   position: ContentTypeCursorPosition | null;
 }
@@ -27,7 +27,7 @@ export interface ContentTypeRegistry {
     schema: ContentTypeSchema,
   ): Promise<ContentTypeDTO>;
   /** Keyset page ordered `name ASC, id ASC`; returns at most `limit + 1` rows. */
-  findContentTypes(orgId: string, page: ContentTypeListPageRequest): Promise<ContentTypeDTO[]>;
+  findContentTypes(orgId: string, page: ContentTypeListPageQuery): Promise<ContentTypeDTO[]>;
   findContentTypeByName(orgId: string, name: string): Promise<ContentTypeDTO | null>;
   updateContentType(
     orgId: string,

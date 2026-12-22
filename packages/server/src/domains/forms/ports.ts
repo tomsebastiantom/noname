@@ -49,7 +49,7 @@ export interface FormDTO {
 /** The self-contained keyset position of the admin forms list: exact `updatedAt` literal + id, DESC/DESC. */
 export type FormListCursorPosition = readonly [updatedAt: string, id: string];
 
-export interface FormListPageRequest {
+export interface FormListPageQuery {
   limit: number;
   position: FormListCursorPosition | null;
 }
@@ -60,7 +60,7 @@ export type FormListRow = DocumentDTO & { cursorUpdatedAt: string };
 /** Type-scoped paged read for the admin forms list: archived forms excluded, `updatedAt DESC, id DESC`. */
 export interface FormListStore {
   /** At most `limit + 1` rows after the optional keyset position; the store owns the SQL/index. */
-  listFormRows(orgId: string, page: FormListPageRequest): Promise<FormListRow[]>;
+  listFormRows(orgId: string, page: FormListPageQuery): Promise<FormListRow[]>;
 }
 
 export type FormsStorage = DocumentRowStore & FormListStore;
@@ -104,7 +104,7 @@ export interface PublishFormResult {
 }
 
 export interface FormsService {
-  list(orgId: string, page: FormListPageRequest): Promise<CursorPage<FormDTO>>;
+  list(orgId: string, page: FormListPageQuery): Promise<CursorPage<FormDTO>>;
   /** Exact number of published forms (the setup checklist's existence check, not a page scan). */
   countPublished(orgId: string): Promise<number>;
   get(orgId: string, formId: string): Promise<FormDTO | null>;
@@ -302,7 +302,7 @@ export interface SubmissionListFilters {
 export type SubmissionCursorPosition = readonly [createdAt: string, id: string];
 
 /** The typed page request a service/adapter receives — never raw ciphertext. */
-export interface SubmissionListPageRequest {
+export interface SubmissionListPageQuery {
   /** Effective limit after endpoint capping. */
   limit: number;
   position: SubmissionCursorPosition | null;
@@ -446,7 +446,7 @@ export interface FormSubmissionsRepository {
   list(
     orgId: string,
     filters: SubmissionListFilters | undefined,
-    page: SubmissionListPageRequest,
+    page: SubmissionListPageQuery,
   ): Promise<SubmissionListRow[]>;
   /**
    * Export path (RFC-REPORTS-001 §6): the same rows, **without the page cap**, bounded by the export

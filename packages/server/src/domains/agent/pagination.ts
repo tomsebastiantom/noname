@@ -21,18 +21,18 @@ export type AgentRegistryCursorPosition = readonly [slug: string, id: string];
 /** Kill-switch pages order `scope ASC, createdAt ASC, id ASC`. */
 export type AgentKillSwitchCursorPosition = readonly [scope: string, at: string, id: string];
 
-export interface AgentListPageRequest {
+export interface AgentListPageQuery {
   /** Effective limit after endpoint capping. */
   limit: number;
   position: AgentListCursorPosition | null;
 }
 
-export interface AgentRegistryPageRequest {
+export interface AgentRegistryPageQuery {
   limit: number;
   position: AgentRegistryCursorPosition | null;
 }
 
-export interface AgentKillSwitchPageRequest {
+export interface AgentKillSwitchPageQuery {
   limit: number;
   position: AgentKillSwitchCursorPosition | null;
 }

@@ -1,6 +1,6 @@
 import { AGENT_CATALOGUE, AGENT_TOOL_GUARDS, LIVE_WRITE_TOOLS } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
-import type { LLMProvider, LLMRequest } from "../../../ai-generation/ports";
+import type { LLMInput, LLMProvider } from "../../../ai-generation/ports";
 import {
   type AgentSystemPromptContext,
   agentSystemPrompt,
@@ -74,7 +74,7 @@ function scriptedProvider(responses: unknown[]): LLMProvider {
   let call = 0;
   return {
     kind: "live" as const,
-    async generate(_req: LLMRequest) {
+    async generate(_req: LLMInput) {
       const next = responses[call] ?? responses[responses.length - 1];
       call += 1;
       return { response: next, model: "scripted", tokens: 5 } as never;

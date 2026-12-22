@@ -272,10 +272,14 @@ export const documentOpDtoSchema = z.object({
   createdAt: z.string(),
 });
 
+export type DocumentOpDto = z.infer<typeof documentOpDtoSchema>;
+
 export const documentOpsDtoSchema = z.strictObject({
   ...cursorPageSchema(documentOpDtoSchema).shape,
   documentId: z.string(),
 });
+
+export type DocumentOpsDto = z.infer<typeof documentOpsDtoSchema>;
 
 const optionalVersion = z.preprocess(
   (value) => (value === "" ? undefined : value),

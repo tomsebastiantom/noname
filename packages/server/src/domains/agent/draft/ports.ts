@@ -1,6 +1,6 @@
 import type { WriteAudit } from "@noname/auth";
 import type { AgentDraftKind, AgentDraftStatus } from "@noname/contracts";
-import type { AgentListPageRequest } from "../pagination";
+import type { AgentListPageQuery } from "../pagination";
 import type { TaskAuditRecord } from "../ports";
 
 export type { AgentDraftKind, AgentDraftStatus };
@@ -75,7 +75,7 @@ export interface AgentDraftStorage {
   listDrafts(
     orgId: string,
     filters: AgentDraftFilters | undefined,
-    page: AgentListPageRequest,
+    page: AgentListPageQuery,
   ): Promise<AgentDraftListRow[]>;
   /**
    * Compare-and-swap a transition. Returns null when the row is no longer in one of `expected.statuses` (or is

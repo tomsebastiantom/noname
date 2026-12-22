@@ -48,7 +48,7 @@ export {
   openReviewShare,
   PREVIEW_COOKIE,
   PREVIEW_SESSION_TTL_MS,
-  type PreviewSessionPayload,
+  type PreviewSessionClaims,
   REVIEW_SHARE_SESSION_TTL_MS,
   REVIEW_SHARE_TTL_MS,
   type ReviewShareToken,

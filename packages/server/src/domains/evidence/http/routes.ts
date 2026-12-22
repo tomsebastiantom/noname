@@ -26,7 +26,7 @@ import {
   EVIDENCE_AUDIT_CURSOR_KIND,
   EVIDENCE_LINKS_CURSOR_KIND,
   EVIDENCE_RECORDS_CURSOR_KIND,
-  type EvidencePageRequest,
+  type EvidencePageQuery,
   evidenceAuditFingerprint,
   evidenceCursorCodec,
   evidenceLinksFingerprint,
@@ -88,7 +88,7 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
         excludeSubjectTypes.push(entryType);
       }
     }
-    let pageRequest: EvidencePageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: EvidencePageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       const request = parsePageRequest<CursorPosition>(c, {
         codec: options.cursorCodec ?? evidenceCursorCodec(),
@@ -165,7 +165,7 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
         excludeSubjectTypes.push(entryType);
       }
     }
-    let pageRequest: EvidencePageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: EvidencePageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       const request = parsePageRequest<CursorPosition>(c, {
         codec: options.cursorCodec ?? evidenceCursorCodec(),
@@ -223,7 +223,7 @@ export function createEvidenceRoutes(service: EvidenceService, options: Evidence
         excludeSubjectTypes.push(entryType);
       }
     }
-    let pageRequest: EvidencePageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: EvidencePageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       const request = parsePageRequest<CursorPosition>(c, {
         codec: options.cursorCodec ?? evidenceCursorCodec(),

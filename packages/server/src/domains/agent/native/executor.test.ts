@@ -10,10 +10,10 @@ import {
 } from "./executor";
 import { createModelGateway } from "./gateway";
 import {
-  type ModelCallRequest,
+  type ModelCallInput,
   type ModelGateway,
   ModelGatewayError,
-  type ModelResponse,
+  type ModelOutput,
   ModelTransportError,
 } from "./types";
 import { normalizeProviderUsage } from "./usage";
@@ -22,9 +22,9 @@ function gatewayReturning(
   text: string,
   usage = { input: 4, output: 3, total: 7 },
 ): ModelGateway & {
-  requests: ModelCallRequest[];
+  requests: ModelCallInput[];
 } {
-  const requests: ModelCallRequest[] = [];
+  const requests: ModelCallInput[] = [];
   return {
     requests,
     async generate(request) {
@@ -62,7 +62,7 @@ function gatewayReturning(
         finishReason: "stop",
         usage: normalized,
         attempts: [outcome],
-      } satisfies ModelResponse;
+      } satisfies ModelOutput;
     },
   };
 }
@@ -73,8 +73,8 @@ function gatewayScript(
     calls?: Array<{ id: string; name: string; args?: Record<string, unknown> }>;
     text?: string;
   }>,
-): ModelGateway & { requests: ModelCallRequest[] } {
-  const requests: ModelCallRequest[] = [];
+): ModelGateway & { requests: ModelCallInput[] } {
+  const requests: ModelCallInput[] = [];
   let index = 0;
   return {
     requests,
@@ -106,7 +106,7 @@ function gatewayScript(
         durationMs: 1,
       };
       await request.lifecycle?.afterAttempt?.(outcome);
-      const content: ModelResponse["message"]["content"] = [];
+      const content: ModelOutput["message"]["content"] = [];
       if (entry.text !== undefined) content.push({ type: "text", text: entry.text });
       for (const call of entry.calls ?? []) {
         content.push({

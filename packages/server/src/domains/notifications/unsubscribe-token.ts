@@ -12,7 +12,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 
-export interface UnsubscribePayload {
+export interface UnsubscribeTokenClaims {
   orgId: string;
   contactId: string;
   /** Unix seconds. */
@@ -44,7 +44,7 @@ export function signUnsubscribeToken(input: {
   ttlSeconds?: number;
   now?: Date;
 }): string {
-  const payload: UnsubscribePayload = {
+  const payload: UnsubscribeTokenClaims = {
     orgId: input.orgId,
     contactId: input.contactId,
     exp:
@@ -59,7 +59,7 @@ export function signUnsubscribeToken(input: {
 export function verifyUnsubscribeToken(
   token: string,
   now: Date = new Date(),
-): UnsubscribePayload | null {
+): UnsubscribeTokenClaims | null {
   const [payloadPart, signaturePart] = token.split(".");
   if (!payloadPart || !signaturePart) return null;
 
