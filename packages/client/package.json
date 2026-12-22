@@ -6,8 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "node ../../scripts/ensure-sdk.mjs && rspack serve",
-    "build": "rspack build --node-env=production && node scripts/copy-oidc.mjs",
-    "typecheck": "tsc --noEmit",
+    "build": "node ../../scripts/ensure-sdk.mjs && rspack build --node-env=production && node scripts/copy-oidc.mjs",
+    "typecheck": "node ../../scripts/ensure-sdk.mjs && tsc --noEmit",
     "lint": "biome lint",
     "format": "biome format --write"
   },
