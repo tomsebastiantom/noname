@@ -1,0 +1,52 @@
+﻿{
+    "runId":  "2026-12-21-approval-authority",
+    "goalId":  "goal-f84a1cb1-9dcb-457f-adb1-f04621ecc10f",
+    "generation":  1,
+    "state":  "complete",
+    "round":  6,
+    "base":  "a5d119a6",
+    "startedAt":  "2026-12-21T14:07:57.8516920Z",
+    "heartbeatAt":  "2026-12-22T00:12:59.2221059Z",
+    "backlog":  "docs/2026-12-21/RFC-BACKLOG-APPROVAL-AUTHORITY.md",
+    "contract":  "docs/AGENT-OPERATING-CONTRACT.md",
+    "plan":  "docs/2026-12-21/LANE-PLAN-APPROVAL-AUTHORITY.md",
+    "rfc":  "docs/2026-12-21/RFC-APPROVAL-AUTHORITY-AND-DRAFT-REVIEW.md",
+    "gate":  "pnpm verify",
+    "ui":  "DSH sidebar live walk on merged head",
+    "walkDir":  "docs/2026-12-21/WALK-AR-AA.md",
+    "lanes":  {
+                  "L79":  {
+                              "task":  "AR-AA1 backend authority/effect approvals/draft review",
+                              "owner":  "lane-aa1",
+                              "branch":  "lane/L79",
+                              "worktree":  "C:\\Workspace\\noname-lane-L61",
+                              "status":  "verified",
+                              "base":  "a5d119a6",
+                              "revision":  "83867559",
+                              "merged":  "fa1d7491",
+                              "walk":  "W-AA: full test 7087 pass; migration 0020 applied; approvals DB 8/8; live two-agent/UI walk after AA2"
+                          },
+                  "L80":  {
+                              "task":  "AR-AA2 UI authority/review/effect approvals",
+                              "owner":  "lane-aa2",
+                              "branch":  "lane/L80",
+                              "worktree":  "C:\\Workspace\\noname-lane-L62",
+                              "status":  "verified",
+                              "base":  "ae51febe",
+                              "revision":  "349401d3",
+                              "merged":  "d5d29c1a",
+                              "walk":  "W-AA primary journey verified live: launcher/composer/run no proposal approvals/0 approval items/trace 10 spans/grouped draft apply; editor start blocked; restricted-reviewer/effect live + notifications open"
+                          }
+              },
+    "locks":  {
+
+              },
+    "queue":  [
+
+              ],
+    "heavy":  [
+
+              ],
+    "lastGate":  "W-AA: two-agent workflow run 88d9f327 done 0 approvals; guarded effect task b22b6d8e 2 items approved 16 spans/2 approval; primary site_builder run 566f055d applied; restricted reviewer live blocked by seed roles (tests cover); full test 7113 pass; migration 0020; seed panels republished",
+    "closure":  "AA RFC complete; cleanup/notify follow-up started in new run"
+}

@@ -1,11 +1,18 @@
 # Coordinator — progress
 
-> **CURRENT RUN: `2026-12-21-approval-authority`** (generation 1) — RFC
+> **CURRENT RUN: `2026-12-21-cleanup-notify`** (generation 1) — owner-approved cleanup and
+> notification follow-up: make `pnpm verify` green (check:contracts wire ratchet + biome), drop the
+> legacy `agent_approvals` table after 0020, wire AR-AA-NOTIFY email + in-app reviewer notifications
+> with a per-user trigger toggle (no per-user admin override), and record the live walk. Backlog
+> `docs/2026-12-21/RFC-BACKLOG-APPROVAL-AUTHORITY.md`, live state
+> `.dsh/runs/2026-12-21-cleanup-notify/state.json`. Lanes: L81 cleanup (merged `47343e03`), L82
+> notifications (building). The AA run below is closed; its state is archived at
+> `docs/progress/run-state-snapshots/2026-12-21-approval-authority-close.json`.
+>
+> **PREVIOUS RUN: `2026-12-21-approval-authority`** (generation 1) — RFC
 > `docs/2026-12-21/RFC-APPROVAL-AUTHORITY-AND-DRAFT-REVIEW.md`, backlog
 > `docs/2026-12-21/RFC-BACKLOG-APPROVAL-AUTHORITY.md`, lane plan
-> `docs/2026-12-21/LANE-PLAN-APPROVAL-AUTHORITY.md`, live state
-> `.dsh/runs/2026-12-21-approval-authority/state.json`, scratch
-> `.dsh/scratch/2026-12-21-approval-authority/`. Owner direction: proposals auto within the
+> `docs/2026-12-21/LANE-PLAN-APPROVAL-AUTHORITY.md`. Owner direction: proposals auto within the
 > starter's authority; effect approvals per concrete call, grouped and bound to toolCallId/argsHash;
 > grouped draft review/apply with permission-aware UI; approval/reviewer permissions never widen a
 > run. Lanes: AR-AA1 backend (L79) then AR-AA2 UI (L80), W-AA live walk.
@@ -65,6 +72,30 @@ achievable with the demo seed (no non-admin `AGENT_MANAGE`; editor/publisher rol
 writes; analyst/audience tools refused by authority before start — editor-owned audience agent
 returned `AGENT_NO_AUTHORITY`); restricted-reviewer states remain test-covered and need a partial
 reviewer role / seeded user (`AR-AA-CONTRACT-1/2`).
+
+### L81 — cleanup: green verify baseline, wire DTO audit, drop legacy approvals
+
+Lane L81 merged `47343e03` (tag `l81-merged`; commits `06d61c61` biome/lint, `97a05c81`
+contracts wire audit, `ca7bdb6f` drop legacy `agent_approvals`, `854b8a23`/`c6311bae`/`58c0a3de`
+test-only scan/temp-cleanup reliability, `63b1b31f` docs). Standards + Spec dual review PASS
+(spec: no P0/P1; standards PASS after dump 60s scan timeout; final delta PASS). Findings/residuals:
+the gate is interface-only (43 wire-named `type` aliases remain; guard can be extended later);
+replay ingest fallback cast and flags contract schema are not enforced at runtime (pre-existing
+behavior); live-walk gate owed for the admin UI hook/lint behavior changes (06d61c61).
+Coordinator gates on `63b1b31f` / merged main: full `pnpm verify` green:
+check:contracts 0 wire interfaces, biome 0 errors/7 pre-existing warnings, typecheck 0,
+check:deploy/test:deploy 0, full tests **1032 files passed / 28 skipped; 7113 tests passed /
+127 skipped** (`verify-final3.log`); embedded Postgres 17 migration `0000→0021` and
+`0019→0020→0021` **10/10** (`approvals` 8/8 + migration 2/2); no runtime references to
+`agent_approvals`; 0021 drops the table + enum after 0020's copy.
+
+### L82 — AR-AA-NOTIFY (building)
+
+Lane L82 in `C:\Workspace\noname-lane-L62`, branch `lane/L82` from L81 tip `f5aa7b21`, owner
+`lane-aa3`. Implements email + in-app `agent-review-requested` notifications (existing
+notifications service; eligible = `AGENT_MANAGE` staff + registered agent owner, requester
+excluded; per-user trigger preference; no per-user admin override), a per-user Account →
+Preferences toggle, and an admin-account preferences link. Coordinator witness pending.
 
 > **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
 > docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at
