@@ -35,9 +35,13 @@ function buildService(storage: Partial<NotificationsStorage>) {
     upsertPreferences: vi.fn(),
     updateDelivery: vi.fn(),
     insertInboxItem: vi.fn(async (input) => ({
-      ...input,
-      readAt: null,
-      createdAt: new Date(),
+      row: {
+        ...input,
+        idempotencyKey: input.idempotencyKey ?? null,
+        readAt: null,
+        createdAt: new Date(),
+      },
+      duplicate: false,
     })),
     listInboxItems: vi.fn(async () => []),
     markInboxRead: vi.fn(async () => null),

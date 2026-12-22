@@ -61,7 +61,15 @@ function buildDeps(overrides: Partial<DeliveryDeps> = {}) {
   });
   const insertInboxItem = vi.fn(async (input: Record<string, unknown>) => {
     order.push("in_app");
-    return { ...input, readAt: null, createdAt: new Date() };
+    return {
+      row: {
+        ...input,
+        idempotencyKey: input.idempotencyKey ?? null,
+        readAt: null,
+        createdAt: new Date(),
+      },
+      duplicate: false,
+    };
   });
   const enqueueSms = vi.fn(async () => {
     order.push("sms");
@@ -146,6 +154,54 @@ describe("delivery fan-out", () => {
     );
     expect(enqueueSms).not.toHaveBeenCalled();
     expect(result.deliveryId).toBe("email-1");
+  });
+
+  it("passes the notification idempotency key to the in-app insert", async () => {
+    const { deps, insertInboxItem } = buildDeps();
+
+    const result = await createDeliveryModule(deps).deliver(
+      request({
+        channels: ["in_app"],
+        input: {
+          trigger: "welcome",
+          to: "jane@example.com",
+          userId: USER,
+          idempotencyKey: "event-1:user-1:in_app",
+        },
+      }),
+    );
+
+    expect(insertInboxItem).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey: "event-1:user-1:in_app" }),
+    );
+    expect(result.duplicate).toBeUndefined();
+  });
+
+  it("returns duplicate=true when the inbox already holds the idempotency key", async () => {
+    const { deps, insertInboxItem } = buildDeps();
+    insertInboxItem.mockImplementationOnce(async (input: Record<string, unknown>) => ({
+      row: {
+        ...input,
+        idempotencyKey: input.idempotencyKey ?? null,
+        readAt: null,
+        createdAt: new Date(),
+      },
+      duplicate: true,
+    }));
+
+    const result = await createDeliveryModule(deps).deliver(
+      request({
+        channels: ["in_app"],
+        input: {
+          trigger: "welcome",
+          to: "jane@example.com",
+          userId: USER,
+          idempotencyKey: "event-1:user-1:in_app",
+        },
+      }),
+    );
+
+    expect(result.duplicate).toBe(true);
   });
 
   it("records would_skip and still sends when the gate mode is observe", async () => {

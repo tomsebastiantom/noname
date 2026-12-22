@@ -1,0 +1,2 @@
+ALTER TABLE "comms_inbox_items" ADD COLUMN "idempotency_key" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "comms_inbox_org_idempotency_idx" ON "comms_inbox_items" USING btree ("org_id","idempotency_key");

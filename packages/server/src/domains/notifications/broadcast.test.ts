@@ -57,9 +57,13 @@ function buildService(overrides: {
       updatedAt: new Date(),
     })),
     insertInboxItem: vi.fn(async (input: Record<string, unknown>) => ({
-      ...input,
-      readAt: null,
-      createdAt: new Date(),
+      row: {
+        ...input,
+        idempotencyKey: input.idempotencyKey ?? null,
+        readAt: null,
+        createdAt: new Date(),
+      },
+      duplicate: false,
     })),
     listDeviceTokens: vi.fn(async () => []),
   };
