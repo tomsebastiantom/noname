@@ -209,9 +209,13 @@ function notifyHarness(options: {
       updatedAt: new Date(),
     })),
     insertInboxItem: vi.fn(async (input: Record<string, unknown>) => ({
-      ...input,
-      readAt: null,
-      createdAt: new Date(),
+      row: {
+        ...input,
+        idempotencyKey: input.idempotencyKey ?? null,
+        readAt: null,
+        createdAt: new Date(),
+      },
+      duplicate: false,
     })),
     listDeviceTokens: vi.fn(async () => []),
     insertDeliveryEvent: vi.fn(async (input: Record<string, unknown>) => ({

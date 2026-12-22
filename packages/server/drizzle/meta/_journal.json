@@ -162,6 +162,13 @@
       "when": 1797952685840,
       "tag": "0022_add_release_contract_release",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797954128762,
+      "tag": "0023_add_inbox_idempotency",
+      "breakpoints": true
     }
   ]
 }

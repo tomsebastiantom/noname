@@ -156,7 +156,10 @@ describe("concurrent index runner retry safety", () => {
 
   it("counts completed statements only after each index is verified valid", async () => {
     const files = listConcurrentSqlFiles(path.join(DRIZZLE, "concurrent"));
-    expect(files).toEqual(["0017_platform_admin_registry_indexes.sql"]);
+    expect(files).toEqual([
+      "0017_platform_admin_registry_indexes.sql",
+      "0023_comms_inbox_idempotency.sql",
+    ]);
     const statements = splitConcurrentStatements(
       fs.readFileSync(path.join(DRIZZLE, "concurrent", files[0]!), "utf8"),
     );
@@ -167,6 +170,24 @@ describe("concurrent index runner retry safety", () => {
     ).rejects.toThrow(/not valid after its build/);
     expect(states.size).toBe(0);
     expect(statements).toHaveLength(8);
+  });
+
+  it("builds the inbox idempotency index only in the concurrent file", () => {
+    const journaled = fs
+      .readFileSync(path.join(DRIZZLE, "0023_add_inbox_idempotency.sql"), "utf8")
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("--"))
+      .join("\n");
+    expect(journaled).not.toMatch(/CREATE (?:UNIQUE )?INDEX/i);
+
+    const concurrent = fs.readFileSync(
+      path.join(DRIZZLE, "concurrent", "0023_comms_inbox_idempotency.sql"),
+      "utf8",
+    );
+    expect(concurrent).toContain(
+      'CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "comms_inbox_org_idempotency_idx"',
+    );
+    expect(splitConcurrentStatements(concurrent)).toHaveLength(1);
   });
 
   it("fails loudly when the expected concurrent-index directory is missing", () => {

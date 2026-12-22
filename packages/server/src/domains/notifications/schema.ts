@@ -97,6 +97,7 @@ export const commsInboxItems = pgTable(
     title: text("title").notNull(),
     body: text("body").notNull(),
     trigger: text("trigger"),
+    idempotencyKey: text("idempotency_key"),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
     readAt: timestamp("read_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -105,6 +106,7 @@ export const commsInboxItems = pgTable(
     index("comms_inbox_org_user_idx").on(table.orgId, table.userId),
     index("comms_inbox_read_at_idx").on(table.readAt),
     index("comms_inbox_created_at_idx").on(table.createdAt),
+    uniqueIndex("comms_inbox_org_idempotency_idx").on(table.orgId, table.idempotencyKey),
     // Keyset indexes for the inbox `createdAt DESC, id DESC` order, including the unread-only partial.
     index("comms_inbox_org_user_keyset_idx").on(
       table.orgId,

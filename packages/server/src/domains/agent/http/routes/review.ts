@@ -446,9 +446,9 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     if (draftIds.length === 0) {
       throw new ValidationError("draftIds", "this run has no drafts to review");
     }
-    // AR-AA-NOTIFY: the notification is sent only when this POST opens a new request. A
-    // re-request edits the existing open row, and `deliverInApp` has no idempotency-key check, so
-    // notifying on every upsert would create a second inbox item for the same review request.
+    // AR-AA-NOTIFY: notify only when this POST opens a new request. The inbox unique index is the
+    // concurrency guarantee; this pre-read is the cheaper semantic guard for re-requests (which
+    // edit the open row without re-notifying).
     const hadOpenReviewRequest = (await taskStorage.findOpenReviewRequest(orgId, task.id)) !== null;
     // Race-safe upsert: one open request per run (partial unique index). Re-requesting updates
     // the draft set/note instead of silently ignoring the new selection.

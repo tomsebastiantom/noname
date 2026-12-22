@@ -42,13 +42,14 @@ export async function deliverInApp(
 
   const itemId = crypto.randomUUID();
   const content = template.channels?.in_app;
-  const item = await deps.storage.insertInboxItem({
+  const { row: item, duplicate } = await deps.storage.insertInboxItem({
     id: itemId,
     orgId,
     userId,
     title: content ? renderChannelText(content.title, vars) : rendered.subject,
     body: content ? renderChannelText(content.body, vars) : (rendered.text ?? rendered.subject),
     trigger: input.trigger,
+    idempotencyKey: input.idempotencyKey ?? null,
     metadata: {
       templateId,
       variables: input.variables ?? {},
@@ -56,10 +57,16 @@ export async function deliverInApp(
     },
   });
 
-  broadcast(userTopic(orgId, userId), {
-    type: "comms.inbox",
-    userId,
-    item: toInboxItemDTO(item),
-  });
-  return { deliveryId: itemId, jobId: itemId };
+  if (!duplicate) {
+    broadcast(userTopic(orgId, userId), {
+      type: "comms.inbox",
+      userId,
+      item: toInboxItemDTO(item),
+    });
+  }
+  return {
+    deliveryId: item.id,
+    jobId: item.id,
+    ...(duplicate ? { duplicate: true } : {}),
+  };
 }

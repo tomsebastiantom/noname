@@ -84,6 +84,11 @@ export interface NotifyInput {
   variables?: Record<string, string>;
   userId?: string;
   locale?: string;
+  /**
+   * Stable identity of this send, unique per org. A fan-out caller must include the recipient
+   * (and channel where the transport needs it) in the key; email delivery and the in-app inbox
+   * both enforce it with a unique `(org_id, idempotency_key)` index.
+   */
   idempotencyKey?: string;
   /**
    * Send on this channel only, overriding the trigger's routing (RFC-COMMS-005 §3 `send.channel`).

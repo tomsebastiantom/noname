@@ -69,6 +69,7 @@ export interface CommsInboxItemRow {
   title: string;
   body: string;
   trigger: string | null;
+  idempotencyKey: string | null;
   metadata: Record<string, unknown>;
   readAt: Date | null;
   createdAt: Date;
@@ -191,8 +192,11 @@ export interface NotificationsStorage extends CommsContactStorage {
     patch: NotificationPreferencesUpdate,
   ): Promise<NotificationPreferencesRow>;
   insertInboxItem(
-    input: Omit<CommsInboxItemRow, "createdAt" | "readAt"> & { readAt?: Date | null },
-  ): Promise<CommsInboxItemRow>;
+    input: Omit<CommsInboxItemRow, "createdAt" | "readAt" | "idempotencyKey"> & {
+      readAt?: Date | null;
+      idempotencyKey?: string | null;
+    },
+  ): Promise<{ row: CommsInboxItemRow; duplicate: boolean }>;
   listInboxItems(
     orgId: string,
     userId: string,
@@ -229,6 +233,21 @@ function mapRow(row: typeof commsDeliveries.$inferSelect): CommsDeliveryRow {
     sandboxTo: row.sandboxTo,
     createdAt: row.createdAt,
     sentAt: row.sentAt,
+  };
+}
+
+function mapInboxItem(row: typeof commsInboxItems.$inferSelect): CommsInboxItemRow {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    userId: row.userId,
+    title: row.title,
+    body: row.body,
+    trigger: row.trigger,
+    idempotencyKey: row.idempotencyKey,
+    metadata: row.metadata ?? {},
+    readAt: row.readAt,
+    createdAt: row.createdAt,
   };
 }
 
@@ -522,7 +541,8 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
     },
 
     async insertInboxItem(input) {
-      const [row] = await db
+      const idempotencyKey = input.idempotencyKey ?? null;
+      const [inserted] = await db
         .insert(commsInboxItems)
         .values({
           id: input.id,
@@ -531,22 +551,30 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
           title: input.title,
           body: input.body,
           trigger: input.trigger ?? null,
+          idempotencyKey,
           metadata: input.metadata ?? {},
           readAt: input.readAt ?? null,
         })
+        // Mirror email's `(org_id, idempotency_key)` dedupe. Nullable keys stay distinct in Postgres
+        // (NULLs do not conflict), so unkeyed notifications still insert every time.
+        .onConflictDoNothing({
+          target: [commsInboxItems.orgId, commsInboxItems.idempotencyKey],
+        })
         .returning();
-      if (!row) throw new StorageError("Failed to insert inbox item");
-      return {
-        id: row.id,
-        orgId: row.orgId,
-        userId: row.userId,
-        title: row.title,
-        body: row.body,
-        trigger: row.trigger,
-        metadata: row.metadata ?? {},
-        readAt: row.readAt,
-        createdAt: row.createdAt,
-      };
+      if (inserted) return { row: mapInboxItem(inserted), duplicate: false };
+      if (idempotencyKey) {
+        const [existing] = await db
+          .select()
+          .from(commsInboxItems)
+          .where(
+            and(
+              eq(commsInboxItems.orgId, input.orgId),
+              eq(commsInboxItems.idempotencyKey, idempotencyKey),
+            ),
+          );
+        if (existing) return { row: mapInboxItem(existing), duplicate: true };
+      }
+      throw new StorageError("Failed to insert inbox item");
     },
 
     async listInboxItems(orgId, userId, query = {}, page) {
@@ -578,6 +606,7 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
         title: row.title,
         body: row.body,
         trigger: row.trigger,
+        idempotencyKey: row.idempotencyKey,
         metadata: row.metadata ?? {},
         readAt: row.readAt,
         createdAt: row.createdAt,
@@ -634,6 +663,7 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
         title: row.title,
         body: row.body,
         trigger: row.trigger,
+        idempotencyKey: row.idempotencyKey,
         metadata: row.metadata ?? {},
         readAt: row.readAt,
         createdAt: row.createdAt,
@@ -645,7 +675,8 @@ export function createNotificationsStorage(db: Database): NotificationsStorage {
 }
 
 export function toInboxItemDTO(row: CommsInboxItemRow) {
-  return { ...row };
+  const { idempotencyKey: _idempotencyKey, ...item } = row;
+  return item;
 }
 
 export function toDeliveryEventDTO(row: CommsDeliveryEventRow): CommsDeliveryEventDTO {
