@@ -12,6 +12,7 @@ export const NOTIFICATION_TRIGGERS = {
   formSubmitted: "form-submitted",
   formConfirmation: "form-confirmation",
   agentTaskComplete: "agent-task-complete",
+  agentReviewRequested: "agent-review-requested",
 } as const;
 
 export type NotificationTrigger =

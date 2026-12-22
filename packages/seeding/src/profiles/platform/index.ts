@@ -10,13 +10,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { signHmacIdentity } from "@noname/auth";
-import {
-  agentTaskCompleteEmailSpec,
-  formConfirmationEmailSpec,
-  formSubmittedEmailSpec,
-  NOTIFICATION_TRIGGERS,
-  welcomeEmailSpec,
-} from "@noname/fixtures/notifications";
+import { NOTIFICATION_TRIGGERS } from "@noname/fixtures/notifications";
 import { config as loadEnv } from "dotenv";
 import {
   findUserIdByEmail,
@@ -37,6 +31,7 @@ import {
 import { demoSpec } from "./demo-spec";
 import { DEMO_ADMIN_ROLE_KEYS, seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
 import { seedOrgEditorAccess } from "./keto-tuples";
+import { notificationEmailTemplateSeeds } from "./notification-email-templates";
 import {
   type SeededWorkflowDocument,
   seedWelcomeSeries,
@@ -395,35 +390,7 @@ async function ensureNotificationEmailContentType(): Promise<void> {
 }
 
 async function ensureNotificationEmailTemplates(): Promise<void> {
-  const templates = [
-    {
-      template_key: "agent-task-complete",
-      subject: "Agent task complete",
-      spec: agentTaskCompleteEmailSpec,
-      category: "operational",
-    },
-    {
-      template_key: "welcome",
-      subject: "Welcome",
-      spec: welcomeEmailSpec,
-      category: "transactional",
-    },
-    {
-      // The forms fan-out alerts the operator with `notify({ trigger: NOTIFICATION_TRIGGERS.formSubmitted })`;
-      // the trigger resolves to the template whose key matches, so the key is the shared constant.
-      template_key: NOTIFICATION_TRIGGERS.formSubmitted,
-      subject: "New form submission",
-      spec: formSubmittedEmailSpec,
-      category: "operational",
-    },
-    {
-      // A form opts into this by setting settings.confirmationTrigger to the same constant.
-      template_key: NOTIFICATION_TRIGGERS.formConfirmation,
-      subject: "Thanks for your answer",
-      spec: formConfirmationEmailSpec,
-      category: "transactional",
-    },
-  ] as const;
+  const templates = notificationEmailTemplateSeeds;
 
   for (const template of templates) {
     // SEED-05: one procedure per template, its own matcher (the key lives inside `data` for content entries).

@@ -20,5 +20,5 @@ service ever needs the bytes, copy them into that service's own seed data rather
 
 ## Exports
 
-`./notifications` — the email specs (welcome, form submitted, form confirmation, agent task complete). There is no
-root export; an empty `"."` entry point used to exist and exported nothing.
+`./notifications` — the email specs (welcome, form submitted, form confirmation, agent task complete, agent
+review requested). There is no root export; an empty `"."` entry point used to exist and exported nothing.

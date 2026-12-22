@@ -24,6 +24,7 @@ import { resolveRunAuthority } from "../../authority";
 import type { AgentDraftDTO } from "../../draft/ports";
 import type { AgentDraftService } from "../../draft/service";
 import type { AgentReviewRequestDTO, AgentService, AgentTaskStorage } from "../../ports";
+import type { AgentReviewRequestedHook } from "../../review-notify";
 import { canReviewAgentTask } from "../../task-review-guard";
 import { auditFor, requireDraftAccess } from "./drafts";
 
@@ -52,6 +53,8 @@ export interface AgentReviewRouteDeps {
     idempotencyKey?: string;
     metadata?: Record<string, unknown>;
   }) => Promise<unknown>;
+  /** AR-AA-NOTIFY: best-effort reviewer notification after the request row and audit commit. */
+  onReviewRequested?: AgentReviewRequestedHook;
 }
 
 function draftOperation(draft: AgentDraftDTO): string {
@@ -443,6 +446,10 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     if (draftIds.length === 0) {
       throw new ValidationError("draftIds", "this run has no drafts to review");
     }
+    // AR-AA-NOTIFY: the notification is sent only when this POST opens a new request. A
+    // re-request edits the existing open row, and `deliverInApp` has no idempotency-key check, so
+    // notifying on every upsert would create a second inbox item for the same review request.
+    const hadOpenReviewRequest = (await taskStorage.findOpenReviewRequest(orgId, task.id)) !== null;
     // Race-safe upsert: one open request per run (partial unique index). Re-requesting updates
     // the draft set/note instead of silently ignoring the new selection.
     const request = await taskStorage.createReviewRequest(orgId, {
@@ -462,6 +469,25 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       idempotencyKey: `agent.review.requested:${request.id}:${request.requestedAt.toISOString()}`,
       metadata: { runId: task.id, draftIds: request.draftIds, requestId: request.id },
     });
+    // The request is durable now, so notifying is best-effort. A missing or failing hook must not
+    // turn a committed review request into an error the requester would retry.
+    if (!hadOpenReviewRequest && deps.onReviewRequested) {
+      try {
+        await deps.onReviewRequested({
+          orgId,
+          runId: task.id,
+          requestId: request.id,
+          requestedBy: request.requestedBy,
+          requestedAt: request.requestedAt,
+          note: request.note,
+          taskPrompt: task.prompt,
+          registeredAgentId: task.registeredAgentId ?? null,
+          drafts: draftIds.map((id) => ({ kind: byId.get(id)?.kind ?? "unknown" })),
+        });
+      } catch (cause) {
+        noteSwallowed("agent.review-notify", cause);
+      }
+    }
     return ok(
       c,
       parseWire(agentReviewRequestDtoSchema, reviewRequestDto(request), "review request"),

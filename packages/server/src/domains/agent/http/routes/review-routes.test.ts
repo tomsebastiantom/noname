@@ -12,9 +12,10 @@ import { registerAgentReviewRoutes } from "./review";
  * §8.3). Permissions are the viewer's own: the review gate decides approve/reject, the draft-kind
  * human permission decides apply, and a reviewer without the kind permission cannot apply.
  */
-const { authState, audit } = vi.hoisted(() => ({
+const { authState, audit, noteSwallowed } = vi.hoisted(() => ({
   authState: { userId: "user-reviewer", permissions: [] as string[] },
   audit: vi.fn(async () => {}),
+  noteSwallowed: vi.fn(),
 }));
 
 vi.mock("../../../auth/http/middleware", () => ({
@@ -27,6 +28,8 @@ vi.mock("../../../auth/http/middleware", () => ({
     verticalPermissions: [],
   })),
 }));
+
+vi.mock("../../../../platform/swallowed", () => ({ noteSwallowed }));
 
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const LAYOUT_DRAFT = "22222222-2222-4222-8222-222222222222";
@@ -106,6 +109,7 @@ function app(
     owner?: string;
     storage?: Record<string, unknown>;
     draftService?: Record<string, unknown>;
+    onReviewRequested?: (event: unknown) => Promise<void>;
   } = {},
 ) {
   const drafts = options.drafts ?? [
@@ -183,6 +187,7 @@ function app(
     taskStorage: storage as never,
     draftService: draftService as never,
     audit,
+    ...(options.onReviewRequested ? { onReviewRequested: options.onReviewRequested } : {}),
   });
   routes.onError((error, c) => {
     if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);
@@ -457,6 +462,7 @@ describe("AR-AA1 batch apply", () => {
 describe("AR-AA1 request-review and reviewer queue", () => {
   beforeEach(() => {
     audit.mockClear();
+    noteSwallowed.mockClear();
     authState.userId = "user-starter";
     authState.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
   });
@@ -492,6 +498,113 @@ describe("AR-AA1 request-review and reviewer queue", () => {
         metadata: expect.objectContaining({ draftIds: [LAYOUT_DRAFT, CONTENT_DRAFT] }),
       }),
     );
+  });
+
+  it("calls the reviewer-notification hook after the request row and audit commit", async () => {
+    const onReviewRequested = vi.fn(async () => {});
+    const { routes, storage } = app({ onReviewRequested });
+    const response = await routes.request(`/runs/${RUN_ID}/request-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ note: "needs a content reviewer" }),
+    });
+    expect(response.status).toBe(200);
+    expect(storage.createReviewRequest).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ runId: RUN_ID, requestedBy: "user-starter" }),
+    );
+    expect(onReviewRequested).toHaveBeenCalledWith({
+      orgId: "org-1",
+      runId: RUN_ID,
+      requestId: "55555555-5555-4555-8555-555555555555",
+      requestedBy: "user-starter",
+      requestedAt: new Date("2026-12-05T01:00:00Z"),
+      note: "needs a content reviewer",
+      taskPrompt: "Build a landing page",
+      registeredAgentId: AGENT_ID,
+      drafts: [{ kind: "layout" }, { kind: "content" }],
+    });
+    const requestOrder = storage.createReviewRequest.mock.invocationCallOrder[0];
+    const auditOrder = audit.mock.invocationCallOrder.find((order) => order > 0);
+    const hookOrder = onReviewRequested.mock.invocationCallOrder[0];
+    expect(requestOrder).toBeDefined();
+    expect(auditOrder).toBeDefined();
+    expect(hookOrder).toBeDefined();
+    expect(hookOrder ?? 0).toBeGreaterThan(requestOrder ?? Number.MAX_SAFE_INTEGER);
+    expect(hookOrder ?? 0).toBeGreaterThan(auditOrder ?? Number.MAX_SAFE_INTEGER);
+  });
+
+  it("returns 200 and records a hook failure after the review request committed", async () => {
+    const failure = new Error("notification service down");
+    const onReviewRequested = vi.fn(async () => {
+      throw failure;
+    });
+    const { routes, storage } = app({ onReviewRequested });
+    const response = await routes.request(`/runs/${RUN_ID}/request-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ note: "needs a content reviewer" }),
+    });
+    expect(response.status).toBe(200);
+    expect(storage.createReviewRequest).toHaveBeenCalledTimes(1);
+    expect(noteSwallowed).toHaveBeenCalledWith("agent.review-notify", failure);
+  });
+
+  it("updates an existing open request without notifying again", async () => {
+    const onReviewRequested = vi.fn(async () => {});
+    const existing = reviewRequest();
+    let current: ReturnType<typeof reviewRequest> | null = null;
+    const { routes, storage } = app({
+      onReviewRequested,
+      storage: {
+        findOpenReviewRequest: vi.fn(async () => current),
+        createReviewRequest: vi.fn(
+          async (
+            _org: string,
+            input: { runId: string; draftIds: string[]; requestedBy: string; note: string | null },
+          ) => {
+            current = existing;
+            return reviewRequest({
+              runId: input.runId,
+              draftIds: input.draftIds,
+              requestedBy: input.requestedBy,
+              note: input.note,
+            });
+          },
+        ),
+      },
+    });
+    const first = await routes.request(`/runs/${RUN_ID}/request-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ note: "first note" }),
+    });
+    expect(first.status).toBe(200);
+    expect(onReviewRequested).toHaveBeenCalledTimes(1);
+
+    const second = await routes.request(`/runs/${RUN_ID}/request-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ note: "updated note" }),
+    });
+    expect(second.status).toBe(200);
+    const body = (await second.json()) as { data: { id: string; note: string } };
+    expect(body.data).toMatchObject({ id: existing.id, note: "updated note" });
+    expect(storage.findOpenReviewRequest).toHaveBeenCalledWith("org-1", RUN_ID);
+    expect(storage.createReviewRequest).toHaveBeenCalledTimes(2);
+    expect(onReviewRequested).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not notify when the review request is rejected", async () => {
+    const onReviewRequested = vi.fn(async () => {});
+    const { routes } = app({ onReviewRequested });
+    const response = await routes.request(`/runs/${RUN_ID}/request-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ draftIds: ["unknown-draft"] }),
+    });
+    expect(response.status).toBe(400);
+    expect(onReviewRequested).not.toHaveBeenCalled();
   });
 
   it("filters the queue by the viewer's gates and shows apply disabled per kind", async () => {

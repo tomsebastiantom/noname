@@ -1,9 +1,26 @@
-import { hasPermission, PERMISSIONS, type PermissionKey } from "@noname/auth";
+import {
+  hasPermission,
+  isPlatformRole,
+  PERMISSIONS,
+  type PermissionKey,
+  ROLE_PERMISSIONS,
+} from "@noname/auth";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import type { AgentTaskDTO } from "./ports";
 
 export function isStoreAgentAdmin(permissions: Iterable<PermissionKey>): boolean {
   return hasPermission(permissions, PERMISSIONS.AGENT_MANAGE);
+}
+
+/**
+ * The role half of the review gate: does this platform role carry `agent:manage`?
+ *
+ * Kept next to `isStoreAgentAdmin` so the task/draft review guard and the reviewer-notification
+ * audience cannot drift into two spellings of "who may review agent work".
+ */
+export function roleCanReviewAgents(role: string): boolean {
+  if (!isPlatformRole(role)) return false;
+  return isStoreAgentAdmin(ROLE_PERMISSIONS[role]);
 }
 
 export async function isRegisteredAgentOwner(

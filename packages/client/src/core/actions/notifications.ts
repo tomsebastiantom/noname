@@ -131,11 +131,20 @@ export const notificationActions = {
     setState(ACCOUNT_NOTIFICATION_PREFS_STATE.saving, true);
     setState(ACCOUNT_NOTIFICATION_PREFS_STATE.error, null);
     try {
-      const { channels, categories } = params as {
+      const { channels, categories, triggers, timezone } = params as {
         channels: NotificationPreferences["channels"];
         categories: NotificationPreferences["categories"];
+        triggers?: NotificationPreferences["triggers"];
+        timezone?: string | null;
       };
-      const prefs = await saveNotificationPreferences({ channels, categories });
+      // Forward the whole preference payload; dropping `triggers` or `timezone` here silently
+      // discarded what the form collected (the trigger gate and quiet-hours zone).
+      const prefs = await saveNotificationPreferences({
+        channels,
+        categories,
+        ...(triggers ? { triggers } : {}),
+        ...(timezone !== undefined ? { timezone } : {}),
+      });
       setState(ACCOUNT_NOTIFICATION_PREFS_STATE.loaded, { ...prefs, loadedAt: Date.now() });
     } catch (err) {
       setState(

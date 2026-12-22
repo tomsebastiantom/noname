@@ -1,4 +1,5 @@
 import { useStateValue } from "@json-render/react";
+import { AGENT_REVIEW_REQUESTED_TRIGGER } from "@noname/contracts";
 import { useEffect, useState } from "react";
 import type { NotificationPreferences } from "../../auth/notifications-settings";
 import { isLoggedIn } from "../../auth/session";
@@ -55,6 +56,7 @@ type AccountNotificationPrefsLabels = {
   inboxLinkLabel: string;
   channelsSectionTitle: string;
   categoriesSectionTitle: string;
+  triggersSectionTitle: string;
   timezoneSectionTitle: string;
   timezoneLabel: string;
   timezoneHelper: string;
@@ -68,6 +70,9 @@ type AccountNotificationPrefsLabels = {
   categories: {
     marketing: PrefFieldLabels;
     operational: PrefFieldLabels;
+  };
+  triggers: {
+    agentReviewRequested: PrefFieldLabels;
   };
 };
 
@@ -103,6 +108,7 @@ function applyLoadedPrefs(loaded: NotificationPreferences) {
   return {
     channels: { ...loaded.channels },
     categories: { ...loaded.categories },
+    triggers: { ...(loaded.triggers ?? {}) },
   };
 }
 
@@ -122,6 +128,9 @@ export function AccountNotificationPrefsForm({
   const categoryFields = labels.categories ?? {
     marketing: { label: "", helper: "" },
     operational: { label: "", helper: "" },
+  };
+  const triggerFields = labels.triggers ?? {
+    agentReviewRequested: { label: "", helper: "" },
   };
 
   useMountAction("loadNotificationPreferences");
@@ -147,6 +156,7 @@ export function AccountNotificationPrefsForm({
     marketing: false,
     operational: true,
   });
+  const [triggers, setTriggers] = useState<NonNullable<NotificationPreferences["triggers"]>>({});
   const [timezone, setTimezone] = useState<string>("");
 
   useEffect(() => {
@@ -154,6 +164,7 @@ export function AccountNotificationPrefsForm({
     const next = applyLoadedPrefs(loaded);
     setChannels(next.channels);
     setCategories(next.categories);
+    setTriggers(next.triggers);
     // Default to the browser's zone when the contact has none: better than an empty select.
     setTimezone(loaded.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "");
   }, [loaded]);
@@ -207,7 +218,7 @@ export function AccountNotificationPrefsForm({
               clearSuccess();
               void submit({
                 action: "saveNotificationPreferences",
-                params: { channels, categories, timezone: timezone || null },
+                params: { channels, categories, triggers, timezone: timezone || null },
               });
             }}
           >
@@ -273,6 +284,21 @@ export function AccountNotificationPrefsForm({
                 checked={categories.operational}
                 onChange={(operational) => setCategories((prev) => ({ ...prev, operational }))}
                 field={categoryFields.operational}
+              />
+            </div>
+
+            <div className="space-y-3">
+              <h3 className="text-sm font-medium">{labels.triggersSectionTitle}</h3>
+              <PrefToggle
+                id="pref-trigger-agent-review-requested"
+                checked={triggers[AGENT_REVIEW_REQUESTED_TRIGGER]?.enabled !== false}
+                onChange={(enabled) =>
+                  setTriggers((prev) => ({
+                    ...prev,
+                    [AGENT_REVIEW_REQUESTED_TRIGGER]: { enabled },
+                  }))
+                }
+                field={triggerFields.agentReviewRequested}
               />
             </div>
 

@@ -283,6 +283,20 @@ describe("AccountAdminForm abilities", () => {
   });
 });
 
+describe("AccountAdminForm notification preferences link", () => {
+  it("links the caller to their own notification preferences page", async () => {
+    await renderPage();
+    await settle(ADMIN);
+
+    const link = container.querySelector<HTMLAnchorElement>(
+      'a[href="/account/communication-preferences"]',
+    );
+    expect(link).not.toBeNull();
+    expect(link?.textContent).toContain("notification preferences");
+    expect(container.textContent).toContain("Notification preferences");
+  });
+});
+
 describe("AccountAdminForm security and profile actions", () => {
   it("sends a password reset through the existing self-service request", async () => {
     await renderPage();

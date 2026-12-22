@@ -65,6 +65,47 @@ export const agentTaskCompleteEmailSpec = emailFrame("Agent task complete", {
 } as const);
 
 /**
+ * AR-AA-NOTIFY: review request for an agent run's drafts. Triggered by the shared
+ * `agent-review-requested` key. Variables: `name`, `requester`, `runTitle`, `draftCount`,
+ * `draftKinds`, `note`.
+ */
+export const agentReviewRequestedEmailSpec = emailFrame("Drafts ready for review", {
+  greeting: {
+    type: "Text",
+    props: { text: { $state: "/name", $fallback: "Hi" } },
+    children: [],
+  },
+  heading: {
+    type: "Heading",
+    props: {
+      as: "h2",
+      text: { $state: "/runTitle", $fallback: "Drafts ready for review" },
+    },
+    children: [],
+  },
+  summary: {
+    type: "Text",
+    props: {
+      text: {
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: json-render `$template` state reference, resolved by the renderer, not by JS.
+        $template: "${/requester} requested ${/draftCount} draft(s): ${/draftKinds}.",
+      },
+    },
+    children: [],
+  },
+  note: {
+    type: "Text",
+    props: { text: { $state: "/note", $fallback: "" } },
+    children: [],
+  },
+  hint: {
+    type: "Text",
+    props: { text: "Open Agents → Review to approve or apply the drafts." },
+    children: [],
+  },
+} as const);
+
+/**
  * Operator alert: "someone submitted your form". Resolved by the shared trigger key in `./triggers.ts`.
  * Variables come from the forms fan-out: `form_title`, `respondent`.
  */
