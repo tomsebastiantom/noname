@@ -69,6 +69,7 @@ export function splitMigrationStatements(sql: string): string[] {
 const ADD_COLUMN = /\badd\s+column\b/i;
 const NOT_NULL = /\bnot\s+null\b/i;
 const HAS_DEFAULT = /\bdefault\b/i;
+const SET_NOT_NULL = /\bset\s+not\s+null\b/i;
 const NON_CONCURRENT_INDEX = /^create\s+(unique\s+)?index\b(?!\s+concurrently)/i;
 // A unique index built non-concurrently also blocks writes; both non-CONCURRENTLY forms are flagged by the same check.
 
@@ -134,11 +135,16 @@ function stripQuotedSql(sql: string): string {
   return output;
 }
 
-function addColumnNeedsBackfill(sql: string): boolean {
-  return splitTopLevelActions(sql).some((action) => {
+function columnConstraintBackfillReason(sql: string): string | null {
+  for (const action of splitTopLevelActions(sql)) {
     const unquoted = stripQuotedSql(action);
-    return ADD_COLUMN.test(unquoted) && NOT_NULL.test(unquoted) && !HAS_DEFAULT.test(unquoted);
-  });
+    // SET NOT NULL needs the existing rows filled first, even in a mixed ALTER with a safe ADD COLUMN.
+    if (SET_NOT_NULL.test(unquoted)) return "SET NOT NULL (needs backfill)";
+    if (ADD_COLUMN.test(unquoted) && NOT_NULL.test(unquoted) && !HAS_DEFAULT.test(unquoted)) {
+      return "ADD COLUMN NOT NULL (needs DEFAULT or backfill)";
+    }
+  }
+  return null;
 }
 
 export function classifyStatement(sql: string): {
@@ -150,10 +156,11 @@ export function classifyStatement(sql: string): {
     if (rule.pattern.test(sql)) return { class: "destructive", reason: rule.reason, unsafe: true };
   }
   // Ordered before EXPAND: these match `ADD COLUMN` / `CREATE INDEX` too, and the narrower answer is the true one.
-  if (addColumnNeedsBackfill(sql)) {
+  const backfillReason = columnConstraintBackfillReason(sql);
+  if (backfillReason) {
     return {
       class: "backfill",
-      reason: "ADD COLUMN NOT NULL (needs DEFAULT or backfill)",
+      reason: backfillReason,
       unsafe: true,
     };
   }

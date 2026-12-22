@@ -71,6 +71,19 @@ describe("unsafe migrations", () => {
     expect(statement).toMatchObject({ class: "backfill", unsafe: true });
   });
 
+  it("flags SET NOT NULL even when a safe ADD COLUMN shares the ALTER", () => {
+    const [statement] = classifyMigration(
+      "0008e.sql",
+      'ALTER TABLE "flags" ADD COLUMN "a" text, ALTER COLUMN "b" SET NOT NULL;',
+    );
+
+    expect(statement).toMatchObject({
+      class: "backfill",
+      reason: "SET NOT NULL (needs backfill)",
+      unsafe: true,
+    });
+  });
+
   it("flags a non-concurrent index build and accepts the concurrent one", () => {
     const [blocking] = classifyMigration(
       "0009.sql",
