@@ -12,7 +12,7 @@ A **release control plane**, not a second deployment system:
 | Piece | What it does | State |
 |---|---|---|
 | **Release record** | one id binds client bundle + server image + worker + migration set + config | done (D14) |
-| **Migration policy** | expand → backfill → contract; destructive DDL blocked | done (D16) |
+| **Migration policy** | expand → backfill → contract; destructive migration promotion blocked unless the release is explicitly marked `contractRelease` (promotion-time gate, not pre-DDL authorization) | done (D16; contract marker 2026-12-22) |
 | **Environment selector** | preview + blue/green; active/previous per environment | done (D15) |
 | **Tenant pointer** | which client bundle a tenant loads; promote/rollback | done (D1 C1) |
 | **Definition pinning** | in-flight carts keep the rules they started with | done (D2) |

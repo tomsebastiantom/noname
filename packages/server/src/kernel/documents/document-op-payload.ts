@@ -9,7 +9,7 @@ export type JsonPatchOp = {
   from?: string;
 };
 
-export type DocumentOpPayload =
+export type DocumentOpEvent =
   | {
       opType: "patch_spec";
       patch: JsonPatchOp[];
@@ -33,7 +33,7 @@ export function buildSpecPatchPayload(
   previousSpec: Record<string, unknown> | undefined,
   nextSpec: Record<string, unknown>,
   baseUpdatedAt?: string,
-): DocumentOpPayload {
+): DocumentOpEvent {
   const patch = diffToPatches(previousSpec ?? {}, nextSpec) as JsonPatchOp[];
   return {
     opType: "patch_spec",
@@ -46,7 +46,7 @@ export function buildDataPatchPayload(
   previousData: Record<string, unknown> | undefined,
   nextData: Record<string, unknown>,
   baseUpdatedAt?: string,
-): DocumentOpPayload {
+): DocumentOpEvent {
   const patch = diffToPatches(previousData ?? {}, nextData) as JsonPatchOp[];
   return {
     opType: "patch_data",
@@ -59,7 +59,7 @@ export function buildLayoutDataPatchPayload(
   previousData: Record<string, unknown>,
   nextData: Record<string, unknown>,
   baseUpdatedAt?: string,
-): DocumentOpPayload {
+): DocumentOpEvent {
   return buildDataPatchPayload(previousData, nextData, baseUpdatedAt);
 }
 
@@ -74,7 +74,7 @@ export function applyJsonPatch<T>(document: T, patch: JsonPatchOp[]): T {
 
 export function replaySpecPatches(
   baseSpec: Record<string, unknown>,
-  payloads: Array<Pick<DocumentOpPayload, "opType"> & { patch?: JsonPatchOp[] }>,
+  payloads: Array<Pick<DocumentOpEvent, "opType"> & { patch?: JsonPatchOp[] }>,
 ): Record<string, unknown> {
   let spec = structuredClone(baseSpec);
   for (const payload of payloads) {

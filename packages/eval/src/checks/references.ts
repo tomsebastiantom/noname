@@ -22,10 +22,10 @@ type ContentTypeRecord = {
   schema?: { fields?: FieldDefinition[] };
 };
 
-type ContentTypesResponse = { data?: ContentTypeRecord[] };
+type ContentTypesResult = { data?: ContentTypeRecord[] };
 
 const references: Check["run"] = async (ctx) => {
-  const response = await ctx.client.getJson<ContentTypesResponse>("/api/documents/content-types");
+  const response = await ctx.client.getJson<ContentTypesResult>("/api/documents/content-types");
 
   if (!response.ok) {
     return [

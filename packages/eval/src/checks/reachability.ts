@@ -18,12 +18,12 @@ type PageTreeEntry = {
   slug?: Record<string, string>;
 };
 
-type PageTreeResponse = { data?: { pages?: PageTreeEntry[] } };
+type PageTreeResult = { data?: { pages?: PageTreeEntry[] } };
 type RoutingPage = { key?: string; status?: string };
-type RoutingPagesResponse = { data?: RoutingPage[] };
+type RoutingPagesResult = { data?: RoutingPage[] };
 
 const reachability: Check["run"] = async (ctx) => {
-  const tree = await ctx.client.getJson<PageTreeResponse>("/api/documents/page_tree/main");
+  const tree = await ctx.client.getJson<PageTreeResult>("/api/documents/page_tree/main");
   if (!tree.ok) {
     return [
       {
@@ -38,7 +38,7 @@ const reachability: Check["run"] = async (ctx) => {
     ];
   }
 
-  const routing = await ctx.client.getJson<RoutingPagesResponse>("/api/documents/routing/pages");
+  const routing = await ctx.client.getJson<RoutingPagesResult>("/api/documents/routing/pages");
   if (!routing.ok) {
     return [
       {

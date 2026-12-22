@@ -1,10 +1,10 @@
-import fs from "node:fs";
 import {
   census,
   contractedDomainViolations,
   deficitOf,
   todoUncontractedCount,
   totals,
+  wireNamedDeclarations,
 } from "../packages/server/src/route-contracts.test-helper.ts";
 
 /**
@@ -13,35 +13,18 @@ import {
  * It answers two questions that must not regress:
  *   1. does every route in a **contracted** domain validate its response payload (including raw `c.json` payloads, which the
  *      census's `ok`/`created` counting cannot see)?
- *   2. has the number of wire-named interfaces outside the contract package grown?
+ *   2. has the number of wire-named declarations (`interface` or `type` ending Response/Request/Payload) outside
+ *      `packages/contracts` grown?
  *
  * Both halves already exist as tests; this is the single entry point the finding asked for, so a CI step and a developer run the
  * same checks rather than two implementations. It fails loudly and names the file.
  */
 
-/** Wire-named interfaces outside the contract package: §5.2's second count, which may not grow. */
+/** Wire-named declarations outside `packages/contracts`: §5.2's second count, which may not grow. */
 const WIRE_INTERFACE = {
-  baseline: 18,
-  measuredAt: "2026-12-01",
+  baseline: 0,
+  measuredAt: "2026-12-22",
 };
-
-function countWireInterfaces(): number {
-  let total = 0;
-  const walk = (dir: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === "node_modules" || entry.name === "dist") continue;
-      const full = `${dir}/${entry.name}`;
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (/\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name)) {
-        const source = fs.readFileSync(full, "utf8");
-        total += (source.match(/\binterface\s+\w+(?:Response|Request|Payload)\b/g) ?? []).length;
-      }
-    }
-  };
-  walk("packages");
-  return total;
-}
 
 const violations = contractedDomainViolations();
 const now = totals(census());
@@ -74,12 +57,19 @@ console.log(
 
 for (const violation of violations) console.error(`  contracted-domain violation: ${violation}`);
 
-const wireInterfaces = countWireInterfaces();
+const wireDeclarations = wireNamedDeclarations();
+const wireInterfaces = wireDeclarations.length;
 console.log(
-  `wire-named interfaces: ${wireInterfaces} (baseline ${WIRE_INTERFACE.baseline}, recorded ${WIRE_INTERFACE.measuredAt})`,
+  `wire-named declarations outside @noname/contracts: ${wireInterfaces} ` +
+    `(baseline ${WIRE_INTERFACE.baseline}, recorded ${WIRE_INTERFACE.measuredAt})`,
 );
 const wireInterfacesGrew = wireInterfaces > WIRE_INTERFACE.baseline;
 if (wireInterfacesGrew) {
-  console.error(`  wire-named interfaces grew: ${WIRE_INTERFACE.baseline} → ${wireInterfaces}`);
+  console.error(`  wire-named declarations grew: ${WIRE_INTERFACE.baseline} → ${wireInterfaces}`);
+  for (const declaration of wireDeclarations) {
+    console.error(
+      `    ${declaration.file}:${declaration.line} ${declaration.kind} ${declaration.name}`,
+    );
+  }
 }
 process.exitCode = violations.length > 0 || wireInterfacesGrew ? 1 : 0;

@@ -994,7 +994,7 @@ describe("presentation helpers", () => {
 
   it("pipes answered values into copy and renders an unanswered path empty", () => {
     expect(
-      pipeAnswers("Thanks ${/form/name}, we'll call you at ${/form/phone}.", {
+      pipeAnswers(`Thanks \${/form/name}, we'll call you at \${/form/phone}.`, {
         name: "Ada",
       }),
     ).toBe("Thanks Ada, we'll call you at .");

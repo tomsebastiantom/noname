@@ -1,5 +1,5 @@
 import type { WriteAudit } from "@noname/auth";
-import type { DocumentOpPayload } from "../document-op-payload";
+import type { DocumentOpEvent } from "../document-op-payload";
 import type { DocumentOpDTO } from "./common";
 
 /**
@@ -17,7 +17,7 @@ export interface DocumentOpLog {
     operation: string;
     audit: WriteAudit;
     /** The op payload the domain builds; the adapter stores it verbatim. */
-    payload?: DocumentOpPayload;
+    payload?: DocumentOpEvent;
     clientId?: string;
     clientSeq?: number;
   }): Promise<{ serverVersion: number } | null>;

@@ -11,7 +11,7 @@ import { readGateMode } from "../gate-mode";
 import {
   assertNotificationCursorPosition,
   NOTIFICATION_CONTACTS_CURSOR_KIND,
-  type NotificationListPageRequest,
+  type NotificationListPageQuery,
   notificationContactsFingerprint,
   notificationCursorCodec,
 } from "../pagination";
@@ -55,7 +55,7 @@ export function createPeopleModule(deps: PeopleDeps) {
     /** The People page row: reachability and permission, never the whole contact. */
     async listContacts(
       orgId: string,
-      pageRequest: NotificationListPageRequest,
+      pageRequest: NotificationListPageQuery,
     ): Promise<CursorPage<CommsContactDTO>> {
       const position =
         pageRequest.position === null

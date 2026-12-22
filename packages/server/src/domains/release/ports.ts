@@ -34,6 +34,8 @@ export type ReleaseDTO = {
   platformVersion: string;
   checksVersion: string;
   state: ReleaseState;
+  /** D16 explicit contract step: true allows a destructive migration set at promotion. */
+  contractRelease: boolean;
   createdBy: string;
   createdAt: Date;
   updatedAt: Date;
@@ -44,6 +46,8 @@ export type CreateReleaseInput = {
   platformVersion: string;
   checksVersion: string;
   artifacts: ReleaseArtifactInput[];
+  /** D16 explicit contract step; only the explicit `true` permits destructive DDL. */
+  contractRelease: boolean;
 };
 
 export interface ReleaseStore {

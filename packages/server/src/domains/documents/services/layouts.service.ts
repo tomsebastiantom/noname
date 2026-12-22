@@ -8,7 +8,7 @@ import {
 import {
   buildLayoutDataPatchPayload,
   buildSpecPatchPayload,
-  type DocumentOpPayload,
+  type DocumentOpEvent,
 } from "../../../kernel/documents/document-op-payload";
 import type {
   DocumentDTO,
@@ -394,7 +394,7 @@ export function createLayoutService(
           documentId: id,
           operation: "publish",
           audit,
-          payload: { opType: "lifecycle", action: "publish" } satisfies DocumentOpPayload,
+          payload: { opType: "lifecycle", action: "publish" } satisfies DocumentOpEvent,
         });
       }
       return published as unknown as LayoutDTO;
@@ -417,7 +417,7 @@ export function createLayoutService(
           documentId: id,
           operation: "archive",
           audit,
-          payload: { opType: "lifecycle", action: "archive" } satisfies DocumentOpPayload,
+          payload: { opType: "lifecycle", action: "archive" } satisfies DocumentOpEvent,
         });
       }
       return archived as unknown as LayoutDTO;

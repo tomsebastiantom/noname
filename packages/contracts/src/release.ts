@@ -7,10 +7,18 @@ import { cursorPageSchema, pageQueryFields } from "./pagination";
  * A release is the deployable unit: a platform version, a checks version, and the artifacts that were built. The domain declares
  * these with `Date` fields; the wire carries ISO strings, and the schemas are the projection both sides agree on.
  */
+export const releaseArtifactKindSchema = z.enum([
+  "client_bundle",
+  "server_image",
+  "worker_image",
+  "migration_set",
+  "config",
+]);
+
 export const releaseArtifactDtoSchema = z.object({
   id: z.string(),
   releaseId: z.string(),
-  kind: z.enum(["client_bundle", "server_image", "worker_image", "migration_set", "config"]),
+  kind: releaseArtifactKindSchema,
   ref: z.string(),
   digest: z.string().min(8),
   createdAt: z.string(),
@@ -22,6 +30,11 @@ export const releaseDtoSchema = z.object({
   platformVersion: z.string(),
   checksVersion: z.string(),
   state: z.enum(["building", "ready", "retired"]),
+  /**
+   * D16: the release is the explicit contract step of an expand/contract migration sequence and may
+   * therefore carry destructive DDL. False (the default) blocks destructive migration sets at promotion.
+   */
+  contractRelease: z.boolean(),
   createdBy: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -36,6 +49,25 @@ export const releaseListQuerySchema = z.strictObject(
 
 export type ReleaseDto = z.infer<typeof releaseDtoSchema>;
 export type ReleaseArtifactDto = z.infer<typeof releaseArtifactDtoSchema>;
+
+export const releaseArtifactInputSchema = z.object({
+  kind: releaseArtifactKindSchema,
+  ref: z.string().min(1),
+  digest: z.string().min(8),
+});
+
+/**
+ * `POST /api/releases` body. `contractRelease` defaults to false, so an omitted flag can never
+ * silently authorise a destructive migration set; only the explicit `true` is the contract release.
+ */
+export const releaseCreateRequestSchema = z.object({
+  platformVersion: z.string().min(1),
+  checksVersion: z.string().min(1),
+  artifacts: z.array(releaseArtifactInputSchema).min(1),
+  contractRelease: z.boolean().optional().default(false),
+});
+
+export type ReleaseCreateRequest = z.infer<typeof releaseCreateRequestSchema>;
 
 export const releaseEnvironmentDtoSchema = z.object({
   id: z.string(),
@@ -728,7 +760,12 @@ export type GateAcknowledgeRequestDto = z.infer<typeof gateAcknowledgeRequestSch
 
 /** The platform release API, as descriptors. */
 export const releaseRouteTable = {
-  create: { method: "POST", path: "/api/releases", response: releaseDtoSchema },
+  create: {
+    method: "POST",
+    path: "/api/releases",
+    request: releaseCreateRequestSchema,
+    response: releaseDtoSchema,
+  },
   list: {
     method: "GET",
     path: "/api/releases",

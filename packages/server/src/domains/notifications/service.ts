@@ -18,7 +18,7 @@ import { queueRenderedPush, queueRenderedSms } from "./outbound";
 import {
   assertNotificationCursorPosition,
   NOTIFICATION_SCHEDULED_CURSOR_KIND,
-  type NotificationListPageRequest,
+  type NotificationListPageQuery,
   notificationCursorCodec,
   notificationScheduledFingerprint,
 } from "./pagination";
@@ -135,7 +135,7 @@ export function createNotificationsService(deps: NotificationsServiceDeps): Noti
 
     async listScheduled(
       orgId,
-      pageRequest: NotificationListPageRequest,
+      pageRequest: NotificationListPageQuery,
     ): Promise<CursorPage<{ id: string; deliverAt: string; payload: unknown }>> {
       if (!deps.schedule?.list) return { items: [], nextCursor: null };
       const position =

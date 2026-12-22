@@ -184,7 +184,7 @@ export function capabilityLiveCheck(
   };
 }
 
-export type CapabilityInvocationRequest = {
+export type CapabilityInvocationInput = {
   /** The capability name exactly as the registry holds it. */
   name: string;
   /** The capability input (already unwrapped from the transport's envelope). */
@@ -211,7 +211,7 @@ export type CapabilityInvocationRequest = {
  * resolved from the shared run tree; the seam still reads the stored run, re-checks the live user
  * permission and refuses a context that does not match that row.
  */
-export type CapabilityRunInvocationRequest = {
+export type CapabilityRunInvocationInput = {
   orgId: string;
   actor: CapabilityActor;
   run: CapabilityRun;
@@ -329,7 +329,7 @@ function resolveDefinition(
 }
 
 function matchesStoredRun(
-  request: CapabilityRunInvocationRequest,
+  request: CapabilityRunInvocationInput,
   run: {
     id: string;
     orgId: string;
@@ -362,7 +362,7 @@ function matchesStoredRun(
   return true;
 }
 
-type ExecuteRequest = {
+type ExecuteInput = {
   name: string;
   input: unknown;
   idempotencyKey?: string;
@@ -385,7 +385,7 @@ type ExecuteRequest = {
 async function executeCapability(
   scope: InvocationScope,
   definition: CapabilityDefinition,
-  request: ExecuteRequest,
+  request: ExecuteInput,
 ): Promise<CapabilityInvocationResult> {
   const name = request.name;
   if (definition.extension) {
@@ -541,7 +541,7 @@ async function executeCapability(
 export async function invokeCapability(
   c: Context,
   registry: CapabilityRegistry,
-  request: CapabilityInvocationRequest,
+  request: CapabilityInvocationInput,
   deps: CapabilityInvocationDeps = {},
 ): Promise<CapabilityInvocationResult> {
   const orgId = getOrgId(c);
@@ -629,7 +629,7 @@ export async function invokeCapability(
  */
 export async function invokeCapabilityForRun(
   registry: CapabilityRegistry,
-  request: CapabilityRunInvocationRequest,
+  request: CapabilityRunInvocationInput,
   deps: CapabilityInvocationDeps = {},
 ): Promise<CapabilityInvocationResult> {
   const requestId = request.requestId.trim() || randomUUID();

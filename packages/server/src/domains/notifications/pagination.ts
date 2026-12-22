@@ -15,7 +15,7 @@ import {
  * timestamp: equal timestamps page by id instead of being skipped.
  */
 export type NotificationListCursorPosition = readonly [at: string, id: string];
-export type NotificationListPageRequest = {
+export type NotificationListPageQuery = {
   /** Effective limit after endpoint capping. */
   limit: number;
   position: NotificationListCursorPosition | null;

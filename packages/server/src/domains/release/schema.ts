@@ -1,4 +1,13 @@
-import { index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  index,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 export const releaseState = pgEnum("release_state", ["building", "ready", "retired"]);
 
@@ -24,6 +33,11 @@ export const releases = pgTable(
     platformVersion: text("platform_version").notNull(),
     checksVersion: text("checks_version").notNull(),
     state: releaseState("state").notNull().default("building"),
+    /**
+     * D16: the explicit contract step that may carry destructive DDL. Additive migrations are
+     * promotable without it; a destructive migration set is refused unless this is true.
+     */
+    contractRelease: boolean("contract_release").notNull().default(false),
     createdBy: text("created_by").notNull(),
     created_at: timestamp("created_at").notNull().defaultNow(),
     updated_at: timestamp("updated_at").notNull().defaultNow(),

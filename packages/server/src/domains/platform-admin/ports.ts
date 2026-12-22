@@ -14,7 +14,7 @@ import type {
   AdminRouteSaveInput,
   AdminRouteSurface,
 } from "@noname/contracts";
-import type { DocumentOpPayload } from "../../kernel/documents/document-op-payload";
+import type { DocumentOpEvent } from "../../kernel/documents/document-op-payload";
 import type {
   DocumentDTO,
   DocumentStatus,
@@ -64,7 +64,7 @@ export interface PlatformAdminSnapshotRecord {
 export interface PlatformAdminWriteAudit {
   operation: string;
   audit: WriteAudit;
-  payload: DocumentOpPayload;
+  payload: DocumentOpEvent;
 }
 
 /** Reads that both the long-lived store and the transaction-bound store offer. */

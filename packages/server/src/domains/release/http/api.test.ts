@@ -55,7 +55,7 @@ import { handleDomainError } from "../../../kernel/errors/error-handler";
 import { ORG_ID_KEY, USER_ID_KEY } from "../../../platform/org";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import { createReleaseGateService } from "../gate-service";
-import type { ReleaseDTO } from "../ports";
+import type { CreateReleaseInput, ReleaseDTO } from "../ports";
 import { createReleaseRoutes } from "./api";
 
 const PLATFORM_ORG = "platform-org";
@@ -63,6 +63,7 @@ const PLATFORM_ORG = "platform-org";
 function releaseFixture(input: {
   id: string;
   checksVersion?: string;
+  contractRelease?: boolean;
   artifacts: Array<{ kind: ReleaseDTO["artifacts"][number]["kind"]; digest: string }>;
 }): ReleaseDTO {
   const now = new Date("2026-11-30T10:00:00.000Z");
@@ -72,6 +73,7 @@ function releaseFixture(input: {
     platformVersion: "1.0.0",
     checksVersion: input.checksVersion ?? "c1",
     state: "ready",
+    contractRelease: input.contractRelease ?? false,
     createdBy: "operator-1",
     createdAt: now,
     updatedAt: now,
@@ -116,6 +118,7 @@ function app(
     activeReleaseId?: string | null;
     evidence?: EvidenceService;
     promote?: ReturnType<typeof vi.fn>;
+    create?: ReturnType<typeof vi.fn>;
   } = {},
 ) {
   const releases = new Map(
@@ -129,6 +132,18 @@ function app(
     ).map((release) => [release.id, release] as const),
   );
   const promote = overrides.promote ?? vi.fn(async () => ({ releaseId: "rel-1" }));
+  const create =
+    overrides.create ??
+    vi.fn(async (_orgId: string, input: CreateReleaseInput) =>
+      releaseFixture({
+        id: "rel-new",
+        contractRelease: input.contractRelease,
+        artifacts: input.artifacts.map((artifact) => ({
+          kind: artifact.kind,
+          digest: artifact.digest,
+        })),
+      }),
+    );
   const evidence = overrides.evidence;
   const gate = createReleaseGateService(evidence);
   const routes = createReleaseRoutes(
@@ -138,6 +153,7 @@ function app(
         if (!found) throw new Error(`unknown release ${id}`);
         return found;
       },
+      create,
     } as never,
     {
       list: async () => [
@@ -185,7 +201,7 @@ function app(
   // The real app installs the domain-error handler; without it a thrown ConflictError becomes a test-only 500.
   instance.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
   instance.route("/releases", routes);
-  return { instance, promote, gate };
+  return { instance, promote, gate, create };
 }
 
 const approval = {
@@ -204,6 +220,83 @@ beforeEach(() => {
     PERMISSIONS.RELEASES_PLATFORM_WRITE,
   ]);
   authState.actorType = "user";
+});
+
+describe("create release", () => {
+  const artifacts = [
+    {
+      kind: "config",
+      ref: "r2://bucket/config.json",
+      digest: "sha256:cccccccc1111",
+    },
+  ];
+
+  it("defaults contractRelease to false and passes the validated body to the service", async () => {
+    const { instance, create } = app();
+    const response = await instance.request("/releases", {
+      method: "POST",
+      body: JSON.stringify({ platformVersion: "1.0.0", checksVersion: "c1", artifacts }),
+    });
+
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledWith(
+      PLATFORM_ORG,
+      { platformVersion: "1.0.0", checksVersion: "c1", artifacts, contractRelease: false },
+      "operator-1",
+    );
+    expect((await response.json()) as { data: { contractRelease: boolean } }).toMatchObject({
+      data: { contractRelease: false },
+    });
+  });
+
+  it("accepts and returns an explicitly marked contract release", async () => {
+    const create = vi.fn(async (_orgId: string, input: CreateReleaseInput) =>
+      releaseFixture({
+        id: "rel-contract",
+        contractRelease: input.contractRelease,
+        artifacts: input.artifacts.map((artifact) => ({
+          kind: artifact.kind,
+          digest: artifact.digest,
+        })),
+      }),
+    );
+    const { instance } = app({ create });
+    const response = await instance.request("/releases", {
+      method: "POST",
+      body: JSON.stringify({
+        platformVersion: "1.0.0",
+        checksVersion: "c1",
+        artifacts,
+        contractRelease: true,
+      }),
+    });
+
+    expect(response.status).toBe(201);
+    expect(create).toHaveBeenCalledWith(
+      PLATFORM_ORG,
+      { platformVersion: "1.0.0", checksVersion: "c1", artifacts, contractRelease: true },
+      "operator-1",
+    );
+    expect((await response.json()) as { data: { contractRelease: boolean } }).toMatchObject({
+      data: { contractRelease: true },
+    });
+  });
+
+  it("rejects a non-boolean contractRelease before creating anything", async () => {
+    const { instance, create } = app();
+    const response = await instance.request("/releases", {
+      method: "POST",
+      body: JSON.stringify({
+        platformVersion: "1.0.0",
+        checksVersion: "c1",
+        artifacts,
+        contractRelease: "true",
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
+  });
 });
 
 describe("wave rollout", () => {

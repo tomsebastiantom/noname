@@ -1,7 +1,7 @@
 import { withWriteAudit } from "@noname/auth";
 import {
   buildDataPatchPayload,
-  type DocumentOpPayload,
+  type DocumentOpEvent,
 } from "../../../kernel/documents/document-op-payload";
 import type {
   AssetDTO,
@@ -480,7 +480,7 @@ export function createContentService(
           documentId: existing.id,
           operation: "delete",
           audit,
-          payload: { opType: "lifecycle", action: "delete" } satisfies DocumentOpPayload,
+          payload: { opType: "lifecycle", action: "delete" } satisfies DocumentOpEvent,
         });
       }
     },

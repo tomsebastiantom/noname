@@ -41,6 +41,7 @@ function release(
     platformVersion: "1.0.0",
     checksVersion,
     state: "ready",
+    contractRelease: false,
     createdBy: "operator-1",
     createdAt: now,
     updatedAt: now,

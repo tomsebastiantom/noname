@@ -601,7 +601,7 @@ describe("form logic at submit", () => {
         {
           key: "thanks",
           title: { en: "Thank you", fr: "Merci" },
-          body: { en: "Thanks ${/form/email}", fr: "Merci ${/form/email}" },
+          body: { en: `Thanks \${/form/email}`, fr: `Merci \${/form/email}` },
           default: true,
         },
       ],
@@ -617,7 +617,7 @@ describe("form logic at submit", () => {
     expect(definition.steps?.[0]?.title).toBe("À propos");
     expect(definition.computed?.[0]?.label).toBe("Acompte");
     expect(definition.endings?.[0]?.title).toBe("Merci");
-    expect(definition.endings?.[0]?.body).toBe("Merci ${/form/email}");
+    expect(definition.endings?.[0]?.body).toBe(`Merci \${/form/email}`);
   });
 
   it("keeps each version's own question set, labels and ending in the export", async () => {

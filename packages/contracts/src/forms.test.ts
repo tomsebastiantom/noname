@@ -99,7 +99,7 @@ const definition: FormDefinitionDto = {
     {
       key: "tuition-track",
       title: "Your tuition estimate",
-      body: "Thanks ${/form/name}",
+      body: `Thanks \${/form/name}`,
       visibleIf: { all: [{ field: "topic", operator: "equals", value: "tuition" }] },
       redirectPath: "/tuition",
     },

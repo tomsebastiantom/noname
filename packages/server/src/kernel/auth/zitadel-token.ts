@@ -1,6 +1,6 @@
 import {
   type FetchLike,
-  type OAuthTokenResponse,
+  type OAuthTokenGrant,
   parseTokenResponse,
   requestServiceAccountToken,
   type ServiceAccountKey,
@@ -23,9 +23,6 @@ import { ContractError, DomainError } from "../errors/domain-error";
  * because only the API performs delegation.
  */
 export type { FetchLike, ServiceAccountKey } from "@noname/auth/service-account";
-
-/** Re-exported so existing callers keep one token-response shape; the parser is shared. */
-export type TokenResponse = OAuthTokenResponse;
 
 /**
  * Typed IdP failure so callers can map credential errors (401/403) separately from IdP outages (503).
@@ -76,7 +73,7 @@ async function tokenError(prefix: string, response: Response): Promise<ZitadelTo
 export async function serviceAccountToken(
   input: { issuer: string; key: ServiceAccountKey; scopes?: string },
   fetchImpl: FetchLike = fetch,
-): Promise<TokenResponse> {
+): Promise<OAuthTokenGrant> {
   const result = await requestServiceAccountToken(input, fetchImpl);
   if (!result.ok) {
     // A 2xx without a token is a contract violation, not an IdP outage — keep the distinction.
@@ -125,7 +122,7 @@ export async function exchangeDelegatedToken(
       | "urn:ietf:params:oauth:token-type:jwt";
   },
   fetchImpl: FetchLike = fetch,
-): Promise<TokenResponse> {
+): Promise<OAuthTokenGrant> {
   const body = new URLSearchParams({
     grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
     actor_token: input.actorToken,

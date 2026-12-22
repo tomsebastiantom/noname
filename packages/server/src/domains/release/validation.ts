@@ -23,6 +23,9 @@ export function validateCreateRelease(input: CreateReleaseInput): void {
   if (!Array.isArray(input.artifacts) || input.artifacts.length === 0) {
     throw new ValidationError("artifacts", "a release needs at least one artifact");
   }
+  if (typeof input.contractRelease !== "boolean") {
+    throw new ValidationError("contractRelease", "must be explicitly true or false");
+  }
 
   const seen = new Set<ReleaseArtifactKind>();
   for (const artifact of input.artifacts) {

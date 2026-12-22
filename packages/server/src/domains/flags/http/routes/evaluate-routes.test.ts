@@ -85,4 +85,59 @@ describe("flag evaluation routes satisfy their descriptors", () => {
     expect(response.status).toBe(500);
     expect(payload.code).toBe("CONTRACT_VIOLATION");
   });
+
+  it("rejects a non-array flagKeys on /evaluate before evaluation", async () => {
+    const evaluate = vi.fn(async () => []);
+    const routes = app({ evaluate });
+
+    const response = await routes.request("/evaluate", {
+      method: "POST",
+      body: JSON.stringify({ flagKeys: "show_summer_sale" }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(evaluate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a non-array contexts on /evaluate-batch before evaluation", async () => {
+    const evaluateBatch = vi.fn(async () => []);
+    const routes = app({ evaluateBatch });
+
+    const response = await routes.request("/evaluate-batch", {
+      method: "POST",
+      body: JSON.stringify({ contexts: "not-an-array", flagKeys: ["show_summer_sale"] }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(evaluateBatch).not.toHaveBeenCalled();
+  });
+
+  it("rejects a non-array flagKeys on /evaluate-batch before evaluation", async () => {
+    const evaluateBatch = vi.fn(async () => []);
+    const routes = app({ evaluateBatch });
+
+    const response = await routes.request("/evaluate-batch", {
+      method: "POST",
+      body: JSON.stringify({ contexts: [{}], flagKeys: "show_summer_sale" }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(evaluateBatch).not.toHaveBeenCalled();
+  });
+
+  it("rejects legacy aliases on a batch context's nested subject", async () => {
+    const evaluateBatch = vi.fn(async () => []);
+    const routes = app({ evaluateBatch });
+
+    const response = await routes.request("/evaluate-batch", {
+      method: "POST",
+      body: JSON.stringify({
+        contexts: [{ context: { subject: { contextHash: "legacy" } } }],
+        flagKeys: ["show_summer_sale"],
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(evaluateBatch).not.toHaveBeenCalled();
+  });
 });

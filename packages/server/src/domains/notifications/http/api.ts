@@ -28,7 +28,7 @@ import {
   NOTIFICATION_DELIVERIES_CURSOR_KIND,
   NOTIFICATION_INBOX_CURSOR_KIND,
   NOTIFICATION_SCHEDULED_CURSOR_KIND,
-  type NotificationListPageRequest,
+  type NotificationListPageQuery,
   notificationContactsFingerprint,
   notificationCursorCodec,
   notificationDeliveriesFingerprint,
@@ -127,7 +127,7 @@ export function createNotificationsRoutes(
   function pageForRoute(
     c: Context,
     binding: { kind: string; fingerprint: string },
-  ): NotificationListPageRequest {
+  ): NotificationListPageQuery {
     const query = parsePageQuery(c, pageOptions);
     if (query.cursor === null) {
       return { limit: query.limit, position: null };

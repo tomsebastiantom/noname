@@ -2,7 +2,7 @@ import { and, desc, eq, getTableColumns, inArray, isNull, lt, sql } from "drizzl
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { CommsContactStorage } from "../contacts";
-import type { NotificationListPageRequest } from "../pagination";
+import type { NotificationListPageQuery } from "../pagination";
 import type {
   CommsDeliveryDTO,
   CommsDeliveryEventDTO,
@@ -167,7 +167,7 @@ export interface NotificationsStorage extends CommsContactStorage {
   listDeliveries(
     orgId: string,
     query: ListDeliveriesQuery,
-    page: NotificationListPageRequest,
+    page: NotificationListPageQuery,
   ): Promise<CommsDeliveryListRow[]>;
   /**
    * Exact delivery count for one org, optionally restricted to a status set.
@@ -197,7 +197,7 @@ export interface NotificationsStorage extends CommsContactStorage {
     orgId: string,
     userId: string,
     query: ListInboxQuery,
-    page: NotificationListPageRequest,
+    page: NotificationListPageQuery,
   ): Promise<CommsInboxItemListRow[]>;
   markInboxRead(orgId: string, userId: string, itemId: string): Promise<CommsInboxItemRow | null>;
   countUnreadInboxItems(orgId: string, userId: string): Promise<number>;

@@ -5,7 +5,7 @@ import { toInboxItemDTO } from "./adapters/postgres";
 import {
   assertNotificationCursorPosition,
   NOTIFICATION_INBOX_CURSOR_KIND,
-  type NotificationListPageRequest,
+  type NotificationListPageQuery,
   notificationCursorCodec,
   notificationInboxFingerprint,
 } from "./pagination";
@@ -34,7 +34,7 @@ export function createInboxProjection(deps: InboxProjectionDeps) {
       orgId: string,
       userId: string,
       query: ListInboxQuery = {},
-      pageRequest: NotificationListPageRequest,
+      pageRequest: NotificationListPageQuery,
     ): Promise<CursorPage<CommsInboxItemDTO>> {
       const position =
         pageRequest.position === null

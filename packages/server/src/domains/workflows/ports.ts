@@ -537,7 +537,7 @@ interface SubWorkflowBase {
  * The union is deliberate: a `settle` request without a child is not representable, and that guard therefore cannot be
  * forgotten at a call site or left untested.
  */
-export type SubWorkflowRequest =
+export type SubWorkflowInput =
   | (SubWorkflowBase & { mode: "start" })
   | (SubWorkflowBase & {
       mode: "settle";
@@ -554,7 +554,7 @@ export interface SubWorkflowResult {
   error?: string;
 }
 
-export type SubWorkflowHandler = (request: SubWorkflowRequest) => Promise<SubWorkflowResult>;
+export type SubWorkflowHandler = (request: SubWorkflowInput) => Promise<SubWorkflowResult>;
 
 /* -------------------------------------------------------------------------------------------------
  * AR-D1 — the agent step's delegation seam

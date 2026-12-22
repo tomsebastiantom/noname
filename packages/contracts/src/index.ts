@@ -367,14 +367,18 @@ export * from "./platform-credentials";
 export * from "./provider-events";
 export {
   type ReleaseArtifactDto,
+  type ReleaseCreateRequest,
   type ReleaseDeployResultDto,
   type ReleaseDto,
   type ReleaseGateChangeDto,
   type ReleaseGateDecisionDto,
   releaseArtifactDtoSchema,
+  releaseArtifactInputSchema,
+  releaseArtifactKindSchema,
   releaseChannelDtoSchema,
   releaseChannelListQuerySchema,
   releaseChannelsPageSchema,
+  releaseCreateRequestSchema,
   releaseDeployResultDtoSchema,
   releaseDeployRowDtoSchema,
   releaseDtoSchema,

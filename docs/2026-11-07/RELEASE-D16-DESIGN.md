@@ -1,6 +1,6 @@
 # Release block D16 — migration policy (expand / contract)
 
-> **Status:** **implemented and verified 2026-11-07** · **Date:** 2026-11-07
+> **Status:** **implemented and verified 2026-11-07**; contract-release acknowledgement added **2026-12-22** (L83) · **Date:** 2026-11-07
 > **Decision:** D16 option **A** — expand/contract is mandatory. Destructive schema changes are forbidden in a
 > release that still needs to be rolled back.
 > **Scope guard:** this block is a **policy + classifier**, not a migration engine. It does not write migrations,
@@ -50,10 +50,23 @@ Every statement in a generated migration file gets one class:
 |---|---|---|
 | `expand` | `CREATE TABLE`, `CREATE TYPE`, `CREATE INDEX`, `ADD COLUMN`, `ADD CONSTRAINT` | promotable |
 | `backfill` | `INSERT INTO … SELECT`, `UPDATE … SET` | promotable |
-| `destructive` | `DROP TABLE`, `DROP COLUMN`, `RENAME COLUMN`, `ALTER COLUMN … TYPE`, `DROP TYPE`, `TRUNCATE`, `DELETE FROM` | **blocked** unless it is an explicit contract release |
+| `destructive` | `DROP TABLE`, `DROP COLUMN`, `RENAME COLUMN`, `ALTER COLUMN … TYPE`, `DROP TYPE`, `TRUNCATE`, `DELETE FROM` | **blocked at promotion** unless it is an explicit contract release |
 | `unknown` | anything the classifier cannot name | reported; not treated as a pass |
 
-`promotable = destructive === 0`.
+The pure classifier still reports `promotable = destructive === 0`. The release gate adds the explicit
+promotion-time acknowledgement: `assertMigrationsPromotable` permits a destructive migration set only when the release
+record is marked `contractRelease: true`. That flag is additive schema state
+(`releases.contract_release boolean NOT NULL DEFAULT false`, migration
+`0022_add_release_contract_release.sql`), defaults to false, and is set only by passing `contractRelease: true` on
+`POST /api/releases`. Every release read returns it, so the release being promoted names the record that acknowledged its
+destructive set; an unmarked destructive release is still refused with `409 ConflictError`.
+
+**Scope of the acknowledgement.** The flag gates release-control promotion, not the migration runner. `db:migrate`
+applies the journal in order; on a fresh database `0021` (destructive) executes before `0022` (which adds this column)
+and before any release record exists, so the flag cannot pre-authorize the DDL itself. The contract record acknowledges
+the release that carries the destructive migration and is required when that release is promoted
+(`assertMigrationsPromotable`). A marker that exists in the pre-0022 schema was not added by L83; doing so would require
+an earlier schema object/journal change and is recorded as a limitation rather than a silent special case.
 
 ## 4. Tooling
 
@@ -80,7 +93,8 @@ pnpm migrations:classify ... --json
 
 | Consumer | Use |
 |---|---|
-| release gate | `migration_set` artifact must be `promotable`; a contract release is marked explicitly |
+| release gate (promotion-time) | `migration_set` artifact is promotable without destructive statements; a destructive set is accepted only when the release record carries the explicit `contractRelease` marker |
+| release API | `releaseCreateRequestSchema` accepts the marker (default false), `releaseDtoSchema` returns it, and `releaseRouteTable.create.request` describes the body |
 | CI | run over the generated migration set before build |
 | `db:check` | classify, not just syntax-check |
 
@@ -117,6 +131,15 @@ ALTER TABLE "flags" DROP COLUMN "description";
 4. `--block-destructive` exits `1` on destructive input, `0` otherwise.
 5. The real `0001` and `0002` migrations classify as expand/backfill and are promotable.
 6. The classified result is available as JSON for the release gate.
+7. A default release with a destructive migration set is blocked; a release explicitly created with
+   `contractRelease: true` is allowed; an additive set is unaffected.
+8. The release API accepts the marker only as a boolean, defaults an omitted marker to false, and the stored release record
+   returns it.
+9. Migration `0021_drop_legacy_agent_approvals.sql` is the contract step after `0020_agent_approval_requests.sql`: 0020
+   copies the legacy rows, 0021 drops the legacy table and enum, and 0021 is promotable only inside a release marked as a
+   contract release.
+10. Migration `0022_add_release_contract_release.sql` is additive and defaults existing releases to false; the embedded
+    Postgres proof covers an existing row plus an explicit contract release round-trip.
 
 ## 7. Out of scope
 
@@ -166,5 +189,36 @@ The runnable record is in [`RELEASE-VERIFICATION-LOG.md`](./RELEASE-VERIFICATION
 - The classifier reads SQL text; a dynamic `EXECUTE` inside a function is `unknown`, not destructive — review
   still owns those.
 - `--block-destructive` is a report/exit code today; wiring it into the release gate happens with D15.
-- A contract release is not specially allowed yet: the rule is “destructive is blocked by default”; an explicit
-  contract marker is the next gate refinement.
+- At D16 launch a contract release was not specially allowed: the rule was “destructive is blocked by default”. Since
+  2026-12-22 the release record carries the explicit `contractRelease` marker described in §3/§4; the marker permits a
+  destructive set **at promotion**, it does not require one, and it does not replace review of the expand/backfill
+  predecessors.
+
+## 10. Contract-release acknowledgement implementation (2026-12-22, L83)
+
+**Code**
+
+| Path | Role |
+|---|---|
+| `packages/contracts/src/release.ts` | `releaseCreateRequestSchema` (`contractRelease` default false), `releaseDtoSchema` field, create route request descriptor |
+| `packages/server/src/domains/release/schema.ts` + `drizzle/0022_add_release_contract_release.sql` | `releases.contract_release boolean NOT NULL DEFAULT false` |
+| `packages/server/src/domains/release/migration-policy.ts` | `assertMigrationsPromotable` permits a destructive report only when `release.contractRelease === true` |
+| `packages/server/src/domains/release/http/api.ts` | create-release body parsed with the contract schema, default false, non-boolean rejected |
+
+**Verification**
+
+| Check | Observed |
+|---|---|
+| Default release with destructive set | blocked (`packages/server/src/domains/release/migration-policy.test.ts`) |
+| Explicit `contractRelease: true` release | allowed, including real migration 0021 |
+| Additive set | still promotable with and without the marker |
+| Release API/contracts | omitted marker defaults false, explicit true round-trips, non-boolean is 400; `releaseRouteTable.create.request` is the schema |
+| Migration 0022 | generated journal + snapshot; journal test 4/4; classifier reports `expand` / safe; embedded Postgres creates a pre-0022 row, applies 0022 and reads false, then round-trips an explicit contract release |
+
+**Recorded migration sequence.** `0020_agent_approval_requests.sql` is the expand/copy step for the
+legacy approval rows; `0021_drop_legacy_agent_approvals.sql` is the **contract** step (drop table +
+enum) and therefore ships only in a release created with `contractRelease: true`; `0022` is additive
+and defaults every existing release to non-contract. As recorded in §3, the marker is evaluated by
+`assertMigrationsPromotable` at promotion; `db:migrate` still applies the journal in order, so on a
+fresh database `0021` runs before `0022` and before any release row. This lane does not claim the
+flag authorized the DDL at apply time; it acknowledges the destructive set on the promoted release.

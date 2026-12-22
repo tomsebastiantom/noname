@@ -26,6 +26,7 @@ function release(id: string, state: ReleaseState, withBundle = true): ReleaseDTO
     platformVersion: "v1",
     checksVersion: "c1",
     state,
+    contractRelease: false,
     createdBy: "tom",
     createdAt: now,
     updatedAt: now,

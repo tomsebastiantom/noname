@@ -5,7 +5,7 @@ import { noteSwallowed } from "./swallowed";
 
 const TICKET_TTL_SEC = 60;
 
-type StreamTicketPayload = {
+type StreamTicketClaims = {
   userId: string;
   orgId: string;
   exp: number;
@@ -22,13 +22,13 @@ function ticketSecret(): string {
 export function mintStreamTicket(userId: string, orgId: string): FlagStreamTicket {
   const exp = Math.floor(Date.now() / 1000) + TICKET_TTL_SEC;
   const payload = Buffer.from(
-    JSON.stringify({ userId, orgId, exp } satisfies StreamTicketPayload),
+    JSON.stringify({ userId, orgId, exp } satisfies StreamTicketClaims),
   ).toString("base64url");
   const sig = crypto.createHmac("sha256", ticketSecret()).update(payload).digest("base64url");
   return { ticket: `${payload}.${sig}`, expiresIn: TICKET_TTL_SEC };
 }
 
-export function verifyStreamTicket(ticket: string): StreamTicketPayload | null {
+export function verifyStreamTicket(ticket: string): StreamTicketClaims | null {
   const trimmed = ticket.trim();
   const dot = trimmed.lastIndexOf(".");
   if (dot <= 0) return null;
@@ -46,7 +46,7 @@ export function verifyStreamTicket(ticket: string): StreamTicketPayload | null {
   try {
     const parsed = JSON.parse(
       Buffer.from(payload, "base64url").toString("utf8"),
-    ) as StreamTicketPayload;
+    ) as StreamTicketClaims;
     if (
       typeof parsed.userId !== "string" ||
       typeof parsed.orgId !== "string" ||
