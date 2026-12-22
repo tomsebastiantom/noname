@@ -94,8 +94,8 @@ No migrations are written or applied by this block.
 | Unknown is not a pass | `COMMENT ON …` | `unknown` |
 
 **Limits recorded.** Dynamic SQL inside functions is `unknown`, not destructive; `--block-destructive` is a CLI
-exit code until the gate consumes it (D15); a contract release needs an explicit marker in the gate, which is a
-later refinement.
+exit code until the gate consumes it (D15); a contract release needs an explicit marker in the gate, which was added
+on 2026-12-22 (`releases.contract_release`; see [`RELEASE-D16-DESIGN.md`](./RELEASE-D16-DESIGN.md) §3–§4).
 
 ## 2026-11-07 — D15: environment selector (preview + blue/green control plane)
 
@@ -338,4 +338,3 @@ work; see [`VAULT-AUTH.md`](./VAULT-AUTH.md). Browser checks skipped because no 
 3. **Release admin UI** — tenant list, pointer history, channel assignment, promote/rollback buttons.
 4. **R2 retention/GC** — object lifecycle for bundles whose release rows were pruned.
 5. Gate wiring: classify the `migration_set` artifact at release creation rather than only at promotion.
-

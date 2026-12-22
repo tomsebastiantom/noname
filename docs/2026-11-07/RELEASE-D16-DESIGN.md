@@ -1,6 +1,6 @@
 # Release block D16 — migration policy (expand / contract)
 
-> **Status:** **implemented and verified 2026-11-07** · **Date:** 2026-11-07
+> **Status:** **implemented and verified 2026-11-07**; contract-release acknowledgement added **2026-12-22** (L83) · **Date:** 2026-11-07
 > **Decision:** D16 option **A** — expand/contract is mandatory. Destructive schema changes are forbidden in a
 > release that still needs to be rolled back.
 > **Scope guard:** this block is a **policy + classifier**, not a migration engine. It does not write migrations,
@@ -53,7 +53,12 @@ Every statement in a generated migration file gets one class:
 | `destructive` | `DROP TABLE`, `DROP COLUMN`, `RENAME COLUMN`, `ALTER COLUMN … TYPE`, `DROP TYPE`, `TRUNCATE`, `DELETE FROM` | **blocked** unless it is an explicit contract release |
 | `unknown` | anything the classifier cannot name | reported; not treated as a pass |
 
-`promotable = destructive === 0`.
+The pure classifier still reports `promotable = destructive === 0`. The release gate adds the explicit
+acknowledgement: `assertMigrationsPromotable` permits a destructive migration set only when the release record is marked
+`contractRelease: true`. That flag is additive schema state (`releases.contract_release boolean NOT NULL DEFAULT false`,
+migration `0022_add_release_contract_release.sql`), defaults to false, and is set only by passing `contractRelease: true`
+on `POST /api/releases`. Every release read returns it, so the promotion that drops an old shape names the record that
+acknowledged it; an unmarked destructive release is still refused with `409 ConflictError`.
 
 ## 4. Tooling
 
@@ -80,7 +85,8 @@ pnpm migrations:classify ... --json
 
 | Consumer | Use |
 |---|---|
-| release gate | `migration_set` artifact must be `promotable`; a contract release is marked explicitly |
+| release gate | `migration_set` artifact is promotable without destructive statements; a destructive set is accepted only when the release record carries the explicit `contractRelease` marker |
+| release API | `releaseCreateRequestSchema` accepts the marker (default false), `releaseDtoSchema` returns it, and `releaseRouteTable.create.request` describes the body |
 | CI | run over the generated migration set before build |
 | `db:check` | classify, not just syntax-check |
 
@@ -117,6 +123,15 @@ ALTER TABLE "flags" DROP COLUMN "description";
 4. `--block-destructive` exits `1` on destructive input, `0` otherwise.
 5. The real `0001` and `0002` migrations classify as expand/backfill and are promotable.
 6. The classified result is available as JSON for the release gate.
+7. A default release with a destructive migration set is blocked; a release explicitly created with
+   `contractRelease: true` is allowed; an additive set is unaffected.
+8. The release API accepts the marker only as a boolean, defaults an omitted marker to false, and the stored release record
+   returns it.
+9. Migration `0021_drop_legacy_agent_approvals.sql` is the contract step after `0020_agent_approval_requests.sql`: 0020
+   copies the legacy rows, 0021 drops the legacy table and enum, and 0021 is promotable only inside a release marked as a
+   contract release.
+10. Migration `0022_add_release_contract_release.sql` is additive and defaults existing releases to false; the embedded
+    Postgres proof covers an existing row plus an explicit contract release round-trip.
 
 ## 7. Out of scope
 
@@ -166,5 +181,6 @@ The runnable record is in [`RELEASE-VERIFICATION-LOG.md`](./RELEASE-VERIFICATION
 - The classifier reads SQL text; a dynamic `EXECUTE` inside a function is `unknown`, not destructive — review
   still owns those.
 - `--block-destructive` is a report/exit code today; wiring it into the release gate happens with D15.
-- A contract release is not specially allowed yet: the rule is “destructive is blocked by default”; an explicit
-  contract marker is the next gate refinement.
+- At D16 launch a contract release was not specially allowed: the rule was “destructive is blocked by default”. Since
+  2026-12-22 the release record carries the explicit `contractRelease` marker described in §3/§4; the marker permits a
+  destructive set, it does not require one, and it does not replace review of the expand/backfill predecessors.

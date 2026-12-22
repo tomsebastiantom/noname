@@ -62,7 +62,8 @@ One row per reported family, folded through the existing worst-wins gate verdict
 4. **A must-verify boundary is never acknowledgeable (RFC §5 rule 3).** The `migration` and `contracts` gates are
    `mustVerify`. When required and detection did not prove them unchanged, an `unverified`/`skipped` result is
    rewritten to `fail` with the checks that should have run. A destructive migration set is additionally hard-blocked
-   at every promotion path by `assertMigrationsPromotable`.
+   at every promotion path by `assertMigrationsPromotable`, unless the release is explicitly marked as the
+   `contractRelease` step (D16).
 
 `regression` → `fail`; `unverifiable` or an empty sample set → `unverified`; `identical`/allowlisted `expected` →
 `pass` only when at least **24** samples were taken (RFC §13 Q1: 3 tenants × top 4 routes × 2 widths). A
