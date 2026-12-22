@@ -346,8 +346,40 @@ export type WireNamedDeclaration = {
 
 const WIRE_NAMED_SUFFIX = /(?:Response|Request|Payload)$/;
 // `type` imports (`import { type FooRequest }`) have no `=` and must not count. Comments are stripped before scanning.
-const WIRE_NAMED_DECLARATION =
-  /\binterface\s+([A-Za-z_$][\w$]*)\b|\btype\s+([A-Za-z_$][\w$]*)\b(?:\s*<[^>]*>)?\s*=/g;
+const WIRE_NAMED_DECLARATION = /\b(interface|type)\s+([A-Za-z_$][\w$]*)\b/g;
+
+function skipWhitespace(source: string, index: number): number {
+  let cursor = index;
+  while (cursor < source.length && /\s/.test(source.charAt(cursor))) cursor += 1;
+  return cursor;
+}
+
+/**
+ * A type alias is `type Name<...> = ...`, where the generic list can itself contain nested angle
+ * brackets (`Record<string, string>`). A hand-rolled balanced scan is used because a regex cannot
+ * match the nested `>`, and an import's `type Name` has no `=` at all.
+ */
+function isTypeAliasDeclaration(source: string, afterName: number): boolean {
+  let cursor = skipWhitespace(source, afterName);
+  if (source.charAt(cursor) === "<") {
+    let depth = 0;
+    for (; cursor < source.length; cursor += 1) {
+      const char = source.charAt(cursor);
+      if (char === "<") {
+        depth += 1;
+      } else if (char === ">" && source.charAt(cursor - 1) !== "=") {
+        depth -= 1;
+        if (depth === 0) {
+          cursor += 1;
+          break;
+        }
+      }
+    }
+    if (depth !== 0) return false;
+    cursor = skipWhitespace(source, cursor);
+  }
+  return source.charAt(cursor) === "=";
+}
 
 /** Declarations in one source text; exported so the ratchet's own test can pin the syntax it accepts. */
 export function wireNamedDeclarationsInSource(
@@ -357,13 +389,18 @@ export function wireNamedDeclarationsInSource(
   const stripped = stripComments(source);
   const declarations: WireNamedDeclaration[] = [];
   for (const match of stripped.matchAll(WIRE_NAMED_DECLARATION)) {
-    const name = match[1] ?? match[2];
-    if (!name || !WIRE_NAMED_SUFFIX.test(name)) continue;
+    const kind = match[1];
+    const name = match[2];
+    if ((kind !== "interface" && kind !== "type") || !name || !WIRE_NAMED_SUFFIX.test(name)) {
+      continue;
+    }
+    const afterName = (match.index ?? 0) + match[0].length;
+    if (kind === "type" && !isTypeAliasDeclaration(stripped, afterName)) continue;
     declarations.push({
       file,
       line: stripped.slice(0, match.index ?? 0).split("\n").length,
       name,
-      kind: match[1] ? "interface" : "type",
+      kind,
     });
   }
   return declarations;

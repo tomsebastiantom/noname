@@ -135,6 +135,19 @@ describe("wire-named declaration ratchet", () => {
     ]);
   });
 
+  it("counts a type alias whose generic parameters contain nested angle brackets", () => {
+    const source = "export type GenericResponse<T extends Record<string, string>> = { value: T };";
+
+    expect(wireNamedDeclarationsInSource(source)).toEqual([
+      {
+        file: "<source>",
+        line: 1,
+        name: "GenericResponse",
+        kind: "type",
+      },
+    ]);
+  });
+
   it("flags a newly introduced type alias outside packages/contracts and ignores the contract package", () => {
     const tempRoot = mkdtempSync(join(tmpdir(), "wire-ratchet-")).replaceAll("\\", "/");
     try {

@@ -124,4 +124,20 @@ describe("flag evaluation routes satisfy their descriptors", () => {
     expect(response.status).toBe(400);
     expect(evaluateBatch).not.toHaveBeenCalled();
   });
+
+  it("rejects legacy aliases on a batch context's nested subject", async () => {
+    const evaluateBatch = vi.fn(async () => []);
+    const routes = app({ evaluateBatch });
+
+    const response = await routes.request("/evaluate-batch", {
+      method: "POST",
+      body: JSON.stringify({
+        contexts: [{ context: { subject: { contextHash: "legacy" } } }],
+        flagKeys: ["show_summer_sale"],
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(evaluateBatch).not.toHaveBeenCalled();
+  });
 });

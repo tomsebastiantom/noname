@@ -53,6 +53,24 @@ describe("unsafe migrations", () => {
     expect(statement).toMatchObject({ class: "expand", unsafe: false });
   });
 
+  it("flags a NOT NULL column whose quoted identifier is literally default", () => {
+    const [statement] = classifyMigration(
+      "0008c.sql",
+      'ALTER TABLE "flags" ADD COLUMN "default" text NOT NULL;',
+    );
+
+    expect(statement).toMatchObject({ class: "backfill", unsafe: true });
+  });
+
+  it("flags a mixed ALTER when one ADD COLUMN action has no default and another does", () => {
+    const [statement] = classifyMigration(
+      "0008d.sql",
+      'ALTER TABLE "flags" ADD COLUMN "a" text NOT NULL, ADD COLUMN "b" text DEFAULT \'x\';',
+    );
+
+    expect(statement).toMatchObject({ class: "backfill", unsafe: true });
+  });
+
   it("flags a non-concurrent index build and accepts the concurrent one", () => {
     const [blocking] = classifyMigration(
       "0009.sql",
