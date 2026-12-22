@@ -88,6 +88,10 @@ check:deploy/test:deploy 0, full tests **1032 files passed / 28 skipped; 7113 te
 127 skipped** (`verify-final3.log`); embedded Postgres 17 migration `0000→0021` and
 `0019→0020→0021` **10/10** (`approvals` 8/8 + migration 2/2); no runtime references to
 `agent_approvals`; 0021 drops the table + enum after 0020's copy.
+Coordinator shared-DB apply: `pnpm --filter @noname/server db:migrate` exit 0; deep-check
+`to_regclass('public.agent_approvals') = null`, `agent_approval_items` retained 8 migrated rows;
+independently reran on main: `pnpm check:contracts` exit 0 (`wire-named interfaces: 0 (baseline 18)`),
+`pnpm check` exit 0 (0 errors, 7 warnings).
 
 ### L82 — AR-AA-NOTIFY (building)
 
