@@ -23,7 +23,7 @@ writeFileSync(
 // Windows can briefly hold a directory handle (indexer/AV) after a synchronous read; retry the
 // transient lock instead of turning a successful suite into an afterAll EPERM failure.
 afterAll(() =>
-  rmSync(stateMachinesDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
+  rmSync(stateMachinesDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
 );
 
 const storedCart = {
