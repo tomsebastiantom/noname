@@ -13,9 +13,9 @@ import {
   AGENT_KILL_SWITCHES_CURSOR_KIND,
   AGENT_TASKS_CURSOR_KIND,
   type AgentKillSwitchCursorPosition,
-  type AgentKillSwitchPageRequest,
+  type AgentKillSwitchPageQuery,
   type AgentListCursorPosition,
-  type AgentListPageRequest,
+  type AgentListPageQuery,
   agentDraftsFingerprint,
   agentKillSwitchesFingerprint,
   agentTasksFingerprint,
@@ -84,7 +84,7 @@ function draft(id: string, at: string): AgentDraftDTO {
 /** Descending `[at, id]` keyset over the given rows, returning at most `limit + 1` rows. */
 function sliceRows<T extends { id: string; cursorCreatedAt: string }>(
   rows: T[],
-  page: AgentListPageRequest,
+  page: AgentListPageQuery,
 ): T[] {
   const sorted = [...rows].sort((left, right) => {
     if (left.cursorCreatedAt !== right.cursorCreatedAt) {
@@ -113,7 +113,7 @@ describe("agent list cursor pages", () => {
     const list = async (
       _orgId: string,
       _filters: unknown,
-      page: AgentListPageRequest,
+      page: AgentListPageQuery,
     ): Promise<AgentTaskListRow[]> => sliceRows(rows, page);
     const service = createAgentService(
       { list } as unknown as AgentTaskStorage,
@@ -176,7 +176,7 @@ describe("agent list cursor pages", () => {
       appliers: {},
       cursorCodec: CODEC,
       storage: {
-        listDrafts: async (_orgId: string, _filters: unknown, page: AgentListPageRequest) =>
+        listDrafts: async (_orgId: string, _filters: unknown, page: AgentListPageQuery) =>
           sliceRows(rows, page),
       } as unknown as AgentDraftStorage,
     });
@@ -233,7 +233,7 @@ describe("kill-switch cursor pages", () => {
         cursorCreatedAt: "2026-12-05T00:00:01.000000",
       },
     ];
-    const slice = (page: AgentKillSwitchPageRequest): AgentKillSwitchListRow[] => {
+    const slice = (page: AgentKillSwitchPageQuery): AgentKillSwitchListRow[] => {
       const sorted = [...rows].sort((left, right) => {
         if (left.scope !== right.scope) return left.scope < right.scope ? 1 : -1;
         if (left.cursorCreatedAt !== right.cursorCreatedAt) {

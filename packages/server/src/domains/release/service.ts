@@ -1,10 +1,6 @@
 import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
-import {
-  RELEASES_CURSOR_KIND,
-  releaseCursorCodec,
-  releaseListFingerprint,
-} from "./pagination";
+import { RELEASES_CURSOR_KIND, releaseCursorCodec, releaseListFingerprint } from "./pagination";
 import type { CreateReleaseInput, ReleaseDTO, ReleaseService, ReleaseStore } from "./ports";
 import { validateCreateRelease } from "./validation";
 

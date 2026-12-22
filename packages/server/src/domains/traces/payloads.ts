@@ -1,7 +1,7 @@
 import { sha256Hex } from "../../platform/utils/canonical-json";
 import { stringifyJsonSafe } from "./json";
 import type {
-  TracePayload,
+  TraceContent,
   TracePayloadMode,
   TracePayloadOffload,
   TracePayloadRef,
@@ -116,7 +116,7 @@ function payloadMarker(
   return JSON.stringify(marker);
 }
 
-function absentPayload(): TracePayload {
+function absentPayload(): TraceContent {
   return { inlineJson: "null", ref: null, sha256: null, bytes: null };
 }
 
@@ -139,7 +139,7 @@ export async function prepareTracePayload(
   policy: TracePolicy,
   offload: TracePayloadOffload | null,
   reportError: (error: TraceStoreError) => void,
-): Promise<TracePayload> {
+): Promise<TraceContent> {
   if (value === null || value === undefined) return absentPayload();
   if (policy.mode === "none") {
     return {

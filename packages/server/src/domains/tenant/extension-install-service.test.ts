@@ -99,9 +99,10 @@ describe("extension install service", () => {
     const service = createExtensionInstallService(fake);
 
     await expect(service.enabledNames("org-1")).resolves.toEqual(["commerce"]);
-    await expect(
-      service.list("org-1", { limit: 50, position: null }),
-    ).resolves.toEqual({ items: [], nextCursor: null });
+    await expect(service.list("org-1", { limit: 50, position: null })).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+    });
   });
 });
 

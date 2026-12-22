@@ -497,9 +497,7 @@ export function Pagination({ props }: ComponentCtx<PaginationProps>) {
 
   function navigate(pageAction: "next" | "previous") {
     const cursor =
-      pageAction === "next"
-        ? nextCursor
-        : (previousCursors[previousCursors.length - 1] ?? null);
+      pageAction === "next" ? nextCursor : (previousCursors[previousCursors.length - 1] ?? null);
     if (pageAction === "next" && cursor === null) return;
     if (pageAction === "previous" && previousCursors.length === 0) return;
     void executeRef.current({

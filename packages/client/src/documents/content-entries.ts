@@ -484,10 +484,10 @@ export async function fetchRefBackrefs(
   query: { limit?: number; cursor?: string | null } = {},
 ): Promise<RefBackrefsPage> {
   return apiFetchDataParsed(
-    buildPageUrl(
-      fillPath(documentRefRouteTable.backrefs, {}, { documentId }),
-      { limit: query.limit, cursor: query.cursor },
-    ),
+    buildPageUrl(fillPath(documentRefRouteTable.backrefs, {}, { documentId }), {
+      limit: query.limit,
+      cursor: query.cursor,
+    }),
     documentRefRouteTable.backrefs.response,
   );
 }

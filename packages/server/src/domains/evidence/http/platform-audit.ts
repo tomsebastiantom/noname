@@ -12,10 +12,10 @@ import { ok } from "../../../kernel/http/respond";
 import { requirePlatformOperator } from "../../auth/http/middleware";
 import {
   assertEvidenceCursorPosition,
+  type EvidencePageQuery,
+  evidenceCursorCodec,
   PLATFORM_AUDIT_CURSOR_KIND,
   platformAuditFingerprint,
-  evidenceCursorCodec,
-  type EvidencePageRequest,
 } from "../pagination";
 import type { EvidenceService } from "../ports";
 
@@ -60,7 +60,7 @@ export function createPlatformAuditRoutes(
       ...(filters.from ? { from: filters.from } : {}),
       ...(filters.to ? { to: filters.to } : {}),
     };
-    let pageRequest: EvidencePageRequest = { limit: parsedLimit, position: null };
+    let pageRequest: EvidencePageQuery = { limit: parsedLimit, position: null };
     if (parsed.data.cursor !== undefined) {
       const request = parsePageRequest<CursorPosition>(c, {
         codec: options.cursorCodec ?? evidenceCursorCodec(),
@@ -71,8 +71,7 @@ export function createPlatformAuditRoutes(
       });
       pageRequest = {
         limit: request.limit,
-        position:
-          request.position === null ? null : assertEvidenceCursorPosition(request.position),
+        position: request.position === null ? null : assertEvidenceCursorPosition(request.position),
       };
     }
     const page = await evidence.listAuditAcrossPage(filter, pageRequest);

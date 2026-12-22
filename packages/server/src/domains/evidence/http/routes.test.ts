@@ -81,10 +81,7 @@ function createTestApp(service: EvidenceService, options?: EvidenceRouteOptions)
     c.set("role", "admin");
     await next();
   });
-  app.route(
-    "/evidence",
-    createEvidenceRoutes(service, { ...options, cursorCodec: TEST_CODEC }),
-  );
+  app.route("/evidence", createEvidenceRoutes(service, { ...options, cursorCodec: TEST_CODEC }));
   app.onError((error, c) => {
     if (error instanceof DomainError) {
       return c.json({ error: error.message, code: error.code }, error.httpStatus);
@@ -188,9 +185,7 @@ describe("evidence routes", () => {
       fingerprint: evidenceRecordsFingerprint({ type: "note.created" }),
       position: ["2026-12-05T00:00:00.000000", "00000000-0000-4000-8000-000000000001"],
     });
-    const refused = await app.request(
-      `/evidence/records?type=other.created&cursor=${wrongQuery}`,
-    );
+    const refused = await app.request(`/evidence/records?type=other.created&cursor=${wrongQuery}`);
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { code?: string }).code).toBe("INVALID_CURSOR");
   });
@@ -264,7 +259,10 @@ describe("evidence routes", () => {
     const evidence = service();
     const recordId = "00000000-0000-4000-8000-000000000001";
     const otherRecordId = "00000000-0000-4000-8000-000000000002";
-    const position = ["2026-12-05T00:00:00.000000", "00000000-0000-4000-8000-000000000003"] as const;
+    const position = [
+      "2026-12-05T00:00:00.000000",
+      "00000000-0000-4000-8000-000000000003",
+    ] as const;
     const app = createTestApp(evidence);
 
     const otherRecordCursor = TEST_CODEC.encode({

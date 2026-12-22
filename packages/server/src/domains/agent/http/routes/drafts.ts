@@ -24,7 +24,7 @@ import type { AgentDraftFilters } from "../../draft/ports";
 import type { AgentDraftService } from "../../draft/service";
 import {
   AGENT_DRAFTS_CURSOR_KIND,
-  type AgentListPageRequest,
+  type AgentListPageQuery,
   agentCursorCodec,
   agentDraftsFingerprint,
   assertAgentListCursorPosition,
@@ -133,7 +133,7 @@ export function registerAgentDraftRoutes(
     if (parsed.data.taskId) filters.taskId = parsed.data.taskId;
     // Same scoping as the task list: a writer sees the drafts of the agents they own, not every agent's work.
     if (!isStoreAgentAdmin(auth.permissions)) filters.ownerUserId = auth.userId;
-    let pageRequest: AgentListPageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: AgentListPageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       const request = parsePageRequest<CursorPosition>(c, {
         codec: deps.cursorCodec ?? agentCursorCodec(),

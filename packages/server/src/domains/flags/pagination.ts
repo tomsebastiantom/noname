@@ -73,9 +73,7 @@ export function assertFlagCursorPosition(raw: readonly unknown[]): FlagCursorPos
   return [raw[0], raw[1]] as const;
 }
 
-export function assertEvaluationCursorPosition(
-  raw: readonly unknown[],
-): EvaluationCursorPosition {
+export function assertEvaluationCursorPosition(raw: readonly unknown[]): EvaluationCursorPosition {
   if (
     raw.length !== 2 ||
     typeof raw[0] !== "string" ||

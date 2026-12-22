@@ -8,22 +8,27 @@ import {
   ADMIN_VERSION_LIST_MAX_LIMIT,
   adminManifestSchema,
   adminPanelDraftSchema,
+  adminPanelListQuerySchema,
   adminPanelSaveSchema,
   adminRevisionCommandSchema,
   adminRouteDraftSchema,
+  adminRouteListQuerySchema,
   adminRouteSaveSchema,
   adminVersionsQuerySchema,
-  adminPanelListQuerySchema,
-  adminRouteListQuerySchema,
   platformAdminRouteTable,
 } from "@noname/contracts";
 import { Hono } from "hono";
-import { requireAuthenticatedActor, requirePlatformOperator } from "../../auth/http/middleware";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { parsePageQuery, parsePageRequest } from "../../../kernel/http/pagination";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
+import { requireAuthenticatedActor, requirePlatformOperator } from "../../auth/http/middleware";
+import type {
+  PlatformAdminListCursorPosition,
+  PlatformAdminService,
+  PlatformAdminVersionCursorPosition,
+} from "../ports";
 import {
   assertPlatformAdminListCursorPosition,
   assertPlatformAdminVersionCursorPosition,
@@ -33,13 +38,10 @@ import {
   platformAdminListFingerprint,
   platformAdminVersionsFingerprint,
 } from "../service";
-import type {
-  PlatformAdminListCursorPosition,
-  PlatformAdminService,
-  PlatformAdminVersionCursorPosition,
-} from "../ports";
 
-function invalidQuery(schemaIssues: readonly { path: PropertyKey[]; message: string }[]): ValidationError {
+function invalidQuery(
+  schemaIssues: readonly { path: PropertyKey[]; message: string }[],
+): ValidationError {
   const issue = schemaIssues[0];
   return new ValidationError(
     issue?.path.map(String).join(".") || "query",
@@ -90,9 +92,7 @@ export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
     const parsed = adminPanelListQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
       if (
-        parsed.error.issues.some(
-          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
-        )
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
       ) {
         parsePageQuery(c, panelListPage);
       }
@@ -122,7 +122,10 @@ export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
     const parsed = adminPanelDraftSchema.safeParse(body);
     if (!parsed.success) throw invalidQuery(parsed.error.issues);
     const panel = await service.createPanel(getOrgId(c), parsed.data, operatorAudit(operator));
-    return created(c, parseWire(platformAdminRouteTable.createPanel.response, panel, "admin panel"));
+    return created(
+      c,
+      parseWire(platformAdminRouteTable.createPanel.response, panel, "admin panel"),
+    );
   });
 
   routes.get("/panels/:id/versions", async (c) => {
@@ -132,9 +135,7 @@ export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
     const parsed = adminVersionsQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
       if (
-        parsed.error.issues.some(
-          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
-        )
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
       ) {
         parsePageQuery(c, versionListPage);
       }
@@ -148,17 +149,11 @@ export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
       ...versionListPage,
     });
     const position =
-      request.position === null
-        ? null
-        : assertPlatformAdminVersionCursorPosition(request.position);
+      request.position === null ? null : assertPlatformAdminVersionCursorPosition(request.position);
     const page = await service.listPanelVersions(orgId, id, { limit: request.limit, position });
     return ok(
       c,
-      parseWire(
-        platformAdminRouteTable.panelVersions.response,
-        page,
-        "admin panel versions page",
-      ),
+      parseWire(platformAdminRouteTable.panelVersions.response, page, "admin panel versions page"),
     );
   });
 
@@ -221,9 +216,7 @@ export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
     const parsed = adminRouteListQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
       if (
-        parsed.error.issues.some(
-          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
-        )
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
       ) {
         parsePageQuery(c, routeListPage);
       }
@@ -252,7 +245,10 @@ export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
     const parsed = adminRouteDraftSchema.safeParse(await c.req.json());
     if (!parsed.success) throw invalidQuery(parsed.error.issues);
     const route = await service.createRoute(getOrgId(c), parsed.data, operatorAudit(operator));
-    return created(c, parseWire(platformAdminRouteTable.createRoute.response, route, "admin route"));
+    return created(
+      c,
+      parseWire(platformAdminRouteTable.createRoute.response, route, "admin route"),
+    );
   });
 
   routes.get("/routes/:id/versions", async (c) => {
@@ -262,9 +258,7 @@ export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
     const parsed = adminVersionsQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
       if (
-        parsed.error.issues.some(
-          (issue) => issue.path[0] === "limit" || issue.path[0] === "cursor",
-        )
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
       ) {
         parsePageQuery(c, versionListPage);
       }
@@ -278,17 +272,11 @@ export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
       ...versionListPage,
     });
     const position =
-      request.position === null
-        ? null
-        : assertPlatformAdminVersionCursorPosition(request.position);
+      request.position === null ? null : assertPlatformAdminVersionCursorPosition(request.position);
     const page = await service.listRouteVersions(orgId, id, { limit: request.limit, position });
     return ok(
       c,
-      parseWire(
-        platformAdminRouteTable.routeVersions.response,
-        page,
-        "admin route versions page",
-      ),
+      parseWire(platformAdminRouteTable.routeVersions.response, page, "admin route versions page"),
     );
   });
 

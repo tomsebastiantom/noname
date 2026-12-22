@@ -10,7 +10,7 @@ import type {
   RouteDocumentStore,
   RouteDTO,
   RouteListFilter,
-  RouteListPageRequest,
+  RouteListPageQuery,
   RouteService,
   TenantSettingsStore,
   UpdateRouteInput,
@@ -317,7 +317,7 @@ export function createRoutesService(
       return row ? toResolvedRoute(row) : null;
     },
 
-    async listRoutes(orgId, filter, page: RouteListPageRequest) {
+    async listRoutes(orgId, filter, page: RouteListPageQuery) {
       const rows = await storage.listRouteRows(orgId, filter, page);
       const built = pageFromRows(
         rows,

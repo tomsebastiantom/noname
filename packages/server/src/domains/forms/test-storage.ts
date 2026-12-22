@@ -6,7 +6,7 @@ import type {
   DocumentStorage,
   DocumentType,
 } from "../../kernel/documents/ports";
-import type { FormListPageRequest, FormListStore } from "./ports";
+import type { FormListPageQuery, FormListStore } from "./ports";
 
 function cursorLiteral(date: Date): string {
   return `${date.toISOString().slice(0, 23)}000`;
@@ -67,7 +67,7 @@ export function memoryStorage(): DocumentStorage & FormListStore & { rows: Docum
     async listDocuments(orgId: string, filters?: DocumentFilters): Promise<DocumentDTO[]> {
       return rows.filter((row) => row.orgId === orgId && matches(row, filters));
     },
-    async listFormRows(orgId: string, page: FormListPageRequest) {
+    async listFormRows(orgId: string, page: FormListPageQuery) {
       const ordered = rows
         .filter((row) => row.orgId === orgId && row.type === "form" && row.status !== "archived")
         .map((row) => ({ row, cursorUpdatedAt: cursorLiteral(row.updatedAt) }))

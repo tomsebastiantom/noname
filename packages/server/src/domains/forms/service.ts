@@ -36,10 +36,10 @@ import {
   FORM_VERSION_DOCUMENT_TYPE,
   type FormDTO,
   type FormListCursorPosition,
-  type FormListPageRequest,
+  type FormListPageQuery,
   type FormSnapshot,
-  type FormsStorage,
   type FormsService,
+  type FormsStorage,
   type PublishedForm,
   type PublishFormResult,
 } from "./ports";
@@ -62,13 +62,10 @@ export function formListCursorCodec(): CursorCodec {
 }
 
 const LIST_CURSOR_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
-const LIST_CURSOR_UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LIST_CURSOR_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Validate the decoded `[updatedAtLiteral, id]` position owned by the forms list. */
-export function assertFormListCursorPosition(
-  raw: readonly unknown[],
-): FormListCursorPosition {
+export function assertFormListCursorPosition(raw: readonly unknown[]): FormListCursorPosition {
   if (
     raw.length !== 2 ||
     typeof raw[0] !== "string" ||
@@ -276,11 +273,9 @@ export function createFormsService(deps: {
   }
 
   return {
-    async list(orgId, pageRequest: FormListPageRequest) {
+    async list(orgId, pageRequest: FormListPageQuery) {
       const position =
-        pageRequest.position === null
-          ? null
-          : assertFormListCursorPosition(pageRequest.position);
+        pageRequest.position === null ? null : assertFormListCursorPosition(pageRequest.position);
       const rows = await storage.listFormRows(orgId, {
         limit: pageRequest.limit,
         position,
@@ -289,16 +284,11 @@ export function createFormsService(deps: {
       const page =
         rows.length <= pageRequest.limit
           ? { items: rows, nextCursor: null }
-          : pageFromRows(
-              rows,
-              pageRequest.limit,
-              (row) => [row.cursorUpdatedAt, row.id] as const,
-              {
-                codec: resolveCursorCodec(),
-                kind: FORM_LIST_CURSOR_KIND,
-                fingerprint: formListFingerprint(),
-              },
-            );
+          : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorUpdatedAt, row.id] as const, {
+              codec: resolveCursorCodec(),
+              kind: FORM_LIST_CURSOR_KIND,
+              fingerprint: formListFingerprint(),
+            });
       // Drop the internal exact sort key before any DTO leaves the domain.
       return {
         items: page.items.map(({ cursorUpdatedAt: _cursor, ...row }) => toDTO(row)),

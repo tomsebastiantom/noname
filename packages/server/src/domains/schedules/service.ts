@@ -52,13 +52,13 @@ export type ScheduleListPage = CursorPage<ScheduleView> & {
   definitions: ScheduleDefinition[];
 };
 
-export interface SchedulePageRequest<TPosition> {
+export interface SchedulePageQuery<TPosition> {
   limit: number;
   position: TPosition | null;
 }
 
 export type ScheduleService = {
-  list(page?: SchedulePageRequest<ScheduleListPosition>): Promise<ScheduleListPage>;
+  list(page?: SchedulePageQuery<ScheduleListPosition>): Promise<ScheduleListPage>;
   /** Internal registration read: every schedule (not an HTTP collection; the API is cursor-paged). */
   listAll(): Promise<ScheduleView[]>;
   create(input: {
@@ -71,10 +71,7 @@ export type ScheduleService = {
   setPaused(id: string, paused: boolean, actorId: string): Promise<void>;
   setPattern(id: string, pattern: string, actorId: string): Promise<void>;
   setDryRun(id: string, dryRun: boolean, actorId: string): Promise<void>;
-  runs(
-    id: string,
-    page?: SchedulePageRequest<ScheduleRunPosition>,
-  ): Promise<CursorPage<ScheduleRun>>;
+  runs(id: string, page?: SchedulePageQuery<ScheduleRunPosition>): Promise<CursorPage<ScheduleRun>>;
   execute(id: string): Promise<ScheduleResult>;
   /** Creates one default schedule per definition that has none, so a capability works out of the box. */
   ensureDefaults(): Promise<number>;
@@ -93,14 +90,17 @@ function assertPattern(pattern: string): string {
   return trimmed;
 }
 
-export function createScheduleService(deps: {
-  store: ScheduleStore;
-  handlers: Record<string, ScheduleHandler>;
-  onMissingHandler?: (name: string, reason: string) => void;
-}, options: {
-  /** Test/deployment injection; production resolves the shared env codec lazily. */
-  cursorCodec?: CursorCodec;
-} = {}): ScheduleService {
+export function createScheduleService(
+  deps: {
+    store: ScheduleStore;
+    handlers: Record<string, ScheduleHandler>;
+    onMissingHandler?: (name: string, reason: string) => void;
+  },
+  options: {
+    /** Test/deployment injection; production resolves the shared env codec lazily. */
+    cursorCodec?: CursorCodec;
+  } = {},
+): ScheduleService {
   const { store, handlers } = deps;
   const cursorCodec = options.cursorCodec ?? lazySchedulesCursorCodec();
 
@@ -159,7 +159,7 @@ export function createScheduleService(deps: {
   }
 
   return {
-    async list(page: SchedulePageRequest<ScheduleListPosition> = { limit: 50, position: null }) {
+    async list(page: SchedulePageQuery<ScheduleListPosition> = { limit: 50, position: null }) {
       const rows = await store.listPage({ limit: page.limit, position: page.position });
       const built = pageFromRows(
         rows,
@@ -215,10 +215,7 @@ export function createScheduleService(deps: {
       await store.updateSchedule(id, { dryRun: dryRun ? "true" : "false" });
     },
 
-    async runs(
-      id,
-      page: SchedulePageRequest<ScheduleRunPosition> = { limit: 50, position: null },
-    ) {
+    async runs(id, page: SchedulePageQuery<ScheduleRunPosition> = { limit: 50, position: null }) {
       const row = await rowOf(id);
       const rows = await store.runsPage(row.id, { limit: page.limit, position: page.position });
       const built = pageFromRows(

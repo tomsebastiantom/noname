@@ -31,8 +31,8 @@ import { setPublishableKey } from "../core/publishable-key";
 import { ApiAuthError, isAuthError } from "../lib/api";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
-  activeAdminNavId,
   AdminManifestError,
+  activeAdminNavId,
   adminNavSections,
   adminPanelSpecForRender,
   loadAdminManifest,
@@ -235,7 +235,8 @@ export interface AppPageLoader {
 
 /** All App data-loading state + catalog/schema fetch + renderAs branching. */
 export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
-  const { storeSlug, pathname, platformRoute, adminManifest, template, adminRoute, editMode } = input;
+  const { storeSlug, pathname, platformRoute, adminManifest, template, adminRoute, editMode } =
+    input;
   const [spec, setSpec] = useState<Spec | null>(null);
   const [composeMode, setComposeMode] = useState<"full" | "panel">("full");
   const [adminPanelSpec, setAdminPanelSpec] = useState<Spec | null>(null);

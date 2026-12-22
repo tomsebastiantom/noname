@@ -4,9 +4,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateSessionSnapshot } from "../auth/session-snapshot";
 import type { AuthSessionStatus } from "../auth/team-users";
+import { resetAdminManifest } from "./admin-manifest";
 import type { AppPageLoader } from "./use-app-page-loader";
 import { useAppPageLoader } from "./use-app-page-loader";
-import { resetAdminManifest } from "./admin-manifest";
 
 /**
  * Platform-operator boot (RFC-PLATFORM-ADMIN-PANELS-AND-ROUTES §2.3 / §7 phase 1).
@@ -181,9 +181,7 @@ async function renderProbe(
   adminManifest = false,
 ): Promise<void> {
   await act(async () => {
-    root.render(
-      <Probe pathname={pathname} template={template} adminManifest={adminManifest} />,
-    );
+    root.render(<Probe pathname={pathname} template={template} adminManifest={adminManifest} />);
     await flush();
   });
 }

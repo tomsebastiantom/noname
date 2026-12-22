@@ -13,7 +13,7 @@ import {
   type ModelAttemptOutcome,
   ModelGatewayError,
   ModelTransportError,
-  type TransportRequest,
+  type TransportInput,
 } from "./types";
 
 interface ScriptedAttempt {
@@ -25,7 +25,7 @@ interface ScriptedAttempt {
 // A simpler, explicit gateway factory for the retry tests: every transport call consumes the next
 // attempt in a flat list and throws its error or returns its response.
 function flatGateway(attempts: ScriptedAttempt[], overrides: Partial<ModelGatewayConfig> = {}) {
-  const requests: TransportRequest[] = [];
+  const requests: TransportInput[] = [];
   const sleeps: number[] = [];
   const before: string[] = [];
   const after: ModelAttemptOutcome[] = [];

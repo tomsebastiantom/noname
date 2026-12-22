@@ -3,7 +3,7 @@ import type { Database } from "../../../drizzle";
 // The shape is a kernel port (SRV-C-08): the guard asks for these fields, and this adapter's rows must satisfy them. Re-exported for the domain's own callers.
 import type { RegisteredAgentRow } from "../../../kernel/auth/agent-registry-resolver";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
-import type { AgentRegistryPageRequest } from "../pagination";
+import type { AgentRegistryPageQuery } from "../pagination";
 import { agentTokenGrants, registeredAgents } from "../schema";
 
 export type { RegisteredAgentRow };
@@ -72,7 +72,7 @@ export function createAgentRegistryStorage(db: Database) {
      */
     async list(
       orgId: string,
-      page: AgentRegistryPageRequest,
+      page: AgentRegistryPageQuery,
       filter: { ownerUserId?: string } = {},
     ): Promise<RegisteredAgentRow[]> {
       const conditions = [eq(registeredAgents.orgId, orgId)];

@@ -3,13 +3,13 @@ import {
   type AdminPanelDto,
   type AdminRouteDto,
   type AdminRouteSurface,
-  adminPanelDtoSchema,
   adminPanelDraftSchema,
+  adminPanelDtoSchema,
   adminPanelListQuerySchema,
   adminPanelSaveSchema,
   adminRevisionCommandSchema,
-  adminRouteDtoSchema,
   adminRouteDraftSchema,
+  adminRouteDtoSchema,
   adminRouteListQuerySchema,
   adminRouteSaveSchema,
   platformAdminRouteTable,
@@ -168,7 +168,8 @@ const routesPager = new ActionPager<AdminRouteDto, PlatformAdminRouteQuery>(
     });
     return { items: page.items, nextCursor: page.nextCursor };
   },
-  (state, setState) => mirrorList(setState, STATE.routes, state, PLATFORM_ADMIN_ERROR_CODES.routesLoad),
+  (state, setState) =>
+    mirrorList(setState, STATE.routes, state, PLATFORM_ADMIN_ERROR_CODES.routesLoad),
 );
 
 const panelsPager = new ActionPager<AdminPanelDto, PlatformAdminPanelQuery>(
@@ -183,13 +184,11 @@ const panelsPager = new ActionPager<AdminPanelDto, PlatformAdminPanelQuery>(
     });
     return { items: page.items, nextCursor: page.nextCursor };
   },
-  (state, setState) => mirrorList(setState, STATE.panels, state, PLATFORM_ADMIN_ERROR_CODES.panelsLoad),
+  (state, setState) =>
+    mirrorList(setState, STATE.panels, state, PLATFORM_ADMIN_ERROR_CODES.panelsLoad),
 );
 
-const versionsPager = new ActionPager<
-  AdminDocumentVersionDto,
-  PlatformAdminVersionQuery
->(
+const versionsPager = new ActionPager<AdminDocumentVersionDto, PlatformAdminVersionQuery>(
   async ({ query, cursor, limit, signal }) => {
     const table =
       query.kind === "route"
@@ -277,9 +276,7 @@ function jsonBody(body: unknown, method: string): RequestInit {
 }
 
 function recordOf(params: unknown): Record<string, unknown> {
-  return params !== null && typeof params === "object"
-    ? (params as Record<string, unknown>)
-    : {};
+  return params !== null && typeof params === "object" ? (params as Record<string, unknown>) : {};
 }
 
 export const platformAdminActions = {
@@ -321,13 +318,13 @@ export const platformAdminActions = {
     else await pager.reload();
   }) satisfies CatalogActionHandler,
 
-  loadPlatformAdminPanelReference: (async (
-    params: unknown,
-    setState: CatalogSetState,
-  ) => {
+  loadPlatformAdminPanelReference: (async (params: unknown, setState: CatalogSetState) => {
     const parsed = z.object({ id: z.string().uuid() }).safeParse(params);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     setState(STATE.panelReference, {
@@ -368,7 +365,10 @@ export const platformAdminActions = {
   createPlatformAdminRoute: (async (params: unknown, setState: CatalogSetState) => {
     const parsed = adminRouteDraftSchema.safeParse(params);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     await runMutation(setState, PLATFORM_ADMIN_ERROR_CODES.create, async () => {
@@ -390,12 +390,18 @@ export const platformAdminActions = {
     const { id, ...body } = recordOf(params);
     const parsedId = adminRouteDtoSchema.shape.id.safeParse(id);
     if (!parsedId.success) {
-      setState(STATE.error, platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     const parsed = adminRouteSaveSchema.safeParse(body);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     await runMutation(setState, PLATFORM_ADMIN_ERROR_CODES.save, async () => {
@@ -417,12 +423,18 @@ export const platformAdminActions = {
     const { id, ...body } = recordOf(params);
     const parsedId = adminRouteDtoSchema.shape.id.safeParse(id);
     if (!parsedId.success) {
-      setState(STATE.error, platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     const parsed = adminRevisionCommandSchema.safeParse(body);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     await runMutation(setState, PLATFORM_ADMIN_ERROR_CODES.publish, async () => {
@@ -444,12 +456,18 @@ export const platformAdminActions = {
     const { id, ...body } = recordOf(params);
     const parsedId = adminRouteDtoSchema.shape.id.safeParse(id);
     if (!parsedId.success) {
-      setState(STATE.error, platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     const parsed = adminRevisionCommandSchema.safeParse(body);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     await runMutation(setState, PLATFORM_ADMIN_ERROR_CODES.archive, async () => {
@@ -470,7 +488,10 @@ export const platformAdminActions = {
   createPlatformAdminPanel: (async (params: unknown, setState: CatalogSetState) => {
     const parsed = adminPanelDraftSchema.safeParse(params);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     if (
@@ -502,12 +523,18 @@ export const platformAdminActions = {
     const { id, ...body } = recordOf(params);
     const parsedId = adminPanelDtoSchema.shape.id.safeParse(id);
     if (!parsedId.success) {
-      setState(STATE.error, platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     const parsed = adminPanelSaveSchema.safeParse(body);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     if (
@@ -539,12 +566,18 @@ export const platformAdminActions = {
     const { id, ...body } = recordOf(params);
     const parsedId = adminPanelDtoSchema.shape.id.safeParse(id);
     if (!parsedId.success) {
-      setState(STATE.error, platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     const parsed = adminRevisionCommandSchema.safeParse(body);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     await runMutation(setState, PLATFORM_ADMIN_ERROR_CODES.publish, async () => {
@@ -566,12 +599,18 @@ export const platformAdminActions = {
     const { id, ...body } = recordOf(params);
     const parsedId = adminPanelDtoSchema.shape.id.safeParse(id);
     if (!parsedId.success) {
-      setState(STATE.error, platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsedId.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     const parsed = adminRevisionCommandSchema.safeParse(body);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     await runMutation(setState, PLATFORM_ADMIN_ERROR_CODES.archive, async () => {
@@ -594,7 +633,10 @@ export const platformAdminActions = {
       .object({ kind: z.enum(["route", "panel"]), id: z.string().uuid() })
       .safeParse(params);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     const pager = versionsPager.attach(setState, parsed.data);
@@ -613,7 +655,10 @@ export const platformAdminActions = {
   selectPlatformAdminRoute: (async (params: unknown, setState: CatalogSetState) => {
     const parsed = adminRouteDtoSchema.safeParse(params);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     setState(STATE.error, null);
@@ -624,7 +669,10 @@ export const platformAdminActions = {
   selectPlatformAdminPanel: (async (params: unknown, setState: CatalogSetState) => {
     const parsed = adminPanelDtoSchema.safeParse(params);
     if (!parsed.success) {
-      setState(STATE.error, platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation));
+      setState(
+        STATE.error,
+        platformAdminError(parsed.error, PLATFORM_ADMIN_ERROR_CODES.validation),
+      );
       return;
     }
     setState(STATE.error, null);

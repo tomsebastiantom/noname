@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { createCursorCodec } from "../../kernel/http/pagination";
 import {
   ConflictError,
   NotFoundError,
   StorageError,
   ValidationError,
 } from "../../kernel/errors/domain-error";
+import { createCursorCodec } from "../../kernel/http/pagination";
+import { RELEASES_CURSOR_KIND, releaseListFingerprint } from "./pagination";
 import type { CreateReleaseInput, ReleaseDTO, ReleaseState, ReleaseStore } from "./ports";
 import { createReleaseService } from "./service";
-import { RELEASES_CURSOR_KIND, releaseListFingerprint } from "./pagination";
 
 function memoryStore() {
   const rows = new Map<string, ReleaseDTO>();
@@ -51,24 +51,17 @@ function memoryStore() {
     async listPage(orgId, page) {
       return [...rows.values()]
         .filter((release) => release.orgId === orgId)
-        .sort(
-          (a, b) =>
-            b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
-        )
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
         .filter((release) => {
           if (!page.position) return true;
           const [at, id] = page.position;
-          const stamp = release.createdAt
-            .toISOString()
-            .replace(/\.(\d{3})Z$/, ".$1000");
+          const stamp = release.createdAt.toISOString().replace(/\.(\d{3})Z$/, ".$1000");
           return stamp < at || (stamp === at && release.id.localeCompare(id) < 0);
         })
         .slice(0, page.limit + 1)
         .map((release) => ({
           ...release,
-          cursorCreatedAt: release.createdAt
-            .toISOString()
-            .replace(/\.(\d{3})Z$/, ".$1000"),
+          cursorCreatedAt: release.createdAt.toISOString().replace(/\.(\d{3})Z$/, ".$1000"),
         }));
     },
     async updateState(orgId, id, state: ReleaseState) {

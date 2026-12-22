@@ -6,7 +6,7 @@ export interface ContentSnapshotCursorRow extends ContentSnapshotDTO {
   cursorCreatedAt: string;
 }
 
-export interface ContentSnapshotPageRequest {
+export interface ContentSnapshotPageQuery {
   limit: number;
   cursor?: { createdAt: string; id: string };
 }
@@ -26,10 +26,7 @@ export interface ContentSnapshotStore {
    * One keyset page of the org's snapshots, newest first by `(created_at DESC, id DESC)`.
    * Returns at most `limit + 1` rows including the exact timestamp literal for the cursor.
    */
-  listSnapshots(
-    orgId: string,
-    page: ContentSnapshotPageRequest,
-  ): Promise<ContentSnapshotCursorRow[]>;
+  listSnapshots(orgId: string, page: ContentSnapshotPageQuery): Promise<ContentSnapshotCursorRow[]>;
   /**
    * Copy the given documents into `preview` under one snapshot. The drafts are **not** mutated.
    * Archives any previously published preview sibling of the same (type, key, segment).

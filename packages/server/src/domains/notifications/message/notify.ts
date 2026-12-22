@@ -12,8 +12,8 @@ import { loadPublishedNotificationEmail, renderNotificationEmail } from "../emai
 import type { FatigueCap } from "../fatigue";
 import { overridesInObserve, readGateMode } from "../gate-mode";
 import { loadUserPreferences } from "../outbound";
-import type { NotifyInput, SendEmailResult } from "../ports";
 import type { NotificationListPageRequest } from "../pagination";
+import type { NotifyInput, SendEmailResult } from "../ports";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "../preferences";
 import { applyQuietHours } from "../quiet-hours";
 import type { ScheduledPayload } from "../scheduled";
@@ -40,9 +40,7 @@ export interface SchedulePort {
   list?(
     orgId: string,
     page: NotificationListPageRequest,
-  ): Promise<
-    Array<{ id: string; deliverAt: Date; payload: unknown; cursorDeliverAt: string }>
-  >;
+  ): Promise<Array<{ id: string; deliverAt: Date; payload: unknown; cursorDeliverAt: string }>>;
 }
 
 export interface DigestPort {

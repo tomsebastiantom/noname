@@ -39,7 +39,7 @@ describe("release migration policy", () => {
 
       expect(() => assertMigrationsPromotable(releaseWith(file))).not.toThrow();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
     }
   });
 
@@ -51,7 +51,7 @@ describe("release migration policy", () => {
 
       expect(() => assertMigrationsPromotable(releaseWith(file))).toThrow(ConflictError);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
     }
   });
 
@@ -70,7 +70,7 @@ describe("release migration policy", () => {
 
       expect(() => assertMigrationsPromotable(releaseWith(`${a},${b}`))).not.toThrow();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
     }
   });
 });

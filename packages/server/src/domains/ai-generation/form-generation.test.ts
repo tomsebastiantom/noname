@@ -12,7 +12,7 @@ import {
   shapeGeneratedForm,
 } from "./form-generation";
 import { applyFormPatch, FormPatchError, formPatchBaseHash } from "./form-patch";
-import type { LLMRequest } from "./ports";
+import type { LLMInput } from "./ports";
 import { createAIPipeline } from "./service";
 
 /**
@@ -58,13 +58,13 @@ const BASE: FormDefinitionDto = {
 };
 
 function scripted(responses: Array<unknown | Error>, kind?: "live" | "mock") {
-  const calls: LLMRequest[] = [];
+  const calls: LLMInput[] = [];
   let index = 0;
   return {
     calls,
     provider: {
       ...(kind ? { kind } : {}),
-      async generate(req: LLMRequest) {
+      async generate(req: LLMInput) {
         calls.push(req);
         const response = responses[Math.min(index, responses.length - 1)];
         index += 1;

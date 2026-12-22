@@ -5,15 +5,11 @@ import type {
 } from "@noname/contracts/edge";
 import type { DocumentDTO } from "../../kernel/documents/ports/common";
 import type { ContentSnapshotDTO } from "../../kernel/documents/ports/content";
-import {
-  type CursorCodec,
-  cursorCodecFromEnv,
-  pageFromRows,
-} from "../../kernel/http/pagination";
+import { type CursorCodec, cursorCodecFromEnv, pageFromRows } from "../../kernel/http/pagination";
 import {
   PREVIEW_COMMENTS_CURSOR_KIND,
-  previewCommentsFingerprint,
   type PreviewCommentCursorPosition,
+  previewCommentsFingerprint,
 } from "./pagination";
 import { canonicalLocale } from "./view-context";
 
@@ -356,8 +352,7 @@ export function createPreviewCommentService(
     if (!target) return null;
     const pageKey = input.pageKey?.trim() ?? "";
     if (pageKey.length > PAGE_KEY_MAX) return null;
-    const pageKeys =
-      pageKey !== CHANGESET_NOTE_PAGE ? [pageKey, CHANGESET_NOTE_PAGE] : [pageKey];
+    const pageKeys = pageKey !== CHANGESET_NOTE_PAGE ? [pageKey, CHANGESET_NOTE_PAGE] : [pageKey];
     const batchSize = Math.max(input.limit + 1, 50);
     const collected: Array<{
       dto: PreviewCommentDto;

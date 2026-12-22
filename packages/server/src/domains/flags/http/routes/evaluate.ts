@@ -1,5 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
-import { flagsRouteTable } from "@noname/contracts";
+import { type FlagEvaluationInput, flagsRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
@@ -8,27 +8,11 @@ import { denyUnless } from "../../../auth/http/middleware";
 import type { EvaluationSubject, FlagEvaluationContext } from "../../ports";
 import type { FlagRouteDeps } from "./deps";
 
-interface EvaluationRequest {
-  subject?: Partial<EvaluationSubject>;
-  /** Current request envelope; only its anonymous session subject is used. */
-  context?: { subject?: Partial<EvaluationSubject>; [key: string]: unknown };
-  /** Accepted only as an anonymous, non-authoritative rollout key. */
-  sessionKey?: string;
-  flagKeys?: string[];
-  keys?: string[];
-  contexts?: Array<{
-    subject?: Partial<EvaluationSubject>;
-    context?: { subject?: Partial<EvaluationSubject>; [key: string]: unknown };
-    sessionKey?: string;
-    [key: string]: unknown;
-  }>;
-}
-
 export function registerFlagEvaluateRoutes(routes: Hono, deps: FlagRouteDeps): void {
   const { service } = deps;
 
   routes.post("/evaluate", async (c) => {
-    const body = await c.req.json<EvaluationRequest & Record<string, unknown>>();
+    const body = await c.req.json<FlagEvaluationInput & Record<string, unknown>>();
     if (
       hasLegacyHashAlias(body) ||
       hasLegacyHashAlias(body.subject) ||
@@ -51,7 +35,7 @@ export function registerFlagEvaluateRoutes(routes: Hono, deps: FlagRouteDeps): v
     const denied = await denyUnless(c, PERMISSIONS.STOREFRONT_VIEW);
     if (denied) return denied;
     const orgId = getOrgId(c);
-    const body = await c.req.json<EvaluationRequest & Record<string, unknown>>();
+    const body = await c.req.json<FlagEvaluationInput & Record<string, unknown>>();
     if (
       hasLegacyHashAlias(body) ||
       (Array.isArray(body.contexts) &&
@@ -80,7 +64,7 @@ export function registerFlagEvaluateRoutes(routes: Hono, deps: FlagRouteDeps): v
 function routeContext(
   orgId: string,
   userId: string | undefined,
-  input: Pick<EvaluationRequest, "subject" | "context" | "sessionKey">,
+  input: Pick<FlagEvaluationInput, "subject" | "context" | "sessionKey">,
 ): Partial<FlagEvaluationContext> {
   const subject = trustedSubject(userId, input);
   return {
@@ -95,7 +79,7 @@ function routeContext(
 
 function trustedSubject(
   userId: string | undefined,
-  input: Pick<EvaluationRequest, "subject" | "context" | "sessionKey">,
+  input: Pick<FlagEvaluationInput, "subject" | "context" | "sessionKey">,
 ): EvaluationSubject {
   if (userId?.trim()) return { kind: "account", key: userId.trim() };
 

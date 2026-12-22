@@ -207,11 +207,7 @@ describe("submissions search + date window", () => {
   it("refuses a search term longer than the bounded pattern, by name", async () => {
     const harness = await setup();
     await expect(
-      harness.submissions.list(
-        ORG,
-        { formId: harness.formId, q: "x".repeat(200) },
-        FIRST_PAGE,
-      ),
+      harness.submissions.list(ORG, { formId: harness.formId, q: "x".repeat(200) }, FIRST_PAGE),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
@@ -219,11 +215,7 @@ describe("submissions search + date window", () => {
     const harness = await setup();
     // AND semantics: a dropped term returns *more* rows, so a silent truncation answers a different question.
     await expect(
-      harness.submissions.list(
-        ORG,
-        { formId: harness.formId, q: "a b c d e f" },
-        FIRST_PAGE,
-      ),
+      harness.submissions.list(ORG, { formId: harness.formId, q: "a b c d e f" }, FIRST_PAGE),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 

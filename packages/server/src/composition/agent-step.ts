@@ -21,8 +21,8 @@ import { agentStepChildRunId } from "../domains/workflows/agent-step";
 import type {
   AgentStepChild,
   AgentStepHandler,
-  AgentStepSettleRequest,
-  AgentStepStartRequest,
+  AgentStepSettleInput,
+  AgentStepStartInput,
 } from "../domains/workflows/ports";
 import type { Database } from "../drizzle";
 import { NotFoundError, ValidationError } from "../kernel/errors/domain-error";
@@ -180,7 +180,7 @@ export function createWorkflowAgentStep(deps: {
   }
 
   return {
-    async start(request: AgentStepStartRequest): Promise<AgentStepChild> {
+    async start(request: AgentStepStartInput): Promise<AgentStepChild> {
       const existing = await deps.taskStorage.findById(request.orgId, request.childRunId);
       if (existing) {
         const linked = await linkedChild(request, request.childRunId, existing);
@@ -282,7 +282,7 @@ export function createWorkflowAgentStep(deps: {
       return toChild(request.orgId, created);
     },
 
-    async settle(request: AgentStepSettleRequest): Promise<AgentStepChild> {
+    async settle(request: AgentStepSettleInput): Promise<AgentStepChild> {
       const task = await deps.taskStorage.findById(request.orgId, request.childRunId);
       if (!task) {
         return {

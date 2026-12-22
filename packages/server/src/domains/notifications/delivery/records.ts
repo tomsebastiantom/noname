@@ -1,5 +1,5 @@
-import type { Queue } from "bullmq";
 import type { CursorPage } from "@noname/contracts";
+import type { Queue } from "bullmq";
 import { ConflictError, NotFoundError } from "../../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../../kernel/runtime/bullmq-trace";
@@ -64,16 +64,11 @@ export function createDeliveryRecordsModule(deps: DeliveryRecordsDeps) {
       const built =
         rows.length <= pageRequest.limit
           ? { items: rows, nextCursor: null }
-          : pageFromRows(
-              rows,
-              pageRequest.limit,
-              (row) => [row.cursorCreatedAt, row.id] as const,
-              {
-                codec: deps.cursorCodec ?? notificationCursorCodec(),
-                kind: NOTIFICATION_DELIVERIES_CURSOR_KIND,
-                fingerprint: notificationDeliveriesFingerprint(query),
-              },
-            );
+          : pageFromRows(rows, pageRequest.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+              codec: deps.cursorCodec ?? notificationCursorCodec(),
+              kind: NOTIFICATION_DELIVERIES_CURSOR_KIND,
+              fingerprint: notificationDeliveriesFingerprint(query),
+            });
       const pageRows = built.items;
       const strip = (row: CommsDeliveryListRow) => {
         const { cursorCreatedAt: _cursor, ...delivery } = row;
@@ -97,9 +92,7 @@ export function createDeliveryRecordsModule(deps: DeliveryRecordsDeps) {
       }
 
       return {
-        items: pageRows.map((row) =>
-          toDeliveryDTO(strip(row), eventsByDelivery.get(row.id) ?? []),
-        ),
+        items: pageRows.map((row) => toDeliveryDTO(strip(row), eventsByDelivery.get(row.id) ?? [])),
         nextCursor: built.nextCursor,
       };
     },

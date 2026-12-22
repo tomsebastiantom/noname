@@ -257,7 +257,9 @@ export function createKetoAuthorizationAdapter(deps: {
         const token = body.next_page_token?.trim();
         if (!token) break;
         if (token === pageToken || seenTokens.has(token)) {
-          throw new ServiceUnavailableError("Keto tuple listing did not advance past its page token");
+          throw new ServiceUnavailableError(
+            "Keto tuple listing did not advance past its page token",
+          );
         }
         if (pageToken) seenTokens.add(pageToken);
         pageToken = token;

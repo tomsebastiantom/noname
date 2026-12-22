@@ -166,47 +166,6 @@ export const agentTokenGrants = pgTable(
   }),
 );
 
-export const agentApprovalDecision = pgEnum("agent_approval_decision", ["approved", "rejected"]);
-
-/**
- * A human decision about one tool on one run (SRV-EX-08).
- *
- * Historical only (AR-AA1): migration 0020 copied every row into `agent_approval_requests`/`items`
- * as a legacy one-item request, and new decisions never write here. Kept read-only so history is
- * not lost; the old `(task, tool)` grant model is no longer a policy.
- */
-export const agentApprovals = pgTable(
-  "agent_approvals",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    orgId: text("org_id").notNull(),
-    taskId: uuid("task_id").notNull(),
-    tool: text("tool").notNull(),
-    decision: agentApprovalDecision("decision").notNull(),
-    reason: text("reason"),
-    actorId: text("actor_id").notNull(),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-  },
-  (t) => [
-    // One decision per tool per run: approving twice is a correction, not a second grant.
-    uniqueIndex("agent_approvals_task_tool").on(t.taskId, t.tool),
-    index("agent_approvals_org_created").on(t.orgId, t.createdAt),
-    // Per-task tool-approval history keyset.
-    index("agent_approvals_org_task_created_id_idx").on(
-      t.orgId,
-      t.taskId,
-      t.createdAt.desc(),
-      t.id.desc(),
-    ),
-  ],
-);
-
-/**
- * Legacy `agent_approvals` is kept **read-only history**: migration 0020 copied every row into
- * the request/item model below. No new write goes here (no dual write), and the old
- * `(task_id, tool)` grant model is not a second policy.
- */
-
 export const agentApprovalRequestStatus = pgEnum("agent_approval_request_status", [
   "pending",
   "partially_decided",
@@ -225,7 +184,7 @@ export const agentApprovalItemDecision = pgEnum("agent_approval_item_decision", 
 export const agentApprovalEffect = pgEnum("agent_approval_effect", [
   "external_effect",
   "live_write",
-  // Migration-only: a historical agent_approvals row that predates effect binding.
+  // Migration-only: a historical legacy approval row copied by 0020 before the old table was dropped.
   "legacy",
 ]);
 

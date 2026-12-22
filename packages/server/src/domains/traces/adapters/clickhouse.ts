@@ -6,8 +6,8 @@ import {
   TOKEN_USAGE_FIELDS,
   type TokenUsageField,
   type TraceApprovalDecision,
+  type TraceContent,
   type TraceObservation,
-  type TracePayload,
   type TracePayloadMode,
   type TraceSpanKind,
   type TraceSpanStatus,
@@ -350,7 +350,7 @@ function payloadFromRow(
   refField: string,
   shaField: string,
   bytesField: string,
-): TracePayload {
+): TraceContent {
   const inlineJson = requiredString(row, inlineField);
   const storageKey = nullableString(row, refField);
   const hash = nullableString(row, shaField);

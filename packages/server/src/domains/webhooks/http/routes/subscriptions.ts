@@ -21,9 +21,9 @@ import { parseBody } from "../../../../platform/parse-body";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import {
   assertWebhookCursorPosition,
-  type WebhookListPageRequest,
   WEBHOOK_DELIVERIES_CURSOR_KIND,
   WEBHOOK_SUBSCRIPTIONS_CURSOR_KIND,
+  type WebhookListPageQuery,
   webhookCursorCodec,
   webhookListFingerprint,
 } from "../../pagination";
@@ -66,7 +66,7 @@ export function registerWebhookSubscriptionRoutes(
         issue?.message ?? "Invalid webhook subscriptions query",
       );
     }
-    let pageRequest: WebhookListPageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: WebhookListPageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       // Decode only when a cursor is supplied: first/final pages need no cursor keys.
       const request = parsePageRequest<CursorPosition>(c, {
@@ -160,7 +160,7 @@ export function registerWebhookSubscriptionRoutes(
         issue?.message ?? "Invalid webhook outbound deliveries query",
       );
     }
-    let pageRequest: WebhookListPageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: WebhookListPageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       const request = parsePageRequest<CursorPosition>(c, {
         codec: options.cursorCodec ?? webhookCursorCodec(),
@@ -175,7 +175,10 @@ export function registerWebhookSubscriptionRoutes(
       };
     }
     const page = await service.listOutboundDeliveries(orgId, pageRequest);
-    return ok(c, parseWire(webhookOutboundDeliveriesPageSchema, page, "webhook outbound deliveries"));
+    return ok(
+      c,
+      parseWire(webhookOutboundDeliveriesPageSchema, page, "webhook outbound deliveries"),
+    );
   });
 
   routes.post("/outbound/deliveries", async (c) => {

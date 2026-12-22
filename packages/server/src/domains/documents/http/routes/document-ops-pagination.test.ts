@@ -40,18 +40,15 @@ const OPS = [1, 2, 3].map((serverVersion) => ({
 function app(ops = OPS, documentType = "layout") {
   const storage = {
     findDocumentById: vi.fn(async () => ({ id: "doc-1", orgId: "org-1", type: documentType })),
-    listDocumentOps: vi.fn(async (input: {
-      fromVersion?: number;
-      cursorVersion?: number;
-      limit?: number;
-    }) =>
-      ops
-        .filter(
-          (op) =>
-            (input.fromVersion === undefined || op.serverVersion >= input.fromVersion) &&
-            (input.cursorVersion === undefined || op.serverVersion > input.cursorVersion),
-        )
-        .slice(0, input.limit ?? 50),
+    listDocumentOps: vi.fn(
+      async (input: { fromVersion?: number; cursorVersion?: number; limit?: number }) =>
+        ops
+          .filter(
+            (op) =>
+              (input.fromVersion === undefined || op.serverVersion >= input.fromVersion) &&
+              (input.cursorVersion === undefined || op.serverVersion > input.cursorVersion),
+          )
+          .slice(0, input.limit ?? 50),
     ),
   };
   const routes = new Hono();
@@ -153,7 +150,13 @@ describe("GET /document/:id/ops cursor pages", () => {
       details: { reason: "wrong_kind" },
     });
 
-    for (const query of ["limit=0", "limit=1.5", "offset=1", "cursor=not-a-token", "from_version=-1"]) {
+    for (const query of [
+      "limit=0",
+      "limit=1.5",
+      "offset=1",
+      "cursor=not-a-token",
+      "from_version=-1",
+    ]) {
       expect((await routes.request(`/document/doc-1/ops?${query}`)).status, query).toBe(400);
     }
   });

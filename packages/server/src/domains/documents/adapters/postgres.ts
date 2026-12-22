@@ -17,7 +17,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../../drizzle";
 import type {
-  AssetListPageRequest,
+  AssetListPageQuery,
   AssetListRow,
   ContentEntryListRow,
   ContentPublicationSlice,
@@ -1257,7 +1257,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       return row ? mapDocument(row) : null;
     },
 
-    async listAssetPage(orgId, page: AssetListPageRequest): Promise<AssetListRow[]> {
+    async listAssetPage(orgId, page: AssetListPageQuery): Promise<AssetListRow[]> {
       const conditions = [eq(documents.orgId, orgId), eq(documents.type, "asset")];
       if (page.position) {
         // The timestamp literal is the row's stored wall-clock value (arena default UTC), so the

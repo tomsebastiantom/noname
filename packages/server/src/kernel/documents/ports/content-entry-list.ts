@@ -9,7 +9,7 @@ export const CONTENT_ENTRY_LIST_CURSOR_KIND = "documents.content.list";
 /** Self-contained keyset position: exact `created_at` microseconds + id (the unique tie-breaker). */
 export type ContentEntryCursorPosition = readonly [string, string];
 
-export interface ContentEntryListPageRequest {
+export interface ContentEntryListPageQuery {
   limit: number;
   position: ContentEntryCursorPosition | null;
   /** Exact top-level `data->>field = value` filter; bound into the cursor fingerprint. */
@@ -31,6 +31,6 @@ export interface ContentEntryListStore {
   listContentEntryRows(
     orgId: string,
     type: string,
-    page: ContentEntryListPageRequest,
+    page: ContentEntryListPageQuery,
   ): Promise<ContentEntryListRow[]>;
 }

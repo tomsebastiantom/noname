@@ -1,7 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
-  agentKillSwitchListQuerySchema,
   agentKillSwitchDtoSchema,
+  agentKillSwitchListQuerySchema,
   agentKillSwitchScopeSchema,
   agentRouteTable,
 } from "@noname/contracts";
@@ -20,14 +20,14 @@ import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
+import type { AgentKillSwitchService } from "../../kill-switch/service";
 import {
   AGENT_KILL_SWITCHES_CURSOR_KIND,
-  type AgentKillSwitchPageRequest,
+  type AgentKillSwitchPageQuery,
   agentCursorCodec,
   agentKillSwitchesFingerprint,
   assertAgentKillSwitchCursorPosition,
 } from "../../pagination";
-import type { AgentKillSwitchService } from "../../kill-switch/service";
 
 const setKillSwitchSchema = z.object({
   scope: agentKillSwitchScopeSchema,
@@ -68,7 +68,7 @@ export function registerAgentKillSwitchRoutes(
         issue?.message ?? "Invalid agent kill switches query",
       );
     }
-    let pageRequest: AgentKillSwitchPageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: AgentKillSwitchPageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       const request = parsePageRequest<CursorPosition>(c, {
         codec: deps.cursorCodec ?? agentCursorCodec(),
@@ -80,9 +80,7 @@ export function registerAgentKillSwitchRoutes(
       pageRequest = {
         limit: request.limit,
         position:
-          request.position === null
-            ? null
-            : assertAgentKillSwitchCursorPosition(request.position),
+          request.position === null ? null : assertAgentKillSwitchCursorPosition(request.position),
       };
     }
     return ok(

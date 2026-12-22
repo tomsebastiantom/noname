@@ -64,7 +64,7 @@ export interface AnalyticsEventCursor {
 }
 
 /** Typed page request for the events list; the adapter never sees cursor ciphertext. */
-export interface AnalyticsEventPageRequest {
+export interface AnalyticsEventPageQuery {
   limit: number;
   position: AnalyticsEventCursor | null;
 }
@@ -197,7 +197,7 @@ export interface AnalyticsService {
   /** One standard cursor page of events, ordered `timestamp DESC, eventId DESC`. */
   listEvents(
     filters: Omit<EventQueryFilters, "limit" | "cursor">,
-    page: AnalyticsEventPageRequest,
+    page: AnalyticsEventPageQuery,
   ): Promise<CursorPage<AnalyticsEventDTO>>;
   aggregate(filters: AggregationFilters): Promise<AggregationResult[]>;
   conversionRates(filters: ConversionFilters): Promise<ConversionResult[]>;

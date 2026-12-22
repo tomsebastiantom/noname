@@ -440,7 +440,12 @@ export const previewRouteTable = {
   },
 } as const satisfies Record<
   string,
-  { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; query?: z.ZodTypeAny; response: z.ZodTypeAny }
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
 >;
 
 export const previewRoutes = {

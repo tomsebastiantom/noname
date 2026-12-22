@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activateAudienceVersion,
-  listAudienceVersionsPage,
   listAudiences,
+  listAudienceVersionsPage,
 } from "../data/audiences";
 
 /**
@@ -91,10 +91,11 @@ describe("listAudiences parses its contract", () => {
   });
 
   it("encodes the page cursor instead of an offset", async () => {
-    const fetchMock = vi.fn(async (..._args: unknown[]) =>
-      new Response(JSON.stringify({ data: { items: [DEFINITION], nextCursor: null } }), {
-        status: 200,
-      }),
+    const fetchMock = vi.fn(
+      async (..._args: unknown[]) =>
+        new Response(JSON.stringify({ data: { items: [DEFINITION], nextCursor: null } }), {
+          status: 200,
+        }),
     );
     vi.stubGlobal("fetch", fetchMock);
 

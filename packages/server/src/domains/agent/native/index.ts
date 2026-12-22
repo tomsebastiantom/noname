@@ -6,7 +6,7 @@ export { createAiSdkTransport } from "./adapters/ai-sdk";
 export { createModelGateway, parseModelSpec } from "./gateway";
 export type {
   ModelGateway,
+  ModelOutput,
   ModelProviderName,
-  ModelResponse,
   TokenUsage,
 } from "./types";

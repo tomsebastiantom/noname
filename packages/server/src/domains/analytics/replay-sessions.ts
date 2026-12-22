@@ -8,11 +8,7 @@ import {
   lazyAnalyticsCursorCodec,
   replaySessionsFingerprint,
 } from "./pagination";
-import type {
-  AnalyticsEventDTO,
-  AnalyticsService,
-  ReplaySessionCursor,
-} from "./ports";
+import type { AnalyticsEventDTO, AnalyticsService, ReplaySessionCursor } from "./ports";
 import type { ReplayIdentityResolver } from "./replay-identity";
 import type { ReplayRetentionPolicy } from "./replay-retention";
 

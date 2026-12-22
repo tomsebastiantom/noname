@@ -1,12 +1,12 @@
 import type { Queue } from "bullmq";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
-import type { AnalyticsEventDTO, AnalyticsService, AnalyticsStorage } from "./ports";
 import {
   ANALYTICS_EVENTS_CURSOR_KIND,
   analyticsEventsFingerprint,
   lazyAnalyticsCursorCodec,
 } from "./pagination";
+import type { AnalyticsEventDTO, AnalyticsService, AnalyticsStorage } from "./ports";
 import { type AnalyticsJobData, analyticsIngestBatchSize, chunkAnalyticsEvents } from "./queue";
 
 /**

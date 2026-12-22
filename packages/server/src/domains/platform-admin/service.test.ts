@@ -2,6 +2,7 @@ import { PERMISSIONS, type WriteAudit } from "@noname/auth";
 import { describe, expect, it } from "vitest";
 import { DomainError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
 import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
+import type { PlatformAdminService } from "./ports";
 import {
   createPlatformAdminService,
   PLATFORM_ADMIN_PANEL_LIST_CURSOR_KIND,
@@ -10,7 +11,6 @@ import {
   platformAdminVersionsFingerprint,
 } from "./service";
 import { createMemoryPlatformAdminStore } from "./test-store";
-import type { PlatformAdminService } from "./ports";
 
 const ORG = "platform-org";
 const TENANT = "tenant-org";
@@ -196,9 +196,7 @@ describe("platform admin model validation", () => {
     expect(badPermission).toBeInstanceOf(ValidationError);
     expect(badPermission.details?.field).toBe("requiredPermissions");
 
-    const missingPanel = await errorOf(
-      route(service, "99999999-9999-4999-8999-999999999999"),
-    );
+    const missingPanel = await errorOf(route(service, "99999999-9999-4999-8999-999999999999"));
     expect(missingPanel).toBeInstanceOf(ValidationError);
     expect(missingPanel.details?.field).toBe("panelRef");
   });
@@ -233,9 +231,7 @@ describe("platform admin model validation", () => {
       route(service, p.id, { path: "/admin/family", surface: "platform" }),
     );
     expect(platformDup.httpStatus).toBe(409);
-    const bothDup = await errorOf(
-      route(service, p.id, { path: "/admin/family", surface: "both" }),
-    );
+    const bothDup = await errorOf(route(service, p.id, { path: "/admin/family", surface: "both" }));
     expect(bothDup.httpStatus).toBe(409);
 
     // A tenant-only route occupies a different surface family and is allowed.
@@ -291,9 +287,7 @@ describe("platform admin model validation", () => {
 
     const opsBefore = ops.length;
     const versionsBefore = versions.length;
-    const refused = await errorOf(
-      service.publishRoute(ORG, created.id, created.revision, ACTOR),
-    );
+    const refused = await errorOf(service.publishRoute(ORG, created.id, created.revision, ACTOR));
     expect(refused).toBeInstanceOf(ValidationError);
     expect(refused.details?.field).toBe("panelRef");
     // The refusal rolls back with the transaction: no publication snapshot and no audit entry.
@@ -301,12 +295,7 @@ describe("platform admin model validation", () => {
     expect(versions).toHaveLength(versionsBefore);
 
     const publishedPanelDto = await service.publishPanel(ORG, p.id, p.revision, ACTOR);
-    const publishedRouteDto = await service.publishRoute(
-      ORG,
-      created.id,
-      created.revision,
-      ACTOR,
-    );
+    const publishedRouteDto = await service.publishRoute(ORG, created.id, created.revision, ACTOR);
     expect(publishedRouteDto.status).toBe("published");
     expect(publishedPanelDto.status).toBe("published");
   });
@@ -547,12 +536,7 @@ describe("platform admin revision, publication and history", () => {
     expect(managerDraft.status).toBe("published");
     expect(managerDraft.publishedRevision).toBe(spec.revision);
 
-    const liveTenant = await service.publishRoute(
-      ORG,
-      tenantDraft.id,
-      tenantDraft.revision,
-      ACTOR,
-    );
+    const liveTenant = await service.publishRoute(ORG, tenantDraft.id, tenantDraft.revision, ACTOR);
     expect(liveTenant.status).toBe("published");
 
     const incompatible = await errorOf(
@@ -671,12 +655,7 @@ describe("platform admin locks and operator-visible counting", () => {
     const p = await publishedPanel(service);
     await publishedRoute(service, p.id, { path: "/admin/home", title: "Home" });
     const created = await systemRoute(service, p.id);
-    const publishedSystem = await service.publishRoute(
-      ORG,
-      created.id,
-      created.revision,
-      ACTOR,
-    );
+    const publishedSystem = await service.publishRoute(ORG, created.id, created.revision, ACTOR);
 
     const archive = await errorOf(
       service.archiveRoute(ORG, publishedSystem.id, publishedSystem.revision, ACTOR),
@@ -728,12 +707,7 @@ describe("platform admin locks and operator-visible counting", () => {
       "Platform registry",
     );
 
-    const renamed = await service.publishRoute(
-      ORG,
-      renamedDraft.id,
-      renamedDraft.revision,
-      ACTOR,
-    );
+    const renamed = await service.publishRoute(ORG, renamedDraft.id, renamedDraft.revision, ACTOR);
     manifest = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: ORG,
@@ -784,7 +758,12 @@ describe("platform admin locks and operator-visible counting", () => {
     expect(archiveReal.code).toBe("LAST_ROUTE_MANAGER_ACCESS");
 
     // The operator-invisible fake route itself can be archived; it never counted as access.
-    const archivedFake = await service.archiveRoute(ORG, fakeManager.id, fakeManager.revision, ACTOR);
+    const archivedFake = await service.archiveRoute(
+      ORG,
+      fakeManager.id,
+      fakeManager.revision,
+      ACTOR,
+    );
     expect(archivedFake.status).toBe("archived");
   });
 
@@ -822,9 +801,9 @@ describe("platform admin locks and operator-visible counting", () => {
       callerOrgId: ORG,
       permissions: [PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
     });
-    expect(
-      manifest.routes.find((item) => item.id === manager.id)?.requiredPermissions,
-    ).toContain(PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE);
+    expect(manifest.routes.find((item) => item.id === manager.id)?.requiredPermissions).toContain(
+      PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
+    );
   });
 
   it("lets a draft or tenant-only route be archived without platform locks", async () => {
@@ -858,9 +837,7 @@ describe("platform admin list paging", () => {
     }
     const timestamp = new Date("2026-12-17T12:00:00.000Z");
     for (const row of rows) row.updatedAt = timestamp;
-    const expected = rows
-      .map((row) => row.id)
-      .sort((a, b) => (a < b ? 1 : -1));
+    const expected = rows.map((row) => row.id).sort((a, b) => (a < b ? 1 : -1));
 
     const filter = { status: null, q: null, surface: null };
     const seen: string[] = [];
@@ -967,16 +944,10 @@ describe("admin manifest projection", () => {
       platformOrgId: ORG,
       callerOrgId: TENANT,
       // Even an adversarial platform permission claim cannot cross the surface boundary.
-      permissions: [
-        PERMISSIONS.CONTENT_DRAFT_WRITE,
-        PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
-      ],
+      permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE],
     });
     expect(tenant.orgType).toBe("tenant");
-    expect(tenant.routes.map((item) => item.path).sort()).toEqual([
-      "/admin/both",
-      "/admin/tenant",
-    ]);
+    expect(tenant.routes.map((item) => item.path).sort()).toEqual(["/admin/both", "/admin/tenant"]);
     expect(tenant.routes.every((item) => item.surface !== "platform")).toBe(true);
     expect(tenant.panels.map((item) => item.id)).toEqual([p.id]);
 
@@ -994,10 +965,7 @@ describe("admin manifest projection", () => {
       permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE],
     });
     expect(platform.orgType).toBe("platform");
-    expect(platform.routes.map((item) => item.path).sort()).toEqual([
-      "/admin/both",
-      "/admin/home",
-    ]);
+    expect(platform.routes.map((item) => item.path).sort()).toEqual(["/admin/both", "/admin/home"]);
 
     const platformManage = await service.manifest({
       platformOrgId: ORG,
@@ -1017,10 +985,12 @@ describe("admin manifest projection", () => {
     const published = await publishedRoute(service, p.id, { path: "/admin/live", title: "Live" });
     const spare = await publishedRoute(service, p.id, { path: "/admin/spare", title: "Spare" });
 
-    let manifest = await service.manifest({ platformOrgId: ORG, callerOrgId: ORG, permissions: [] });
-    expect(manifest.routes.map((item) => item.id).sort()).toEqual(
-      [published.id, spare.id].sort(),
-    );
+    let manifest = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [],
+    });
+    expect(manifest.routes.map((item) => item.id).sort()).toEqual([published.id, spare.id].sort());
     expect(manifest.routes.find((item) => item.id === draft.id)).toBeUndefined();
 
     await service.archiveRoute(ORG, published.id, published.revision, ACTOR);

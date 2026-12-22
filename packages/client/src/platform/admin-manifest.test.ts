@@ -1,11 +1,11 @@
 import type { AdminManifest, AdminManifestPanel, AdminManifestRoute } from "@noname/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AdminManifestError,
+  AdminRouteResolutionError,
   activeAdminNavId,
   adminNavSections,
-  AdminManifestError,
   adminPanelSpecForRender,
-  AdminRouteResolutionError,
   getAdminManifestState,
   loadAdminManifest,
   manifestAllowsPermission,
@@ -58,17 +58,45 @@ function route(
 }
 
 function manifest(overrides: Partial<AdminManifest> = {}): AdminManifest {
-  const homePanel = { ...PANEL_BASE, id: "10000000-0000-4000-8000-000000000001", title: "Dashboard" };
+  const homePanel = {
+    ...PANEL_BASE,
+    id: "10000000-0000-4000-8000-000000000001",
+    title: "Dashboard",
+  };
   const routesPanel = { ...PANEL_BASE, id: "10000000-0000-4000-8000-000000000002" };
-  const workflowsPanel = { ...PANEL_BASE, id: "10000000-0000-4000-8000-000000000003", title: "Workflows" };
-  const authPanel = { ...PANEL_BASE, id: "10000000-0000-4000-8000-000000000004", title: "Auth settings" };
-  const agentsPanel = { ...PANEL_BASE, id: "10000000-0000-4000-8000-000000000005", title: "Agents" };
+  const workflowsPanel = {
+    ...PANEL_BASE,
+    id: "10000000-0000-4000-8000-000000000003",
+    title: "Workflows",
+  };
+  const authPanel = {
+    ...PANEL_BASE,
+    id: "10000000-0000-4000-8000-000000000004",
+    title: "Auth settings",
+  };
+  const agentsPanel = {
+    ...PANEL_BASE,
+    id: "10000000-0000-4000-8000-000000000005",
+    title: "Agents",
+  };
   return {
     generatedAt: "2026-12-17T00:00:00.000Z",
     orgType: "tenant",
     routes: [
-      route({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", path: "/admin", title: "Dashboard", order: 10, panelRef: homePanel.id }),
-      route({ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", path: "/admin/routes", title: "Routes", order: 20, panelRef: routesPanel.id }),
+      route({
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        path: "/admin",
+        title: "Dashboard",
+        order: 10,
+        panelRef: homePanel.id,
+      }),
+      route({
+        id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        path: "/admin/routes",
+        title: "Routes",
+        order: 20,
+        panelRef: routesPanel.id,
+      }),
       route({
         id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
         path: "/admin/routes/:routeId",
@@ -145,22 +173,32 @@ afterEach(() => {
 describe("admin manifest route matching", () => {
   it("supports exact and :param patterns without evaluating route text", () => {
     expect(matchAdminPathPattern("/admin/workflows", "/admin/workflows")).toEqual({});
-    expect(matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/workflows/abc-123")).toEqual({
+    expect(
+      matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/workflows/abc-123"),
+    ).toEqual({
       workflowId: "abc-123",
     });
     expect(matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/workflows")).toBeNull();
-    expect(matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/workflows/a/b")).toBeNull();
+    expect(
+      matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/workflows/a/b"),
+    ).toBeNull();
     // A literal pattern is not a regular expression: metacharacters cannot widen it.
-    expect(matchAdminPathPattern("/admin/settings/auth", "/admin/settings/authorization")).toBeNull();
+    expect(
+      matchAdminPathPattern("/admin/settings/auth", "/admin/settings/authorization"),
+    ).toBeNull();
     expect(matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/other/abc")).toBeNull();
   });
 
   it("normalises a trailing slash and decodes param segments", () => {
     expect(matchAdminPathPattern("/admin", "/admin/")).toEqual({});
-    expect(matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/workflows/a%20b")).toEqual({
-      workflowId: "a b",
-    });
-    expect(matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/workflows/bad%zz")).toEqual({
+    expect(matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/workflows/a%20b")).toEqual(
+      {
+        workflowId: "a b",
+      },
+    );
+    expect(
+      matchAdminPathPattern("/admin/workflows/:workflowId", "/admin/workflows/bad%zz"),
+    ).toEqual({
       workflowId: "bad%zz",
     });
   });
@@ -175,8 +213,16 @@ describe("admin manifest route matching", () => {
 
   it("prefers more-specific patterns (literal beats param) deterministically", () => {
     const routes = [
-      route({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", path: "/admin/items/:itemId", title: "Item" }),
-      route({ id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", path: "/admin/items/new", title: "New item" }),
+      route({
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        path: "/admin/items/:itemId",
+        title: "Item",
+      }),
+      route({
+        id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        path: "/admin/items/new",
+        title: "New item",
+      }),
     ];
     const match = resolveAdminRoute(manifest({ routes }), "/admin/items/new");
     expect(match.route.path).toBe("/admin/items/new");
@@ -188,7 +234,14 @@ describe("admin manifest route matching", () => {
 
   it("throws missing-panel when the manifest route references no panel (invalid manifest)", () => {
     const broken = manifest({
-      routes: [route({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", path: "/admin", title: "Home", panelRef: "00000000-0000-4000-8000-000000000000" })],
+      routes: [
+        route({
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          path: "/admin",
+          title: "Home",
+          panelRef: "00000000-0000-4000-8000-000000000000",
+        }),
+      ],
     });
     expect(() => resolveAdminRoute(broken, "/admin")).toThrow(/panel definition is missing/);
   });
@@ -207,9 +260,9 @@ describe("admin manifest navigation", () => {
       "/admin/settings/auth",
       "/admin/settings/agents",
     ]);
-    expect(sections.flatMap((section) => section.items).some((item) => item.href.includes(":"))).toBe(
-      false,
-    );
+    expect(
+      sections.flatMap((section) => section.items).some((item) => item.href.includes(":")),
+    ).toBe(false);
   });
 
   it("highlights a detail route through its panel or literal prefix, and an alias through its shared panel", () => {
@@ -245,7 +298,9 @@ describe("manifest panel rendering seam", () => {
       panelKey: "platform_admin_routes_manager",
       spec: undefined,
     };
-    expect(() => adminPanelSpecForRender(capabilityPanel)).toThrow(/not registered|no.*capability|not registered in this client/i);
+    expect(() => adminPanelSpecForRender(capabilityPanel)).toThrow(
+      /not registered|no.*capability|not registered in this client/i,
+    );
   });
 });
 
@@ -340,9 +395,7 @@ describe("admin manifest loading", () => {
   it("overlapping fresh loads keep only the newest generation", async () => {
     const older = deferredResponse();
     const newer = deferredResponse();
-    hoisted.fetchWithTimeout
-      .mockReturnValueOnce(older.promise)
-      .mockReturnValueOnce(newer.promise);
+    hoisted.fetchWithTimeout.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
 
     const first = loadAdminManifest();
     const second = loadAdminManifest({ fresh: true });

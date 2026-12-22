@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import type { AuditWriter } from "../../kernel/audit/ports";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
-import type { CursorCodec } from "../../kernel/http/pagination";
 import { teamRoleAssignments } from "../../kernel/auth/zitadel/authorizations";
 import type {
   AssetDocumentService,
@@ -11,6 +10,7 @@ import type {
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { ContentTeamScopePort } from "../../kernel/documents/ports/content-scope";
+import type { CursorCodec } from "../../kernel/http/pagination";
 import { r2ConfigFromEnv } from "../../kernel/runtime/r2";
 import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
 import type { AuthProviderSecretStore } from "../documents/contracts";
@@ -114,24 +114,30 @@ export function createAuthDomain(deps: {
   const avatarStorage =
     deps.avatarStorage ??
     (avatarConfig ? createAvatarStorage(avatarConfig) : unconfiguredAvatarStorage());
-  const identity = createIdentityService({
-    ...deps,
-    avatarPointers: createAvatarPointerStore(deps.db),
-    avatarStorage,
-  }, deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {});
-  const tuples = deps.authorization;
-  const authorization = createAuthorizationService({
-    db: deps.db,
-    storage: deps.storage,
-    // Injected, not constructed: the adapter is the composition root's choice (SRV-C-08).
-    teams: deps.teams,
-    tupleWriter: tuples,
-    tupleReader: tuples,
-    resolveUserStaffRole: async (orgId, userId) => {
-      const roleMap = await teamRoleAssignments(orgId, zitadelProjectId());
-      return roleMap.get(userId) ?? null;
+  const identity = createIdentityService(
+    {
+      ...deps,
+      avatarPointers: createAvatarPointerStore(deps.db),
+      avatarStorage,
     },
-  }, deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {});
+    deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {},
+  );
+  const tuples = deps.authorization;
+  const authorization = createAuthorizationService(
+    {
+      db: deps.db,
+      storage: deps.storage,
+      // Injected, not constructed: the adapter is the composition root's choice (SRV-C-08).
+      teams: deps.teams,
+      tupleWriter: tuples,
+      tupleReader: tuples,
+      resolveUserStaffRole: async (orgId, userId) => {
+        const roleMap = await teamRoleAssignments(orgId, zitadelProjectId());
+        return roleMap.get(userId) ?? null;
+      },
+    },
+    deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {},
+  );
   const routes = createAuthRoutes({
     identity,
     authorization,

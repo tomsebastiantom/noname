@@ -4,7 +4,7 @@ import type { DocumentVersionDTO } from "./common";
 export const DOCUMENT_VERSIONS_CURSOR_KIND = "documents.versions.list";
 /** Self-contained keyset position: exact `(publishedAt, id)` in descending order. */
 export type DocumentVersionCursorPosition = readonly [publishedAt: string, id: string];
-export interface DocumentVersionPageRequest {
+export interface DocumentVersionPageQuery {
   limit: number;
   position: DocumentVersionCursorPosition | null;
 }
@@ -31,7 +31,7 @@ export interface DocumentVersionHistory {
   listVersions(
     orgId: string,
     documentId: string,
-    page: DocumentVersionPageRequest,
+    page: DocumentVersionPageQuery,
   ): Promise<DocumentVersionListRow[]>;
   /** The version that was live at a given instant, or null if the document had not been published yet. */
   versionAt(orgId: string, documentId: string, at: Date): Promise<DocumentVersionDTO | null>;

@@ -34,9 +34,7 @@ export const ADMIN_PANEL_CAPABILITY_KEYS = Object.keys(
   ADMIN_PANEL_CAPABILITIES,
 ) as AdminPanelCapabilityKey[];
 
-export function isRegisteredAdminPanelCapability(
-  key: string,
-): key is AdminPanelCapabilityKey {
+export function isRegisteredAdminPanelCapability(key: string): key is AdminPanelCapabilityKey {
   return Object.hasOwn(ADMIN_PANEL_CAPABILITIES, key);
 }
 
@@ -46,9 +44,7 @@ export function isAdminPanelCapabilityAllowedOnSurface(
   surface: AdminRouteSurface,
 ): boolean {
   if (!isRegisteredAdminPanelCapability(key)) return false;
-  return (ADMIN_PANEL_CAPABILITIES[key].surfaces as readonly AdminRouteSurface[]).includes(
-    surface,
-  );
+  return (ADMIN_PANEL_CAPABILITIES[key].surfaces as readonly AdminRouteSurface[]).includes(surface);
 }
 
 /** The capability's own required permission keys; empty for an unknown capability. */

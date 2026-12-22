@@ -21,7 +21,13 @@ export function PagerButtons({
 }>) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <Button type="button" variant="outline" size="sm" disabled={previousDisabled} onClick={onPrevious}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={previousDisabled}
+        onClick={onPrevious}
+      >
         {previousLabel}
       </Button>
       <Button type="button" variant="outline" size="sm" disabled={nextDisabled} onClick={onNext}>

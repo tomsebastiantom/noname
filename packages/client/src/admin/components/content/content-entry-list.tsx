@@ -39,6 +39,7 @@ import type { ContentEntryAdminLabels } from "./content-entry-types";
 import { ContentModal } from "./content-modal";
 
 const SKELETON_ROWS = 6;
+const SKELETON_ROW_KEYS = Array.from({ length: SKELETON_ROWS }, (_, index) => `skeleton-${index}`);
 
 export interface ContentEntryListProps {
   location: ContentAdminLocation;
@@ -311,8 +312,8 @@ export function ContentEntryList({
                 </TableRow>
               </TableHeader>
               <TableBody aria-hidden="true">
-                {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-                  <TableRow key={index}>
+                {SKELETON_ROW_KEYS.map((rowKey) => (
+                  <TableRow key={rowKey}>
                     <TableCell>
                       <div className="h-4 w-40 max-w-full animate-pulse rounded bg-muted" />
                     </TableCell>

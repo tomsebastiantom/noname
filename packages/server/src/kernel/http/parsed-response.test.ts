@@ -37,9 +37,7 @@ describe("flags responses satisfy their descriptors", () => {
       "flags list",
     );
 
-    expect(parsed.items[0]?.createdAt).toBe(
-      "2026-11-30T10:00:00.000Z",
-    );
+    expect(parsed.items[0]?.createdAt).toBe("2026-11-30T10:00:00.000Z");
     expect(flagDtoSchema.array().safeParse([parsed.items[0]]).success).toBe(true);
   });
 

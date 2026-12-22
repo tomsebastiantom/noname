@@ -1,7 +1,7 @@
 import { documentOpRouteTable, documentOpsQuerySchema } from "@noname/contracts";
 import type { Hono } from "hono";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
-import { parsePageQuery, parsePageRequest, pageFromRows } from "../../../../kernel/http/pagination";
+import { pageFromRows, parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
@@ -10,9 +10,9 @@ import type { DocumentsRouteDeps } from "../../deps";
 import {
   assertDocumentOpsCursorPosition,
   DOCUMENT_OPS_CURSOR_KIND,
+  type DocumentOpsCursorPosition,
   documentOpsFingerprint,
   lazyDocumentsCursorCodec,
-  type DocumentOpsCursorPosition,
 } from "../../pagination";
 import { draftWritePermissionForDocumentType } from "../../shared/document-draft-permission";
 import { isAdminRegistryDocumentType } from "../../validation/document-type-rules";
@@ -84,12 +84,11 @@ export function registerDocumentOpsRoutes(routes: Hono, deps: DocumentsRouteDeps
       ...(decoded ? { cursorVersion: decoded[0] } : {}),
       limit: request.limit + 1,
     });
-    const page = pageFromRows(
-      ops,
-      request.limit,
-      (row) => [row.serverVersion] as const,
-      { codec, kind: DOCUMENT_OPS_CURSOR_KIND, fingerprint },
-    );
+    const page = pageFromRows(ops, request.limit, (row) => [row.serverVersion] as const, {
+      codec,
+      kind: DOCUMENT_OPS_CURSOR_KIND,
+      fingerprint,
+    });
 
     return ok(
       c,

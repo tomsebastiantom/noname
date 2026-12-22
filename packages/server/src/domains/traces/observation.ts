@@ -3,9 +3,9 @@ import type {
   NormalizedTokenUsage,
   ResolvedTraceAttributes,
   TraceApprovalDecision,
+  TraceContent,
   TraceContext,
   TraceObservation,
-  TracePayload,
   TracePolicy,
   TraceSpanAttributes,
   TraceSpanEndInput,
@@ -242,8 +242,8 @@ export interface BuildTraceObservationInput {
   usage?: NormalizedTokenUsage;
   finishReason?: string | null;
   stopReason?: string | null;
-  args: TracePayload;
-  result: TracePayload;
+  args: TraceContent;
+  result: TraceContent;
   error?: TraceSpanError | null;
   approvalDecision?: TraceApprovalDecision | null;
   metadataJson?: string;

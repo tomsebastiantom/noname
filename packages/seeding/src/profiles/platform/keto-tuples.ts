@@ -157,10 +157,9 @@ async function collectDocumentIds(
   );
   for (const row of layoutPage.items) ids.add(row.id);
 
-  const { data } = await fetchJson<{ data: { items: { name: string }[]; nextCursor: string | null } }>(
-    `${API_BASE}/api/documents/content-types`,
-    headers,
-  );
+  const { data } = await fetchJson<{
+    data: { items: { name: string }[]; nextCursor: string | null };
+  }>(`${API_BASE}/api/documents/content-types`, headers);
   const types = data.items;
   for (const type of types) {
     if (type.name === "content_type") continue;

@@ -3,7 +3,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import type { CanonicalMessage, TransportRequest } from "../types";
+import type { CanonicalMessage, TransportInput } from "../types";
 import { createAiSdkTransport, runAiSdkStep, toAiSdkPrompt } from "./ai-sdk";
 
 const messages: CanonicalMessage[] = [
@@ -39,7 +39,7 @@ const messages: CanonicalMessage[] = [
   },
 ];
 
-function baseRequest(overrides: Partial<TransportRequest> = {}): TransportRequest {
+function baseRequest(overrides: Partial<TransportInput> = {}): TransportInput {
   return {
     provider: "openai",
     model: "gpt-4o-mini",

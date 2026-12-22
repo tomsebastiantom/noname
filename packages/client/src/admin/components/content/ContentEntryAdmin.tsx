@@ -89,27 +89,31 @@ function ContentEntryAdminBody({
   const [hasFolders, setHasFolders] = useState(false);
   const [metaLoading, setMetaLoading] = useState(true);
   const [metaError, setMetaError] = useState<string | null>(null);
-  const [metaNonce, setMetaNonce] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
+  const metaRequestRef = useRef(0);
+  const loadMeta = useCallback(() => {
+    const request = ++metaRequestRef.current;
     setMetaLoading(true);
     setMetaError(null);
     void listContentTypes()
       .then((contentTypes) => {
-        if (cancelled) return;
+        if (metaRequestRef.current !== request) return;
         setTypes(contentTypes);
       })
       .catch((cause) => {
-        if (cancelled) return;
+        if (metaRequestRef.current !== request) return;
         setMetaError(formatApiError(cause));
       })
       .finally(() => {
-        if (!cancelled) setMetaLoading(false);
+        if (metaRequestRef.current === request) setMetaLoading(false);
       });
+  }, []);
+
+  useEffect(() => {
+    loadMeta();
     return () => {
-      cancelled = true;
+      metaRequestRef.current += 1;
     };
-  }, [metaNonce]);
+  }, [loadMeta]);
 
   const rememberFolders = useCallback((entries: readonly ScopeCatalogEntry[]) => {
     if (entries.length > 0) setHasFolders(true);
@@ -226,7 +230,7 @@ function ContentEntryAdminBody({
         canCreate={canCreate}
         metaLoading={metaLoading}
         metaError={metaError}
-        onRetryMeta={() => setMetaNonce((nonce) => nonce + 1)}
+        onRetryMeta={loadMeta}
         refreshToken={refreshToken}
         notice={activeEditor ? null : notice}
         onChangeFilters={changeFilters}

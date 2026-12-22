@@ -38,12 +38,7 @@ export function audienceVersionListFingerprint(orgId: string, audienceKey: strin
 export function assertAudienceVersionCursorPosition(
   raw: readonly unknown[],
 ): AudienceVersionCursorPosition {
-  if (
-    raw.length !== 1 ||
-    typeof raw[0] !== "number" ||
-    !Number.isInteger(raw[0]) ||
-    raw[0] < 1
-  ) {
+  if (raw.length !== 1 || typeof raw[0] !== "number" || !Number.isInteger(raw[0]) || raw[0] < 1) {
     throw new InvalidCursorError("malformed");
   }
   return [raw[0]] as const;

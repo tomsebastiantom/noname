@@ -15,7 +15,11 @@ describe("auth settings page registration", () => {
     const entry = layoutEntry("admin_auth");
     // The runtime catalogue no longer declares admin layouts or paths; seeding owns both URLs.
     expect(entry).toBeUndefined();
-    expect(LAYOUT_CATALOGUE.some((candidate) => candidate.paths?.some((path) => path.path.startsWith("/admin")))).toBe(false);
+    expect(
+      LAYOUT_CATALOGUE.some((candidate) =>
+        candidate.paths?.some((path) => path.path.startsWith("/admin")),
+      ),
+    ).toBe(false);
   });
 
   it("mounts sign-in methods and login appearance in the same page", () => {

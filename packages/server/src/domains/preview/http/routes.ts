@@ -2,8 +2,8 @@ import { PERMISSIONS } from "@noname/auth";
 import {
   previewCommentDtoSchema,
   previewCommentInputSchema,
-  previewCommentListSchema,
   previewCommentListQuerySchema,
+  previewCommentListSchema,
   previewCommentResolveInputSchema,
   previewCommentReviewerInputSchema,
   previewDecisionTraceSchema,
@@ -34,17 +34,17 @@ import {
   type PreviewCommentService,
   type PreviewCommentStore,
 } from "../comments";
-import { createReviewShareService, normalizeSharePath, type PreviewShareStore } from "../shares";
 import {
   assertPreviewCommentCursorPosition,
   lazyPreviewCursorCodec,
   PREVIEW_COMMENTS_CURSOR_KIND,
-  previewCommentsFingerprint,
   type PreviewCommentCursorPosition,
+  previewCommentsFingerprint,
 } from "../pagination";
+import { createReviewShareService, normalizeSharePath, type PreviewShareStore } from "../shares";
 import {
   PREVIEW_SESSION_TTL_MS,
-  type PreviewSessionPayload,
+  type PreviewSessionClaims,
   previewCookieName,
   previewCookieSecure,
   REVIEW_SHARE_SESSION_TTL_MS,
@@ -60,7 +60,7 @@ import { canonicalAudienceKey, canonicalLocale, canonicalSnapshotId } from "../v
 import { renderReviewError, renderReviewPage } from "./review-page";
 
 /** The active preview session for this request, if the cookie is valid and unexpired. */
-export function readPreviewSession(c: Context, now = Date.now()): PreviewSessionPayload | null {
+export function readPreviewSession(c: Context, now = Date.now()): PreviewSessionClaims | null {
   const raw = getCookie(c, previewCookieName());
   return raw ? verifyPreviewSession(raw, now) : null;
 }

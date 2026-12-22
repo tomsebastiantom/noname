@@ -40,7 +40,7 @@ import { resolveRunAuthority } from "../../authority";
 import { withoutReservedAgentInput } from "../../input-reserved";
 import {
   AGENT_TASKS_CURSOR_KIND,
-  type AgentListPageRequest,
+  type AgentListPageQuery,
   agentCursorCodec,
   agentTasksFingerprint,
   assertAgentListCursorPosition,
@@ -254,7 +254,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     // Non-admins see only their own agents' runs. The owner scope is a store query predicate so
     // pagination applies after authorization, never before it.
     if (!isStoreAgentAdmin(auth.permissions)) filters.ownerUserId = auth.userId;
-    let pageRequest: AgentListPageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: AgentListPageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       // Resolve the codec and decode only when a cursor is supplied: first/final pages need no keys.
       const request = parsePageRequest<CursorPosition>(c, {

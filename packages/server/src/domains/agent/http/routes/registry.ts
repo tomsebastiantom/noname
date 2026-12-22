@@ -1,9 +1,5 @@
 import { isPermissionKey, PERMISSIONS, type PermissionKey } from "@noname/auth";
-import {
-  agentOkDtoSchema,
-  agentRegistryListQuerySchema,
-  agentRouteTable,
-} from "@noname/contracts";
+import { agentOkDtoSchema, agentRegistryListQuerySchema, agentRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
@@ -20,7 +16,7 @@ import { parseBody } from "../../../../platform/parse-body";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import {
   AGENT_REGISTRY_CURSOR_KIND,
-  type AgentRegistryPageRequest,
+  type AgentRegistryPageQuery,
   agentCursorCodec,
   agentRegistryFingerprint,
   assertAgentRegistryCursorPosition,
@@ -68,7 +64,7 @@ export function registerAgentRegistryRoutes(
     // know whether they own any agent without reading the whole registry). It is part of the cursor
     // binding, so a cursor from the unscoped list cannot be replayed under `mine=true`.
     const filter = parsed.data.mine ? { ownerUserId: auth.userId } : {};
-    let pageRequest: AgentRegistryPageRequest = { limit: parsed.data.limit, position: null };
+    let pageRequest: AgentRegistryPageQuery = { limit: parsed.data.limit, position: null };
     if (parsed.data.cursor !== undefined) {
       const request = parsePageRequest<CursorPosition>(c, {
         codec: options.cursorCodec ?? agentCursorCodec(),

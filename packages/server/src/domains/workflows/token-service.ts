@@ -25,7 +25,7 @@ import {
 import type {
   WorkflowTokenListCursorPosition,
   WorkflowTokenListRow,
-  WorkflowTokenPageRequest,
+  WorkflowTokenPageQuery,
   WorkflowTokenRecord,
   WorkflowTokenStore,
 } from "./token-store";
@@ -81,7 +81,7 @@ export interface WorkflowTokenService {
     required: { scope: WorkflowTokenScope; claimedOrgId?: string | null },
   ): Promise<WorkflowTokenAuthorization>;
   /** One cursor page of this tenant's tokens, newest first (`createdAt DESC, id DESC`). */
-  list(orgId: string, page: WorkflowTokenPageRequest): Promise<CursorPage<WorkflowTokenListRow>>;
+  list(orgId: string, page: WorkflowTokenPageQuery): Promise<CursorPage<WorkflowTokenListRow>>;
   /** Idempotent; null means "no such token in this tenant". */
   revoke(orgId: string, id: string): Promise<WorkflowTokenRecord | null>;
 }
@@ -289,16 +289,11 @@ export function createWorkflowTokenService(deps: WorkflowTokenServiceDeps): Work
         throw new ServiceUnavailableError("The workflow token store could not list credentials");
       }
       if (rows.length <= page.limit) return { items: rows, nextCursor: null };
-      return pageFromRows(
-        rows,
-        page.limit,
-        (row) => [row.cursorCreatedAt, row.id] as const,
-        {
-          codec: cursorCodec(),
-          kind: WORKFLOW_TOKEN_LIST_CURSOR_KIND,
-          fingerprint: workflowTokenListFingerprint(),
-        },
-      );
+      return pageFromRows(rows, page.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+        codec: cursorCodec(),
+        kind: WORKFLOW_TOKEN_LIST_CURSOR_KIND,
+        fingerprint: workflowTokenListFingerprint(),
+      });
     },
 
     async revoke(orgId, id) {

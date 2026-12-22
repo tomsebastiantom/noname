@@ -85,10 +85,7 @@ export type ReleaseEnvironmentDTO = {
 export interface EnvironmentStore {
   get(orgId: string, name: string): Promise<ReleaseEnvironmentDTO | null>;
   list(orgId: string): Promise<ReleaseEnvironmentDTO[]>;
-  listPage(
-    orgId: string,
-    page: ReleaseEnvironmentListPage,
-  ): Promise<ReleaseEnvironmentDTO[]>;
+  listPage(orgId: string, page: ReleaseEnvironmentListPage): Promise<ReleaseEnvironmentDTO[]>;
   setActive(
     orgId: string,
     name: string,
@@ -180,10 +177,7 @@ export interface ChannelStore {
 
 export interface ChannelService {
   list(orgId: string): Promise<ReleaseChannelDTO[]>;
-  listPage(
-    orgId: string,
-    page: ReleaseChannelListPage,
-  ): Promise<CursorPage<ReleaseChannelDTO>>;
+  listPage(orgId: string, page: ReleaseChannelListPage): Promise<CursorPage<ReleaseChannelDTO>>;
   get(orgId: string, channel: string): Promise<ReleaseChannelDTO>;
   activate(
     orgId: string,

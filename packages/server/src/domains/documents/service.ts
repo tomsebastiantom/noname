@@ -1,7 +1,7 @@
 import type { DocumentService, DocumentStorage } from "../../kernel/documents/ports";
-import type { CursorCodec } from "../../kernel/http/pagination";
 import { findInboundRefs as collectInboundRefs } from "../../kernel/documents/refs/inbound";
 import { resolveDocumentRefs } from "../../kernel/documents/refs/resolve";
+import type { CursorCodec } from "../../kernel/http/pagination";
 import type { AssetBinaryStorage } from "./assets/binary";
 import { unconfiguredAssetBinary } from "./assets/binary";
 import { createAssetsService } from "./services/assets.service";
@@ -10,7 +10,11 @@ import type { ContentServiceOptions } from "./services/content.service";
 import { createContentService } from "./services/content.service";
 import { createContentTypesService } from "./services/content-types.service";
 import { createLayoutService } from "./services/layouts.service";
-import { createRoutesService, normalizeRoutePath, routePathFromUrl } from "./services/routes.service";
+import {
+  createRoutesService,
+  normalizeRoutePath,
+  routePathFromUrl,
+} from "./services/routes.service";
 import { createTenantSettingsService } from "./services/tenant-settings.service";
 import { contentValidator } from "./validation/validator";
 
@@ -92,14 +96,7 @@ export function createDocumentsService(
           if (candidate.id === skipId) continue;
           if (candidate.id === trimmed) continue;
           const candidateHits = collectInboundRefs([candidate], trimmed)
-            .filter(
-              (hit) =>
-                !(
-                  boundary &&
-                  hit.id === boundary[0] &&
-                  hit.fieldPath <= boundary[1]
-                ),
-            )
+            .filter((hit) => !(boundary && hit.id === boundary[0] && hit.fieldPath <= boundary[1]))
             .sort((left, right) =>
               left.id === right.id
                 ? left.fieldPath < right.fieldPath

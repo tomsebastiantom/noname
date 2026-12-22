@@ -97,16 +97,11 @@ export function createExtensionInstallService(
     codec: resolveCodec,
     async list(orgId, page) {
       const rows = await store.list(orgId, page);
-      return pageFromRows(
-        rows,
-        page.limit,
-        (row) => [row.name] as const,
-        {
-          codec: lazyCodec,
-          kind: EXTENSION_INSTALLS_CURSOR_KIND,
-          fingerprint: extensionInstallsFingerprint(orgId),
-        },
-      );
+      return pageFromRows(rows, page.limit, (row) => [row.name] as const, {
+        codec: lazyCodec,
+        kind: EXTENSION_INSTALLS_CURSOR_KIND,
+        fingerprint: extensionInstallsFingerprint(orgId),
+      });
     },
     enabledNames: (orgId) => store.enabledNames(orgId),
     async setEnabled(input) {

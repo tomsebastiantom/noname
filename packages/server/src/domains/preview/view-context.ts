@@ -1,7 +1,7 @@
 import type { PreviewEnvironment } from "@noname/contracts/edge";
 import { noteSwallowed } from "../../platform/swallowed";
 import { isAudienceKey } from "../audiences/audience-key";
-import type { PreviewSessionPayload } from "./token";
+import type { PreviewSessionClaims } from "./token";
 
 /**
  * The preview **view context** — the one place a page request's preview axes are decided.
@@ -60,7 +60,7 @@ export function canonicalSnapshotId(value: unknown): string | null {
 
 /** The session's own view context, with a session issued by another org treated as no session. */
 export function viewContextFromSession(
-  session: PreviewSessionPayload | null,
+  session: PreviewSessionClaims | null,
   orgId: string | null,
 ): PreviewViewContext {
   if (!session || !orgId || session.orgId !== orgId) return { ...EMPTY_CONTEXT };
@@ -74,7 +74,7 @@ export function viewContextFromSession(
 
 export type PreviewRequestInput = {
   /** The verified session, or null for a visitor. */
-  session: PreviewSessionPayload | null;
+  session: PreviewSessionClaims | null;
   orgId: string | null;
   /** `?previewAudience=` — still supported for the audiences panel's "Preview storefront" link. */
   requestedAudienceKey: string | null;

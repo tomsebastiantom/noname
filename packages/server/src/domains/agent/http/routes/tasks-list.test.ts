@@ -4,10 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { ORG_ID_KEY } from "../../../../platform/org";
-import {
-  AGENT_TASKS_CURSOR_KIND,
-  agentTasksFingerprint,
-} from "../../pagination";
+import { AGENT_TASKS_CURSOR_KIND, agentTasksFingerprint } from "../../pagination";
 import { registerAgentTaskRoutes } from "./tasks";
 
 const auth = vi.hoisted(() => ({ permissions: [] as PermissionKey[] }));

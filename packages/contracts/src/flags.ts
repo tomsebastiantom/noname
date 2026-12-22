@@ -95,6 +95,44 @@ export const evaluationBatchDtoSchema = z.object({ results: z.array(evaluationBa
 /** One page of stored evaluations, newest first (`evaluatedAt DESC, id DESC`). */
 export const evaluationHistoryDtoSchema = cursorPageSchema(evaluationRecordSchema);
 
+/** The subject a caller may claim for one evaluation; the server ignores it for authenticated callers. */
+export const flagEvaluationSubjectInputSchema = z.object({
+  kind: z.enum(["account", "session", "global"]),
+  key: z.string(),
+});
+
+const flagEvaluationContextInputSchema = z
+  .object({
+    subject: flagEvaluationSubjectInputSchema.partial().optional(),
+  })
+  .passthrough();
+
+const flagEvaluationContextEnvelopeSchema = z
+  .object({
+    subject: flagEvaluationSubjectInputSchema.partial().optional(),
+    context: flagEvaluationContextInputSchema.optional(),
+    sessionKey: z.string().optional(),
+  })
+  .passthrough();
+
+/**
+ * Request body of `POST /api/flags/evaluate` and `/evaluate-batch`. Unknown fields stay in the
+ * payload so the route can refuse the legacy hash/segment aliases by name.
+ */
+export const flagEvaluationInputSchema = z
+  .object({
+    subject: flagEvaluationSubjectInputSchema.partial().optional(),
+    context: flagEvaluationContextInputSchema.optional(),
+    /** Accepted only as an anonymous, non-authoritative rollout key. */
+    sessionKey: z.string().optional(),
+    flagKeys: z.array(z.string()).optional(),
+    keys: z.array(z.string()).optional(),
+    contexts: z.array(flagEvaluationContextEnvelopeSchema).optional(),
+  })
+  .passthrough();
+
+export type FlagEvaluationInput = z.infer<typeof flagEvaluationInputSchema>;
+
 /** Admin flag list query. Only the declared filters plus the standard page fields are accepted. */
 export const flagListQuerySchema = z.strictObject({
   status: flagStatusSchema.optional(),

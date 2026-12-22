@@ -2,10 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type { DocumentDTO, DocumentVersionListRow } from "../../../kernel/documents/ports";
-import {
-  ConflictError,
-  StorageError,
-} from "../../../kernel/errors/domain-error";
+import { ConflictError, StorageError } from "../../../kernel/errors/domain-error";
 import {
   isPostgresUniqueViolation,
   uniqueViolationConstraint,
@@ -206,11 +203,7 @@ async function listOpenRoutes(db: DbLike, orgId: string): Promise<DocumentDTO[]>
   return rows.map(mapDocumentRow);
 }
 
-async function findDocumentRow(
-  db: DbLike,
-  orgId: string,
-  id: string,
-): Promise<DocumentDTO | null> {
+async function findDocumentRow(db: DbLike, orgId: string, id: string): Promise<DocumentDTO | null> {
   const [row] = await db
     .select()
     .from(documents)

@@ -1,6 +1,6 @@
 import { ADMIN_ROUTE_PERMISSIONS, PERMISSIONS } from "@noname/auth";
 import { strictEdgeSchemaResponseSchema } from "@noname/contracts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   ContentDocumentService,
   LayoutDocumentService,

@@ -4,7 +4,7 @@ import {
   AIProviderUnavailableError,
   ContentParseError,
 } from "./errors";
-import type { LLMProvider, LLMRequest } from "./ports";
+import type { LLMInput, LLMProvider } from "./ports";
 import { createAIPipeline } from "./service";
 
 /**
@@ -25,7 +25,7 @@ function scriptedProvider(responses: Array<unknown | Error>): LLMProvider & {
   generate: ReturnType<typeof vi.fn>;
 } {
   let call = 0;
-  const generate = vi.fn(async (_req: LLMRequest) => {
+  const generate = vi.fn(async (_req: LLMInput) => {
     const next = responses[call] ?? responses[responses.length - 1];
     call += 1;
     if (next instanceof Error) throw next;

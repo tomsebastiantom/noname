@@ -1,9 +1,4 @@
-import {
-  type CursorPage,
-  type FlagDto,
-  flagsRoutes,
-  flagsRouteTable,
-} from "@noname/contracts";
+import { type CursorPage, type FlagDto, flagsRoutes, flagsRouteTable } from "@noname/contracts";
 import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
 import { buildPageUrl, type PageRequestParams } from "../lib/pagination";
 

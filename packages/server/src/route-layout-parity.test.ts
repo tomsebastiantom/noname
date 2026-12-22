@@ -52,6 +52,8 @@ describe("route table and layout catalogue agree", () => {
   });
 
   it("has no static admin path left for the runtime route table", () => {
-    expect(allPaths.filter((route) => route.path === "/admin" || route.path.startsWith("/admin/"))).toEqual([]);
+    expect(
+      allPaths.filter((route) => route.path === "/admin" || route.path.startsWith("/admin/")),
+    ).toEqual([]);
   });
 });

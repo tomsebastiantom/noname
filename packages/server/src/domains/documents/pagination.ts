@@ -39,9 +39,7 @@ export function inboundRefsFingerprint(orgId: string, documentId: string): strin
   });
 }
 
-export function assertInboundRefCursorPosition(
-  raw: readonly unknown[],
-): InboundRefCursorPosition {
+export function assertInboundRefCursorPosition(raw: readonly unknown[]): InboundRefCursorPosition {
   if (
     raw.length !== 2 ||
     typeof raw[0] !== "string" ||
@@ -115,7 +113,9 @@ export function storefrontContentFingerprint(filter: {
 const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 
 function isTimestamp(value: unknown): value is string {
-  return typeof value === "string" && TIMESTAMP_RE.test(value) && Number.isFinite(Date.parse(value));
+  return (
+    typeof value === "string" && TIMESTAMP_RE.test(value) && Number.isFinite(Date.parse(value))
+  );
 }
 
 export function assertTimestampIdCursorPosition(
@@ -136,12 +136,7 @@ export function assertTimestampIdCursorPosition(
 export function assertDocumentOpsCursorPosition(
   raw: readonly unknown[],
 ): DocumentOpsCursorPosition {
-  if (
-    raw.length !== 1 ||
-    typeof raw[0] !== "number" ||
-    !Number.isInteger(raw[0]) ||
-    raw[0] < 0
-  ) {
+  if (raw.length !== 1 || typeof raw[0] !== "number" || !Number.isInteger(raw[0]) || raw[0] < 0) {
     throw new InvalidCursorError("malformed");
   }
   return [raw[0]] as const;

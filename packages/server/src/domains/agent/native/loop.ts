@@ -27,7 +27,7 @@ import {
   type ModelCallErrorInfo,
   type ModelGateway,
   ModelGatewayError,
-  type ModelResponse,
+  type ModelOutput,
   type ModelToolDescriptor,
   type TokenUsage,
   type ToolCall,
@@ -168,7 +168,7 @@ export interface AgentLoopHooks {
   beforeModel?(state: HookBaseState & { retry: number }): HookVerdict | Promise<HookVerdict>;
   afterModel?(
     state: HookBaseState & {
-      response: ModelResponse;
+      response: ModelOutput;
       text: string;
       modelToolCalls: readonly ToolCall[];
     },
@@ -906,7 +906,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     },
   };
 
-  const callModel = async (): Promise<ModelResponse> => {
+  const callModel = async (): Promise<ModelOutput> => {
     const controller = new AbortController();
     const external = options.abortSignal;
     const onExternalAbort = () => controller.abort();
@@ -949,7 +949,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     }
   };
 
-  const runModelCall = async (): Promise<ModelResponse> => {
+  const runModelCall = async (): Promise<ModelOutput> => {
     try {
       return await callModel();
     } catch (cause) {
@@ -1521,7 +1521,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         );
         openStepSpan = stepSpan;
 
-        let response: ModelResponse | undefined;
+        let response: ModelOutput | undefined;
         try {
           for (;;) {
             await guardBeforeCall();

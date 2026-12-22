@@ -160,6 +160,17 @@ export const ingestAckFlagSchema = z
   })
   .strict();
 
+/** The chunk body of `POST /api/analytics/replay`; JSON or gzip-compressed JSON. */
+export const replayIngestBodySchema = z
+  .object({
+    sessionId: z.string().optional(),
+    timestamp: z.number().optional(),
+    events: z.array(z.unknown()).optional(),
+  })
+  .passthrough();
+
+export type ReplayIngestBody = z.infer<typeof replayIngestBodySchema>;
+
 export const analyticsIngestRouteTable = {
   events: { method: "POST", path: "/api/analytics/track", response: ingestAckCountSchema },
   reports: { method: "POST", path: "/api/analytics/error", response: ingestAckCountSchema },

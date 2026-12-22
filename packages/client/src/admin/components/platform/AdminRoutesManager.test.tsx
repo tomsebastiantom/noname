@@ -9,8 +9,8 @@ import { platformAdminManagerLabels } from "@noname/layout-defaults/platform-adm
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_STATE } from "../../../core/admin-state";
 import { PLATFORM_ADMIN_ERROR_CODES } from "../../../core/actions/platform-admin";
+import { ADMIN_STATE } from "../../../core/admin-state";
 import { ADMIN_PANEL_CAPABILITY_KEYS } from "../../../platform/admin-panel-capabilities";
 
 const hoisted = vi.hoisted(() => ({
@@ -126,12 +126,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 function element(): ReactElement {
-  return (
-    <AdminRoutesManager
-      props={{ ...platformAdminManagerLabels }}
-      emit={() => {}}
-    />
-  );
+  return <AdminRoutesManager props={{ ...platformAdminManagerLabels }} emit={() => {}} />;
 }
 
 async function render(): Promise<void> {
@@ -157,10 +152,7 @@ function buttonByText(text: string, scope: ParentNode = container): HTMLButtonEl
   return found;
 }
 
-async function setControl(
-  control: HTMLElement,
-  value: string,
-): Promise<void> {
+async function setControl(control: HTMLElement, value: string): Promise<void> {
   await act(async () => {
     const prototype =
       control instanceof HTMLSelectElement
@@ -265,14 +257,8 @@ describe("AdminRoutesManager lists", () => {
     expect(dispatchesOf("previousPlatformAdminRoutesPage")).toHaveLength(1);
 
     await setControl(controlByLabel(platformAdminManagerLabels.searchLabel), "routes");
-    await setControl(
-      controlByLabel(platformAdminManagerLabels.statusFilterLabel),
-      "draft",
-    );
-    await setControl(
-      controlByLabel(platformAdminManagerLabels.surfaceFilterLabel),
-      "platform",
-    );
+    await setControl(controlByLabel(platformAdminManagerLabels.statusFilterLabel), "draft");
+    await setControl(controlByLabel(platformAdminManagerLabels.surfaceFilterLabel), "platform");
     await click(buttonByText(platformAdminManagerLabels.applyFiltersLabel));
     const applied = dispatchesOf("loadPlatformAdminRoutes").at(-1);
     expect(applied?.params).toEqual({ q: "routes", status: "draft", surface: "platform" });
@@ -280,9 +266,9 @@ describe("AdminRoutesManager lists", () => {
     await click(buttonByText(platformAdminManagerLabels.resetFiltersLabel));
     const reset = dispatchesOf("loadPlatformAdminRoutes").at(-1);
     expect(reset?.params).toEqual({});
-    expect(
-      (controlByLabel(platformAdminManagerLabels.searchLabel) as HTMLInputElement).value,
-    ).toBe("");
+    expect((controlByLabel(platformAdminManagerLabels.searchLabel) as HTMLInputElement).value).toBe(
+      "",
+    );
     expect(
       (controlByLabel(platformAdminManagerLabels.statusFilterLabel) as HTMLSelectElement).value,
     ).toBe("");
@@ -359,9 +345,7 @@ describe("AdminRoutesManager route editor", () => {
       false,
     );
     expect(buttonByText(platformAdminManagerLabels.archiveLabel, scope).disabled).toBe(true);
-    expect(scope.textContent).toContain(
-      platformAdminManagerLabels.systemRouteArchiveDisabledNote,
-    );
+    expect(scope.textContent).toContain(platformAdminManagerLabels.systemRouteArchiveDisabledNote);
 
     await click(buttonByText(platformAdminManagerLabels.publishLabel, scope));
     expect(dispatchesOf("publishPlatformAdminRoute").at(-1)?.params).toEqual({
@@ -375,10 +359,7 @@ describe("AdminRoutesManager route editor", () => {
     );
     expect(buttonByText(platformAdminManagerLabels.publishLabel, scope).disabled).toBe(true);
     await click(buttonByText(platformAdminManagerLabels.saveDraftLabel, scope));
-    const saved = dispatchesOf("savePlatformAdminRoute").at(-1)?.params as Record<
-      string,
-      unknown
-    >;
+    const saved = dispatchesOf("savePlatformAdminRoute").at(-1)?.params as Record<string, unknown>;
     expect(saved).toMatchObject({
       id: ROUTE_ID,
       expectedRevision: 4,
@@ -419,10 +400,7 @@ describe("AdminRoutesManager route editor", () => {
       platformAdminManagerLabels.validationErrorLabel,
     );
 
-    await setControl(
-      controlByLabel(platformAdminManagerLabels.pathLabel, scope),
-      "/admin/review",
-    );
+    await setControl(controlByLabel(platformAdminManagerLabels.pathLabel, scope), "/admin/review");
     await click(buttonByText(platformAdminManagerLabels.saveDraftLabel, scope));
     expect(dispatchesOf("savePlatformAdminRoute").at(-1)?.params).toMatchObject({
       id: ROUTE_ID,
@@ -443,8 +421,14 @@ describe("AdminRoutesManager route editor", () => {
       platformAdminManagerLabels.validationErrorLabel,
     );
 
-    await setControl(controlByLabel(platformAdminManagerLabels.titleLabel, scope), "Brand new route");
-    await setControl(controlByLabel(platformAdminManagerLabels.pathLabel, scope), "/admin/brand-new");
+    await setControl(
+      controlByLabel(platformAdminManagerLabels.titleLabel, scope),
+      "Brand new route",
+    );
+    await setControl(
+      controlByLabel(platformAdminManagerLabels.pathLabel, scope),
+      "/admin/brand-new",
+    );
     await setControl(controlByLabel(platformAdminManagerLabels.panelRefLabel, scope), PANEL_ID);
     await setControl(controlByLabel(platformAdminManagerLabels.sectionLabel, scope), "Settings");
     await setControl(controlByLabel(platformAdminManagerLabels.orderLabel, scope), "7");
@@ -506,10 +490,7 @@ describe("AdminRoutesManager panel editor", () => {
     });
     expect(scope.textContent).toContain(platformAdminManagerLabels.contentRefsPreservedLabel);
 
-    await setControl(
-      controlByLabel(platformAdminManagerLabels.specJsonLabel, scope),
-      "{not json",
-    );
+    await setControl(controlByLabel(platformAdminManagerLabels.specJsonLabel, scope), "{not json");
     await click(buttonByText(platformAdminManagerLabels.saveDraftLabel, scope));
     expect(dispatchesOf("savePlatformAdminPanel")).toHaveLength(1);
     expect(scope.querySelector('[role="alert"]')?.textContent).toContain("not valid JSON");
@@ -610,9 +591,7 @@ describe("AdminRoutesManager review regressions", () => {
     ) as HTMLSelectElement;
     expect([...surface.options].map((option) => option.value)).toEqual(["platform"]);
     expect(surface.value).toBe("platform");
-    expect(scope.textContent).toContain(
-      "The selected panel capability only supports: Platform.",
-    );
+    expect(scope.textContent).toContain("The selected panel capability only supports: Platform.");
     expect(scope.textContent).toContain("platform:admin_routes_manage");
   });
 

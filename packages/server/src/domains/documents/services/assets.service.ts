@@ -2,7 +2,7 @@ import type {
   AssetDocumentService,
   AssetDocumentStore,
   AssetDTO,
-  AssetListPageRequest,
+  AssetListPageQuery,
   AssetReadGrant,
   DocumentRowStore,
 } from "../../../kernel/documents/ports";
@@ -86,7 +86,7 @@ export function createAssetsService(
       return toWire(found as unknown as AssetDTO, grant);
     },
 
-    async list(orgId, grant, page: AssetListPageRequest) {
+    async list(orgId, grant, page: AssetListPageQuery) {
       const rows = await storage.listAssetPage(orgId, page);
       return rows.map((row) => ({
         asset: toWire(row.asset as unknown as AssetDTO, grant),

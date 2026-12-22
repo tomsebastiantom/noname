@@ -893,41 +893,6 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
       });
     },
 
-    async listToolApprovals(orgId, taskId, page) {
-      // Transitional GET source: decided items of this run. The legacy `agent_approvals` table
-      // is never read for new decisions (migration 0020 copied it into the item model).
-      const effective = sql`coalesce(${agentApprovalItems.decidedAt}, ${agentApprovalItems.createdAt})`;
-      const conditions = [
-        eq(agentApprovalItems.orgId, orgId),
-        eq(agentApprovalItems.taskId, taskId),
-        inArray(agentApprovalItems.decision, ["approved", "rejected"]),
-      ];
-      if (page.position) {
-        conditions.push(
-          sql`(${effective}, ${agentApprovalItems.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
-        );
-      }
-      const rows = await db
-        .select({
-          ...getTableColumns(agentApprovalItems),
-          cursorCreatedAt: sql<string>`to_char(${effective}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
-        })
-        .from(agentApprovalItems)
-        .where(and(...conditions))
-        .orderBy(desc(effective), desc(agentApprovalItems.id))
-        .limit(page.limit + 1);
-      return rows.map((row) => ({
-        id: row.id,
-        taskId: row.taskId,
-        tool: row.tool,
-        decision: row.decision as "approved" | "rejected",
-        reason: row.reason,
-        actorId: row.decidedBy ?? "",
-        createdAt: row.decidedAt ?? row.createdAt,
-        cursorCreatedAt: row.cursorCreatedAt,
-      }));
-    },
-
     async findOpenReviewRequest(orgId, runId) {
       const [row] = await db
         .select()

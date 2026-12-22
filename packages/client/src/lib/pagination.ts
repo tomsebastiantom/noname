@@ -66,14 +66,14 @@ export function parseCursorPage<T>(itemSchema: z.ZodType<T>, value: unknown): Cu
   return cursorPageSchema(itemSchema).parse(value);
 }
 
-export interface CursorPageRequest<Q> {
+export interface CursorPageFetch<Q> {
   query: Q;
   cursor: string | null;
   limit?: number;
   signal: AbortSignal;
 }
 
-export type CursorPageFetcher<T, Q> = (request: CursorPageRequest<Q>) => Promise<CursorPage<T>>;
+export type CursorPageFetcher<T, Q> = (request: CursorPageFetch<Q>) => Promise<CursorPage<T>>;
 
 export interface CursorPagerOptions<T, Q> {
   query: Q;

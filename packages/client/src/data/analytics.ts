@@ -1,7 +1,7 @@
 import {
+  type AnalyticsEventsQuery,
   analyticsEventSchema,
   analyticsQueryRouteTable,
-  type AnalyticsEventsQuery,
   type CursorPage,
 } from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";

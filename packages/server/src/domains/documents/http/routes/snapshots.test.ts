@@ -119,7 +119,9 @@ describe("preview snapshot routes", () => {
 
   it("refuses to promote a snapshot that contains a reserved platform-admin document", async () => {
     const store = storage();
-    store.listSnapshotDocuments.mockResolvedValue([{ id: "admin-1", type: "admin_route" }] as never);
+    store.listSnapshotDocuments.mockResolvedValue([
+      { id: "admin-1", type: "admin_route" },
+    ] as never);
     const { routes, preview } = app(store);
     const response = await routes.request(`/snapshots/${SNAPSHOT}/promote`, { method: "POST" });
     expect(response.status).toBe(409);

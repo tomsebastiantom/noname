@@ -9,7 +9,7 @@ import { noteSwallowed } from "../../platform/swallowed";
  * (deleted rows and expired links fail at the service, not at the signature).
  */
 
-export interface ReportTokenPayload {
+export interface ReportTokenClaims {
   orgId: string;
   exportId: string;
   exp: number;
@@ -30,7 +30,7 @@ function sign(encoded: string): string {
 }
 
 export function signReportToken(
-  payload: Omit<ReportTokenPayload, "exp">,
+  payload: Omit<ReportTokenClaims, "exp">,
   now = Date.now(),
   ttlMs = REPORT_LINK_TTL_MS,
 ): { token: string; expiresAt: Date } {
@@ -38,15 +38,15 @@ export function signReportToken(
   return { token: `${body}.${sign(body)}`, expiresAt: new Date(now + ttlMs) };
 }
 
-export function verifyReportToken(token: string, now = Date.now()): ReportTokenPayload | null {
+export function verifyReportToken(token: string, now = Date.now()): ReportTokenClaims | null {
   const [encoded, signature] = token.split(".");
   if (!encoded || !signature) return null;
   const expected = Buffer.from(sign(encoded));
   const provided = Buffer.from(signature);
   if (expected.length !== provided.length || !timingSafeEqual(expected, provided)) return null;
-  let payload: ReportTokenPayload;
+  let payload: ReportTokenClaims;
   try {
-    payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as ReportTokenPayload;
+    payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as ReportTokenClaims;
   } catch (cause) {
     noteSwallowed("reports.token", cause);
     return null;

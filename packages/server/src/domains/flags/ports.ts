@@ -1,8 +1,8 @@
 // One home for the vocabulary: the contract package, which the client parses against (CON-03).
 import type {
-  CursorPage,
   EvaluationRecord as ContractEvaluationRecord,
   EvaluationResult as ContractEvaluationResult,
+  CursorPage,
   FlagStatus,
   FlagType,
 } from "@noname/contracts";
@@ -148,11 +148,7 @@ export interface EvaluationFilters {
 export interface FlagService {
   create(orgId: string, input: CreateFlagInput): Promise<FlagDTO>;
   list(orgId: string, filters?: FlagFilters): Promise<FlagDTO[]>;
-  listPage(
-    orgId: string,
-    filters: FlagFilters,
-    page: FlagListPage,
-  ): Promise<CursorPage<FlagDTO>>;
+  listPage(orgId: string, filters: FlagFilters, page: FlagListPage): Promise<CursorPage<FlagDTO>>;
   get(orgId: string, id: string): Promise<FlagDTO | null>;
   update(orgId: string, id: string, input: UpdateFlagInput): Promise<FlagDTO>;
   archive(orgId: string, id: string): Promise<FlagDTO>;

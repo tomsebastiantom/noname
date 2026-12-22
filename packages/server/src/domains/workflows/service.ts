@@ -60,14 +60,14 @@ import {
   type WorkflowDocumentRow,
   type WorkflowDocumentSource,
   type WorkflowListCursorPosition,
-  type WorkflowListPageRequest,
+  type WorkflowListPageQuery,
   type WorkflowListRow,
   type WorkflowRunCursorPosition,
   type WorkflowRunEventRow,
   type WorkflowRunListFilter,
   type WorkflowRunListRow,
   type WorkflowRunnerPorts,
-  type WorkflowRunPageRequest,
+  type WorkflowRunPageQuery,
   type WorkflowRunRow,
   type WorkflowRunStore,
   type WorkflowRunSummary,
@@ -274,7 +274,7 @@ export interface WorkflowService {
    * Operator workflow management list: one cursor page ordered `updatedAt DESC, id DESC`, each
    * item keeping the detail shape (all versions newest first). No total or offset.
    */
-  listWorkflowPage(orgId: string, page: WorkflowListPageRequest): Promise<CursorPage<WorkflowView>>;
+  listWorkflowPage(orgId: string, page: WorkflowListPageQuery): Promise<CursorPage<WorkflowView>>;
   /** One workflow (id is the identity; display names repeat). */
   getWorkflow(orgId: string, workflowId: string): Promise<WorkflowView | null>;
   listDocuments(orgId: string): Promise<WorkflowDocumentRow[]>;
@@ -288,7 +288,7 @@ export interface WorkflowService {
   listRuns(
     orgId: string,
     filter: WorkflowRunListFilter,
-    page: WorkflowRunPageRequest,
+    page: WorkflowRunPageQuery,
   ): Promise<CursorPage<WorkflowRunSummary>>;
   /** Exact count of runs matching the filters — for narrow summary metrics, never a page total. */
   countRuns(orgId: string, filter: WorkflowRunListFilter): Promise<number>;

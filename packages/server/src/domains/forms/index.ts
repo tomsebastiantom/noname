@@ -73,6 +73,7 @@ export {
   DEFAULT_FORM_RATE_LIMITS,
   DEFAULT_RETENTION_DAYS,
   type FormRateLimits,
+  type FormSubmissionInput,
   type FormSubmissionsService,
   MIN_FILL_MS,
   type PartialResult,
@@ -81,7 +82,6 @@ export {
   type ResumeResult,
   type SavePartialInput,
   type SubmissionPage,
-  type SubmitFormPayload,
   type SubmitFormResult,
 } from "./submissions.service";
 export {

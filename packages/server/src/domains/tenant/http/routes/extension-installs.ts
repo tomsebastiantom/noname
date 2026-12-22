@@ -10,9 +10,9 @@ import { denyUnless } from "../../../auth/http/middleware";
 import {
   assertExtensionInstallCursorPosition,
   EXTENSION_INSTALLS_CURSOR_KIND,
+  type ExtensionInstallCursorPosition,
   type ExtensionInstallService,
   extensionInstallsFingerprint,
-  type ExtensionInstallCursorPosition,
   UnknownExtensionError,
 } from "../../extension-install-service";
 

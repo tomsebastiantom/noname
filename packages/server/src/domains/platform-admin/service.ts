@@ -5,10 +5,19 @@ import {
   type WriteAudit,
 } from "@noname/auth";
 import { isTransparent } from "@noname/catalog/capabilities";
-import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
 import {
   ADMIN_PANEL_DOCUMENT_TYPE,
   ADMIN_ROUTE_DOCUMENT_TYPE,
+  type AdminDocumentVersionDto,
+  type AdminManifestPanel,
+  type AdminManifestRoute,
+  type AdminPanelData,
+  type AdminPanelDraft,
+  type AdminPanelDto,
+  type AdminRouteData,
+  type AdminRouteDraft,
+  type AdminRouteDto,
+  type AdminRouteSurface,
   adminPanelDataSchema,
   adminPanelDraftSchema,
   adminPanelSaveSchema,
@@ -16,18 +25,8 @@ import {
   adminRouteDraftSchema,
   adminRoutePathsOverlap,
   adminRouteSaveSchema,
-  type AdminDocumentVersionDto,
-  type AdminManifest,
-  type AdminManifestPanel,
-  type AdminManifestRoute,
-  type AdminPanelData,
-  type AdminPanelDto,
-  type AdminPanelDraft,
-  type AdminRouteData,
-  type AdminRouteDto,
-  type AdminRouteDraft,
-  type AdminRouteSurface,
 } from "@noname/contracts";
+import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
 import { validateLayoutSpec } from "@noname/layout-defaults";
 import type { z } from "zod";
 import {
@@ -48,20 +47,19 @@ import {
   pageCursorFingerprint,
   pageFromRows,
 } from "../../kernel/http/pagination";
+import { noteSwallowed } from "../../platform/swallowed";
 import {
   assertTimestampIdCursorPosition,
   type TimestampIdCursorPosition,
 } from "../documents/pagination";
+import { filterSpecForPermissions, type Spec as RenderSpec } from "../edge/filter-spec";
 import {
   isAdminPanelCapabilityAllowedOnSurface,
   isRegisteredAdminPanelCapability,
 } from "./panel-capabilities";
-import { filterSpecForPermissions, type Spec as RenderSpec } from "../edge/filter-spec";
-import { noteSwallowed } from "../../platform/swallowed";
 import type {
   PlatformAdminListCursorPosition,
   PlatformAdminListFilter,
-  PlatformAdminListPageParams,
   PlatformAdminReads,
   PlatformAdminService,
   PlatformAdminServiceDeps,
@@ -152,10 +150,7 @@ function revisionConflict(expected: number, current: number): DomainError {
   );
 }
 
-function registryInvalid(
-  reason: string,
-  details: Record<string, unknown>,
-): DomainError {
+function registryInvalid(reason: string, details: Record<string, unknown>): DomainError {
   return new DomainError(
     "The published platform admin registry is inconsistent; refusing to serve or act on a partial definition.",
     "ADMIN_REGISTRY_INVALID",
@@ -231,9 +226,7 @@ function normalizePanel(input: AdminPanelDraft): AdminPanelData {
     title: input.title.trim(),
     description: input.description?.trim() ? input.description.trim() : null,
     renderMode: input.renderMode,
-    ...(input.renderMode === "spec"
-      ? { spec: input.spec }
-      : { panelKey: input.panelKey }),
+    ...(input.renderMode === "spec" ? { spec: input.spec } : { panelKey: input.panelKey }),
     contentRefs: [...new Set(input.contentRefs ?? [])],
   };
   const parsed = adminPanelDataSchema.safeParse(candidate);
@@ -279,10 +272,7 @@ function isPlatformVisible(surface: AdminRouteSurface): boolean {
   return surface !== "tenant";
 }
 
-function satisfiesRoutePermissions(
-  data: AdminRouteData,
-  granted: ReadonlySet<string>,
-): boolean {
+function satisfiesRoutePermissions(data: AdminRouteData, granted: ReadonlySet<string>): boolean {
   if (!data.requiredPermissions.every((permission) => granted.has(permission))) return false;
   const any = data.requiredAnyPermissions;
   if (any && any.length > 0 && !any.some((permission) => granted.has(permission))) return false;
@@ -391,9 +381,9 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
   ): Promise<DocumentDTO | null> {
     // Malformed ids must never reach a uuid column in SQL (that would be a 500, not a 404).
     if (!UUID_RE.test(id)) return Promise.resolve(null);
-    return reads.findDocumentById(orgId, id).then((row) =>
-      row && row.orgId === orgId && row.type === type ? row : null,
-    );
+    return reads
+      .findDocumentById(orgId, id)
+      .then((row) => (row && row.orgId === orgId && row.type === type ? row : null));
   }
 
   async function requireRow(
@@ -422,7 +412,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     orgId: string,
   ): Promise<Map<string, LiveRoute>> {
     const rows = await reads.listPublishedPlatformAdminRows(orgId, ADMIN_ROUTE_DOCUMENT_TYPE);
-    const snapshots = await reads.listLatestPlatformAdminSnapshots(orgId, ADMIN_ROUTE_DOCUMENT_TYPE);
+    const snapshots = await reads.listLatestPlatformAdminSnapshots(
+      orgId,
+      ADMIN_ROUTE_DOCUMENT_TYPE,
+    );
     const byId = new Map(snapshots.map((snapshot) => [snapshot.documentId, snapshot]));
     const result = new Map<string, LiveRoute>();
     for (const row of rows) {
@@ -697,10 +690,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         documentId: data.panelRef,
       });
     }
-    assertCapabilityCompatibleWithRouteSurface(
-      snapshotPanelData(panelSnapshot),
-      data.surface,
-    );
+    assertCapabilityCompatibleWithRouteSurface(snapshotPanelData(panelSnapshot), data.surface);
     const liveRoutes = await liveRouteData(tx, orgId);
     for (const [otherId, other] of liveRoutes) {
       if (otherId === routeId) continue;
@@ -740,12 +730,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       const previous = storedPanelData(existing);
       await validatePanelReferences(tx, input.orgId, input.data, "draft");
       if (existing.status === "published") {
-        await assertPanelCapabilityCompatibleWithLiveRoutes(
-          tx,
-          input.orgId,
-          input.id,
-          input.data,
-        );
+        await assertPanelCapabilityCompatibleWithLiveRoutes(tx, input.orgId, input.id, input.data);
       }
       const saved = await tx.savePlatformAdminDraft({
         orgId: input.orgId,
@@ -866,11 +851,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         data,
         ...(seed?.key ? { key: seed.key } : {}),
         ...(seed?.id ? { id: seed.id } : {}),
-        audit: writeAudit(
-          "platform_admin.route.create",
-          actor,
-          buildDataPatchPayload({}, data),
-        ),
+        audit: writeAudit("platform_admin.route.create", actor, buildDataPatchPayload({}, data)),
       });
       return routeDto(row, null);
     });
@@ -885,12 +866,10 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         q: filter.q,
         surface: null,
       };
-      const rows = await store.listPlatformAdminRows(
-        orgId,
-        ADMIN_PANEL_DOCUMENT_TYPE,
-        normalized,
-        { limit: page.limit, position: page.position },
-      );
+      const rows = await store.listPlatformAdminRows(orgId, ADMIN_PANEL_DOCUMENT_TYPE, normalized, {
+        limit: page.limit,
+        position: page.position,
+      });
       const snapshots = new Map(
         (await store.listLatestPlatformAdminSnapshots(orgId, ADMIN_PANEL_DOCUMENT_TYPE)).map(
           (snapshot) => [snapshot.documentId, snapshot.revision],
@@ -940,11 +919,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
           data,
           ...(seed?.key ? { key: seed.key } : {}),
           ...(seed?.id ? { id: seed.id } : {}),
-          audit: writeAudit(
-            "platform_admin.panel.create",
-            actor,
-            buildDataPatchPayload({}, data),
-          ),
+          audit: writeAudit("platform_admin.panel.create", actor, buildDataPatchPayload({}, data)),
         });
         return panelDto(row, null);
       });
@@ -1215,9 +1190,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
 
     async manifest(input) {
       const orgType =
-        input.callerOrgId === input.platformOrgId
-          ? ("platform" as const)
-          : ("tenant" as const);
+        input.callerOrgId === input.platformOrgId ? ("platform" as const) : ("tenant" as const);
       // Manifest is a strict projection: every published row must have a valid snapshot and every
       // published route must reference a published panel. A broken invariant is a typed 500, never
       // a silently shortened manifest.

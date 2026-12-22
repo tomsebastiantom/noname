@@ -13,8 +13,7 @@ import {
   flagEvaluationFingerprint,
   flagListFingerprint,
 } from "./pagination";
-import type { FlagService, FlagStorage } from "./ports";
-import type { FlagCursorPosition, FlagDTO } from "./ports";
+import type { FlagCursorPosition, FlagDTO, FlagService, FlagStorage } from "./ports";
 
 /**
  * Read every active flag through the adapter's internal keyset pages.
@@ -167,8 +166,7 @@ export function createFlagService(
         page.limit,
         (row) =>
           [
-            row.cursorEvaluatedAt ??
-              row.evaluatedAt.toISOString().replace(/\.(\d{3})Z$/, ".$1000"),
+            row.cursorEvaluatedAt ?? row.evaluatedAt.toISOString().replace(/\.(\d{3})Z$/, ".$1000"),
             row.id,
           ] as const,
         {

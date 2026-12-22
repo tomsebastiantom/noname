@@ -61,7 +61,7 @@ export interface RouteListRow extends DocumentDTO {
   cursorUpdatedAt: string;
 }
 
-export interface RouteListPageRequest {
+export interface RouteListPageQuery {
   limit: number;
   position: RouteCursorPosition | null;
 }
@@ -87,7 +87,7 @@ export interface RouteDocumentStore {
   listRouteRows(
     orgId: string,
     filter: RouteListFilter,
-    page: RouteListPageRequest,
+    page: RouteListPageQuery,
   ): Promise<RouteListRow[]>;
 }
 
@@ -98,7 +98,7 @@ export interface RouteService {
   listRoutes(
     orgId: string,
     filter: RouteListFilter,
-    page: RouteListPageRequest,
+    page: RouteListPageQuery,
   ): Promise<{ items: RouteDTO[]; nextCursor: string | null }>;
   getRoute(orgId: string, id: string): Promise<RouteDTO | null>;
   createRoute(orgId: string, input: CreateRouteInput): Promise<RouteDTO>;

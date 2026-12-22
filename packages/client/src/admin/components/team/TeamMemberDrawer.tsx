@@ -6,14 +6,15 @@ import {
   fetchTeamUserAccess,
   type StaffRole,
   type TeamMemberWriteRefusal,
-  type TeamUserAccessEntry,
   type TeamUser,
+  type TeamUserAccessEntry,
   teamMemberWriteRefusal,
 } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Label } from "../../../components/ui/label";
+import { useCursorPager } from "../../../components/use-cursor-pager";
 import type { CoreActionName } from "../../../core/actions";
 import { unconfirmedReconcileOf } from "../../../core/actions/team";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -21,7 +22,6 @@ import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-s
 import { initialsFromIdentity, initialsTone } from "../account/initials";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { PagerButtons } from "../shared/PagerButtons";
-import { useCursorPager } from "../../../components/use-cursor-pager";
 
 type UsersAdminProps = AdminComponentProps<"UsersAdminForm">;
 
@@ -300,9 +300,7 @@ export function TeamMemberDrawer({
                     <PagerButtons
                       previousLabel={labels.previousLabel}
                       nextLabel={labels.nextLabel}
-                      previousDisabled={
-                        access.loading || access.previousCursors.length === 0
-                      }
+                      previousDisabled={access.loading || access.previousCursors.length === 0}
                       nextDisabled={access.loading || access.nextCursor === null}
                       onPrevious={() => void accessPager.pager.previous()}
                       onNext={() => void accessPager.pager.next()}

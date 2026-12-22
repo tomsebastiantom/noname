@@ -15,7 +15,7 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import { isStoreAdmin } from "../../auth/http/middleware";
 import {
   AGENT_DRAFTS_CURSOR_KIND,
-  type AgentListPageRequest,
+  type AgentListPageQuery,
   agentCursorCodec,
   agentDraftsFingerprint,
   assertAgentListCursorPosition,
@@ -74,7 +74,7 @@ export interface AgentDraftService {
   list(
     orgId: string,
     filters: AgentDraftFilters,
-    pageRequest: AgentListPageRequest,
+    pageRequest: AgentListPageQuery,
   ): Promise<CursorPage<AgentDraftDTO>>;
   /** The review read: the draft plus its diff against live state. */
   review(orgId: string, id: string): Promise<AgentDraftDTO & { diff: AgentDraftDiff }>;

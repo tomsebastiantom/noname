@@ -38,7 +38,9 @@ const AGENT = {
 
 function app(
   registry: Record<string, unknown>,
-  killSwitches?: { pausedAgentIds: (orgId: string, ids: readonly string[]) => Promise<Set<string>> },
+  killSwitches?: {
+    pausedAgentIds: (orgId: string, ids: readonly string[]) => Promise<Set<string>>;
+  },
 ) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {

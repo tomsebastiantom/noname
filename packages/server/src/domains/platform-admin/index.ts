@@ -1,8 +1,13 @@
 export {
+  type AdminManifestRouteOptions,
   createAdminManifestRoutes,
   createPlatformAdminRoutes,
-  type AdminManifestRouteOptions,
 } from "./http/routes";
+export {
+  ADMIN_PANEL_CAPABILITIES,
+  type AdminPanelCapabilityKey,
+  isRegisteredAdminPanelCapability,
+} from "./panel-capabilities";
 export type {
   PlatformAdminListCursorPosition,
   PlatformAdminListFilter,
@@ -27,8 +32,3 @@ export {
   platformAdminListFingerprint,
   platformAdminVersionsFingerprint,
 } from "./service";
-export {
-  ADMIN_PANEL_CAPABILITIES,
-  type AdminPanelCapabilityKey,
-  isRegisteredAdminPanelCapability,
-} from "./panel-capabilities";

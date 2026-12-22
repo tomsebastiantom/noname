@@ -7,8 +7,7 @@ import {
   authTeamMembersFingerprint,
   pageSortedRows,
 } from "../pagination";
-import type { TeamMemberEntry } from "../ports";
-import type { AuthPageWindow } from "../ports";
+import type { AuthPageWindow, TeamMemberEntry } from "../ports";
 import type { ScopeDeps } from "./deps";
 import {
   assertTeamSlotRole,

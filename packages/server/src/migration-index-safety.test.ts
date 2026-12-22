@@ -3,12 +3,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   applyConcurrentIndexes,
+  type ConcurrentIndexMigrationClient,
   ensureConcurrentIndex,
   inspectConcurrentIndex,
   listConcurrentSqlFiles,
   parseConcurrentIndexStatement,
   splitConcurrentStatements,
-  type ConcurrentIndexMigrationClient,
 } from "./migrate";
 
 const ROOT = process.cwd();
@@ -116,10 +116,9 @@ function fakeIndexClient(options: {
 }
 
 const ONE_CONCURRENT_STATEMENT = (
-  fs.readFileSync(
-    path.join(DRIZZLE, "concurrent/0017_platform_admin_registry_indexes.sql"),
-    "utf8",
-  ).split("--> statement-breakpoint")[0] ?? ""
+  fs
+    .readFileSync(path.join(DRIZZLE, "concurrent/0017_platform_admin_registry_indexes.sql"), "utf8")
+    .split("--> statement-breakpoint")[0] ?? ""
 ).trim();
 
 describe("concurrent index runner retry safety", () => {
@@ -138,7 +137,6 @@ describe("concurrent index runner retry safety", () => {
   });
 
   it("rejects a rebuild that is still INVALID or missing after the statement", async () => {
-    const name = parseConcurrentIndexStatement(ONE_CONCURRENT_STATEMENT).name;
     for (const afterCreate of [() => false, () => undefined]) {
       const { client } = fakeIndexClient({ initial: {}, afterCreate });
       await expect(

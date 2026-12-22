@@ -15,7 +15,7 @@ import {
  */
 export type WebhookListCursorPosition = readonly [at: string, id: string];
 
-export interface WebhookListPageRequest {
+export interface WebhookListPageQuery {
   limit: number;
   position: WebhookListCursorPosition | null;
 }
@@ -32,9 +32,7 @@ const TIMESTAMP_CURSOR_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Validate the decoded `[timestampLiteral, uuid]` position tuple owned by the webhook lists. */
-export function assertWebhookCursorPosition(
-  raw: readonly unknown[],
-): WebhookListCursorPosition {
+export function assertWebhookCursorPosition(raw: readonly unknown[]): WebhookListCursorPosition {
   if (
     raw.length !== 2 ||
     typeof raw[0] !== "string" ||

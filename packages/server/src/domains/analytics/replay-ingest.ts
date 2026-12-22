@@ -1,31 +1,27 @@
 import { gunzipSync } from "node:zlib";
+import { type ReplayIngestBody, replayIngestBodySchema } from "@noname/contracts";
 
-export interface ReplayChunkPayload {
+export type ReplayChunk = {
   sessionId: string;
   timestamp: number;
   events: unknown[];
-}
+};
 
 export function isGzipBuffer(buf: Buffer): boolean {
   return buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
 }
 
 /** Parse replay ingest body — supports legacy JSON and gzip (O3). */
-export function parseReplayIngestBody(
-  raw: Buffer,
-  contentType: string | undefined,
-): ReplayChunkPayload {
+export function parseReplayIngestBody(raw: Buffer, contentType: string | undefined): ReplayChunk {
   const gzip =
     contentType?.includes("application/gzip") === true ||
     contentType?.includes("application/x-gzip") === true ||
     isGzipBuffer(raw);
 
   const jsonText = gzip ? gunzipSync(raw).toString("utf8") : raw.toString("utf8");
-  const body = JSON.parse(jsonText) as {
-    sessionId?: string;
-    timestamp?: number;
-    events?: unknown[];
-  };
+  const rawBody: unknown = JSON.parse(jsonText);
+  const parsed = replayIngestBodySchema.safeParse(rawBody);
+  const body = parsed.success ? parsed.data : (rawBody as ReplayIngestBody);
 
   return {
     sessionId: body.sessionId ?? "",

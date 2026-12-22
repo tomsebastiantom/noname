@@ -26,7 +26,7 @@ import type { AgentRegistryStorage, RegisteredAgentRow } from "./adapters/regist
 import { orgScopedAgentSlug } from "./agent-slug";
 import {
   AGENT_REGISTRY_CURSOR_KIND,
-  type AgentRegistryPageRequest,
+  type AgentRegistryPageQuery,
   agentCursorCodec,
   agentRegistryFingerprint,
   assertAgentRegistryCursorPosition,
@@ -136,7 +136,7 @@ export function createAgentRegistryService(deps: {
   return {
     async list(
       orgId: string,
-      pageRequest: AgentRegistryPageRequest,
+      pageRequest: AgentRegistryPageQuery,
       filter: { ownerUserId?: string } = {},
     ): Promise<CursorPage<RegisteredAgentRow>> {
       const position =

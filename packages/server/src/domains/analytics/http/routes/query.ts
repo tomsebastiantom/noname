@@ -123,9 +123,7 @@ export function registerAnalyticsQueryRoutes(routes: Hono, deps: AnalyticsRouteD
       maxLimit: EVENTS_MAX_LIMIT,
     });
     const decoded =
-      request.position === null
-        ? null
-        : assertAnalyticsEventCursorPosition(request.position);
+      request.position === null ? null : assertAnalyticsEventCursorPosition(request.position);
     const position: AnalyticsEventCursor | null = decoded
       ? { lastTimestamp: decoded[0], eventId: decoded[1] }
       : null;

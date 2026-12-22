@@ -33,7 +33,9 @@ export function scheduleRunsFingerprint(scheduleId: string): string {
 const TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 
 function isTimestamp(value: unknown): value is string {
-  return typeof value === "string" && TIMESTAMP_RE.test(value) && Number.isFinite(Date.parse(value));
+  return (
+    typeof value === "string" && TIMESTAMP_RE.test(value) && Number.isFinite(Date.parse(value))
+  );
 }
 
 export function assertScheduleListCursorPosition(

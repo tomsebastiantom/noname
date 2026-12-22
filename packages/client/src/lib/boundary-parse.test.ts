@@ -14,10 +14,7 @@ describe("edge responses are parsed, not cast", () => {
     new URL("../platform/admin-panel-prefetch.ts", import.meta.url),
     "utf8",
   );
-  const manifest = readFileSync(
-    new URL("../platform/admin-manifest.ts", import.meta.url),
-    "utf8",
-  );
+  const manifest = readFileSync(new URL("../platform/admin-manifest.ts", import.meta.url), "utf8");
 
   it("parses the schema response in the page loader", () => {
     expect(loader).toMatch(/edgeSchemaResponseSchema\.parse\(/);

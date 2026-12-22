@@ -1,9 +1,9 @@
 import type { CursorPage } from "@noname/contracts";
-import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import { DomainError } from "../../../kernel/errors/domain-error";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import {
   AGENT_KILL_SWITCHES_CURSOR_KIND,
-  type AgentKillSwitchPageRequest,
+  type AgentKillSwitchPageQuery,
   agentCursorCodec,
   agentKillSwitchesFingerprint,
   assertAgentKillSwitchCursorPosition,
@@ -38,7 +38,7 @@ export interface AgentKillSwitchServiceDeps {
 export interface AgentKillSwitchService {
   list(
     orgId: string,
-    pageRequest: AgentKillSwitchPageRequest,
+    pageRequest: AgentKillSwitchPageQuery,
   ): Promise<CursorPage<AgentKillSwitchDTO>>;
   /**
    * Which of the supplied registry-page agent ids are stopped right now: every id when the tenant

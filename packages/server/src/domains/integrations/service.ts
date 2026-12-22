@@ -1,21 +1,14 @@
 import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
 import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { NotFoundError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
-import {
-  type CursorCodec,
-  cursorCodecFromEnv,
-  pageFromRows,
-} from "../../kernel/http/pagination";
+import { type CursorCodec, cursorCodecFromEnv, pageFromRows } from "../../kernel/http/pagination";
 import { injectTraceCarrier } from "../../kernel/runtime/bullmq-trace";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { SecretsService } from "../secrets/ports";
 import { parseIntegrationId } from "./integration-id";
 import { mergeOAuthConnections, readOAuthConnectionMap } from "./oauth-connections";
-import {
-  OAUTH_CONNECTIONS_CURSOR_KIND,
-  oauthConnectionsFingerprint,
-} from "./pagination";
 import { callOperation } from "./operations/call";
+import { OAUTH_CONNECTIONS_CURSOR_KIND, oauthConnectionsFingerprint } from "./pagination";
 import type {
   CommsIntegrationPublic,
   CommsIntegrationUpdate,
@@ -262,9 +255,7 @@ export function createIntegrationsService(deps: {
 
     async hasOAuthConnection(orgId, integrationId): Promise<boolean> {
       const loaded = await loadMergedOAuthConnections(orgId);
-      return loaded.rows.some(
-        (entry) => entry.integrationId === integrationId && entry.connected,
-      );
+      return loaded.rows.some((entry) => entry.integrationId === integrationId && entry.connected);
     },
 
     async createOAuthConnectSession(

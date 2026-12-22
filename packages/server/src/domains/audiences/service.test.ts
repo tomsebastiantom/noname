@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createCursorCodec } from "../../kernel/http/pagination";
 import { createActivityTypeRegistry } from "./activity-registry";
+import { AUDIENCE_DEFINITIONS_CURSOR_KIND, audienceDefinitionListFingerprint } from "./pagination";
 import type {
   AssignmentChange,
   AudienceDefinition,
@@ -19,7 +20,6 @@ import {
   MIN_AUDIENCE_LEDGER_RETENTION_MS,
 } from "./ports";
 import { createAudienceService } from "./service";
-import { AUDIENCE_DEFINITIONS_CURSOR_KIND, audienceDefinitionListFingerprint } from "./pagination";
 
 class MemoryStorage implements AudienceStorage {
   definitions = new Map<string, AudienceDefinition>();
@@ -869,8 +869,7 @@ describe("audience definition cursor pages", () => {
     const service = createAudienceService(storage, createActivityTypeRegistry(), {
       cursorCodec: codec,
     });
-    for (const key of ["cc", "aa", "bb"])
-      await service.createDefinition("tenant-a", key, "user-1");
+    for (const key of ["cc", "aa", "bb"]) await service.createDefinition("tenant-a", key, "user-1");
 
     const first = await service.listDefinitions("tenant-a", { limit: 1, position: null });
     expect(first.items.map((definition) => definition.key)).toEqual(["aa"]);

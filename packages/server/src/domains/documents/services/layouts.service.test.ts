@@ -134,18 +134,12 @@ describe("createLayoutService paged list", () => {
       layoutRow("l-alpha-b", "alpha", "default", "draft"),
       layoutRow("l-zeta", "zeta", "default", "published"),
     ];
-    const listLayoutRows = vi.fn(async (_orgId, _filters, page) =>
-      rows.slice(0, page.limit + 1),
-    );
+    const listLayoutRows = vi.fn(async (_orgId, _filters, page) => rows.slice(0, page.limit + 1));
     const service = createLayoutService({ listLayoutRows } as never, { cursorCodec: testCodec });
     const filter = { q: null, templateName: null, segment: null, status: null };
     const first = await service.list(ORG, {}, { limit: 2, position: null });
 
-    expect(listLayoutRows).toHaveBeenCalledWith(
-      ORG,
-      filter,
-      { limit: 2, position: null },
-    );
+    expect(listLayoutRows).toHaveBeenCalledWith(ORG, filter, { limit: 2, position: null });
     expect(first.items.map((row) => row.id)).toEqual(["l-alpha-a", "l-alpha-b"]);
     expect(first.nextCursor).not.toBeNull();
     expect(

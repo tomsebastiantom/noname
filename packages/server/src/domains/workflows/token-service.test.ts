@@ -266,18 +266,22 @@ describe("workflow token service", () => {
   it("walks a tied token list with page size 1 and refuses a malformed position tuple", async () => {
     const { tokens } = service();
     const entries = [await minted(tokens), await minted(tokens), await minted(tokens)];
-    const expected = entries.map((entry) => entry.record.id).sort().reverse();
+    const expected = entries
+      .map((entry) => entry.record.id)
+      .sort()
+      .reverse();
     const seen: string[] = [];
     let cursor: string | null = null;
     for (let page = 0; page < 4; page += 1) {
       const result = await tokens.list("org-1", {
         limit: 1,
-        position: cursor === null
-          ? null
-          : TEST_CURSOR_CODEC.decode(cursor, {
-              kind: WORKFLOW_TOKEN_LIST_CURSOR_KIND,
-              fingerprint: workflowTokenListFingerprint(),
-            }) as readonly [string, string],
+        position:
+          cursor === null
+            ? null
+            : (TEST_CURSOR_CODEC.decode(cursor, {
+                kind: WORKFLOW_TOKEN_LIST_CURSOR_KIND,
+                fingerprint: workflowTokenListFingerprint(),
+              }) as readonly [string, string]),
       });
       seen.push(...result.items.map((row) => row.id));
       cursor = result.nextCursor;
@@ -383,11 +387,7 @@ function fakeDocumentStore(): WorkflowTokenDocumentStore & {
         )
         .sort(
           (left, right) =>
-            (left.createdAt < right.createdAt
-              ? 1
-              : left.createdAt > right.createdAt
-                ? -1
-                : 0) ||
+            (left.createdAt < right.createdAt ? 1 : left.createdAt > right.createdAt ? -1 : 0) ||
             (left.row.key < right.row.key ? 1 : left.row.key > right.row.key ? -1 : 0),
         )
         .slice(0, page.limit + 1)
@@ -411,9 +411,7 @@ function fakeDocumentStore(): WorkflowTokenDocumentStore & {
               createdAt: new Date(),
               updatedAt: new Date(),
               cursorCreatedAt: createdAt,
-            }) as Awaited<
-              ReturnType<WorkflowTokenDocumentStore["listWorkflowTokenRows"]>
-            >[number],
+            }) as Awaited<ReturnType<WorkflowTokenDocumentStore["listWorkflowTokenRows"]>>[number],
         );
     },
     async updateDocument(_orgId, id, data) {
@@ -474,7 +472,8 @@ describe("workflow token store (documents row)", () => {
     // whichever row the store actually orders first, then require the other readable row.
     const rows = [...storage.rows.values()].sort(
       (a, b) =>
-        String(b.data.createdAt).localeCompare(String(a.data.createdAt)) || b.key.localeCompare(a.key),
+        String(b.data.createdAt).localeCompare(String(a.data.createdAt)) ||
+        b.key.localeCompare(a.key),
     );
     const [newest, readable] = rows;
     if (!newest || !readable) throw new Error("fixture missing");

@@ -1,7 +1,7 @@
 import type { CursorPage } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { buildPageUrl, type CursorPageRequest, CursorPager, parseCursorPage } from "./pagination";
+import { buildPageUrl, type CursorPageFetch, CursorPager, parseCursorPage } from "./pagination";
 
 type Row = { id: string };
 
@@ -86,7 +86,7 @@ describe("CursorPager", () => {
 
   it("paginates Next by nextCursor and Previous from stored cursor history", async () => {
     const fetcher = vi.fn(
-      async (request: CursorPageRequest<{ status: string }>) => pages[request.cursor ?? "first"]!,
+      async (request: CursorPageFetch<{ status: string }>) => pages[request.cursor ?? "first"]!,
     );
     const pager = new CursorPager<Row, { status: string }>({
       query: { status: "all" },
@@ -171,10 +171,10 @@ describe("CursorPager", () => {
 
   it("resets history on query change and ignores a stale response after abort", async () => {
     const requests: Array<{
-      request: CursorPageRequest<{ status?: string }>;
+      request: CursorPageFetch<{ status?: string }>;
       deferred: ReturnType<typeof deferred<CursorPage<Row>>>;
     }> = [];
-    const fetcher = vi.fn((request: CursorPageRequest<{ status?: string }>) => {
+    const fetcher = vi.fn((request: CursorPageFetch<{ status?: string }>) => {
       const pending = deferred<CursorPage<Row>>();
       requests.push({ request, deferred: pending });
       return pending.promise;
@@ -228,12 +228,10 @@ describe("CursorPager", () => {
   });
 
   it("treats an equal query (regardless of object key order) as no change", async () => {
-    const fetcher = vi.fn(
-      async (_request: CursorPageRequest<{ status: string; sort: string }>) => ({
-        items: [{ id: "a" }],
-        nextCursor: null,
-      }),
-    );
+    const fetcher = vi.fn(async (_request: CursorPageFetch<{ status: string; sort: string }>) => ({
+      items: [{ id: "a" }],
+      nextCursor: null,
+    }));
     const pager = new CursorPager<Row, { status: string; sort: string }>({
       query: { status: "failed", sort: "newest" },
       fetchPage: fetcher,

@@ -56,7 +56,7 @@ export type WorkflowTokenRecord = z.infer<typeof workflowTokenRecordSchema>;
 /** Self-contained keyset position of the token list: `[createdAt, id]`, both ordered DESC. */
 export type WorkflowTokenListCursorPosition = readonly [createdAt: string, id: string];
 
-export interface WorkflowTokenPageRequest {
+export interface WorkflowTokenPageQuery {
   limit: number;
   position: WorkflowTokenListCursorPosition | null;
 }
@@ -76,7 +76,7 @@ export interface WorkflowTokenStore {
    * One keyset page of this tenant's tokens ordered `createdAt DESC, id DESC`, returning at most
    * `limit + 1` valid rows. The extra row makes the service's `nextCursor` factual.
    */
-  list(orgId: string, page: WorkflowTokenPageRequest): Promise<WorkflowTokenListRow[]>;
+  list(orgId: string, page: WorkflowTokenPageQuery): Promise<WorkflowTokenListRow[]>;
   /** Sets `revokedAt` once; a second call returns the row unchanged (idempotent). Null when it does not exist. */
   revoke(orgId: string, id: string, at: Date): Promise<WorkflowTokenRecord | null>;
 }

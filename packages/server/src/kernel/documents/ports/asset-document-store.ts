@@ -6,7 +6,7 @@ export interface AssetListPosition {
   id: string;
 }
 
-export interface AssetListPageRequest {
+export interface AssetListPageQuery {
   /** Fetches `limit + 1` rows so the service can tell whether another page exists. */
   limit: number;
   position: AssetListPosition | null;
@@ -30,5 +30,5 @@ export interface AssetDocumentStore {
    * One keyset page of asset rows for an org, ordered newest first then id ascending.
    * The store applies the org/type filter and keyset predicate in SQL; no load-then-slice.
    */
-  listAssetPage(orgId: string, page: AssetListPageRequest): Promise<AssetListRow[]>;
+  listAssetPage(orgId: string, page: AssetListPageQuery): Promise<AssetListRow[]>;
 }

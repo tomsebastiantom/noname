@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parseOrchestrateOutput } from "../orchestrate-output";
 import { FIXTURE_GRANT, fixtureToolDeps } from "../tool-definitions/agents/fixtures";
 import { createNativeAgentExecutor } from "./executor";
-import type { ModelGateway, ModelResponse } from "./types";
+import type { ModelGateway, ModelOutput } from "./types";
 import { normalizeProviderUsage } from "./usage";
 
 /** AR-C2 smoke: every catalogue type gets its catalogue toolset offered through the real executor. */
@@ -44,7 +44,7 @@ function gatewayRecording(): ModelGateway & { requestedTools: string[][] } {
         finishReason: "stop",
         usage,
         attempts: [outcome],
-      } satisfies ModelResponse;
+      } satisfies ModelOutput;
     },
   };
 }

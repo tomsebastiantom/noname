@@ -8,8 +8,8 @@
 export {
   ADMIN_PANEL_CAPABILITIES,
   ADMIN_PANEL_CAPABILITY_KEYS,
+  type AdminPanelCapabilityKey,
   adminPanelCapabilityRequiredPermissions,
   isAdminPanelCapabilityAllowedOnSurface,
   isRegisteredAdminPanelCapability,
-  type AdminPanelCapabilityKey,
 } from "@noname/contracts";

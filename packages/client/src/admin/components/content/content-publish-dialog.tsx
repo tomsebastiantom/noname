@@ -14,7 +14,7 @@ import {
 import type { ContentEntryAdminLabels } from "./content-entry-types";
 import { ContentModal } from "./content-modal";
 
-export interface PublishRequest {
+export interface PublishInput {
   locales?: string[];
   all?: boolean;
   shared?: boolean;
@@ -28,7 +28,7 @@ export interface ContentPublishDialogProps {
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onPublish: (request: PublishRequest) => void;
+  onPublish: (request: PublishInput) => void;
 }
 
 function localeOptionLabel(locale: string): string {
@@ -245,14 +245,44 @@ export function ContentPublishDialog({
             const source = publication.locales.find((locale) => locale.locale === row.locale);
             const missing = row.missingRequiredFields.map((key) => fieldDisplayName(schema, key));
             const changed = row.changedFields.map((key) => fieldDisplayName(schema, key));
+            const rowBody = (
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{localeDisplayName(row.locale)}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">{row.locale}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {source ? localeStateLabel(source, labels) : ""}
+                  </span>
+                </span>
+                {row.hasDraftChanges ? (
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {fillContentTemplate(labels.localeChangedFieldsTemplate, {
+                      fields: joinFieldNames(changed),
+                    })}
+                  </span>
+                ) : null}
+                {missing.length > 0 ? (
+                  <span className="mt-0.5 block text-xs text-destructive">
+                    {fillContentTemplate(labels.localeMissingFieldsTemplate, {
+                      fields: joinFieldNames(missing),
+                    })}
+                  </span>
+                ) : null}
+                {row.errors.length > 0 ? (
+                  <span className="mt-0.5 block text-xs text-destructive">
+                    {row.errors.join("; ")}
+                  </span>
+                ) : null}
+              </span>
+            );
             return (
               <li
                 key={row.locale}
                 className="rounded-md border border-border p-2 text-sm"
                 data-locale={row.locale}
               >
-                <label className="flex items-start gap-2">
-                  {scope === "selected" ? (
+                {scope === "selected" ? (
+                  <label className="flex items-start gap-2">
                     <input
                       type="checkbox"
                       className="mt-1"
@@ -260,38 +290,11 @@ export function ContentPublishDialog({
                       disabled={busy || !row.selectable}
                       onChange={(event) => toggleSelected(row.locale, event.target.checked)}
                     />
-                  ) : null}
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{localeDisplayName(row.locale)}</span>
-                      <span className="font-mono text-[11px] text-muted-foreground">
-                        {row.locale}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {source ? localeStateLabel(source, labels) : ""}
-                      </span>
-                    </span>
-                    {row.hasDraftChanges ? (
-                      <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {fillContentTemplate(labels.localeChangedFieldsTemplate, {
-                          fields: joinFieldNames(changed),
-                        })}
-                      </span>
-                    ) : null}
-                    {missing.length > 0 ? (
-                      <span className="mt-0.5 block text-xs text-destructive">
-                        {fillContentTemplate(labels.localeMissingFieldsTemplate, {
-                          fields: joinFieldNames(missing),
-                        })}
-                      </span>
-                    ) : null}
-                    {row.errors.length > 0 ? (
-                      <span className="mt-0.5 block text-xs text-destructive">
-                        {row.errors.join("; ")}
-                      </span>
-                    ) : null}
-                  </span>
-                </label>
+                    {rowBody}
+                  </label>
+                ) : (
+                  <div className="flex items-start gap-2">{rowBody}</div>
+                )}
               </li>
             );
           })}

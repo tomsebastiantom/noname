@@ -1,16 +1,16 @@
 import { ConflictError, NotFoundError } from "../../kernel/errors/domain-error";
-import { currentRequestId } from "../../kernel/http/request-context";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
+import { currentRequestId } from "../../kernel/http/request-context";
 import type { EvidenceService } from "../evidence/ports";
 import { auditActorType } from "./audit-actor";
 import type { ReleasePromotionGate } from "./gate-service";
 import { assertMigrationsPromotable } from "./migration-policy";
-import type { ApprovalHook } from "./pointer-service";
 import {
   RELEASE_CHANNELS_CURSOR_KIND,
   releaseChannelListFingerprint,
   releaseCursorCodec,
 } from "./pagination";
+import type { ApprovalHook } from "./pointer-service";
 import type { ChannelService, ChannelStore, ReleaseChannelDTO, ReleaseService } from "./ports";
 
 /**

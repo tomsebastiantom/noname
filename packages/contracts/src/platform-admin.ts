@@ -56,7 +56,10 @@ export const adminPanelDataSchema = z
     description: adminDescriptionSchema.nullable(),
     renderMode: adminPanelRenderModeSchema,
     spec: adminPanelSpecSchema.optional(),
-    panelKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).optional(),
+    panelKey: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,63}$/)
+      .optional(),
     contentRefs: z.array(z.string().uuid()).max(50),
   })
   .superRefine((value, ctx) => {
@@ -84,7 +87,11 @@ export const adminPanelDataSchema = z
       }
     }
     if (new Set(value.contentRefs).size !== value.contentRefs.length) {
-      ctx.addIssue({ code: "custom", path: ["contentRefs"], message: "contentRefs must be unique" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["contentRefs"],
+        message: "contentRefs must be unique",
+      });
     }
   });
 export type AdminPanelData = z.infer<typeof adminPanelDataSchema>;
@@ -96,7 +103,10 @@ export const adminPanelDraftSchema = z
     description: adminDescriptionSchema.nullable().optional(),
     renderMode: adminPanelRenderModeSchema,
     spec: adminPanelSpecSchema.optional(),
-    panelKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).optional(),
+    panelKey: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,63}$/)
+      .optional(),
     contentRefs: z.array(z.string().uuid()).max(50).optional(),
   })
   .superRefine((value, ctx) => {
@@ -125,7 +135,11 @@ export const adminPanelDraftSchema = z
     }
     const refs = value.contentRefs ?? [];
     if (new Set(refs).size !== refs.length) {
-      ctx.addIssue({ code: "custom", path: ["contentRefs"], message: "contentRefs must be unique" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["contentRefs"],
+        message: "contentRefs must be unique",
+      });
     }
   });
 export type AdminPanelDraft = z.infer<typeof adminPanelDraftSchema>;
@@ -137,7 +151,10 @@ export const adminPanelSaveSchema = z
     description: adminDescriptionSchema.nullable().optional(),
     renderMode: adminPanelRenderModeSchema,
     spec: adminPanelSpecSchema.optional(),
-    panelKey: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).optional(),
+    panelKey: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,63}$/)
+      .optional(),
     contentRefs: z.array(z.string().uuid()).max(50).optional(),
     expectedRevision: z.number().int().positive(),
   })
@@ -167,7 +184,11 @@ export const adminPanelSaveSchema = z
     }
     const refs = value.contentRefs ?? [];
     if (new Set(refs).size !== refs.length) {
-      ctx.addIssue({ code: "custom", path: ["contentRefs"], message: "contentRefs must be unique" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["contentRefs"],
+        message: "contentRefs must be unique",
+      });
     }
   });
 export type AdminPanelSaveInput = z.infer<typeof adminPanelSaveSchema>;
@@ -206,14 +227,10 @@ export function isValidAdminRoutePath(path: string): boolean {
   return params.size <= 8;
 }
 
-export const adminRoutePathSchema = z
-  .string()
-  .trim()
-  .max(512)
-  .refine(isValidAdminRoutePath, {
-    message:
-      "path must be a canonical /admin path with lowercase static segments or :param segments, and no query, fragment, traversal or encoding",
-  });
+export const adminRoutePathSchema = z.string().trim().max(512).refine(isValidAdminRoutePath, {
+  message:
+    "path must be a canonical /admin path with lowercase static segments or :param segments, and no query, fragment, traversal or encoding",
+});
 
 /**
  * Whether two valid admin route patterns can match the same concrete path.
@@ -271,7 +288,10 @@ export const adminRouteDataSchema = z.strictObject({
    * manifest is authoritative: a tenant holding a stale permission but without the extension never
    * receives the route or its panel.
    */
-  requiredExtension: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
+  requiredExtension: z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]{0,63}$/)
+    .optional(),
 });
 export type AdminRouteData = z.infer<typeof adminRouteDataSchema>;
 
@@ -287,7 +307,10 @@ export const adminRouteDraftSchema = z.strictObject({
   requiredPermissions: adminRoutePermissionListSchema,
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
   nav: z.boolean().optional(),
-  requiredExtension: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
+  requiredExtension: z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]{0,63}$/)
+    .optional(),
 });
 export type AdminRouteDraft = z.infer<typeof adminRouteDraftSchema>;
 
@@ -303,7 +326,10 @@ export const adminRouteSaveSchema = z.strictObject({
   requiredPermissions: adminRoutePermissionListSchema,
   requiredAnyPermissions: adminRoutePermissionListSchema.optional(),
   nav: z.boolean().optional(),
-  requiredExtension: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional(),
+  requiredExtension: z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]{0,63}$/)
+    .optional(),
   expectedRevision: z.number().int().positive(),
 });
 export type AdminRouteSaveInput = z.infer<typeof adminRouteSaveSchema>;
@@ -359,14 +385,13 @@ const adminListFilterFields = {
     .optional(),
 };
 
-export const adminPanelListQuerySchema = z
-  .strictObject({
-    ...pageQueryFields({
-      defaultLimit: ADMIN_PANEL_LIST_DEFAULT_LIMIT,
-      maxLimit: ADMIN_PANEL_LIST_MAX_LIMIT,
-    }),
-    ...adminListFilterFields,
-  });
+export const adminPanelListQuerySchema = z.strictObject({
+  ...pageQueryFields({
+    defaultLimit: ADMIN_PANEL_LIST_DEFAULT_LIMIT,
+    maxLimit: ADMIN_PANEL_LIST_MAX_LIMIT,
+  }),
+  ...adminListFilterFields,
+});
 export type AdminPanelListQuery = z.infer<typeof adminPanelListQuerySchema>;
 
 export const adminRouteListQuerySchema = z.strictObject({

@@ -79,12 +79,7 @@ describe("layout catalogue completeness", () => {
     );
     // `signup` joined this set with G3: a person with no tenant has no storefront host, so acquiring one is a
     // platform-surface page. It is platform-**only** — a customer's own store must not offer "create another site".
-    expect(platform.sort()).toEqual([
-      "admin_shell",
-      "login",
-      "no_access",
-      "signup",
-    ]);
+    expect(platform.sort()).toEqual(["admin_shell", "login", "no_access", "signup"]);
     // Admin pages (including the platform console) are manifest records now, not catalogue entries.
     expect(layoutEntry("admin_platform")).toBeUndefined();
     expect(layoutEntry("signup")?.surfaces).toEqual(["platform"]);

@@ -35,24 +35,29 @@ const ROWS = [
 
 function app(rows: ReturnType<typeof snapshot>[] = ROWS) {
   const storage = {
-    listSnapshots: vi.fn(async (_orgId: string, page: {
-      limit: number;
-      cursor?: { createdAt: string; id: string };
-    }) => {
-      let ordered = [...rows].sort((left, right) => {
-        const byTime = right.cursorCreatedAt.localeCompare(left.cursorCreatedAt);
-        if (byTime !== 0) return byTime;
-        return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
-      });
-      if (page.cursor) {
-        ordered = ordered.filter(
-          (row) =>
-            row.cursorCreatedAt < page.cursor!.createdAt ||
-            (row.cursorCreatedAt === page.cursor!.createdAt && row.id < page.cursor!.id),
-        );
-      }
-      return ordered.slice(0, page.limit + 1);
-    }),
+    listSnapshots: vi.fn(
+      async (
+        _orgId: string,
+        page: {
+          limit: number;
+          cursor?: { createdAt: string; id: string };
+        },
+      ) => {
+        let ordered = [...rows].sort((left, right) => {
+          const byTime = right.cursorCreatedAt.localeCompare(left.cursorCreatedAt);
+          if (byTime !== 0) return byTime;
+          return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
+        });
+        if (page.cursor) {
+          ordered = ordered.filter(
+            (row) =>
+              row.cursorCreatedAt < page.cursor!.createdAt ||
+              (row.cursorCreatedAt === page.cursor!.createdAt && row.id < page.cursor!.id),
+          );
+        }
+        return ordered.slice(0, page.limit + 1);
+      },
+    ),
     createSnapshot: vi.fn(),
     getSnapshot: vi.fn(async () => null),
     findDocumentsByIds: vi.fn(async () => []),

@@ -51,8 +51,9 @@ describe("listFlags parses the contract", () => {
   });
 
   it("encodes limit and cursor through the shared page URL builder", async () => {
-    const fetchMock = vi.fn(async (..._args: unknown[]) =>
-      new Response(JSON.stringify({ data: { items: [row], nextCursor: null } }), { status: 200 }),
+    const fetchMock = vi.fn(
+      async (..._args: unknown[]) =>
+        new Response(JSON.stringify({ data: { items: [row], nextCursor: null } }), { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);
 

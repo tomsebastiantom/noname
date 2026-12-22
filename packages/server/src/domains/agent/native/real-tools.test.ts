@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { argsHashOf } from "../approval-call";
 import { fixtureToolDeps, fixtureToolScope } from "../tool-definitions/agents/fixtures";
 import { createNativeAgentExecutor } from "./executor";
-import type { ModelCallRequest, ModelGateway, ModelResponse } from "./types";
+import type { ModelCallInput, ModelGateway, ModelOutput } from "./types";
 import { normalizeProviderUsage } from "./usage";
 
 /**
@@ -16,7 +16,7 @@ function scriptedGateway(
 ): ModelGateway {
   let call = 0;
   return {
-    async generate(request: ModelCallRequest): Promise<ModelResponse> {
+    async generate(request: ModelCallInput): Promise<ModelOutput> {
       call += 1;
       const startedAt = Date.now();
       await request.lifecycle?.beforeAttempt?.({
@@ -28,7 +28,7 @@ function scriptedGateway(
         startedAt,
       });
       const withTool = call === 1 && toolName !== null;
-      const message: ModelResponse["message"] = withTool
+      const message: ModelOutput["message"] = withTool
         ? {
             role: "assistant",
             content: [{ type: "tool_call", toolCallId: "call-1", toolName: toolName ?? "", args }],
@@ -54,7 +54,7 @@ function scriptedGateway(
         finishReason: withTool ? "tool-calls" : "stop",
         usage,
         attempts: [outcome],
-      } satisfies ModelResponse;
+      } satisfies ModelOutput;
     },
   };
 }

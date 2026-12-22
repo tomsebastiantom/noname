@@ -1,8 +1,8 @@
 import type {
   ExperienceBinding as ContractExperienceBinding,
   ExperienceBindingInput as ContractExperienceBindingInput,
+  CursorPage,
 } from "@noname/contracts";
-import type { CursorPage } from "@noname/contracts";
 import type { DomainActivity } from "./activity-rules";
 import type { AudienceAssignment } from "./membership";
 import type { AudienceVersionPage } from "./pagination";

@@ -1,11 +1,9 @@
 import "dotenv/config";
-import {
-  isRegisteredAdminPanelCapability,
-} from "../../server/src/domains/platform-admin/index";
-import { createPlatformAdminService } from "../../server/src/domains/platform-admin/service";
-import { createPostgresDocumentStorage } from "../../server/src/domains/documents/adapters/postgres";
-import { createDatabase } from "../../server/src/drizzle";
 import { registerVerticalPermissions } from "../../server/src/composition/vertical-permissions";
+import { createPostgresDocumentStorage } from "../../server/src/domains/documents/adapters/postgres";
+import { isRegisteredAdminPanelCapability } from "../../server/src/domains/platform-admin/index";
+import { createPlatformAdminService } from "../../server/src/domains/platform-admin/service";
+import { createDatabase } from "../../server/src/drizzle";
 import { seedAdminRegistry } from "./profiles/platform/admin-registry-seed";
 import { PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY } from "./profiles/platform/admin-registry-seed-data";
 
@@ -27,7 +25,9 @@ if (!databaseUrl) {
   process.exit(2);
 }
 if (!platformOrgId) {
-  console.error("PLATFORM_ORG_ID is required: admin definitions live in the platform organization.");
+  console.error(
+    "PLATFORM_ORG_ID is required: admin definitions live in the platform organization.",
+  );
   process.exit(2);
 }
 
@@ -53,10 +53,14 @@ try {
   console.log(
     `Admin registry seed complete for platform org ${platformOrgId}: panels created=${summary.panels.created} updated=${summary.panels.updated} published=${summary.panels.published} unchanged=${summary.panels.unchanged}; routes created=${summary.routes.created} updated=${summary.routes.updated} published=${summary.routes.published} unchanged=${summary.routes.unchanged}.`,
   );
-  await (db as unknown as { $client?: { end?: () => Promise<void> } }).$client?.end?.().catch(() => undefined);
+  await (db as unknown as { $client?: { end?: () => Promise<void> } }).$client
+    ?.end?.()
+    .catch(() => undefined);
   process.exit(0);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
-  await (db as unknown as { $client?: { end?: () => Promise<void> } }).$client?.end?.().catch(() => undefined);
+  await (db as unknown as { $client?: { end?: () => Promise<void> } }).$client
+    ?.end?.()
+    .catch(() => undefined);
   process.exit(1);
 }
