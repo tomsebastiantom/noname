@@ -345,7 +345,8 @@ export type WireNamedDeclaration = {
 };
 
 const WIRE_NAMED_SUFFIX = /(?:Response|Request|Payload)$/;
-// `type` imports (`import { type FooRequest }`) have no `=` and must not count. Comments are stripped before scanning.
+// `type` imports (`import { type FooRequest }`) have no `=` and must not count. Full-line comments
+// are stripped before scanning; inline comments/strings are a known false-positive risk, not a false negative.
 const WIRE_NAMED_DECLARATION = /\b(interface|type)\s+([A-Za-z_$][\w$]*)\b/g;
 
 function skipWhitespace(source: string, index: number): number {
