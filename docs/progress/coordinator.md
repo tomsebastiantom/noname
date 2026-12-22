@@ -56,6 +56,15 @@ disabled until `canReject`, legacy `agent_approvals` read-only history. Later in
 two-agent `live-two-agent-walk` workflow run `88d9f327…` completed both children with **0 approval
 items**; ClickHouse across the three runs: **36 spans, 3 run spans, 9 tool_call spans, 0 approval
 spans** (no proposal approval stops under the new policy).
+Guarded effect live walk: untyped agent `live-live-write` task `b22b6d8e…` parked with Effect
+approval cards; two approval items were approved (UI and API, real `toolCallId`s
+`call_54c6…`/`call_TSnF…`, args hashes `6e51…`/`334c…`), the run resumed once, executed
+`patchLayoutDraft`, and completed; Postgres approval items 2/2 approved, ClickHouse trace
+**16 spans / 2 approval spans / 3 tool_call spans**. Restricted-reviewer live path is not
+achievable with the demo seed (no non-admin `AGENT_MANAGE`; editor/publisher roles hold both draft
+writes; analyst/audience tools refused by authority before start — editor-owned audience agent
+returned `AGENT_NO_AUTHORITY`); restricted-reviewer states remain test-covered and need a partial
+reviewer role / seeded user (`AR-AA-CONTRACT-1/2`).
 
 > **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
 > docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at

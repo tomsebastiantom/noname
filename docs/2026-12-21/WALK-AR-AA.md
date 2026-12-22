@@ -56,15 +56,33 @@
    approval stops. ClickHouse across the three runs: **36 spans, 3 `run` spans, 9 `tool_call`
    spans, 0 `approval` spans** (kinds `run`, `step`, `model_attempt`, `tool_call`), first
    22:18:04Z / last 22:20:25Z.
+9. **Guarded effect approval (live write):** registered an untyped agent
+   `404294781938761764:live-live-write` with `readDocument` + `patchLayoutDraft`; started task
+   `b22b6d8e-615d-4988-a727-d108b48642f0` asking it to read home layout
+   `787bd305-d0fe-4ac2-b89b-6ba7e74e4df8` and patch the first TextBase content. The run parked
+   with an **Effect approval** card (request `87d525a9…`, live write `patchLayoutDraft`,
+   `toolCallId call_54c6NFYhOWM74ZL4Y5NMGPr9`, args hash `sha256:6e51e40c…`, Approve/Reject/
+   Approve all/Reject all). After the first approval the model re-proposed the effect and a
+   second request `bab374bc-417e-4d5e-aae2-20351870a242` (item
+   `338a76b0-6ca7-4f21-b982-d32ce63d3831`, `toolCallId call_TSnFALBquC5U9BP6jh6nmGE1`, args hash
+   `sha256:334c1520…`) was approved via the decision API; the run resumed once, executed
+   `patchLayoutDraft`, and completed (`tokens=3008`, summary reports first TextBase content changed
+   to "Live effect approval test"). Postgres `agent_approval_items` for the task = **2 items, both
+   approved**; ClickHouse trace for the task = **16 spans, 2 approval spans, 3 tool_call spans**
+   (real provider call ids + args hashes). No authority widening; the effect ran through the
+   loop's normal tool path.
 
 ## What was not walked live
 
-- **Restricted reviewer with review gate but missing one draft-kind permission** (e.g.
-  `AGENT_MANAGE` + layout-only or content-only apply) was covered by client/server tests, not a
-  live seeded-user walk; all seeded non-admin users lack `AGENT_MANAGE`.
-- **Guarded effect approval card** (e.g. `nango_trigger`/live write) was covered by unit/integration
-  tests (grouped request, approve/reject/all/subset, one resume, authority gate, trace), not a live
-  provider action in this walk.
+- **Restricted reviewer with review gate but missing one draft-kind permission** remains covered by
+  client/server tests, not a live seeded-user walk. Seeded non-admin roles lack `AGENT_MANAGE`;
+  editor/publisher/marketing all hold content+layout draft-write (so they can apply those kinds),
+  while analyst/audience/runtime tools are refused before start by the authority resolver (an
+  editor-owned audience agent returned `AGENT_NO_AUTHORITY`). A reviewer who can decide but cannot
+  apply one kind needs a dedicated partial reviewer role or a seeded user with `AGENT_MANAGE` and
+  reduced draft permission; not available in the demo seed.
+- **Guarded effect approval card** is now live-verified as item 9 (two approval cycles, one task
+  resume/completion, real provider call ids/args hashes, approval trace spans).
 - **Request-review notification delivery** remains `AR-AA-NOTIFY`; draft review requests open a
   queue row + audit event, no per-user notification template/trigger yet.
 - Contract follow-ups recorded in backlog: `AR-AA-CONTRACT-1` (server runnable-agent/start
@@ -80,6 +98,8 @@
 
 The primary product journey is live-verified: **dashboard launcher → composer with authority line
 → site_builder run with no proposal approvals → grouped draft review → Approve all & apply →
-applied**, with restricted-starter blocking and no approval rows/spans for proposal generation.
-Restricted-reviewer/effect-card live paths and notifications remain the named follow-ups above.
-The two-agent workflow under the proposal-auto policy is live-verified with no approval rows/spans.
+applied**, with restricted-starter blocking, no approval rows/spans for proposal generation, the
+two-agent workflow under the proposal-auto policy live-verified with no approval rows/spans, and
+the guarded live-write effect approval live-verified with one resume and real approval trace
+spans. Restricted-reviewer live path needs a dedicated partial role (tests cover it); notifications
+remain the named follow-up above.
