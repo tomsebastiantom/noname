@@ -226,6 +226,44 @@ describe("analytics browser ingest routes", () => {
     );
   });
 
+  it("POST /replay rejects a non-array events field with 400", async () => {
+    const track = vi.fn(async () => ({ eventId: "e1", accepted: true }));
+    const putChunk = vi.fn(async () => "replays/org-1/s1/chunk.json");
+    const app = testApp({ track } as unknown as AnalyticsService, {
+      putChunk,
+      getChunk: vi.fn(async () => null),
+    });
+
+    const res = await app.request("/api/analytics/replay", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-org-id": "org-1" },
+      body: JSON.stringify({ sessionId: "s1", events: "not-an-array" }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(putChunk).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("POST /replay rejects a non-string sessionId with 400", async () => {
+    const track = vi.fn(async () => ({ eventId: "e1", accepted: true }));
+    const putChunk = vi.fn(async () => "replays/org-1/s1/chunk.json");
+    const app = testApp({ track } as unknown as AnalyticsService, {
+      putChunk,
+      getChunk: vi.fn(async () => null),
+    });
+
+    const res = await app.request("/api/analytics/replay", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-org-id": "org-1" },
+      body: JSON.stringify({ sessionId: 42, events: [{ type: 1 }] }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(putChunk).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+  });
+
   it("POST /track ignores body orgId and uses x-org-id header", async () => {
     const track = vi.fn(async () => ({ eventId: "e1", accepted: true }));
     const app = testApp({ track } as unknown as AnalyticsService);

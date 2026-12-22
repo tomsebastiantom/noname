@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { assertReplayStorageKey, replayStorageKeyPrefix } from "./replay-ingest";
+import {
+  assertReplayStorageKey,
+  parseReplayIngestBody,
+  replayStorageKeyPrefix,
+} from "./replay-ingest";
 
 /**
  * The replay blob key is a domain invariant (tenant isolation on the storage key), not an HTTP
@@ -23,5 +27,25 @@ describe("assertReplayStorageKey", () => {
     expect(assertReplayStorageKey("org-1", `${replayStorageKeyPrefix("org-1")}s1/chunk.json`)).toBe(
       true,
     );
+  });
+});
+
+describe("parseReplayIngestBody", () => {
+  it("throws when events is not an array instead of treating the body as a valid chunk", () => {
+    expect(() =>
+      parseReplayIngestBody(
+        Buffer.from(JSON.stringify({ sessionId: "s1", events: "not-an-array" }), "utf8"),
+        "application/json",
+      ),
+    ).toThrow();
+  });
+
+  it("throws when sessionId is not a string", () => {
+    expect(() =>
+      parseReplayIngestBody(
+        Buffer.from(JSON.stringify({ sessionId: 42, events: [{ type: 1 }] }), "utf8"),
+        "application/json",
+      ),
+    ).toThrow();
   });
 });

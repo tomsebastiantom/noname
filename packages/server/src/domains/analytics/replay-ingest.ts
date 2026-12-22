@@ -1,5 +1,6 @@
 import { gunzipSync } from "node:zlib";
-import { type ReplayIngestBody, replayIngestBodySchema } from "@noname/contracts";
+import { replayIngestBodySchema } from "@noname/contracts";
+import { ValidationError } from "../../kernel/errors/domain-error";
 
 export type ReplayChunk = {
   sessionId: string;
@@ -21,7 +22,10 @@ export function parseReplayIngestBody(raw: Buffer, contentType: string | undefin
   const jsonText = gzip ? gunzipSync(raw).toString("utf8") : raw.toString("utf8");
   const rawBody: unknown = JSON.parse(jsonText);
   const parsed = replayIngestBodySchema.safeParse(rawBody);
-  const body = parsed.success ? parsed.data : (rawBody as ReplayIngestBody);
+  if (!parsed.success) {
+    throw new ValidationError("body", "invalid replay payload");
+  }
+  const body = parsed.data;
 
   return {
     sessionId: body.sessionId ?? "",
