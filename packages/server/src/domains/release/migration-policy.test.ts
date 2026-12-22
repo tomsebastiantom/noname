@@ -30,6 +30,16 @@ function releaseWith(ref: string): ReleaseDTO {
   };
 }
 
+function removeTempDir(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+  } catch (error) {
+    // Windows can hold a temp directory handle past the retry budget; the assertions are done.
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    console.warn(`migration policy temp dir was not removed after EPERM: ${dir}`);
+  }
+}
+
 describe("release migration policy", () => {
   it("allows an additive migration set", () => {
     const dir = mkdtempSync(join(tmpdir(), "release-migrations-"));
@@ -39,7 +49,7 @@ describe("release migration policy", () => {
 
       expect(() => assertMigrationsPromotable(releaseWith(file))).not.toThrow();
     } finally {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+      removeTempDir(dir);
     }
   });
 
@@ -51,7 +61,7 @@ describe("release migration policy", () => {
 
       expect(() => assertMigrationsPromotable(releaseWith(file))).toThrow(ConflictError);
     } finally {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+      removeTempDir(dir);
     }
   });
 
@@ -70,7 +80,7 @@ describe("release migration policy", () => {
 
       expect(() => assertMigrationsPromotable(releaseWith(`${a},${b}`))).not.toThrow();
     } finally {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+      removeTempDir(dir);
     }
   });
 });

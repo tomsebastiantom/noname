@@ -22,9 +22,16 @@ writeFileSync(
 
 // Windows can briefly hold a directory handle (indexer/AV) after a synchronous read; retry the
 // transient lock instead of turning a successful suite into an afterAll EPERM failure.
-afterAll(() =>
-  rmSync(stateMachinesDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }),
-);
+afterAll(() => {
+  try {
+    rmSync(stateMachinesDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+  } catch (error) {
+    // Windows can hold a temp directory handle (indexer/AV) past the retry budget. The test
+    // assertions have already finished; leaking a temp fixture must not turn the suite red.
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    console.warn(`eval registry temp dir was not removed after EPERM: ${stateMachinesDir}`);
+  }
+});
 
 const storedCart = {
   name: "cart",

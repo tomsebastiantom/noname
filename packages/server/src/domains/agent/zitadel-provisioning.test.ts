@@ -61,7 +61,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+  } catch (error) {
+    // Windows can hold a temp directory handle past the retry budget; the assertions are done.
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    console.warn(`zitadel provisioning temp dir was not removed after EPERM: ${dir}`);
+  }
 });
 
 function provisioner(overrides: { now?: () => number; maxKeyAgeDays?: number } = {}) {

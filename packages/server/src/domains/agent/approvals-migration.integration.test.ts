@@ -157,7 +157,14 @@ describe.skipIf(!adminUrl)(
           // copies the legacy rows into items and then 0021 drops the old table.
           await migrate(db, { migrationsFolder: MIGRATIONS });
         } finally {
-          fs.rmSync(prefix, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+          try {
+            fs.rmSync(prefix, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+          } catch (error) {
+            // Windows can hold a temp fixture handle past the retry budget; the database work is done.
+            console.warn(
+              `migration fixture temp dir was not removed (${String(error)}): ${prefix}`,
+            );
+          }
         }
 
         const legacyTable = await client.unsafe(

@@ -7,10 +7,8 @@ import {
   agentModelSpecs,
   createAgentExecutorsForServer,
 } from "./composition/agent-executors";
-import { createAgentReviewRequestedHook } from "./composition/agent-review-notify";
+import { createAgentHooks } from "./composition/agent-hooks";
 import { createWorkflowAgentStep } from "./composition/agent-step";
-import { createAgentTaskCompletedHook } from "./composition/agent-task-notify";
-import { createAgentTerminalWakeHook } from "./composition/agent-wake";
 import { warmBootCaches } from "./composition/boot-warm";
 import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
@@ -564,17 +562,10 @@ export async function createApp(): Promise<Hono> {
     runtimeLimits: runtimeLimits.limiter,
     configuredModels: agentModelSpecs(),
     ...(traceStore ? { traces: traceStore } : {}),
-    workerHooks: {
-      onTaskTerminal: createAgentTerminalWakeHook(),
-      onTaskCompleted: createAgentTaskCompletedHook(notifications.service.notify),
-    },
-    // AR-AA-NOTIFY: notify eligible reviewers (agent admins + the run's agent owner) after a
-    // review request commits; the hook resolves them from the identity roster and the registry.
-    onReviewRequested: createAgentReviewRequestedHook({
+    ...createAgentHooks({
       notify: notifications.service.notify,
       listTeamUsers: (orgId) => auth.identity.listTeamUsers(orgId),
-      findRegisteredAgent: (orgId, registeredAgentId) =>
-        agentRegistryStorage.findById(orgId, registeredAgentId),
+      findRegisteredAgent: (orgId, id) => agentRegistryStorage.findById(orgId, id),
     }),
   });
   const agentStep = createWorkflowAgentStep({
