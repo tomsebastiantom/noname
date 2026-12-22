@@ -25,6 +25,7 @@ function memoryStore() {
         platformVersion: input.platformVersion,
         checksVersion: input.checksVersion,
         state: "building",
+        contractRelease: input.contractRelease,
         createdBy,
         createdAt: now,
         updatedAt: now,
@@ -84,6 +85,7 @@ function memoryStore() {
 const validInput: CreateReleaseInput = {
   platformVersion: "v12",
   checksVersion: "9f2a1c",
+  contractRelease: false,
   artifacts: [
     {
       kind: "client_bundle",
@@ -120,6 +122,20 @@ describe("release service", () => {
     const service = createReleaseService(memoryStore());
     await expect(
       service.create("org-1", { ...validInput, artifacts: [] }, "tom"),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("records an explicit contract release and rejects a non-boolean acknowledgement", async () => {
+    const service = createReleaseService(memoryStore());
+
+    const release = await service.create("org-1", { ...validInput, contractRelease: true }, "tom");
+    expect(release.contractRelease).toBe(true);
+    await expect(
+      service.create(
+        "org-1",
+        { ...validInput, contractRelease: "true" } as unknown as CreateReleaseInput,
+        "tom",
+      ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 

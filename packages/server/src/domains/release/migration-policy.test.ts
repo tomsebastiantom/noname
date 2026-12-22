@@ -6,7 +6,7 @@ import { ConflictError } from "../../kernel/errors/domain-error";
 import { assertMigrationsPromotable, migrationFilesFor } from "./migration-policy";
 import type { ReleaseDTO, ReleaseState } from "./ports";
 
-function releaseWith(ref: string): ReleaseDTO {
+function releaseWith(ref: string, contractRelease = false): ReleaseDTO {
   const now = new Date();
   return {
     id: "r_1",
@@ -14,6 +14,7 @@ function releaseWith(ref: string): ReleaseDTO {
     platformVersion: "v1",
     checksVersion: "c1",
     state: "ready" as ReleaseState,
+    contractRelease,
     createdBy: "tom",
     createdAt: now,
     updatedAt: now,
@@ -63,6 +64,37 @@ describe("release migration policy", () => {
     } finally {
       removeTempDir(dir);
     }
+  });
+
+  it("allows a destructive migration set only when the release is explicitly marked as a contract release", () => {
+    const dir = mkdtempSync(join(tmpdir(), "release-migrations-"));
+    try {
+      const file = join(dir, "0002_drop.sql");
+      writeFileSync(file, 'ALTER TABLE "flags" DROP COLUMN "description";');
+
+      expect(() => assertMigrationsPromotable(releaseWith(file, true))).not.toThrow();
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("leaves an additive migration set promotable on a contract release too", () => {
+    const dir = mkdtempSync(join(tmpdir(), "release-migrations-"));
+    try {
+      const file = join(dir, "0001_add.sql");
+      writeFileSync(file, 'ALTER TABLE "flags" ADD COLUMN "summary" text;');
+
+      expect(() => assertMigrationsPromotable(releaseWith(file, true))).not.toThrow();
+    } finally {
+      removeTempDir(dir);
+    }
+  });
+
+  it("treats migration 0021 as the contract step after 0020, blocked until marked", () => {
+    const ref = join(process.cwd(), "packages/server/drizzle/0021_drop_legacy_agent_approvals.sql");
+
+    expect(() => assertMigrationsPromotable(releaseWith(ref))).toThrow(ConflictError);
+    expect(() => assertMigrationsPromotable(releaseWith(ref, true))).not.toThrow();
   });
 
   it("does not block an unresolvable ref — it cannot be verified", () => {

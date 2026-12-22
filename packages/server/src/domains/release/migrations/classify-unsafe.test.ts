@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { classifyMigration, classifyMigrations } from "./classify";
 
@@ -22,10 +24,30 @@ describe("unsafe migrations", () => {
     });
   });
 
+  it("classifies migration 0022's contract-release column as a safe expand", () => {
+    const sql = fs.readFileSync(
+      path.join(process.cwd(), "packages/server/drizzle/0022_add_release_contract_release.sql"),
+      "utf8",
+    );
+    const statements = classifyMigration("0022_add_release_contract_release.sql", sql);
+
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatchObject({ class: "expand", unsafe: false });
+  });
+
   it("keeps ADD COLUMN NOT NULL DEFAULT a safe expand", () => {
     const [statement] = classifyMigration(
       "0008.sql",
       'ALTER TABLE "flags" ADD COLUMN "region" text NOT NULL DEFAULT \'eu\';',
+    );
+
+    expect(statement).toMatchObject({ class: "expand", unsafe: false });
+  });
+
+  it("keeps ADD COLUMN with DEFAULT before NOT NULL a safe expand (Drizzle's generated order)", () => {
+    const [statement] = classifyMigration(
+      "0008b.sql",
+      'ALTER TABLE "flags" ADD COLUMN "contract_release" boolean DEFAULT false NOT NULL;',
     );
 
     expect(statement).toMatchObject({ class: "expand", unsafe: false });

@@ -45,6 +45,7 @@ function release(): ReleaseDTO {
     platformVersion: "1.0.0",
     checksVersion: "c1",
     state: "ready",
+    contractRelease: false,
     createdBy: "operator-1",
     createdAt: now,
     updatedAt: now,

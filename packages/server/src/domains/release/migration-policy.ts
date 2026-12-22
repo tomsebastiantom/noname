@@ -16,7 +16,9 @@ export function migrationFilesFor(release: ReleaseDTO): string[] {
 }
 
 /**
- * Refuse a release whose migration set is destructive (D16) at promotion time.
+ * Refuse a release whose migration set is destructive (D16) at promotion time, unless the release
+ * was explicitly created as the contract step of an expand/contract sequence. The flag is stored on
+ * the release record, so the destructive promotion names the commit that acknowledged it.
  *
  * If the ref cannot be resolved to files, the release is not blocked: the classifier cannot see the SQL, and the
  * gate records that limit rather than pretending it verified anything.
@@ -28,12 +30,16 @@ export function assertMigrationsPromotable(release: ReleaseDTO): void {
   const report = classifyMigrations(
     files.map((file) => ({ file, sql: readFileSync(file, "utf8") })),
   );
-  if (report.promotable) return;
+  if (report.promotable || release.contractRelease === true) return;
 
-  throw new ConflictError(`Release ${release.id} contains a destructive migration set`, {
-    id: release.id,
-    destructive: report.statements
-      .filter((statement) => statement.class === "destructive")
-      .map((statement) => statement.reason),
-  });
+  throw new ConflictError(
+    `Release ${release.id} contains a destructive migration set and is not marked as a contract release`,
+    {
+      id: release.id,
+      contractRelease: false,
+      destructive: report.statements
+        .filter((statement) => statement.class === "destructive")
+        .map((statement) => statement.reason),
+    },
+  );
 }

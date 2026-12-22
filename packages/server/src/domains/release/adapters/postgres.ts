@@ -47,6 +47,7 @@ function mapRelease(row: ReleaseRow, artifacts: ArtifactRow[]): ReleaseDTO {
     platformVersion: row.platformVersion,
     checksVersion: row.checksVersion,
     state: row.state,
+    contractRelease: row.contractRelease,
     createdBy: row.createdBy,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -115,6 +116,7 @@ export function createPostgresReleaseStore(db: Database): ReleaseStore {
             orgId,
             platformVersion: input.platformVersion,
             checksVersion: input.checksVersion,
+            contractRelease: input.contractRelease,
             createdBy,
           })
           .returning();

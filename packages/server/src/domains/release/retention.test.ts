@@ -16,6 +16,7 @@ function release(id: string, createdAt: Date): ReleaseDTO {
     platformVersion: "v1",
     checksVersion: "c1",
     state: "ready",
+    contractRelease: false,
     createdBy: "tom",
     createdAt,
     updatedAt: createdAt,

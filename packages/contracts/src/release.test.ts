@@ -4,6 +4,7 @@ import {
   differentialRunRequestSchema,
   diffSampleSchema,
   diffSummarySchema,
+  releaseCreateRequestSchema,
   releaseDeployResultDtoSchema,
   releaseDtoSchema,
   releaseGateChangeDtoSchema,
@@ -25,6 +26,7 @@ const RELEASE = {
   platformVersion: "1.0.0",
   checksVersion: "c1",
   state: "ready",
+  contractRelease: false,
   createdBy: "operator-1",
   createdAt: "2026-11-30T10:00:00.000Z",
   updatedAt: "2026-11-30T10:00:00.000Z",
@@ -52,6 +54,40 @@ describe("release wire shapes", () => {
   });
   it("accepts a release with its artifacts", () => {
     expect(releaseDtoSchema.safeParse(RELEASE).success).toBe(true);
+  });
+
+  it("requires the contractRelease acknowledgement on the release record", () => {
+    const withoutFlag = Object.fromEntries(
+      Object.entries(RELEASE).filter(([key]) => key !== "contractRelease"),
+    );
+
+    expect(releaseDtoSchema.safeParse(withoutFlag).success).toBe(false);
+    expect(releaseDtoSchema.safeParse({ ...RELEASE, contractRelease: "false" }).success).toBe(
+      false,
+    );
+  });
+
+  it("defaults create-release contractRelease to false and requires an explicit true for a contract release", () => {
+    const body = {
+      platformVersion: "1.0.0",
+      checksVersion: "c1",
+      artifacts: [
+        {
+          kind: "migration_set",
+          ref: "packages/server/drizzle/0021_drop_legacy_agent_approvals.sql",
+          digest: "sha256:aaaaaaaa",
+        },
+      ],
+    };
+
+    expect(releaseCreateRequestSchema.parse(body).contractRelease).toBe(false);
+    expect(
+      releaseCreateRequestSchema.parse({ ...body, contractRelease: true }).contractRelease,
+    ).toBe(true);
+    expect(releaseCreateRequestSchema.safeParse({ ...body, contractRelease: "true" }).success).toBe(
+      false,
+    );
+    expect(releaseRouteTable.create.request).toBe(releaseCreateRequestSchema);
   });
 
   it("rejects an unknown state and a non-enum artifact kind", () => {

@@ -12,6 +12,7 @@ function release(id: string, orgId = "org-1"): ReleaseDTO {
     platformVersion: "v1",
     checksVersion: "checks-2026-11-14",
     state: "ready",
+    contractRelease: false,
     createdBy: "tom",
     createdAt: now,
     updatedAt: now,

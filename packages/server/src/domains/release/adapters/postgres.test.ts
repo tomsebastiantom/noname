@@ -26,6 +26,7 @@ describe("createPostgresReleaseStore.create", () => {
         {
           platformVersion: "1.0.0",
           checksVersion: "1",
+          contractRelease: false,
           artifacts: [{ kind: "web", digest: "sha256:1", sizeBytes: 10 }],
         } as never,
         "actor-1",
@@ -43,6 +44,7 @@ describe("createPostgresReleaseStore.create", () => {
         {
           platformVersion: "1.0.0",
           checksVersion: "1",
+          contractRelease: false,
           artifacts: [{ kind: "web", digest: "sha256:1", sizeBytes: 10 }],
         } as never,
         "actor-1",

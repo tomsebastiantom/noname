@@ -62,7 +62,12 @@ export function splitMigrationStatements(sql: string): string[] {
     .map((statement) => statement.replace(/;+\s*$/, ""));
 }
 
-const NOT_NULL_WITHOUT_DEFAULT = /\badd\s+column\b[\s\S]*\bnot\s+null\b(?!\s+default)/i;
+// Drizzle emits `ADD COLUMN "x" boolean DEFAULT false NOT NULL`, where the default precedes NOT NULL.
+// A default anywhere in the statement makes the column safe to add; only a NOT NULL column with no
+// default at all needs a backfill first.
+const ADD_COLUMN = /\badd\s+column\b/i;
+const NOT_NULL = /\bnot\s+null\b/i;
+const HAS_DEFAULT = /\bdefault\b/i;
 const NON_CONCURRENT_INDEX = /^create\s+(unique\s+)?index\b(?!\s+concurrently)/i;
 // A unique index built non-concurrently also blocks writes; both non-CONCURRENTLY forms are flagged by the same check.
 
@@ -75,7 +80,7 @@ export function classifyStatement(sql: string): {
     if (rule.pattern.test(sql)) return { class: "destructive", reason: rule.reason, unsafe: true };
   }
   // Ordered before EXPAND: these match `ADD COLUMN` / `CREATE INDEX` too, and the narrower answer is the true one.
-  if (NOT_NULL_WITHOUT_DEFAULT.test(sql)) {
+  if (ADD_COLUMN.test(sql) && NOT_NULL.test(sql) && !HAS_DEFAULT.test(sql)) {
     return {
       class: "backfill",
       reason: "ADD COLUMN NOT NULL (needs DEFAULT or backfill)",

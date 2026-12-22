@@ -1,6 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
   releaseChannelListQuerySchema,
+  releaseCreateRequestSchema,
   releaseEnvironmentListQuerySchema,
   releaseListQuerySchema,
   releaseRouteTable,
@@ -41,7 +42,6 @@ import {
 import type {
   ChannelService,
   EnvironmentService,
-  ReleaseArtifactKind,
   ReleaseDTO,
   ReleasePointerService,
   ReleaseRetention,
@@ -69,26 +69,6 @@ async function readJsonBody(c: Context): Promise<unknown> {
     return null;
   }
 }
-
-const ARTIFACT_KINDS = [
-  "client_bundle",
-  "server_image",
-  "worker_image",
-  "migration_set",
-  "config",
-] as const satisfies readonly ReleaseArtifactKind[];
-
-const artifactSchema = z.object({
-  kind: z.enum(ARTIFACT_KINDS),
-  ref: z.string().min(1),
-  digest: z.string().min(8),
-});
-
-const createReleaseSchema = z.object({
-  platformVersion: z.string().min(1),
-  checksVersion: z.string().min(1),
-  artifacts: z.array(artifactSchema).min(1),
-});
 
 const activateSchema = z.object({
   environment: z.string().min(1).default("production"),
@@ -174,7 +154,7 @@ export function createReleaseRoutes(
     const denied = await denyUnless(c, PERMISSIONS.RELEASES_WRITE);
     if (denied) return denied;
 
-    const parsed = createReleaseSchema.safeParse(await readJsonBody(c));
+    const parsed = releaseCreateRequestSchema.safeParse(await readJsonBody(c));
     if (!parsed.success) {
       return c.json({ error: "Invalid release", details: parsed.error.flatten() }, 400);
     }
