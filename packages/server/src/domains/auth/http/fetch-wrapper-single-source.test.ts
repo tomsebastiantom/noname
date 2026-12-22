@@ -24,6 +24,8 @@ function files(dir: string, found: string[] = []): string[] {
 }
 
 describe("one fetch wrapper", () => {
+  // Both repo-wide scans read every source file; under the full parallel suite that IO/CPU work
+  // can exceed the global 15s load allowance, so they carry a finite explicit budget.
   it("is defined only in @noname/http", () => {
     const offenders = SCANNED.flatMap((pkg) => files(path.join(ROOT, pkg)))
       .filter(
@@ -37,7 +39,7 @@ describe("one fetch wrapper", () => {
       .map((file) => path.relative(ROOT, file));
 
     expect(offenders).toEqual([]);
-  });
+  }, 60_000);
 
   it("is not re-exported from @noname/auth", () => {
     const barrel = fs.readFileSync(path.join(ROOT, "packages/auth/src/index.ts"), "utf8");
@@ -51,5 +53,5 @@ describe("one fetch wrapper", () => {
       .map((file) => path.relative(ROOT, file));
 
     expect(offenders).toEqual([]);
-  });
+  }, 60_000);
 });
