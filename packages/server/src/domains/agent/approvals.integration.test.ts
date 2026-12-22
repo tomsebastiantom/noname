@@ -215,13 +215,6 @@ describe.skipIf(!databaseUrl)("AR-AA1 approval request/item model against a real
     );
     // A stale reclaim/retry cannot claim it again: the approved effect is never reused.
     expect(await storage.claimApprovalResume(ORG, taskId)).toBeNull();
-
-    // The transitional list exposes the decided items in the old shape.
-    const rows = await storage.listToolApprovals(ORG, taskId, { limit: 10, position: null });
-    expect(rows.map((row) => [row.tool, row.decision]).sort()).toEqual([
-      ["patchLayoutDraft", "approved"],
-      ["updateDraftField", "rejected"],
-    ]);
   });
 
   it("expires open requests on timeout/cancel and never revives the task", async () => {

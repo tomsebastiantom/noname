@@ -123,19 +123,6 @@ export interface AgentTaskFilters {
 /** A task list row with its exact sort key (`to_char(created_at, ...US)`) for the cursor position. */
 export type AgentTaskListRow = AgentTaskDTO & { cursorCreatedAt: string };
 
-export interface ToolApprovalDTO {
-  id: string;
-  taskId: string;
-  tool: string;
-  decision: "approved" | "rejected";
-  reason: string | null;
-  actorId: string;
-  createdAt: Date;
-}
-
-/** A decision row with its exact sort key (`to_char(created_at, ...US)`) for the cursor position. */
-export type ToolApprovalListRow = ToolApprovalDTO & { cursorCreatedAt: string };
-
 /** Effect classes a concrete guarded call can be approved for (legacy is migration-only). */
 export type AgentApprovalEffectValue = "external_effect" | "live_write" | "legacy";
 
@@ -357,16 +344,6 @@ export interface AgentTaskStorage {
     error: string,
     outcome?: AgentTaskOutcome,
   ): Promise<AgentTaskDTO | null>;
-  /**
-   * At most `limit + 1` item decisions for a run, newest first (`decided_at DESC, id DESC`),
-   * strictly after `page.position`. Backs the transitional GET route; the source is the item
-   * table (never the legacy table).
-   */
-  listToolApprovals(
-    orgId: string,
-    taskId: string,
-    page: AgentListPageQuery,
-  ): Promise<ToolApprovalListRow[]>;
   /** A run's open review request, if any. */
   findOpenReviewRequest(orgId: string, runId: string): Promise<AgentReviewRequestDTO | null>;
   /** Open review requests for the org, newest first (bounded). */
