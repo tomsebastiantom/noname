@@ -13,7 +13,6 @@ disagree.
 | Client (hand-written transport only) | `packages/contracts/src/workflows-sdk/index.ts` |
 | Generator (pure function) | `packages/contracts/src/workflows-sdk/generate.ts` |
 | Regeneration command | `pnpm generate:workflow-sdk` |
-| Staleness gate | `pnpm generate:workflow-sdk --check` (exit 1 when stale) |
 | Drift test | `packages/server/src/domains/workflows/sdk-drift.test.ts` |
 | Usage sample | `packages/contracts/src/workflows-sdk/example.ts` (executed by `index.test.ts`) |
 
@@ -27,8 +26,9 @@ The generator reads:
    contracts package cannot import the server; the manifest itself is generated from the validator's zod schemas,
    so the chain is validator → manifest → SDK types.
 
-Do not edit `generated.ts` by hand: the drift test compares the committed file with a fresh generation and fails
-otherwise. The generator emits exactly the formatter's own output, so regenerating never leaves the tree dirty.
+Do not edit `generated.ts` by hand: the drift test is the single staleness gate. It compares the committed file with
+a fresh generation and fails otherwise. The generator emits exactly the formatter's own output, so regenerating
+never leaves the tree dirty.
 
 ## What a caller gets
 
