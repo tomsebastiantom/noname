@@ -12,7 +12,7 @@ describe("auth domain surface", () => {
 
     // The composition factory (createAuthorization) is the domain's wiring entry and stays. A concrete
     // ZITADEL adapter export is the leak this finding named.
-    expect(source).not.toMatch(/export .* from "\.\/adapters\/zitadel\//);
+    expect(source).not.toMatch(/export .* from "\.\/adapters\/zitadel[/]/);
     expect(source).not.toMatch(/loginWithCredentials/);
   });
 });
