@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   census,
@@ -9,6 +12,8 @@ import {
   todoUncontractedCount,
   totals,
   unlistedContractedDomains,
+  wireNamedDeclarations,
+  wireNamedDeclarationsInSource,
 } from "./route-contracts.test-helper";
 
 /**
@@ -84,5 +89,86 @@ describe("route contracts", () => {
       .map((entry) => `${entry.file}: ${entry.from.parsed} → ${entry.to.parsed}`);
 
     expect(lost).toEqual([]);
+  });
+});
+
+describe("wire-named declaration ratchet", () => {
+  function removeTempDir(dir: string): void {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+    } catch (error) {
+      // Windows can hold a temp directory handle past the retry budget; the assertions are done.
+      if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+      console.warn(`wire ratchet temp dir was not removed after EPERM: ${dir}`);
+    }
+  }
+
+  it("counts interface and type-alias wire names, but not imports or non-wire aliases", () => {
+    const source = [
+      "import { type ImportedRequest } from './somewhere';",
+      "export interface ThingResponse { ok: boolean }",
+      "export type OtherRequest = { ok: boolean };",
+      "type InternalPayload = string;",
+      "type PlainType = string;",
+      "// type CommentedPayload = string;",
+    ].join("\n");
+
+    expect(wireNamedDeclarationsInSource(source, "sample.ts")).toEqual([
+      {
+        file: "sample.ts",
+        line: 2,
+        name: "ThingResponse",
+        kind: "interface",
+      },
+      {
+        file: "sample.ts",
+        line: 3,
+        name: "OtherRequest",
+        kind: "type",
+      },
+      {
+        file: "sample.ts",
+        line: 4,
+        name: "InternalPayload",
+        kind: "type",
+      },
+    ]);
+  });
+
+  it("flags a newly introduced type alias outside packages/contracts and ignores the contract package", () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), "wire-ratchet-")).replaceAll("\\", "/");
+    try {
+      const contracts = `${tempRoot}/packages/contracts/src`;
+      const server = `${tempRoot}/packages/server/src`;
+      mkdirSync(contracts, { recursive: true });
+      mkdirSync(server, { recursive: true });
+      writeFileSync(
+        `${contracts}/contract.ts`,
+        "export type ContractResponse = { ok: boolean };\n",
+      );
+      writeFileSync(
+        `${server}/new-wire.ts`,
+        "export type NewEndpointResponse = { ok: boolean };\n",
+      );
+
+      const declarations = wireNamedDeclarations(
+        [`${tempRoot}/packages`],
+        [`${tempRoot}/packages/contracts`],
+      );
+
+      expect(declarations).toHaveLength(1);
+      expect(declarations[0]).toMatchObject({
+        file: `${server}/new-wire.ts`,
+        line: 1,
+        name: "NewEndpointResponse",
+        kind: "type",
+      });
+    } finally {
+      removeTempDir(tempRoot);
+    }
+  });
+
+  it("keeps the working tree at zero wire-named declarations outside @noname/contracts", () => {
+    expect(wireNamedDeclarations()).toEqual([]);
   });
 });

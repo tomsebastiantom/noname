@@ -10,7 +10,7 @@ import { createInboxProjection } from "../inbox-projection";
 import {
   assertNotificationCursorPosition,
   NOTIFICATION_DELIVERIES_CURSOR_KIND,
-  type NotificationListPageRequest,
+  type NotificationListPageQuery,
   notificationCursorCodec,
   notificationDeliveriesFingerprint,
 } from "../pagination";
@@ -51,7 +51,7 @@ export function createDeliveryRecordsModule(deps: DeliveryRecordsDeps) {
     async listDeliveries(
       orgId: string,
       query: ListDeliveriesQuery = {},
-      pageRequest: NotificationListPageRequest,
+      pageRequest: NotificationListPageQuery,
     ): Promise<CursorPage<CommsDeliveryDTO>> {
       const position =
         pageRequest.position === null
@@ -147,7 +147,7 @@ export function createDeliveryRecordsModule(deps: DeliveryRecordsDeps) {
       orgId: string,
       userId: string,
       query: ListInboxQuery = {},
-      page: NotificationListPageRequest,
+      page: NotificationListPageQuery,
     ): Promise<CursorPage<CommsInboxItemDTO>> {
       return inbox.list(orgId, userId, query, page);
     },

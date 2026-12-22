@@ -54,7 +54,7 @@ import {
   type ExportHandler,
   type StateMachineRetirementBlastRadius,
   type StateMachineRetirementBlastRadiusPort,
-  type SubWorkflowRequest,
+  type SubWorkflowInput,
   type SubWorkflowResult,
   sameSource,
   type WorkflowDocumentRow,
@@ -637,7 +637,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
    * The **child** is the unit that parks. A durable parent's child may contain a `wait`/`await`: the child parks, the
    * parent parks on the child (no deadline), and the child's terminal transition settles the parent (RFC-004 §7).
    */
-  async function runSubWorkflow(request: SubWorkflowRequest): Promise<SubWorkflowResult> {
+  async function runSubWorkflow(request: SubWorkflowInput): Promise<SubWorkflowResult> {
     if (request.mode === "settle") {
       const child = await deps.store.getRun(request.orgId, request.childRunId);
       if (!child) throw new NotFoundError("Child workflow run", request.childRunId);

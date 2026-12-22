@@ -40,7 +40,7 @@ function unavailable(id: string, ctx: Parameters<Check["run"]>[0]): CheckResult 
 
 type LayoutElement = { type?: unknown; props?: unknown };
 
-type LayoutsResponse = {
+type LayoutsResult = {
   data?: {
     items?: Array<{
       key?: string;
@@ -85,7 +85,7 @@ const vocabulary: Check["run"] = async (ctx) => {
 
   // Block vocabulary is a different question from definition registration, and it does not need a credential:
   // the layout list is readable over the tenant-scoped documents API.
-  const layouts = await ctx.client.getJson<LayoutsResponse>("/api/documents/layout");
+  const layouts = await ctx.client.getJson<LayoutsResult>("/api/documents/layout");
   if (!layouts.ok) {
     results.push({
       id: "M5.vocabulary",

@@ -951,7 +951,7 @@ const EXECUTORS = {
       };
     }
     try {
-      // The request is built per arm, not spread: `settle` without a child is unrepresentable in `SubWorkflowRequest`, so
+      // The request is built per arm, not spread: `settle` without a child is unrepresentable in `SubWorkflowInput`, so
       // the compiler enforces the "never settle nothing / never start a second child" rule at this call site.
       const request =
         saved.state === "ok"

@@ -11,7 +11,7 @@ import { fetchPublishedContent } from "./product-content-api";
 
 type ListingPageAction = "reset" | "next" | "previous";
 
-type ListingRequest = {
+type ListingInput = {
   listingKey: string;
   contentType: string;
   collectionSlug: string | null;
@@ -102,7 +102,7 @@ export const commerceActions = {
     await checkout();
   },
   loadPublishedContent: async (params: unknown, setState: ListingSetState) => {
-    const request = params as ListingRequest;
+    const request = params as ListingInput;
     const token = (listingRequestSeq.get(request.listingKey) ?? 0) + 1;
     listingRequestSeq.set(request.listingKey, token);
     setState((previous) =>
@@ -208,7 +208,7 @@ export const commerceActions = {
 };
 
 export type StorefrontListingState = {
-  request: ListingRequest;
+  request: ListingInput;
   items: Array<{
     id: string;
     data: Record<string, unknown>;

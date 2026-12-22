@@ -9,17 +9,17 @@
 import { and, asc, eq, isNull, lte, sql } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import { StorageError } from "../../kernel/errors/domain-error";
-import type { NotificationListPageRequest } from "./pagination";
+import type { NotificationListPageQuery } from "./pagination";
 import type { NotifyInput } from "./ports";
 import { commsScheduled } from "./schema";
 
 /** The fields a scheduled send replays; scheduling fields are stripped so a replay cannot recurse. */
-export type ScheduledPayload = Omit<NotifyInput, "sendAt" | "delayMs" | "cancellationKey">;
+export type ScheduledSendInput = Omit<NotifyInput, "sendAt" | "delayMs" | "cancellationKey">;
 
 export interface ScheduleInput {
   orgId: string;
   deliverAt: Date;
-  payload: ScheduledPayload;
+  payload: ScheduledSendInput;
   /** Cancelling is by key, not by row id: the caller usually has a business key, not our uuid. */
   cancellationKey?: string;
 }
@@ -65,7 +65,7 @@ export async function cancelScheduled(
 export interface DueScheduled {
   id: string;
   orgId: string;
-  payload: ScheduledPayload;
+  payload: ScheduledSendInput;
 }
 
 /**
@@ -97,7 +97,7 @@ export async function listDueScheduled(
   return rows.map((row) => ({
     id: row.id,
     orgId: row.orgId,
-    payload: row.payload as unknown as ScheduledPayload,
+    payload: row.payload as unknown as ScheduledSendInput,
   }));
 }
 
@@ -123,7 +123,7 @@ export interface ScheduledListRow {
 export async function listScheduled(
   db: Database,
   orgId: string,
-  page: NotificationListPageRequest,
+  page: NotificationListPageQuery,
 ): Promise<ScheduledListRow[]> {
   if (!page) return [];
   const rows = await db

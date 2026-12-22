@@ -17,7 +17,7 @@ import type { Check, CheckResult } from "../types";
  * comparison rather than a false pass.
  */
 
-type PageTreeResponse = {
+type PageTreeResult = {
   data?: {
     pages?: Array<{ id?: string; slug?: Record<string, string>; pageId?: string }>;
   };
@@ -34,7 +34,7 @@ type EdgeSchemaProbe = {
   };
 };
 
-type RoutingPagesResponse = {
+type RoutingPagesResult = {
   data?: Array<{ key?: string; layoutRef?: string; contentRef?: string; status?: string }>;
 };
 
@@ -44,7 +44,7 @@ type LayoutRecord = {
   status?: string;
   data?: { spec?: { elements?: Record<string, LayoutElement> } };
 };
-type LayoutsResponse = { data?: { items?: LayoutRecord[] } };
+type LayoutsResult = { data?: { items?: LayoutRecord[] } };
 
 /** Identity of a resolved page: the template plus the shape of its element tree. */
 function signatureOf(response: EdgeSchemaProbe): string {
@@ -81,7 +81,7 @@ function isEmptyValue(value: unknown): boolean {
 }
 
 function routesFromTree(
-  tree: PageTreeResponse,
+  tree: PageTreeResult,
   maxRoutes: number,
 ): { routes: Array<{ route: string; pageId?: string }>; declared: number } {
   const pages = tree.data?.pages ?? [];
@@ -102,7 +102,7 @@ function routesFromTree(
 const routes: Check["run"] = async (ctx) => {
   const results: CheckResult[] = [];
 
-  const tree = await ctx.client.getJson<PageTreeResponse>("/api/documents/page_tree/main");
+  const tree = await ctx.client.getJson<PageTreeResult>("/api/documents/page_tree/main");
   if (!tree.ok) {
     return [
       {
@@ -154,7 +154,7 @@ const routes: Check["run"] = async (ctx) => {
 
   // The page's declared template is what R2 compares the resolved spec against. If this read fails, R2
   // must skip the comparison rather than silently pass it.
-  const routing = await ctx.client.getJson<RoutingPagesResponse>("/api/documents/routing/pages");
+  const routing = await ctx.client.getJson<RoutingPagesResult>("/api/documents/routing/pages");
   const layoutByPageKey = routing.ok
     ? new Map(
         (routing.data?.data ?? [])
@@ -168,7 +168,7 @@ const routes: Check["run"] = async (ctx) => {
 
   // Raw layouts are needed for R3: the resolved spec alone cannot tell a static prop from one that was
   // supposed to come from content and resolved to nothing.
-  const layouts = await ctx.client.getJson<LayoutsResponse>("/api/documents/layout");
+  const layouts = await ctx.client.getJson<LayoutsResult>("/api/documents/layout");
   const rawLayoutByTemplate = layouts.ok
     ? new Map(
         (layouts.data?.data?.items ?? [])

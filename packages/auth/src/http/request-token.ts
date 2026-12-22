@@ -12,7 +12,7 @@ export type TokenPolicy = {
   sources: readonly TokenSource[];
 };
 
-type TokenRequest = {
+type TokenReadInput = {
   headers: Headers;
   url?: string;
 };
@@ -25,7 +25,10 @@ const BEARER = /^Bearer\s+(.+)$/i;
  * A cookie that cannot be percent-decoded is **not** a token: the old code returned the raw value, which meant a
  * malformed header was trusted as a credential.
  */
-export function accessTokenFromRequest(request: TokenRequest, policy: TokenPolicy): string | null {
+export function accessTokenFromRequest(
+  request: TokenReadInput,
+  policy: TokenPolicy,
+): string | null {
   for (const source of policy.sources) {
     const token = readSource(request, source);
     if (token) return token;
@@ -33,7 +36,7 @@ export function accessTokenFromRequest(request: TokenRequest, policy: TokenPolic
   return null;
 }
 
-function readSource(request: TokenRequest, source: TokenSource): string | null {
+function readSource(request: TokenReadInput, source: TokenSource): string | null {
   if (source === "header") {
     const match = BEARER.exec(request.headers.get("Authorization") ?? "");
     return match?.[1]?.trim() || null;

@@ -6,7 +6,7 @@ const TICKET_TTL_SEC = 60;
 const MAX_FIELD_KEY = 64;
 const MAX_LOCALE = 32;
 
-export type RichTextCollabTicketPayload = {
+export type RichTextCollabTicketClaims = {
   userId: string;
   orgId: string;
   contentDocumentId: string;
@@ -48,7 +48,7 @@ export function buildRichTextCollabRoomName(
 
 export function parseRichTextCollabRoomName(
   roomName: string,
-): Omit<RichTextCollabTicketPayload, "userId" | "exp"> | null {
+): Omit<RichTextCollabTicketClaims, "userId" | "exp"> | null {
   const parts = roomName.trim().split(":");
   if (parts.length !== 4) return null;
   const orgId = parts[0];
@@ -89,7 +89,7 @@ export function mintRichTextCollabTicket(
       fieldKey: normalizedFieldKey,
       locale: normalizedLocale,
       exp,
-    } satisfies RichTextCollabTicketPayload),
+    } satisfies RichTextCollabTicketClaims),
   ).toString("base64url");
   const sig = crypto.createHmac("sha256", ticketSecret()).update(payload).digest("base64url");
   const roomName = buildRichTextCollabRoomName(
@@ -101,7 +101,7 @@ export function mintRichTextCollabTicket(
   return { ticket: `${payload}.${sig}`, expiresIn: TICKET_TTL_SEC, roomName };
 }
 
-export function verifyRichTextCollabTicket(ticket: string): RichTextCollabTicketPayload | null {
+export function verifyRichTextCollabTicket(ticket: string): RichTextCollabTicketClaims | null {
   const trimmed = ticket.trim();
   const dot = trimmed.lastIndexOf(".");
   if (dot <= 0) return null;
@@ -119,7 +119,7 @@ export function verifyRichTextCollabTicket(ticket: string): RichTextCollabTicket
   try {
     const parsed = JSON.parse(
       Buffer.from(payload, "base64url").toString("utf8"),
-    ) as RichTextCollabTicketPayload;
+    ) as RichTextCollabTicketClaims;
     if (
       typeof parsed.userId !== "string" ||
       typeof parsed.orgId !== "string" ||

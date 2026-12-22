@@ -31,7 +31,7 @@ import { validateLayoutSpec } from "@noname/layout-defaults";
 import type { z } from "zod";
 import {
   buildDataPatchPayload,
-  type DocumentOpPayload,
+  type DocumentOpEvent,
 } from "../../kernel/documents/document-op-payload";
 import type { DocumentDTO, DocumentVersionListRow } from "../../kernel/documents/ports";
 import {
@@ -402,7 +402,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
   function writeAudit(
     operation: string,
     actor: WriteAudit,
-    payload: DocumentOpPayload,
+    payload: DocumentOpEvent,
   ): PlatformAdminWriteAudit {
     return { operation, audit: actor, payload };
   }

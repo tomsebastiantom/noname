@@ -4,7 +4,7 @@ import { noteSwallowed } from "../../platform/swallowed";
 
 const TICKET_TTL_SEC = 60;
 
-export type CollabTicketPayload = {
+export type CollabTicketClaims = {
   userId: string;
   orgId: string;
   layoutDocumentId: string;
@@ -46,13 +46,13 @@ export function mintCollabTicket(
       exp,
       ...(options.peerKind ? { peerKind: options.peerKind } : {}),
       ...(displayName ? { displayName } : {}),
-    } satisfies CollabTicketPayload),
+    } satisfies CollabTicketClaims),
   ).toString("base64url");
   const sig = crypto.createHmac("sha256", ticketSecret()).update(payload).digest("base64url");
   return { ticket: `${payload}.${sig}`, expiresIn: TICKET_TTL_SEC };
 }
 
-export function verifyCollabTicket(ticket: string): CollabTicketPayload | null {
+export function verifyCollabTicket(ticket: string): CollabTicketClaims | null {
   const trimmed = ticket.trim();
   const dot = trimmed.lastIndexOf(".");
   if (dot <= 0) return null;
@@ -70,7 +70,7 @@ export function verifyCollabTicket(ticket: string): CollabTicketPayload | null {
   try {
     const parsed = JSON.parse(
       Buffer.from(payload, "base64url").toString("utf8"),
-    ) as CollabTicketPayload;
+    ) as CollabTicketClaims;
     if (
       typeof parsed.userId !== "string" ||
       typeof parsed.orgId !== "string" ||

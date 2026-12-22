@@ -5,12 +5,10 @@ import { buildPageUrl } from "../lib/pagination";
 
 export type DocumentOpRow = DocumentOpDto;
 
-export type DocumentOpsResponse = DocumentOpsDto;
-
 export async function listDocumentOps(
   documentId: string,
   opts?: { fromVersion?: number; limit?: number; cursor?: string | null },
-): Promise<DocumentOpsResponse> {
+): Promise<DocumentOpsDto> {
   const path = buildPageUrl(
     documentOpRouteTable.documentOps.path.replace(":id", encodeURIComponent(documentId)),
     { limit: opts?.limit, cursor: opts?.cursor },

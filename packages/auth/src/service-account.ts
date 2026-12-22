@@ -27,8 +27,8 @@ export type ServiceAccountKey = {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** The OAuth token response shape both ZITADEL grants return. */
-export type OAuthTokenResponse = {
+/** The OAuth token grant shape both ZITADEL grants return. */
+export type OAuthTokenGrant = {
   accessToken: string;
   expiresIn: number;
   tokenType: string;
@@ -39,7 +39,7 @@ export type OAuthTokenResponse = {
 };
 
 export type ServiceAccountTokenResult =
-  | ({ ok: true } & OAuthTokenResponse)
+  | ({ ok: true } & OAuthTokenGrant)
   | {
       ok: false;
       /** Upstream HTTP status (200 when ZITADEL answered without a token). */
@@ -82,7 +82,7 @@ export function buildServiceAccountAssertion(
   return `${signingInput}.${base64url(signer.sign(key.key))}`;
 }
 
-export function parseTokenResponse(body: unknown): OAuthTokenResponse | null {
+export function parseTokenResponse(body: unknown): OAuthTokenGrant | null {
   if (!body || typeof body !== "object") return null;
   const record = body as Record<string, unknown>;
   if (typeof record.access_token !== "string" || record.access_token === "") return null;

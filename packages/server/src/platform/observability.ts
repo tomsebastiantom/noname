@@ -31,7 +31,7 @@ export type ObservabilityInput = {
   now: number;
 };
 
-export type ReadinessPayload = {
+export type ReadinessResult = {
   ready: boolean;
   checks: {
     /** Gates readiness. */
@@ -45,7 +45,7 @@ export type ReadinessPayload = {
   };
 };
 
-export function buildReadiness(input: ObservabilityInput): ReadinessPayload {
+export function buildReadiness(input: ObservabilityInput): ReadinessResult {
   return {
     ready: input.databaseOk && !input.draining,
     checks: {

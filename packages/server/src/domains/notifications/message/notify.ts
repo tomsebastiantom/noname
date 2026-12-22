@@ -12,11 +12,11 @@ import { loadPublishedNotificationEmail, renderNotificationEmail } from "../emai
 import type { FatigueCap } from "../fatigue";
 import { overridesInObserve, readGateMode } from "../gate-mode";
 import { loadUserPreferences } from "../outbound";
-import type { NotificationListPageRequest } from "../pagination";
+import type { NotificationListPageQuery } from "../pagination";
 import type { NotifyInput, SendEmailResult } from "../ports";
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "../preferences";
 import { applyQuietHours } from "../quiet-hours";
-import type { ScheduledPayload } from "../scheduled";
+import type { ScheduledSendInput } from "../scheduled";
 import { fatigueReason } from "../skip-reasons";
 import { resolveChannels, resolveTemplateId } from "../template";
 import { purposeForCategory } from "./purpose";
@@ -33,13 +33,13 @@ export interface SchedulePort {
   schedule(input: {
     orgId: string;
     deliverAt: Date;
-    payload: ScheduledPayload;
+    payload: ScheduledSendInput;
     cancellationKey?: string;
   }): Promise<{ id: string; deliverAt: Date }>;
   cancel(orgId: string, cancellationKey: string): Promise<number>;
   list?(
     orgId: string,
-    page: NotificationListPageRequest,
+    page: NotificationListPageQuery,
   ): Promise<Array<{ id: string; deliverAt: Date; payload: unknown; cursorDeliverAt: string }>>;
 }
 
@@ -166,7 +166,7 @@ export function createNotifyModule(deps: NotifyDeps) {
             userId: input.userId,
             locale: input.locale,
             idempotencyKey: input.idempotencyKey,
-          } satisfies ScheduledPayload,
+          } satisfies ScheduledSendInput,
         });
         // `scheduled.id` is the queue row, and it is deliberately **not** reported as a delivery id (see `SendEmailResult`).
         return { jobId: scheduled.id, scheduled: true };

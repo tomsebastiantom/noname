@@ -129,7 +129,7 @@ const render: Check = {
   },
 };
 
-type SpecResponse = {
+type SpecResult = {
   data?: {
     layout?: {
       elements?: Record<string, { type?: string; props?: Record<string, unknown> }>;
@@ -160,7 +160,7 @@ const structure: Check = {
       return [skip("B1.structure", "error", "no browser endpoint supplied — tier 2 not evaluated")];
     }
 
-    const spec = await ctx.client.getJson<SpecResponse>(
+    const spec = await ctx.client.getJson<SpecResult>(
       `/api/edge/schema/${encodeURIComponent(ctx.tenantSlug)}?url=${encodeURIComponent("/")}`,
     );
     if (!spec.ok) {
@@ -368,7 +368,7 @@ const content: Check = {
       return [skip("B4.content", "error", "no browser endpoint supplied — tier 2 not evaluated")];
     }
 
-    const spec = await ctx.client.getJson<SpecResponse>(
+    const spec = await ctx.client.getJson<SpecResult>(
       `/api/edge/schema/${encodeURIComponent(ctx.tenantSlug)}?url=${encodeURIComponent("/")}`,
     );
     if (!spec.ok) {

@@ -328,3 +328,75 @@ export function todoUncontractedCount(entry: Census = census()): number {
     .filter(([file]) => roots.some((root) => file.startsWith(root)))
     .reduce((sum, [, fileCensus]) => sum + deficitOf(fileCensus), 0);
 }
+
+/**
+ * A wire-named declaration outside `packages/contracts` (CON-03 §5.2's second ratchet).
+ *
+ * The gate counts both `interface FooResponse` and `type FooResponse =`, because a wire DTO moved
+ * from an interface to a type alias is still a wire DTO outside the contract package. Internal
+ * shapes are expected to be named Input/Output/Result/Event/Query/Claims (or anything that does not
+ * claim to be a wire Request/Response/Payload).
+ */
+export type WireNamedDeclaration = {
+  file: string;
+  line: number;
+  name: string;
+  kind: "interface" | "type";
+};
+
+const WIRE_NAMED_SUFFIX = /(?:Response|Request|Payload)$/;
+// `type` imports (`import { type FooRequest }`) have no `=` and must not count. Comments are stripped before scanning.
+const WIRE_NAMED_DECLARATION =
+  /\binterface\s+([A-Za-z_$][\w$]*)\b|\btype\s+([A-Za-z_$][\w$]*)\b(?:\s*<[^>]*>)?\s*=/g;
+
+/** Declarations in one source text; exported so the ratchet's own test can pin the syntax it accepts. */
+export function wireNamedDeclarationsInSource(
+  source: string,
+  file = "<source>",
+): WireNamedDeclaration[] {
+  const stripped = stripComments(source);
+  const declarations: WireNamedDeclaration[] = [];
+  for (const match of stripped.matchAll(WIRE_NAMED_DECLARATION)) {
+    const name = match[1] ?? match[2];
+    if (!name || !WIRE_NAMED_SUFFIX.test(name)) continue;
+    declarations.push({
+      file,
+      line: stripped.slice(0, match.index ?? 0).split("\n").length,
+      name,
+      kind: match[1] ? "interface" : "type",
+    });
+  }
+  return declarations;
+}
+
+/**
+ * Every wire-named declaration under `roots`, excluding `packages/contracts` — the one package
+ * where wire shapes are supposed to live. Used by `scripts/check-contracts.mts` and its test.
+ */
+export function wireNamedDeclarations(
+  roots: readonly string[] = ["packages"],
+  excludedRoots: readonly string[] = ["packages/contracts"],
+): WireNamedDeclaration[] {
+  const out: WireNamedDeclaration[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === "dist") continue;
+      const full = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (
+          excludedRoots.some(
+            (root) =>
+              full === root.replace(/\/$/, "") || full.startsWith(`${root.replace(/\/$/, "")}/`),
+          )
+        ) {
+          continue;
+        }
+        walk(full);
+      } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+        out.push(...wireNamedDeclarationsInSource(fs.readFileSync(full, "utf8"), full));
+      }
+    }
+  };
+  for (const root of roots) walk(root);
+  return out;
+}

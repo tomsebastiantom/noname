@@ -26,7 +26,7 @@ type LayoutRecord = {
   status?: string;
   data?: { spec?: { elements?: Record<string, LayoutElement> } };
 };
-type LayoutsResponse = { data?: { items?: LayoutRecord[] } };
+type LayoutsResult = { data?: { items?: LayoutRecord[] } };
 
 type CapabilityDescriptor = {
   name?: string;
@@ -34,7 +34,7 @@ type CapabilityDescriptor = {
   extension?: string | null;
   publicAccess?: string | null;
 };
-type EvalContextResponse = {
+type EvalContextResult = {
   data?: {
     capabilities?: CapabilityDescriptor[];
     extensions?: string[];
@@ -59,7 +59,7 @@ function actionOf(element: LayoutElement): string {
 }
 
 const actions: Check["run"] = async (ctx) => {
-  const layouts = await ctx.client.getJson<LayoutsResponse>("/api/documents/layout");
+  const layouts = await ctx.client.getJson<LayoutsResult>("/api/documents/layout");
   if (!layouts.ok) {
     return [
       {
@@ -124,7 +124,7 @@ const actions: Check["run"] = async (ctx) => {
   }
 
   // ---- capability wiring -------------------------------------------------------------------------
-  const context = await ctx.client.getJson<EvalContextResponse>("/api/eval/context");
+  const context = await ctx.client.getJson<EvalContextResult>("/api/eval/context");
   if (!context.ok) {
     results.push({
       id: "M2.permissions",
@@ -247,7 +247,7 @@ const actions: Check["run"] = async (ctx) => {
  * skipping it, and the skip counts as unverified rather than as a pass.
  */
 const roleCoverage: Check["run"] = async (ctx) => {
-  const response = await ctx.client.getJson<EvalContextResponse>("/api/eval/context");
+  const response = await ctx.client.getJson<EvalContextResult>("/api/eval/context");
   if (!response.ok) {
     return [
       {

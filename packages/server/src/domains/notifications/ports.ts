@@ -1,7 +1,7 @@
 import type { CursorPage } from "@noname/contracts";
 import type * as broadcastStore from "./broadcast-store";
 import type * as digest from "./digest";
-import type { NotificationListPageRequest } from "./pagination";
+import type { NotificationListPageQuery } from "./pagination";
 import type * as scheduled from "./scheduled";
 
 /**
@@ -16,7 +16,7 @@ export interface NotificationsStore {
   cancelScheduled(orgId: string, cancellationKey: string): Promise<number>;
   listScheduled(
     orgId: string,
-    page: NotificationListPageRequest,
+    page: NotificationListPageQuery,
   ): ReturnType<typeof scheduled.listScheduled>;
   listDueScheduled(now?: Date, limit?: number): ReturnType<typeof scheduled.listDueScheduled>;
   markScheduledProcessed(id: string): Promise<void>;
@@ -280,7 +280,7 @@ export interface NotificationsService {
   listDeliveries(
     orgId: string,
     query: ListDeliveriesQuery,
-    page: NotificationListPageRequest,
+    page: NotificationListPageQuery,
   ): Promise<CursorPage<CommsDeliveryDTO>>;
   /** Exact count of deliveries that failed, bounced or were complained about (admin overview attention). */
   countFailedDeliveries(orgId: string): Promise<number>;
@@ -304,12 +304,12 @@ export interface NotificationsService {
     orgId: string,
     userId: string,
     query: ListInboxQuery,
-    page: NotificationListPageRequest,
+    page: NotificationListPageQuery,
   ): Promise<CursorPage<CommsInboxItemDTO>>;
   markInboxRead(orgId: string, userId: string, itemId: string): Promise<CommsInboxItemDTO | null>;
   listContacts(
     orgId: string,
-    page: NotificationListPageRequest,
+    page: NotificationListPageQuery,
   ): Promise<CursorPage<CommsContactDTO>>;
   explainContact(
     orgId: string,
@@ -328,7 +328,7 @@ export interface NotificationsService {
   cancelScheduled(orgId: string, cancellationKey: string): Promise<number>;
   listScheduled(
     orgId: string,
-    page: NotificationListPageRequest,
+    page: NotificationListPageQuery,
   ): Promise<CursorPage<{ id: string; deliverAt: string; payload: unknown }>>;
   /** RFC-COMMS-004 §3 — "message everyone in this audience". */
   broadcast(orgId: string, input: BroadcastInput): Promise<BroadcastResultDTO>;
