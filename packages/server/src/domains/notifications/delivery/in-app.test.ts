@@ -32,7 +32,11 @@ function plan(): DeliveryPlan {
       spec: { root: "html", elements: {} },
       category: "operational",
       channels: {
-        in_app: { title: "Review requested", body: "Hi {{name}}", deepLink: "/admin/settings/agents/review" },
+        in_app: {
+          title: "Review requested",
+          body: "Hi {{name}}",
+          deepLink: "/admin/settings/agents/review",
+        },
       },
     },
     rendered: { subject: "Review requested", html: "<p>Hi</p>", text: "Hi" },
@@ -69,11 +73,7 @@ describe("deliverInApp idempotency", () => {
       duplicate: false,
     }));
 
-    const result = await deliverInApp(
-      { storage: { insertInboxItem } as never },
-      gate,
-      plan(),
-    );
+    const result = await deliverInApp({ storage: { insertInboxItem } as never }, gate, plan());
 
     expect(insertInboxItem).toHaveBeenCalledWith(
       expect.objectContaining({ idempotencyKey: "agent-review-requested:req-1:user-1:in_app" }),
@@ -90,11 +90,7 @@ describe("deliverInApp idempotency", () => {
       duplicate: true,
     }));
 
-    const result = await deliverInApp(
-      { storage: { insertInboxItem } as never },
-      gate,
-      plan(),
-    );
+    const result = await deliverInApp({ storage: { insertInboxItem } as never }, gate, plan());
 
     expect(broadcast).not.toHaveBeenCalled();
     expect(result).toEqual({ deliveryId: "item-1", jobId: "item-1", duplicate: true });
