@@ -1,12 +1,14 @@
 # Coordinator — progress
 
-> **CURRENT RUN: `2026-12-21-cleanup-notify`** (generation 1) — owner-approved cleanup and
-> notification follow-up: make `pnpm verify` green (check:contracts wire ratchet + biome), drop the
-> legacy `agent_approvals` table after 0020, wire AR-AA-NOTIFY email + in-app reviewer notifications
-> with a per-user trigger toggle (no per-user admin override), and record the live walk. Backlog
-> `docs/2026-12-21/RFC-BACKLOG-APPROVAL-AUTHORITY.md`, live state
-> `.dsh/runs/2026-12-21-cleanup-notify/state.json`. Lanes: L81 cleanup (merged `47343e03`), L82
-> notifications (building). The AA run below is closed; its state is archived at
+> **CURRENT RUN: `2026-12-22-verify-hardening`** (generation 1) — owner-requested fix of the L81
+> residuals: zero Biome warnings, wire ratchet extended to type aliases with every outside-contract
+> declaration cleaned, flag-evaluation/replay-ingest contract schemas enforced at runtime, and an
+> explicit contract-release gate for destructive migration 0021; plus the CI browser-sdk declaration
+> ordering fix. Lanes: L83 (merged `075c5d4d`, tag `l83-merged`; first merge `5cd8b4c6`), L84
+> in-app delivery idempotency (merged `755bdec7`, tag `l84-merged`), CI client fix `67c010af`. No
+> live walk or infra work (owner: infra down). State `.dsh/runs/2026-12-22-verify-hardening/state.json`.
+> The previous cleanup-notify run is closed (L81 `47343e03`, L82 notifications `0e599459`, L82 walk
+> closed at `6af502a8`); the AA run state is archived at
 > `docs/progress/run-state-snapshots/2026-12-21-approval-authority-close.json`.
 >
 > **PREVIOUS RUN: `2026-12-21-approval-authority`** (generation 1) — RFC
@@ -116,6 +118,36 @@ worker with `No comms credentials configured for org (resend)` — environment-b
 delivery live-verified. Residuals: in-app storage-level idempotency/concurrent first-open race,
 email-less roster path unreachable from ZITADEL listing, RFC copy “Review requested” vs “Drafts
 ready for review”, no per-user admin override (owner decision).
+
+### L83 — API input validation, contract release, lint/ratchet closure
+
+Lane L83 merged `075c5d4d` (first merge `5cd8b4c6`, tag `l83-merged`; commits `40901210` biome
+0/0, `52bf5386` wire-declaration ratchet, `d2707467` flag/replay runtime schemas, `1bda15b6`
+explicit contract-release migration 0022, `a3c97db0` review-edge fixes, `f1819cdf` SET NOT NULL
+classifier fix + docs; plus `67c010af` client browser-sdk declaration fix). Dual review: Spec PASS,
+Standards PASS after the classifier fix and docs corrections. Full verify on `1bda15b6`: 1036
+files / 7158 tests passed (the later `a3c97db0`/`f1819cdf` code was scoped-tested; the coordinator
+full run was interrupted by owner instruction because the shared infra is down). Runtime security
+gap fixed: flag evaluate/batch and replay ingest now parse request schemas and return typed 400s
+instead of casts/silent fallback. Contract-release path: additive migration 0022 + explicit
+`contractRelease` on the release record; unmarked destructive sets still blocked. `unsafe` remains
+an advisory classify-CLI signal; the release gate consumes destructive + contractRelease.
+
+### L84 — in-app delivery idempotency
+
+Lane L84 merged `755bdec7` (tag `l84-merged`; commits `9d9bd51a`, `d5683f16`, `9f3b05f4`,
+`2aa72744`; base `1bda15b6`). Dual review: Standards PASS, Spec/DDD PASS after review fixes.
+Migration **0023** adds nullable `comms_inbox_items.idempotency_key`; the unique
+`(org_id, idempotency_key)` index is built by `drizzle/concurrent/0023_comms_inbox_idempotency.sql`
+via the existing concurrent runner (0017 pattern). `insertInboxItem` `ON CONFLICT DO NOTHING` +
+read-existing returns `{row, duplicate}`; `deliverInApp` passes the notify key, suppresses SSE on
+duplicate and strips the key from the DTO; `agent-task-notify` key now includes taskId. Scoped
+evidence: notifications domain 55 files/228 tests passed, 14 skipped; classifier 24/24;
+migration index/journal guards 15/15; server typecheck/biome/contracts green. Parent proof: new
+tests failed on `1bda15b6` (4 failed; review-fix tests 5 failed). DB integration 2/2 passed on the
+earlier shared DB; the added concurrent `Promise.all` case and a fresh migration-0023 run are
+**infra-blocked** (host down, owner deferred). Final full `pnpm verify`/live walk were not run per
+owner instruction; the in-progress full run was stopped.
 
 > **PREVIOUS RUN CLOSED 2026-12-09.** The history below is that run; the outcome is in
 > docs/2026-12-08/FINAL-CLOSURE.md and the walks index. Its state is archived at

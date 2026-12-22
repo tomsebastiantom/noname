@@ -217,7 +217,7 @@ The runnable record is in [`RELEASE-VERIFICATION-LOG.md`](./RELEASE-VERIFICATION
 
 **Recorded migration sequence.** `0020_agent_approval_requests.sql` is the expand/copy step for the
 legacy approval rows; `0021_drop_legacy_agent_approvals.sql` is the **contract** step (drop table +
-enum) and therefore ships only in a release created with `contractRelease: true`; `0022` is additive
+enum); the release carrying it is expected to be explicitly marked with `contractRelease: true`; `0022` is additive
 and defaults every existing release to non-contract. As recorded in §3, the marker is evaluated by
 `assertMigrationsPromotable` at promotion; `db:migrate` still applies the journal in order, so on a
 fresh database `0021` runs before `0022` and before any release row. This lane does not claim the
