@@ -310,6 +310,7 @@ export const coreComponentSchemas = {
       inboxLinkLabel: z.string(),
       channelsSectionTitle: z.string(),
       categoriesSectionTitle: z.string(),
+      triggersSectionTitle: z.string(),
       timezoneSectionTitle: z.string(),
       timezoneLabel: z.string(),
       timezoneHelper: z.string(),
@@ -323,6 +324,9 @@ export const coreComponentSchemas = {
       categories: z.object({
         marketing: z.object({ label: z.string(), helper: z.string() }),
         operational: z.object({ label: z.string(), helper: z.string() }),
+      }),
+      triggers: z.object({
+        agentReviewRequested: z.object({ label: z.string(), helper: z.string() }),
       }),
     }),
     description: "Per-user communication channel preferences at /account/communication-preferences",

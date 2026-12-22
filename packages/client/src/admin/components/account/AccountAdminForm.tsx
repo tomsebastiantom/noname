@@ -292,6 +292,21 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>{labels.notificationPreferencesSectionTitle}</CardTitle>
+          <CardDescription>{labels.notificationPreferencesDescription}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <a
+            href="/account/communication-preferences"
+            className="text-sm font-medium underline-offset-4 hover:underline"
+          >
+            {labels.notificationPreferencesLinkLabel}
+          </a>
+        </CardContent>
+      </Card>
+
       <AdminWriteScope state={access.state} onRetry={access.retry}>
         <div className="flex flex-col gap-6">
           {session.teamRole ? (

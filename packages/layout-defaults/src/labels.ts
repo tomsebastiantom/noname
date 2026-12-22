@@ -34,6 +34,10 @@ export const adminAccountLabels = {
   abilitiesSectionTitle: "What you can open",
   abilitiesEmptyLabel: "No admin areas yet — ask a store admin for access.",
   abilitiesHint: "Every area listed here is one the server lets this session open.",
+  notificationPreferencesSectionTitle: "Notification preferences",
+  notificationPreferencesDescription:
+    "Choose which emails and in-app messages this store sends you, including agent review requests.",
+  notificationPreferencesLinkLabel: "Open notification preferences",
   mfaSectionTitle: "Two-factor authentication",
   mfaEnabledLabel: "Enabled",
   mfaOffLabel: "Off",
@@ -2291,6 +2295,7 @@ export const accountCommunicationPrefsLabels = {
   inboxLinkLabel: "View notification inbox →",
   channelsSectionTitle: "Channels",
   categoriesSectionTitle: "Message types",
+  triggersSectionTitle: "Agent notifications",
   timezoneSectionTitle: "Time zone",
   timezoneLabel: "Your time zone",
   timezoneHelper: "Used to avoid sending non-urgent messages in the middle of your night.",
@@ -2321,6 +2326,13 @@ export const accountCommunicationPrefsLabels = {
     operational: {
       label: "Operational updates",
       helper: "Agent tasks, account alerts, and store operational messages.",
+    },
+  },
+  triggers: {
+    agentReviewRequested: {
+      label: "Agent review notifications",
+      helper:
+        "Email and in-app messages when someone asks you to review an agent's drafts. Your channel and message-type choices above still apply; turn this off here to stop review requests.",
     },
   },
 };

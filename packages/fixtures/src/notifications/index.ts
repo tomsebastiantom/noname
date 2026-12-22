@@ -1,4 +1,5 @@
 export {
+  agentReviewRequestedEmailSpec,
   agentTaskCompleteEmailSpec,
   formConfirmationEmailSpec,
   formSubmittedEmailSpec,

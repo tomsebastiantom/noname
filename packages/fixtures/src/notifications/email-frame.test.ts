@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentReviewRequestedEmailSpec,
   agentTaskCompleteEmailSpec,
   formConfirmationEmailSpec,
   formSubmittedEmailSpec,
@@ -9,6 +10,7 @@ import {
 const specs = {
   welcome: welcomeEmailSpec,
   agentTaskComplete: agentTaskCompleteEmailSpec,
+  agentReviewRequested: agentReviewRequestedEmailSpec,
   formSubmitted: formSubmittedEmailSpec,
   formConfirmation: formConfirmationEmailSpec,
 } as const;

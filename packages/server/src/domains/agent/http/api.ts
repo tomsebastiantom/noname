@@ -42,6 +42,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
       draftService: deps.drafts,
       ...(deps.now ? { now: deps.now } : {}),
       ...(deps.audit ? { audit: deps.audit } : {}),
+      ...(deps.onReviewRequested ? { onReviewRequested: deps.onReviewRequested } : {}),
     });
   }
   if (deps.killSwitches && deps.registryStorage) {

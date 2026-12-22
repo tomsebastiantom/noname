@@ -2,6 +2,13 @@ import { z } from "zod";
 import { cursorPageSchema } from "./pagination";
 
 /**
+ * AR-AA-NOTIFY: the trigger key for "review this agent run's drafts". It is runtime vocabulary (the
+ * server emits it, the preference form toggles it), so it lives in the shared contract rather than in
+ * the test-only fixtures package. The fixture constant of the same name is guarded against drift.
+ */
+export const AGENT_REVIEW_REQUESTED_TRIGGER = "agent-review-requested";
+
+/**
  * Notification preferences, as the settings panel reads and writes them (CON-01).
  *
  * The client declared this shape itself and read it through `apiFetch<{ data?: … }>`; the server answered with its own

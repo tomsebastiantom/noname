@@ -28,6 +28,7 @@ import { createAgentRoutes } from "./http/api";
 import { createAgentKillSwitchService } from "./kill-switch/service";
 import type { AgentProvisionerPort } from "./ports";
 import { createAgentRegistryService } from "./registry-service";
+import type { AgentReviewRequestedHook } from "./review-notify";
 import { resolveRunAllowedTools } from "./run-tools";
 import { createAgentService } from "./service";
 import {
@@ -97,6 +98,8 @@ export interface AgentDomainDeps {
   configuredModels?: { primary: string; fallbacks?: readonly string[] };
   /** AR-T1: optional E1 trace store for approval spans on the human decision route. */
   traces?: TraceStore;
+  /** AR-AA-NOTIFY: reviewer notification after a committed request-review (composition wires it). */
+  onReviewRequested?: AgentReviewRequestedHook;
 }
 
 export function createAgentDomain(deps: AgentDomainDeps) {
@@ -350,6 +353,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
         }
       : {}),
     ...(deps.traces ? { traces: deps.traces } : {}),
+    ...(deps.onReviewRequested ? { onReviewRequested: deps.onReviewRequested } : {}),
   });
   const worker = startAgentWorker(taskStorage, deps.executor, {
     // The worker needs the per-type resolver and the per-type spend, because enforcement point 2 is at run start.

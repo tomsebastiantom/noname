@@ -24,6 +24,7 @@ import { resolveRunAuthority } from "../../authority";
 import type { AgentDraftDTO } from "../../draft/ports";
 import type { AgentDraftService } from "../../draft/service";
 import type { AgentReviewRequestDTO, AgentService, AgentTaskStorage } from "../../ports";
+import type { AgentReviewRequestedHook } from "../../review-notify";
 import { canReviewAgentTask } from "../../task-review-guard";
 import { auditFor, requireDraftAccess } from "./drafts";
 
@@ -52,6 +53,8 @@ export interface AgentReviewRouteDeps {
     idempotencyKey?: string;
     metadata?: Record<string, unknown>;
   }) => Promise<unknown>;
+  /** AR-AA-NOTIFY: best-effort reviewer notification after the request row and audit commit. */
+  onReviewRequested?: AgentReviewRequestedHook;
 }
 
 function draftOperation(draft: AgentDraftDTO): string {
@@ -462,6 +465,25 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       idempotencyKey: `agent.review.requested:${request.id}:${request.requestedAt.toISOString()}`,
       metadata: { runId: task.id, draftIds: request.draftIds, requestId: request.id },
     });
+    // AR-AA-NOTIFY: the request is durable now, so notifying is best-effort. A missing or failing
+    // hook must not turn a committed review request into an error the requester would retry.
+    if (deps.onReviewRequested) {
+      try {
+        await deps.onReviewRequested({
+          orgId,
+          runId: task.id,
+          requestId: request.id,
+          requestedBy: request.requestedBy,
+          requestedAt: request.requestedAt,
+          note: request.note,
+          taskPrompt: task.prompt,
+          registeredAgentId: task.registeredAgentId ?? null,
+          drafts: draftIds.map((id) => ({ kind: byId.get(id)?.kind ?? "unknown" })),
+        });
+      } catch (cause) {
+        noteSwallowed("agent.review-notify", cause);
+      }
+    }
     return ok(
       c,
       parseWire(agentReviewRequestDtoSchema, reviewRequestDto(request), "review request"),

@@ -6,7 +6,12 @@ import {
   validateCatalogElement,
 } from "@noname/catalog";
 import { LAYOUT_CATALOGUE, layoutEntry } from "@noname/layout-defaults";
-import { adminAccountSpec, adminScopeSpec, adminUsersSpec } from "@noname/layout-defaults/specs";
+import {
+  accountCommunicationPrefsSpec,
+  adminAccountSpec,
+  adminScopeSpec,
+  adminUsersSpec,
+} from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
 import { teamActions } from "../core/actions/team";
 import { adminComponents } from "./registry";
@@ -73,6 +78,35 @@ describe("account page registration", () => {
     );
     const parsed = parseComponentProps("AccountAdminForm", panel?.props ?? {});
     expect(parsed.ok, parsed.ok ? "" : JSON.stringify(parsed)).toBe(true);
+  });
+
+  it("links to notification preferences and ships the review-trigger labels", () => {
+    const spec = entrySpec("admin_account");
+    const accountPanel = Object.values(spec.elements).find(
+      (element) => element.type === "AccountAdminForm",
+    );
+    expect(accountPanel?.props?.notificationPreferencesSectionTitle).toBe(
+      "Notification preferences",
+    );
+    expect(String(accountPanel?.props?.notificationPreferencesLinkLabel).length).toBeGreaterThan(5);
+
+    const prefs = accountCommunicationPrefsSpec as {
+      elements: Record<string, { type?: unknown; props?: Record<string, unknown> }>;
+    };
+    const form = Object.values(prefs.elements).find(
+      (element) => element.type === "AccountNotificationPrefsForm",
+    );
+    if (!form) throw new Error("the account preferences layout has no form element");
+    expect(validateCatalogElement(form)).toEqual({ ok: true });
+    expect(parseComponentProps("AccountNotificationPrefsForm", form.props ?? {}).ok).toBe(true);
+
+    const props = form.props as {
+      triggersSectionTitle?: string;
+      triggers?: { agentReviewRequested?: { label?: string; helper?: string } };
+    };
+    expect(props.triggersSectionTitle).toBe("Agent notifications");
+    expect(props.triggers?.agentReviewRequested?.label).toBe("Agent review notifications");
+    expect(props.triggers?.agentReviewRequested?.helper).toContain("Email and in-app");
   });
 
   it("mounts two-factor authentication inside the account page and keeps the old URL as an alias", () => {

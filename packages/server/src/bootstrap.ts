@@ -7,6 +7,7 @@ import {
   agentModelSpecs,
   createAgentExecutorsForServer,
 } from "./composition/agent-executors";
+import { createAgentReviewRequestedHook } from "./composition/agent-review-notify";
 import { createWorkflowAgentStep } from "./composition/agent-step";
 import { createAgentTaskCompletedHook } from "./composition/agent-task-notify";
 import { createAgentTerminalWakeHook } from "./composition/agent-wake";
@@ -540,8 +541,9 @@ export async function createApp(): Promise<Hono> {
     },
   });
 
+  const agentRegistryStorage = createAgentRegistryStorage(db);
   const agent = createAgentDomain({
-    registryStorage: createAgentRegistryStorage(db),
+    registryStorage: agentRegistryStorage,
     // The spend guard reads the tenant's own policy and records its warning once per period (SRV-EX-09).
     tenantSettings: docs.service.tenantSettings,
     evidence: { audit: (input) => evidence.service.audit(input) },
@@ -566,6 +568,14 @@ export async function createApp(): Promise<Hono> {
       onTaskTerminal: createAgentTerminalWakeHook(),
       onTaskCompleted: createAgentTaskCompletedHook(notifications.service.notify),
     },
+    // AR-AA-NOTIFY: notify eligible reviewers (agent admins + the run's agent owner) after a
+    // review request commits; the hook resolves them from the identity roster and the registry.
+    onReviewRequested: createAgentReviewRequestedHook({
+      notify: notifications.service.notify,
+      listTeamUsers: (orgId) => auth.identity.listTeamUsers(orgId),
+      findRegisteredAgent: (orgId, registeredAgentId) =>
+        agentRegistryStorage.findById(orgId, registeredAgentId),
+    }),
   });
   const agentStep = createWorkflowAgentStep({
     db,

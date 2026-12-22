@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { signHmacIdentity } from "@noname/auth";
 import {
+  agentReviewRequestedEmailSpec,
   agentTaskCompleteEmailSpec,
   formConfirmationEmailSpec,
   formSubmittedEmailSpec,
@@ -396,6 +397,20 @@ async function ensureNotificationEmailContentType(): Promise<void> {
 
 async function ensureNotificationEmailTemplates(): Promise<void> {
   const templates = [
+    {
+      // AR-AA-NOTIFY: the review-request hook resolves this trigger to the template whose key matches.
+      template_key: NOTIFICATION_TRIGGERS.agentReviewRequested,
+      subject: "Drafts ready for review",
+      spec: agentReviewRequestedEmailSpec,
+      category: "operational",
+      channels: {
+        in_app: {
+          title: "Drafts ready for review",
+          body: "{{requester}} requested a review of {{draftCount}} draft(s) for {{runTitle}} ({{draftKinds}}). {{note}}",
+          deepLink: "/admin/settings/agents/review",
+        },
+      },
+    },
     {
       template_key: "agent-task-complete",
       subject: "Agent task complete",

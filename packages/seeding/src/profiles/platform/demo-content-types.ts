@@ -57,6 +57,13 @@ export const notificationEmailContentType = {
       label: "Preference category",
       options: ["transactional", "operational", "marketing"],
     },
+    {
+      key: "channels",
+      type: "json",
+      required: false,
+      isLocalizable: false,
+      label: "Per-channel content (in-app, push and SMS copy and deep links)",
+    },
   ],
 };
 

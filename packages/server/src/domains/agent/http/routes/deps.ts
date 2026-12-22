@@ -6,6 +6,7 @@ import type { AgentKillSwitchService } from "../../kill-switch/service";
 import type { AgentService, AgentTaskStorage } from "../../ports";
 import type { AgentRegistryService } from "../../registry-service";
 import type { LayoutPatchRevertDeps } from "../../revert-layout-patch";
+import type { AgentReviewRequestedHook } from "../../review-notify";
 import type { AgentBudgetPolicy, ResolvedAgentPolicy } from "../../spend";
 
 export interface AgentRouteDeps {
@@ -45,6 +46,8 @@ export interface AgentRouteDeps {
     idempotencyKey?: string;
     metadata?: Record<string, unknown>;
   }) => Promise<unknown>;
+  /** AR-AA-NOTIFY: reviewer notification after a committed request-review. */
+  onReviewRequested?: AgentReviewRequestedHook;
   /** F2: the operator's stop surface. */
   killSwitches?: AgentKillSwitchService;
   /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */

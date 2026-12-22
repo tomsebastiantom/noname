@@ -11,6 +11,7 @@ describe("notification trigger constants", () => {
   it("uses hyphenated keys, matching what the runtime emits", () => {
     expect(NOTIFICATION_TRIGGERS.formSubmitted).toBe("form-submitted");
     expect(NOTIFICATION_TRIGGERS.formConfirmation).toBe("form-confirmation");
+    expect(NOTIFICATION_TRIGGERS.agentReviewRequested).toBe("agent-review-requested");
     for (const key of Object.values(NOTIFICATION_TRIGGERS)) {
       expect(key).not.toContain(".");
     }
@@ -25,6 +26,7 @@ describe("notification trigger constants", () => {
     expect(seeder).toMatch(/template_key: NOTIFICATION_TRIGGERS\.formSubmitted/);
     expect(seeder).toMatch(/template_key: NOTIFICATION_TRIGGERS\.formConfirmation/);
     expect(seeder).toMatch(/confirmationTrigger: NOTIFICATION_TRIGGERS\.formConfirmation/);
+    expect(seeder).toMatch(/template_key: NOTIFICATION_TRIGGERS\.agentReviewRequested/);
   });
 
   it("leaves no dotted trigger name in the fixture comments", () => {
