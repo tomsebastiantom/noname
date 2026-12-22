@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { runtimeRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -176,7 +177,7 @@ describe("a fabricated widget stateMachine type needs no runtime change", () => 
   });
 
   it("imports no vertical on its execution path", () => {
-    const root = new URL(".", import.meta.url).pathname.replace(/^\//, "");
+    const root = fileURLToPath(new URL(".", import.meta.url));
     // Only the execution path is asserted. A `*.test.ts` never ships; `cutover-test-stack.ts` is the in-process
     // harness those tests build; `contract-compat.ts` is a compile-time assignability gate made of `import type`
     // (VER-06). None of the three can execute, and each has a reason to name the vertical that is not "the runtime
