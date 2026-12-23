@@ -310,6 +310,7 @@ export function createAIPipeline(
         // content parse: a `SyntaxError` from `resolveProvider` or `storage.insert` also passes through
         // this function, and retrying it would buy a second paid generation for a storage bug.
         if (error instanceof ContentParseError) {
+          tokens += error.tokens;
           lastErrors = [
             { field: "", code: "invalid_response", message: "the response was not valid JSON" },
           ];
@@ -394,6 +395,7 @@ export function createAIPipeline(
       } catch (error) {
         if (error instanceof AIProviderUnavailableError) throw error;
         if (error instanceof ContentParseError) {
+          tokens += error.tokens;
           lastProblems = ["the response was not valid JSON"];
           continue;
         }

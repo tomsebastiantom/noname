@@ -5,9 +5,8 @@ import {
   agentCatalogueEntry,
 } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
-import { createUserIdentityResolver } from "../../kernel/auth/user-identity";
 import { verifyTokenPayload } from "../../kernel/auth/verified-token";
-import { createZitadelUserDirectory } from "../../kernel/auth/zitadel/user-directory";
+import { createZitadelIdentityResolver } from "../../kernel/auth/zitadel/user-directory";
 import type {
   ContentDocumentService,
   DocumentStorage,
@@ -108,7 +107,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
   const registryStorage = deps.registryStorage;
   const taskStorage = deps.taskStorage;
   const enterpriseRuntimeOverrides = enterpriseRuntimeOverridesFromEnv();
-  const identity = createUserIdentityResolver(createZitadelUserDirectory());
+  const identity = createZitadelIdentityResolver();
 
   /**
    * The kill-switch audit: a blocked run is `system`, a human flipping a switch is that person.

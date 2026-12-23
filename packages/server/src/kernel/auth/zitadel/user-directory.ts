@@ -1,4 +1,8 @@
-import type { UserDirectory } from "../user-identity";
+import {
+  createUserIdentityResolver,
+  type UserDirectory,
+  type UserIdentityResolver,
+} from "../user-identity";
 import { findZitadelUserById, findZitadelUserIdByEmail } from "./users";
 
 /** The kernel ZITADEL user reads behind the shared identity cache (analytics replay and the agent registry). */
@@ -14,4 +18,9 @@ export function createZitadelUserDirectory(): UserDirectory {
       return findZitadelUserIdByEmail(orgId, email);
     },
   };
+}
+
+/** One construction site for the cached resolver every server surface shares. */
+export function createZitadelIdentityResolver(): UserIdentityResolver {
+  return createUserIdentityResolver(createZitadelUserDirectory());
 }

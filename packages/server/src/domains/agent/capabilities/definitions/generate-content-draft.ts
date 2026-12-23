@@ -67,16 +67,13 @@ function contentSchemaGuidance(
   fields: ContentTypeSchema["fields"],
   locale: string | undefined,
 ): string {
-  const compact = fields.map((field) => ({
-    key: field.key,
-    type: field.type,
-    required: field.required === true,
-    localizable: field.isLocalizable === true,
-    ...(field.references ? { references: field.references } : {}),
-    ...(field.constraints ? { constraints: field.constraints } : {}),
-    ...(field.items ? { items: field.items } : {}),
-    ...(field.options ? { options: field.options } : {}),
-  }));
+  const compact = fields.map((field) => {
+    // Keep every non-UI property (so a new schema dimension cannot be silently dropped from the prompt).
+    const properties: Record<string, unknown> = { ...field };
+    delete properties.label;
+    delete properties.permissions;
+    return properties;
+  });
   const schemaJson = JSON.stringify(compact);
   return [
     `Content type "${contentType}" field schema (JSON). Return one JSON object using only these fields and include every required field.`,

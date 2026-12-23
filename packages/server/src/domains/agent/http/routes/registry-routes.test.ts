@@ -254,19 +254,8 @@ describe("agent registry satisfies its descriptors", () => {
     });
   });
 
-  it("still renders the registry when owner identity resolution throws", async () => {
-    const identity: UserIdentityResolver = {
-      resolve: vi.fn(async () => null),
-      resolveMany: vi.fn(async () => {
-        throw new Error("directory down");
-      }),
-      findIdByEmail: vi.fn(async () => null),
-    };
-    const routes = app(
-      { list: vi.fn(async () => ({ items: [AGENT], nextCursor: null })) },
-      undefined,
-      { identity },
-    );
+  it("keeps the raw owner id as the fallback when no identity resolves", async () => {
+    const routes = app({ list: vi.fn(async () => ({ items: [AGENT], nextCursor: null })) });
 
     const response = await routes.request("/registry");
     const payload = (await data(response)) as {

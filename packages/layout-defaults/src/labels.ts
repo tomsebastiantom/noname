@@ -1470,6 +1470,7 @@ export const agentsAdminLabels = {
   labelColumnHeader: "Name",
   ownerColumnHeader: "Owner",
   ownerUnknownLabel: "Unknown user",
+  copyUserIdLabel: "Copy user ID",
   statusColumnHeader: "Status",
   typeColumnHeader: "Type",
   promptColumnHeader: "Prompt",

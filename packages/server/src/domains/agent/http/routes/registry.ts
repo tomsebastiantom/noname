@@ -1,4 +1,10 @@
-import { hasPermission, isPermissionKey, PERMISSIONS, type PermissionKey } from "@noname/auth";
+import {
+  ADMIN_ROUTE_PERMISSIONS,
+  isPermissionKey,
+  matchesPermissionRule,
+  PERMISSIONS,
+  type PermissionKey,
+} from "@noname/auth";
 import { agentOkDtoSchema, agentRegistryListQuerySchema, agentRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
@@ -14,7 +20,6 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
-import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import {
   AGENT_REGISTRY_CURSOR_KIND,
@@ -99,15 +104,12 @@ export function registerAgentRegistryRoutes(
     const ownerIds = [...new Set(page.items.map((agent) => agent.ownerUserId))];
     let owners: Awaited<ReturnType<UserIdentityResolver["resolveMany"]>> = {};
     if (ownerIds.length > 0) {
-      try {
-        owners = await identity.resolveMany(orgId, ownerIds);
-      } catch (cause) {
-        noteSwallowed("agent.registry-owner-identity", cause);
-      }
+      owners = await identity.resolveMany(orgId, ownerIds);
     }
-    const maySeeRoster =
-      hasPermission(auth.permissions, PERMISSIONS.SCOPE_MANAGE) ||
-      hasPermission(auth.permissions, PERMISSIONS.AUTH_MANAGE);
+    const maySeeRoster = matchesPermissionRule(
+      ADMIN_ROUTE_PERMISSIONS.users,
+      new Set(auth.permissions),
+    );
     return ok(
       c,
       parseWire(

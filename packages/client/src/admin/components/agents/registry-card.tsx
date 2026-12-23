@@ -84,6 +84,7 @@ export function RegistryCard({
           userId={row.ownerUserId}
           owner={row.owner}
           unknownUserLabel={labels.ownerUnknownLabel}
+          copyUserIdLabel={labels.copyUserIdLabel}
         />
       ),
     },

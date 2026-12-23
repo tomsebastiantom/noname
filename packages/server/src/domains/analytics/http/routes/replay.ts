@@ -1,8 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { analyticsReplayRouteTable, replaySessionsQuerySchema } from "@noname/contracts";
 import type { Context, Hono } from "hono";
-import { createUserIdentityResolver } from "../../../../kernel/auth/user-identity";
-import { createZitadelUserDirectory } from "../../../../kernel/auth/zitadel/user-directory";
+import { createZitadelIdentityResolver } from "../../../../kernel/auth/zitadel/user-directory";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
 import { parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -58,8 +57,7 @@ function invalidDateResponse(c: Context, field: string, value: string) {
 export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRouteDeps): void {
   const { service, replayStorage } = deps;
   const retentionStore = deps.replay?.retention ?? createReplayRetentionStore(replayStorage);
-  const identity =
-    deps.replay?.identity ?? createUserIdentityResolver(createZitadelUserDirectory());
+  const identity = deps.replay?.identity ?? createZitadelIdentityResolver();
   const now = deps.replay?.now ?? (() => new Date());
   const storage = () => describeReplayStorage(replayStorage);
   const availabilityCache = sharedReplayAvailabilityCache();

@@ -1,9 +1,6 @@
 import { Hono } from "hono";
-import {
-  createUserIdentityResolver,
-  type UserIdentityResolver,
-} from "../../../kernel/auth/user-identity";
-import { createZitadelUserDirectory } from "../../../kernel/auth/zitadel/user-directory";
+import type { UserIdentityResolver } from "../../../kernel/auth/user-identity";
+import { createZitadelIdentityResolver } from "../../../kernel/auth/zitadel/user-directory";
 import type { CursorCodec } from "../../../kernel/http/pagination";
 import { noteSwallowed, noteSwallowedUnreachable } from "../../../platform/swallowed";
 import type { AnalyticsService } from "../ports";
@@ -37,7 +34,7 @@ export function createAnalyticsRoutes(
     ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
     replay: {
       retention: replay.retention ?? createReplayRetentionStore(replayStorage),
-      identity: replay.identity ?? createUserIdentityResolver(createZitadelUserDirectory()),
+      identity: replay.identity ?? createZitadelIdentityResolver(),
       now: replay.now,
     },
   };
