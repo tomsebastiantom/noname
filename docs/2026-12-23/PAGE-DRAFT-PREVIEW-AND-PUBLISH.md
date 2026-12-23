@@ -1,6 +1,8 @@
 # Page draft preview and one-action publish
 
-**Date:** 2026-12-23 · **Status:** review fixes applied; full gates and live verification pending
+**Date:** 2026-12-23 · **Status:** review fixes applied; follow-up reviews clean (no P0/P1); focused gates
+and workspace typecheck green; live verification pending (full `pnpm test` intentionally skipped at the
+owner's request)
 **Lane:** L87 · **Branch:** `lane/L87` (rebased onto the merged layout-contract + route-preview work)
 
 ## Context
@@ -90,6 +92,22 @@ resolving the applied refs.
 - The page flow publishes one newly created layout and at most one newly created content entry; replacing
   an existing route or editing an existing public layout through this flow is a separate update flow.
   Update drafts are refused by the publisher, preview authorizer and readiness projection.
+- A new-page `site_builder` run created through an API without a page address can still run and propose
+  drafts, but it cannot use the page flow. Editor/update runs that target an existing layout are
+  intentionally address-free; moving the address requirement into an earlier run gate (and a way to add
+  it before apply) is follow-up work.
+- Readiness cannot resolve a content draft that omits its locale to the tenant default, so a multi-locale
+  run with a non-default page address can show both buttons enabled and then fail the publisher's locale
+  check. The publisher remains safe and rejects before writes.
+- The fixed page locale is not passed to the site-builder prompt; a prompt that explicitly asks for
+  another language can produce a content draft whose locale the publisher then refuses. The composer
+  records the tenant default and has no locale picker yet.
+- Page previews minted with an additional preview-environment/snapshot axis can still hand that snapshot
+  to the content merge; the run workspace mints live/null and the edge keeps the layout on its live row.
+- Preview mint does not reconcile a separate session locale with the signed page draft locale; the edge
+  requires an exact match, so an API caller that asks for another locale gets a non-draft result.
+- The publisher relies on the global publish permission plus the review gate; it does not call the
+  document-level Keto publish guard that the human publish routes use.
 - The browser and the address preflight block platform-reserved paths for a page. The general route API
   still does not own a reserved-prefix rule; moving the rule into route creation would protect non-agent
   callers too.
