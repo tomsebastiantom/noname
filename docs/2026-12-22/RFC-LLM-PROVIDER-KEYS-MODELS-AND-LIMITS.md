@@ -46,18 +46,23 @@ with platform hard ceilings that a tenant cannot raise.
 2. **No hardcoded model.** Models, allowlists and defaults are data. A deployment should
    be able to change models without a code or env edit. Seeded defaults are records, not
    code constants. If nothing is configured, model use fails with a clear error.
-3. **Platform owns the outer ceiling.** Platform admin controls platform credentials,
-   platform hard limits, trial limits, platform-wide default/allowed models and
-   per-tenant overrides. Tenant admins cannot edit those fields.
-4. **Tenant owns its own key and its own policy inside that ceiling.** A tenant can add
-   a BYOK credential, test/list its models, choose its default and team model subset,
-   and set tenant/team/user limits up to the platform hard cap.
+3. **Spend limits follow the payer.** When the platform funds a run, platform admin
+   controls the platform credentials, trial defaults, platform hard spend/rate limits,
+   the platform model catalogue and per-tenant overrides. When a tenant funds a run
+   with its own key, the tenant controls that key's spend limits and model choice.
+4. **Tenant owns its own key and its own policy.** A tenant can add one or more BYOK
+   credentials, test/list their models, choose its default, team and user subsets, and
+   set tenant/team/user limits. Platform hard spend caps do not apply to BYOK by
+   default; the platform retains credential disable/revoke and operational
+   rate/concurrency safety limits.
 5. **Every run has an attributed credential and payer.** Usage records the tenant, user,
    agent, credential id and funding source (`platform` or `tenant`). Per-key and
    per-user limits require this.
-6. **Limits always take the minimum.** All applicable caps apply; a higher layer cannot
-   silently widen a lower one. Platform overrides are audited and can grant a specific
-   tenant more (e.g. a larger trial) without changing the platform default.
+6. **Limits always take the minimum within their funding path.** Platform caps and
+   platform per-tenant overrides govern platform-funded runs; tenant caps govern BYOK
+   runs. A higher layer cannot silently widen a lower one in the path it governs.
+   Platform overrides are audited and can grant a specific tenant more (e.g. a larger
+   trial) without changing the platform default.
 7. **No authority widening through approvals/review.** The same resolver enforces these
    limits for human-started, workflow-child and agent-generated runs.
 
@@ -66,12 +71,13 @@ with platform hard ceilings that a tenant cannot raise.
 | Thing | Platform admin | Tenant admin |
 |---|---|---|
 | Platform credentials | create/test/rotate/disable/revoke; assign to tenants | not visible except their availability as "platform model" |
-| Platform hard limits | set | cannot edit |
-| Platform default/allowed models | set | cannot edit |
-| Platform per-tenant overrides | set/expire | see their effective result |
+| Platform hard spend limits (platform-funded runs) | set | cannot edit |
+| Platform default/allowed models (platform-funded runs) | set | cannot edit; tenant picks from them |
+| Platform per-tenant overrides | set/expire for platform-funded runs | see their effective result |
 | Tenant BYOK credentials | can manage/support, audited | create/test/rotate/disable/own policy |
-| Tenant default model / allowed subset | can override | choose from platform/byok available models |
-| Tenant/team/user limits | can cap; can override for support/trial | set within platform ceiling |
+| Tenant BYOK spend limits | not set by default (platform may disable/revoke the key) | set per key/tenant/user |
+| Tenant default model / allowed subset | can override platform-funded only | choose from platform (when funded) or own BYOK models |
+| Tenant/team/user limits | set/override for platform-funded runs | set for BYOK; within platform ceilings when funded |
 | Usage | see all | see own tenant, team and own user |
 
 Platform admin is a platform-org identity with a new platform-only permission (proposed
@@ -102,6 +108,12 @@ llm_credentials
 
 - A credential's `vault_path` is immutable; rotation writes a new secret version at the
   same path. Revocation disables the record and deletes/retires the Vault value.
+- **Multiple credentials are first-class.** Platform and tenant can each register several
+  credentials — e.g. two OpenAI keys, an Anthropic key and an OpenRouter key — each with
+  its own provider/base URL, model allowlist and limits. Policy selects a default
+  credential per provider/model and may allow an ordered fallback list; all candidates
+  are resolved and limited individually. A failed/disabled key is skipped only when a
+  fallback is configured and within the effective model policy.
 - Platform credentials carry `funding = platform`; tenant-created credentials carry
   `funding = tenant` unless a platform admin explicitly marks otherwise.
 - `governance` fields (hard caps, platform allowlist, trial, expiry, status) are editable
@@ -183,14 +195,16 @@ For a run and a requested model:
    model.
 3. A platform credential may be used only when the tenant policy permits platform
    funding, the platform tenant policy is enabled, and the credential is `active`.
-4. BYOK does not remove platform hard caps: platform governance still applies. The
-   tenant's own provider bill is separate from the platform's trial budget, so a BYOK
-   credential uses tenant budget (and platform hard caps), while a platform credential
-   uses platform trial/default budget.
+4. **Spend limits follow the funding source.** A platform credential uses the platform
+   trial/default budget plus the tenant/user/key caps in that path. A BYOK credential
+   uses the tenant/user/key caps; the platform does not set a spend cap on it by
+   default, but can disable/revoke the credential and negotiate operational safety
+   limits (rate/concurrency). A tenant that wants its platform-funded allowance must
+   use a platform credential; switching to BYOK moves spend control to the tenant.
 
 ### 6.2 Allowed models
 
-For each request the effective model set is:
+For a **platform-funded** request the effective model set is:
 
 ```
 provider fetched models
@@ -201,10 +215,17 @@ provider fetched models
   ∩ tenant_member_policy.allowed_models (if set)
 ```
 
+For a **tenant-BYOK** request the platform model catalogue is not a restriction: the
+tenant may choose from its own fetched provider models, narrowed only by its own
+credential/tenant/member allowlists. The platform can still disable a credential or a
+provider for abuse/security, but it does not curate the BYOK model list by default.
+
 Default model resolution: key default → tenant member/policy default → platform-tenant
-default → platform default. A default that is not in the effective set is a configuration
-error, not a silent fallback to an unapproved model. Providers with no fetched model
-list require a manual model id, which must still pass allowlists.
+default → platform default for platform-funded runs; for BYOK it is the tenant/key
+default within the tenant's own models. A default that is not in the effective set is a
+configuration error, not a silent fallback to an unapproved model. Providers with no
+fetched model list require a manual model id, which must still pass the applicable
+allowlists.
 
 ### 6.3 Limits (all are ceilings)
 
@@ -212,15 +233,15 @@ Dimensions: **monthly tokens**, **per-run tokens**, **runs per minute**, **concu
 runs**. Per-request/action ceilings remain the existing `actionsPerRun`/`maxSteps`
 guards as well.
 
-For any scope (tenant, user, agent type, key), the effective value is the minimum of:
+For any scope (tenant, user, agent type, key), the effective value is the minimum of
+the caps in the active funding path:
 
-- platform hard cap,
-- platform per-tenant override,
-- platform limit default (when platform funds),
-- tenant policy,
-- tenant member policy,
-- agent-type/channel policy,
-- credential limits.
+- **Platform-funded path:** platform hard cap, platform per-tenant override, platform
+  limit default, tenant policy, tenant member policy, agent-type/channel policy,
+  credential limits.
+- **Tenant-BYOK path:** tenant policy, tenant member policy, agent-type/channel policy,
+  credential limits; platform operational safety caps (rate/concurrency) when configured.
+  Platform spend caps do not apply to BYOK by default.
 
 Enforcement points:
 
@@ -235,16 +256,19 @@ Enforcement points:
 - **Revoked/disabled keys:** fail closed with a typed provider/key error.
 
 Key limits are enforced **per credential** and also in **aggregate per tenant and per
-user** across all credentials; otherwise adding a second key would bypass a per-key cap.
+user** across all credentials in that funding path; otherwise adding a second key would
+bypass a per-key cap. A tenant that uses both platform and BYOK credentials sees each
+path's spend separately, with operational limits applied across the tenant.
 
 ## 7. Platform-funded tenants ("trial" path)
 
 - Platform owns the platform credential and sets its `funding = platform`.
 - Platform admin sets platform default/allowed models and trial limits. A tenant with
-  no own key sees the platform available models only.
+  no own key sees the platform available models only. Platform can set platform-level
+  user defaults and per-user hard caps for this funded path.
 - Tenant admin may choose a default and a team subset from those available models and
-  set limits up to the platform ceiling. It cannot raise the platform trial cap or add
-  models the platform has not made available.
+  set tenant/team/user limits up to the platform ceiling. It cannot raise the platform
+  trial/user cap or add models the platform has not made available.
 - Platform can grant an individual tenant a larger limit or more models with a
   per-tenant override (`platform_tenant_policy`), optionally with expiry and reason.
   This is how "special tenants get more" works without changing the global default.
@@ -253,13 +277,16 @@ user** across all credentials; otherwise adding a second key would bypass a per-
 
 ## 8. Tenant-BYOK path
 
-- Tenant admin adds its own credential in **Admin → Settings → Integrations → AI & LLM**:
-  provider/base URL, key (Vault), label; test the endpoint; fetch models; select models
-  and a default.
-- Tenant can choose from its fetched models within platform/provider constraints and
-  set tenant/team/user limits up to the platform hard cap.
-- Platform can still disable/revoke a key, set the platform hard cap, and pin/deny
-  models; platform per-tenant overrides can grant more. Tenant cannot edit those.
+- Tenant admin adds one or more of its own credentials in **Admin → Settings →
+  Integrations → AI & LLM**: provider/base URL, key (Vault), label; test the endpoint;
+  fetch models; select models and a default per provider/model. Multiple keys (e.g. two
+  OpenAI keys plus Anthropic and an OpenAI-compatible provider) are supported.
+- Tenant chooses its own models from what its provider returns and sets its own
+  tenant/team/user spend limits. Platform curated model list and platform spend caps do
+  not restrict BYOK by default.
+- Platform can still disable/revoke a credential, set operational rate/concurrency
+  safety limits, and audit; platform per-tenant overrides apply to platform-funded use.
+  Tenant cannot edit platform-funded credentials or governance.
 - If BYOK is not configured or fails, platform-funded fallback follows the tenant's
   `allowPlatformFallback` policy and the platform's availability; if not allowed, the
   run fails clearly rather than using an env key.
@@ -371,11 +398,13 @@ Every route validates its request/response through contracts and audits mutation
 2. Platform grants one tenant a larger limit and an extra model with an expiry; the
    tenant sees the higher effective cap; after expiry the default cap and model set
    return.
-3. Tenant adds a BYOK key, tests/fetches/selects models, sets its default and a
-   per-user limit; platform hard caps still apply, and the platform admin can disable
-   the key or cap it.
-4. Two keys of one provider: each key's cap and the tenant aggregate cap are enforced;
-   adding a second key cannot bypass the tenant cap. Usage shows tokens by key and user.
+3. Tenant adds one or more BYOK keys (e.g. OpenAI + Anthropic), tests/fetches/selects
+   models, sets its default and a per-user limit; its limits govern that path and the
+   platform admin can disable the key. Platform trial/spend caps do not silently apply
+   to the BYOK path; operational safety caps still do.
+4. Two keys of one provider (for either platform-funded or BYOK): each key's cap and the
+   tenant/user aggregate cap are enforced; adding a second key cannot bypass the tenant
+   cap. Usage shows tokens by key and user.
 5. Vault unavailable/no key: model calls fail with a typed setup/provider error; no
    env key or mock is silently used.
 6. A model default/choice not in the effective allowlist is a validation error, not a
