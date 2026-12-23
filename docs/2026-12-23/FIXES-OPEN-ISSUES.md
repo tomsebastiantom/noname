@@ -84,4 +84,5 @@ symptom is now `/health 200` with `/ready 503`.
 - Scoped unit suites: 13 files / 96 tests pass (health, ZITADEL readiness, observability, ClickHouse adapter,
   replay sessions, eval gate, agent-jwt, bootstrap size, duplicate seams, workers readiness/health/route manifest).
 - All `packages/eval` tests: 31 files / 182 passed, 1 skipped.
-- Full `pnpm test` final run: recorded in `docs/progress/L86.md` when it completes.
+- Full `pnpm test` on the rebased lane: **1044 files / 7202 tests passed**, 30 files / 131 tests skipped
+  (1074 files / 7333 total), exit 0.
