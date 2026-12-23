@@ -14,6 +14,7 @@ import type { CatalogSubmit } from "../../../core/use-catalog-submit";
 import type { FolderCatalogEntry, FolderSelectOption } from "../../folder-tree";
 import { indentFolderLabel } from "../../folder-tree";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
+import { UserIdentity } from "../shared/UserIdentity";
 import type { AgentsAdminLabels } from "./agents-admin-labels";
 
 type RegistryCardProps = {
@@ -78,7 +79,7 @@ export function RegistryCard({
     {
       key: "owner",
       header: labels.ownerColumnHeader,
-      cell: (row) => <span className="font-mono text-xs">{row.ownerUserId}</span>,
+      cell: (row) => <UserIdentity userId={row.ownerUserId} owner={row.owner} />,
     },
     {
       key: "actions",

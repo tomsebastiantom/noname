@@ -1,7 +1,10 @@
-import { isPermissionKey, PERMISSIONS, type PermissionKey } from "@noname/auth";
+import { hasPermission, isPermissionKey, PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { agentOkDtoSchema, agentRegistryListQuerySchema, agentRouteTable } from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
+import { createUserIdentityResolver } from "../../../../kernel/auth/user-identity";
+import { createZitadelUserDirectory } from "../../../../kernel/auth/zitadel/user-directory";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
 import {
   type CursorCodec,
@@ -13,6 +16,7 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { created, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireHumanPermission } from "../../../auth/http/middleware";
 import {
   AGENT_REGISTRY_CURSOR_KIND,
@@ -41,8 +45,12 @@ export function registerAgentRegistryRoutes(
   killSwitches?: {
     pausedAgentIds(orgId: string, agentIds: readonly string[]): Promise<Set<string>>;
   },
-  options: { cursorCodec?: CursorCodec } = {},
+  options: {
+    cursorCodec?: CursorCodec;
+    identity?: UserIdentityResolver;
+  } = {},
 ): void {
+  const identity = options.identity ?? createUserIdentityResolver(createZitadelUserDirectory());
   routes.get("/registry", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;
@@ -88,14 +96,36 @@ export function registerAgentRegistryRoutes(
           page.items.map((agent) => agent.id),
         )
       : null;
+    const ownerIds = [...new Set(page.items.map((agent) => agent.ownerUserId))];
+    let owners: Awaited<ReturnType<UserIdentityResolver["resolveMany"]>> = {};
+    if (ownerIds.length > 0) {
+      try {
+        owners = await identity.resolveMany(orgId, ownerIds);
+      } catch (cause) {
+        noteSwallowed("agent.registry-owner-identity", cause);
+      }
+    }
+    const maySeeRoster =
+      hasPermission(auth.permissions, PERMISSIONS.SCOPE_MANAGE) ||
+      hasPermission(auth.permissions, PERMISSIONS.AUTH_MANAGE);
     return ok(
       c,
       parseWire(
         agentRouteTable.registry.response,
         {
-          items: page.items.map((agent) =>
-            pausedIds ? { ...agent, paused: pausedIds.has(agent.id) } : agent,
-          ),
+          items: page.items.map((agent) => {
+            const owner = owners[agent.ownerUserId];
+            return {
+              ...agent,
+              ...(pausedIds ? { paused: pausedIds.has(agent.id) } : {}),
+              owner: owner
+                ? {
+                    displayName: owner.displayName,
+                    email: maySeeRoster ? owner.email : null,
+                  }
+                : null,
+            };
+          }),
           nextCursor: page.nextCursor,
         },
         "agent registry",

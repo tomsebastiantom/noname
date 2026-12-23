@@ -95,6 +95,17 @@ export const registeredAgentDtoSchema = z.object({
   slug: z.string(),
   label: z.string(),
   ownerUserId: z.string(),
+  /**
+   * Resolved owner identity for display. Optional because the register response and older callers do not resolve it;
+   * `ownerUserId` remains the stable ownership key. Email is withheld when the viewer may not see the team roster.
+   */
+  owner: z
+    .object({
+      displayName: z.string().nullable(),
+      email: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
   zitadelAgentUserId: z.string().nullable(),
   allowedTools: z.array(z.string()),
   /** The catalogue type the agent is built from (F1); absent on agents registered before the column existed. */

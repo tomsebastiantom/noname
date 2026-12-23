@@ -75,6 +75,8 @@ export async function proposeOrRefuse(input: {
     // A refused proposal is a fact for the model ("your output could not apply"), not a failed run: the loop can try a
     // different shape, and nothing was stored. Every other error is a real failure and propagates.
     if (error instanceof AgentGenerationInvalidError) {
+      // The refused attempts were paid calls too; charge them before returning the refusal to the model.
+      input.deps.tokens.add(error.tokens);
       return {
         proposed: false as const,
         reason: "invalid_output" as const,

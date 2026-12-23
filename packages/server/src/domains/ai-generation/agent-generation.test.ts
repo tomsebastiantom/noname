@@ -72,9 +72,11 @@ describe("AIPipeline.generateDraft", () => {
   it("proposes nothing when both attempts are refused", async () => {
     const pipeline = pipelineWith(scriptedProvider([{ broken: true }, { broken: true }]));
     const validate = async () => ({ ok: false as const, problems: ["still broken"] });
-    await expect(
-      pipeline.generateDraft("org-1", "audience", { prompt: "rule", validate }),
-    ).rejects.toBeInstanceOf(AgentGenerationInvalidError);
+    const error = await pipeline
+      .generateDraft("org-1", "audience", { prompt: "rule", validate })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AgentGenerationInvalidError);
+    expect(error).toMatchObject({ attempts: 2, tokens: 10 });
   });
 
   it("retries a response that was not JSON (ContentParseError), then succeeds", async () => {

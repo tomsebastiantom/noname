@@ -2,7 +2,7 @@ import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
 import type { DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AIPipeline } from "../../../ai-generation";
-import { AgentGenerationInvalidError } from "../../../ai-generation";
+import { AgentGenerationInvalidError, dataEnvelope } from "../../../ai-generation";
 import type { CapabilityDeclaration } from "../../../capabilities";
 import { contentValidator, prepareContentWrite } from "../../../documents";
 import type { ArtifactCollector } from "../../artifacts";
@@ -55,6 +55,34 @@ export interface GenerateContentDraftDeps {
   drafts?: AgentDraftSink;
 }
 
+/**
+ * The model needs the content type's field contract before its first attempt: the generic content prompt only knows
+ * "common fields", so a custom type (product, auth_provider, …) used to fail validation and learn its required fields
+ * only from the retry's error text. Keep the schema compact and exclude UI-only metadata (label, permissions).
+ */
+function contentSchemaGuidance(
+  contentType: string,
+  fields: ReadonlyArray<Record<string, unknown>>,
+  locale: string | undefined,
+): string {
+  const compact = fields.map((field) => ({
+    key: field.key,
+    type: field.type,
+    required: field.required === true,
+    localizable: field.isLocalizable === true,
+    ...(field.references ? { references: field.references } : {}),
+    ...(field.constraints ? { constraints: field.constraints } : {}),
+    ...(field.items ? { items: field.items } : {}),
+    ...(field.options ? { options: field.options } : {}),
+  }));
+  return [
+    `Content type "${contentType}" field schema (JSON). Return one JSON object using only these fields and include every required field.`,
+    "Values are flat (plain values, not locale maps), including localizable fields.",
+    dataEnvelope("content-type-schema", JSON.stringify(compact), { budget: 6_000 }),
+    ...(locale ? [`Write the values in locale "${locale}".`] : []),
+  ].join("\n");
+}
+
 export function createGenerateContentDraftHandler(deps: GenerateContentDraftDeps, orgId: string) {
   return async (raw: unknown) => {
     const { prompt, contentType, kind, locale } = generateContentDraftInput.parse(raw);
@@ -69,10 +97,17 @@ export function createGenerateContentDraftHandler(deps: GenerateContentDraftDeps
     // write path refuses a bare map), and a draft that names a locale is written into that locale's map on apply.
     const localizable = (schemaRow?.schema?.fields ?? []).some((field) => field.isLocalizable);
     const writeLocale = localizable ? (locale ?? settings?.defaultLocale ?? "en-US") : locale;
+    const schemaGuidance = schemaRow
+      ? contentSchemaGuidance(
+          contentType,
+          schemaRow.schema.fields as unknown as ReadonlyArray<Record<string, unknown>>,
+          writeLocale,
+        )
+      : null;
     let generated: Awaited<ReturnType<AIPipeline["generateDraft"]>>;
     try {
       generated = await deps.aiPipeline.generateDraft(orgId, "content", {
-        prompt,
+        prompt: schemaGuidance ? `${prompt}\n\n${schemaGuidance}` : prompt,
         context: { contentType, ...(writeLocale ? { locale: writeLocale } : {}) },
         validate: async (candidate) => {
           if (!documents || !schemaRow) return { ok: true };
@@ -95,7 +130,13 @@ export function createGenerateContentDraftHandler(deps: GenerateContentDraftDeps
       });
     } catch (error) {
       if (error instanceof AgentGenerationInvalidError) {
-        return { proposed: false, reason: "invalid_output", problems: error.problems };
+        deps.tokens.add(error.tokens);
+        return {
+          proposed: false,
+          reason: "invalid_output",
+          attempts: error.attempts,
+          problems: error.problems,
+        };
       }
       throw error;
     }

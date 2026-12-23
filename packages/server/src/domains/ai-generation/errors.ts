@@ -50,12 +50,14 @@ export class AgentGenerationInvalidError extends DomainError {
     readonly target: string,
     readonly problems: readonly string[],
     readonly attempts: number,
+    /** Tokens spent across every refused attempt; the caller charges them to the run before answering invalid_output. */
+    readonly tokens: number = 0,
   ) {
     super(
       `The ${target} proposal did not validate after ${attempts} attempt(s): ${problems.slice(0, 5).join("; ")}`,
       "AGENT_GENERATION_INVALID",
       422,
-      { target, problems: [...problems], attempts },
+      { target, problems: [...problems], attempts, tokens },
     );
   }
 }

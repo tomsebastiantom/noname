@@ -1,6 +1,8 @@
+import { PERMISSIONS } from "@noname/auth";
 import { agentRouteTable } from "@noname/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import { DomainError } from "../../../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { ORG_ID_KEY } from "../../../../platform/org";
@@ -13,11 +15,13 @@ import { registerAgentRegistryRoutes } from "./registry";
  * The drift case fails on the parent commit: the route returned the storage row unvalidated, so an agent without its `slug`
  * answered 200.
  */
+const authState = vi.hoisted(() => ({ permissions: [] as string[] }));
+
 vi.mock("../../../auth/http/middleware", () => ({
   requireHumanPermission: vi.fn(async () => ({
     userId: "user-1",
     userToken: "token",
-    permissions: [],
+    permissions: authState.permissions,
   })),
 }));
 
@@ -41,13 +45,18 @@ function app(
   killSwitches?: {
     pausedAgentIds: (orgId: string, ids: readonly string[]) => Promise<Set<string>>;
   },
+  options: { permissions?: string[]; identity?: UserIdentityResolver } = {},
 ) {
+  authState.permissions = options.permissions ?? [];
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set(ORG_ID_KEY, "org-1");
     await next();
   });
-  registerAgentRegistryRoutes(routes, registry as never, killSwitches, { cursorCodec: TEST_CODEC });
+  registerAgentRegistryRoutes(routes, registry as never, killSwitches, {
+    cursorCodec: TEST_CODEC,
+    identity: options.identity ?? identityResolver(),
+  });
   routes.onError((error, c) => {
     if (error instanceof DomainError) {
       return c.json({ error: error.message, code: error.code }, error.httpStatus);
@@ -55,6 +64,28 @@ function app(
     throw error;
   });
   return routes;
+}
+
+type OwnerIdentity = { displayName: string | null; email: string | null };
+
+function identityResolver(owners: Record<string, OwnerIdentity> = {}) {
+  const resolveMany = vi.fn(async (_orgId: string, userIds: string[]) =>
+    Object.fromEntries(
+      userIds.map((userId) => {
+        const owner = owners[userId];
+        return [userId, owner ? { userId, ...owner } : null];
+      }),
+    ),
+  );
+  const resolver: UserIdentityResolver = {
+    resolve: vi.fn(async (_orgId: string, userId: string) => {
+      const owner = owners[userId];
+      return owner ? { userId, ...owner } : null;
+    }),
+    resolveMany,
+    findIdByEmail: vi.fn(async () => null),
+  };
+  return { ...resolver, resolveMany };
 }
 
 async function data(response: Response): Promise<unknown> {
@@ -169,5 +200,80 @@ describe("agent registry satisfies its descriptors", () => {
     expect(response.status).toBe(200);
     expect(pausedAgentIds).toHaveBeenCalledWith("org-1", [AGENT.id, second.id]);
     expect(payload.items.map((row) => row.paused)).toEqual([true, false]);
+  });
+
+  it("resolves distinct owners page-scoped and withholds email from a viewer without roster access", async () => {
+    const second = { ...AGENT, id: "agent-2", slug: "writer", ownerUserId: "user-2" };
+    const identity = identityResolver({
+      "user-1": { displayName: "Ada Admin", email: "ada@example.test" },
+      "user-2": { displayName: "Ed Editor", email: "ed@example.test" },
+    });
+    const routes = app(
+      {
+        list: vi.fn(async () => ({
+          items: [AGENT, { ...AGENT, id: "agent-3", slug: "third" }, second],
+          nextCursor: null,
+        })),
+      },
+      undefined,
+      { identity },
+    );
+
+    const response = await routes.request("/registry");
+    const payload = (await data(response)) as {
+      items: Array<{ owner: OwnerIdentity | null }>;
+    };
+
+    expect(response.status).toBe(200);
+    expect(identity.resolveMany).toHaveBeenCalledWith("org-1", ["user-1", "user-2"]);
+    expect(payload.items.map((item) => item.owner)).toEqual([
+      { displayName: "Ada Admin", email: null },
+      { displayName: "Ada Admin", email: null },
+      { displayName: "Ed Editor", email: null },
+    ]);
+  });
+
+  it("returns email only to a viewer who may read the roster", async () => {
+    const identity = identityResolver({
+      "user-1": { displayName: "Ada Admin", email: "ada@example.test" },
+    });
+    const routes = app(
+      { list: vi.fn(async () => ({ items: [AGENT], nextCursor: null })) },
+      undefined,
+      { identity, permissions: [PERMISSIONS.SCOPE_MANAGE] },
+    );
+
+    const response = await routes.request("/registry");
+    const payload = (await data(response)) as {
+      items: Array<{ owner: OwnerIdentity | null }>;
+    };
+
+    expect(payload.items[0]?.owner).toEqual({
+      displayName: "Ada Admin",
+      email: "ada@example.test",
+    });
+  });
+
+  it("still renders the registry when owner identity resolution throws", async () => {
+    const identity: UserIdentityResolver = {
+      resolve: vi.fn(async () => null),
+      resolveMany: vi.fn(async () => {
+        throw new Error("directory down");
+      }),
+      findIdByEmail: vi.fn(async () => null),
+    };
+    const routes = app(
+      { list: vi.fn(async () => ({ items: [AGENT], nextCursor: null })) },
+      undefined,
+      { identity },
+    );
+
+    const response = await routes.request("/registry");
+    const payload = (await data(response)) as {
+      items: Array<{ owner: OwnerIdentity | null }>;
+    };
+
+    expect(response.status).toBe(200);
+    expect(payload.items[0]?.owner).toBeNull();
   });
 });

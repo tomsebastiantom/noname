@@ -7,6 +7,7 @@ import type {
 } from "../ai-generation/ports";
 import { createGenerateContentDraftHandler } from "./capabilities/definitions/generate-content-draft";
 import { createGenerateLayoutDraftHandler } from "./capabilities/definitions/generate-layout-draft";
+import { proposeOrRefuse } from "./capabilities/draft-policy";
 import { createGenerateStateMachineDraftDefinition } from "./tool-definitions/generate-state-machine-draft";
 
 /**
@@ -27,7 +28,7 @@ const tokens = { add: vi.fn(), total: vi.fn(() => 0) };
 const PROPOSAL_TARGET: AgentGenerationTarget = "layout";
 
 /** A pipeline double: validates the proposal, then returns it (or throws what the real pipeline would). */
-function pipelineReturning(proposal: unknown, failures = 0) {
+function pipelineReturning(proposal: unknown, failures = 0, failureTokens = 0) {
   const generateDraft = vi.fn(
     async (
       _orgId: string,
@@ -41,6 +42,7 @@ function pipelineReturning(proposal: unknown, failures = 0) {
           target,
           verdict.ok ? ["refused"] : verdict.problems,
           2,
+          failureTokens,
         );
       }
       return {
@@ -122,6 +124,26 @@ describe("generateStateMachineDraft", () => {
     );
     expect(result).toMatchObject({ proposed: false, reason: "invalid_output" });
     expect(drafts).not.toHaveBeenCalled();
+  });
+
+  it("charges tokens from a refused proposal to the run", async () => {
+    const drafts = vi.fn(async () => ({ id: "draft-1" }));
+    const spent = { add: vi.fn(), total: vi.fn(() => 0) };
+    const tool = createGenerateStateMachineDraftDefinition(
+      {
+        aiPipeline: pipelineReturning({ name: "broken", initial: "missing", states: {} }, 1, 9),
+        artifacts,
+        tokens: spent,
+        drafts,
+      },
+      "org-1",
+    );
+    const result = await tool.execute?.(
+      { stateMachineType: "broken", description: "d" },
+      {} as never,
+    );
+    expect(result).toMatchObject({ proposed: false, reason: "invalid_output", attempts: 2 });
+    expect(spent.add).toHaveBeenCalledWith(9);
   });
 });
 
@@ -243,6 +265,24 @@ describe("generateLayoutDraft", () => {
     );
     expect(drafts).not.toHaveBeenCalled();
   });
+
+  it("charges tokens from a refused layout proposal to the run", async () => {
+    const drafts = vi.fn(async () => ({ id: "draft-2" }));
+    const spent = { add: vi.fn(), total: vi.fn(() => 0) };
+    const handler = createGenerateLayoutDraftHandler(
+      {
+        aiPipeline: pipelineReturning({ root: "r", elements: [] }, 1, 12),
+        artifacts,
+        tokens: spent,
+        drafts,
+      },
+      "org-1",
+    );
+
+    const result = await handler({ prompt: "a hero", templateName: "hero" });
+    expect(result).toMatchObject({ proposed: false, reason: "invalid_output", attempts: 2 });
+    expect(spent.add).toHaveBeenCalledWith(12);
+  });
 });
 
 describe("generateContentDraft", () => {
@@ -290,5 +330,30 @@ describe("generateContentDraft", () => {
       }),
     );
     expect(result).toMatchObject({ locale: "fr-CA" });
+  });
+});
+
+describe("proposeOrRefuse", () => {
+  it("charges tokens from a refused proposal to the run", async () => {
+    const spent = { add: vi.fn(), total: vi.fn(() => 0) };
+    const result = await proposeOrRefuse({
+      deps: { tokens: spent, artifacts, drafts: vi.fn(async () => ({ id: "unused" })) },
+      run: async () => {
+        throw new AgentGenerationInvalidError("translation", ["bad"], 2, 13);
+      },
+      kind: "content",
+      summary: "Translate an entry",
+      toPayload: () => ({ operation: "update" }),
+      artifactKind: "content",
+      artifactLabel: "page@fr-CA",
+    });
+
+    expect(result).toMatchObject({
+      proposed: false,
+      reason: "invalid_output",
+      attempts: 2,
+      problems: ["bad"],
+    });
+    expect(spent.add).toHaveBeenCalledWith(13);
   });
 });

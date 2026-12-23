@@ -420,7 +420,7 @@ export function createAIPipeline(
       }
       lastProblems = verdict.problems;
     }
-    throw new AgentGenerationInvalidError("workflow", lastProblems, lastAttempt);
+    throw new AgentGenerationInvalidError("workflow", lastProblems, lastAttempt, tokens);
   }
 
   return {
@@ -497,7 +497,7 @@ export function createAIPipeline(
         lastProblems = verdict.problems;
       }
 
-      throw new AgentGenerationInvalidError(target, lastProblems, lastAttempt);
+      throw new AgentGenerationInvalidError(target, lastProblems, lastAttempt, tokens);
     },
   };
 }

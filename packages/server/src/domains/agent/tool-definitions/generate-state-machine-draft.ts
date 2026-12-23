@@ -69,7 +69,13 @@ export function createGenerateStateMachineDraftDefinition(
         definition = extractStateMachineDefinition(generated.proposal, stateMachineType);
       } catch (error) {
         if (error instanceof AgentGenerationInvalidError) {
-          return { proposed: false, reason: "invalid_output", problems: error.problems };
+          deps.tokens.add(error.tokens);
+          return {
+            proposed: false,
+            reason: "invalid_output",
+            attempts: error.attempts,
+            problems: error.problems,
+          };
         }
         throw error;
       }

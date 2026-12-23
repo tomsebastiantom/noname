@@ -24,6 +24,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
   if (deps.registry) {
     registerAgentRegistryRoutes(routes, deps.registry, deps.killSwitches, {
       ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
+      ...(deps.identity ? { identity: deps.identity } : {}),
     });
   }
   // Drafts and switches need the registry to know whose work a reviewer may decide; both routes return 503 when

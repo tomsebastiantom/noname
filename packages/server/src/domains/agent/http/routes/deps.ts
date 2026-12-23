@@ -1,3 +1,4 @@
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import type { CursorCodec } from "../../../../kernel/http/pagination";
 import type { TraceStore } from "../../../traces";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
@@ -52,4 +53,6 @@ export interface AgentRouteDeps {
   killSwitches?: AgentKillSwitchService;
   /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */
   cursorCodec?: CursorCodec;
+  /** Cached user-id → display identity resolver for the registry's Owner column. */
+  identity?: UserIdentityResolver;
 }

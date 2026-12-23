@@ -104,7 +104,13 @@ export function createGenerateLayoutDraftHandler(deps: GenerateLayoutDraftDeps, 
       // A refused proposal is a fact for the model, not a failed run: nothing was stored, and the loop can try a
       // different shape. Every other error is a real failure and propagates.
       if (error instanceof AgentGenerationInvalidError) {
-        return { proposed: false, reason: "invalid_output", problems: error.problems };
+        deps.tokens.add(error.tokens);
+        return {
+          proposed: false,
+          reason: "invalid_output",
+          attempts: error.attempts,
+          problems: error.problems,
+        };
       }
       throw error;
     }
