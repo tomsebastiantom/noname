@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TenantDirectoryService, TenantSiteDomainPort } from "../ports";
+import type {
+  TenantDirectoryService,
+  TenantLocaleSettingsPort,
+  TenantSiteDomainPort,
+} from "../ports";
 import { createTenantDirectoryRoutes } from "./api";
 
 /**
@@ -39,7 +43,37 @@ function domain(): TenantSiteDomainPort {
   } as TenantSiteDomainPort;
 }
 
-function app(siteDomain: TenantSiteDomainPort | undefined) {
+function localePort(): TenantLocaleSettingsPort {
+  const settings = {
+    locales: ["en-US", "fr-CA"],
+    defaultLocale: "en-US",
+    missingLocalePolicy: "redirect" as const,
+  };
+  return {
+    read: vi.fn(async () => settings),
+    update: vi.fn(async () => settings),
+    previewDefaultLocale: vi.fn(async () => ({
+      currentDefaultLocale: "en-US",
+      targetDefaultLocale: "fr-CA",
+      digest: "digest",
+      counts: {
+        totalRoutes: 0,
+        defaultRoutesPrefixed: 0,
+        targetRoutesPromoted: 0,
+        routesUnchanged: 0,
+        unprefixedUrlsReplaced: 0,
+        unprefixedUrlsBecomingMissing: 0,
+        conflicts: 0,
+      },
+      changes: [],
+      changesTruncated: false,
+      conflicts: [],
+    })),
+    migrateDefaultLocale: vi.fn(async () => ({ ...settings, defaultLocale: "fr-CA" })),
+  } as unknown as TenantLocaleSettingsPort;
+}
+
+function app(siteDomain: TenantSiteDomainPort | undefined, locales?: TenantLocaleSettingsPort) {
   const root = new Hono();
   root.use("*", async (c, next) => {
     c.set("orgId", "platform-org");
@@ -47,7 +81,10 @@ function app(siteDomain: TenantSiteDomainPort | undefined) {
   });
   root.route(
     "/api/platform/tenants",
-    createTenantDirectoryRoutes(directory, siteDomain ? { domain: siteDomain } : {}),
+    createTenantDirectoryRoutes(directory, {
+      ...(siteDomain ? { domain: siteDomain } : {}),
+      ...(locales ? { locales } : {}),
+    }),
   );
   return root;
 }
@@ -176,5 +213,90 @@ describe("platform site domain override", () => {
     const response = await app(undefined).request("/api/platform/tenants/org-2/domain");
 
     expect(response.status).toBe(503);
+  });
+});
+
+describe("platform locale settings override", () => {
+  beforeEach(() => {
+    directoryEntry = { orgId: "org-2", slug: "tenant-site", status: "active" };
+    requirePlatformOperatorMock.mockReset();
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: ["releases:platform_read", "releases:platform_write"],
+    });
+  });
+
+  it("reads and updates another tenant's locale registry", async () => {
+    const locales = localePort();
+    const routes = app(undefined, locales);
+
+    const read = await routes.request("/api/platform/tenants/org-2/locales");
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({
+      data: {
+        locales: ["en-US", "fr-CA"],
+        defaultLocale: "en-US",
+        missingLocalePolicy: "redirect",
+      },
+    });
+    expect(locales.read).toHaveBeenCalledWith("org-2");
+
+    const update = await routes.request("/api/platform/tenants/org-2/locales", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ locales: ["en-US", "de-DE"], missingLocalePolicy: "not_found" }),
+    });
+    expect(update.status).toBe(200);
+    expect(locales.update).toHaveBeenCalledWith("org-2", {
+      locales: ["en-US", "de-DE"],
+      missingLocalePolicy: "not_found",
+    });
+  });
+
+  it("previews and migrates the default through the same locale service", async () => {
+    const locales = localePort();
+    const routes = app(undefined, locales);
+
+    const preview = await routes.request(
+      "/api/platform/tenants/org-2/locales/default-locale/preview?defaultLocale=fr-CA",
+    );
+    expect(preview.status).toBe(200);
+    expect(locales.previewDefaultLocale).toHaveBeenCalledWith("org-2", "fr-CA");
+
+    const migrate = await routes.request(
+      "/api/platform/tenants/org-2/locales/default-locale/migrate",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ defaultLocale: "fr-CA", digest: "digest" }),
+      },
+    );
+    expect(migrate.status).toBe(200);
+    expect(locales.migrateDefaultLocale).toHaveBeenCalledWith("org-2", {
+      defaultLocale: "fr-CA",
+      digest: "digest",
+    });
+  });
+
+  it("requires the platform write permission and refuses an unwired service", async () => {
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: ["releases:platform_read"],
+    });
+    const locales = localePort();
+    const routes = app(undefined, locales);
+
+    const forbidden = await routes.request("/api/platform/tenants/org-2/locales", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ locales: ["en-US"] }),
+    });
+    expect(forbidden.status).toBe(403);
+    expect(locales.update).not.toHaveBeenCalled();
+
+    const unconfigured = await app(undefined).request("/api/platform/tenants/org-2/locales");
+    expect(unconfigured.status).toBe(503);
   });
 });

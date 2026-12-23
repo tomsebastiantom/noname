@@ -55,6 +55,7 @@ export {
   richTextEditorLabels,
   sessionReplayAdminLabels,
   siteDomainLabels,
+  siteLocalesLabels,
   submissionBulkBarLabels,
   surfaceBoundaryLabels,
   visualEditorShellLabels,

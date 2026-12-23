@@ -158,6 +158,13 @@ describe("preview view context", () => {
     expect(resolve({ session: null, requestedLocale: "fr" }).localeInvalid).toBe(false);
   });
 
+  it("ignores a query locale for an anonymous visitor and honors the signed session's locale", () => {
+    expect(resolve({ session: null, requestedLocale: "fr" }).locale).toBeNull();
+    expect(resolve({ session: session({ locale: "fr" }), requestedLocale: "de-DE" }).locale).toBe(
+      "de-DE",
+    );
+  });
+
   it("canonicalizes locales and rejects snapshot ids that are not uuids", () => {
     expect(canonicalLocale("fr-fr")).toBe("fr-FR");
     expect(canonicalLocale("")).toBeNull();

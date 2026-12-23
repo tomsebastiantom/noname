@@ -69,6 +69,7 @@ function App() {
     editorShellSpec,
     layoutRenderAs,
     error,
+    notFound,
     loading,
     navigating,
     preview,
@@ -88,6 +89,23 @@ function App() {
       <AppShell template={template}>
         <div className="flex flex-1 items-center justify-center p-12 text-muted-foreground">
           {labels.loadingLabel}
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <AppShell template={template}>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-12 text-center">
+          <h1 className="text-2xl font-semibold">{labels.pageNotFoundTitle}</h1>
+          <p className="text-muted-foreground">{labels.pageNotFoundDescription}</p>
+          <a
+            href="/"
+            className="text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {labels.pageNotFoundHomeLabel}
+          </a>
         </div>
       </AppShell>
     );

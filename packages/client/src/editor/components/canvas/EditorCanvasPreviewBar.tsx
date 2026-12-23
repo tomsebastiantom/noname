@@ -123,14 +123,22 @@ export function EditorCanvasPreviewBar({
         <span className="mx-2 h-4 w-px bg-border" aria-hidden />
 
         <div className="flex flex-wrap items-center gap-2">
-          <Select
-            label={labels.previewLocaleLabel}
-            value={preview.axes.locale ?? ""}
-            options={localeChoices}
-            disabled={!preview.ready || preview.busy}
-            hint={labels.previewLocaleHint}
-            onChange={(value) => void preview.setAxis({ locale: value || null })}
-          />
+          {localeChoices.length > 1 ? (
+            <Select
+              label={labels.previewLocaleLabel}
+              value={
+                preview.axes.locale === preview.defaultLocale ? "" : (preview.axes.locale ?? "")
+              }
+              options={localeChoices}
+              disabled={!preview.ready || preview.busy}
+              hint={labels.previewLocaleHint}
+              onChange={(value) => void preview.setAxis({ locale: value || null })}
+            />
+          ) : (
+            <span className="text-xs text-muted-foreground">
+              {labels.previewLocaleLabel}: {localeChoices[0]?.label ?? "—"}
+            </span>
+          )}
           <Select
             label={labels.previewAudienceLabel}
             value={preview.axes.audienceKey ?? ""}

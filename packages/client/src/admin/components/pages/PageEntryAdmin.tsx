@@ -1,3 +1,4 @@
+import { localizedRouteUrl } from "@noname/documents";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -15,7 +16,6 @@ import {
   listRoutesPage,
   loadRoutingPage,
   normalizeRoutePathInput,
-  ROUTING_DEFAULT_LOCALE,
   type RouteListQueryInput,
   type RouteView,
   routeIdFromPath,
@@ -96,6 +96,7 @@ type PageEntryLabels = {
   pageNotFoundSuffix: string;
   statusSeparator: string;
   localeColumnHeader: string;
+  publicUrlLabel: string;
   pageKeyColumnHeader: string;
   layoutColumnHeader: string;
   contentRefColumnHeader: string;
@@ -109,6 +110,8 @@ type PageEntryLabels = {
   allStatusesOptionLabel: string;
   layoutFilterLabel: string;
   allLayoutsOptionLabel: string;
+  localeFilterLabel: string;
+  allLocalesOptionLabel: string;
   applyFiltersLabel: string;
   clearFiltersLabel: string;
   previousLabel: string;
@@ -127,7 +130,7 @@ const PAGE_SIZE = 25;
  * minted first; the blank tab is opened inside the click gesture so a slow mint cannot make the
  * browser treat the real navigation as a blocked popup.
  */
-function useRoutePreview(labels: PageEntryLabels) {
+function useRoutePreview(labels: PageEntryLabels, defaultLocale: string) {
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
@@ -144,7 +147,10 @@ function useRoutePreview(labels: PageEntryLabels) {
           audienceKey: null,
           locale: route.data.locale || null,
         });
-        const href = routePreviewHref(route.data.path);
+        const publicPath = defaultLocale
+          ? localizedRouteUrl(route.data.path, route.data.locale, defaultLocale)
+          : route.data.path;
+        const href = routePreviewHref(publicPath);
         if (tab) tab.location.href = href;
         else window.location.assign(href);
       } catch (error) {
@@ -154,7 +160,7 @@ function useRoutePreview(labels: PageEntryLabels) {
         setPreviewingId(null);
       }
     },
-    [labels.previewFailedMessage],
+    [defaultLocale, labels.previewFailedMessage],
   );
 
   return { previewingId, previewError, openPreview };
@@ -311,7 +317,10 @@ function contentOptionFromDto(entry: { id: string; type: string; label: string }
   return { value: `${entry.type}:${entry.id}`, label: `${entry.label} · ${entry.type}` };
 }
 
-async function resolveCurrentContentOption(contentRef: string): Promise<ContentOption | null> {
+async function resolveCurrentContentOption(
+  contentRef: string,
+  locale: string,
+): Promise<ContentOption | null> {
   const separator = contentRef.indexOf(":");
   if (separator <= 0 || separator === contentRef.length - 1) return null;
   const type = contentRef.slice(0, separator);
@@ -322,9 +331,7 @@ async function resolveCurrentContentOption(contentRef: string): Promise<ContentO
       getContentType(type),
     ]);
     if (!entry) return null;
-    const label = typeSummary
-      ? entryLabel(entry, typeSummary.schema, ROUTING_DEFAULT_LOCALE)
-      : entry.key;
+    const label = typeSummary ? entryLabel(entry, typeSummary.schema, locale) : entry.key;
     return { value: contentRef, label: `${label} · ${type}` };
   } catch {
     return null;
@@ -335,17 +342,39 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
   const [qDraft, setQDraft] = useState("");
   const [statusDraft, setStatusDraft] = useState<StatusFilter>("");
   const [layoutDraft, setLayoutDraft] = useState("");
+  const [localeDraft, setLocaleDraft] = useState("");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<StatusFilter>("");
   const [layoutRef, setLayoutRef] = useState("");
+  const [locale, setLocale] = useState("");
+  const [locales, setLocales] = useState<string[]>([]);
+  const [defaultLocale, setDefaultLocale] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void listEnabledContentLocales()
+      .then((settings) => {
+        if (!cancelled) {
+          setLocales(settings.locales);
+          setDefaultLocale(settings.defaultLocale);
+        }
+      })
+      .catch(() => {
+        // A failed option load leaves only "All locales"; the list itself still works.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const query = useMemo<RouteListQueryInput>(
     () => ({
       ...(q ? { q } : {}),
       ...(status ? { status } : {}),
       ...(layoutRef ? { layoutRef } : {}),
+      ...(locale ? { locale } : {}),
     }),
-    [q, status, layoutRef],
+    [q, status, layoutRef, locale],
   );
 
   const fetchPage = useMemo<CursorPageFetcher<RouteView, RouteListQueryInput>>(
@@ -368,34 +397,38 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
     fetchPage,
   });
 
-  const preview = useRoutePreview(labels);
-  const hasFilters = Boolean(q || status || layoutRef);
+  const preview = useRoutePreview(labels, defaultLocale);
+  const hasFilters = Boolean(q || status || layoutRef || locale);
   const errorText = state.error !== null ? formatApiError(state.error) : null;
 
   function applyFilters() {
     const nextQ = qDraft.trim();
     const nextStatus = statusDraft;
     const nextLayout = layoutDraft.trim();
-    if (nextQ === q && nextStatus === status && nextLayout === layoutRef) {
+    const nextLocale = localeDraft.trim();
+    if (nextQ === q && nextStatus === status && nextLayout === layoutRef && nextLocale === locale) {
       void pager.loadFirst();
       return;
     }
     setQ(nextQ);
     setStatus(nextStatus);
     setLayoutRef(nextLayout);
+    setLocale(nextLocale);
   }
 
   function clearFilters() {
     setQDraft("");
     setStatusDraft("");
     setLayoutDraft("");
-    if (!q && !status && !layoutRef) {
+    setLocaleDraft("");
+    if (!q && !status && !layoutRef && !locale) {
       void pager.loadFirst();
       return;
     }
     setQ("");
     setStatus("");
     setLayoutRef("");
+    setLocale("");
   }
 
   // Every layout used by a visible row stays selectable even before/after options load.
@@ -422,7 +455,7 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
           applyFilters();
         }}
       >
-        <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-3">
+        <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-4">
           <div className="flex min-w-0 flex-col gap-1.5">
             <Label htmlFor="routes-search">{labels.searchLabel}</Label>
             <Input
@@ -458,6 +491,22 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
               placeholder={labels.allLayoutsOptionLabel}
             />
             <p className="text-xs text-muted-foreground">{labels.layoutFilterHint}</p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="routes-locale-filter">{labels.localeFilterLabel}</Label>
+            <select
+              id="routes-locale-filter"
+              className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              value={localeDraft}
+              onChange={(event) => setLocaleDraft(event.target.value)}
+            >
+              <option value="">{labels.allLocalesOptionLabel}</option>
+              {locales.map((candidate) => (
+                <option key={candidate} value={candidate}>
+                  {formatRouteLocaleOption(candidate)}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -609,7 +658,8 @@ function RouteEditor({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [path, setPath] = useState("");
-  const [locale, setLocale] = useState(isNew ? "" : ROUTING_DEFAULT_LOCALE);
+  const [locale, setLocale] = useState("");
+  const [defaultLocale, setDefaultLocale] = useState("");
   const [layoutRef, setLayoutRef] = useState("");
   const [contentRef, setContentRef] = useState("");
 
@@ -619,7 +669,7 @@ function RouteEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const preview = useRoutePreview(labels);
+  const preview = useRoutePreview(labels, defaultLocale);
 
   const [contentQueryDraft, setContentQueryDraft] = useState("");
   const [contentQuery, setContentQuery] = useState("");
@@ -681,18 +731,24 @@ function RouteEditor({
           ),
         ];
         setEnabledLocales(canonical);
+        const canonicalDefault = canonicalizeRouteLocaleInput(defaultLocale);
+        setDefaultLocale(
+          canonicalDefault.ok && canonical.includes(canonicalDefault.locale)
+            ? canonicalDefault.locale
+            : (canonical[0] ?? ""),
+        );
         if (isNew && !localeTouchedRef.current) {
-          const preferredResult = canonicalizeRouteLocaleInput(defaultLocale);
-          const preferred =
-            preferredResult.ok && canonical.includes(preferredResult.locale)
-              ? preferredResult.locale
-              : canonical[0];
-          setLocale(preferred ?? "");
+          setLocale(
+            canonicalDefault.ok && canonical.includes(canonicalDefault.locale)
+              ? canonicalDefault.locale
+              : (canonical[0] ?? ""),
+          );
         }
       })
       .catch((error) => {
         if (cancelled) return;
         setEnabledLocales([]);
+        setDefaultLocale("");
         if (isNew && !localeTouchedRef.current) setLocale("");
         setLocaleLoadError(formatApiError(error));
       });
@@ -747,13 +803,15 @@ function RouteEditor({
       return;
     }
     let cancelled = false;
-    void resolveCurrentContentOption(currentContentRef).then((option) => {
-      if (!cancelled) setSelectedContentOption(option);
-    });
+    void resolveCurrentContentOption(currentContentRef, locale || defaultLocale || "en-US").then(
+      (option) => {
+        if (!cancelled) setSelectedContentOption(option);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [currentContentRef]);
+  }, [currentContentRef, defaultLocale, locale]);
 
   const contentOptions = useMemo<ContentOption[]>(() => {
     const options = contentState.items.map((entry) => contentOptionFromDto(entry));
@@ -770,6 +828,11 @@ function RouteEditor({
     const enabled = enabledLocales ?? [];
     return locale && !enabled.includes(locale) ? [...enabled, locale] : enabled;
   }, [enabledLocales, locale]);
+  const normalizedPublicPath = normalizeRoutePathInput(path);
+  const publicUrl =
+    normalizedPublicPath && locale
+      ? localizedRouteUrl(normalizedPublicPath, locale, defaultLocale || locale)
+      : "";
 
   function searchContent() {
     const next = contentQueryDraft.trim();
@@ -963,6 +1026,13 @@ function RouteEditor({
               >
                 <option value="">{labels.localeNoOptionsLabel}</option>
               </select>
+            ) : localeOptions.length === 1 ? (
+              <p
+                id="route-locale"
+                className="flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-muted/30 px-3 text-sm"
+              >
+                {formatRouteLocaleOption(locale || localeOptions[0] || "")}
+              </p>
             ) : (
               <select
                 id="route-locale"
@@ -1000,6 +1070,10 @@ function RouteEditor({
             ) : null}
           </div>
         </div>
+
+        <p className="text-sm">
+          {labels.publicUrlLabel} <span className="font-mono">{publicUrl || "—"}</span>
+        </p>
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-1.5">

@@ -298,6 +298,81 @@ export const documentOpsQuerySchema = z.strictObject({
 
 export type DocumentOpsQuery = z.infer<typeof documentOpsQuerySchema>;
 
+/** What a missing localized route does. `redirect` falls back to the default-language canonical URL; `not_found` answers 404. */
+export const missingLocalePolicySchema = z.enum(["redirect", "not_found"]);
+
+/** The locale configuration a tenant or platform admin reads and writes. */
+export const siteLocaleSettingsDtoSchema = z.object({
+  locales: z.array(z.string()),
+  defaultLocale: z.string(),
+  missingLocalePolicy: missingLocalePolicySchema,
+});
+export type SiteLocaleSettingsDto = z.infer<typeof siteLocaleSettingsDtoSchema>;
+
+/** Editing locales/policy never changes the default; that is the separate guided migration below. */
+export const siteLocaleSettingsUpdateSchema = z
+  .object({
+    locales: z.array(z.string()),
+    missingLocalePolicy: missingLocalePolicySchema.optional(),
+  })
+  .strict();
+export type SiteLocaleSettingsUpdate = z.infer<typeof siteLocaleSettingsUpdateSchema>;
+
+export const siteLocaleMigrationPreviewQuerySchema = z
+  .object({ defaultLocale: z.string().min(1).max(35) })
+  .strict();
+
+/** One URL that changes when the default locale moves. */
+export const siteLocaleMigrationRouteSchema = z.object({
+  routeId: z.string(),
+  path: z.string(),
+  locale: z.string(),
+  currentUrl: z.string(),
+  nextUrl: z.string(),
+  change: z.enum(["default_prefixed", "target_promoted"]),
+});
+export type SiteLocaleMigrationRouteDto = z.infer<typeof siteLocaleMigrationRouteSchema>;
+
+export const siteLocaleMigrationConflictSchema = z.object({
+  routeId: z.string(),
+  path: z.string(),
+  locale: z.string(),
+  reason: z.string(),
+});
+export type SiteLocaleMigrationConflictDto = z.infer<typeof siteLocaleMigrationConflictSchema>;
+
+/**
+ * Guided default-locale change: the page shows how URL ownership moves, then confirms with the digest.
+ * The digest pins the route/locale snapshot the operator reviewed; a change in between forces a re-preview.
+ */
+export const siteLocaleMigrationPreviewSchema = z.object({
+  currentDefaultLocale: z.string(),
+  targetDefaultLocale: z.string(),
+  digest: z.string().min(1),
+  counts: z.object({
+    totalRoutes: z.number().int().nonnegative(),
+    defaultRoutesPrefixed: z.number().int().nonnegative(),
+    targetRoutesPromoted: z.number().int().nonnegative(),
+    routesUnchanged: z.number().int().nonnegative(),
+    unprefixedUrlsReplaced: z.number().int().nonnegative(),
+    unprefixedUrlsBecomingMissing: z.number().int().nonnegative(),
+    conflicts: z.number().int().nonnegative(),
+  }),
+  /** Changed routes in public-URL order; capped so a large site cannot make the preview unbounded. */
+  changes: z.array(siteLocaleMigrationRouteSchema),
+  changesTruncated: z.boolean(),
+  conflicts: z.array(siteLocaleMigrationConflictSchema),
+});
+export type SiteLocaleMigrationPreviewDto = z.infer<typeof siteLocaleMigrationPreviewSchema>;
+
+export const siteLocaleMigrationRequestSchema = z
+  .object({
+    defaultLocale: z.string().min(1).max(35),
+    digest: z.string().min(1),
+  })
+  .strict();
+export type SiteLocaleMigrationRequest = z.infer<typeof siteLocaleMigrationRequestSchema>;
+
 /**
  * Tenant settings: the configuration the storefront reads at boot.
  *
@@ -311,6 +386,8 @@ export const tenantSettingsDtoSchema = z.object({
   slug: z.string().nullable(),
   locales: z.array(z.string()),
   defaultLocale: z.string(),
+  /** Optional on old rows: absent means the platform default (`redirect`). */
+  missingLocalePolicy: missingLocalePolicySchema.optional(),
   seo: z.record(z.string(), z.unknown()),
   integrations: z.record(z.string(), z.unknown()),
   /**
@@ -450,6 +527,63 @@ export const tenantSettingsRouteTable = {
     method: "PUT",
     path: "/api/documents/tenant_settings/default",
     response: tenantSettingsDtoSchema,
+  },
+  siteLocales: {
+    method: "GET",
+    path: "/api/documents/tenant_settings/locales",
+    response: siteLocaleSettingsDtoSchema,
+  },
+  updateSiteLocales: {
+    method: "PUT",
+    path: "/api/documents/tenant_settings/locales",
+    response: siteLocaleSettingsDtoSchema,
+  },
+  previewDefaultLocale: {
+    method: "GET",
+    path: "/api/documents/tenant_settings/default-locale/preview",
+    query: siteLocaleMigrationPreviewQuerySchema,
+    response: siteLocaleMigrationPreviewSchema,
+  },
+  migrateDefaultLocale: {
+    method: "POST",
+    path: "/api/documents/tenant_settings/default-locale/migrate",
+    response: siteLocaleSettingsDtoSchema,
+  },
+} as const satisfies Record<
+  string,
+  {
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    query?: z.ZodTypeAny;
+    response: z.ZodTypeAny;
+  }
+>;
+
+/**
+ * The platform operator's locale override: the same locale service, addressed at another tenant.
+ * Platform permissions, a real non-deleted tenant and the same validation as the tenant routes.
+ */
+export const platformTenantLocaleRouteTable = {
+  read: {
+    method: "GET",
+    path: "/api/platform/tenants/:orgId/locales",
+    response: siteLocaleSettingsDtoSchema,
+  },
+  update: {
+    method: "PUT",
+    path: "/api/platform/tenants/:orgId/locales",
+    response: siteLocaleSettingsDtoSchema,
+  },
+  previewDefaultLocale: {
+    method: "GET",
+    path: "/api/platform/tenants/:orgId/locales/default-locale/preview",
+    query: siteLocaleMigrationPreviewQuerySchema,
+    response: siteLocaleMigrationPreviewSchema,
+  },
+  migrateDefaultLocale: {
+    method: "POST",
+    path: "/api/platform/tenants/:orgId/locales/default-locale/migrate",
+    response: siteLocaleSettingsDtoSchema,
   },
 } as const satisfies Record<
   string,
@@ -897,7 +1031,7 @@ export const ROUTE_LIST_MAX_LIMIT = 200;
  *
  * Standard cursor page (`limit` + opaque `cursor` -> `{items, nextCursor}`), newest updated first
  * with the row id as tie-breaker. Domain filters: `q` across path/layout/content,
- * `status` and exact `layoutRef`.
+ * `status`, exact `layoutRef` and `locale`.
  */
 export const routeListQuerySchema = z
   .object({
@@ -908,6 +1042,7 @@ export const routeListQuerySchema = z
     q: optionalQueryText(200),
     status: optionalStatusQuery,
     layoutRef: optionalQueryText(200),
+    locale: optionalQueryText(35),
   })
   .strict();
 

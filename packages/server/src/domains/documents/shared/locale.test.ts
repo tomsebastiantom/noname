@@ -14,7 +14,11 @@ describe("resolveTenantLocales", () => {
 
     const result = await resolveTenantLocales(storage, "org-1", readSettings);
 
-    expect(result).toEqual({ locales: ["fr"], defaultLocale: "fr" });
+    expect(result).toEqual({
+      locales: ["fr"],
+      defaultLocale: "fr",
+      missingLocalePolicy: "redirect",
+    });
     expect(readSettings).toHaveBeenCalledWith("org-1");
     // One settings read per request is the point: the storage handle must not be touched.
     expect(getTenantSettings).not.toHaveBeenCalled();

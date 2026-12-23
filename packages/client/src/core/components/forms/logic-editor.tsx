@@ -55,14 +55,15 @@ export function LogicEditor({
   draft,
   labels,
   locales,
+  defaultLocale,
   onDraft,
 }: {
   draft: LogicDraft;
   labels: LogicLabels;
   locales: string[];
+  defaultLocale: string;
   onDraft: (draft: LogicDraft) => void;
 }) {
-  const defaultLocale = locales[0] ?? "en";
   // The table is re-run when the definition changes, not on every parent re-render: `runCases` evaluates every
   // fixture, and the panel re-renders on unrelated state (loading flags, notices).
   const cases = useMemo(() => runCases(draftDefinition(draft)), [draft]);

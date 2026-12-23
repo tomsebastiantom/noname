@@ -28,6 +28,39 @@ export interface ResolvedRoute {
   contentRef: string | null;
 }
 
+export interface ResolveRouteOptions {
+  /** Signed preview override; only the edge's preview path supplies this. */
+  localeOverride?: string | null;
+  /**
+   * Whether this is a public resolution. Preview/editor turns this off so inspecting a draft never
+   * navigates away from the editor's URL.
+   */
+  redirects?: boolean;
+}
+
+export type RouteResolution =
+  | {
+      kind: "route";
+      route: ResolvedRoute;
+      locale: string;
+      path: string;
+      canonicalUrl: string;
+    }
+  | {
+      kind: "redirect";
+      to: string;
+      status: 301 | 302;
+      reason: "canonical" | "missing_locale";
+      locale: string;
+      path: string;
+    }
+  | {
+      kind: "not_found";
+      locale: string;
+      path: string;
+      reason: "missing_route";
+    };
+
 export interface CreateRouteInput {
   path: string;
   /** Defaults to the tenant's default locale. Canonicalized before storage. */
@@ -48,6 +81,7 @@ export interface RouteListFilter {
   q: string | null;
   status: DocumentStatus | null;
   layoutRef: string | null;
+  locale: string | null;
 }
 
 /**
@@ -94,7 +128,7 @@ export interface RouteDocumentStore {
 export interface RouteService {
   /** Deployment codec used by the HTTP list parser; lazily resolved from env, never hardcoded. */
   codec(): CursorCodec;
-  resolveByUrl(orgId: string, url: string, locale: string): Promise<ResolvedRoute | null>;
+  resolveUrl(orgId: string, url: string, options?: ResolveRouteOptions): Promise<RouteResolution>;
   listRoutes(
     orgId: string,
     filter: RouteListFilter,

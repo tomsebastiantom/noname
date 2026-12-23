@@ -1,4 +1,5 @@
 import { isTransparent } from "@noname/catalog/capabilities";
+import type { EdgeRedirect } from "@noname/contracts";
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
 import { extensionAdminNavIdsNotInstalled } from "@noname/extensions/admin-panels";
@@ -179,12 +180,31 @@ export function createEdgeService(
         return enabledExtensionsPromise;
       };
 
-      const {
-        template: requestedTemplate,
-        contentRef,
-        locale,
-        pageKey,
-      } = await resolvePageRequest(routes, settings, siteId, options);
+      const pageRequest = await resolvePageRequest(routes, settings, siteId, options);
+      if (pageRequest.kind === "redirect") {
+        return buildSchemaResponse({
+          siteId,
+          layout: null,
+          templateName: "redirect",
+          renderAs: "standalone",
+          shell: null,
+          shellRef: null,
+          flags: {},
+          pageKey: pageRequest.path,
+          locale: pageRequest.locale,
+          experience: null,
+          preview: null,
+          previewMode: options.previewEnvironment ?? null,
+          contentRef: null,
+          state: null,
+          dropped: [],
+          redirect: { to: pageRequest.to, status: pageRequest.status },
+        });
+      }
+      if (pageRequest.kind === "not_found") {
+        throw new NotFoundError("Page", pageRequest.path);
+      }
+      const { template: requestedTemplate, contentRef, locale, pageKey } = pageRequest;
       // Admin routes/panels are resolved from the signed-in caller's manifest on the client now; the
       // edge no longer rewrites or resolves admin templates. The org's surface still governs any
       // remaining layout resolve (public/storefront and the admin shell fallback).
@@ -612,6 +632,7 @@ function buildSchemaResponse(input: {
   contentRef: string | null;
   /** Bounded initial state for list-driven layouts (SRV-C-03). */
   state?: Record<string, unknown> | null;
+  redirect?: EdgeRedirect | null;
   dropped: DroppedBlock[];
 }): EdgeSchemaResponse {
   return {
@@ -628,6 +649,7 @@ function buildSchemaResponse(input: {
     previewMode: input.previewMode,
     contentRef: input.contentRef,
     state: input.state ?? null,
+    ...(input.redirect ? { redirect: input.redirect } : {}),
     dropped: input.dropped,
   };
 }
@@ -639,35 +661,83 @@ interface PageRenderInput {
   pageKey: string;
 }
 
+type PageRequestResolution =
+  | (PageRenderInput & { kind: "render" })
+  | {
+      kind: "redirect";
+      to: string;
+      status: 301 | 302;
+      locale: string;
+      path: string;
+    }
+  | { kind: "not_found"; locale: string; path: string };
+
 /**
  * Route phase: request → template, content ref, locale, page key.
  *
- * A URL that matches a page tree row wins over the `template` option. A URL that matches nothing still
- * produces a page key, so flags and experience attribution stay keyed to what was asked for.
+ * A URL that matches a route wins over the `template` option. A URL with no route is a 404 unless the
+ * caller explicitly supplied a template (platform/auth pages), which remains the template render path.
  */
 async function resolvePageRequest(
   routes: RouteService,
   settings: () => Promise<TenantSettingsView>,
   siteId: string,
   options: GetSchemaOptions,
-): Promise<PageRenderInput> {
+): Promise<PageRequestResolution> {
   let template = options.template ?? "home";
   let contentRef = options.contentRef ?? null;
   let locale: string | null = options.locale ?? null;
 
   if (options.url) {
-    const requestSettings = await settings();
-    locale = canonicalLocale(locale ?? requestSettings.defaultLocale ?? "en-US") ?? "en-US";
-    const route = await routes.resolveByUrl(siteId, options.url, locale);
-    if (route) {
-      template = route.layoutRef || template;
-      contentRef = route.contentRef || contentRef;
+    const resolved = await routes.resolveUrl(siteId, options.url, {
+      localeOverride: options.locale,
+      // A preview/editor URL is an inspection surface: canonicalization must not navigate the operator
+      // out of the draft they are looking at.
+      redirects: !options.edit && !options.locale,
+    });
+    if (resolved.kind === "redirect") {
+      return {
+        kind: "redirect",
+        to: resolved.to,
+        status: resolved.status,
+        locale: resolved.locale,
+        path: resolved.path,
+      };
     }
+    if (resolved.kind === "not_found") {
+      if (options.template) {
+        const requestSettings = await settings();
+        return {
+          kind: "render",
+          template,
+          contentRef,
+          locale: canonicalLocale(resolved.locale) ?? requestSettings.defaultLocale ?? "en-US",
+          pageKey: normalizePageKey(options.url, template),
+        };
+      }
+      return { kind: "not_found", locale: resolved.locale, path: resolved.path };
+    }
+    template = resolved.route.layoutRef || template;
+    contentRef = resolved.route.contentRef || contentRef;
+    locale = resolved.locale;
+    return {
+      kind: "render",
+      template,
+      contentRef,
+      locale,
+      pageKey: resolved.path,
+    };
   } else {
     locale = canonicalLocale(locale);
   }
 
-  return { template, contentRef, locale, pageKey: normalizePageKey(options.url, template) };
+  return {
+    kind: "render",
+    template,
+    contentRef,
+    locale,
+    pageKey: normalizePageKey(options.url, template),
+  };
 }
 
 function toExperienceAttribution(decision: ExperienceDecisionDimensions): ExperienceAttribution {

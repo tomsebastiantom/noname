@@ -48,6 +48,17 @@ export const edgeDroppedSchema = z.object({
   reason: z.literal("permission"),
 });
 
+/**
+ * A canonicalization or missing-locale redirect the client must perform as a navigation. The schema API is
+ * fetched by the SPA, so its HTTP response cannot itself be the page redirect; the declared destination is the
+ * one instruction both the SPA and the bot SSR path honor.
+ */
+export const edgeRedirectSchema = z.object({
+  to: z.string().min(1),
+  status: z.union([z.literal(301), z.literal(302)]),
+});
+export type EdgeRedirect = z.infer<typeof edgeRedirectSchema>;
+
 export const edgeSchemaResponseSchema = z.object({
   siteId: z.string(),
   layout: z.record(z.string(), z.unknown()).nullable(),
@@ -72,6 +83,8 @@ export const edgeSchemaResponseSchema = z.object({
    * **bounded**: the storefront's own limit, never a whole catalogue.
    */
   state: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** Present when this URL must move before rendering; layout is null in that answer. */
+  redirect: edgeRedirectSchema.nullable().optional(),
   dropped: z.array(edgeDroppedSchema),
 });
 // Strict: an added server field must fail here, not be silently stripped. A zod object strips unknown keys

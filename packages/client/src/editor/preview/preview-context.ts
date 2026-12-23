@@ -123,12 +123,13 @@ export function localeOptions(
   labels: EditorShellLabels,
 ): SelectOption[] {
   const unique = [...new Set([defaultLocale, ...locales].filter(Boolean))];
+  const others = unique.filter((locale) => locale !== defaultLocale);
   return [
     {
       value: "",
       label: labels.previewLocaleDefaultTemplate.replace("{locale}", defaultLocale || "en"),
     },
-    ...unique.map((locale) => ({ value: locale, label: locale })),
+    ...others.map((locale) => ({ value: locale, label: locale })),
   ];
 }
 

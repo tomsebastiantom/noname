@@ -4,12 +4,14 @@ import type { AssetDocumentService, AssetReadGrant } from "./assets";
 import type { DocumentEnvironment } from "./common";
 import type { ContentDocumentService, ContentTypeDocumentService } from "./content-services";
 import type { LayoutDocumentService } from "./layout";
+import type { SiteLocaleSettingsService } from "./locale-settings";
 import type { RouteService } from "./routes";
 import type { TenantSettingsService } from "./tenant-service";
 
 export interface DocumentService {
   contentTypes: ContentTypeDocumentService;
   tenantSettings: TenantSettingsService;
+  siteLocales: SiteLocaleSettingsService;
   content: ContentDocumentService;
   layout: LayoutDocumentService;
   assets: AssetDocumentService;

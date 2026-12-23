@@ -70,6 +70,14 @@ export function isAbortError(error: unknown): boolean {
   return error instanceof Error && /aborted/i.test(error.message);
 }
 
+/** A missing storefront page (the edge answered 404), distinct from an outage or a bad contract. */
+export class PageNotFoundError extends Error {
+  constructor() {
+    super("PAGE_NOT_FOUND");
+    this.name = "PageNotFoundError";
+  }
+}
+
 /**
  * What a failed prefetch should say to a person.
  *
@@ -225,6 +233,7 @@ export interface AppPageLoader {
   editorShellSpec: Spec | null;
   layoutRenderAs: LayoutRenderAs;
   error: string | null;
+  notFound: boolean;
   loading: boolean;
   navigating: boolean;
   /** Server-confirmed preview state (null unless this request was an authorized admin preview). */
@@ -256,6 +265,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
   const [preview, setPreview] = useState<EdgeSchemaResponse["preview"] | null>(null);
   const [previewMode, setPreviewMode] = useState<"preview" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
   const [navigating, setNavigating] = useState(false);
   const contentRef = useRef<Spec | AdminShellProps | null>(null);
@@ -398,6 +408,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       setLoading(true);
     }
     setError(null);
+    setNotFound(false);
 
     const headers = apiHeaders();
 
@@ -549,6 +560,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     ).then(async (res) => {
       onSpecResponse(res.status);
       if (res.status === 401) throw new ApiAuthError();
+      if (res.status === 404) throw new PageNotFoundError();
       if (!res.ok) {
         throw new Error(
           res.status === 403 && previewAudience
@@ -575,6 +587,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
             // contract.
             onSpecResponse(res.status);
             if (res.status === 401) throw new ApiAuthError();
+            if (res.status === 404) throw new PageNotFoundError();
             if (!res.ok) {
               throw new Error(
                 res.status === 403 && previewAudience
@@ -587,6 +600,13 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         }),
       ]);
       if (isStale()) return;
+
+      if (body.redirect) {
+        const target = new URL(body.redirect.to, window.location.origin);
+        if (!target.search) target.search = window.location.search;
+        window.location.replace(`${target.pathname}${target.search}${target.hash}`);
+        return;
+      }
 
       if (!body.layout) throw new Error(hostShellLabels.noLayoutSpecError);
       // The write gates validate the full spec and component vocabulary. The browser repeats the shape check so a
@@ -740,7 +760,12 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       }
     } catch (err) {
       if (isStale()) return;
-      setError(prefetchFailureMessage(err) ?? (err instanceof Error ? err.message : String(err)));
+      if (err instanceof PageNotFoundError) {
+        setNotFound(true);
+        setError(null);
+      } else {
+        setError(prefetchFailureMessage(err) ?? (err instanceof Error ? err.message : String(err)));
+      }
     } finally {
       if (!isStale()) {
         setLoading(false);
@@ -787,6 +812,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     editorShellSpec,
     layoutRenderAs,
     error,
+    notFound,
     loading,
     navigating,
     preview,

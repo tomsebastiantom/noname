@@ -1,3 +1,9 @@
+import type {
+  SiteLocaleMigrationPreviewDto,
+  SiteLocaleMigrationRequest,
+  SiteLocaleSettingsDto,
+  SiteLocaleSettingsUpdate,
+} from "@noname/contracts";
 import type { TenantStatus } from "./schema";
 
 export type TenantDirectoryEntry = {
@@ -84,4 +90,22 @@ export type TenantSiteDomainPort = {
     actorType: "user";
     via: "platform";
   }): Promise<{ domain: { orgId: string; slug: string | null } }>;
+};
+
+/**
+ * The tenant's locale configuration, reduced to the operations the platform operator's override
+ * needs. The implementation is the documents domain's `SiteLocaleSettingsService`, so validation,
+ * prefix conflicts and the migration digest are the same code the tenant admin uses.
+ */
+export type TenantLocaleSettingsPort = {
+  read(orgId: string): Promise<SiteLocaleSettingsDto>;
+  update(orgId: string, input: SiteLocaleSettingsUpdate): Promise<SiteLocaleSettingsDto>;
+  previewDefaultLocale(
+    orgId: string,
+    targetDefaultLocale: string,
+  ): Promise<SiteLocaleMigrationPreviewDto>;
+  migrateDefaultLocale(
+    orgId: string,
+    input: SiteLocaleMigrationRequest,
+  ): Promise<SiteLocaleSettingsDto>;
 };

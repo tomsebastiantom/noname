@@ -652,6 +652,7 @@ export async function createApp(): Promise<Hono> {
     db,
     store: tenantDirectoryStore,
     domain: siteDomains,
+    locales: docs.service.siteLocales,
     evidence: evidence.service,
     verdict: (input) => verdictService.lookup(input),
     acknowledge: (input) => verdictService.acknowledge(input),

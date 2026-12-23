@@ -58,11 +58,17 @@ describe("routes/layouts admin client wire", () => {
 
   it("builds standard page URLs and omits empty filters/cursor on page one", () => {
     const first = params(
-      routeListPageUrl({ q: "  about ", status: "published", layoutRef: "home" }),
+      routeListPageUrl({
+        q: "  about ",
+        status: "published",
+        layoutRef: "home",
+        locale: " fr-CA ",
+      }),
     );
     expect(first.get("q")).toBe("about");
     expect(first.get("status")).toBe("published");
     expect(first.get("layoutRef")).toBe("home");
+    expect(first.get("locale")).toBe("fr-CA");
     expect(first.has("cursor")).toBe(false);
     expect(first.has("offset")).toBe(false);
 

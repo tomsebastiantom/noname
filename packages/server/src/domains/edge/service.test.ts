@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
+  RouteResolution,
   RouteService,
   TenantSettingsService,
 } from "../../kernel/documents/ports";
@@ -59,7 +60,10 @@ const dimensions = {
   variantId: "summer-sale",
 };
 
-function createService(analyticsOverride?: Partial<AnalyticsService>) {
+function createService(
+  analyticsOverride?: Partial<AnalyticsService>,
+  resolution?: RouteResolution,
+) {
   const resolvedVariants: string[] = [];
   const resolvedOptions: Array<{ environment?: string } | undefined> = [];
   const layout = {
@@ -90,14 +94,22 @@ function createService(analyticsOverride?: Partial<AnalyticsService>) {
     },
   } as unknown as TenantSettingsService;
   const pages = {
-    async resolveByUrl() {
-      return {
-        routeId: "route-id-not-the-path",
-        path: "/products/sku-1",
-        layoutRef: "product",
-        contentRef: "",
-        locale: "en-US",
-      };
+    async resolveUrl() {
+      return (
+        resolution ?? {
+          kind: "route" as const,
+          route: {
+            routeId: "route-id-not-the-path",
+            path: "/products/sku-1",
+            layoutRef: "product",
+            contentRef: "",
+            locale: "en-US",
+          },
+          locale: "en-US",
+          path: "/products/sku-1",
+          canonicalUrl: "/products/sku-1",
+        }
+      );
     },
   } as unknown as RouteService;
   const audiences = {
@@ -207,6 +219,40 @@ describe("Edge verified experience resolution", () => {
       "experience.rendered",
       expect.objectContaining({ orgId: "org-1", decisionId, audienceKey: "recent_buyer" }),
     );
+  });
+});
+
+describe("Edge locale redirects and missing pages", () => {
+  it("returns the canonical/navigation redirect without resolving a layout", async () => {
+    const { service, resolvedVariants } = createService(undefined, {
+      kind: "redirect",
+      to: "/fr-ca/about",
+      status: 301,
+      reason: "canonical",
+      locale: "fr-CA",
+      path: "/about",
+    });
+
+    const result = await service.getSchema("org-1", { url: "/FR-ca/about" });
+
+    expect(result.redirect).toEqual({ to: "/fr-ca/about", status: 301 });
+    expect(result.layout).toBeNull();
+    expect(resolvedVariants).toHaveLength(0);
+    expect(strictEdgeSchemaResponseSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("answers a missing default-locale page as not found", async () => {
+    const { service } = createService(undefined, {
+      kind: "not_found",
+      locale: "en-US",
+      path: "/missing",
+      reason: "missing_route",
+    });
+
+    await expect(service.getSchema("org-1", { url: "/missing" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      httpStatus: 404,
+    });
   });
 });
 
@@ -433,7 +479,7 @@ function createProjectionService(input: {
       return { defaultLocale: "en-US" };
     },
   } as unknown as TenantSettingsService;
-  const pages = { resolveByUrl: vi.fn() } as unknown as RouteService;
+  const pages = { resolveUrl: vi.fn() } as unknown as RouteService;
   const audiences = {
     getActiveMemberships: vi.fn(async () => []),
     resolveExperience: vi.fn(async () => null),

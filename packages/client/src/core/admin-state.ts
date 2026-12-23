@@ -21,6 +21,7 @@ export const ADMIN_STATE = {
     submissionsError: "/admin/forms/submissionsError",
     csv: "/admin/forms/csv",
     locales: "/admin/forms/locales",
+    defaultLocale: "/admin/forms/defaultLocale",
     /** The distribution descriptor for the form being shared (canonical/embed/popup + snippets). */
     share: "/admin/forms/share",
     /** The QR as an SVG document (text), fetched because the route answers `image/svg+xml`. */
