@@ -446,6 +446,10 @@ describe("AR-AA1 batch apply", () => {
     const { routes, draftService, storage } = app({
       task: task({ registeredAgentId: null }),
       draftService: {
+        listAllForTask: vi.fn(async () => [
+          draft({ id: LAYOUT_DRAFT, kind: "layout", status: "applied" }),
+          draft({ id: CONTENT_DRAFT, kind: "content", status: "applied" }),
+        ]),
         list: vi.fn(async () => ({
           items: [
             draft({ id: LAYOUT_DRAFT, kind: "layout", status: "applied" }),
@@ -475,6 +479,10 @@ describe("AR-AA1 batch apply", () => {
     const { routes, draftService, storage } = app({
       task: task({ registeredAgentId: null }),
       draftService: {
+        listAllForTask: vi.fn(async () => [
+          draft({ id: LAYOUT_DRAFT, kind: "layout", status: "applied" }),
+          draft({ id: CONTENT_DRAFT, kind: "content", status: "applied" }),
+        ]),
         list: vi.fn(async () => ({
           items: [
             draft({ id: LAYOUT_DRAFT, kind: "layout", status: "applied" }),
@@ -542,6 +550,9 @@ describe("AR-AA1 batch apply", () => {
         apply: vi.fn(async () => {
           throw new Error("secret storage detail: connection refused");
         }),
+        listAllForTask: vi.fn(async () => [
+          draft({ id: CONTENT_DRAFT, kind: "content", status: "applied" }),
+        ]),
         list: vi.fn(async () => ({
           items: [draft({ id: CONTENT_DRAFT, kind: "content", status: "applied" })],
           nextCursor: null,

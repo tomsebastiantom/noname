@@ -1,6 +1,6 @@
 import { LAYOUT_CATALOGUE } from "@noname/layout-defaults";
 
-const RESERVED_PREFIXES = ["/admin", "/api", "/account"] as const;
+const RESERVED_PREFIXES = ["/admin", "/api"] as const;
 
 function patternFor(declared: string): RegExp {
   return new RegExp(
@@ -14,7 +14,7 @@ function patternFor(declared: string): RegExp {
 }
 
 /**
- * Whether a tenant route path would be shadowed by the platform: the admin/API/account namespaces or a
+ * Whether a tenant route path would be shadowed by the platform: the admin/API namespaces or a
  * path reserved by the layout catalogue (login, signup, callback, shared form paths, ...). Route writes
  * enforce this for every caller, not just the page-creation composer.
  */

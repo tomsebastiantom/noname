@@ -335,6 +335,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     drafts: draftService,
     ...(pagePublisher ? { pagePublisher } : {}),
     ...(deps.tenantSettings ? { tenantSettings: deps.tenantSettings } : {}),
+    ...(deps.documentAccess ? { documentAccess: deps.documentAccess } : {}),
     killSwitches: killSwitch,
     identity,
     layoutPatchRevert:

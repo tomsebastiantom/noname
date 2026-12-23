@@ -96,16 +96,10 @@ function contentDraftLocaleIsPage(
 ): boolean {
   if (!content) return true;
   const raw = pageDraftLocale(content);
-  // Absent means the tenant's default locale. Without the settings read we cannot confirm it, so the
-  // readiness flag stays false rather than inviting a publish the publisher must refuse.
-  const effective = raw ?? defaultLocale;
-  if (!effective) return false;
-  try {
-    return canonicalRouteLocale(effective, effective) === pageLocale;
-  } catch (cause) {
-    noteSwallowed("agent.page-publish.content-locale", cause);
-    return false;
-  }
+  // Match the publisher's fallback exactly: no explicit content locale means the tenant default, or
+  // `en-US` when settings are absent (`canonicalPageAddress` resolves the same way).
+  const fallbackLocale = canonicalRouteLocale(defaultLocale, "en-US");
+  return canonicalRouteLocale(raw ?? fallbackLocale, fallbackLocale) === pageLocale;
 }
 
 function draftsReadyForPage(input: {

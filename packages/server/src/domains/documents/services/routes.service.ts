@@ -147,16 +147,19 @@ function canonicalContentRef(raw: unknown): string | null {
   return trimmed ? trimmed : null;
 }
 
-function validateRouteShape(input: {
-  path: unknown;
-  locale: unknown;
-  layoutRef: unknown;
-  contentRef: unknown;
-  translationKey?: unknown;
-  site: SiteLocaleConfig;
-}): RouteData {
+function validateRouteShape(
+  input: {
+    path: unknown;
+    locale: unknown;
+    layoutRef: unknown;
+    contentRef: unknown;
+    translationKey?: unknown;
+    site: SiteLocaleConfig;
+  },
+  options: { allowReservedPath?: boolean } = {},
+): RouteData {
   const path = canonicalRoutePath(input.path);
-  if (isReservedRoutePath(path)) {
+  if (!options.allowReservedPath && isReservedRoutePath(path)) {
     throw new ValidationError("path", "path is reserved by the platform");
   }
   const locale = canonicalRouteLocale(input.locale, input.site.defaultLocale);
@@ -460,14 +463,22 @@ export function createRoutesService(
       const existing = await requireRoute(orgId, id);
       const current = routeData(existing);
       const site = await siteLocales(orgId);
-      const data = validateRouteShape({
-        path: input.path === undefined ? current.path : input.path,
-        locale: input.locale === undefined ? current.locale : input.locale,
-        layoutRef: input.layoutRef === undefined ? current.layoutRef : input.layoutRef,
-        contentRef: input.contentRef === undefined ? current.contentRef : input.contentRef,
-        translationKey: current.translationKey,
-        site,
-      });
+      const data = validateRouteShape(
+        {
+          path: input.path === undefined ? current.path : input.path,
+          locale: input.locale === undefined ? current.locale : input.locale,
+          layoutRef: input.layoutRef === undefined ? current.layoutRef : input.layoutRef,
+          contentRef: input.contentRef === undefined ? current.contentRef : input.contentRef,
+          translationKey: current.translationKey,
+          site,
+        },
+        {
+          // Existing rows may predate the reserved rule. Only a path change can violate it; editing
+          // another field on a legacy row must continue to work.
+          allowReservedPath:
+            input.path === undefined || canonicalRoutePath(input.path) === current.path,
+        },
+      );
       await assertRouteTargets(storage, orgId, data);
       if (data.path !== current.path || data.locale !== current.locale) {
         const duplicate = await storage.findPublishedRouteByPath(orgId, data.path, data.locale);

@@ -165,6 +165,11 @@ the seeded editor account for outsider negatives. Record the exact HTTP status a
    for a viewer without the publish permissions, and false when the page publisher is not wired. If the
    tenant has a second enabled locale, test the tenant-default resolution for a content draft without an
    explicit locale in that combined locale session.
+7. **Planned locale propagates into the run.** `GET /api/agents/tasks/<taskId>` must show the canonical
+   `input.pageAddress` and `input.targetLocale` equal to the address locale. The generated content draft
+   (`GET /api/agents/drafts/<draftId>`) must either carry that same `payload.locale` or omit it when the
+   page locale is the tenant default; a different explicit locale must be rejected by the publisher. This
+   is the API-level check that the agent received the planned locale, complementing the prompt unit test.
 
 ## Observed
 

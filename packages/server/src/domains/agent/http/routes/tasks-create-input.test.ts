@@ -78,7 +78,11 @@ function builderActor() {
   };
 }
 
-function taskRoutes(create: ReturnType<typeof vi.fn>, pagePublisher?: unknown) {
+function taskRoutes(
+  create: ReturnType<typeof vi.fn>,
+  pagePublisher?: unknown,
+  documentAccess?: unknown,
+) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set(ORG_ID_KEY, "org-1");
@@ -90,6 +94,15 @@ function taskRoutes(create: ReturnType<typeof vi.fn>, pagePublisher?: unknown) {
     registryStorage: { findById: vi.fn(async () => SITE_BUILDER_AGENT) } as never,
     drafts: { rejectForTask: vi.fn() } as never,
     ...(pagePublisher ? { pagePublisher } : {}),
+    documentAccess:
+      documentAccess ??
+      ({
+        findDocumentById: vi.fn(async () => ({
+          id: "layout-1",
+          orgId: "org-1",
+          type: "layout",
+        })),
+      } as never),
   });
   routes.onError((error, c) => {
     if (error instanceof DomainError) {
@@ -318,6 +331,31 @@ describe("POST /tasks input trust boundary (AR-D1)", () => {
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({ code: "VALIDATION_ERROR" });
     expect(checkPageAddress).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses an address-free site_builder run whose target layout does not exist", async () => {
+    vi.mocked(requireActorPermission).mockResolvedValueOnce(builderActor() as never);
+    const create = vi.fn(async (_orgId: string, input: Record<string, unknown>) =>
+      createdTask(input),
+    );
+    const routes = taskRoutes(create, undefined, {
+      findDocumentById: vi.fn(async () => null),
+    });
+
+    const response = await routes.request("/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "orchestrate",
+        prompt: "Adjust this page",
+        registeredAgentId: "agent-1",
+        input: { targetLayoutDocumentId: "missing-layout" },
+      }),
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ code: "target_layout_not_found" });
     expect(create).not.toHaveBeenCalled();
   });
 });

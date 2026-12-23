@@ -110,6 +110,7 @@ function app(withDrafts = true, withSwitches = false, taskStorage?: Record<strin
       },
     })),
     list: vi.fn(async () => ({ items: [draft()], nextCursor: null })),
+    listAllForTask: vi.fn(async () => [draft()]),
     apply: vi.fn(async () => draft({ status: "applied", appliedRef: "receipt-flow" })),
     approve: vi.fn(async () => draft({ status: "approved" })),
     reject: vi.fn(async () => draft({ status: "rejected" })),
@@ -188,10 +189,7 @@ describe("draft routes", () => {
   it("resolves an open review request when the final draft is applied", async () => {
     const resolveReviewRequestsForRun = vi.fn(async () => 1);
     const { routes, draftService } = app(true, false, { resolveReviewRequestsForRun });
-    draftService.list.mockResolvedValueOnce({
-      items: [draft({ status: "applied" })],
-      nextCursor: null,
-    });
+    draftService.listAllForTask.mockResolvedValueOnce([draft({ status: "applied" })]);
     const response = await routes.request("/drafts/draft-1/apply", {
       method: "POST",
       headers: { "content-type": "application/json" },

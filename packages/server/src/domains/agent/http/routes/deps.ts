@@ -1,3 +1,4 @@
+import type { DocumentStorage } from "../../../../kernel/documents/ports";
 import type { CursorCodec } from "../../../../kernel/http/pagination";
 import type { TraceStore } from "../../../traces";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
@@ -38,6 +39,8 @@ export interface AgentRouteDeps {
   tenantSettings?: {
     get(orgId: string): Promise<{ defaultLocale?: string } | null>;
   };
+  /** Document lookup for validating a targeted editor run's existing layout. */
+  documentAccess?: Pick<DocumentStorage, "findDocumentById">;
   /**
    * Evidence audit sink for approval decisions and draft review/apply attribution. Optional in
    * tests; the route stays functional without it (the row is the system of record).

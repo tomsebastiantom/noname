@@ -307,7 +307,7 @@ describe("createRoutesService", () => {
     for (const path of [
       "/admin/settings",
       "/api/l87",
-      "/account",
+      "/account/security",
       "/login",
       "/signup",
       "/f/form",
@@ -316,6 +316,27 @@ describe("createRoutesService", () => {
         details: { field: "path" },
       });
     }
+    // `/account` itself is storefront, matching the client authority; only the catalogue's declared
+    // account pages are reserved.
+    const storefront = await routes.createRoute(ORG, { path: "/account", layoutRef: "home" });
+    expect(storefront.data.path).toBe("/account");
+  });
+
+  it("keeps editing legacy reserved-path rows without a path change, but refuses moving to a reserved path", async () => {
+    const legacy = row("legacy-route", "route", {
+      path: "/login",
+      locale: "en-US",
+      layoutRef: "home",
+      contentRef: null,
+    });
+    const { storage } = routeStorage([legacy]);
+    const routes = createRoutesService(storage);
+
+    const updated = await routes.updateRoute(ORG, "legacy-route", { layoutRef: "home" });
+    expect(updated.data.path).toBe("/login");
+    await expect(
+      routes.updateRoute(ORG, "legacy-route", { path: "/admin/other", layoutRef: "home" }),
+    ).rejects.toMatchObject({ details: { field: "path" } });
   });
 
   it("refuses a duplicate canonical path+locale across trailing-slash spellings", async () => {

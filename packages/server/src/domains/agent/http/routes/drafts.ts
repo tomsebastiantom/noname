@@ -86,8 +86,8 @@ export function registerAgentDraftRoutes(
   const resolveReviewIfTerminal = async (orgId: string, taskId: string | null): Promise<void> => {
     if (!deps.taskStorage || !taskId) return;
     try {
-      const page = await draftService.list(orgId, { taskId }, { limit: 100, position: null });
-      const terminal = page.items.every(
+      const drafts = await draftService.listAllForTask(orgId, taskId);
+      const terminal = drafts.every(
         (entry) => entry.status === "applied" || entry.status === "rejected",
       );
       if (terminal) await deps.taskStorage.resolveReviewRequestsForRun(orgId, taskId);

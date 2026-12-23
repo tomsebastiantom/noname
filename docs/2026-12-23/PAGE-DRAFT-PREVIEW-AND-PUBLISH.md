@@ -31,9 +31,10 @@ resolving the applied refs.
    migration: the run's applied layout/content drafts plus that input are the page draft.
    - Server authority: task creation passes a supplied `pageAddress` through the page publisher's
      address preflight before storing it. It canonicalizes the path/locale, rejects platform-reserved
-     paths (`/admin`, `/api`, `/account` and layout-catalogue paths such as `/login`), rejects a disabled
-     locale, and refuses an exact-locale live-route conflict. A page run without an address still cannot
-     publish; editor/update runs that do not start a page do not need one.
+     paths (`/admin`, `/api` and layout-catalogue paths such as `/login` or `/account/security`), rejects
+     a disabled locale, and refuses an exact-locale live-route conflict. A new-page `site_builder` run
+     must carry `pageAddress` at creation; targeted editor/update runs remain address-free and cannot use
+     the page publish flow. The canonical locale is also stored as `targetLocale` for the agent prompt.
    - Options: AI-generated slug; deterministic extraction; user types only. Chosen: deterministic
      extraction + manual accept/edit. OSS precedent: WordPress/Payload put the slug beside the page and
      leave it editable; URL identity stays deterministic.

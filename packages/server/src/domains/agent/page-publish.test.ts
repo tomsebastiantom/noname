@@ -494,6 +494,13 @@ describe("canPublishAgentPage", () => {
     expect(
       canPublishAgentPage({
         ...base,
+        task: task({ input: { pageAddress: { path: "/pottery", locale: "en-US" } } }),
+        drafts: [draft({ id: "layout-draft", kind: "layout" }), missingLocale],
+      }),
+    ).toBe(true);
+    expect(
+      canPublishAgentPage({
+        ...base,
         permissions: [PERMISSIONS.LAYOUT_PUBLISH, PERMISSIONS.PAGE_DRAFT_WRITE],
       }),
     ).toBe(false);
@@ -577,5 +584,12 @@ describe("canPreviewAgentPage", () => {
     expect(canPreviewAgentPage({ ...frenchBase, defaultLocale: "fr-CA" })).toBe(true);
     expect(canPreviewAgentPage({ ...frenchBase, defaultLocale: "en-US" })).toBe(false);
     expect(canPreviewAgentPage(frenchBase)).toBe(false);
+    expect(
+      canPreviewAgentPage({
+        ...base,
+        task: task({ input: { pageAddress: { path: "/pottery", locale: "en-US" } } }),
+        drafts: [draft({ id: "layout-draft", kind: "layout" }), missingLocale],
+      }),
+    ).toBe(true);
   });
 });

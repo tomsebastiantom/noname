@@ -118,6 +118,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     budget,
     drafts,
     pagePublisher,
+    documentAccess,
   } = deps;
   const now = deps.now ?? (() => new Date());
   if (!registryStorage) {
@@ -227,18 +228,33 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         pageAddress: input.pageAddress,
       });
     }
-    const targetedLayout =
-      typeof input.targetLayoutDocumentId === "string" && input.targetLayoutDocumentId.trim()
-        ? input.targetLayoutDocumentId
-        : null;
-    if (registeredAgentType === "site_builder" && pageAddress === undefined && !targetedLayout) {
-      return c.json(
-        {
-          error: "A page address is required to start a new page-building run",
-          code: "page_address_required",
-        },
-        400,
-      );
+    const targetLayoutId =
+      typeof input.targetLayoutDocumentId === "string" ? input.targetLayoutDocumentId.trim() : "";
+    if (registeredAgentType === "site_builder" && pageAddress === undefined) {
+      if (!targetLayoutId) {
+        return c.json(
+          {
+            error: "A page address is required to start a new page-building run",
+            code: "page_address_required",
+          },
+          400,
+        );
+      }
+      if (!documentAccess) {
+        throw new ServiceUnavailableError(
+          "Validating a targeted layout is not wired on this deployment",
+        );
+      }
+      const targetLayout = await documentAccess.findDocumentById(orgId, targetLayoutId);
+      if (!targetLayout || targetLayout.orgId !== orgId || targetLayout.type !== "layout") {
+        return c.json(
+          {
+            error: "The target layout does not exist for this tenant",
+            code: "target_layout_not_found",
+          },
+          400,
+        );
+      }
     }
     const audit = writeAuditFromActor({
       type: "human",

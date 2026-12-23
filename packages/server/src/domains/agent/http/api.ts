@@ -20,6 +20,7 @@ export function createAgentRoutes(deps: AgentRouteDeps & { identity: UserIdentit
     now: deps.now,
     drafts: deps.drafts,
     ...(deps.pagePublisher ? { pagePublisher: deps.pagePublisher } : {}),
+    ...(deps.documentAccess ? { documentAccess: deps.documentAccess } : {}),
     ...(deps.audit ? { audit: deps.audit } : {}),
     ...(deps.traces ? { traces: deps.traces } : {}),
     cursorCodec: deps.cursorCodec,

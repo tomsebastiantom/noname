@@ -420,12 +420,8 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     });
     // When every draft of the run is terminal, resolve its open review request.
     try {
-      const remaining = await draftService.list(
-        orgId,
-        { taskId: task.id },
-        { limit: 100, position: null },
-      );
-      const allTerminal = remaining.items.every(
+      const remaining = await draftService.listAllForTask(orgId, task.id);
+      const allTerminal = remaining.every(
         (draft) => draft.status === "applied" || draft.status === "rejected",
       );
       if (allTerminal) await taskStorage.resolveReviewRequestsForRun(orgId, task.id);
@@ -465,13 +461,9 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     );
     const starter = task.createdBy?.actorId === auth.userId;
     if (!reviewer && !starter) return c.json({ error: "Forbidden" }, 403);
-    const page = await draftService.list(
-      orgId,
-      { taskId: task.id },
-      { limit: 100, position: null },
-    );
-    const byId = new Map(page.items.map((draft) => [draft.id, draft]));
-    const requestedIds = parsedBody.data.draftIds ?? page.items.map((draft) => draft.id);
+    const items = await draftService.listAllForTask(orgId, task.id);
+    const byId = new Map(items.map((draft) => [draft.id, draft]));
+    const requestedIds = parsedBody.data.draftIds ?? items.map((draft) => draft.id);
     const draftIds = [...new Set(requestedIds)].filter((id) => byId.has(id));
     if (requestedIds.length > 0 && draftIds.length !== new Set(requestedIds).size) {
       throw new ValidationError("draftIds", "every draftId must belong to this run");
@@ -546,13 +538,9 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       );
       // A viewer with neither the review gate nor any apply permission never sees the row.
       if (!canReview) continue;
-      const page = await draftService.list(
-        orgId,
-        { taskId: task.id },
-        { limit: 100, position: null },
-      );
+      const items = await draftService.listAllForTask(orgId, task.id);
       const wanted = new Set(request.draftIds);
-      const selected = page.items.filter((draft) => wanted.has(draft.id));
+      const selected = items.filter((draft) => wanted.has(draft.id));
       const drafts = [];
       for (const draft of selected) {
         drafts.push(await reviewDraftFor(orgId, draft, auth, canReview));
