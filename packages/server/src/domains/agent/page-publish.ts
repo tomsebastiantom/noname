@@ -12,6 +12,7 @@ import {
   ServiceUnavailableError,
   ValidationError,
 } from "../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
 import { canonicalRouteLocale, canonicalRoutePath } from "../documents";
 import type { AgentDraftDTO } from "./draft/ports";
 import type { AgentTaskDTO } from "./ports";
@@ -111,7 +112,8 @@ function contentDraftLocaleIsPage(content: PageDraftLike | null, pageLocale: str
   if (!raw) return true;
   try {
     return canonicalRouteLocale(raw, raw) === pageLocale;
-  } catch {
+  } catch (cause) {
+    noteSwallowed("agent.page-publish.content-locale", cause);
     return false;
   }
 }
@@ -136,7 +138,8 @@ function draftsReadyForPage(input: {
   try {
     const pageLocale = canonicalRouteLocale(address.data.locale, "en-US");
     if (!contentDraftLocaleIsPage(selection.content, pageLocale)) return { ok: false };
-  } catch {
+  } catch (cause) {
+    noteSwallowed("agent.page-publish.readiness-locale", cause);
     return { ok: false };
   }
   return { ok: true, selection, pageLocale: canonicalRouteLocale(address.data.locale, "en-US") };
