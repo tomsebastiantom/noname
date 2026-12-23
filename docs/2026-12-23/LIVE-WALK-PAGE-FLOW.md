@@ -1,12 +1,13 @@
 # Live walk — page address, private preview and one-action publish (L87)
 
 **Execution status: PENDING — combined live-walk plan, not yet run.**
-The owner asked to batch this walk with the combined walk after the other page/routing work
-(`lane/L85`) lands and the stack is rebuilt from the merged main. Nothing in this document has been
-asserted in a browser yet; it is a scenario plan, not evidence of a passed walk.
+The owner asked to batch this walk with the combined walk after the other page/routing work (`lane/L85`)
+lands and the stack is rebuilt from the merged main. L85 is now merged (`54f2d98f`), together with the L87
+follow-up (`ce84af17`). Nothing in this document has been asserted in a browser yet; it is a scenario plan,
+not evidence of a passed walk.
 
-**Run after:** merging L87 (done at `2ef50f5e`) and L85/any other selected lanes, rebuilding the client/API
-from the merged main, and republishing the two seeded admin panels (below).
+**Run after:** rebuilding the client/API from merged main (L87 follow-up `ce84af17` over the L85 merge
+`54f2d98f`) and republishing the two seeded admin panels (below) plus L85's own seed/panel preparation.
 
 ## Accounts and hosts
 
@@ -20,16 +21,18 @@ from the merged main, and republishing the two seeded admin panels (below).
 ## Preparation already done
 
 - L87 merged into main and pushed: `2ef50f5e` (feature `b14aba4b`, review fixes `4c920d46`, `204d6906`,
-  docs `2ef50f5e`).
+  docs `2ef50f5e`); its reviewed P2 follow-up is merged at `ce84af17` on top of the L85 merge `54f2d98f`.
 - The platform-owned panels `admin_agents_create` and `admin_agents_run` were republished from the current
   seed data through the platform-admin service as preparation for this walk:
   - `admin_agents_create` id `ff9e6619-54ea-5fab-a087-6cfc6499c8b4`, revision/publishedRevision `4`.
   - `admin_agents_run` id `d8a89c12-06d5-5c1d-b28a-5bf0f2bd79d0`, revision/publishedRevision `4`.
 - No browser assertions have been run against these panels or the page flow yet.
-- **P2 follow-up pending merge:** the scenario also needs the follow-up commit that closes the review P2s
-  (tenant-default readiness, new-page address requirement, agent target locale, preview locale/content
-  scoping, all-draft enumeration and the route-domain reserved-path rule). Re-run this walk only after that
-  commit is merged and the stack is rebuilt.
+- **P2 follow-up merged:** `ce84af17` includes tenant-default readiness, the new-page address requirement
+  with target-layout validation, agent target-locale propagation, preview locale/content scoping,
+  all-draft enumeration in the review/page-flow reads, the route-domain reserved-path rule and the
+  workflow-child draft-ID fix. The stack must be rebuilt from that merged main before the walk.
+- L85's combined-walk preparation (its Languages panel/route seed and panel republish) still applies; run
+  `LIVE-WALK-LOCALE-ROUTING.md` in the same session. Check its preconditions before starting.
 
 ## Preconditions to re-check at the combined walk
 

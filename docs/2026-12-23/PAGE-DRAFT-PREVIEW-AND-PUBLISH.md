@@ -1,11 +1,10 @@
 # Page draft preview and one-action publish
 
-**Date:** 2026-12-23 · **Status:** merged into main at `2ef50f5e`; the P2 follow-up on `lane/L87-p2` has
-had its pre-merge review findings fixed and is awaiting its final merge after rebasing onto the merged
-L85 work. Focused gates and typechecks are green; full `pnpm test` is intentionally skipped at the
-owner's request; the combined live walk is deferred and planned in
+**Date:** 2026-12-23 · **Status:** L87 and its P2 follow-up are merged into main at `ce84af17` on top of
+the L85 merge (`54f2d98f`). The focused integration gates and typechecks are green; full `pnpm test` is
+intentionally skipped at the owner's request; the combined live walk is deferred and planned in
 `docs/2026-12-23/LIVE-WALK-PAGE-FLOW.md`.
-**Lane:** L87 · **Branch:** `lane/L87` (rebased onto the merged layout-contract + route-preview work)
+**Lane:** L87 · **Branch:** merged into `main` (`lane/L87`, `lane/L87-p2`)
 
 ## Context
 
@@ -106,6 +105,9 @@ resolving the applied refs.
 - The composer asks only for the address; the page's locale remains the tenant default, with no locale
   picker yet. The address locale is now projected to the agent as `targetLocale` and the locale is
   validated at creation and publish.
+- The new-page address gate runs on the HTTP new-page path (including validating a targeted layout for
+  the editor exemption); workflow-child `site_builder` creation is not yet address-invariant, though such
+  a child still cannot preview or publish without an address.
 - `runId` is carried in the otherwise generic preview session contract because a page-draft preview is a
   run-scoped proof; this is a deliberate contract choice.
 - The two seeded admin panels were republished after the merge (revision 4 each), but the browser live
