@@ -34,9 +34,9 @@ const REDIRECT_CACHE_TTL = 60;
 const REDIRECT_LOOKUP_TIMEOUT_MS = 2_000;
 
 /** What the edge answers: the stored target and status. */
-export interface EdgeRedirect {
+export interface RedirectAnswer {
   to: string;
-  status: RedirectStatus;
+  status: RedirectStatus | 302;
 }
 
 const EMPTY_MAP: RedirectMap = { rules: [] };
@@ -106,14 +106,14 @@ export async function findRedirect(
   siteId: string,
   pathname: string,
   context?: RequestContext,
-): Promise<EdgeRedirect | null> {
+): Promise<RedirectAnswer | null> {
   const rules = await cachedRules(env, siteId, context);
   if (!rules || rules.length === 0) return null;
   return matchRedirect(rules, pathname);
 }
 
 /** The answer: the configured status, the same-origin `Location`, and no browser-side permanence. */
-export function redirectResponse(match: EdgeRedirect): Response {
+export function redirectResponse(match: RedirectAnswer): Response {
   return new Response(null, {
     status: match.status,
     headers: {

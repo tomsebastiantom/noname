@@ -25,6 +25,7 @@ export interface ContentAdminEntriesFilter {
   types: readonly string[];
   status: DocumentStatus | null;
   folderId: string | null;
+  locale: string | null;
   sort: ContentAdminSort;
   direction: ContentAdminDirection;
 }
@@ -43,6 +44,7 @@ export function contentAdminEntriesFingerprint(filter: ContentAdminEntriesFilter
       types: [...new Set(filter.types)].sort(),
       status: filter.status,
       folderId: filter.folderId,
+      locale: filter.locale,
     },
     sort: `${filter.sort}:${filter.direction}`,
   });

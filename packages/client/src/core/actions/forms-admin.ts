@@ -325,8 +325,10 @@ async function loadLocales(setState: (path: string, value: unknown) => void): Pr
       tenantSettingsRouteTable.tenantSettings.response,
     );
     setState(STATE.locales, settings.locales);
+    setState(STATE.defaultLocale, settings.defaultLocale || settings.locales[0] || "en");
   } catch {
     setState(STATE.locales, []);
+    setState(STATE.defaultLocale, "en");
   }
 }
 

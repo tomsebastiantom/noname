@@ -61,6 +61,7 @@ async function fetchStorefrontSchema(
       SCHEMA_TIMEOUT_MS,
     );
     if (!res.ok) {
+      if (res.status === 404) return { kind: "missing" };
       logLine(context, {
         level: "warn",
         message: "bot schema upstream failure",
@@ -179,6 +180,16 @@ export function createStorefrontRoutes() {
       }
       if (fetched.kind === "missing") {
         return c.text("No storefront at this address", 404);
+      }
+      // Missing-locale fallback/canonicalization. The schema API is JSON, so the real HTTP redirect is
+      // assembled here for crawlers; the SPA honors the same `redirect` field before rendering.
+      if (fetched.payload.redirect) {
+        const target = new URL(fetched.payload.redirect.to, url.origin);
+        if (!target.search) target.search = url.search;
+        return redirectResponse({
+          to: `${target.pathname}${target.search}${target.hash}`,
+          status: fetched.payload.redirect.status,
+        });
       }
       const layout = fetched.payload.layout ?? null;
       const seo = extractSeoFromLayout(layout);

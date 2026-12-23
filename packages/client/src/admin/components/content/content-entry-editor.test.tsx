@@ -322,6 +322,31 @@ function tab(localeCode: string): HTMLButtonElement {
 }
 
 describe("ContentEntryEditor locale tabs, shared section and dirty guard", () => {
+  it("keeps the single locale's publication state without orphaned tab semantics", async () => {
+    api.listEnabledContentLocales.mockResolvedValue({
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+    });
+    api.getContentEntry.mockResolvedValue({
+      ...baseEntry(),
+      publication: publication([
+        locale({
+          locale: "en-US",
+          state: "draft_changes",
+          hasDraftChanges: true,
+          changedFields: ["title"],
+        }),
+      ]),
+    });
+
+    await renderHarness("en-US");
+
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
+    expect(container.textContent).toContain(LABELS.localeStateDraftChangesLabel);
+    expect(container.querySelector("#content-locale-panel")?.getAttribute("role")).toBeNull();
+    expect(titleInput().value).toBe("Hello");
+  });
+
   it("renders shared fields once, only the active locale's localizable fields, and a fallback hint", async () => {
     await renderHarness("en-US");
     expect(container.querySelectorAll("h2")).toHaveLength(2);

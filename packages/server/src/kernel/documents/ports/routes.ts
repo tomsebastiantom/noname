@@ -12,6 +12,11 @@ export interface RouteData {
   locale: string;
   layoutRef: string;
   contentRef: string | null;
+  /**
+   * Stable identity shared by locale variants of the same page. Rows written before this field
+   * existed fall back to their own document id until a translation is attached.
+   */
+  translationKey: string;
 }
 
 export type RouteDTO = Omit<DocumentDTO, "type" | "data"> & {
@@ -26,7 +31,41 @@ export interface ResolvedRoute {
   locale: string;
   layoutRef: string;
   contentRef: string | null;
+  translationKey: string;
 }
+
+export interface ResolveRouteOptions {
+  /** Signed preview override; only the edge's preview path supplies this. */
+  localeOverride?: string | null;
+  /**
+   * Whether this is a public resolution. Preview/editor turns this off so inspecting a draft never
+   * navigates away from the editor's URL.
+   */
+  redirects?: boolean;
+}
+
+export type RouteResolution =
+  | {
+      kind: "route";
+      route: ResolvedRoute;
+      locale: string;
+      path: string;
+      canonicalUrl: string;
+    }
+  | {
+      kind: "redirect";
+      to: string;
+      status: 301 | 302;
+      reason: "canonical" | "missing_locale";
+      locale: string;
+      path: string;
+    }
+  | {
+      kind: "not_found";
+      locale: string;
+      path: string;
+      reason: "missing_route";
+    };
 
 export interface CreateRouteInput {
   path: string;
@@ -34,6 +73,8 @@ export interface CreateRouteInput {
   locale?: string;
   layoutRef: string;
   contentRef?: string | null;
+  /** Omit for a new group; pass an existing route's key to create its translation variant. */
+  translationKey?: string;
 }
 
 export interface UpdateRouteInput {
@@ -48,6 +89,7 @@ export interface RouteListFilter {
   q: string | null;
   status: DocumentStatus | null;
   layoutRef: string | null;
+  locale: string | null;
 }
 
 /**
@@ -94,7 +136,7 @@ export interface RouteDocumentStore {
 export interface RouteService {
   /** Deployment codec used by the HTTP list parser; lazily resolved from env, never hardcoded. */
   codec(): CursorCodec;
-  resolveByUrl(orgId: string, url: string, locale: string): Promise<ResolvedRoute | null>;
+  resolveUrl(orgId: string, url: string, options?: ResolveRouteOptions): Promise<RouteResolution>;
   listRoutes(
     orgId: string,
     filter: RouteListFilter,

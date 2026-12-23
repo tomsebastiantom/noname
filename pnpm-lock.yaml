@@ -340,6 +340,9 @@ importers:
       '@noname/catalog':
         specifier: workspace:*
         version: link:../catalog
+      '@noname/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@noname/shared':
         specifier: workspace:*
         version: link:../shared

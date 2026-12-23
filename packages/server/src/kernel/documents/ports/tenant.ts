@@ -1,4 +1,5 @@
 import type { AgentRuntimePolicy, CommsProviderName } from "@noname/contracts";
+import type { MissingLocalePolicy } from "@noname/documents";
 import type { MediaRef } from "../refs";
 
 export interface TenantSeoConfig {
@@ -97,6 +98,8 @@ export interface TenantSettingsDTO {
   slug: string | null;
   locales: string[];
   defaultLocale: string;
+  /** Missing localized route behavior; absent on old rows means the platform default (`not_found`). */
+  missingLocalePolicy?: MissingLocalePolicy;
   seo: TenantSeoConfig;
   integrations: TenantIntegrations;
   auth: TenantAuthConfig;

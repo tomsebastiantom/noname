@@ -46,13 +46,14 @@ function storefrontWith(
   // Each test uses its own path: the real cache keeps an in-memory layer keyed by (site, path), so reusing one path
   // would let an earlier test's entry answer a later one.
   pathname = "/products",
+  schemaStatus = 200,
 ) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     // The redirect map read is a separate origin call on every storefront request (L44); this suite is about the
     // schema read, so it answers "no redirects" rather than handing the schema payload to the map parser.
     if (String(input).includes("/api/edge/redirects/"))
       return Response.json({ data: { rules: [] } });
-    return Response.json({ data });
+    return Response.json({ data }, { status: schemaStatus });
   });
   vi.stubGlobal("fetch", fetchMock);
   const app = createStorefrontRoutes();
@@ -88,6 +89,26 @@ describe("bot storefront schema (WRK-06)", () => {
 
   it("treats a success envelope without data as 'no storefront here'", async () => {
     const response = await storefrontWith(null, undefined, "/nothing-here").request;
+    expect(response.status).toBe(404);
+  });
+
+  it("answers the locale redirect instruction as a real redirect for crawlers", async () => {
+    const response = await storefrontWith(
+      {
+        ...VALID,
+        layout: null,
+        redirect: { to: "/about", status: 302 },
+      },
+      undefined,
+      "/fr-ca/missing-locale",
+    ).request;
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe("/about");
+  });
+
+  it("answers a missing edge page as 404 instead of an upstream outage", async () => {
+    const response = await storefrontWith(null, undefined, "/locale-missing", 404).request;
     expect(response.status).toBe(404);
   });
 

@@ -137,6 +137,7 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   // the route (the panel is visible to drafters so they can prepare, and the publish call is rejected without it).
   FormsAdmin: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   SiteDomainForm: { all: [PERMISSIONS.TENANT_MANAGE] },
+  SiteLocalesForm: { all: [PERMISSIONS.TENANT_MANAGE] },
   WorkflowsAdmin: { any: [PERMISSIONS.RUNTIME_DEFINE, PERMISSIONS.RUNTIME_READ] },
   // The editor is the same surface as the list — its capability is the workflow panel's, not a second rule.
   WorkflowEditorAdmin: { any: [PERMISSIONS.RUNTIME_DEFINE, PERMISSIONS.RUNTIME_READ] },
@@ -168,6 +169,7 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   agents: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },
   audiences: { all: [PERMISSIONS.TENANT_MANAGE] },
   domain: { all: [PERMISSIONS.TENANT_MANAGE] },
+  languages: { all: [PERMISSIONS.TENANT_MANAGE] },
   workflows: { all: [PERMISSIONS.RUNTIME_READ, PERMISSIONS.TENANT_MANAGE] },
   analytics: { all: [PERMISSIONS.ANALYTICS_VIEW] },
   flags: { all: [PERMISSIONS.FLAGS_WRITE] },

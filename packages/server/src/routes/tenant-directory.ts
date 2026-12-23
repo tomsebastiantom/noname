@@ -28,6 +28,8 @@ export function createTenantDirectory(options: {
   rollback: NonNullable<DirectoryDeps["rollback"]>;
   /** The site identity service, so the platform operator's domain override shares the tenant route's logic. */
   domain?: DirectoryDeps["domain"];
+  /** The locale settings service, so the platform operator's locale override shares the tenant logic. */
+  locales?: DirectoryDeps["locales"];
   purge: (input: {
     orgId: string;
     actorId: string;
@@ -42,6 +44,7 @@ export function createTenantDirectory(options: {
   const directory = createTenantDirectoryDomain({
     store,
     domain: options.domain,
+    locales: options.locales,
     verdict: (input) => options.verdict(input),
     acknowledge: (input) => options.acknowledge(input),
     rollback: (input) => options.rollback(input),

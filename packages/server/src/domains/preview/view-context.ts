@@ -81,7 +81,7 @@ export type PreviewRequestInput = {
   orgId: string | null;
   /** `?previewAudience=` — still supported for the audiences panel's "Preview storefront" link. */
   requestedAudienceKey: string | null;
-  /** `?locale=` — an explicit request wins over the session's locale. */
+  /** `?locale=` — an explicit request wins over the session's locale when the caller may preview. */
   requestedLocale: string | null;
   /** Whether this caller may preview an audience right now (server-side permission, never a client flag). */
   canPreviewAudience: boolean;
@@ -111,7 +111,9 @@ export type PreviewRequestView = PreviewViewContext & {
  *     by an editor with that capability — re-checking it against an anonymous reviewer's empty permission
  *     set would drop the audience and render a page the reviewer was not shown. That was the defect: the
  *     review page said "Audience: vip" while the render was the default.
- *   - locale: explicit `?locale=` > session > none; a malformed explicit value is `localeInvalid` (400).
+ *   - locale: explicit `?locale=` > session > none for a signed preview session or an allowed preview caller;
+ *     a request from an ordinary visitor cannot override the URL's locale. A malformed authorized value is
+ *     `localeInvalid` (400).
  *   - environment/snapshot: the session only. `live` means "resolve live rows"; the snapshot is meaningful
  *     only in `preview`, and is dropped in `live` so a snapshot id cannot leak across environments.
  */
@@ -153,7 +155,11 @@ export function resolvePreviewRequest(input: PreviewRequestInput): PreviewReques
     audienceKey = null;
   }
 
-  const requestedLocale = input.requestedLocale?.trim() || null;
+  // The public URL is the locale authority. An explicit `?locale=` is a preview tool and is only
+  // honored for a signed preview session or a caller allowed to preview; an anonymous visitor
+  // cannot mint a second spelling of a page by adding a query parameter.
+  const mayOverrideLocale = input.canPreviewAudience || Boolean(sessionView);
+  const requestedLocale = mayOverrideLocale ? input.requestedLocale?.trim() || null : null;
   const requestedCanonical = requestedLocale ? canonicalLocale(requestedLocale) : null;
   const localeInvalid = requestedLocale !== null && requestedCanonical === null;
   const locale = localeInvalid ? null : (requestedCanonical ?? canonicalLocale(context.locale));

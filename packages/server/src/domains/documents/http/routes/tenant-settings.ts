@@ -6,6 +6,7 @@ import {
   agentRuntimePolicyUpdateSchema,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
+import { checkGeneralLocaleSettingsWrite, resolveSiteLocaleConfig } from "@noname/documents";
 import type { Hono } from "hono";
 import type { TenantAuthConfig } from "../../../../kernel/documents/ports";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -112,6 +113,7 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       slug?: string | null;
       locales?: string[];
       defaultLocale?: string;
+      missingLocalePolicy?: string;
       seo?: Record<string, unknown>;
       integrations?: Record<string, string | null>;
       branding?: {
@@ -189,7 +191,15 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       }
       incomingAgentRuntimePolicy = parsed.data;
     }
-    const current = await tenantSettings.get(orgId);
+    const current = await (tenantSettings.getFresh ?? tenantSettings.get)(orgId);
+    const currentLocales = resolveSiteLocaleConfig(current);
+    const localeCheck = checkGeneralLocaleSettingsWrite(currentLocales, {
+      locales: body.locales,
+      defaultLocale: body.defaultLocale,
+      missingLocalePolicy: body.missingLocalePolicy,
+    });
+    if (!localeCheck.ok) return error(c, localeCheck.message, 400, localeCheck.code);
+    const incomingMissingPolicy = localeCheck.missingLocalePolicy;
     // Extensions are installs now; this document must not be a second writer.
     if ("extensions" in (body as Record<string, unknown>)) {
       return c.json(
@@ -212,11 +222,13 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
      * is the same stale-cache problem without a cache key to purge, and no caller performs it.
      */
     const patch = {
-      locales: body.locales ?? current.locales,
-      defaultLocale: body.defaultLocale ?? current.defaultLocale,
-      seo: (body.seo ?? current.seo) as never,
-      integrations: (body.integrations ?? current.integrations) as never,
-      extensions: current.extensions,
+      // Locales/default are owned by the dedicated endpoints and are deliberately omitted here:
+      // the store preserves them, so a stale general-settings read cannot revert a locale edit.
+      ...(incomingMissingPolicy !== undefined
+        ? { missingLocalePolicy: incomingMissingPolicy }
+        : {}),
+      ...(body.seo !== undefined ? { seo: body.seo as never } : {}),
+      ...(body.integrations !== undefined ? { integrations: body.integrations as never } : {}),
       branding: body.branding ? { ...current.branding, ...body.branding } : current.branding,
       // Merged field by field, like branding: the editor may send only what it changed.
       agentBudget: body.agentBudget

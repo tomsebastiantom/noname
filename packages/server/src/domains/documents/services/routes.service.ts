@@ -1,16 +1,29 @@
 import { randomUUID } from "node:crypto";
+import {
+  canonicalLocaleTag,
+  localePrefixOwner,
+  localeUrlPrefix,
+  localizedRouteUrl,
+  normalizeLocalizedPath,
+  parseLocalizedRoutePath,
+  resolveSiteLocaleConfig,
+  type SiteLocaleConfig,
+  stripLocalePrefix,
+} from "@noname/documents";
 import { layoutEntry, orgMayOwnLayout } from "@noname/layout-defaults";
 import type {
   CreateRouteInput,
   DocumentDTO,
   DocumentRowStore,
   ResolvedRoute,
+  ResolveRouteOptions,
   RouteCursorPosition,
   RouteData,
   RouteDocumentStore,
   RouteDTO,
   RouteListFilter,
   RouteListPageQuery,
+  RouteResolution,
   RouteService,
   TenantSettingsStore,
   UpdateRouteInput,
@@ -25,11 +38,9 @@ import {
 } from "../../../kernel/http/pagination";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { RouteEvents } from "../events";
-import { canonicalLocale } from "../shared/content-publication";
 import { isPublished } from "../shared/document-status";
 import type { SettingsReader } from "../shared/settings-reader";
 import { storageSettingsReader } from "../shared/settings-reader";
-import { DEFAULT_DEFAULT_LOCALE } from "./constants";
 
 /** RouteStores: the shared row store, the indexed route lookup and tenant locale settings. */
 type RouteStores = DocumentRowStore &
@@ -44,11 +55,7 @@ type RouteStores = DocumentRowStore &
  * because the edge passes arbitrary request URLs through it.
  */
 export function normalizeRoutePath(url: string): string {
-  if (!url || url === "/") return "/";
-  const path = url.startsWith("/") ? url : `/${url}`;
-  // Collapse duplicate slashes here too: this is the one spelling used by both writes (through
-  // canonicalRoutePath) and `/routes/resolve` lookups, so `/a//b` cannot miss a stored `/a/b`.
-  return path.replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
+  return normalizeLocalizedPath(url);
 }
 
 /** The raw path part of a URL-shaped string, before WHATWG URL dot-segment normalization. */
@@ -118,13 +125,7 @@ export function canonicalRoutePath(raw: unknown): string {
 /** Canonical BCP 47 locale (the same spelling the edge resolves), or the tenant's default locale when omitted. */
 export function canonicalRouteLocale(raw: unknown, fallback: string): string {
   const candidate = typeof raw === "string" && raw.trim() ? raw.trim() : fallback;
-  let canonical: string | undefined;
-  try {
-    canonical = Intl.getCanonicalLocales(candidate)[0];
-  } catch (cause) {
-    noteSwallowed("documents.route-locale", cause);
-    canonical = undefined;
-  }
+  const canonical = canonicalLocaleTag(candidate);
   if (!canonical) throw new ValidationError("locale", `'${candidate}' is not a valid locale`);
   return canonical;
 }
@@ -150,13 +151,33 @@ function validateRouteShape(input: {
   locale: unknown;
   layoutRef: unknown;
   contentRef: unknown;
-  defaultLocale: string;
+  translationKey?: unknown;
+  site: SiteLocaleConfig;
 }): RouteData {
+  const path = canonicalRoutePath(input.path);
+  const locale = canonicalRouteLocale(input.locale, input.site.defaultLocale);
+  if (!input.site.locales.includes(locale)) {
+    throw new ValidationError("locale", `locale '${locale}' is not enabled for this tenant`);
+  }
+  // A route stores its path within the locale. The URL prefix is never typed or stored, for either
+  // the default locale or a non-default one: an enabled locale's prefix would make the route
+  // unreachable (or double-prefixed).
+  const conflict = localePrefixOwner(path, input.site.locales);
+  if (conflict) {
+    throw new ValidationError(
+      "path",
+      `path must be relative to the locale — '/${localeUrlPrefix(conflict)}' is a reserved locale prefix`,
+    );
+  }
   return {
-    path: canonicalRoutePath(input.path),
-    locale: canonicalRouteLocale(input.locale, input.defaultLocale),
+    path,
+    locale,
     layoutRef: canonicalLayoutRef(input.layoutRef),
     contentRef: canonicalContentRef(input.contentRef),
+    translationKey:
+      typeof input.translationKey === "string" && input.translationKey.trim()
+        ? input.translationKey.trim()
+        : randomUUID(),
   };
 }
 
@@ -231,6 +252,10 @@ function routeData(row: DocumentDTO): RouteData {
     locale: data.locale,
     layoutRef: data.layoutRef,
     contentRef: typeof data.contentRef === "string" ? data.contentRef : null,
+    translationKey:
+      typeof data.translationKey === "string" && data.translationKey.trim()
+        ? data.translationKey
+        : row.id,
   };
 }
 
@@ -247,7 +272,12 @@ export const ROUTE_LIST_CURSOR_KIND = "documents.routes.list";
  */
 export function routeListFingerprint(filter: RouteListFilter): string {
   return pageCursorFingerprint({
-    filters: { q: filter.q, status: filter.status, layoutRef: filter.layoutRef },
+    filters: {
+      q: filter.q,
+      status: filter.status,
+      layoutRef: filter.layoutRef,
+      locale: filter.locale,
+    },
     sort: "updatedAt:desc,id:desc",
   });
 }
@@ -273,6 +303,7 @@ function toResolvedRoute(row: DocumentDTO): ResolvedRoute {
     locale: data.locale,
     layoutRef: data.layoutRef,
     contentRef: data.contentRef,
+    translationKey: data.translationKey,
   };
 }
 
@@ -287,9 +318,9 @@ export function createRoutesService(
     return processCodec;
   };
 
-  async function defaultLocale(orgId: string): Promise<string> {
+  async function siteLocales(orgId: string): Promise<SiteLocaleConfig> {
     const settings = await readSettings(orgId);
-    return settings?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;
+    return resolveSiteLocaleConfig(settings ?? {});
   }
 
   async function requireRoute(orgId: string, id: string): Promise<DocumentDTO> {
@@ -303,18 +334,64 @@ export function createRoutesService(
   return {
     codec: resolveCodec,
 
-    async resolveByUrl(orgId, url, locale) {
+    async resolveUrl(orgId, url, options: ResolveRouteOptions = {}): Promise<RouteResolution> {
+      const site = await siteLocales(orgId);
       // URL normalization would turn `/a/../b` into `/b`; dot-segment input is not a route.
-      if (hasDotSegmentPath(url)) return null;
-      const path = routePathFromUrl(url);
-      const fallback = canonicalRouteLocale(undefined, await defaultLocale(orgId));
-      // A malformed request locale is not a route identity; the tenant default is the only safe lookup.
-      const requested = canonicalLocale(locale) ?? fallback;
-      let row = await storage.findPublishedRouteByPath(orgId, path, requested);
-      if (!row && requested !== fallback) {
-        row = await storage.findPublishedRouteByPath(orgId, path, fallback);
+      if (hasDotSegmentPath(url)) {
+        const path = routePathFromUrl(url);
+        return { kind: "not_found", locale: site.defaultLocale, path, reason: "missing_route" };
       }
-      return row ? toResolvedRoute(row) : null;
+      const rawPath = rawPathOf(url);
+      const parsed = parseLocalizedRoutePath(rawPath, {
+        locales: site.locales,
+        defaultLocale: site.defaultLocale,
+      });
+      const override = canonicalLocaleTag(options.localeOverride);
+      const locale = override ?? parsed.locale;
+      let path = parsed.path;
+      if (override) {
+        // Preview may name a locale that is no longer enabled. Strip that locale's prefix explicitly,
+        // otherwise its canonical URL would be looked up as a path under the default locale.
+        path = stripLocalePrefix(rawPath, override) ?? parsed.path;
+      }
+      const redirects = options.redirects !== false && !override;
+      const row = await storage.findPublishedRouteByPath(orgId, path, locale);
+      const canonicalUrl = localizedRouteUrl(path, locale, site.defaultLocale);
+
+      if (row) {
+        if (redirects && parsed.needsCanonicalRedirect) {
+          return {
+            kind: "redirect",
+            to: parsed.canonicalPath,
+            status: 301,
+            reason: "canonical",
+            locale,
+            path,
+          };
+        }
+        return {
+          kind: "route",
+          route: toResolvedRoute(row),
+          locale,
+          path,
+          canonicalUrl,
+        };
+      }
+
+      if (redirects && locale !== site.defaultLocale && site.missingLocalePolicy === "redirect") {
+        const fallback = await storage.findPublishedRouteByPath(orgId, path, site.defaultLocale);
+        if (fallback) {
+          return {
+            kind: "redirect",
+            to: localizedRouteUrl(path, site.defaultLocale, site.defaultLocale),
+            status: 302,
+            reason: "missing_locale",
+            locale,
+            path,
+          };
+        }
+      }
+      return { kind: "not_found", locale, path, reason: "missing_route" };
     },
 
     async listRoutes(orgId, filter, page: RouteListPageQuery) {
@@ -339,12 +416,14 @@ export function createRoutesService(
     },
 
     async createRoute(orgId, input: CreateRouteInput) {
+      const site = await siteLocales(orgId);
       const data = validateRouteShape({
         path: input.path,
         locale: input.locale,
         layoutRef: input.layoutRef,
         contentRef: input.contentRef,
-        defaultLocale: await defaultLocale(orgId),
+        translationKey: input.translationKey,
+        site,
       });
       await assertRouteTargets(storage, orgId, data);
       const duplicate = await storage.findPublishedRouteByPath(orgId, data.path, data.locale);
@@ -376,12 +455,14 @@ export function createRoutesService(
     async updateRoute(orgId, id, input: UpdateRouteInput) {
       const existing = await requireRoute(orgId, id);
       const current = routeData(existing);
+      const site = await siteLocales(orgId);
       const data = validateRouteShape({
         path: input.path === undefined ? current.path : input.path,
         locale: input.locale === undefined ? current.locale : input.locale,
         layoutRef: input.layoutRef === undefined ? current.layoutRef : input.layoutRef,
         contentRef: input.contentRef === undefined ? current.contentRef : input.contentRef,
-        defaultLocale: await defaultLocale(orgId),
+        translationKey: current.translationKey,
+        site,
       });
       await assertRouteTargets(storage, orgId, data);
       if (data.path !== current.path || data.locale !== current.locale) {

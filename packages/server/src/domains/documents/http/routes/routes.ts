@@ -25,6 +25,7 @@ interface RouteBody {
   locale?: unknown;
   layoutRef?: unknown;
   contentRef?: unknown;
+  translationKey?: unknown;
 }
 
 const optionalString = (value: unknown): string | undefined =>
@@ -59,11 +60,12 @@ export function registerRouteRoutes(routes: Hono, deps: DocumentsRouteDeps): voi
   routes.get("/routes/resolve", async (c) => {
     const orgId = getOrgId(c);
     const path = c.req.query("path");
-    const locale = c.req.query("locale") || "en-US";
     if (!path) return c.json({ error: "missing ?path=" }, 400);
-    const route = await routeService.resolveByUrl(orgId, path, locale);
-    return route
-      ? ok(c, parseWire(routeRouteTable.resolve.response, route, "resolved route"))
+    // The URL prefix is the locale authority for a public-style lookup. Only the signed preview
+    // session may supply an override, and that goes through the edge schema, not this query.
+    const resolved = await routeService.resolveUrl(orgId, path, { redirects: false });
+    return resolved.kind === "route"
+      ? ok(c, parseWire(routeRouteTable.resolve.response, resolved.route, "resolved route"))
       : notFound(c);
   });
 
@@ -89,6 +91,7 @@ export function registerRouteRoutes(routes: Hono, deps: DocumentsRouteDeps): voi
         q: parsed.data.q ?? null,
         status: parsed.data.status ?? null,
         layoutRef: parsed.data.layoutRef ?? null,
+        locale: parsed.data.locale ?? null,
       };
       const request = parsePageRequest<RouteCursorPosition>(c, {
         codec: routeService.codec(),
@@ -135,6 +138,7 @@ export function registerRouteRoutes(routes: Hono, deps: DocumentsRouteDeps): voi
         body.contentRef === null || typeof body.contentRef === "string"
           ? body.contentRef
           : undefined,
+      translationKey: optionalString(body.translationKey),
     });
     return created(c, parseWire(routeRouteTable.create.response, route, "route"));
   });

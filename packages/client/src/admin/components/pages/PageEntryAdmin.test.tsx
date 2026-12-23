@@ -1,4 +1,11 @@
 // @vitest-environment happy-dom
+
+import {
+  type ComponentRegistry,
+  createStateStore,
+  JSONUIProvider,
+  type SetState,
+} from "@json-render/react";
 import { adminRoutesSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -7,6 +14,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   listRoutesPage: vi.fn(),
   savePreviewSession: vi.fn(),
+  listEnabledContentLocales: vi.fn(),
+  siteLocaleData: {
+    loadSiteLocales: vi.fn(),
+    saveSiteLocales: vi.fn(),
+    previewDefaultLocale: vi.fn(),
+    migrateDefaultLocale: vi.fn(),
+  },
 }));
 
 vi.mock("../../../auth/admin-access", async (importOriginal) => {
@@ -31,6 +45,14 @@ vi.mock("../../../data/preview-session", () => ({
   savePreviewSession: hoisted.savePreviewSession,
 }));
 
+vi.mock("../../../documents/content-entries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../documents/content-entries")>();
+  return { ...actual, listEnabledContentLocales: hoisted.listEnabledContentLocales };
+});
+
+vi.mock("../../../documents/site-locales", () => hoisted.siteLocaleData);
+
+import { handlers } from "../../../platform/handlers";
 import { PageEntryAdmin } from "./PageEntryAdmin";
 
 type PanelLabels = Parameters<typeof PageEntryAdmin>[0]["props"];
@@ -57,7 +79,7 @@ const ROUTE = {
   snapshotId: null,
   status: "published",
   baseVersion: null,
-  data: { path: "/about", locale: "en-US", layoutRef: "home", contentRef: null },
+  data: { path: "/about", locale: "fr-CA", layoutRef: "home", contentRef: null },
   meta: {},
   collectionId: null,
   createdAt: "2026-12-22T00:00:00.000Z",
@@ -66,6 +88,7 @@ const ROUTE = {
 
 let container: HTMLDivElement;
 let root: Root;
+let store: ReturnType<typeof createStateStore>;
 let openSpy: ReturnType<typeof vi.spyOn>;
 const openedTab = {
   opener: {} as Window | null,
@@ -79,8 +102,18 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  store = createStateStore({});
   hoisted.listRoutesPage.mockReset().mockResolvedValue({ items: [ROUTE], nextCursor: null });
   hoisted.savePreviewSession.mockReset().mockResolvedValue(undefined);
+  hoisted.listEnabledContentLocales.mockReset().mockResolvedValue({
+    locales: ["en-US", "fr-CA"],
+    defaultLocale: "en-US",
+  });
+  hoisted.siteLocaleData.loadSiteLocales.mockReset().mockResolvedValue({
+    locales: ["en-US", "fr-CA"],
+    defaultLocale: "en-US",
+    missingLocalePolicy: "not_found",
+  });
   openedTab.location.href = "";
   openedTab.close.mockReset();
   openSpy = vi.spyOn(window, "open").mockReturnValue(openedTab as unknown as Window);
@@ -101,14 +134,24 @@ async function settle(): Promise<void> {
 }
 
 async function renderRoutes(): Promise<HTMLButtonElement> {
+  const actionHandlers = handlers(
+    () => store.set.bind(store) as unknown as SetState,
+    () => store.getSnapshot(),
+  );
   await act(async () => {
-    root.render(<PageEntryAdmin props={LABELS} emit={() => undefined} />);
+    root.render(
+      <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
+        <PageEntryAdmin props={LABELS} emit={() => undefined} />
+      </JSONUIProvider>,
+    );
+    await settle();
   });
-  await settle();
   const button = [...container.querySelectorAll("button")].find(
     (candidate) => candidate.textContent === LABELS.previewLabel,
   );
   if (!button) throw new Error("route preview button not rendered");
+  for (let attempt = 0; attempt < 20 && button.disabled; attempt += 1) await settle();
+  expect(button.disabled).toBe(false);
   return button;
 }
 
@@ -131,9 +174,9 @@ describe("PageEntryAdmin route preview", () => {
       environment: "live",
       snapshotId: null,
       audienceKey: null,
-      locale: "en-US",
+      locale: "fr-CA",
     });
-    expect(openedTab.location.href).toBe("/about?edit=true");
+    expect(openedTab.location.href).toBe("/fr-ca/about?edit=true");
   });
 
   it("closes the spare tab and shows the failure when the preview session cannot be minted", async () => {

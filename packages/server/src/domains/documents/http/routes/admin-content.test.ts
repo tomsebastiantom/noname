@@ -65,6 +65,7 @@ describe("GET /api/admin/content/entries", () => {
         types: [],
         status: null,
         folderId: null,
+        locale: null,
         sort: "updatedAt",
         direction: "desc",
       },
@@ -86,7 +87,7 @@ describe("GET /api/admin/content/entries", () => {
     ]);
     const app = testApp(store);
     const res = await app.request(
-      `/api/admin/content/entries?q=shoe&type=page,product&type=product&status=published&folder=${FOLDER}&sort=type&direction=asc&limit=250`,
+      `/api/admin/content/entries?q=shoe&type=page,product&type=product&status=published&folder=${FOLDER}&locale=fr-CA&sort=type&direction=asc&limit=250`,
       { headers: authHeaders() },
     );
     expect(res.status).toBe(200);
@@ -95,6 +96,7 @@ describe("GET /api/admin/content/entries", () => {
       types: ["page", "product"],
       status: "published",
       folderId: FOLDER,
+      locale: "fr-CA",
       sort: "type",
       direction: "asc",
     });

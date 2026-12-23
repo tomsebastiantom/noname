@@ -54,7 +54,7 @@ import {
 } from "../shared/content-publication";
 import { contentSearchMeta } from "../shared/content-search-meta";
 import { extractCollectionFromBody } from "../shared/document-collection";
-import { pickLocalizedValue, resolveTenantLocales } from "../shared/locale";
+import { baseLocaleOf, pickLocalizedValue, resolveTenantLocales } from "../shared/locale";
 import { resolveRichTextFieldValue } from "../shared/richtext-field-resolve";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
 import {
@@ -784,10 +784,13 @@ export function createContentService(
         const slices = await storage.listContentPublications(orgId, [id]);
         const requested = canonicalLocale(locale) ?? locale;
         const publishedDefault = canonicalLocale(defaultLocale) ?? defaultLocale;
+        const requestedBase = baseLocaleOf(requested);
         const canServe = slices.some(
           (slice) =>
             slice.scope === "locale" &&
             ((canonicalLocale(slice.locale) ?? slice.locale) === requested ||
+              (requestedBase !== null &&
+                (canonicalLocale(slice.locale) ?? slice.locale) === requestedBase) ||
               (canonicalLocale(slice.locale) ?? slice.locale) === publishedDefault),
         );
         if (!canServe) return null;

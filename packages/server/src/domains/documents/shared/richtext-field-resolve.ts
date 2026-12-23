@@ -6,7 +6,7 @@ import {
 } from "@noname/documents";
 import type { AssetDTO, RefsReader, TenantSettingsStore } from "../../../kernel/documents/ports";
 import { resolveDocumentRefs } from "../../../kernel/documents/refs/resolve";
-import { DEFAULT_DEFAULT_LOCALE } from "../services/constants";
+import { DEFAULT_DEFAULT_LOCALE } from "../tenant/locale-defaults";
 import { type SettingsReader, storageSettingsReader } from "./settings-reader";
 
 type GetAsset = (orgId: string, documentId: string) => Promise<AssetDTO | null>;

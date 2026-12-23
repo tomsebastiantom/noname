@@ -1,4 +1,9 @@
 import {
+  baseLocaleOf,
+  DEFAULT_MISSING_LOCALE_POLICY,
+  type MissingLocalePolicy,
+} from "@noname/documents";
+import {
   and,
   asc,
   desc,
@@ -56,7 +61,8 @@ import {
   documentVersions,
 } from "../schema";
 import { composePublishedBlobs } from "../shared/content-publication";
-import { normalizeAuthConfig } from "../tenant/auth-config";
+import { DEFAULT_TENANT_AUTH, normalizeAuthConfig } from "../tenant/auth-config";
+import { DEFAULT_DEFAULT_LOCALE, DEFAULT_LOCALES } from "../tenant/locale-defaults";
 import { isAdminRegistryDocumentType } from "../validation/document-type-rules";
 import {
   refreshContentAdminProjection,
@@ -92,11 +98,25 @@ export function mergeTenantSettingsData(
   return {
     // Omitted by every writer except the site-domain service → keep the stored slug.
     slug: data.slug === undefined ? existingSlug : data.slug,
-    locales: data.locales,
-    defaultLocale: data.defaultLocale,
-    seo: data.seo,
-    integrations: data.integrations,
-    auth: data.auth,
+    // Locale-owned fields are omitted by unrelated writers; the locale service is the only writer
+    // that sends them, so a stale read cannot revert a concurrent locale edit.
+    locales: data.locales ?? (existingData.locales as string[] | undefined) ?? [...DEFAULT_LOCALES],
+    defaultLocale:
+      data.defaultLocale ??
+      (existingData.defaultLocale as string | undefined) ??
+      DEFAULT_DEFAULT_LOCALE,
+    // Omitted by unrelated writers; an explicit value (the locale settings form) wins.
+    missingLocalePolicy:
+      data.missingLocalePolicy ??
+      (existingData.missingLocalePolicy as MissingLocalePolicy | undefined) ??
+      DEFAULT_MISSING_LOCALE_POLICY,
+    seo: data.seo ?? (existingData.seo as TenantSettingsDTO["seo"] | undefined) ?? {},
+    integrations:
+      data.integrations ??
+      (existingData.integrations as TenantSettingsDTO["integrations"] | undefined) ??
+      {},
+    auth: data.auth ??
+      (existingData.auth as TenantSettingsDTO["auth"] | undefined) ?? { ...DEFAULT_TENANT_AUTH },
     branding: data.branding ?? existingData.branding ?? {},
     // Omitted preserves the stored policy, like every other settings field (SRV-EX-09).
     agentBudget: data.agentBudget ?? existingData.agentBudget ?? null,
@@ -507,7 +527,9 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       // same transaction as the first publish, and the joined slices are the actual live values.
       const sharedSlice = alias(documentPublications, "shared_slice");
       const localeSlice = alias(documentPublications, "locale_slice");
+      const baseSlice = alias(documentPublications, "base_slice");
       const defaultSlice = alias(documentPublications, "default_slice");
+      const baseLocale = baseLocaleOf(filters.locale);
       const conditions = [
         eq(documents.orgId, filters.orgId),
         eq(documents.type, filters.type),
@@ -516,8 +538,12 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         eq(documents.environment, "live"),
       ];
       // An entry published only in some other locale must not be served here with its required
-      // localized fields missing: it needs a published slice for the requested locale or the default.
-      conditions.push(or(isNotNull(localeSlice.id), isNotNull(defaultSlice.id)) ?? sql`false`);
+      // localized fields missing: it needs a slice for the requested locale, its same-language
+      // parent, or the tenant default.
+      conditions.push(
+        or(isNotNull(localeSlice.id), isNotNull(baseSlice.id), isNotNull(defaultSlice.id)) ??
+          sql`false`,
+      );
       if (filters.collectionId) {
         conditions.push(eq(documents.collectionId, filters.collectionId));
       }
@@ -526,7 +552,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         const pattern = `%${query.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
         const searchPredicates = filters.searchFields.map((field) =>
           field.isLocalizable
-            ? sql`(coalesce(${localeSlice.data} ->> ${field.key}, ${defaultSlice.data} ->> ${field.key})) ILIKE ${pattern} ESCAPE '\\'`
+            ? sql`(coalesce(${localeSlice.data} ->> ${field.key}, ${baseSlice.data} ->> ${field.key}, ${defaultSlice.data} ->> ${field.key})) ILIKE ${pattern} ESCAPE '\\'`
             : sql`(${sharedSlice.data} ->> ${field.key}) ILIKE ${pattern} ESCAPE '\\'`,
         );
         conditions.push(or(...searchPredicates) ?? sql`false`);
@@ -543,6 +569,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
           id: documents.id,
           shared: sharedSlice.data,
           locale: localeSlice.data,
+          base: baseSlice.data,
           fallback: defaultSlice.data,
           cursorCreatedAt: sql<string>`to_char(${documents.created_at}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
         })
@@ -573,6 +600,15 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
             eq(defaultSlice.locale, filters.defaultLocale),
           ),
         )
+        .leftJoin(
+          baseSlice,
+          and(
+            eq(baseSlice.documentId, documents.id),
+            eq(baseSlice.orgId, filters.orgId),
+            eq(baseSlice.scope, "locale"),
+            eq(baseSlice.locale, baseLocale ?? ""),
+          ),
+        )
         .where(and(...conditions))
         .orderBy(desc(documents.created_at), asc(documents.id))
         .limit(limit);
@@ -583,6 +619,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
           data: composePublishedBlobs(filters.fields, {
             shared: (row.shared ?? null) as Record<string, unknown> | null,
             locale: (row.locale ?? null) as Record<string, unknown> | null,
+            parent: (row.base ?? null) as Record<string, unknown> | null,
             fallback: (row.fallback ?? null) as Record<string, unknown> | null,
           }),
         }),
@@ -600,6 +637,30 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
           ),
         );
       return rows.map(mapPublication);
+    },
+    async countPublishedContentByLocale(orgId, locale) {
+      const [row] = await db
+        .select({
+          count: sql<number>`count(distinct ${documentPublications.documentId})::int`,
+        })
+        .from(documentPublications)
+        .innerJoin(
+          documents,
+          and(
+            eq(documents.id, documentPublications.documentId),
+            eq(documents.orgId, documentPublications.orgId),
+          ),
+        )
+        .where(
+          and(
+            eq(documentPublications.orgId, orgId),
+            eq(documentPublications.scope, "locale"),
+            eq(documentPublications.locale, locale),
+            eq(documents.environment, "live"),
+            eq(documents.status, "published"),
+          ),
+        );
+      return row?.count ?? 0;
     },
     async publishContentLocales(input: ContentPublicationWrite) {
       return db.transaction(async (tx) => {
@@ -931,6 +992,9 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       if (filter.status) conditions.push(eq(documents.status, filter.status));
       if (filter.layoutRef) {
         conditions.push(sql`${documents.data}->>'layoutRef' = ${filter.layoutRef}`);
+      }
+      if (filter.locale) {
+        conditions.push(sql`${documents.data}->>'locale' = ${filter.locale}`);
       }
       if (filter.q) {
         const pattern = `%${filter.q.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
@@ -1536,8 +1600,11 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
     id: row.id,
     orgId: row.orgId,
     slug: typeof data.slug === "string" && data.slug.trim() !== "" ? data.slug.trim() : null,
-    locales: (data.locales as string[]) ?? ["en-US"],
-    defaultLocale: (data.defaultLocale as string) ?? "en-US",
+    locales: (data.locales as string[]) ?? [...DEFAULT_LOCALES],
+    defaultLocale: (data.defaultLocale as string) ?? DEFAULT_DEFAULT_LOCALE,
+    missingLocalePolicy:
+      (data.missingLocalePolicy as MissingLocalePolicy | undefined) ??
+      DEFAULT_MISSING_LOCALE_POLICY,
     seo: {
       metaTitleTemplate: seo.metaTitleTemplate as string | undefined,
       metaDescription: seo.metaDescription as string | undefined,

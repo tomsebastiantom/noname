@@ -51,7 +51,9 @@ function resolves(fromFile: string, specifier: string): boolean {
   ];
   return candidates.some((candidate) => {
     try {
-      return statSync(candidate).isFile();
+      // `throwIfNoEntry` avoids an exception for every missing candidate on Windows, where the original
+      // `statSync` + catch loop took longer than the test timeout (the guard itself never failed).
+      return statSync(candidate, { throwIfNoEntry: false })?.isFile() === true;
     } catch {
       return false;
     }
@@ -75,5 +77,5 @@ describe("test files import paths that exist", () => {
 
     // A real finding, not a style rule: this is how a type-only import survived pointing at nothing.
     expect(broken).toEqual([]);
-  });
+  }, 60_000);
 });

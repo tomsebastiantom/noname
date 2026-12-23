@@ -100,7 +100,13 @@ describe("admin content entries client wire", () => {
     );
     const controller = new AbortController();
     const page = await listContentEntriesPage(
-      { q: "shoe", types: ["page", "product"], limit: 25, cursor: "pc1.test.cursor" },
+      {
+        q: "shoe",
+        types: ["page", "product"],
+        locale: "fr-CA",
+        limit: 25,
+        cursor: "pc1.test.cursor",
+      },
       { signal: controller.signal },
     );
     expect(page).toEqual({ items: [ENTRY], nextCursor: "pc1.test.next" });
@@ -110,6 +116,7 @@ describe("admin content entries client wire", () => {
     const search = params(calls[0]?.url ?? "");
     expect(search.get("q")).toBe("shoe");
     expect(search.get("type")).toBe("page,product");
+    expect(search.get("locale")).toBe("fr-CA");
     expect(search.get("limit")).toBe("25");
     expect(search.get("cursor")).toBe("pc1.test.cursor");
   });

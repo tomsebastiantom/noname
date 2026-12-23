@@ -131,7 +131,6 @@ describe("preview axes and session", () => {
     expect(revisionOptions(labels).map((option) => option.value)).toEqual(["preview", "live"]);
     expect(localeOptions(["fr", "de"], "en", labels).map((option) => option.value)).toEqual([
       "",
-      "en",
       "fr",
       "de",
     ]);

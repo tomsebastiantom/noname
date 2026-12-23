@@ -3,8 +3,35 @@ import type { TenantSettingsAudit } from "./tenant-settings-store";
 
 export type TenantSettingsUpsert = Omit<
   TenantSettingsDTO,
-  "id" | "orgId" | "publishableKey" | "branding" | "extensions" | "slug"
+  | "id"
+  | "orgId"
+  | "publishableKey"
+  | "branding"
+  | "extensions"
+  | "slug"
+  | "locales"
+  | "defaultLocale"
+  | "missingLocalePolicy"
+  | "seo"
+  | "integrations"
+  | "auth"
 > & {
+  /**
+   * Omitted by every writer except the locale settings service. The store preserves the stored value,
+   * so a general settings write that read the row before a concurrent locale edit cannot revert it.
+   */
+  locales?: string[];
+  defaultLocale?: string;
+  /**
+   * Omitted by unrelated writers so the stored policy is preserved. Writes through the locale or
+   * general settings endpoints still validate the vocabulary before it reaches the store.
+   */
+  missingLocalePolicy?: TenantSettingsDTO["missingLocalePolicy"];
+  /** Omitted by the locale settings service; the store preserves the stored search/analytics configs. */
+  seo?: TenantSettingsDTO["seo"];
+  integrations?: TenantSettingsDTO["integrations"];
+  /** Omitted by the locale settings service; the store preserves the stored auth config. */
+  auth?: TenantSettingsDTO["auth"];
   /**
    * Omitted by every writer except the site-domain service.
    *

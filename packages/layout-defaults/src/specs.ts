@@ -35,6 +35,7 @@ import {
   scopeAdminLabels,
   sessionReplayAdminLabels,
   siteDomainLabels,
+  siteLocalesLabels,
   tracesAdminLabels,
   usersAdminLabels,
   visualEditorShellLabels,
@@ -854,6 +855,18 @@ export const adminSiteDomainSpec = adminPanelSpec(["siteDomain"], {
   siteDomain: {
     type: "SiteDomainForm",
     props: panelProps({}, siteDomainLabels.title, siteDomainLabels.description, siteDomainLabels),
+  },
+});
+
+export const adminSiteLocalesSpec = adminPanelSpec(["siteLocales"], {
+  siteLocales: {
+    type: "SiteLocalesForm",
+    props: panelProps(
+      {},
+      siteLocalesLabels.title,
+      siteLocalesLabels.description,
+      siteLocalesLabels,
+    ),
   },
 });
 

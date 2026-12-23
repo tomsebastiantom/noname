@@ -1,17 +1,22 @@
-import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import {
   type PurgeStateDto,
   siteDomainChangeSchema,
   siteDomainSchema,
+  siteLocaleMigrationPreviewQuerySchema,
+  siteLocaleMigrationPreviewSchema,
+  siteLocaleMigrationRequestSchema,
+  siteLocaleSettingsDtoSchema,
+  siteLocaleSettingsUpdateSchema,
   tenantPurgeRouteTable,
 } from "@noname/contracts";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { requirePlatformOperator } from "../../auth/http/middleware";
-import type { TenantDirectoryService, TenantSiteDomainPort } from "../ports";
+import type { OrgLocaleSettingsPort, TenantDirectoryService, TenantSiteDomainPort } from "../ports";
 import { PROVISIONING_STATES } from "../provisioning/schema";
 import { TENANT_STATUSES } from "../schema";
 
@@ -64,6 +69,8 @@ export interface TenantDirectoryRouteDeps {
   }) => Promise<{ recorded: true }>;
   /** The tenant's public site identity, for the platform operator's override. */
   domain?: TenantSiteDomainPort;
+  /** The tenant's locale registry and default-locale migration, for the platform operator's override. */
+  locales?: OrgLocaleSettingsPort;
 }
 
 /**
@@ -81,6 +88,23 @@ export function createTenantDirectoryRoutes(
   deps: TenantDirectoryRouteDeps = {},
 ) {
   const routes = new Hono();
+
+  async function localeTarget(
+    c: Context,
+    permission: PermissionKey,
+  ): Promise<{ orgId: string; locales: OrgLocaleSettingsPort } | Response> {
+    const operator = await requirePlatformOperator(c);
+    if (operator instanceof Response) return operator;
+    if (!operator.permissions.includes(permission)) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    if (!deps.locales) return c.json({ error: "Site locales are not configured" }, 503);
+    const orgId = c.req.param("orgId");
+    if (!orgId) return c.json({ error: "Unknown tenant" }, 404);
+    const entry = await directory.get(orgId);
+    if (!entry || entry.status === "deleted") return c.json({ error: "Unknown tenant" }, 404);
+    return { orgId, locales: deps.locales };
+  }
 
   routes.get("/", async (c) => {
     const operator = await requirePlatformOperator(c);
@@ -304,6 +328,70 @@ export function createTenantDirectoryRoutes(
       via: "platform",
     });
     return ok(c, parseWire(siteDomainSchema, changed.domain, "site domain"));
+  });
+
+  routes.get("/:orgId/locales", async (c) => {
+    const target = await localeTarget(c, PERMISSIONS.RELEASES_PLATFORM_READ);
+    if (target instanceof Response) return target;
+    return ok(
+      c,
+      parseWire(
+        siteLocaleSettingsDtoSchema,
+        await target.locales.read(target.orgId),
+        "site locales",
+      ),
+    );
+  });
+
+  routes.put("/:orgId/locales", async (c) => {
+    const target = await localeTarget(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
+    if (target instanceof Response) return target;
+    const parsed = siteLocaleSettingsUpdateSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: "Invalid locale settings", details: parsed.error.flatten() }, 400);
+    }
+    return ok(
+      c,
+      parseWire(
+        siteLocaleSettingsDtoSchema,
+        await target.locales.update(target.orgId, parsed.data),
+        "site locales",
+      ),
+    );
+  });
+
+  routes.get("/:orgId/locales/default-locale/preview", async (c) => {
+    const target = await localeTarget(c, PERMISSIONS.RELEASES_PLATFORM_READ);
+    if (target instanceof Response) return target;
+    const parsed = siteLocaleMigrationPreviewQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json({ error: "Invalid default locale", details: parsed.error.flatten() }, 400);
+    }
+    return ok(
+      c,
+      parseWire(
+        siteLocaleMigrationPreviewSchema,
+        await target.locales.previewDefaultLocale(target.orgId, parsed.data.defaultLocale),
+        "locale migration preview",
+      ),
+    );
+  });
+
+  routes.post("/:orgId/locales/default-locale/migrate", async (c) => {
+    const target = await localeTarget(c, PERMISSIONS.RELEASES_PLATFORM_WRITE);
+    if (target instanceof Response) return target;
+    const parsed = siteLocaleMigrationRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: "Invalid locale migration", details: parsed.error.flatten() }, 400);
+    }
+    return ok(
+      c,
+      parseWire(
+        siteLocaleSettingsDtoSchema,
+        await target.locales.migrateDefaultLocale(target.orgId, parsed.data),
+        "site locales",
+      ),
+    );
   });
 
   return routes;

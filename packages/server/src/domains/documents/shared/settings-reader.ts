@@ -1,3 +1,4 @@
+import type { MissingLocalePolicy } from "@noname/documents";
 import type { TenantSettingsStore } from "../../../kernel/documents/ports";
 
 /**
@@ -5,9 +6,11 @@ import type { TenantSettingsStore } from "../../../kernel/documents/ports";
  * `tenantSettings.get`, so every read on a request shares one lookup; the storage fallback exists for
  * tests and for code that genuinely has only a storage handle.
  */
-export type SettingsReader = (
-  orgId: string,
-) => Promise<{ locales?: string[]; defaultLocale?: string } | null>;
+export type SettingsReader = (orgId: string) => Promise<{
+  locales?: string[];
+  defaultLocale?: string;
+  missingLocalePolicy?: MissingLocalePolicy;
+} | null>;
 
 export const storageSettingsReader =
   // One method is all this needs; demanding the 34-method composite here is how the composite used to spread (SRV-CX-02).

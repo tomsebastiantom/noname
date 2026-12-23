@@ -228,6 +228,8 @@ export interface ContentEntriesPageQuery {
   status?: "draft" | "published" | "archived";
   /** Collection id; the server includes the whole descendant folder subtree. */
   folder?: string;
+  /** Only entries with a published slice in this locale. */
+  locale?: string;
   sort?: ContentAdminEntrySort;
   direction?: ContentAdminEntryDirection;
   limit?: number;
@@ -245,6 +247,7 @@ export function contentEntriesPageUrl(query: ContentEntriesPageQuery = {}): stri
       type: types.length > 0 ? types.join(",") : undefined,
       status: query.status,
       folder: query.folder,
+      locale: query.locale,
       sort: query.sort,
       direction: query.direction,
     },

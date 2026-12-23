@@ -18,6 +18,8 @@ export interface ContentAdminEntryFilters {
   types: readonly string[];
   status: DocumentStatus | null;
   folderId: string | null;
+  /** Only entries with a published slice in this locale. */
+  locale: string | null;
   sort: ContentAdminSort;
   direction: ContentAdminDirection;
 }

@@ -109,10 +109,16 @@ export async function botSchemaCacheKey(siteId: string, pathname: string): Promi
   return `bot-schema:${siteHash}:${pathHash}`;
 }
 
-/** Lower-cased, query-free, trailing-slash-free — the same page keeps one entry. */
+/**
+ * Query-free, duplicate-slash-free, trailing-slash-free — the same page keeps one entry.
+ *
+ * The path is deliberately not lower-cased: locale prefixes are lowercase, but route paths are
+ * case-sensitive (`/Products/SKU-1` is not `/products/sku-1`). Lower-casing both the cache key and
+ * its misses made differently-cased URLs share one answer.
+ */
 export function normalizePath(pathname: string): string {
   const withoutQuery = pathname.split("?")[0]?.split("#")[0] ?? "/";
-  const collapsed = (withoutQuery.replace(/\/{2,}/g, "/") || "/").toLowerCase();
+  const collapsed = withoutQuery.replace(/\/{2,}/g, "/") || "/";
   return collapsed.length > 1 && collapsed.endsWith("/") ? collapsed.slice(0, -1) : collapsed;
 }
 

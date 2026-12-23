@@ -138,11 +138,31 @@ export {
   validatePublishableForm,
 } from "./forms";
 export {
+  baseLocaleOf,
   DEFAULT_CONTENT_LOCALE,
   entryLabel,
   labelFromContentData,
   pickLocalizedValue,
 } from "./locale";
+export {
+  canonicalLocaleTag,
+  checkGeneralLocaleSettingsWrite,
+  DEFAULT_MISSING_LOCALE_POLICY,
+  firstPathSegment,
+  type LocalizedPathInfo,
+  localePrefixOwner,
+  localeUrlPrefix,
+  localizedRouteUrl,
+  MISSING_LOCALE_POLICIES,
+  type MissingLocalePolicy,
+  normalizeLocalizedPath,
+  parseLocaleList,
+  parseLocalizedRoutePath,
+  pathConflictsWithLocalePrefix,
+  resolveSiteLocaleConfig,
+  type SiteLocaleConfig,
+  stripLocalePrefix,
+} from "./locale-routing";
 
 export {
   LOGIN_AUTH_TYPE,

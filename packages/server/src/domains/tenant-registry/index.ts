@@ -2,10 +2,16 @@ import { createTenantDirectoryRoutes, type PurgeStatusView } from "./http/api";
 
 export type { PurgeStatusView };
 
-import type { TenantDirectoryService, TenantDirectoryStore, TenantSiteDomainPort } from "./ports";
+import type {
+  OrgLocaleSettingsPort,
+  TenantDirectoryService,
+  TenantDirectoryStore,
+  TenantSiteDomainPort,
+} from "./ports";
 import { createTenantDirectoryService } from "./service";
 
 export type {
+  OrgLocaleSettingsPort,
   TenantDirectoryEntry,
   TenantDirectoryService,
   TenantSelectability,
@@ -37,6 +43,8 @@ export function createTenantDirectoryDomain(deps: {
   }) => Promise<{ recorded: true }>;
   /** The site identity service, for the platform operator's domain override. */
   domain?: TenantSiteDomainPort;
+  /** The locale settings service, for the platform operator's locale override. */
+  locales?: OrgLocaleSettingsPort;
 }) {
   const store = deps.store;
   const service: TenantDirectoryService = createTenantDirectoryService(store);
@@ -51,6 +59,7 @@ export function createTenantDirectoryDomain(deps: {
       history: deps.history,
       acknowledge: deps.acknowledge,
       domain: deps.domain,
+      locales: deps.locales,
     }),
   };
 }

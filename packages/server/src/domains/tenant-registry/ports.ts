@@ -1,3 +1,4 @@
+import type { SiteLocaleSettingsService } from "../../kernel/documents/ports";
 import type { TenantStatus } from "./schema";
 
 export type TenantDirectoryEntry = {
@@ -85,3 +86,10 @@ export type TenantSiteDomainPort = {
     via: "platform";
   }): Promise<{ domain: { orgId: string; slug: string | null } }>;
 };
+
+/**
+ * The org's locale configuration, reduced to the operations the platform operator's override
+ * needs. The implementation is the documents domain's `SiteLocaleSettingsService`, so validation,
+ * prefix conflicts and the migration digest are the same code the org admin uses.
+ */
+export type OrgLocaleSettingsPort = SiteLocaleSettingsService;
