@@ -48,7 +48,7 @@ All are on the **yogastore** tenant and log in at `http://yogastore.localhost:51
 `scripts/init/zitadel-oidc.ts`; key path in `RELEASE_OPERATOR_KEY_PATH`, default `zitadel_keys/release-operator-sa.json`).
 A tenant admin is refused there **by design** — test the platform surface with the service-account token, not a password.
 
-In the **local Rancher fallback only**, login needs **ZITADEL :8080** forwarded to `svc/zitadel`; if every login 500s/503s while `/health` is 200, the forward died:
+In the **local Rancher fallback only**, login needs **ZITADEL :8080** forwarded to `svc/zitadel`; if every login 500s/503s while `/health` is 200 and `/ready` is 503, the forward died:
 
 ```powershell
 kubectl -n noname port-forward svc/zitadel 8080:8080
@@ -121,7 +121,7 @@ costs it more than the overlap saves.
 
 **Readiness per service, not per port.** The client binds `:5173` several seconds before its first bundle exists —
 a TCP check would call it ready ~9 s early and the page would race the build. `dev:stack` waits for the
-`compiled successfully` line for the client and `GET /health 200` for the API and edge. Wait for those signals if
+`compiled successfully` line for the client and `GET /ready 200` for the API and edge. Wait for those signals if
 you start anything by hand.
 
 **Restart only what the change needs.**

@@ -37,9 +37,11 @@ export interface ListReplaySessionsOptions {
   /** Test/deployment codec injection; defaults to the shared env-configured codec lazily. */
   cursorCodec?: CursorCodec;
   /**
-   * Ask the blob store whether the first chunk still exists. Only `present` sessions are returned; a missing blob
-   * hides the session. `unavailable` (or a probe exception) is an outage, not data loss: the list throws a 503 so the
-   * console can show a storage-unavailable state instead of an empty list.
+   * Ask the blob store whether sampled chunks still exist. Every chunk is independently playable (Meta +
+   * FullSnapshot at its start), so a present sample keeps the session even when the first chunk is gone. A
+   * session whose sampled chunks are all missing is hidden. `unavailable` (or a probe exception) with no present
+   * sample is an outage, not data loss: the list throws a 503 so the console can show a storage-unavailable state
+   * instead of an empty list.
    */
   isAvailable?: (storageKey: string) => Promise<"present" | "missing" | "unavailable">;
   now?: Date;
@@ -56,6 +58,17 @@ const USER_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{1,253}$/;
 const DAY_MS = 86_400_000;
 const REPLAY_PROBE_CONCURRENCY = 8;
+/** Chunk positions sampled per session: first, middle and last (all chunks when there are no more than this). */
+const REPLAY_AVAILABILITY_SAMPLES = 3;
+
+function replayAvailabilitySampleKeys(keys: readonly string[]): string[] {
+  if (keys.length <= REPLAY_AVAILABILITY_SAMPLES) return [...keys];
+  const last = keys.length - 1;
+  const middle = Math.floor(last / 2);
+  return [...new Set([keys[0], keys[middle], keys[last]])].filter(
+    (key): key is string => typeof key === "string" && key.length > 0,
+  );
+}
 
 /** Parse optional `userId`, `userEmail`, or combined `q` search params. */
 export function parseReplayUserFilter(search: {
@@ -235,27 +248,29 @@ export async function listReplaySessions(
   );
   if (sessions.length === 0) return { items: [], retention, nextCursor };
 
-  // A missing first chunk hides the session. A store outage (or a failed probe) is not data loss: throw 503 so the
-  // console can show a storage-unavailable state instead of claiming the tenant has no recordings.
+  // A session is playable while any chunk blob is present (each chunk opens with Meta + FullSnapshot), so sample
+  // the first, middle and last chunk instead of treating a missing first chunk as a missing recording. A store
+  // outage (or a failed probe) with no present sample is not data loss: throw 503 so the console can show a
+  // storage-unavailable state instead of claiming the tenant has no recordings.
   if (options.isAvailable) {
     const probe = options.isAvailable;
     const availability = await mapWithConcurrency(
       sessions,
       REPLAY_PROBE_CONCURRENCY,
       async (session) => {
-        const key = session.storageKeys[0];
-        if (!key) return false;
-        try {
-          const state = await probe(key);
-          if (state === "unavailable") {
-            throw new ServiceUnavailableError("Replay storage is unavailable.");
+        let inconclusive = false;
+        for (const key of replayAvailabilitySampleKeys(session.storageKeys)) {
+          try {
+            const state = await probe(key);
+            if (state === "present") return true;
+            if (state === "unavailable") inconclusive = true;
+          } catch (cause) {
+            noteSwallowed("analytics.replay-availability-probe", cause);
+            inconclusive = true;
           }
-          return state === "present";
-        } catch (cause) {
-          if (cause instanceof ServiceUnavailableError) throw cause;
-          noteSwallowed("analytics.replay-availability-probe", cause);
-          throw new ServiceUnavailableError("Replay storage is unavailable.");
         }
+        if (inconclusive) throw new ServiceUnavailableError("Replay storage is unavailable.");
+        return false;
       },
     );
     sessions = sessions.filter((_, index) => availability[index]);

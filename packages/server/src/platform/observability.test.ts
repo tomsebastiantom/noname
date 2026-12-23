@@ -16,6 +16,7 @@ function input(overrides: Partial<ObservabilityInput> = {}): ObservabilityInput 
   return {
     draining: false,
     databaseOk: true,
+    identityReady: true,
     redis: { degraded: false, subsystems: { "event-bus": true, sse: true } },
     analytics: { ready: true, attempts: 1, lastError: null },
     startedAt: 1_000_000,
@@ -38,6 +39,12 @@ describe("readiness", () => {
 
   it("is unready when the database is unreachable", () => {
     expect(buildReadiness(input({ databaseOk: false })).ready).toBe(false);
+  });
+
+  it("is unready when the identity provider is unreachable, so sign-in is not advertised", () => {
+    const payload = buildReadiness(input({ identityReady: false }));
+    expect(payload.ready).toBe(false);
+    expect(payload.checks.identityReady).toBe(false);
   });
 
   it("is unready while draining, so a load balancer stops routing before the listener closes", () => {

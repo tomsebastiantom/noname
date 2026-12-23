@@ -1,3 +1,4 @@
+import { fetchWithTimeout, HTTP_BUDGETS } from "@noname/http";
 import { storeSlugFromHost } from "@noname/shared";
 import { Hono } from "hono";
 import { edgeJwks } from "./assertion";
@@ -68,6 +69,22 @@ app.get("/health", (c) => {
     buildId: c.env.EDGE_BUILD_ID ?? "dev",
     identityLane: lane,
   });
+});
+
+/**
+ * Readiness for the edge's serving path: the API's own live dependencies (database and IdP) must be ready *and*
+ * reachable from the edge. `/health` above is process liveness only; a process that is alive while the origin is
+ * cold or unreachable must not be reported ready.
+ */
+app.get("/ready", async (c) => {
+  const origin = c.env.API_ORIGIN.replace(/\/$/, "");
+  try {
+    const response = await fetchWithTimeout(`${origin}/ready`, {}, HTTP_BUDGETS.default);
+    await response.body?.cancel().catch(() => {});
+    return c.json({ ready: response.ok }, response.ok ? 200 : 503);
+  } catch {
+    return c.json({ ready: false }, 503);
+  }
 });
 
 /**

@@ -37,6 +37,17 @@ const blocked: EvalGateResult = {
   ],
 };
 
+const unverified: EvalGateResult = {
+  runId: "run-3",
+  checksVersion: "abc123",
+  passed: false,
+  counts: { pass: 1, fail: 0, skip: 1, unverified: 1 },
+  checks: [
+    { id: "M4.runtime", status: "pass", level: "error" },
+    { id: "B1.structure", status: "skip", level: "error" },
+  ],
+};
+
 describe("recordGateDecision", () => {
   it("writes one pass decision with the run identity", async () => {
     const { service, recorded } = evidenceSpy();
@@ -72,6 +83,21 @@ describe("recordGateDecision", () => {
     expect(recorded[0]?.data).toMatchObject({
       decision: "blocked",
       failingCheckIds: ["B1.structure"],
+    });
+  });
+
+  it("records an unverified decision when a required check could not run", async () => {
+    const { service, recorded } = evidenceSpy();
+    const decision = await recordGateDecision(service, {
+      orgId: "org-1",
+      tenantSlug: "yogastore",
+      result: unverified,
+    });
+
+    expect(decision.decision).toBe("unverified");
+    expect(recorded[0]?.data).toMatchObject({
+      decision: "unverified",
+      counts: { fail: 0, unverified: 1 },
     });
   });
 });

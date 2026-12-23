@@ -39,8 +39,8 @@ loadEnvFile({ path: join(ROOT, ".env"), quiet: true });
 const API_PORT = Number(process.env.PORT) || 3100;
 const PORTS = { api: API_PORT, edge: 8787, client: 5173 };
 const READY = {
-  api: `http://127.0.0.1:${API_PORT}/health`,
-  edge: "http://127.0.0.1:8787/health",
+  api: `http://127.0.0.1:${API_PORT}/ready`,
+  edge: "http://127.0.0.1:8787/ready",
 };
 const COMMANDS = {
   // One process runs API + workers + scheduler locally; the gate defaults off, so the stack opts in here.
@@ -97,7 +97,7 @@ if (flag("--help") || flag("-h")) {
 ownership: a run that finds a previous dev:stack alive stops it first. Every run owns the ports, so a
 second run started while the first is still booting cannot make the two kill each other's servers.
 
-readiness is per service, not per port: api and edge must answer GET /health with 200, and the client
+readiness is per service, not per port: api and edge must answer GET /ready with 200, and the client
 must report a successful compile or serve its compiled entry bundle. exit 0 means the stack reached
 readiness and keeps serving until ctrl+c; exit 1 means a target never became ready.
 
@@ -215,7 +215,7 @@ const portFree = (port) =>
 
 const healthy = async (url) => {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
     return res.ok;
   } catch {
     return false;
@@ -409,6 +409,6 @@ for (const stage of stages) {
 console.log("");
 console.log(`stack ready in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 console.log("  storefront  http://yogastore.localhost:5173");
-console.log(`  api         http://127.0.0.1:${API_PORT}/health`);
-console.log("  edge        http://127.0.0.1:8787/health");
+console.log(`  api         http://127.0.0.1:${API_PORT}/ready`);
+console.log("  edge        http://127.0.0.1:8787/ready");
 console.log("  ctrl-c      stops the three processes started here");

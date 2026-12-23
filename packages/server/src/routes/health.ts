@@ -7,6 +7,10 @@ import {
   getClickHouseReadiness,
   getClickHouseSchemaStatus,
 } from "../domains/analytics/adapters/clickhouse";
+import {
+  createZitadelReadinessProbe,
+  type IdentityReadinessProbe,
+} from "../kernel/auth/zitadel/issuer-readiness";
 import { isDraining } from "../kernel/runtime/lifecycle";
 import { recordDatabaseProbe, registry, renderMetrics } from "../kernel/runtime/metrics";
 import { getRedisFanoutStatus } from "../kernel/runtime/redis-fanout-status";
@@ -29,16 +33,18 @@ export function createDatabaseProbe(): DatabaseProbe {
 
 export function mountHealthRoutes(
   app: Hono,
-  options: { probe: DatabaseProbe; startedAt: number },
+  options: { probe: DatabaseProbe; startedAt: number; identityProbe?: IdentityReadinessProbe },
 ): void {
   const { probe, startedAt } = options;
+  const identityProbe = options.identityProbe ?? createZitadelReadinessProbe();
 
-  function observabilityInput(databaseOk: boolean): ObservabilityInput {
+  function observabilityInput(databaseOk: boolean, identityReady: boolean): ObservabilityInput {
     const { degraded, subsystems } = getRedisFanoutStatus();
     const ch = getClickHouseReadiness();
     return {
       draining: isDraining(),
       databaseOk,
+      identityReady,
       redis: { degraded, subsystems },
       analytics: { ready: ch.ready, attempts: ch.attempts, lastError: ch.lastError },
       startedAt,
@@ -74,10 +80,13 @@ export function mountHealthRoutes(
 
   /** Readiness — what an orchestrator may act on. Unlike `/health`, this can fail. */
   app.get("/ready", async (c) => {
-    const databaseOk = await probe.current();
+    const [databaseOk, identityReady] = await Promise.all([
+      probe.current(),
+      identityProbe().catch(() => false),
+    ]);
     // The gauge reads this rather than probing again, so a scrape stays cheap.
     recordDatabaseProbe(databaseOk);
-    const payload = buildReadiness(observabilityInput(databaseOk));
+    const payload = buildReadiness(observabilityInput(databaseOk, identityReady));
     return c.json(payload, payload.ready ? 200 : 503);
   });
 

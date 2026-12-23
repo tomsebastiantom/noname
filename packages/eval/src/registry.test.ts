@@ -198,8 +198,9 @@ describe("check registry", () => {
   it("runs the full catalogue against a fake API with no browser", async () => {
     const result = await evaluate(context());
 
-    expect(result.passed).toBe(true);
+    expect(result.passed).toBe(false);
     expect(result.counts.fail).toBe(0);
+    expect(result.counts.unverified).toBeGreaterThan(0);
     expect(result.counts.skip).toBe(10); // B1.render + B1.structure + B2.overflow + B3.a11y + B4.content + B5 + S1 + B6 + B2.console + M2.roles (no role map in the fake)
     expect(
       result.checks.filter((c) => c.id.startsWith("B")).every((c) => c.status === "skip"),
@@ -237,7 +238,7 @@ describe("manifest checks are pure", () => {
     },
   };
 
-  it("runs M4/M5 from an observation without touching the filesystem or the API", async () => {
+  it("runs M4/M5 from an observation without touching the filesystem, and an unreadable layout list is unverified", async () => {
     const result = await evaluateChecks(manifestChecks, {
       ...context(),
       client: explodingClient,
@@ -245,7 +246,8 @@ describe("manifest checks are pure", () => {
       manifest: observation,
     });
 
-    expect(result.passed).toBe(true);
+    expect(result.passed).toBe(false);
+    expect(result.counts.unverified).toBeGreaterThan(0);
     expect(result.checks.map((check) => check.id).sort()).toEqual(["M4.runtime", "M5.vocabulary"]);
   });
 
@@ -276,7 +278,7 @@ describe("manifest checks are pure", () => {
     const registrations = result.checks.filter((check) => check.detail.includes("RUNTIME_DEFINE"));
     expect(registrations.length).toBeGreaterThan(0);
     expect(registrations.every((check) => check.status === "skip")).toBe(true);
-    expect(result.passed).toBe(true);
+    expect(result.passed).toBe(false);
   });
 });
 
@@ -323,7 +325,7 @@ describe("evaluateChecks", () => {
     },
   };
 
-  it("derives passed from error failures only", async () => {
+  it("stays passed for a warning-level failure", async () => {
     const result = await evaluateChecks([warning], context());
     expect(result.passed).toBe(true);
     expect(result.counts.fail).toBe(1);
@@ -336,7 +338,7 @@ describe("evaluateChecks", () => {
 
   it("reports a crash as skip, never pass", async () => {
     const result = await evaluateChecks([crashing], context());
-    expect(result.passed).toBe(true);
+    expect(result.passed).toBe(false);
     expect(result.checks[0]).toMatchObject({ id: "Z3.crash", status: "skip", level: "error" });
   });
 });
