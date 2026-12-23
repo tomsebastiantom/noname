@@ -88,3 +88,16 @@ symptom is now `/health 200` with `/ready 503`.
   (1074 files / 7333 total), exit 0.
 - Live on the merged `main` (`6a55585d`) against the owner-managed stack: API `/health` 200, API `/ready` 200 with
   `checks.identityReady: true`, edge `/ready` 200.
+
+## Live walk — owed, to do together
+
+Preconditions: the owner's API `:3300`, edge `:8787`, client `:5173` are listening and a store admin is signed in.
+
+1. **AG-01** — `/admin/settings/agents`: Owner shows display name + email; raw id is tooltip/copy; a viewer without
+   `scope:manage`/`auth:manage` sees the name without email; unresolved owner shows "Unknown user" + copyable id.
+2. **AIG-01** — an agent's `generateContentDraft` for `product` and `auth_provider` is accepted on the first attempt
+   with the required fields present (no missing-field refusal).
+3. **AIG-02** — a refused content proposal reports `attempts` + `tokens`, the run total includes those tokens, and a
+   run crossing the ceiling reports `token_ceiling`/`budget_exhausted`.
+
+No live walk was run in this session; the owner asked to do it together.
