@@ -9,6 +9,7 @@ import {
   parseRouteListPage,
   routeIdFromPath,
   routeListPageUrl,
+  routePreviewHref,
 } from "./routing-entries";
 
 const ROUTE_ID = "11111111-1111-4111-8111-111111111111";
@@ -151,6 +152,12 @@ describe("routes/layouts admin client wire", () => {
     expect(routeIdFromPath(`/admin/routes/${ROUTE_ID}`)).toBe(ROUTE_ID);
     expect(routeIdFromPath("/admin/routes/new")).toBe("");
     expect(routeIdFromPath(`/admin/pages/${ROUTE_ID}`)).toBe("");
+  });
+
+  it("opens a saved route in the visual editor so its draft can be previewed before publish", () => {
+    expect(routePreviewHref("/about")).toBe("/about?edit=true");
+    expect(routePreviewHref("products/demo")).toBe("/products/demo?edit=true");
+    expect(routePreviewHref("/")).toBe("/?edit=true");
   });
 
   it("labels a locale with its display name and the canonical code as the secondary value", () => {

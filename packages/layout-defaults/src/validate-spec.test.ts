@@ -60,4 +60,21 @@ describe("validateLayoutSpec", () => {
     expect(validateLayoutSpec(null).ok).toBe(false);
     expect(validateLayoutSpec([]).ok).toBe(false);
   });
+
+  it("rejects a spec that is not the json-render shape", () => {
+    // The shape AI drafts used before the write gate: a React-like tree with lowercase types and inline children.
+    expect(
+      validateLayoutSpec({
+        type: "container",
+        props: { style: { padding: 20 } },
+        children: [{ type: "heading", children: ["Hello"] }],
+      }).ok,
+    ).toBe(false);
+    expect(validateLayoutSpec({}).ok).toBe(false);
+    expect(validateLayoutSpec({ root: "main" }).ok).toBe(false);
+    expect(validateLayoutSpec({ elements: { main: { type: "StackBase", props: {} } } }).ok).toBe(
+      false,
+    );
+    expect(validateLayoutSpec({ root: "main", elements: {} }).ok).toBe(false);
+  });
 });

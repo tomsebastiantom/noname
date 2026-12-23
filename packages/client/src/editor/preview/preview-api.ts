@@ -9,12 +9,12 @@ import {
 } from "@noname/contracts";
 import {
   previewRoutes,
-  previewSessionMintedSchema,
   previewSessionStateSchema,
   reviewShareCreatedSchema,
   reviewShareStatusSchema,
 } from "@noname/contracts/edge";
 import type { z } from "zod";
+import { savePreviewSession } from "../../data/preview-session";
 import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { buildPageUrl } from "../../lib/pagination";
 import type { PreviewAxes } from "./preview-context";
@@ -39,11 +39,7 @@ export async function loadPreviewSession(): Promise<PreviewSessionState> {
 
 /** Mint and activate the whole context in one request; the caller reloads so the page resolves with it. */
 export async function savePreviewAxes(axes: PreviewAxes): Promise<void> {
-  await apiFetchDataParsed(previewRoutes.sessions, previewSessionMintedSchema, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(axes),
-  });
+  await savePreviewSession(axes);
 }
 
 export async function exitPreview(): Promise<void> {

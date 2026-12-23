@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
@@ -7,6 +7,7 @@ import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import { useCursorPager } from "../../../components/use-cursor-pager";
 import type { ComponentCtx } from "../../../core/components/types";
+import { savePreviewSession } from "../../../data/preview-session";
 import {
   canonicalizeRouteLocaleInput,
   formatRouteLocaleOption,
@@ -18,6 +19,7 @@ import {
   type RouteListQueryInput,
   type RouteView,
   routeIdFromPath,
+  routePreviewHref,
   saveRoutingPage,
 } from "../../../data/routing-entries";
 import {
@@ -46,6 +48,11 @@ type PageEntryLabels = {
   allRoutesLinkLabel: string;
   newPageTitle: string;
   editPageTitle: string;
+  previewColumnHeader: string;
+  previewLabel: string;
+  previewingLabel: string;
+  previewHint: string;
+  previewFailedMessage: string;
   pageKeyLabel: string;
   pageKeyPlaceholder: string;
   routePathHint: string;
@@ -113,6 +120,45 @@ type PageEntryLabels = {
 type PageEntryAdminProps = ComponentCtx<PageEntryLabels>;
 
 const PAGE_SIZE = 25;
+
+/**
+ * Open a saved route in the visual editor so its draft layout and content can be reviewed before
+ * publishing. The route locale is a signed preview-session axis (not a URL parameter), so it is
+ * minted first; the blank tab is opened inside the click gesture so a slow mint cannot make the
+ * browser treat the real navigation as a blocked popup.
+ */
+function useRoutePreview(labels: PageEntryLabels) {
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const openPreview = useCallback(
+    async (route: RouteView) => {
+      setPreviewError(null);
+      setPreviewingId(route.id);
+      const tab = window.open("about:blank", "_blank");
+      if (tab) tab.opener = null;
+      try {
+        await savePreviewSession({
+          environment: "live",
+          snapshotId: null,
+          audienceKey: null,
+          locale: route.data.locale || null,
+        });
+        const href = routePreviewHref(route.data.path);
+        if (tab) tab.location.href = href;
+        else window.location.assign(href);
+      } catch (error) {
+        tab?.close();
+        setPreviewError(formatApiError(error, labels.previewFailedMessage));
+      } finally {
+        setPreviewingId(null);
+      }
+    },
+    [labels.previewFailedMessage],
+  );
+
+  return { previewingId, previewError, openPreview };
+}
 
 type ContentOption = { value: string; label: string };
 
@@ -322,6 +368,7 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
     fetchPage,
   });
 
+  const preview = useRoutePreview(labels);
   const hasFilters = Boolean(q || status || layoutRef);
   const errorText = state.error !== null ? formatApiError(state.error) : null;
 
@@ -439,6 +486,12 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
         </Alert>
       ) : null}
 
+      {preview.previewError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{preview.previewError}</AlertDescription>
+        </Alert>
+      ) : null}
+
       {state.loading && state.items.length === 0 ? (
         <p className="text-sm text-muted-foreground">{labels.loadingLabel}</p>
       ) : null}
@@ -484,6 +537,27 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
                 <Badge variant={row.status === "published" ? "success" : "muted"}>
                   {row.status}
                 </Badge>
+              ),
+            },
+            {
+              key: "preview",
+              header: labels.previewColumnHeader,
+              cell: (row) => (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  title={labels.previewHint}
+                  disabled={preview.previewingId === row.id}
+                  aria-busy={preview.previewingId === row.id ? true : undefined}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void preview.openPreview(row);
+                  }}
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
+                  {preview.previewingId === row.id ? labels.previewingLabel : labels.previewLabel}
+                </Button>
               ),
             },
             {
@@ -545,6 +619,7 @@ function RouteEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const preview = useRoutePreview(labels);
 
   const [contentQueryDraft, setContentQueryDraft] = useState("");
   const [contentQuery, setContentQuery] = useState("");
@@ -805,16 +880,31 @@ function RouteEditor({
       <a href="/admin/routes" className="text-sm text-muted-foreground hover:text-foreground">
         {labels.allRoutesLinkLabel}
       </a>
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold">
-          {isNew ? labels.newPageTitle : labels.editPageTitle}
-        </h2>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold">
+            {isNew ? labels.newPageTitle : labels.editPageTitle}
+          </h2>
+          {route ? (
+            <p className="text-xs text-muted-foreground">
+              <span className="font-mono">{route.data.path}</span>{" "}
+              <span className="font-mono">{route.data.locale}</span>
+              {route.status ? `${labels.statusSeparator}${route.status}` : ""}
+            </p>
+          ) : null}
+        </div>
         {route ? (
-          <p className="text-xs text-muted-foreground">
-            <span className="font-mono">{route.data.path}</span>{" "}
-            <span className="font-mono">{route.data.locale}</span>
-            {route.status ? `${labels.statusSeparator}${route.status}` : ""}
-          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            title={labels.previewHint}
+            disabled={preview.previewingId !== null}
+            aria-busy={preview.previewingId !== null ? true : undefined}
+            onClick={() => void preview.openPreview(route)}
+          >
+            {preview.previewingId !== null ? labels.previewingLabel : labels.previewLabel}
+          </Button>
         ) : null}
       </div>
 
@@ -826,6 +916,11 @@ function RouteEditor({
       {saveError ? (
         <Alert variant="destructive">
           <AlertDescription>{saveError}</AlertDescription>
+        </Alert>
+      ) : null}
+      {preview.previewError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{preview.previewError}</AlertDescription>
         </Alert>
       ) : null}
       {success ? (

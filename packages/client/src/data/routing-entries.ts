@@ -32,6 +32,16 @@ export function isNewRoutePath(pathname: string): boolean {
 }
 
 /**
+ * Public URL of a saved route in the visual editor (`?edit=true`). The editor overlays the route's
+ * draft layout and content on the page it would render, which is how an operator reviews a page
+ * before publishing it; the signed preview session supplies the route locale.
+ */
+export function routePreviewHref(path: string): string {
+  const url = new URL(path.startsWith("/") ? path : `/${path}`, "http://route-preview.invalid");
+  return `${url.pathname}?edit=true`;
+}
+
+/**
  * Build the standard route-list URL: `limit` + opaque `cursor` through the shared client helper,
  * with blank/absent filters omitted. Search is trimmed so whitespace-only text is no filter.
  */

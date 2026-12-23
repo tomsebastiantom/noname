@@ -5,19 +5,29 @@ export type LayoutSpecValidation = { ok: true } | { ok: false; issues: string[] 
 /**
  * Validate a layout spec against the catalogue.
  *
- * The element *type* must exist and, when its props are static, they must satisfy the component schema.
- * Dynamic bindings (`$state`, `$item`, …) defer the prop check to render time — the stored spec carries a
- * placeholder there by design. Before this, the API boundary only checked "spec is an object", so a typo'd
- * block type or a missing required prop was stored happily and surfaced as an empty area on the page.
+ * The spec must be the json-render shape (`root` naming an element, plus the `elements` map). The element
+ * *type* must exist and, when its props are static, they must satisfy the component schema. Dynamic bindings
+ * (`$state`, `$item`, …) defer the prop check to render time — the stored spec carries a placeholder there by
+ * design. Missing `elements` used to pass, so a React-like tree (`{ type, props, children }`) was stored and
+ * published, then rendered as an empty page.
  */
 export function validateLayoutSpec(spec: unknown): LayoutSpecValidation {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
     return { ok: false, issues: ["spec must be an object"] };
   }
-  const elements = (spec as { elements?: unknown }).elements;
-  if (elements === undefined) return { ok: true };
+  const candidate = spec as { root?: unknown; elements?: unknown };
+  if (typeof candidate.root !== "string" || candidate.root.trim() === "") {
+    return { ok: false, issues: ["spec.root must be a non-empty element id"] };
+  }
+  const elements = candidate.elements;
   if (!elements || typeof elements !== "object" || Array.isArray(elements)) {
     return { ok: false, issues: ["spec.elements must be an object"] };
+  }
+  if (!Object.hasOwn(elements, candidate.root)) {
+    return {
+      ok: false,
+      issues: [`spec.root "${candidate.root}" is not in spec.elements`],
+    };
   }
 
   const issues: string[] = [];

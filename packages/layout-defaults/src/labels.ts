@@ -887,6 +887,12 @@ export const pageEntryAdminLabels = {
   allRoutesLinkLabel: "← All routes",
   newPageTitle: "New route",
   editPageTitle: "Edit route",
+  previewColumnHeader: "Preview",
+  previewLabel: "Preview",
+  previewingLabel: "Opening preview…",
+  previewHint:
+    "Opens the visual editor with this route's draft layout and content so you can review it before publishing.",
+  previewFailedMessage: "Preview could not be opened.",
   pageKeyLabel: "Path",
   pageKeyPlaceholder: "/about",
   routePathHint: "Normalized to start with / and without a trailing slash.",
