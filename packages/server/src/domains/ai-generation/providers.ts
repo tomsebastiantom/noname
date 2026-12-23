@@ -102,12 +102,13 @@ function createOpenAIProvider(apiKey: string): LLMProvider {
 
       const data = await readEnvelope(response, "OpenAI");
       const content = data.choices?.[0]?.message?.content ?? "{}";
+      const tokens = data.usage?.total_tokens ?? 0;
 
       return {
         // The only retryable failure: malformed *content* is model output; the envelope above is not.
-        response: parseContent(content, "OpenAI"),
+        response: parseContent(content, "OpenAI", tokens),
         model: data.model ?? model,
-        tokens: data.usage?.total_tokens ?? 0,
+        tokens,
       };
     },
   };
@@ -138,11 +139,12 @@ function createAnthropicProvider(apiKey: string): LLMProvider {
 
       const data = await readEnvelope(response, "Anthropic");
       const content = data.content?.[0]?.text ?? "{}";
+      const tokens = (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0);
 
       return {
-        response: parseContent(extractJson(content), "Anthropic"),
+        response: parseContent(extractJson(content), "Anthropic", tokens),
         model: data.model ?? "claude-sonnet-4-20250514",
-        tokens: (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0),
+        tokens,
       };
     },
   };
@@ -176,12 +178,13 @@ export function createMockProvider(): LLMProvider {
  * throw is a typed provider failure — so a captured `ContentParseError` in the pipeline can only mean
  * "the model answered with something that is not JSON", which is the one thing worth retrying.
  */
-function parseContent<T>(text: string, provider: string): T {
+function parseContent<T>(text: string, provider: string, tokens = 0): T {
   try {
     return JSON.parse(text) as T;
   } catch (error) {
     throw new ContentParseError(
       `the ${provider} model content is not JSON: ${(error as Error).message}`,
+      tokens,
     );
   }
 }

@@ -1,4 +1,5 @@
 import type { ReplaySessionSummary as ContractReplaySessionSummary } from "@noname/contracts";
+import type { UserIdentityResolver } from "../../kernel/auth/user-identity";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import { mapWithConcurrency } from "../../platform/concurrency";
@@ -9,7 +10,6 @@ import {
   replaySessionsFingerprint,
 } from "./pagination";
 import type { AnalyticsEventDTO, AnalyticsService, ReplaySessionCursor } from "./ports";
-import type { ReplayIdentityResolver } from "./replay-identity";
 import type { ReplayRetentionPolicy } from "./replay-retention";
 
 export interface ReplaySessionIdentity {
@@ -183,7 +183,7 @@ export async function listReplaySessions(
     AnalyticsService,
     "query" | "listReplaySessionRefs" | "loadReplaySessionIdentities"
   >,
-  identity: Pick<ReplayIdentityResolver, "resolveMany" | "findIdByEmail">,
+  identity: Pick<UserIdentityResolver, "resolveMany" | "findIdByEmail">,
   retention: ReplayRetentionPolicy,
   orgId: string,
   options: ListReplaySessionsOptions = {},

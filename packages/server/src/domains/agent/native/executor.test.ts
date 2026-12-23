@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
+import { AgentGenerationInvalidError } from "../../ai-generation/errors";
 import { createTraceStore, type TraceObservation } from "../../traces";
 import { argsHashOf } from "../approval-call";
 import type { AgentApprovalItemDTO, ApprovalResumeClaim } from "../ports";
@@ -1176,6 +1177,57 @@ describe("AR-C1 native executor", () => {
       }),
     );
     const result = await executor.execute("org-1", "orchestrate", "build it", runInput());
+    expect(result.output).toMatchObject({
+      stoppedReason: "token_ceiling",
+      stopCause: "budget_exhausted",
+    });
+  });
+
+  it("charges tokens from a refused draft attempt toward the run's token ceiling", async () => {
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway: gatewayScript([
+          {
+            calls: [
+              {
+                id: "call-refused",
+                name: "generateStateMachineDraft",
+                args: { stateMachineType: "receipt", description: "d" },
+              },
+            ],
+          },
+          { text: "done" },
+        ]),
+        aiPipeline: {
+          generateDraft: async () => {
+            throw new AgentGenerationInvalidError("aggregate_type", ["refused"], 2, 11);
+          },
+        },
+        budget: {
+          policy: async () => ({
+            runCeiling: 10,
+            monthlyBudget: 100,
+            warnAtPercent: 80,
+            inflightOnExhaustion: "stop",
+          }),
+        },
+      }),
+    );
+
+    const result = await executor.execute(
+      "org-1",
+      "orchestrate",
+      "build it",
+      runInput({
+        agentType: null,
+        allowedTools: ["generateStateMachineDraft"],
+        actorGrant: { permissions: [PERMISSIONS.RUNTIME_DEFINE] },
+      }),
+      { onDraft: async () => ({ id: "draft-refused" }) },
+    );
+
+    // Two model calls (4 tokens) plus the 11 tokens spent by the refused generation attempt.
+    expect(result.tokens).toBe(15);
     expect(result.output).toMatchObject({
       stoppedReason: "token_ceiling",
       stopCause: "budget_exhausted",

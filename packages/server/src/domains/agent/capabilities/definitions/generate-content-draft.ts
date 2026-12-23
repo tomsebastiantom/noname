@@ -1,4 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
+import type { ContentTypeSchema } from "@noname/documents";
 import { z } from "zod";
 import type { DocumentStorage } from "../../../../kernel/documents/ports";
 import type { AIPipeline } from "../../../ai-generation";
@@ -10,6 +11,7 @@ import { extractContentData } from "../../artifacts";
 import type { TokenAccumulator } from "../../context";
 import type { AgentDraftSink } from "../../tools";
 import { agentCapabilityDeclaration } from "../declaration";
+import { refuseAgentGeneration } from "../draft-policy";
 
 /**
  * Proposes a content entry; it does not create one (F1).
@@ -62,7 +64,7 @@ export interface GenerateContentDraftDeps {
  */
 function contentSchemaGuidance(
   contentType: string,
-  fields: ReadonlyArray<Record<string, unknown>>,
+  fields: ContentTypeSchema["fields"],
   locale: string | undefined,
 ): string {
   const compact = fields.map((field) => ({
@@ -75,10 +77,12 @@ function contentSchemaGuidance(
     ...(field.items ? { items: field.items } : {}),
     ...(field.options ? { options: field.options } : {}),
   }));
+  const schemaJson = JSON.stringify(compact);
   return [
     `Content type "${contentType}" field schema (JSON). Return one JSON object using only these fields and include every required field.`,
     "Values are flat (plain values, not locale maps), including localizable fields.",
-    dataEnvelope("content-type-schema", JSON.stringify(compact), { budget: 6_000 }),
+    // The schema itself is the contract: never clip required fields out of it (the envelope still defuses markers).
+    dataEnvelope("content-type-schema", schemaJson, { budget: schemaJson.length + 1 }),
     ...(locale ? [`Write the values in locale "${locale}".`] : []),
   ].join("\n");
 }
@@ -98,11 +102,7 @@ export function createGenerateContentDraftHandler(deps: GenerateContentDraftDeps
     const localizable = (schemaRow?.schema?.fields ?? []).some((field) => field.isLocalizable);
     const writeLocale = localizable ? (locale ?? settings?.defaultLocale ?? "en-US") : locale;
     const schemaGuidance = schemaRow
-      ? contentSchemaGuidance(
-          contentType,
-          schemaRow.schema.fields as unknown as ReadonlyArray<Record<string, unknown>>,
-          writeLocale,
-        )
+      ? contentSchemaGuidance(contentType, schemaRow.schema.fields, writeLocale)
       : null;
     let generated: Awaited<ReturnType<AIPipeline["generateDraft"]>>;
     try {
@@ -130,13 +130,7 @@ export function createGenerateContentDraftHandler(deps: GenerateContentDraftDeps
       });
     } catch (error) {
       if (error instanceof AgentGenerationInvalidError) {
-        deps.tokens.add(error.tokens);
-        return {
-          proposed: false,
-          reason: "invalid_output",
-          attempts: error.attempts,
-          problems: error.problems,
-        };
+        return refuseAgentGeneration(error, deps.tokens);
       }
       throw error;
     }

@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createReplayIdentityResolver,
-  type ReplayUserDirectory,
-  resetReplayIdentityCacheForTests,
-} from "./replay-identity";
+  createUserIdentityResolver,
+  resetUserIdentityCacheForTests,
+  type UserDirectory,
+} from "./user-identity";
 
 beforeEach(() => {
-  resetReplayIdentityCacheForTests();
+  resetUserIdentityCacheForTests();
 });
 
-function directory(overrides: Partial<ReplayUserDirectory> = {}): ReplayUserDirectory {
+function directory(overrides: Partial<UserDirectory> = {}): UserDirectory {
   return {
     findById: vi.fn(async () => ({
       userId: "u1",
@@ -21,10 +21,10 @@ function directory(overrides: Partial<ReplayUserDirectory> = {}): ReplayUserDire
   };
 }
 
-describe("replay identity resolver", () => {
+describe("user identity resolver", () => {
   it("resolves a user once and serves repeats from the cache", async () => {
     const dir = directory();
-    const resolver = createReplayIdentityResolver(dir);
+    const resolver = createUserIdentityResolver(dir);
 
     const first = await resolver.resolve("org-1", "u1");
     const second = await resolver.resolve("org-1", "u1");
@@ -45,18 +45,16 @@ describe("replay identity resolver", () => {
         throw new Error("ZITADEL v2 /users/u1 → 503");
       }),
     });
-    const resolver = createReplayIdentityResolver(dir);
+    const resolver = createUserIdentityResolver(dir);
 
     await expect(resolver.resolve("org-1", "u1")).resolves.toBeNull();
     await expect(resolver.resolve("org-1", "u1")).resolves.toBeNull();
-    // A short failure suppression (5 s) keeps a render burst from hammering a failing IdP — but it is deliberately shorter
-    // than the identity TTL, so the id fallback cannot outlive a recovered ZITADEL.
     expect(dir.findById).toHaveBeenCalledTimes(1);
   });
 
   it("resolves many users with one deduplicated pass", async () => {
     const dir = directory();
-    const resolver = createReplayIdentityResolver(dir);
+    const resolver = createUserIdentityResolver(dir);
 
     const resolved = await resolver.resolveMany("org-1", ["u1", "u1", "", "u2"]);
 
@@ -72,10 +70,10 @@ describe("replay identity resolver", () => {
     });
 
     await expect(
-      createReplayIdentityResolver(directory()).findIdByEmail("org-1", "editor@zitadel.localhost"),
+      createUserIdentityResolver(directory()).findIdByEmail("org-1", "editor@zitadel.localhost"),
     ).resolves.toBe("u1");
     await expect(
-      createReplayIdentityResolver(failing).findIdByEmail("org-1", "editor@zitadel.localhost"),
+      createUserIdentityResolver(failing).findIdByEmail("org-1", "editor@zitadel.localhost"),
     ).resolves.toBeNull();
   });
 });

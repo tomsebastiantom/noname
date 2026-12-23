@@ -420,7 +420,7 @@ export function createAIPipeline(
       }
       lastProblems = verdict.problems;
     }
-    throw new AgentGenerationInvalidError("workflow", lastProblems, lastAttempt, tokens);
+    throw new AgentGenerationInvalidError("workflow", lastProblems, lastAttempt);
   }
 
   return {
@@ -476,6 +476,7 @@ export function createAIPipeline(
           // Same classification as the form target: a provider failure is not retryable, model output is.
           if (error instanceof AIProviderUnavailableError) throw error;
           if (error instanceof ContentParseError) {
+            tokens += error.tokens;
             lastProblems = ["the response was not valid JSON"];
             continue;
           }

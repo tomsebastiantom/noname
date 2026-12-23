@@ -36,6 +36,7 @@ export type AgentsAdminLabels = {
   slugColumnHeader: string;
   labelColumnHeader: string;
   ownerColumnHeader: string;
+  ownerUnknownLabel: string;
   statusColumnHeader: string;
   typeColumnHeader: string;
   promptColumnHeader: string;

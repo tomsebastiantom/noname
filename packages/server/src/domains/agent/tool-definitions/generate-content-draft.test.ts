@@ -1,6 +1,7 @@
 import type { ContentTypeSchema, DocumentStorage } from "@noname/documents";
 import { describe, expect, it, vi } from "vitest";
 import { AgentGenerationInvalidError, type AIPipeline } from "../../ai-generation";
+import type { LLMInput, LLMProvider } from "../../ai-generation/ports";
 import { createMockProvider } from "../../ai-generation/providers";
 import { createAIPipeline } from "../../ai-generation/service";
 import { contentValidator, prepareContentWrite } from "../../documents";
@@ -139,50 +140,74 @@ describe("generateContentDraft under the mock provider (OBS-WE-1)", () => {
     expect(proposals[0]?.payload).toMatchObject({ locale: "fr-FR" });
   });
 
-  it("puts the content type's field schema in the first prompt", async () => {
-    const fields = [
-      { key: "sku", type: "text", required: true, isLocalizable: false, label: "SKU" },
-      { key: "price", type: "number", required: true, isLocalizable: false, label: "Price" },
-    ];
-    const storage = {
-      findContentTypeByName: vi.fn(async () => ({ schema: { fields } })),
-      getTenantSettings: vi.fn(async () => ({ locales: ["en-US"], defaultLocale: "en-US" })),
-    };
-    let seen: Parameters<AIPipeline["generateDraft"]>[2] | null = null;
-    const aiPipeline: Pick<AIPipeline, "generateDraft"> = {
-      async generateDraft(_orgId, _target, input) {
-        seen = input;
-        return {
-          generationId: "g-schema",
-          model: "scripted",
-          tokens: 3,
-          attempts: 1,
-          mode: "live",
-          proposal: { sku: "sku-1", price: 12 },
-        };
-      },
-    };
-    const handler = createGenerateContentDraftHandler(
+  it("puts product/auth_provider required fields in the provider request", async () => {
+    const cases: Array<{
+      contentType: string;
+      fields: ContentTypeSchema["fields"];
+      proposal: Record<string, unknown>;
+      required: string[];
+    }> = [
       {
-        aiPipeline,
-        documents: storage as unknown as DocumentStorage,
-        artifacts: createArtifactCollector(),
-        tokens: createTokenAccumulator(),
-        drafts: vi.fn(async () => ({ id: "draft-schema" })),
+        contentType: "product",
+        fields: [
+          { key: "productId", type: "text", required: true, isLocalizable: false, label: "ID" },
+          { key: "price", type: "number", required: true, isLocalizable: false, label: "Price" },
+        ],
+        proposal: { productId: "sku-1", price: 12 },
+        required: ["productId", "price"],
       },
-      "org-1",
-    );
+      {
+        contentType: "auth_provider",
+        fields: [
+          { key: "name", type: "text", required: true, isLocalizable: false, label: "Name" },
+          {
+            key: "provider_key",
+            type: "text",
+            required: true,
+            isLocalizable: false,
+            label: "Provider key",
+          },
+        ],
+        proposal: { name: "Google", provider_key: "google" },
+        required: ["name", "provider_key"],
+      },
+    ];
 
-    await expect(
-      handler({ prompt: "Create a product", contentType: "product" }),
-    ).resolves.toMatchObject({
-      status: "draft",
-      contentType: "product",
-    });
-    expect(seen?.prompt).toContain('"key":"sku"');
-    expect(seen?.prompt).toContain('"key":"price"');
-    expect(seen?.prompt).toContain('"required":true');
-    expect(seen?.prompt).not.toContain('"label"');
+    for (const entry of cases) {
+      const prompts: string[] = [];
+      const provider: LLMProvider = {
+        kind: "live",
+        async generate(req: LLMInput) {
+          prompts.push(req.prompt);
+          return { response: entry.proposal, model: "scripted", tokens: 2 };
+        },
+      };
+      const aiPipeline = createAIPipeline({
+        secrets: { resolveLLMProvider: async () => provider },
+      });
+      const storage = {
+        findContentTypeByName: vi.fn(async () => ({ schema: { fields: entry.fields } })),
+        getTenantSettings: vi.fn(async () => ({ locales: ["en-US"], defaultLocale: "en-US" })),
+      };
+      const handler = createGenerateContentDraftHandler(
+        {
+          aiPipeline,
+          documents: storage as unknown as DocumentStorage,
+          artifacts: createArtifactCollector(),
+          tokens: createTokenAccumulator(),
+          drafts: vi.fn(async () => ({ id: `draft-${entry.contentType}` })),
+        },
+        "org-1",
+      );
+
+      await expect(
+        handler({ prompt: `Create a ${entry.contentType}`, contentType: entry.contentType }),
+      ).resolves.toMatchObject({ status: "draft", contentType: entry.contentType });
+      expect(prompts).toHaveLength(1);
+      for (const key of entry.required) expect(prompts[0]).toContain(`"key":"${key}"`);
+      expect(prompts[0]).toContain('"required":true');
+      expect(prompts[0]).not.toContain('"label"');
+    }
   });
 
   it("charges the tokens spent on refused attempts to the run", async () => {
@@ -209,6 +234,7 @@ describe("generateContentDraft under the mock provider (OBS-WE-1)", () => {
       proposed: false,
       reason: "invalid_output",
       attempts: 2,
+      tokens: 11,
       problems: ["field 'price' is required"],
     });
     expect(spent.total()).toBe(11);

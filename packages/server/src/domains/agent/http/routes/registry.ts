@@ -3,8 +3,6 @@ import { agentOkDtoSchema, agentRegistryListQuerySchema, agentRouteTable } from 
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
-import { createUserIdentityResolver } from "../../../../kernel/auth/user-identity";
-import { createZitadelUserDirectory } from "../../../../kernel/auth/zitadel/user-directory";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
 import {
   type CursorCodec,
@@ -42,15 +40,17 @@ const mintTokenSchema = z.object({
 export function registerAgentRegistryRoutes(
   routes: Hono,
   registry: AgentRegistryService,
-  killSwitches?: {
-    pausedAgentIds(orgId: string, agentIds: readonly string[]): Promise<Set<string>>;
-  },
+  killSwitches:
+    | {
+        pausedAgentIds(orgId: string, agentIds: readonly string[]): Promise<Set<string>>;
+      }
+    | undefined,
   options: {
     cursorCodec?: CursorCodec;
-    identity?: UserIdentityResolver;
-  } = {},
+    identity: UserIdentityResolver;
+  },
 ): void {
-  const identity = options.identity ?? createUserIdentityResolver(createZitadelUserDirectory());
+  const { identity } = options;
   routes.get("/registry", async (c) => {
     const auth = await requireHumanPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
     if (auth instanceof Response) return auth;

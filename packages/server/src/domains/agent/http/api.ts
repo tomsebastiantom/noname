@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { UserIdentityResolver } from "../../../kernel/auth/user-identity";
 import type { AgentRouteDeps } from "./routes/deps";
 import { registerAgentDraftRoutes } from "./routes/drafts";
 import { registerAgentKillSwitchRoutes } from "./routes/kill-switches";
@@ -6,7 +7,7 @@ import { registerAgentRegistryRoutes } from "./routes/registry";
 import { registerAgentReviewRoutes } from "./routes/review";
 import { registerAgentTaskRoutes } from "./routes/tasks";
 
-export function createAgentRoutes(deps: AgentRouteDeps) {
+export function createAgentRoutes(deps: AgentRouteDeps & { identity: UserIdentityResolver }) {
   const routes = new Hono();
 
   registerAgentTaskRoutes(routes, {
@@ -24,7 +25,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
   if (deps.registry) {
     registerAgentRegistryRoutes(routes, deps.registry, deps.killSwitches, {
       ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
-      ...(deps.identity ? { identity: deps.identity } : {}),
+      identity: deps.identity,
     });
   }
   // Drafts and switches need the registry to know whose work a reviewer may decide; both routes return 503 when

@@ -14,6 +14,7 @@ import { extractLayoutSpec } from "../../artifacts";
 import type { TokenAccumulator } from "../../context";
 import type { AgentDraftSink } from "../../tools";
 import { agentCapabilityDeclaration } from "../declaration";
+import { refuseAgentGeneration } from "../draft-policy";
 
 /**
  * Proposes a layout; it does not create one.
@@ -104,13 +105,7 @@ export function createGenerateLayoutDraftHandler(deps: GenerateLayoutDraftDeps, 
       // A refused proposal is a fact for the model, not a failed run: nothing was stored, and the loop can try a
       // different shape. Every other error is a real failure and propagates.
       if (error instanceof AgentGenerationInvalidError) {
-        deps.tokens.add(error.tokens);
-        return {
-          proposed: false,
-          reason: "invalid_output",
-          attempts: error.attempts,
-          problems: error.problems,
-        };
+        return refuseAgentGeneration(error, deps.tokens);
       }
       throw error;
     }

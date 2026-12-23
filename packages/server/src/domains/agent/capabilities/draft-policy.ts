@@ -21,6 +21,21 @@ export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The model-visible refusal for a proposal that exhausted its attempts, with the spend charged to the run. */
+export function refuseAgentGeneration(
+  error: AgentGenerationInvalidError,
+  tokens: TokenAccumulator,
+) {
+  tokens.add(error.tokens);
+  return {
+    proposed: false as const,
+    reason: "invalid_output" as const,
+    attempts: error.attempts,
+    tokens: error.tokens,
+    problems: error.problems,
+  };
+}
+
 /**
  * Run the content write pipeline's validator on a proposal, without writing it.
  *
@@ -75,14 +90,7 @@ export async function proposeOrRefuse(input: {
     // A refused proposal is a fact for the model ("your output could not apply"), not a failed run: the loop can try a
     // different shape, and nothing was stored. Every other error is a real failure and propagates.
     if (error instanceof AgentGenerationInvalidError) {
-      // The refused attempts were paid calls too; charge them before returning the refusal to the model.
-      input.deps.tokens.add(error.tokens);
-      return {
-        proposed: false as const,
-        reason: "invalid_output" as const,
-        attempts: error.attempts,
-        problems: error.problems,
-      };
+      return refuseAgentGeneration(error, input.deps.tokens);
     }
     throw error;
   }

@@ -79,7 +79,13 @@ export function RegistryCard({
     {
       key: "owner",
       header: labels.ownerColumnHeader,
-      cell: (row) => <UserIdentity userId={row.ownerUserId} owner={row.owner} />,
+      cell: (row) => (
+        <UserIdentity
+          userId={row.ownerUserId}
+          owner={row.owner}
+          unknownUserLabel={labels.ownerUnknownLabel}
+        />
+      ),
     },
     {
       key: "actions",

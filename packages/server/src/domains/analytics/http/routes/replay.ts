@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import { analyticsReplayRouteTable, replaySessionsQuerySchema } from "@noname/contracts";
 import type { Context, Hono } from "hono";
+import { createUserIdentityResolver } from "../../../../kernel/auth/user-identity";
+import { createZitadelUserDirectory } from "../../../../kernel/auth/zitadel/user-directory";
 import { ValidationError } from "../../../../kernel/errors/domain-error";
 import { parsePageQuery, parsePageRequest } from "../../../../kernel/http/pagination";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -8,7 +10,6 @@ import { notFound, ok } from "../../../../kernel/http/respond";
 import { getUserId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { requirePermission } from "../../../auth/http/middleware";
-import { createZitadelReplayUserDirectory } from "../../adapters/zitadel-user-directory";
 import {
   ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND,
   assertReplaySessionCursorPosition,
@@ -16,7 +17,6 @@ import {
   replaySessionsFingerprint,
 } from "../../pagination";
 import { sharedReplayAvailabilityCache } from "../../replay-availability-cache";
-import { createReplayIdentityResolver } from "../../replay-identity";
 import { assertReplayStorageKey, isReplayPolicyKey } from "../../replay-ingest";
 import {
   applyReplayRetention,
@@ -59,7 +59,7 @@ export function registerAnalyticsReplayRoutes(routes: Hono, deps: AnalyticsRoute
   const { service, replayStorage } = deps;
   const retentionStore = deps.replay?.retention ?? createReplayRetentionStore(replayStorage);
   const identity =
-    deps.replay?.identity ?? createReplayIdentityResolver(createZitadelReplayUserDirectory());
+    deps.replay?.identity ?? createUserIdentityResolver(createZitadelUserDirectory());
   const now = deps.replay?.now ?? (() => new Date());
   const storage = () => describeReplayStorage(replayStorage);
   const availabilityCache = sharedReplayAvailabilityCache();

@@ -80,13 +80,14 @@ describe("AIPipeline.generateDraft", () => {
   });
 
   it("retries a response that was not JSON (ContentParseError), then succeeds", async () => {
-    const provider = scriptedProvider([new ContentParseError("not JSON"), valid]);
+    const provider = scriptedProvider([new ContentParseError("not JSON", 3), valid]);
     const pipeline = pipelineWith(provider);
     const result = await pipeline.generateDraft("org-1", "template", {
       prompt: "template",
       validate: async () => ({ ok: true as const }),
     });
     expect(result.attempts).toBe(2);
+    expect(result.tokens).toBe(8);
     expect(provider.generate).toHaveBeenCalledTimes(2);
   });
 

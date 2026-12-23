@@ -25,6 +25,7 @@ describe("UserIdentity", () => {
         <UserIdentity
           userId="404321864576401444"
           owner={{ displayName: "Ada Admin", email: "ada@zitadel.localhost" }}
+          unknownUserLabel="Unknown user"
         />,
       );
     });
@@ -37,7 +38,11 @@ describe("UserIdentity", () => {
   it("renders displayName only when the server withheld the email", async () => {
     await act(async () => {
       root.render(
-        <UserIdentity userId="user-1" owner={{ displayName: "Ed Editor", email: null }} />,
+        <UserIdentity
+          userId="user-1"
+          owner={{ displayName: "Ed Editor", email: null }}
+          unknownUserLabel="Unknown user"
+        />,
       );
     });
 
@@ -47,9 +52,10 @@ describe("UserIdentity", () => {
 
   it("falls back to the raw id when no identity was resolved", async () => {
     await act(async () => {
-      root.render(<UserIdentity userId="user-1" owner={null} />);
+      root.render(<UserIdentity userId="user-1" owner={null} unknownUserLabel="Unknown user" />);
     });
 
-    expect(container.textContent).toBe("user-1");
+    expect(container.textContent).toBe("Unknown user");
+    expect(container.querySelector("[title]")?.getAttribute("title")).toBe("user-1");
   });
 });

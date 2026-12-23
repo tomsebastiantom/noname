@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetUserIdentityCacheForTests } from "../../kernel/auth/user-identity";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { createCursorCodec } from "../../kernel/http/pagination";
 import { ANALYTICS_REPLAY_SESSIONS_CURSOR_KIND, replaySessionsFingerprint } from "./pagination";
 import type { AnalyticsEventDTO } from "./ports";
-import { resetReplayIdentityCacheForTests } from "./replay-identity";
 import { defaultRetentionPolicy } from "./replay-retention";
 import {
   groupReplayChunkEvents,
@@ -33,7 +33,7 @@ function decodeCursor(
 }
 
 beforeEach(() => {
-  resetReplayIdentityCacheForTests();
+  resetUserIdentityCacheForTests();
 });
 
 describe("parseReplayUserFilter", () => {

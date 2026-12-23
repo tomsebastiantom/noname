@@ -32,7 +32,11 @@ export class AIProviderUnavailableError extends DomainError {
  * part of the type: only the two content `JSON.parse` sites raise it.
  */
 export class ContentParseError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** Tokens the provider already charged for this response, when the adapter knows them. */
+    readonly tokens: number = 0,
+  ) {
     super(message);
     this.name = "ContentParseError";
   }

@@ -1,9 +1,12 @@
 import { Hono } from "hono";
+import {
+  createUserIdentityResolver,
+  type UserIdentityResolver,
+} from "../../../kernel/auth/user-identity";
+import { createZitadelUserDirectory } from "../../../kernel/auth/zitadel/user-directory";
 import type { CursorCodec } from "../../../kernel/http/pagination";
 import { noteSwallowed, noteSwallowedUnreachable } from "../../../platform/swallowed";
-import { createZitadelReplayUserDirectory } from "../adapters/zitadel-user-directory";
 import type { AnalyticsService } from "../ports";
-import { createReplayIdentityResolver, type ReplayIdentityResolver } from "../replay-identity";
 import { createReplayRetentionStore, type ReplayRetentionStore } from "../replay-retention-store";
 import type { ReplayBlobStorage } from "../replay-storage";
 import { describeReplayStorage, replayStorageUnavailableMessage } from "../replay-storage";
@@ -15,7 +18,7 @@ import { registerAnalyticsTracesRoutes } from "./routes/traces";
 
 export interface AnalyticsReplayCollaborators {
   retention?: ReplayRetentionStore;
-  identity?: ReplayIdentityResolver;
+  identity?: UserIdentityResolver;
   now?: () => Date;
 }
 
@@ -34,7 +37,7 @@ export function createAnalyticsRoutes(
     ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
     replay: {
       retention: replay.retention ?? createReplayRetentionStore(replayStorage),
-      identity: replay.identity ?? createReplayIdentityResolver(createZitadelReplayUserDirectory()),
+      identity: replay.identity ?? createUserIdentityResolver(createZitadelUserDirectory()),
       now: replay.now,
     },
   };

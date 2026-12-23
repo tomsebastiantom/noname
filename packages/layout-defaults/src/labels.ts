@@ -1469,6 +1469,7 @@ export const agentsAdminLabels = {
   slugColumnHeader: "Slug",
   labelColumnHeader: "Name",
   ownerColumnHeader: "Owner",
+  ownerUnknownLabel: "Unknown user",
   statusColumnHeader: "Status",
   typeColumnHeader: "Type",
   promptColumnHeader: "Prompt",

@@ -1,6 +1,6 @@
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import type { CursorCodec } from "../../../../kernel/http/pagination";
 import type { AnalyticsService, AudiencePerformanceLookup } from "../../ports";
-import type { ReplayIdentityResolver } from "../../replay-identity";
 import type { ReplayRetentionStore } from "../../replay-retention-store";
 import type { ReplayBlobStorage } from "../../replay-storage";
 
@@ -18,7 +18,7 @@ export interface AnalyticsRouteDeps {
    */
   replay?: {
     retention: ReplayRetentionStore;
-    identity: ReplayIdentityResolver;
+    identity: UserIdentityResolver;
     now?: () => Date;
   };
 }

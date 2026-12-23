@@ -4,6 +4,7 @@ import { AgentGenerationInvalidError } from "../../ai-generation";
 import { assertUsableStateMachine } from "../../runtime/state-machine-definition";
 import type { ArtifactCollector } from "../artifacts";
 import { extractStateMachineDefinition } from "../artifacts";
+import { refuseAgentGeneration } from "../capabilities/draft-policy";
 import type { TokenAccumulator } from "../context";
 import type { AgentDraftSink } from "../tools";
 import { defineAgentTool } from "./definition";
@@ -69,13 +70,7 @@ export function createGenerateStateMachineDraftDefinition(
         definition = extractStateMachineDefinition(generated.proposal, stateMachineType);
       } catch (error) {
         if (error instanceof AgentGenerationInvalidError) {
-          deps.tokens.add(error.tokens);
-          return {
-            proposed: false,
-            reason: "invalid_output",
-            attempts: error.attempts,
-            problems: error.problems,
-          };
+          return refuseAgentGeneration(error, deps.tokens);
         }
         throw error;
       }

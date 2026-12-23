@@ -1,5 +1,5 @@
 import { PERMISSIONS } from "@noname/auth";
-import { agentRouteTable } from "@noname/contracts";
+import { agentRouteTable, type RegisteredAgentDto } from "@noname/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
@@ -66,7 +66,7 @@ function app(
   return routes;
 }
 
-type OwnerIdentity = { displayName: string | null; email: string | null };
+type OwnerIdentity = NonNullable<RegisteredAgentDto["owner"]>;
 
 function identityResolver(owners: Record<string, OwnerIdentity> = {}) {
   const resolveMany = vi.fn(async (_orgId: string, userIds: string[]) =>
