@@ -712,10 +712,33 @@ L1 brief in `docs/progress/L1.md` (committed 9b66ea5e). No stack, no live walk, 
 (L2 || L3) waits for L1 merge; L4 waits for L2 and L3. Worktree capacity: only L62 is clean/ours; L2/L3
 worktrees to be decided at dispatch (do not touch L61/L63 while another writer is active).
 
+**L1 returned 2026-12-23 ~15:00** (worker `llm-l1`): built on `lane/L1`; base `9b66ea5e`, commits `e657b8f6` +
+`2a499772`. 94 files, +29.7k/-2.1k (15.8k generated drizzle snapshot). Scoped gates green (typecheck 0, biome 0,
+contracts 0, surface 0, 95 files/928 tests; seeding 17/84 with --testTimeout=120000).
+
+**Concurrent writer:** `origin/main` moved `5f854f7a` → `e0ec9e38` (AG/AIG fixes + flag stream + L88 closure). L1
+rebased onto `e0ec9e38`: 6 overlapping files (`agent/index.ts`, `agent/native/executor.test.ts`,
+`agent/tool-definitions/generate-content-draft.test.ts`, `ai-generation/{agent-generation.test.ts,providers.ts,service.ts}`);
+2 real conflicts resolved keeping both intents; all upstream tests retained. New HEAD `12170d04`. Other writer's
+commits now pushed; main clean except pre-existing `docs/progress/lead.md` + untracked `AI-NATIVE-EVALUATION.md`.
+
+**Reviews round 1 (pinned to L1 content):**
+- DDD: PASS WITH FIXES (P1): override allowedModels null drops platform allowlist; org create can set funding=platform;
+  model catalogue writes authorized by provider visibility (cross-org shared rows); allowPlatformFallback/fundingOverride
+  platform dead; effective-policy DTO leaks platform credential id; P2 boundary test, adapter placement, service size,
+  validation union, fail-open policy JSONB, non-atomic refresh, SSRF baseUrl.
+- Spec: PASS WITH FIXES (P1): same 1/3/4/5 + per-key run_tokens never enforced; P2 per-provider default credential
+  ignored, default validation union, PATCH/full-replace setters, scoped defaultCredentialId unused, dropped L3
+  handoff paragraph in L1.md after rebase.
+- Standards: still running.
+- Consolidated findings sent to `llm-l1` (~15:45) for a fix round on top of `12170d04`; Standards findings to follow.
+  L1 not merged until fixes + re-review pass.
+
 ## Resume here
 
-> Wait for `llm-l1` (lane/L1). On return: review diff + gates, merge L1 sequentially, run per-merge regression,
-> commit/push, then prepare L2 || L3. If only one clean worktree is available, retarget L62 for L2 and create/
-> free a second before running L2 and L3 concurrently (never touch L61/L63 dirty work). Start state
-> `.dsh/runs/2026-12-23-llm-rfc/state.json`; base 9b66ea5e (L1 branch from it). Deletion checklist in
-> LLM-DOMAIN-BOUNDARY-ANALYSIS.md section 6(c).
+> `llm-l1` fixing review round 1 on `lane/L1` (base `12170d04`). When it returns: verify fixes + tests, forward any
+> Standards findings, re-run Standards/Spec/DDD recheck on the new commit, then merge L1 into main (base `e0ec9e38`),
+> run per-merge regression + wave gate (`pnpm verify`, `pnpm -r build`, `pnpm check:surface`), record ledger, push,
+> then dispatch L2 || L3. L1 live walk is deferred (no user-facing surface until L2/L4); RFC §13 rows need L2–L4.
+> Worktrees: L62 ours; L61 dirty other writer; L63 clean but `lane/L87` unmerged (not reusable); L2/L3 need a second
+> worktree (create one only when needed). State `.dsh/runs/2026-12-23-llm-rfc/state.json`.
