@@ -477,7 +477,10 @@ describe("proposal tools through the capability seam", () => {
       tokens: 5,
       attempts: 1,
       mode: "mock" as const,
-      proposal: { root: "r", elements: {} },
+      proposal: {
+        root: "main",
+        elements: { main: { type: "StackBase", props: {}, children: [] } },
+      },
     }));
     const drafts = vi.fn(async () => ({ id: "draft-1" }));
     const artifacts = createArtifactCollector();
@@ -658,7 +661,10 @@ describe("workflow agent child through the capability seam", () => {
       tokens: 5,
       attempts: 1,
       mode: "mock" as const,
-      proposal: { root: "r", elements: {} },
+      proposal: {
+        root: "main",
+        elements: { main: { type: "StackBase", props: {}, children: [] } },
+      },
     }));
     const drafts = vi.fn(async () => ({ id: "draft-wf" }));
     const artifacts = createArtifactCollector();

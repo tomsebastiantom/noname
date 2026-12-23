@@ -48,6 +48,10 @@ export {
   type LLMProvider,
 } from "./ports";
 export { detectPromptInjection } from "./prompts/form-system";
+export {
+  layoutComponentTypes,
+  layoutGenerationSystemPrompt,
+} from "./prompts/layout-system";
 export { dataEnvelope, UNTRUSTED_CLOSE, UNTRUSTED_OPEN } from "./prompts/untrusted";
 export { createLLMProvider, createLLMProviderForApiKey } from "./providers";
 export {

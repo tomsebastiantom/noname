@@ -59,7 +59,11 @@ export {
   surfaceBoundaryLabels,
   visualEditorShellLabels,
 } from "./labels";
-export { type LayoutSpecValidation, validateLayoutSpec } from "./validate-spec";
+export {
+  type LayoutSpecValidation,
+  type LayoutSpecValidationOptions,
+  validateLayoutSpec,
+} from "./validate-spec";
 
 export type LayoutOwner = "product" | "tenant";
 export type LayoutSurface = "tenant" | "platform";

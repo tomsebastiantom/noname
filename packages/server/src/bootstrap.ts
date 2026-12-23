@@ -506,6 +506,24 @@ export async function createApp(): Promise<Hono> {
   const runtimeLimits = createRuntimeLimits(docs.service.tenantSettings);
   registerShutdownTask("runtime-limits", () => runtimeLimits.close());
 
+  // The tenant extension aggregate is also part of the layout generator's surface vocabulary, so create it
+  // before the agent executor that reads it.
+  const extensionInstalls = createExtensionInstallService(createExtensionInstallStore(db), {
+    // Every enable/disable lands in the tamper-evident audit chain, with the actor and the new revision.
+    onChanged: async (change) => {
+      await evidence.service.audit({
+        orgId: change.orgId,
+        action: change.enabled ? "extension.enabled" : "extension.disabled",
+        actorType: change.actor ? "user" : "system",
+        actorId: change.actor ?? undefined,
+        subjectType: "extension",
+        subjectId: change.name,
+        metadata: { revision: change.revision },
+        idempotencyKey: `extension:${change.orgId}:${change.name}:${change.revision}`,
+      });
+    },
+  });
+
   const agentExecutor = createAgentExecutorsForServer({
     db,
     taskStorage: agentTaskStorage,
@@ -523,6 +541,7 @@ export async function createApp(): Promise<Hono> {
       content: docs.service.content,
       runtime: runtime.engine,
       layoutCollabRooms: collab.rooms,
+      enabledExtensions: (orgId) => extensionInstalls.enabledNames(orgId),
       // F4/L36: the shared read tools' ports. `datasets` is a thunk because reports (and the registry the console
       // reads) is composed below, after forms; the tools resolve it per run, so they read the same registry the
       // reports route does rather than a second one.
@@ -579,21 +598,6 @@ export async function createApp(): Promise<Hono> {
     agent.storage.findByZitadelAgentUserId(orgId, zitadelAgentUserId),
   );
   setAgentGrantResolver((orgId, jti) => agent.storage.findTokenGrant(orgId, jti));
-  const extensionInstalls = createExtensionInstallService(createExtensionInstallStore(db), {
-    // Every enable/disable lands in the tamper-evident audit chain, with the actor and the new revision.
-    onChanged: async (change) => {
-      await evidence.service.audit({
-        orgId: change.orgId,
-        action: change.enabled ? "extension.enabled" : "extension.disabled",
-        actorType: change.actor ? "user" : "system",
-        actorId: change.actor ?? undefined,
-        subjectType: "extension",
-        subjectId: change.name,
-        metadata: { revision: change.revision },
-        idempotencyKey: `extension:${change.orgId}:${change.name}:${change.revision}`,
-      });
-    },
-  });
   mountEdgeRoutes(app, {
     layout: docs.service.layout,
     content: docs.service.content,

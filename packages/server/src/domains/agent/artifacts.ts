@@ -19,14 +19,16 @@ export function createArtifactCollector(): ArtifactCollector {
 }
 
 export function extractLayoutSpec(response: unknown): Record<string, unknown> {
-  if (response && typeof response === "object") {
+  if (response && typeof response === "object" && !Array.isArray(response)) {
     const row = response as Record<string, unknown>;
     if (row.spec && typeof row.spec === "object" && !Array.isArray(row.spec)) {
       return row.spec as Record<string, unknown>;
     }
     return row;
   }
-  return { type: "container", props: {}, children: [] };
+  // No fabricated tree here: an empty object fails the strict spec validator, so the model gets the
+  // validation problems on its retry instead of a renderable-looking legacy tree being proposed.
+  return {};
 }
 
 export function extractContentData(response: unknown): Record<string, unknown> {

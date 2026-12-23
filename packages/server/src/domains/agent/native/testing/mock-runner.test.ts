@@ -61,7 +61,10 @@ function mockDeps(): AgentExecutorLifecycleDeps {
               action: "assign",
               expiry: { afterMs: 86_400_000 },
             },
-            layout: { root: "r", elements: {} },
+            layout: {
+              root: "main",
+              elements: { main: { type: "StackBase", props: {}, children: [] } },
+            },
             content: { title: "Draft" },
             translation: { title: "Brouillon" },
             redirect_map: { rules: [{ from: "/old", to: "/new", status: 301 }] },

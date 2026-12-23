@@ -181,4 +181,34 @@ export function catalogSchemasFor(groups: readonly CatalogSchemaGroup[]): Record
   return merged;
 }
 
+/**
+ * First-party extensions and the catalogue groups they contribute to a storefront.
+ *
+ * The server's tenant extension list is the authority for which names are valid; this is the catalogue-side
+ * translation from an enabled extension to its component vocabulary. The prompt generator and any future
+ * surface-aware validation read the same map, so an enabled extension cannot be missing from the AI's view of
+ * what it may render. A server guard test keeps the keys equal to the tenant's known extension names.
+ */
+export const EXTENSION_CATALOG_SCHEMA_GROUPS: Readonly<
+  Record<string, readonly CatalogSchemaGroup[]>
+> = {
+  commerce: ["commerce"],
+};
+
+/**
+ * The catalogue slice a storefront renders: the renderer vocabulary plus core, plus each enabled extension's
+ * groups. Admin and editor groups never enter it.
+ */
+export function storefrontCatalogSchemaGroups(
+  extensions: readonly string[] = [],
+): CatalogSchemaGroup[] {
+  const groups: CatalogSchemaGroup[] = ["renderer", "core"];
+  for (const name of extensions) {
+    for (const group of EXTENSION_CATALOG_SCHEMA_GROUPS[name] ?? []) {
+      if (!groups.includes(group)) groups.push(group);
+    }
+  }
+  return groups;
+}
+
 export { type ParsedProps, parseComponentProps } from "./parse-props";

@@ -2,9 +2,9 @@ import { PERMISSIONS } from "@noname/auth";
 import type { AgentEvalExpectations, AgentEvalFixture, AgentEvalSuite } from "../suite";
 
 /**
- * First golden corpus, `first-slice` v1.3.0 (AR-E2, AR-C2 native-script vocabulary, AR-AA1
- * effect-bound approvals): proposals are generated without approval stops; guarded effects are
- * the only approval-gated calls, and draft review is the human apply decision.
+ * First golden corpus, `first-slice` v1.4.0 (json-render layout fixture + strict spec validation):
+ * proposals are generated without approval stops; guarded effects are the only approval-gated calls,
+ * and draft review is the human apply decision.
  *
  * Two agents of the first product slice — `site_builder` (propose a layout + a
  * content entry) and `localization` (propose a locale-scoped update) — plus the
@@ -110,9 +110,21 @@ const tenant = {
     },
   ],
   generations: {
-    // `validateSpec({})` is the layout create route's accepted minimal spec (see site-builder.test.ts);
-    // a non-empty spec here would need a component the fixture layout catalog does not define.
-    layout: {},
+    // A real json-render spec: the same shape the write gate and the renderer require.
+    layout: {
+      root: "main",
+      elements: {
+        main: {
+          type: "StackBase",
+          props: { direction: "column", gap: 16, align: "stretch" },
+          children: ["title"],
+        },
+        title: {
+          type: "TextBase",
+          props: { content: "Home", variant: "h1", align: "left" },
+        },
+      },
+    },
     content: { title: "Home", body: "Welcome home." },
     translation: { title: "Accueil" },
   },
@@ -173,7 +185,7 @@ const localizationHappyExpectations: AgentEvalExpectations = {
 export const FIRST_SLICE_SUITE: AgentEvalSuite = {
   schemaVersion: 1,
   suiteId: "first-slice",
-  suiteVersion: "1.3.0",
+  suiteVersion: "1.4.0",
   description:
     "Golden outcomes for the first-slice agents: site_builder, localization, and the apply-then-translate chain.",
   tenants: [tenant, invalidTenant],

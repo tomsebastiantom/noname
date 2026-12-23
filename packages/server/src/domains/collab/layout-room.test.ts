@@ -34,7 +34,7 @@ function stack(children: string[]): Record<string, unknown> {
 function specWithChildren(rootChildren: string[]): Record<string, unknown> {
   return {
     root: "r",
-    elements: { r: stack(rootChildren), a: stack([]), b: stack([]) },
+    elements: { r: stack(rootChildren), a: stack([]), b: stack([]), c: stack([]) },
   };
 }
 

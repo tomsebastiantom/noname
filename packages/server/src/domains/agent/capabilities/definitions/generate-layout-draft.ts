@@ -1,7 +1,12 @@
 import { PERMISSIONS } from "@noname/auth";
 import { z } from "zod";
+import { noteSwallowed } from "../../../../platform/swallowed";
 import type { AIPipeline } from "../../../ai-generation";
-import { AgentGenerationInvalidError } from "../../../ai-generation";
+import {
+  AgentGenerationInvalidError,
+  layoutComponentTypes,
+  layoutGenerationSystemPrompt,
+} from "../../../ai-generation";
 import type { CapabilityDeclaration } from "../../../capabilities";
 import { validateSpec, validateTemplateName } from "../../../documents";
 import type { ArtifactCollector } from "../../artifacts";
@@ -50,6 +55,12 @@ export interface GenerateLayoutDraftDeps {
   artifacts: ArtifactCollector;
   tokens: TokenAccumulator;
   drafts?: AgentDraftSink;
+  /**
+   * Enabled first-party extensions for this run's tenant. The layout prompt and the surface allowlist use the
+   * same storefront catalogue the client will load; a failed lookup degrades to the base storefront rather than
+   * inventing extension components.
+   */
+  enabledExtensions?: (orgId: string) => Promise<readonly string[]>;
 }
 
 export function createGenerateLayoutDraftHandler(deps: GenerateLayoutDraftDeps, orgId: string) {
@@ -58,18 +69,28 @@ export function createGenerateLayoutDraftHandler(deps: GenerateLayoutDraftDeps, 
     if (!deps.drafts) {
       return { proposed: false, reason: "draft_sink_unavailable" };
     }
+    let extensions: readonly string[] = [];
+    if (deps.enabledExtensions) {
+      try {
+        extensions = await deps.enabledExtensions(orgId);
+      } catch (cause) {
+        noteSwallowed("agent.generate-layout-draft#extensions", cause);
+      }
+    }
+    const allowedComponentTypes = layoutComponentTypes(extensions);
     let generated: Awaited<ReturnType<AIPipeline["generateDraft"]>>;
     try {
       generated = await deps.aiPipeline.generateDraft(orgId, "layout", {
         prompt,
         context: context ?? {},
+        systemPrompt: layoutGenerationSystemPrompt(extensions),
         validate: async (candidate) => {
           const spec = extractLayoutSpec(candidate);
           try {
             // The create route's own checks, on the proposal: a spec this refuses would fail apply, after a person
             // had already spent the review.
             validateTemplateName(templateName);
-            validateSpec(spec);
+            validateSpec(spec, { allowedComponentTypes });
             return { ok: true };
           } catch (error) {
             return {

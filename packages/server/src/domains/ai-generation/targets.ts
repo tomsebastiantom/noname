@@ -16,6 +16,8 @@
  * context-dependent system prompt from `prompts/form-system.ts`, passed on the request. This entry is
  * the fallback for a caller that supplies none (and the mock provider's answer).
  */
+import { layoutGenerationDevResponse, layoutGenerationSystemPrompt } from "./prompts/layout-system";
+
 export const AI_GENERATION_TARGETS = [
   "layout",
   "content",
@@ -46,15 +48,11 @@ export const AI_GENERATION_TARGET_REGISTRY: Record<
   AIGenerationTargetDefinition
 > = {
   layout: {
-    systemPrompt: `${BASE}Generate json-render layout specs. The response must be valid JSON with a root element and children. Use these component types: container, heading, text, image, button, grid, card. Each element has: type (string), props (object), children (array, optional).`,
-    devResponse: (prompt) => ({
-      type: "container",
-      props: { style: "flex flex-col gap-4 p-4" },
-      children: [
-        { type: "heading", props: { text: "Generated Layout", level: 1 } },
-        { type: "text", props: { content: prompt.slice(0, 100) } },
-      ],
-    }),
+    // Generated from `layoutSpecSchema` and the storefront catalogue slice, not hand-written: the previous
+    // hard-coded tree format was the drift that produced empty pages. The draft tool passes a tenant-specific
+    // prompt (with enabled extensions) on each call; this entry is the base storefront fallback.
+    systemPrompt: layoutGenerationSystemPrompt(),
+    devResponse: (prompt) => layoutGenerationDevResponse(prompt),
   },
   content: {
     systemPrompt: `${BASE}Generate content entries as JSON objects. Fields depend on content type. Common fields: title (string), body (string), slug (string), image (string), tags (string array).`,

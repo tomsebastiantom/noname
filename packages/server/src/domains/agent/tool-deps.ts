@@ -45,6 +45,11 @@ export interface AgentToolDeps {
   >;
   reads?: AgentToolReadPorts;
   capabilities?: AgentCapabilityRuntime;
+  /**
+   * Enabled first-party extensions for a tenant. The layout generation prompt and its surface allowlist are
+   * built from this list so an AI page can only name components the storefront registry will actually load.
+   */
+  enabledExtensions?: (orgId: string) => Promise<readonly string[]>;
 }
 
 export interface AgentToolReadPorts {

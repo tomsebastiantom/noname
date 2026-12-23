@@ -1,5 +1,5 @@
 import type { LayoutRenderAs } from "@noname/contracts";
-import { validateLayoutSpec } from "@noname/layout-defaults";
+import { type LayoutSpecValidationOptions, validateLayoutSpec } from "@noname/layout-defaults";
 import type { LayoutDTO } from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
 import { LayoutDocument } from "../entity";
@@ -13,8 +13,11 @@ export function validateTemplateName(name: string): void {
   }
 }
 
-export function validateSpec(spec: Record<string, unknown>): void {
-  const validation = validateLayoutSpec(spec);
+export function validateSpec(
+  spec: Record<string, unknown>,
+  options?: LayoutSpecValidationOptions,
+): void {
+  const validation = validateLayoutSpec(spec, options);
   if (!validation.ok) {
     throw new ValidationError("spec", validation.issues.join("; "));
   }

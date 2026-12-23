@@ -153,6 +153,7 @@ export function firstSliceCatalogueForRun(
     artifacts: scope.artifacts,
     tokens: scope.tokens,
     ...(scope.drafts ? { drafts: scope.drafts } : {}),
+    ...(deps.enabledExtensions ? { enabledExtensions: deps.enabledExtensions } : {}),
   };
 
   const entries: FirstSliceCapabilityEntry[] = [

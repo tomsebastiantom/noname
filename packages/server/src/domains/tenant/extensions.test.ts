@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { EXTENSION_CATALOG_SCHEMA_GROUPS } from "@noname/catalog";
 import { describe, expect, it } from "vitest";
 import { KNOWN_EXTENSION_NAMES, validateExtensionList } from "./extensions";
 
@@ -43,5 +44,13 @@ describe("extension list validation", () => {
     );
 
     expect(loaders.sort()).toEqual([...KNOWN_EXTENSION_NAMES].sort());
+  });
+
+  it("maps every known extension to the catalogue groups it contributes", () => {
+    // A new first-party extension must add its catalogue vocabulary here too; otherwise the AI layout prompt
+    // would still offer the base storefront only while the page renders the extension.
+    expect(Object.keys(EXTENSION_CATALOG_SCHEMA_GROUPS).sort()).toEqual(
+      [...KNOWN_EXTENSION_NAMES].sort(),
+    );
   });
 });

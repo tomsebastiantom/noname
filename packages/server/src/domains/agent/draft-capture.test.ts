@@ -126,11 +126,41 @@ describe("generateStateMachineDraft", () => {
 });
 
 describe("generateLayoutDraft", () => {
+  const HERO_SPEC = {
+    root: "main",
+    elements: {
+      main: {
+        type: "Hero",
+        props: {
+          title: "Pottery classes",
+          subtitle: null,
+          ctaText: null,
+          imageAlt: null,
+          image: null,
+          ctaAction: null,
+        },
+      },
+    },
+  };
+
   it("proposes the spec rather than creating a layout", async () => {
     const drafts = vi.fn(async () => ({ id: "draft-2" }));
     const handler = createGenerateLayoutDraftHandler(
       {
-        aiPipeline: pipelineReturning({ root: "r", elements: {} }),
+        aiPipeline: pipelineReturning({
+          root: "main",
+          elements: {
+            main: {
+              type: "StackBase",
+              props: { direction: "column", gap: 16, align: "stretch" },
+              children: ["title"],
+            },
+            title: {
+              type: "TextBase",
+              props: { content: "A hero", variant: "h1", align: "left" },
+            },
+          },
+        }),
         artifacts,
         tokens,
         drafts,
@@ -163,6 +193,54 @@ describe("generateLayoutDraft", () => {
     );
     const result = await handler({ prompt: "a hero", templateName: "hero" });
     expect(result).toMatchObject({ proposed: false, reason: "invalid_output" });
+    expect(drafts).not.toHaveBeenCalled();
+  });
+
+  it("builds the prompt and surface allowlist from the tenant's enabled extensions", async () => {
+    const drafts = vi.fn(async () => ({ id: "draft-hero" }));
+    const pipeline = pipelineReturning(HERO_SPEC);
+    const handler = createGenerateLayoutDraftHandler(
+      {
+        aiPipeline: pipeline,
+        artifacts,
+        tokens,
+        drafts,
+        enabledExtensions: async () => ["commerce"],
+      },
+      "org-1",
+    );
+
+    const result = await handler({ prompt: "a pottery landing page", templateName: "pottery" });
+
+    expect(result).toMatchObject({ draftId: "draft-hero", kind: "layout" });
+    const input = pipeline.generateDraft.mock.calls[0]?.[2];
+    expect(input?.systemPrompt).toContain("Hero");
+    expect(input?.systemPrompt).toContain("ProductGrid");
+    expect(drafts).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a component from an extension the tenant has not enabled", async () => {
+    const drafts = vi.fn(async () => ({ id: "draft-hero" }));
+    const handler = createGenerateLayoutDraftHandler(
+      {
+        aiPipeline: pipelineReturning(HERO_SPEC),
+        artifacts,
+        tokens,
+        drafts,
+        enabledExtensions: async () => [],
+      },
+      "org-1",
+    );
+
+    const result = (await handler({
+      prompt: "a pottery landing page",
+      templateName: "pottery",
+    })) as Record<string, unknown>;
+
+    expect(result).toMatchObject({ proposed: false, reason: "invalid_output" });
+    expect(result.problems).toEqual(
+      expect.arrayContaining([expect.stringContaining('block type "Hero"')]),
+    );
     expect(drafts).not.toHaveBeenCalled();
   });
 });

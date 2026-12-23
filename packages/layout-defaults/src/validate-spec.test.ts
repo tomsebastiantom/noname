@@ -77,4 +77,48 @@ describe("validateLayoutSpec", () => {
     );
     expect(validateLayoutSpec({ root: "main", elements: {} }).ok).toBe(false);
   });
+
+  it("rejects a child id that does not exist in elements", () => {
+    const result = validateLayoutSpec({
+      root: "main",
+      elements: {
+        main: {
+          type: "StackBase",
+          props: {},
+          children: ["missing"],
+        },
+      },
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues[0]).toContain('child "missing" does not exist');
+  });
+
+  it("rejects children that are not an array of element ids", () => {
+    const result = validateLayoutSpec({
+      root: "main",
+      elements: {
+        main: { type: "StackBase", props: {}, children: ["title", 42] },
+        title: { type: "TextBase", props: { content: "Hello" } },
+      },
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues[0]).toContain("child ids must be non-empty strings");
+  });
+
+  it("refuses a component outside the given surface allowlist", () => {
+    const spec = {
+      root: "main",
+      elements: {
+        main: { type: "StackBase", props: {}, children: [] },
+        title: { type: "TextBase", props: { content: "Hello" } },
+      },
+    };
+
+    expect(validateLayoutSpec(spec, { allowedComponentTypes: ["StackBase"] }).ok).toBe(false);
+    expect(validateLayoutSpec(spec, { allowedComponentTypes: ["StackBase", "TextBase"] }).ok).toBe(
+      true,
+    );
+  });
 });

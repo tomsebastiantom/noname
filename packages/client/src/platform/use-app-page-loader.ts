@@ -59,6 +59,7 @@ import {
   type EdgeSchemaResponse,
   edgeSchemaResponseSchema,
   type LayoutRenderAs,
+  layoutSpecSchema,
 } from "@noname/contracts";
 
 /** True for the DOMException an aborted fetch rejects with (name is the stable signal; the message is engine-specific). */
@@ -587,8 +588,26 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       ]);
       if (isStale()) return;
 
-      const tree = body.layout as Spec | null;
-      if (!tree) throw new Error(hostShellLabels.noLayoutSpecError);
+      if (!body.layout) throw new Error(hostShellLabels.noLayoutSpecError);
+      // The write gates validate the full spec and component vocabulary. The browser repeats the shape check so a
+      // legacy or otherwise broken row is refused visibly instead of being handed to the renderer as a blank page.
+      const parsedLayout = layoutSpecSchema.safeParse(body.layout);
+      if (!parsedLayout.success) {
+        const issues = parsedLayout.error.issues
+          .slice(0, 5)
+          .map((issue) => `${issue.path.join(".") || "spec"}: ${issue.message}`)
+          .join("; ");
+        throw new Error(hostShellLabels.invalidLayoutSpecError.replace("{issues}", issues));
+      }
+      if (!Object.hasOwn(parsedLayout.data.elements, parsedLayout.data.root)) {
+        throw new Error(
+          hostShellLabels.invalidLayoutSpecError.replace(
+            "{issues}",
+            `root "${parsedLayout.data.root}" is not in elements`,
+          ),
+        );
+      }
+      const tree = parsedLayout.data as Spec;
       // Initial state for list-driven layouts: the edge supplies a bounded `state` so a repeat has something to iterate on the first paint (SRV-C-03).
       if (body.state) tree.state = body.state;
       setPreview(body.preview);

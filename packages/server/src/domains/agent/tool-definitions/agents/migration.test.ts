@@ -422,7 +422,20 @@ describe("the migration mock script (the W-F4-migration fixture)", () => {
    */
   function migrationDeps(triggerOAuthAction: ReturnType<typeof vi.fn>) {
     const proposals: Record<string, unknown> = {
-      layout: { root: "r", elements: {} },
+      layout: {
+        root: "main",
+        elements: {
+          main: {
+            type: "StackBase",
+            props: { direction: "column", gap: 16, align: "stretch" },
+            children: ["title"],
+          },
+          title: {
+            type: "TextBase",
+            props: { content: "Imported page", variant: "h1", align: "left" },
+          },
+        },
+      },
       content: { title: "Draft" },
       redirect_map: { rules: [{ from: "/", to: "/home", status: 308 }] },
     };

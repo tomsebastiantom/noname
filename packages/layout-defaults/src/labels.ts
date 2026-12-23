@@ -3320,6 +3320,7 @@ export const hostShellLabels = {
   addressNotStoreError: "This address does not point at a store.",
   previewRequiresAdminError: "Preview requires a tenant admin sign-in",
   noLayoutSpecError: "No layout spec returned",
+  invalidLayoutSpecError: "Layout spec is invalid: {issues}",
   editorLayoutMissingShellError: "Editor layout missing shellRef or shell spec",
   panelLayoutMissingShellError: "Panel layout missing shellRef or shell spec",
   shellLayoutMissingAdminShellTemplate: 'Shell layout "{shellRef}" missing AdminShell',

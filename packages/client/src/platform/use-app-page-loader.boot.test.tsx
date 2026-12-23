@@ -193,7 +193,7 @@ async function resolveSession(index: number, session: AuthSessionStatus): Promis
   });
 }
 
-async function respondSchema(index: number, body: ReturnType<typeof panelBody>): Promise<void> {
+async function respondSchema(index: number, body: unknown): Promise<void> {
   await act(async () => {
     hoisted.schemaRequests[index]?.resolve(
       new Response(JSON.stringify({ data: body }), {
@@ -268,6 +268,25 @@ describe("useAppPageLoader platform-operator boot", () => {
     expect(latest?.adminPanelSpec).not.toBeNull();
     expect(latest?.loading).toBe(false);
     expect(latest?.error).toBeNull();
+  });
+
+  it("surfaces an invalid layout spec instead of rendering a blank page", async () => {
+    await renderProbe("/admin/platform", "admin_platform");
+
+    await resolveSession(0, PLATFORM_OPERATOR_SESSION);
+    await respondSchema(0, {
+      ...panelBody("Tenants", "admin_platform"),
+      layout: {
+        type: "container",
+        props: { style: { padding: 20 } },
+        children: [{ type: "heading", children: ["Hello"] }],
+      },
+    });
+
+    expect(latest?.spec).toBeNull();
+    expect(latest?.loading).toBe(false);
+    expect(latest?.error).toMatch(/Layout spec is invalid/i);
+    expect(latest?.error).toMatch(/root/i);
   });
 
   it("renders the operator panel from the server manifest without an edge schema request or telemetry wait", async () => {

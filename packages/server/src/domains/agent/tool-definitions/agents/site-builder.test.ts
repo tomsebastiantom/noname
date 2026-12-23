@@ -63,11 +63,31 @@ const SITE_BUILDER_TOOLS = [
   "readDocument",
 ];
 
-/** A layout spec the create route would accept: `validateLayoutSpec` only inspects `elements` when present. */
-const VALID_LAYOUT_SPEC = {};
+/** A real json-render spec the create route accepts, with a declared root and child reference. */
+const VALID_LAYOUT_SPEC = {
+  root: "main",
+  elements: {
+    main: {
+      type: "StackBase",
+      props: { direction: "column", gap: 16, align: "stretch" },
+      children: ["title"],
+    },
+    title: { type: "TextBase", props: { content: "Spring promo", variant: "h1", align: "left" } },
+  },
+};
+
+/** The React-like tree the old layout target emitted; it has no root/elements and must never become a draft. */
+const LEGACY_TREE_SPEC = {
+  type: "container",
+  props: { style: { padding: 20 } },
+  children: [{ type: "heading", children: ["Hello"] }],
+};
 
 /** A spec the create route refuses: an unknown block type cannot render, so it must not reach a reviewer (D4). */
-const INVALID_LAYOUT_SPEC = { elements: { root: { type: "NotARealBlock", props: {} } } };
+const INVALID_LAYOUT_SPEC = {
+  root: "root",
+  elements: { root: { type: "NotARealBlock", props: {} } },
+};
 
 /** A scripted provider: each call returns the next response, like `agent-generation.test.ts`'s. */
 function scriptedProvider(responses: unknown[]): LLMProvider {
@@ -348,6 +368,27 @@ describe("the site builder proposes drafts and never writes them", () => {
     expect(result).toMatchObject({ proposed: false, reason: "invalid_output" });
     expect(Array.isArray(result.problems)).toBe(true);
     // Nothing was stored, and the run did not fall back to a live write.
+    expect(proposals).toEqual([]);
+    expect(layoutCreate).not.toHaveBeenCalled();
+  });
+
+  it("refuses the legacy tree shape and returns the validation reasons to the agent", async () => {
+    const { proposals, sink } = recordingDrafts();
+    const layoutCreate = vi.fn(async () => ({ id: "layout-live" }));
+    const deps = depsWithSpies({
+      aiPipeline: pipelineWith([LEGACY_TREE_SPEC, LEGACY_TREE_SPEC]),
+      layoutCreate,
+    });
+    const scope = fixtureToolScope({ agentType: "site_builder", drafts: sink });
+    const generateLayout = siteBuilderTool(deps, "generateLayoutDraft", scope);
+
+    const result = (await generateLayout({
+      prompt: "A spring promo landing page",
+      templateName: "spring-promo",
+    })) as Record<string, unknown>;
+
+    expect(result).toMatchObject({ proposed: false, reason: "invalid_output" });
+    expect(result.problems).toEqual(expect.arrayContaining([expect.stringContaining("spec.root")]));
     expect(proposals).toEqual([]);
     expect(layoutCreate).not.toHaveBeenCalled();
   });

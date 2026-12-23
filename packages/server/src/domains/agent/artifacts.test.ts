@@ -9,8 +9,9 @@ describe("extractLayoutSpec", () => {
     });
   });
 
-  it("returns a default container when response is empty", () => {
-    expect(extractLayoutSpec(null)).toEqual({ type: "container", props: {}, children: [] });
+  it("returns an invalid empty candidate when the response is empty, so validation refuses it", () => {
+    // The old fallback invented `{type:"container", children:[]}`, a tree the permissive validator then accepted.
+    expect(extractLayoutSpec(null)).toEqual({});
   });
 });
 

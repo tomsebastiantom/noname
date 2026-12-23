@@ -282,7 +282,7 @@ export async function runMockOrchestrate(
             spec: {
               root: "root",
               elements: {
-                root: { type: "Container", props: {}, children: [] },
+                root: { type: "StackBase", props: {}, children: [] },
               },
             },
           },
