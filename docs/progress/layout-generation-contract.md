@@ -1,10 +1,10 @@
 # layout-generation-contract — json-render layout generation contract
 
-**State:** built; all gates green; uncommitted in a shared working tree with concurrent route-preview changes
-**Branch / SHA:** `main` working tree on top of `0974e10f` (includes concurrent route-preview edits, uncommitted)
+**State:** built; all gates green; committed to `main` and pushed
+**Branch / SHA:** `main` @ `2df13eb9` (layout-generation contract; pushed; route-preview workstream is `e8774348`)
 **Wave:** follow-up to 2026-12-22 route preview / 2026-12-19 agent runtime
 **Owns:** layout prompt/validation/fallback/visible failure, affected tests and eval corpus, this ledger
-**Updated:** 2026-12-23T10:12:00-05:00
+**Updated:** 2026-12-23T10:34:00-05:00
 
 ## Root cause
 
@@ -90,8 +90,8 @@ no longer emit that shape and every gate gives the agent actionable reasons.
 
 ## Resume here
 
-> Read this file, the concurrent `docs/progress/route-preview.md`, and the diff. Code work is complete and every gate
-> is green. The working tree also contains the concurrent route-preview change and unrelated modified docs; stage
-> only this workstream alongside the route-preview files it depends on (or hand to the coordinator) and commit. Do
-> not add a tree→spec converter. Re-run `corepack pnpm agent:eval` and the strict layout audit after any further
-> schema/prompt edit.
+> Read this file and `docs/progress/route-preview.md`. Code work is complete, every gate is green, and the workstream
+> is committed as `2df13eb9` and pushed to `origin/main`; the route-preview workstream is `e8774348`. No further code
+> work is pending. The only remaining dirty files are another agent's active `docs/progress/lead.md` and
+> `docs/2026-12-23/AI-NATIVE-EVALUATION.md`, intentionally left untouched. Do not add a tree→spec converter. Re-run
+> `corepack pnpm agent:eval` and the strict layout audit after any further schema/prompt edit.
