@@ -125,12 +125,12 @@ export function createWorkflowAgentStep(deps: {
   db: Database;
   taskService: Pick<AgentService, "create">;
   taskStorage: Pick<AgentTaskStorage, "cancelActive" | "findById">;
-  drafts: Pick<AgentDraftService, "list">;
+  drafts: Pick<AgentDraftService, "listAllForTask">;
 }): AgentStepHandler {
   async function draftIdsOf(orgId: string, taskId: string): Promise<string[]> {
     try {
-      const page = await deps.drafts.list(orgId, { taskId }, { limit: 100, position: null });
-      return page.items.map((draft) => draft.id);
+      const drafts = await deps.drafts.listAllForTask(orgId, taskId);
+      return drafts.map((draft) => draft.id);
     } catch (cause) {
       // A draft read failure must not hide the child's terminal state; the parent still settles.
       noteSwallowed("workflows.agent-step.draft-ids", cause);

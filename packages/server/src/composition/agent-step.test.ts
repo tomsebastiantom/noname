@@ -174,10 +174,9 @@ function setup() {
     { runTree: recordingTree(createdTree) },
   );
   const drafts = {
-    list: vi.fn(async (_orgId: string, filters: { taskId?: string }) => ({
-      items: filters.taskId === CHILD ? [{ id: "33333333-3333-4333-8333-333333333333" }] : [],
-      nextCursor: null,
-    })),
+    listAllForTask: vi.fn(async (_orgId: string, taskId: string) =>
+      taskId === CHILD ? [{ id: "33333333-3333-4333-8333-333333333333" }] : [],
+    ),
   };
   const handler = createWorkflowAgentStep({
     db: {} as never,
@@ -387,7 +386,7 @@ describe("AR-D1 production agent-step adapter", () => {
       db: {} as never,
       taskService,
       taskStorage: storage,
-      drafts: { list: vi.fn(async () => ({ items: [], nextCursor: null })) } as never,
+      drafts: { listAllForTask: vi.fn(async () => []) } as never,
     });
     await expect(handler.start(request())).rejects.toThrow("RUN_TREE_PARENT_SNAPSHOT_MISSING");
     // The task row, and therefore an executable orphan child, is never written.
@@ -419,7 +418,7 @@ describe("AR-D1 production agent-step adapter", () => {
       db: {} as never,
       taskService,
       taskStorage: storage,
-      drafts: { list: vi.fn(async () => ({ items: [], nextCursor: null })) } as never,
+      drafts: { listAllForTask: vi.fn(async () => []) } as never,
     });
     await expect(handler.start(request())).rejects.toThrow("task insert failed");
     expect(createdTree).toHaveLength(1);

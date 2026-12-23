@@ -149,12 +149,15 @@ the seeded editor account for outsider negatives. Record the exact HTTP status a
 1. **New-page address is required.** `POST /api/agents/tasks` as the site_builder agent with
    `input: {}` must answer `400` with `code: "page_address_required"` and create no task. The editor path
    (`input: { targetLayoutDocumentId: ... }`) must still create an address-free update run and must not
-   offer the page publish card.
+   offer the page publish card; a fabricated `targetLayoutDocumentId` must answer
+   `target_layout_not_found` and create no task.
 2. **Address preflight.** Same POST with `pageAddress.path` under `/admin` or `/api`, or under `/login`,
    must answer `400` (`VALIDATION_ERROR`, field `pageAddress.path`). With an address that already has an
    exact-locale route it must answer `409` (`CONFLICT`); use the address of an existing live route.
 3. **Route-domain reserved paths.** `POST /api/documents/routes` with `path: "/admin/l87"` or
-   `path: "/login"` must answer `400` with field `path` for any caller, not only the page composer.
+   `path: "/account/security"` must answer `400` with field `path` for any caller, not only the page
+   composer; `/account` itself remains storefront and an existing legacy reserved row remains editable
+   without changing its path (the latter is covered by the focused route-service test).
 4. **Preview authorization and locale.** `POST /api/preview/sessions` with the run's `pageDraft` as the
    starter must answer `201`; as a non-starter/non-reviewer must answer `403`; with a session `locale`
    different from the signed page draft's planned locale must answer `409` and set no cookie.

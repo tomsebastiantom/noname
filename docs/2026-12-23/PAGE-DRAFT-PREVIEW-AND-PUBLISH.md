@@ -1,8 +1,9 @@
 # Page draft preview and one-action publish
 
-**Date:** 2026-12-23 · **Status:** merged into main at `2ef50f5e`; the P2 follow-up on `lane/L87-p2` is
-pending its pre-merge reviews. Its focused gates and typechecks are green; full `pnpm test` is
-intentionally skipped at the owner's request; the combined live walk is deferred and planned in
+**Date:** 2026-12-23 · **Status:** merged into main at `2ef50f5e`; the P2 follow-up on `lane/L87-p2` has
+had its pre-merge review findings fixed and is awaiting its final merge after rebasing onto the merged
+L85 work. Focused gates and typechecks are green; full `pnpm test` is intentionally skipped at the
+owner's request; the combined live walk is deferred and planned in
 `docs/2026-12-23/LIVE-WALK-PAGE-FLOW.md`.
 **Lane:** L87 · **Branch:** `lane/L87` (rebased onto the merged layout-contract + route-preview work)
 
