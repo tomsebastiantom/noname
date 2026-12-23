@@ -52,9 +52,10 @@ with platform hard ceilings that a tenant cannot raise.
    with its own key, the tenant controls that key's spend limits and model choice.
 4. **Tenant owns its own key and its own policy.** A tenant can add one or more BYOK
    credentials, test/list their models, choose its default, team and user subsets, and
-   set tenant/team/user limits. Platform hard spend caps do not apply to BYOK by
-   default; the platform retains credential disable/revoke and operational
-   rate/concurrency safety limits.
+   set tenant/team/user limits. Platform spend, rate and concurrency caps do not apply
+   to BYOK, and the platform does not disable/revoke a tenant-owned key. The tenant
+   owns key lifecycle and enforcement; at the tenant's request the platform may
+   configure alert thresholds (not enforcement).
 5. **Every run has an attributed credential and payer.** Usage records the tenant, user,
    agent, credential id and funding source (`platform` or `tenant`). Per-key and
    per-user limits require this.
@@ -75,7 +76,7 @@ with platform hard ceilings that a tenant cannot raise.
 | Platform default/allowed models (platform-funded runs) | set | cannot edit; tenant picks from them |
 | Platform per-tenant overrides | set/expire for platform-funded runs | see their effective result |
 | Tenant BYOK credentials | can manage/support, audited | create/test/rotate/disable/own policy |
-| Tenant BYOK spend limits | not set by default (platform may disable/revoke the key) | set per key/tenant/user |
+| Tenant BYOK spend limits | not set; tenant-owned (platform may only alert if tenant asks) | set per key/tenant/user |
 | Tenant default model / allowed subset | can override platform-funded only | choose from platform (when funded) or own BYOK models |
 | Tenant/team/user limits | set/override for platform-funded runs | set for BYOK; within platform ceilings when funded |
 | Usage | see all | see own tenant, team and own user |
@@ -197,10 +198,10 @@ For a run and a requested model:
    funding, the platform tenant policy is enabled, and the credential is `active`.
 4. **Spend limits follow the funding source.** A platform credential uses the platform
    trial/default budget plus the tenant/user/key caps in that path. A BYOK credential
-   uses the tenant/user/key caps; the platform does not set a spend cap on it by
-   default, but can disable/revoke the credential and negotiate operational safety
-   limits (rate/concurrency). A tenant that wants its platform-funded allowance must
-   use a platform credential; switching to BYOK moves spend control to the tenant.
+   uses the tenant/user/key caps; the platform does not set a spend/rate/concurrency
+   cap on it, disable/revoke it, or restrict its model list by default. A tenant that
+   wants its platform-funded allowance must use a platform credential; switching to
+   BYOK moves spend and key control to the tenant.
 
 ### 6.2 Allowed models
 
@@ -217,8 +218,8 @@ provider fetched models
 
 For a **tenant-BYOK** request the platform model catalogue is not a restriction: the
 tenant may choose from its own fetched provider models, narrowed only by its own
-credential/tenant/member allowlists. The platform can still disable a credential or a
-provider for abuse/security, but it does not curate the BYOK model list by default.
+credential/tenant/member allowlists. The platform does not curate or block the BYOK
+model list by default.
 
 Default model resolution: key default → tenant member/policy default → platform-tenant
 default → platform default for platform-funded runs; for BYOK it is the tenant/key
@@ -240,8 +241,7 @@ the caps in the active funding path:
   limit default, tenant policy, tenant member policy, agent-type/channel policy,
   credential limits.
 - **Tenant-BYOK path:** tenant policy, tenant member policy, agent-type/channel policy,
-  credential limits; platform operational safety caps (rate/concurrency) when configured.
-  Platform spend caps do not apply to BYOK by default.
+  credential limits. Platform caps (spend/rate/concurrency) do not apply to BYOK.
 
 Enforcement points:
 
@@ -258,7 +258,34 @@ Enforcement points:
 Key limits are enforced **per credential** and also in **aggregate per tenant and per
 user** across all credentials in that funding path; otherwise adding a second key would
 bypass a per-key cap. A tenant that uses both platform and BYOK credentials sees each
-path's spend separately, with operational limits applied across the tenant.
+path's spend separately; the tenant's own aggregation applies to its BYOK credentials.
+
+### 6.4 Choosing a key and model when creating/running an agent
+
+The default and the per-run choice are both supported:
+
+- **Defaults are set by an administrator.** Platform admin sets the platform default
+  model and the platform-funded credential/routing. Tenant admin sets the tenant default
+  model, default credential per provider/model (BYOK) and any team/user subset.
+- **The run composer can choose from what is available to that actor.** It shows the
+  effective model list (already filtered by platform/tenant/user/key policy) and, when
+  more than one credential is eligible, a labelled credential picker (provider, label,
+  funding, remaining limit; never a secret). The actor's default is preselected.
+- **Platform-funded runs choose a model, not a platform key.** The platform routes the
+  model to an eligible platform credential; the tenant never sees or chooses the
+  platform credential id. A tenant can choose another platform-available model if its
+  policy permits.
+- **BYOK runs can choose a tenant credential.** A tenant admin can make one key the
+  default per provider/model; team/user policy may restrict the picker or allow any
+  key allocated to that tenant. Switching a run to a key not allocated to the tenant is
+  forbidden; switching to a platform credential requires the tenant's platform-funding
+  policy to allow it.
+- **A per-user/team restriction can narrow the list**, not widen it. A user cannot
+  select a credential or model excluded by tenant/platform policy. If the actor has no
+  eligible credential/model, the composer explains why and the run is blocked before
+  any provider call.
+- **The run records the selected model and credential id** (and funding source), even
+  when defaults were used, so usage/limits are attributed correctly.
 
 ## 7. Platform-funded tenants ("trial" path)
 
@@ -284,9 +311,11 @@ path's spend separately, with operational limits applied across the tenant.
 - Tenant chooses its own models from what its provider returns and sets its own
   tenant/team/user spend limits. Platform curated model list and platform spend caps do
   not restrict BYOK by default.
-- Platform can still disable/revoke a credential, set operational rate/concurrency
-  safety limits, and audit; platform per-tenant overrides apply to platform-funded use.
-  Tenant cannot edit platform-funded credentials or governance.
+- Platform does not disable/revoke a tenant-owned credential, set rate/concurrency
+  caps, or restrict its model list by default; it retains audit and usage visibility.
+  At the tenant's request it can configure alert thresholds, not enforcement.
+  Platform per-tenant overrides apply to platform-funded use only. Tenant cannot edit
+  platform-funded credentials or governance.
 - If BYOK is not configured or fails, platform-funded fallback follows the tenant's
   `allowPlatformFallback` policy and the platform's availability; if not allowed, the
   run fails clearly rather than using an env key.
@@ -399,9 +428,10 @@ Every route validates its request/response through contracts and audits mutation
    tenant sees the higher effective cap; after expiry the default cap and model set
    return.
 3. Tenant adds one or more BYOK keys (e.g. OpenAI + Anthropic), tests/fetches/selects
-   models, sets its default and a per-user limit; its limits govern that path and the
-   platform admin can disable the key. Platform trial/spend caps do not silently apply
-   to the BYOK path; operational safety caps still do.
+   models, sets its default and a per-user limit; its limits govern that path. Platform
+   trial/spend/rate/concurrency caps do not apply to the BYOK path, and the platform
+   does not disable the key; platform audit sees usage, and an alert threshold can be
+   set at the tenant's request.
 4. Two keys of one provider (for either platform-funded or BYOK): each key's cap and the
    tenant/user aggregate cap are enforced; adding a second key cannot bypass the tenant
    cap. Usage shows tokens by key and user.
