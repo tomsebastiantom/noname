@@ -1429,6 +1429,9 @@ export const adminComponentSchemas = {
       localeHint: z.string(),
       localeLoadErrorLabel: z.string(),
       localeUnavailableLabel: z.string(),
+      localeDisabledWarningLabel: z.string(),
+      localeDisabledError: z.string(),
+      localeDisabledChooseLabel: z.string(),
       localeNoOptionsLabel: z.string(),
       emptyListMessage: z.string(),
       noMatchesMessage: z.string(),
@@ -1646,7 +1649,7 @@ export const adminComponentSchemas = {
     props: z.object({
       title: z.string().optional(),
       description: z.string().nullable().optional(),
-      /** Set only by the platform console: the tenant whose locales this panel edits. */
+      /** Set only by the platform console: the org whose locales this panel edits. */
       orgId: z.string().nullable().optional(),
       loadingLabel: z.string(),
       saveLabel: z.string(),
@@ -1662,6 +1665,10 @@ export const adminComponentSchemas = {
       defaultBadgeLabel: z.string(),
       removeLabel: z.string(),
       removeConfirmTemplate: z.string(),
+      removeImpactTemplate: z.string(),
+      usageSummaryTemplate: z.string(),
+      repairWarningTitle: z.string(),
+      repairWarningHelp: z.string(),
       defaultLocaleCannotRemoveLabel: z.string(),
       defaultLocaleLabel: z.string(),
       defaultChangeTitle: z.string(),

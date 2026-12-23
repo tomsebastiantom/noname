@@ -18,6 +18,7 @@ function filter(overrides: Partial<ContentAdminEntryFilters> = {}): ContentAdmin
     types: [],
     status: null,
     folderId: null,
+    locale: null,
     sort: "updatedAt",
     direction: "desc",
     ...overrides,
@@ -119,6 +120,14 @@ describe("the admin content entries Postgres query", () => {
         "50%_off shoes",
       ]),
     );
+  });
+
+  it("filters entries to a published locale slice", async () => {
+    const query = await capture(filter({ locale: "fr-CA" }));
+
+    expect(query.where.sql).toContain('"document_publications"');
+    expect(query.where.sql).toContain('"scope" =');
+    expect(query.where.params).toEqual(expect.arrayContaining(["org-1", "fr-CA"]));
   });
 
   it("mirrors DESC/ASC keyset comparisons over microsecond timestamps and the id tie-breaker", async () => {

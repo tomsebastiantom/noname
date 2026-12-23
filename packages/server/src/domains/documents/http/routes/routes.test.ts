@@ -317,14 +317,11 @@ describe("route API", () => {
   it("resolves `routes/resolve` before the `:id` lookup and returns 404 for a missing id", async () => {
     const { app, routes } = testApp();
     const resolved = await app.request(
-      "/api/documents/routes/resolve?path=%2Fabout%2F&locale=en-US",
+      "/api/documents/routes/resolve?path=%2Ffr-fr%2Fabout%2F&locale=en-US",
       { headers: authHeaders() },
     );
     expect(resolved.status).toBe(200);
-    expect(routes.resolveUrl).toHaveBeenCalledWith(ORG, "/about/", {
-      localeOverride: "en-US",
-      redirects: false,
-    });
+    expect(routes.resolveUrl).toHaveBeenCalledWith(ORG, "/fr-fr/about/", { redirects: false });
     expect(routes.getRoute).not.toHaveBeenCalled();
     const payload = (await resolved.json()) as { data: { routeId: string; layoutRef: string } };
     expect(payload.data).toMatchObject({ routeId: ROUTE_ID, layoutRef: "home" });

@@ -229,6 +229,15 @@ export const ADMIN_STATE = {
     loading: "/admin/auth/settings/loading",
     error: "/admin/auth/settings/error",
   },
+  siteLocales: {
+    loaded: "/admin/site-locales/loaded",
+    loading: "/admin/site-locales/loading",
+    error: "/admin/site-locales/error",
+    /** The last guided default-locale preview the operator reviewed. */
+    preview: "/admin/site-locales/preview",
+    /** True after the server refused a confirmation because the previewed snapshot went stale. */
+    migrationStale: "/admin/site-locales/migrationStale",
+  },
   integrations: {
     llm: {
       loaded: "/admin/integrations/llm/loaded",

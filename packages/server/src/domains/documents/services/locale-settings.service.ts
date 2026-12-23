@@ -5,12 +5,14 @@ import type {
   SiteLocaleMigrationRouteDto,
   SiteLocaleSettingsDto,
   SiteLocaleSettingsUpdate,
+  SiteLocaleUsage,
 } from "@noname/contracts";
 import {
   canonicalLocaleTag,
   localePrefixOwner,
   localeUrlPrefix,
   localizedRouteUrl,
+  MISSING_LOCALE_POLICIES,
   normalizeLocalizedPath,
   parseLocaleList,
   pathConflictsWithLocalePrefix,
@@ -40,6 +42,37 @@ function isLivePublicCandidate(row: RouteRow): boolean {
   return row.status !== "archived" && row.environment === "live";
 }
 
+/** Describe every normalization the read-side total function had to perform on a stored row. */
+function localeConfigRepairNotes(raw: Awaited<ReturnType<TenantSettingsService["get"]>>): string[] {
+  const notes: string[] = [];
+  const parsed = parseLocaleList(raw.locales ?? []);
+  if (parsed.invalid.length > 0) {
+    notes.push(`Invalid locale tag(s) were ignored: ${parsed.invalid.join(", ")}.`);
+  }
+  const canonicalValid = (raw.locales ?? [])
+    .map((locale) => canonicalLocaleTag(locale))
+    .filter((locale): locale is string => locale !== null);
+  if (canonicalValid.length > new Set(canonicalValid).size) {
+    notes.push("Duplicate locale entries were removed.");
+  }
+  const canonicalDefault = canonicalLocaleTag(raw.defaultLocale);
+  if (!canonicalDefault) {
+    notes.push(
+      `The stored default locale was invalid; ${resolveSiteLocaleConfig(raw).defaultLocale} is used instead.`,
+    );
+  } else if (!parsed.locales.includes(canonicalDefault)) {
+    notes.push(`The default locale ${canonicalDefault} was not enabled and has been added.`);
+  }
+  const rawPolicy = raw.missingLocalePolicy as string | undefined;
+  if (
+    rawPolicy !== undefined &&
+    !(MISSING_LOCALE_POLICIES as readonly string[]).includes(rawPolicy)
+  ) {
+    notes.push("An unknown missing-page policy was replaced by redirect.");
+  }
+  return notes;
+}
+
 function validateLocaleUpdate(
   input: SiteLocaleSettingsUpdate,
   currentDefaultLocale: string,
@@ -58,6 +91,15 @@ function validateLocaleUpdate(
     throw new ValidationError(
       "locales",
       "the default locale cannot be removed — change the default through the guided migration first",
+    );
+  }
+  if (
+    input.missingLocalePolicy !== undefined &&
+    !MISSING_LOCALE_POLICIES.includes(input.missingLocalePolicy)
+  ) {
+    throw new ValidationError(
+      "missingLocalePolicy",
+      "missingLocalePolicy must be 'redirect' or 'not_found'",
     );
   }
   return {
@@ -98,6 +140,9 @@ function digestOf(
 export function createSiteLocaleSettingsService(
   storage: Pick<RouteDocumentStore, "listRouteRows">,
   settings: TenantSettingsService,
+  options: {
+    countPublishedContentByLocale?: (orgId: string, locale: string) => Promise<number>;
+  } = {},
 ): SiteLocaleSettingsService {
   async function readFresh(orgId: string) {
     const read = settings.getFresh ?? settings.get;
@@ -123,19 +168,50 @@ export function createSiteLocaleSettingsService(
     return rows;
   }
 
-  async function readCurrent(orgId: string, fresh = false): Promise<SiteLocaleSettingsDto> {
-    const value = fresh ? await readFresh(orgId) : await settings.get(orgId);
-    const config = resolveSiteLocaleConfig(value);
+  async function localeUsage(
+    orgId: string,
+    locales: readonly string[],
+  ): Promise<Record<string, SiteLocaleUsage>> {
+    const routeCounts = new Map<string, number>();
+    const rows = (await allRouteRows(orgId)).filter(
+      (row) => row.status === "published" && row.environment === "live",
+    );
+    for (const row of rows) {
+      const locale = routeLocale(row);
+      if (locale) routeCounts.set(locale, (routeCounts.get(locale) ?? 0) + 1);
+    }
+    const entries = await Promise.all(
+      locales.map(async (locale) => {
+        const contentEntries = options.countPublishedContentByLocale
+          ? await options.countPublishedContentByLocale(orgId, locale)
+          : 0;
+        return [locale, { routes: routeCounts.get(locale) ?? 0, contentEntries }] as const;
+      }),
+    );
+    return Object.fromEntries(entries);
+  }
+
+  async function toDto(
+    orgId: string,
+    config: ReturnType<typeof resolveSiteLocaleConfig>,
+    repairNotes: string[] = [],
+  ): Promise<SiteLocaleSettingsDto> {
     return {
       locales: config.locales,
       defaultLocale: config.defaultLocale,
       missingLocalePolicy: config.missingLocalePolicy,
+      usage: await localeUsage(orgId, config.locales),
+      ...(repairNotes.length > 0 ? { repairNotes } : {}),
     };
+  }
+
+  async function readCurrent(orgId: string): Promise<SiteLocaleSettingsDto> {
+    const value = await settings.get(orgId);
+    return toDto(orgId, resolveSiteLocaleConfig(value), localeConfigRepairNotes(value));
   }
 
   async function upsertConfiguration(
     orgId: string,
-    current: Awaited<ReturnType<TenantSettingsService["get"]>>,
     next: {
       locales: string[];
       defaultLocale: string;
@@ -146,16 +222,9 @@ export function createSiteLocaleSettingsService(
       locales: next.locales,
       defaultLocale: next.defaultLocale,
       missingLocalePolicy: next.missingLocalePolicy,
-      seo: current.seo,
-      integrations: current.integrations,
-      auth: current.auth,
     });
     const config = resolveSiteLocaleConfig(saved);
-    return {
-      locales: config.locales,
-      defaultLocale: config.defaultLocale,
-      missingLocalePolicy: config.missingLocalePolicy,
-    };
+    return toDto(orgId, config);
   }
 
   async function buildPreview(
@@ -299,7 +368,7 @@ export function createSiteLocaleSettingsService(
           { conflicts },
         );
       }
-      return upsertConfiguration(orgId, current, {
+      return upsertConfiguration(orgId, {
         locales: next.locales,
         defaultLocale: config.defaultLocale,
         missingLocalePolicy: next.missingLocalePolicy ?? config.missingLocalePolicy,
@@ -326,7 +395,7 @@ export function createSiteLocaleSettingsService(
       }
       const current = await readFresh(orgId);
       const config = resolveSiteLocaleConfig(current);
-      return upsertConfiguration(orgId, current, {
+      return upsertConfiguration(orgId, {
         locales: config.locales,
         defaultLocale: preview.targetDefaultLocale,
         missingLocalePolicy: config.missingLocalePolicy,

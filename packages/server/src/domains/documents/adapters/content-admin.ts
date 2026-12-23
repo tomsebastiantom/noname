@@ -8,7 +8,13 @@ import type {
   ContentAdminSearchStore,
   ContentTypeSchema,
 } from "../../../kernel/documents/ports";
-import { contentAdminEntries, contentCollections, documents, documentTypes } from "../schema";
+import {
+  contentAdminEntries,
+  contentCollections,
+  documentPublications,
+  documents,
+  documentTypes,
+} from "../schema";
 import { contentAdminProjectionText } from "../shared/content-admin-projection";
 import { RESERVED_CONTENT_TYPE_NAMES } from "../validation/document-type-rules";
 
@@ -253,6 +259,15 @@ export function contentAdminEntriesWhere(
     conditions.push(inArray(contentAdminEntries.type, [...filters.types]));
   }
   if (filters.status) conditions.push(eq(contentAdminEntries.status, filters.status));
+  if (filters.locale) {
+    conditions.push(sql`EXISTS (
+      SELECT 1 FROM ${documentPublications}
+      WHERE ${documentPublications.documentId} = ${contentAdminEntries.documentId}
+        AND ${documentPublications.orgId} = ${orgId}
+        AND ${documentPublications.scope} = 'locale'
+        AND ${documentPublications.locale} = ${filters.locale}
+    )`);
+  }
   if (filters.folderId) {
     // The requested collection plus every descendant in the same org (`UNION`, not `UNION ALL`, so
     // a malformed parent cycle terminates). `folder` is a collection id, validated as a UUID by the

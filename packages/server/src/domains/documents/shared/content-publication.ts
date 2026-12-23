@@ -1,3 +1,4 @@
+import { baseLocaleOf } from "@noname/documents";
 import type {
   ContentLocalePublication,
   ContentPublicationField,
@@ -264,9 +265,15 @@ export function composePublishedContent(
   locale: string,
   defaultLocale: string,
 ): Record<string, unknown> {
+  const baseLocale = baseLocaleOf(locale);
+  const base =
+    baseLocale && baseLocale !== locale && baseLocale !== defaultLocale
+      ? findLocaleSlice(slices, baseLocale)?.data
+      : undefined;
   return composePublishedBlobs(fields, {
     shared: findSharedSlice(slices)?.data,
     locale: findLocaleSlice(slices, locale)?.data,
+    parent: base,
     fallback: findLocaleSlice(slices, defaultLocale)?.data,
   });
 }
@@ -277,11 +284,13 @@ export function composePublishedBlobs(
   blobs: {
     shared?: Record<string, unknown> | null;
     locale?: Record<string, unknown> | null;
+    parent?: Record<string, unknown> | null;
     fallback?: Record<string, unknown> | null;
   },
 ): Record<string, unknown> {
   const shared = blobs.shared;
   const localeSlice = blobs.locale;
+  const parentSlice = blobs.parent;
   const defaultSlice = blobs.fallback;
   const data: Record<string, unknown> = {};
   for (const field of fields) {
@@ -289,9 +298,11 @@ export function composePublishedBlobs(
       const value =
         localeSlice && Object.hasOwn(localeSlice, field.key)
           ? localeSlice[field.key]
-          : defaultSlice && Object.hasOwn(defaultSlice, field.key)
-            ? defaultSlice[field.key]
-            : undefined;
+          : parentSlice && Object.hasOwn(parentSlice, field.key)
+            ? parentSlice[field.key]
+            : defaultSlice && Object.hasOwn(defaultSlice, field.key)
+              ? defaultSlice[field.key]
+              : undefined;
       if (value !== undefined) data[field.key] = value;
     } else if (shared && Object.hasOwn(shared, field.key)) {
       const value = shared[field.key];

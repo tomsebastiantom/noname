@@ -14,8 +14,11 @@ import {
   FORM_PASSWORD_MAX_LENGTH,
   FORM_PASSWORD_MIN_LENGTH,
   formDefinitionSchema,
+  missingLocalePolicySchema,
   SUBMISSION_TAG_MAX_LENGTH,
   SUBMISSION_TAGS_MAX,
+  siteLocaleMigrationPreviewQuerySchema,
+  siteLocaleMigrationRequestSchema,
 } from "@noname/contracts";
 import {
   formGenerationContextSchema,
@@ -96,6 +99,38 @@ export const adminActionSchemas = {
   },
   loadAuthSettings: {
     description: "Load auth configuration and provider state for admin settings",
+  },
+  loadSiteLocales: {
+    params: z
+      .object({
+        /** Set by the platform console; the tenant panel edits its own site. */
+        orgId: z.string().min(1).nullable().optional(),
+      })
+      .optional(),
+    description:
+      "Load a tenant's locale registry and missing-page policy (the platform override binds orgId)",
+  },
+  saveSiteLocales: {
+    params: z.object({
+      orgId: z.string().min(1).nullable().optional(),
+      locales: z.array(z.string()),
+      missingLocalePolicy: missingLocalePolicySchema,
+    }),
+    description: "Save the locale registry and missing-page policy without changing the default",
+  },
+  previewDefaultLocaleMigration: {
+    params: z.object({
+      orgId: z.string().min(1).nullable().optional(),
+      ...siteLocaleMigrationPreviewQuerySchema.shape,
+    }),
+    description: "Preview the URL changes and conflicts of moving the default locale",
+  },
+  applyDefaultLocaleMigration: {
+    params: z.object({
+      orgId: z.string().min(1).nullable().optional(),
+      ...siteLocaleMigrationRequestSchema.shape,
+    }),
+    description: "Apply a reviewed default-locale migration pinned by its preview digest",
   },
   loadLayoutAdmin: {
     params: z

@@ -9,12 +9,12 @@ describe("pickLocalizedValue fallback", () => {
     expect(pickLocalizedValue(map, "en-GB", "it-IT")).toBe("hello");
   });
 
-  it("is deterministic when no locale matches, regardless of insertion order", () => {
+  it("returns no value when neither the requested, parent, nor default locale exists", () => {
     const first = { zz: "z", aa: "a" };
     const second = { aa: "a", zz: "z" };
 
-    expect(pickLocalizedValue(first, "fr", "de")).toBe("a");
-    expect(pickLocalizedValue(second, "fr", "de")).toBe("a");
+    expect(pickLocalizedValue(first, "fr", "de")).toBeUndefined();
+    expect(pickLocalizedValue(second, "fr", "de")).toBeUndefined();
   });
 
   it("keeps exact and default matches ahead of the fallback", () => {

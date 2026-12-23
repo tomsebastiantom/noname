@@ -626,3 +626,36 @@ describe("localized content publishing", () => {
     });
   });
 });
+
+describe("published content locale fallback", () => {
+  function localeSlice(locale: string, title: string): ContentPublicationSlice {
+    return {
+      documentId: "doc-1",
+      scope: "locale",
+      locale,
+      data: { title },
+      sourceVersion: 1,
+      publishedAt: new Date(0),
+      publishedBy: null,
+    };
+  }
+
+  const fields = [{ key: "title", isLocalizable: true }];
+
+  it("uses the same-language parent before the tenant default", () => {
+    const slices = [localeSlice("fr", "Bonjour"), localeSlice("en-US", "Hello")];
+
+    expect(composePublishedContent(fields, slices, "fr-CA", "en-US")).toEqual({
+      title: "Bonjour",
+    });
+    expect(composePublishedContent(fields, slices, "de-DE", "en-US")).toEqual({
+      title: "Hello",
+    });
+  });
+
+  it("returns no field when only unrelated locales exist", () => {
+    expect(composePublishedContent(fields, [localeSlice("es", "Hola")], "fr-CA", "en-US")).toEqual(
+      {},
+    );
+  });
+});

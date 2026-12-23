@@ -64,6 +64,26 @@ after the evaluation turn; that file was not part of `origin/main` when this lan
 - Applying changes only `defaultLocale`; route rows stay locale-relative and neither data nor route
   paths are rewritten. The old default's URLs become prefixed, the new default's become unprefixed.
 
+### Review follow-up (same day)
+
+- The Languages form uses registered catalog actions and `$state`; the wire client is
+  `packages/client/src/documents/site-locales.ts`.
+- Locale writes are partial: the store preserves omitted locale/seo/auth/integrations fields, and the
+  locale service no longer echoes unrelated settings. The general-settings locale invariant is shared
+  through `checkGeneralLocaleSettingsWrite`.
+- Locale settings report per-locale route and content usage for the removal/disable impact, and report
+  invalid stored configuration as `repairNotes` instead of silently repairing it.
+- Content fallback is one chain: requested locale → same-language parent → tenant default → none.
+  The public content read uses the same chain, including the Postgres list path.
+- Routes allocate and preserve a stable `translationKey`; creation accepts an existing key. The
+  language switcher, `hreflang`, sitemap and "Add translation" copy action remain future work.
+- The route content picker filters to the route locale, the route editor shows a saved disabled locale
+  separately, and non-default route writes reject reserved locale prefixes.
+- Bot schema cache keys preserve path case. The route resolve API no longer accepts a locale override;
+  the signed preview session remains the only override.
+- The `test-imports-resolve` guard now uses `statSync(..., { throwIfNoEntry: false })` and a 60s test
+  timeout; this is a Windows verification repair.
+
 ## Data compatibility note
 
 Route records before this change were stored as full paths by convention but the code did not parse
@@ -76,10 +96,12 @@ rewritten.
 
 ## Explicitly not in this slice
 
-- Translation-group identity, language switcher and `hreflang` alternates. Routes can be paired by
-  path/locale today, but the stable group key and SEO alternates are a separate capability.
-- The cross-consumer content fallback helper (`pickLocalizedValue` still keeps its existing order;
-  public published content still composes requested + default slices).
+- The `translationKey` group identity exists on route data, but the "Add translation" copy action,
+  language switcher, `hreflang` alternates and sitemap remain separate capabilities.
+- The default-locale migration URL-preview planner still lives in the locale settings service rather
+  than a pure `@noname/documents` function (P2 follow-up).
+- The content picker now scopes to published locale slices; it does not yet label an existing entry
+  that has no source value in the route locale.
 - Admin-UI translation, RTL, localized currency and notification-template language.
 
 ## Verification

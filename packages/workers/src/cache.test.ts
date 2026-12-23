@@ -11,11 +11,12 @@ describe("bot schema cache key (WRK-03)", () => {
     expect(key).not.toContain("site one");
   });
 
-  it("normalizes case, queries, fragments and trailing slashes", async () => {
+  it("normalizes queries, fragments and trailing slashes without folding path case", async () => {
     const canonical = await botSchemaCacheKey("site-1", "/products/sku-1");
 
-    expect(await botSchemaCacheKey("site-1", "/Products/SKU-1/")).toBe(canonical);
+    expect(await botSchemaCacheKey("site-1", "/products/sku-1/")).toBe(canonical);
     expect(await botSchemaCacheKey("SITE-1", "/products/sku-1?utm=1#top")).toBe(canonical);
+    expect(await botSchemaCacheKey("site-1", "/Products/SKU-1/")).not.toBe(canonical);
   });
 
   it("keeps different pages and sites distinct", async () => {
@@ -39,6 +40,7 @@ describe("normalizePath", () => {
   it("keeps the root and collapses duplicates", () => {
     expect(normalizePath("/")).toBe("/");
     expect(normalizePath("//products//sku-1//")).toBe("/products/sku-1");
+    expect(normalizePath("/Products/SKU-1/")).toBe("/Products/SKU-1");
   });
 });
 

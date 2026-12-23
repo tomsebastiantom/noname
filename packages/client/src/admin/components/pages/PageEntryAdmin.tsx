@@ -91,6 +91,9 @@ type PageEntryLabels = {
   localeHint: string;
   localeLoadErrorLabel: string;
   localeUnavailableLabel: string;
+  localeDisabledWarningLabel: string;
+  localeDisabledError: string;
+  localeDisabledChooseLabel: string;
   localeNoOptionsLabel: string;
   pageNotFoundPrefix: string;
   pageNotFoundSuffix: string;
@@ -766,10 +769,15 @@ function RouteEditor({
   // Content options are a searchable server picker driven by the shared CursorPager: query changes
   // reset to page one, Next/Previous commit history only after a successful response, and a failed
   // navigation keeps the visible options with the error.
-  type RouteContentQuery = { routeKey: string; q?: string };
+  type RouteContentQuery = { routeKey: string; locale?: string; q?: string };
+  const contentLocale = locale || defaultLocale;
   const contentPagerQuery = useMemo<RouteContentQuery>(
-    () => ({ routeKey: optionsKey, ...(contentQuery ? { q: contentQuery } : {}) }),
-    [optionsKey, contentQuery],
+    () => ({
+      routeKey: optionsKey,
+      ...(contentLocale ? { locale: contentLocale } : {}),
+      ...(contentQuery ? { q: contentQuery } : {}),
+    }),
+    [contentLocale, optionsKey, contentQuery],
   );
   const contentFetchPage = useMemo<CursorPageFetcher<ContentAdminEntryDto, RouteContentQuery>>(
     () =>
@@ -778,6 +786,7 @@ function RouteEditor({
           ? listContentEntriesPage(
               {
                 limit: limit ?? 25,
+                ...(pageQuery.locale ? { locale: pageQuery.locale } : {}),
                 ...(pageQuery.q ? { q: pageQuery.q } : {}),
                 ...(cursor !== null ? { cursor } : {}),
               },
@@ -826,8 +835,14 @@ function RouteEditor({
 
   const localeOptions = useMemo(() => {
     const enabled = enabledLocales ?? [];
-    return locale && !enabled.includes(locale) ? [...enabled, locale] : enabled;
-  }, [enabledLocales, locale]);
+    // When the enabled list could not be loaded, the existing locale is the only safe option.
+    return localeLoadError && locale && !enabled.includes(locale) ? [...enabled, locale] : enabled;
+  }, [enabledLocales, locale, localeLoadError]);
+  const currentLocaleDisabled =
+    enabledLocales !== null &&
+    !localeLoadError &&
+    Boolean(locale) &&
+    !localeOptions.includes(locale);
   const normalizedPublicPath = normalizeRoutePathInput(path);
   const publicUrl =
     normalizedPublicPath && locale
@@ -871,6 +886,13 @@ function RouteEditor({
       setLocaleError(
         localeResult.reason === "required" ? labels.localeRequiredError : labels.localeInvalidError,
       );
+      invalid = true;
+    } else if (
+      enabledLocales !== null &&
+      !localeLoadError &&
+      !localeOptions.includes(localeResult.locale)
+    ) {
+      setLocaleError(labels.localeDisabledError);
       invalid = true;
     }
     if (!layoutRef) {
@@ -1015,6 +1037,12 @@ function RouteEditor({
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
             <Label htmlFor="route-locale">{labels.localeLabel}</Label>
+            {currentLocaleDisabled ? (
+              <p role="status" className="text-xs text-destructive">
+                <span className="font-mono">{formatRouteLocaleOption(locale)}</span>{" "}
+                {labels.localeDisabledWarningLabel}
+              </p>
+            ) : null}
             {localeOptions.length === 0 ? (
               <select
                 id="route-locale"
@@ -1026,7 +1054,7 @@ function RouteEditor({
               >
                 <option value="">{labels.localeNoOptionsLabel}</option>
               </select>
-            ) : localeOptions.length === 1 ? (
+            ) : localeOptions.length === 1 && !currentLocaleDisabled ? (
               <p
                 id="route-locale"
                 className="flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-muted/30 px-3 text-sm"
@@ -1036,7 +1064,7 @@ function RouteEditor({
             ) : (
               <select
                 id="route-locale"
-                value={locale}
+                value={currentLocaleDisabled ? "" : locale}
                 onChange={(event) => {
                   localeTouchedRef.current = true;
                   setLocale(event.target.value);
@@ -1045,6 +1073,9 @@ function RouteEditor({
                 aria-describedby="route-locale-hint"
                 className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
+                {currentLocaleDisabled ? (
+                  <option value="">{labels.localeDisabledChooseLabel}</option>
+                ) : null}
                 {localeOptions.map((candidate) => (
                   <option key={candidate} value={candidate}>
                     {formatRouteLocaleOption(candidate)}

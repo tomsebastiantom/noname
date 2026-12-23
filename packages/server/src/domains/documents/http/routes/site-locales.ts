@@ -19,7 +19,7 @@ import type { DocumentsRouteDeps } from "../../deps";
  * The read/write validation and URL-impact preview live in one service shared with the platform
  * operator's tenant override; these routes only authenticate and parse the wire.
  */
-export function registerTenantLocaleRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
+export function registerOrgLocaleRoutes(routes: Hono, deps: DocumentsRouteDeps): void {
   const locales = deps.service.siteLocales;
 
   routes.get("/tenant_settings/locales", async (c) => {

@@ -3,6 +3,7 @@ import type { TenantSettingsStore } from "../../../kernel/documents/ports";
 import { type SettingsReader, storageSettingsReader } from "./settings-reader";
 
 export {
+  baseLocaleOf,
   labelFromContentData,
   pickLocalizedValue,
 } from "@noname/documents";

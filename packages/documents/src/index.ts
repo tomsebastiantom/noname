@@ -138,6 +138,7 @@ export {
   validatePublishableForm,
 } from "./forms";
 export {
+  baseLocaleOf,
   DEFAULT_CONTENT_LOCALE,
   entryLabel,
   labelFromContentData,
@@ -145,6 +146,7 @@ export {
 } from "./locale";
 export {
   canonicalLocaleTag,
+  checkGeneralLocaleSettingsWrite,
   DEFAULT_MISSING_LOCALE_POLICY,
   firstPathSegment,
   type LocalizedPathInfo,
@@ -159,6 +161,7 @@ export {
   pathConflictsWithLocalePrefix,
   resolveSiteLocaleConfig,
   type SiteLocaleConfig,
+  stripLocalePrefix,
 } from "./locale-routing";
 
 export {

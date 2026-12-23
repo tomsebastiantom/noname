@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canonicalLocaleTag,
+  checkGeneralLocaleSettingsWrite,
   localePrefixOwner,
   localeUrlPrefix,
   localizedRouteUrl,
@@ -9,6 +10,7 @@ import {
   parseLocalizedRoutePath,
   pathConflictsWithLocalePrefix,
   resolveSiteLocaleConfig,
+  stripLocalePrefix,
 } from "./locale-routing";
 
 describe("locale normalization", () => {
@@ -103,6 +105,13 @@ describe("localized route URLs", () => {
     expect(pathConflictsWithLocalePrefix("/fr-ca/test", "fr-CA")).toBe(true);
     expect(pathConflictsWithLocalePrefix("/", "fr-CA")).toBe(false);
   });
+
+  it("strips a preview locale prefix without touching ordinary default-locale paths", () => {
+    expect(stripLocalePrefix("/fr-ca/test", "fr-CA")).toBe("/test");
+    expect(stripLocalePrefix("/fr-ca", "fr-CA")).toBe("/");
+    expect(stripLocalePrefix("/FR-ca/test", "fr-CA")).toBe("/test");
+    expect(stripLocalePrefix("/test", "fr-CA")).toBeNull();
+  });
 });
 
 describe("site locale read view", () => {
@@ -123,5 +132,45 @@ describe("site locale read view", () => {
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
     });
+  });
+});
+
+describe("general settings locale write guard", () => {
+  const current = {
+    locales: ["en-US", "fr-CA"],
+    defaultLocale: "en-US",
+    missingLocalePolicy: "redirect" as const,
+  };
+
+  it("accepts unchanged locale fields and a valid policy change", () => {
+    expect(
+      checkGeneralLocaleSettingsWrite(current, {
+        locales: ["en-US", "fr-CA"],
+        defaultLocale: "en-US",
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      checkGeneralLocaleSettingsWrite(current, {
+        locales: ["en-US", "fr-CA"],
+        missingLocalePolicy: "not_found",
+      }),
+    ).toEqual({ ok: true, missingLocalePolicy: "not_found" });
+  });
+
+  it("refuses default and enabled-list changes, and invalid input", () => {
+    expect(checkGeneralLocaleSettingsWrite(current, { defaultLocale: "fr-CA" })).toMatchObject({
+      ok: false,
+      code: "default_locale_requires_migration",
+    });
+    expect(checkGeneralLocaleSettingsWrite(current, { locales: ["en-US"] })).toMatchObject({
+      ok: false,
+      code: "locales_require_locale_endpoint",
+    });
+    expect(
+      checkGeneralLocaleSettingsWrite(current, { locales: ["en-US", "not a locale"] }),
+    ).toMatchObject({ ok: false, code: "validation_error" });
+    expect(
+      checkGeneralLocaleSettingsWrite(current, { missingLocalePolicy: "serve_default" }),
+    ).toMatchObject({ ok: false, code: "validation_error" });
   });
 });

@@ -5,7 +5,6 @@ import type { CursorCodec } from "../../kernel/http/pagination";
 import type { AssetBinaryStorage } from "./assets/binary";
 import { unconfiguredAssetBinary } from "./assets/binary";
 import { createAssetsService } from "./services/assets.service";
-import { DEFAULT_DEFAULT_LOCALE } from "./services/constants";
 import type { ContentServiceOptions } from "./services/content.service";
 import { createContentService } from "./services/content.service";
 import { createContentTypesService } from "./services/content-types.service";
@@ -17,6 +16,7 @@ import {
   routePathFromUrl,
 } from "./services/routes.service";
 import { createTenantSettingsService } from "./services/tenant-settings.service";
+import { DEFAULT_DEFAULT_LOCALE } from "./tenant/locale-defaults";
 import { contentValidator } from "./validation/validator";
 
 export { normalizeRoutePath, routePathFromUrl };
@@ -54,7 +54,10 @@ export function createDocumentsService(
     ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
   });
   const routes = createRoutesService(storage, getSettings);
-  const siteLocales = createSiteLocaleSettingsService(storage, tenantSettings);
+  const siteLocales = createSiteLocaleSettingsService(storage, tenantSettings, {
+    countPublishedContentByLocale: async (orgId, locale) =>
+      storage.countPublishedContentByLocale?.(orgId, locale) ?? 0,
+  });
 
   return {
     contentTypes,

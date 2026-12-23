@@ -298,14 +298,33 @@ export const documentOpsQuerySchema = z.strictObject({
 
 export type DocumentOpsQuery = z.infer<typeof documentOpsQuerySchema>;
 
-/** What a missing localized route does. `redirect` falls back to the default-language canonical URL; `not_found` answers 404. */
-export const missingLocalePolicySchema = z.enum(["redirect", "not_found"]);
+/** The closed vocabulary for what a missing localized route does. */
+export const MISSING_LOCALE_POLICIES = ["redirect", "not_found"] as const;
+export type MissingLocalePolicy = (typeof MISSING_LOCALE_POLICIES)[number];
+export const DEFAULT_MISSING_LOCALE_POLICY: MissingLocalePolicy = "redirect";
+
+/** `redirect` falls back to the default-language canonical URL; `not_found` answers 404. */
+export const missingLocalePolicySchema = z.enum(MISSING_LOCALE_POLICIES);
+
+/** What disabling a locale would stop serving: published live routes and published content slices. */
+export const siteLocaleUsageSchema = z.object({
+  routes: z.number().int().nonnegative(),
+  contentEntries: z.number().int().nonnegative(),
+});
+export type SiteLocaleUsage = z.infer<typeof siteLocaleUsageSchema>;
 
 /** The locale configuration a tenant or platform admin reads and writes. */
 export const siteLocaleSettingsDtoSchema = z.object({
   locales: z.array(z.string()),
   defaultLocale: z.string(),
   missingLocalePolicy: missingLocalePolicySchema,
+  /** Per-enabled-locale impact, used by the disable confirmation. */
+  usage: z.record(z.string(), siteLocaleUsageSchema).optional(),
+  /**
+   * Human-readable notes when a legacy stored configuration had to be normalized on read. The
+   * panel shows these instead of silently repairing the row.
+   */
+  repairNotes: z.array(z.string()).optional(),
 });
 export type SiteLocaleSettingsDto = z.infer<typeof siteLocaleSettingsDtoSchema>;
 
@@ -563,7 +582,7 @@ export const tenantSettingsRouteTable = {
  * The platform operator's locale override: the same locale service, addressed at another tenant.
  * Platform permissions, a real non-deleted tenant and the same validation as the tenant routes.
  */
-export const platformTenantLocaleRouteTable = {
+export const platformOrgLocaleRouteTable = {
   read: {
     method: "GET",
     path: "/api/platform/tenants/:orgId/locales",
@@ -814,6 +833,7 @@ export const contentAdminEntriesQuerySchema = z
       (value) => (value === "" || value === null ? undefined : value),
       z.string().uuid().optional(),
     ),
+    locale: optionalQueryText(35),
     sort: contentAdminEntrySortSchema.optional(),
     direction: contentAdminEntryDirectionSchema.optional(),
   })
@@ -838,6 +858,7 @@ export const contentAdminEntriesQuerySchema = z
       types: value.type ?? [],
       status: value.status ?? null,
       folder: value.folder ?? null,
+      locale: value.locale ?? null,
       sort,
       direction,
       limit: value.limit,
@@ -1014,6 +1035,8 @@ export const routeDataDtoSchema = z.object({
   locale: z.string().min(1),
   layoutRef: z.string().min(1),
   contentRef: z.string().nullable(),
+  /** Stable translation-group identity; omitted on rows written before the key existed. */
+  translationKey: z.string().optional(),
 });
 
 export const routeDtoSchema = platformDocumentDtoSchema.extend({

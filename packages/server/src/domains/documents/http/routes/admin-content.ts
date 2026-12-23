@@ -87,6 +87,7 @@ export function createAdminContentRoutes(options: AdminContentRoutesOptions): Ho
         types: data.types,
         status: data.status,
         folderId: data.folder,
+        locale: data.locale,
         sort: data.sort,
         direction: data.direction,
       };

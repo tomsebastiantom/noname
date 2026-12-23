@@ -23,6 +23,7 @@ function harness(
     defaultLocale?: string;
     missingLocalePolicy?: "redirect" | "not_found";
     routes?: DocumentDTO[];
+    contentByLocale?: Record<string, number>;
   } = {},
 ) {
   let stored = {
@@ -40,10 +41,12 @@ function harness(
     publishableKey: null,
   };
   const rows = new Map((initial.routes ?? []).map((entry) => [entry.id, entry]));
+  let lastUpsert: Record<string, unknown> | null = null;
   const settings = {
     get: async () => stored,
     getFresh: async () => stored,
     upsert: async (_orgId: string, data: Record<string, unknown>) => {
+      lastUpsert = data;
       stored = { ...stored, ...data } as typeof stored;
       return stored;
     },
@@ -57,8 +60,12 @@ function harness(
     },
   };
   return {
-    locales: createSiteLocaleSettingsService(storage, settings),
+    locales: createSiteLocaleSettingsService(storage, settings, {
+      countPublishedContentByLocale: async (_orgId, locale) =>
+        initial.contentByLocale?.[locale] ?? 0,
+    }),
     settings,
+    lastUpsert: () => lastUpsert,
     rows,
     setLocales: (locales: string[]) => {
       stored = { ...stored, locales };
@@ -78,7 +85,12 @@ describe("site locale settings", () => {
       missingLocalePolicy: "not_found",
     });
 
-    expect(saved).toEqual({
+    expect(saved).toMatchObject({
+      locales: ["en-US", "fr-CA", "de-DE"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
+    });
+    expect(h.lastUpsert()).toEqual({
       locales: ["en-US", "fr-CA", "de-DE"],
       defaultLocale: "en-US",
       missingLocalePolicy: "not_found",
@@ -95,6 +107,49 @@ describe("site locale settings", () => {
     await expect(h.locales.update(ORG, { locales: ["fr-CA"] })).rejects.toMatchObject({
       details: { field: "locales" },
     });
+    await expect(
+      h.locales.update(ORG, { locales: ["en-US"], missingLocalePolicy: "bogus" as never }),
+    ).rejects.toMatchObject({ details: { field: "missingLocalePolicy" } });
+  });
+
+  it("reports the live route and content impact for each enabled locale", async () => {
+    const h = harness({
+      routes: [
+        route("en-1", { path: "/about", locale: "en-US" }),
+        route("fr-1", { path: "/a-propos", locale: "fr-CA" }),
+        route("fr-draft", { path: "/brouillon", locale: "fr-CA" }, { status: "draft" }),
+      ],
+      contentByLocale: { "fr-CA": 3 },
+    });
+
+    const settings = await h.locales.read(ORG);
+
+    expect(settings.usage).toEqual({
+      "en-US": { routes: 1, contentEntries: 0 },
+      "fr-CA": { routes: 1, contentEntries: 3 },
+    });
+  });
+
+  it("reports invalid stored locale configuration instead of silently repairing it", async () => {
+    const h = harness({
+      locales: ["en-US", "not a locale", "fr-ca", "fr-CA"],
+      defaultLocale: "de-DE",
+      missingLocalePolicy: "bogus" as never,
+    });
+
+    const settings = await h.locales.read(ORG);
+
+    expect(settings.locales).toEqual(["en-US", "fr-CA", "de-DE"]);
+    expect(settings.defaultLocale).toBe("de-DE");
+    expect(settings.missingLocalePolicy).toBe("redirect");
+    expect(settings.repairNotes).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Invalid locale tag"),
+        expect.stringContaining("Duplicate locale"),
+        expect.stringContaining("unknown missing-page policy"),
+        expect.stringContaining("default locale de-DE was not enabled"),
+      ]),
+    );
   });
 
   it("refuses enabling a prefix that an existing default-locale path already uses", async () => {

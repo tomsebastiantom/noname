@@ -19,6 +19,7 @@ function filter(overrides: Partial<ContentAdminEntriesFilter> = {}): ContentAdmi
     types: [],
     status: null,
     folderId: null,
+    locale: null,
     sort: "updatedAt",
     direction: "desc",
     ...overrides,
@@ -41,6 +42,7 @@ describe("admin content entries service", () => {
       filter({ types: ["page"] }),
       filter({ status: "published" }),
       filter({ folderId: "079fa3c8-5e77-4bd4-80dc-2a8f6a6af5d9" }),
+      filter({ locale: "fr-CA" }),
       filter({ sort: "createdAt" }),
       filter({ direction: "asc" }),
     ];

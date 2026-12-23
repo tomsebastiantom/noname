@@ -1,10 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  TenantDirectoryService,
-  TenantLocaleSettingsPort,
-  TenantSiteDomainPort,
-} from "../ports";
+import type { OrgLocaleSettingsPort, TenantDirectoryService, TenantSiteDomainPort } from "../ports";
 import { createTenantDirectoryRoutes } from "./api";
 
 /**
@@ -43,7 +39,7 @@ function domain(): TenantSiteDomainPort {
   } as TenantSiteDomainPort;
 }
 
-function localePort(): TenantLocaleSettingsPort {
+function localePort(): OrgLocaleSettingsPort {
   const settings = {
     locales: ["en-US", "fr-CA"],
     defaultLocale: "en-US",
@@ -70,10 +66,10 @@ function localePort(): TenantLocaleSettingsPort {
       conflicts: [],
     })),
     migrateDefaultLocale: vi.fn(async () => ({ ...settings, defaultLocale: "fr-CA" })),
-  } as unknown as TenantLocaleSettingsPort;
+  } as unknown as OrgLocaleSettingsPort;
 }
 
-function app(siteDomain: TenantSiteDomainPort | undefined, locales?: TenantLocaleSettingsPort) {
+function app(siteDomain: TenantSiteDomainPort | undefined, locales?: OrgLocaleSettingsPort) {
   const root = new Hono();
   root.use("*", async (c, next) => {
     c.set("orgId", "platform-org");

@@ -43,6 +43,11 @@ export const siteLocalesLabels = {
   removeLabel: "Remove",
   removeConfirmTemplate:
     "Remove {locale}? Existing content in this language is kept, but its public routes stop serving it.",
+  removeImpactTemplate:
+    "Remove {locale}? This will stop serving {routes} published route(s) and {contentEntries} published content item(s). Existing data is kept.",
+  usageSummaryTemplate: "{routes} published route(s) · {contentEntries} published content item(s)",
+  repairWarningTitle: "Stored language settings needed repair",
+  repairWarningHelp: "Save the language list to persist the normalized values shown here.",
   defaultLocaleCannotRemoveLabel: "The default language cannot be removed.",
   defaultLocaleLabel: "Default language",
   defaultChangeTitle: "Change the default language",
@@ -999,6 +1004,10 @@ export const pageEntryAdminLabels = {
     "Enabled locales could not be loaded. The current locale is kept; reload before saving.",
   localeUnavailableLabel:
     "No locales are enabled for this site yet. Add a language in Settings → Languages before creating a route.",
+  localeDisabledWarningLabel:
+    "This route's language is disabled. Its public URL no longer serves this route. Choose an enabled language to save changes.",
+  localeDisabledError: "Choose an enabled language for this route.",
+  localeDisabledChooseLabel: "Choose an enabled language",
   localeNoOptionsLabel: "No enabled locales",
   emptyListMessage: "No routes yet.",
   noMatchesMessage: "No routes match these filters.",

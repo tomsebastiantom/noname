@@ -1,9 +1,15 @@
+import {
+  DEFAULT_MISSING_LOCALE_POLICY,
+  MISSING_LOCALE_POLICIES,
+  type MissingLocalePolicy,
+} from "@noname/contracts";
 import { DEFAULT_CONTENT_LOCALE } from "./locale";
 
-/** Missing localized route behavior. `redirect` falls back to the default-language URL; `not_found` answers 404. */
-export const MISSING_LOCALE_POLICIES = ["redirect", "not_found"] as const;
-export type MissingLocalePolicy = (typeof MISSING_LOCALE_POLICIES)[number];
-export const DEFAULT_MISSING_LOCALE_POLICY: MissingLocalePolicy = "redirect";
+export {
+  DEFAULT_MISSING_LOCALE_POLICY,
+  MISSING_LOCALE_POLICIES,
+  type MissingLocalePolicy,
+} from "@noname/contracts";
 
 /** Canonical BCP 47 form, or null when the value is not a locale tag. */
 export function canonicalLocaleTag(value: unknown): string | null {
@@ -89,6 +95,101 @@ export function localizedRouteUrl(path: string, locale: string, defaultLocale: s
   if (canonicalLocale === canonicalDefault) return normalizedPath;
   const prefix = localeUrlPrefix(canonicalLocale);
   return normalizedPath === "/" ? `/${prefix}` : `/${prefix}${normalizedPath}`;
+}
+
+/**
+ * Remove the requested locale's URL prefix from a path, or return null when the path is not
+ * prefixed with it. Used by the signed-preview locale override, which can name a locale that is no
+ * longer enabled; unlike public resolution, it must strip the prefix explicitly instead of
+ * treating it as ordinary content under the default locale.
+ */
+export function stripLocalePrefix(pathname: string, locale: string): string | null {
+  const segments = pathSegments(pathname);
+  const first = segments[0];
+  if (!first || first.toLowerCase() !== localeUrlPrefix(locale)) return null;
+  return segments.length > 1 ? `/${segments.slice(1).join("/")}` : "/";
+}
+
+export type GeneralLocaleSettingsCheck =
+  | { ok: true; missingLocalePolicy?: MissingLocalePolicy }
+  | {
+      ok: false;
+      code:
+        | "validation_error"
+        | "default_locale_requires_migration"
+        | "locales_require_locale_endpoint";
+      message: string;
+    };
+
+/**
+ * Validate locale-owned fields arriving through the general tenant-settings write.
+ *
+ * The dedicated locale endpoints own which locales are enabled and which one is the default; a
+ * general settings write must not become a second writer for them. The helper is pure so the HTTP
+ * adapter and any future writer share one rule instead of re-deriving it.
+ */
+export function checkGeneralLocaleSettingsWrite(
+  current: SiteLocaleConfig,
+  requested: {
+    locales?: readonly string[] | null;
+    defaultLocale?: string | null;
+    missingLocalePolicy?: string | null;
+  },
+): GeneralLocaleSettingsCheck {
+  let policy: MissingLocalePolicy | undefined;
+  if (requested.missingLocalePolicy !== undefined) {
+    if (
+      typeof requested.missingLocalePolicy !== "string" ||
+      !MISSING_LOCALE_POLICIES.includes(requested.missingLocalePolicy as MissingLocalePolicy)
+    ) {
+      return { ok: false, code: "validation_error", message: "Invalid missingLocalePolicy" };
+    }
+    policy = requested.missingLocalePolicy as MissingLocalePolicy;
+  }
+
+  if (requested.defaultLocale !== undefined) {
+    const requestedDefault = canonicalLocaleTag(requested.defaultLocale);
+    if (!requestedDefault) {
+      return { ok: false, code: "validation_error", message: "Invalid defaultLocale" };
+    }
+    if (requestedDefault !== current.defaultLocale) {
+      return {
+        ok: false,
+        code: "default_locale_requires_migration",
+        message: "Changing the default locale requires the guided migration endpoint",
+      };
+    }
+  }
+
+  if (requested.locales !== undefined) {
+    if (!Array.isArray(requested.locales)) {
+      return {
+        ok: false,
+        code: "validation_error",
+        message: "locales must be an array of locale tags",
+      };
+    }
+    const parsed = parseLocaleList(requested.locales);
+    if (parsed.invalid.length > 0) {
+      return {
+        ok: false,
+        code: "validation_error",
+        message: `Invalid locale(s): ${parsed.invalid.map((value) => `'${value}'`).join(", ")}`,
+      };
+    }
+    if (JSON.stringify(parsed.locales) !== JSON.stringify(current.locales)) {
+      return {
+        ok: false,
+        code: "locales_require_locale_endpoint",
+        message:
+          "Enabled locales are managed by the locale settings endpoint, not the general settings write",
+      };
+    }
+  }
+
+  return policy && policy !== current.missingLocalePolicy
+    ? { ok: true, missingLocalePolicy: policy }
+    : { ok: true };
 }
 
 export interface LocalizedPathInfo {

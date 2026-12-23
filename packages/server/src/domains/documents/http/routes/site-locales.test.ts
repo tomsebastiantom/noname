@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { registerTenantLocaleRoutes } from "./site-locales";
+import { registerOrgLocaleRoutes } from "./site-locales";
 
 const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
 
@@ -19,7 +19,7 @@ function app(service: Record<string, unknown>) {
     c.set("userId", "user-1");
     await next();
   });
-  registerTenantLocaleRoutes(routes, { service: { siteLocales: service } } as never);
+  registerOrgLocaleRoutes(routes, { service: { siteLocales: service } } as never);
   return routes;
 }
 

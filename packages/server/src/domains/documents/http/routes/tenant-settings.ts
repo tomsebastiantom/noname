@@ -4,15 +4,9 @@ import {
   type AgentRuntimePolicy,
   agentPoliciesUpdateSchema,
   agentRuntimePolicyUpdateSchema,
-  missingLocalePolicySchema,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
-import {
-  canonicalLocaleTag,
-  type MissingLocalePolicy,
-  parseLocaleList,
-  resolveSiteLocaleConfig,
-} from "@noname/documents";
+import { checkGeneralLocaleSettingsWrite, resolveSiteLocaleConfig } from "@noname/documents";
 import type { Hono } from "hono";
 import type { TenantAuthConfig } from "../../../../kernel/documents/ports";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -199,47 +193,13 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
     }
     const current = await (tenantSettings.getFresh ?? tenantSettings.get)(orgId);
     const currentLocales = resolveSiteLocaleConfig(current);
-    let incomingMissingPolicy: MissingLocalePolicy | undefined;
-    if (body.missingLocalePolicy !== undefined) {
-      const parsedPolicy = missingLocalePolicySchema.safeParse(body.missingLocalePolicy);
-      if (!parsedPolicy.success) {
-        return error(c, "Invalid missingLocalePolicy", 400, "validation_error");
-      }
-      incomingMissingPolicy = parsedPolicy.data;
-    }
-    if (body.defaultLocale !== undefined) {
-      const requestedDefault = canonicalLocaleTag(body.defaultLocale);
-      if (!requestedDefault) {
-        return error(c, "Invalid defaultLocale", 400, "validation_error");
-      }
-      if (requestedDefault !== currentLocales.defaultLocale) {
-        return error(
-          c,
-          "Changing the default locale requires the guided migration endpoint",
-          400,
-          "default_locale_requires_migration",
-        );
-      }
-    }
-    if (body.locales !== undefined) {
-      const parsedLocales = parseLocaleList(body.locales);
-      if (parsedLocales.invalid.length > 0) {
-        return error(
-          c,
-          `Invalid locale(s): ${parsedLocales.invalid.map((value) => `'${value}'`).join(", ")}`,
-          400,
-          "validation_error",
-        );
-      }
-      if (JSON.stringify(parsedLocales.locales) !== JSON.stringify(currentLocales.locales)) {
-        return error(
-          c,
-          "Enabled locales are managed by the locale settings endpoint, not the general settings write",
-          400,
-          "locales_require_locale_endpoint",
-        );
-      }
-    }
+    const localeCheck = checkGeneralLocaleSettingsWrite(currentLocales, {
+      locales: body.locales,
+      defaultLocale: body.defaultLocale,
+      missingLocalePolicy: body.missingLocalePolicy,
+    });
+    if (!localeCheck.ok) return error(c, localeCheck.message, 400, localeCheck.code);
+    const incomingMissingPolicy = localeCheck.missingLocalePolicy;
     // Extensions are installs now; this document must not be a second writer.
     if ("extensions" in (body as Record<string, unknown>)) {
       return c.json(
@@ -262,16 +222,13 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
      * is the same stale-cache problem without a cache key to purge, and no caller performs it.
      */
     const patch = {
-      // Locales and default are validated above and written through their dedicated endpoints. An
-      // unrelated settings write carries the current values forward, never a second writer.
-      locales: currentLocales.locales,
-      defaultLocale: currentLocales.defaultLocale,
+      // Locales/default are owned by the dedicated endpoints and are deliberately omitted here:
+      // the store preserves them, so a stale general-settings read cannot revert a locale edit.
       ...(incomingMissingPolicy !== undefined
         ? { missingLocalePolicy: incomingMissingPolicy }
         : {}),
-      seo: (body.seo ?? current.seo) as never,
-      integrations: (body.integrations ?? current.integrations) as never,
-      extensions: current.extensions,
+      ...(body.seo !== undefined ? { seo: body.seo as never } : {}),
+      ...(body.integrations !== undefined ? { integrations: body.integrations as never } : {}),
       branding: body.branding ? { ...current.branding, ...body.branding } : current.branding,
       // Merged field by field, like branding: the editor may send only what it changed.
       agentBudget: body.agentBudget

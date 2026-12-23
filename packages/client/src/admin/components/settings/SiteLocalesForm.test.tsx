@@ -1,8 +1,20 @@
 // @vitest-environment happy-dom
+
+import {
+  type ComponentRegistry,
+  createStateStore,
+  defineRegistry,
+  JSONUIProvider,
+  type SetState,
+} from "@json-render/react";
 import { siteLocalesLabels } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { siteLocaleActions } from "../../../core/actions/site-locales";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import { ApiFailureError } from "../../../lib/api";
+import { catalog } from "../../../platform/catalog";
 import { SiteLocalesForm } from "./SiteLocalesForm";
 
 const mocks = vi.hoisted(() => ({
@@ -12,31 +24,75 @@ const mocks = vi.hoisted(() => ({
   migrateDefaultLocale: vi.fn(),
 }));
 
-vi.mock("./site-locales-client", () => ({
-  loadSiteLocales: mocks.loadSiteLocales,
-  saveSiteLocales: mocks.saveSiteLocales,
-  previewDefaultLocale: mocks.previewDefaultLocale,
-  migrateDefaultLocale: mocks.migrateDefaultLocale,
-}));
+vi.mock("../../../documents/site-locales", () => mocks);
+
+const { handlers: createHandlers } = defineRegistry(catalog, {
+  actions: siteLocaleActions as never,
+});
 
 const SINGLE = {
   locales: ["en-US"],
   defaultLocale: "en-US",
   missingLocalePolicy: "redirect" as const,
+  usage: { "en-US": { routes: 2, contentEntries: 1 } },
+};
+
+const TWO = {
+  locales: ["en-US", "fr-CA"],
+  defaultLocale: "en-US",
+  missingLocalePolicy: "redirect" as const,
+  usage: {
+    "en-US": { routes: 1, contentEntries: 2 },
+    "fr-CA": { routes: 1, contentEntries: 2 },
+  },
+};
+
+const PREVIEW = {
+  currentDefaultLocale: "en-US",
+  targetDefaultLocale: "fr-CA",
+  digest: "digest",
+  counts: {
+    totalRoutes: 2,
+    defaultRoutesPrefixed: 1,
+    targetRoutesPromoted: 1,
+    routesUnchanged: 0,
+    unprefixedUrlsReplaced: 1,
+    unprefixedUrlsBecomingMissing: 0,
+    conflicts: 0,
+  },
+  changes: [
+    {
+      routeId: "r-en",
+      path: "/about",
+      locale: "en-US",
+      currentUrl: "/about",
+      nextUrl: "/en-us/about",
+      change: "default_prefixed" as const,
+    },
+  ],
+  changesTruncated: false,
+  conflicts: [],
 };
 
 let container: HTMLDivElement;
 let root: Root;
+let store: ReturnType<typeof createStateStore>;
 
 async function flush(): Promise<void> {
-  for (let index = 0; index < 8; index += 1) await Promise.resolve();
+  for (let index = 0; index < 12; index += 1) await Promise.resolve();
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function renderForm() {
+async function renderForm(orgId: string | null = null): Promise<void> {
+  const handlers = createHandlers(
+    () => store.set.bind(store) as unknown as SetState,
+    () => store.getSnapshot(),
+  );
   await act(async () => {
     root.render(
-      <SiteLocalesForm props={{ ...siteLocalesLabels, orgId: null }} emit={() => undefined} />,
+      <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={handlers}>
+        <SiteLocalesForm props={{ ...siteLocalesLabels, orgId }} emit={() => undefined} />
+      </JSONUIProvider>,
     );
     await flush();
   });
@@ -64,6 +120,7 @@ beforeEach(() => {
   mocks.saveSiteLocales.mockReset();
   mocks.previewDefaultLocale.mockReset();
   mocks.migrateDefaultLocale.mockReset();
+  store = createStateStore({});
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -75,15 +132,17 @@ afterEach(() => {
 });
 
 describe("SiteLocalesForm", () => {
-  it("shows the fixed locale when there is no choice and saves an added locale + policy", async () => {
+  it("loads through the state store, then adds a locale and saves it with the chosen policy", async () => {
     mocks.loadSiteLocales.mockResolvedValue(SINGLE);
     mocks.saveSiteLocales.mockResolvedValue({
       locales: ["en-US", "fr-CA"],
       defaultLocale: "en-US",
       missingLocalePolicy: "not_found",
     });
-    await renderForm();
+    await renderForm(null);
 
+    expect(mocks.loadSiteLocales).toHaveBeenCalledWith(null);
+    expect(store.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject(SINGLE);
     expect(container.textContent).toContain("en-US");
     // One locale means no "new default" select exists: there is nothing to choose.
     expect(container.querySelector("select")).toBeNull();
@@ -112,53 +171,30 @@ describe("SiteLocalesForm", () => {
       { locales: ["en-US", "fr-CA"], missingLocalePolicy: "not_found" },
       null,
     );
+    expect(store.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({
+      locales: ["en-US", "fr-CA"],
+      missingLocalePolicy: "not_found",
+    });
     expect(container.textContent).toContain(siteLocalesLabels.savedMessage);
   });
 
-  it("previews URL changes and confirms the default-locale migration with the digest", async () => {
-    mocks.loadSiteLocales.mockResolvedValue({
-      locales: ["en-US", "fr-CA"],
-      defaultLocale: "en-US",
-      missingLocalePolicy: "redirect",
-    });
-    mocks.previewDefaultLocale.mockResolvedValue({
-      currentDefaultLocale: "en-US",
-      targetDefaultLocale: "fr-CA",
-      digest: "digest",
-      counts: {
-        totalRoutes: 2,
-        defaultRoutesPrefixed: 1,
-        targetRoutesPromoted: 1,
-        routesUnchanged: 0,
-        unprefixedUrlsReplaced: 1,
-        unprefixedUrlsBecomingMissing: 0,
-        conflicts: 0,
-      },
-      changes: [
-        {
-          routeId: "r-en",
-          path: "/about",
-          locale: "en-US",
-          currentUrl: "/about",
-          nextUrl: "/en-us/about",
-          change: "default_prefixed",
-        },
-      ],
-      changesTruncated: false,
-      conflicts: [],
-    });
+  it("previews URL changes and confirms the platform tenant's migration with the digest", async () => {
+    mocks.loadSiteLocales.mockResolvedValue(TWO);
+    mocks.previewDefaultLocale.mockResolvedValue(PREVIEW);
     mocks.migrateDefaultLocale.mockResolvedValue({
-      locales: ["en-US", "fr-CA"],
+      ...TWO,
       defaultLocale: "fr-CA",
-      missingLocalePolicy: "redirect",
     });
-    await renderForm();
+    await renderForm("org-2");
+
+    expect(mocks.loadSiteLocales).toHaveBeenCalledWith("org-2");
 
     await act(async () => {
       button(siteLocalesLabels.defaultChangeReviewLabel).click();
       await flush();
     });
-    expect(mocks.previewDefaultLocale).toHaveBeenCalledWith("fr-CA", null);
+    expect(mocks.previewDefaultLocale).toHaveBeenCalledWith("fr-CA", "org-2");
+    expect(store.get(ADMIN_STATE.siteLocales.preview)).toEqual(PREVIEW);
     expect(container.textContent).toContain("/en-us/about");
     expect(container.textContent).toContain(siteLocalesLabels.migrationChangesHeading);
 
@@ -169,10 +205,86 @@ describe("SiteLocalesForm", () => {
 
     expect(mocks.migrateDefaultLocale).toHaveBeenCalledWith(
       { defaultLocale: "fr-CA", digest: "digest" },
-      null,
+      "org-2",
     );
+    expect(store.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({ defaultLocale: "fr-CA" });
+    expect(store.get(ADMIN_STATE.siteLocales.preview)).toBeNull();
     expect(container.textContent).toContain(
       siteLocalesLabels.migrationSavedTemplate.replace("{locale}", "fr-CA"),
     );
+  });
+
+  it("shows conflicts from the preview and blocks confirmation", async () => {
+    mocks.loadSiteLocales.mockResolvedValue(TWO);
+    mocks.previewDefaultLocale.mockResolvedValue({
+      ...PREVIEW,
+      counts: { ...PREVIEW.counts, conflicts: 1, targetRoutesPromoted: 0 },
+      conflicts: [
+        {
+          routeId: "r-fr",
+          path: "/fr-ca/about",
+          locale: "fr-CA",
+          reason: "Collides with a reserved locale prefix",
+        },
+      ],
+    });
+    await renderForm(null);
+
+    await act(async () => {
+      button(siteLocalesLabels.defaultChangeReviewLabel).click();
+      await flush();
+    });
+
+    expect(container.textContent).toContain(
+      siteLocalesLabels.migrationConflictsTitleTemplate.replace("{count}", "1"),
+    );
+    expect(container.textContent).toContain("Collides with a reserved locale prefix");
+    expect(button(siteLocalesLabels.migrationConfirmLabel).disabled).toBe(true);
+  });
+
+  it("shows the stale-preview notice when confirmation answers 409", async () => {
+    mocks.loadSiteLocales.mockResolvedValue(TWO);
+    mocks.previewDefaultLocale.mockResolvedValue(PREVIEW);
+    mocks.migrateDefaultLocale.mockRejectedValue(
+      new ApiFailureError("preview is stale", "CONFLICT", 409),
+    );
+    await renderForm(null);
+
+    await act(async () => {
+      button(siteLocalesLabels.defaultChangeReviewLabel).click();
+      await flush();
+    });
+    await act(async () => {
+      button(siteLocalesLabels.migrationConfirmLabel).click();
+      await flush();
+    });
+
+    expect(container.textContent).toContain(siteLocalesLabels.migrationStaleLabel);
+    expect(store.get(ADMIN_STATE.siteLocales.migrationStale)).toBe(true);
+  });
+
+  it("shows the locale usage at its impact summary before a removal", async () => {
+    mocks.loadSiteLocales.mockResolvedValue(TWO);
+    const confirm = vi.fn().mockReturnValue(false);
+    Object.defineProperty(window, "confirm", { configurable: true, value: confirm });
+    await renderForm(null);
+
+    expect(container.textContent).toContain(
+      siteLocalesLabels.usageSummaryTemplate
+        .replace("{routes}", "1")
+        .replace("{contentEntries}", "2"),
+    );
+    const remove = [...container.querySelectorAll("button")].find(
+      (candidate) =>
+        candidate.textContent?.trim() === siteLocalesLabels.removeLabel && !candidate.disabled,
+    );
+    if (!remove) throw new Error("enabled remove button not rendered");
+    await act(async () => {
+      remove.click();
+      await flush();
+    });
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("1 published route(s)"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("2 published content item(s)"));
   });
 });

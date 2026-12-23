@@ -19,6 +19,7 @@ import { replayActions } from "./replay";
 import { routingActions } from "./routing";
 import { scheduleActions, scheduleCreateActions } from "./schedules";
 import { scopeActions } from "./scope";
+import { siteLocaleActions } from "./site-locales";
 import { teamActions } from "./team";
 import { tracesActions } from "./traces";
 import type { CatalogActionMap } from "./types";
@@ -35,6 +36,7 @@ export const coreActionHandlers = {
   ...agentReviewActions,
   ...agentWorkspaceActions,
   ...scopeActions,
+  ...siteLocaleActions,
   ...routingActions,
   ...replayActions,
   ...analyticsActions,

@@ -1,3 +1,4 @@
+import type { MissingLocalePolicy } from "@noname/documents";
 import type { TenantSettingsStore } from "../../../kernel/documents/ports";
 
 /**
@@ -8,7 +9,7 @@ import type { TenantSettingsStore } from "../../../kernel/documents/ports";
 export type SettingsReader = (orgId: string) => Promise<{
   locales?: string[];
   defaultLocale?: string;
-  missingLocalePolicy?: string;
+  missingLocalePolicy?: MissingLocalePolicy;
 } | null>;
 
 export const storageSettingsReader =

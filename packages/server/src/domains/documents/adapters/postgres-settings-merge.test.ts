@@ -93,4 +93,50 @@ describe("tenant settings merge (single slug writer)", () => {
     const cleared = mergeTenantSettingsData(stored, write({ agentRuntimePolicy: null }));
     expect(cleared.agentRuntimePolicy).toBeNull();
   });
+
+  it("preserves the locale registry when a general settings write omits it", () => {
+    const stored = {
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    };
+    const merged = mergeTenantSettingsData(stored, { branding: { displayName: "New" } });
+
+    expect(merged.locales).toEqual(["en-US", "fr-CA"]);
+    expect(merged.defaultLocale).toBe("fr-CA");
+    expect(merged.missingLocalePolicy).toBe("not_found");
+  });
+
+  it("preserves unrelated settings when the locale service sends only locale fields", () => {
+    const stored = {
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+      seo: { metaTitleTemplate: "Stored" },
+      integrations: { googleAnalyticsId: "G-1" },
+      auth: { ...AUTH, allowSignUp: true },
+    };
+    const merged = mergeTenantSettingsData(stored, {
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "redirect",
+    });
+
+    expect(merged.locales).toEqual(["en-US", "fr-CA"]);
+    expect(merged.seo).toEqual(stored.seo);
+    expect(merged.integrations).toEqual(stored.integrations);
+    expect(merged.auth).toEqual(stored.auth);
+  });
+
+  it("fills first-insert defaults when unrelated fields are omitted", () => {
+    const merged = mergeTenantSettingsData(
+      {},
+      { locales: ["en-US", "fr-CA"], defaultLocale: "en-US", missingLocalePolicy: "redirect" },
+    );
+
+    expect(merged.locales).toEqual(["en-US", "fr-CA"]);
+    expect(merged.defaultLocale).toBe("en-US");
+    expect(merged.seo).toEqual({});
+    expect(merged.integrations).toEqual({});
+    expect(merged.auth).toMatchObject({ providers: [], allowPassword: true });
+  });
 });

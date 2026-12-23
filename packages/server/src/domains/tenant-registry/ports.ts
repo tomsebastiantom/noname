@@ -1,9 +1,4 @@
-import type {
-  SiteLocaleMigrationPreviewDto,
-  SiteLocaleMigrationRequest,
-  SiteLocaleSettingsDto,
-  SiteLocaleSettingsUpdate,
-} from "@noname/contracts";
+import type { SiteLocaleSettingsService } from "../../kernel/documents/ports";
 import type { TenantStatus } from "./schema";
 
 export type TenantDirectoryEntry = {
@@ -93,19 +88,8 @@ export type TenantSiteDomainPort = {
 };
 
 /**
- * The tenant's locale configuration, reduced to the operations the platform operator's override
+ * The org's locale configuration, reduced to the operations the platform operator's override
  * needs. The implementation is the documents domain's `SiteLocaleSettingsService`, so validation,
- * prefix conflicts and the migration digest are the same code the tenant admin uses.
+ * prefix conflicts and the migration digest are the same code the org admin uses.
  */
-export type TenantLocaleSettingsPort = {
-  read(orgId: string): Promise<SiteLocaleSettingsDto>;
-  update(orgId: string, input: SiteLocaleSettingsUpdate): Promise<SiteLocaleSettingsDto>;
-  previewDefaultLocale(
-    orgId: string,
-    targetDefaultLocale: string,
-  ): Promise<SiteLocaleMigrationPreviewDto>;
-  migrateDefaultLocale(
-    orgId: string,
-    input: SiteLocaleMigrationRequest,
-  ): Promise<SiteLocaleSettingsDto>;
-};
+export type OrgLocaleSettingsPort = SiteLocaleSettingsService;

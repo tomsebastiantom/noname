@@ -251,6 +251,7 @@ describe("createRoutesService", () => {
       locale: "en-US",
       layoutRef: "home",
       contentRef: "page:content-page-1",
+      translationKey: expect.any(String),
     });
     expect(created.key).not.toBe("/about");
     expect(rows.size).toBe(2);
@@ -274,6 +275,29 @@ describe("createRoutesService", () => {
     await expect(routes.createRoute(ORG, { path: "/ok", layoutRef: "  " })).rejects.toBeInstanceOf(
       ValidationError,
     );
+  });
+
+  it("assigns a stable translation key and keeps it when a variant is added", async () => {
+    const { storage } = routeStorage();
+    const routes = createRoutesService(storage);
+    const en = await routes.createRoute(ORG, {
+      path: "/about",
+      locale: "en-US",
+      layoutRef: "home",
+    });
+    const key = en.data.translationKey;
+    expect(key).toBeTruthy();
+
+    const renamed = await routes.updateRoute(ORG, en.id, { path: "/company" });
+    expect(renamed.data.translationKey).toBe(key);
+
+    const fr = await routes.createRoute(ORG, {
+      path: "/a-propos",
+      locale: "fr-FR",
+      layoutRef: "home",
+      translationKey: key,
+    });
+    expect(fr.data.translationKey).toBe(key);
   });
 
   it("refuses a duplicate canonical path+locale across trailing-slash spellings", async () => {
@@ -397,7 +421,7 @@ describe("createRoutesService", () => {
     expect(await routes.resolveUrl(ORG, "/about")).toMatchObject({ kind: "route" });
   });
 
-  it("validates route locales and reserves locale prefixes under the default locale", async () => {
+  it("validates route locales and reserves locale prefixes under every locale", async () => {
     const { storage } = routeStorage();
     const routes = createRoutesService(storage);
 
@@ -407,12 +431,13 @@ describe("createRoutesService", () => {
     await expect(
       routes.createRoute(ORG, { path: "/fr-fr/about", layoutRef: "home" }),
     ).rejects.toMatchObject({ details: { field: "path" } });
-    // The same slug under a non-default locale is valid: its canonical URL starts with its own prefix.
+    // A non-default locale stores the same locale-relative path; the URL prefix is derived, never stored.
     await expect(
       routes.createRoute(ORG, { path: "/fr-fr/about", locale: "fr-FR", layoutRef: "home" }),
-    ).resolves.toMatchObject({
-      data: { path: "/fr-fr/about", locale: "fr-FR" },
-    });
+    ).rejects.toMatchObject({ details: { field: "path" } });
+    await expect(
+      routes.createRoute(ORG, { path: "/about", locale: "fr-FR", layoutRef: "home" }),
+    ).resolves.toMatchObject({ data: { path: "/about", locale: "fr-FR" } });
   });
 
   it("preview locale overrides resolve a localized variant without navigating", async () => {

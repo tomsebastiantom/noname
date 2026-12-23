@@ -129,21 +129,19 @@ describe("tenant settings extensions (EXT-04)", () => {
   });
 
   it("leaves the stored list alone while updating other settings", async () => {
-    const tenantSettings = settings({ extensions: ["commerce"] });
+    const tenantSettings = realTenantSettings({ extensions: ["commerce"] });
 
     const response = await put(app(tenantSettings), {
       seo: { metaTitleTemplate: "{title}" },
     });
 
     expect(response.status).toBe(200);
-    expect(tenantSettings.upsert).toHaveBeenCalledWith(
-      "org-1",
-      expect.objectContaining({
-        extensions: ["commerce"],
-        defaultLocale: "en-US",
-        seo: { metaTitleTemplate: "{title}" },
-      }),
-    );
+    const payload = (await response.json()) as {
+      data: { extensions: string[]; defaultLocale: string; seo: { metaTitleTemplate?: string } };
+    };
+    expect(payload.data.extensions).toEqual(["commerce"]);
+    expect(payload.data.defaultLocale).toBe("en-US");
+    expect(payload.data.seo).toEqual({ metaTitleTemplate: "{title}" });
   });
 });
 
@@ -175,7 +173,7 @@ describe("tenant locale settings boundary", () => {
     expect(tenantSettings.upsert).not.toHaveBeenCalled();
   });
 
-  it("stores the missing-locale policy while carrying the current locale registry forward", async () => {
+  it("stores the missing-locale policy without echoing the locale registry", async () => {
     const tenantSettings = settings();
 
     const response = await put(app(tenantSettings), { missingLocalePolicy: "not_found" });
@@ -183,12 +181,11 @@ describe("tenant locale settings boundary", () => {
     expect(response.status).toBe(200);
     expect(tenantSettings.upsert).toHaveBeenCalledWith(
       "org-1",
-      expect.objectContaining({
-        locales: ["en-US"],
-        defaultLocale: "en-US",
-        missingLocalePolicy: "not_found",
-      }),
+      expect.objectContaining({ missingLocalePolicy: "not_found" }),
     );
+    const data = tenantSettings.upsert.mock.calls[0]?.[1];
+    expect(data).not.toHaveProperty("locales");
+    expect(data).not.toHaveProperty("defaultLocale");
   });
 });
 
@@ -217,10 +214,10 @@ describe("tenant settings slug write (G1)", () => {
       actorType: "user",
       via: "tenant",
       patch: expect.objectContaining({
-        defaultLocale: "en-US",
         seo: { metaTitleTemplate: "{title}" },
       }),
     });
+    expect(domain.change.mock.calls[0]?.[0].patch).not.toHaveProperty("defaultLocale");
     // The P2: the route used to write the document again after the service had written the slug.
     expect(tenantSettings.upsert).not.toHaveBeenCalled();
     // Two permission gates: the settings document, then the site identity it now carries.

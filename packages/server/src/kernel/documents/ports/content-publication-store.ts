@@ -86,6 +86,12 @@ export interface ContentPublicationStore {
   /** All published slices for the given entries (empty array when nothing was ever published). */
   listContentPublications(orgId: string, documentIds: string[]): Promise<ContentPublicationSlice[]>;
   /**
+   * How many live published content entries currently have a published slice for `locale`.
+   * Optional because fakes that only exercise publishing do not need it; the locale-settings read
+   * reports zero usage when a store does not implement it.
+   */
+  countPublishedContentByLocale?(orgId: string, locale: string): Promise<number>;
+  /**
    * Atomically publishes the shared slice and the selected locale slices.
    *
    * Implementations MUST refuse (`ConflictError`) when the stored draft revision no longer

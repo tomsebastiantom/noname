@@ -1,5 +1,5 @@
 import {
-  platformTenantLocaleRouteTable,
+  platformOrgLocaleRouteTable,
   type SiteLocaleMigrationPreviewDto,
   type SiteLocaleMigrationRequest,
   type SiteLocaleSettingsDto,
@@ -11,22 +11,22 @@ import {
   tenantPath,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
-import { apiFetchDataParsed } from "../../../lib/api";
-import { buildPageUrl } from "../../../lib/pagination";
+import { apiFetchDataParsed } from "../lib/api";
+import { buildPageUrl } from "../lib/pagination";
 
 /**
- * The admin wire boundary for the locale registry and guided default-locale migration.
+ * The wire boundary for the locale registry and guided default-locale migration.
  *
- * The tenant and platform wires are the same operations against different routes; this module is the
+ * The org and platform wires are the same operations against different routes; this module is the
  * only place that selects between them, and every answer/body is parsed through the contract.
  */
 function routes(orgId?: string | null) {
   if (orgId) {
     return {
-      read: tenantPath(platformTenantLocaleRouteTable.read, { orgId }),
-      update: tenantPath(platformTenantLocaleRouteTable.update, { orgId }),
-      preview: tenantPath(platformTenantLocaleRouteTable.previewDefaultLocale, { orgId }),
-      migrate: tenantPath(platformTenantLocaleRouteTable.migrateDefaultLocale, { orgId }),
+      read: tenantPath(platformOrgLocaleRouteTable.read, { orgId }),
+      update: tenantPath(platformOrgLocaleRouteTable.update, { orgId }),
+      preview: tenantPath(platformOrgLocaleRouteTable.previewDefaultLocale, { orgId }),
+      migrate: tenantPath(platformOrgLocaleRouteTable.migrateDefaultLocale, { orgId }),
     };
   }
   return {

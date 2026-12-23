@@ -12,6 +12,11 @@ export interface RouteData {
   locale: string;
   layoutRef: string;
   contentRef: string | null;
+  /**
+   * Stable identity shared by locale variants of the same page. Rows written before this field
+   * existed fall back to their own document id until a translation is attached.
+   */
+  translationKey: string;
 }
 
 export type RouteDTO = Omit<DocumentDTO, "type" | "data"> & {
@@ -26,6 +31,7 @@ export interface ResolvedRoute {
   locale: string;
   layoutRef: string;
   contentRef: string | null;
+  translationKey: string;
 }
 
 export interface ResolveRouteOptions {
@@ -67,6 +73,8 @@ export interface CreateRouteInput {
   locale?: string;
   layoutRef: string;
   contentRef?: string | null;
+  /** Omit for a new group; pass an existing route's key to create its translation variant. */
+  translationKey?: string;
 }
 
 export interface UpdateRouteInput {
