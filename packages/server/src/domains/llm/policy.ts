@@ -1,0 +1,650 @@
+import type {
+  LlmEffectiveAlertThresholds,
+  LlmErrorCode,
+  LlmFunding,
+  LlmLimits,
+  LlmModelRef,
+  LlmOverrideState,
+  LlmScopedPolicy,
+} from "@noname/contracts";
+import {
+  credentialAllowlistAllows,
+  credentialStateError,
+  EMPTY_PLATFORM_POLICY,
+  emptyOrgPolicy,
+  type LlmCredentialRecord,
+  type LlmModelRecord,
+  type LlmProviderRecord,
+  type OrgMemberPolicyRecord,
+  type OrgPolicyRecord,
+  type PlatformOrgPolicyRecord,
+  type PlatformPolicyRecord,
+} from "./entity";
+import { llmError } from "./errors";
+import { type LlmPathLimits, resolveAlertThresholds, resolvePathLimits } from "./limits";
+
+/**
+ * Pure policy resolution (RFC §6.1–§6.3, §7, §8).
+ *
+ * Two funding paths are resolved separately because the payer decides the caps:
+ *
+ * ```
+ * platform-funded:  platform hard caps ∩ per-org override ∩ platform defaults ∩ org policy
+ *                   ∩ org member policy ∩ agent-type/channel policy ∩ credential limits
+ * BYOK (tenant):    org policy ∩ org member policy ∩ agent-type/channel policy ∩ credential limits
+ * ```
+ *
+ * Caps take the field-by-field minimum; model allowlists intersect; a default or choice outside the
+ * effective set is a typed error, never a silent fallback. Platform caps, platform disables and
+ * platform model curation never apply to the BYOK path. An override or trial is evaluated at
+ * resolution time: once expired its grants are ignored and platform defaults apply again, with the
+ * expiry recorded on the effective policy and reported when a caller relies on the expired grant.
+ *
+ * No I/O here: the caller passes the loaded policy snapshot, so every rule is testable with a truth
+ * table and deterministic clock.
+ */
+
+export interface LlmPolicyContext {
+  orgId: string;
+  userId: string | null;
+  agentType: string | null;
+  channel: string | null;
+  now: Date;
+  platformPolicy: PlatformPolicyRecord | null;
+  platformOrgPolicy: PlatformOrgPolicyRecord | null;
+  orgPolicy: OrgPolicyRecord | null;
+  memberPolicy: OrgMemberPolicyRecord | null;
+  providers: readonly LlmProviderRecord[];
+  credentials: readonly LlmCredentialRecord[];
+  models: readonly LlmModelRecord[];
+}
+
+export function emptyPolicyContext(orgId: string, now: Date): LlmPolicyContext {
+  return {
+    orgId,
+    userId: null,
+    agentType: null,
+    channel: null,
+    now,
+    platformPolicy: null,
+    platformOrgPolicy: null,
+    orgPolicy: null,
+    memberPolicy: null,
+    providers: [],
+    credentials: [],
+    models: [],
+  };
+}
+
+export function platformPolicyOf(ctx: LlmPolicyContext): PlatformPolicyRecord {
+  return ctx.platformPolicy ?? EMPTY_PLATFORM_POLICY;
+}
+
+export function orgPolicyOf(ctx: LlmPolicyContext): OrgPolicyRecord {
+  return ctx.orgPolicy ?? emptyOrgPolicy(ctx.orgId);
+}
+
+export interface LlmCredentialCandidate {
+  credential: LlmCredentialRecord;
+  provider: LlmProviderRecord;
+}
+
+export interface LlmDefaultCandidate {
+  model: LlmModelRef;
+  source: string;
+}
+
+export interface LlmDefaultIssue {
+  code: LlmErrorCode;
+  message: string;
+  model: LlmModelRef;
+  source: string;
+}
+
+export interface ResolvedPathPolicy {
+  path: LlmFunding;
+  available: boolean;
+  unavailableCode: LlmErrorCode | null;
+  unavailableReason: string | null;
+  allowedModels: LlmModelRef[];
+  defaultModel: LlmModelRef | null;
+  defaultModelSource: string | null;
+  defaultIssue: LlmDefaultIssue | null;
+  defaultCredentialId: string | null;
+  limits: LlmPathLimits;
+  alertThresholds: LlmEffectiveAlertThresholds | null;
+  override: LlmOverrideState;
+  /** Eligible credentials for this path, default credential first. */
+  credentials: LlmCredentialCandidate[];
+}
+
+export interface LlmEffectivePolicy {
+  orgId: string;
+  userId: string | null;
+  agentType: string | null;
+  channel: string | null;
+  platform: ResolvedPathPolicy;
+  byok: ResolvedPathPolicy;
+  override: LlmOverrideState;
+}
+
+function modelKey(model: LlmModelRef): string {
+  return `${model.providerId}\u0000${model.modelId}`;
+}
+
+/** Field-by-field replacement: `overlay` wins where it defines a value, `base` fills the rest. */
+function mergeLimits(base: LlmLimits | undefined, overlay: LlmLimits | undefined): LlmLimits {
+  const result: LlmLimits = {};
+  for (const dimension of ["monthlyTokens", "runTokens", "ratePerMinute", "concurrency"] as const) {
+    const value = overlay?.[dimension] ?? base?.[dimension];
+    if (value !== null && value !== undefined) result[dimension] = value;
+  }
+  return result;
+}
+
+export function modelRefEquals(
+  a: LlmModelRef | null | undefined,
+  b: LlmModelRef | null | undefined,
+): boolean {
+  return Boolean(a && b && a.providerId === b.providerId && a.modelId === b.modelId);
+}
+
+export function modelRefsEqual(
+  a: readonly LlmModelRef[] | null | undefined,
+  b: readonly LlmModelRef[] | null | undefined,
+): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  const keys = new Set(a.map(modelKey));
+  return b.every((entry) => keys.has(modelKey(entry)));
+}
+
+/**
+ * Override/trial state at resolution time. Only an active (`enabled`) override with a future
+ * `expires_at` and a future `trial_end` contributes its grants; otherwise the platform defaults apply.
+ */
+export function resolveOverrideState(
+  record: PlatformOrgPolicyRecord | null,
+  now: Date,
+): LlmOverrideState {
+  if (!record) {
+    return {
+      present: false,
+      active: false,
+      state: "none",
+      expiresAt: null,
+      trialEnd: null,
+      reason: null,
+    };
+  }
+  const base = {
+    present: true,
+    expiresAt: record.expiresAt ? record.expiresAt.toISOString() : null,
+    trialEnd: record.trialEnd ? record.trialEnd.toISOString() : null,
+    reason: record.reason ?? null,
+  };
+  if (!record.enabled) {
+    return { ...base, active: false, state: "disabled" };
+  }
+  if (record.expiresAt && record.expiresAt.getTime() <= now.getTime()) {
+    return { ...base, active: false, state: "expired" };
+  }
+  if (record.trialEnd && record.trialEnd.getTime() <= now.getTime()) {
+    return { ...base, active: false, state: "trial_expired" };
+  }
+  return { ...base, active: true, state: "active" };
+}
+
+function providerMap(ctx: LlmPolicyContext): Map<string, LlmProviderRecord> {
+  return new Map(ctx.providers.map((provider) => [provider.id, provider]));
+}
+
+/** Which credentials pay in a path: `funding` decides, and the org may only see its own org rows. */
+function credentialVisibleToOrg(credential: LlmCredentialRecord, orgId: string): boolean {
+  return credential.scope === "platform" || credential.orgId === orgId;
+}
+
+function agentOverrideOf(ctx: LlmPolicyContext): LlmScopedPolicy | null {
+  if (!ctx.agentType) return null;
+  return orgPolicyOf(ctx).agentTypeOverrides[ctx.agentType] ?? null;
+}
+
+function channelOverrideOf(ctx: LlmPolicyContext): LlmScopedPolicy | null {
+  if (!ctx.channel) return null;
+  return orgPolicyOf(ctx).channelOverrides[ctx.channel] ?? null;
+}
+
+function sortedPool(
+  records: readonly LlmCredentialRecord[],
+  preferredIds: readonly string[],
+): LlmCredentialRecord[] {
+  const byId = new Map(records.map((record) => [record.id, record]));
+  const ordered: LlmCredentialRecord[] = [];
+  const seen = new Set<string>();
+  for (const id of preferredIds) {
+    const record = byId.get(id);
+    if (record && !seen.has(record.id)) {
+      ordered.push(record);
+      seen.add(record.id);
+    }
+  }
+  const rest = records
+    .filter((record) => !seen.has(record.id))
+    .sort((a, b) => {
+      const created = a.createdAt.getTime() - b.createdAt.getTime();
+      return created !== 0 ? created : a.id.localeCompare(b.id);
+    });
+  return [...ordered, ...rest];
+}
+
+function platformPreferredCredentialIds(
+  ctx: LlmPolicyContext,
+  override: LlmOverrideState,
+): string[] {
+  const platform = platformPolicyOf(ctx);
+  const ids: string[] = [];
+  if (platform.defaultCredentialId) ids.push(platform.defaultCredentialId);
+  if (override.active && ctx.platformOrgPolicy?.credentialIds) {
+    ids.push(...ctx.platformOrgPolicy.credentialIds);
+  }
+  return ids;
+}
+
+function byokPreferredCredentialIds(ctx: LlmPolicyContext): string[] {
+  const org = orgPolicyOf(ctx);
+  const ids: string[] = [];
+  if (ctx.memberPolicy?.defaultCredentialId) ids.push(ctx.memberPolicy.defaultCredentialId);
+  if (org.defaultCredentialId) ids.push(org.defaultCredentialId);
+  return ids;
+}
+
+function platformPool(ctx: LlmPolicyContext, override: LlmOverrideState): LlmCredentialCandidate[] {
+  const providers = providerMap(ctx);
+  const platform = platformPolicyOf(ctx);
+  const overrideCredentialIds =
+    override.active && ctx.platformOrgPolicy?.credentialIds
+      ? new Set(ctx.platformOrgPolicy.credentialIds)
+      : null;
+  // An active override's provider allowlist replaces the platform default for this org (it may
+  // grant a provider the default does not offer); without one the platform list applies.
+  const providerAllowlist =
+    override.active && ctx.platformOrgPolicy?.allowedProviders
+      ? ctx.platformOrgPolicy.allowedProviders
+      : platform.allowedProviders;
+  const allowedProviders = providerAllowlist ? new Set(providerAllowlist) : null;
+  const records = ctx.credentials.filter((credential) => {
+    if (credential.funding !== "platform") return false;
+    if (!credentialVisibleToOrg(credential, ctx.orgId)) return false;
+    if (overrideCredentialIds && !overrideCredentialIds.has(credential.id)) return false;
+    return true;
+  });
+  const eligible: LlmCredentialCandidate[] = [];
+  for (const record of sortedPool(records, platformPreferredCredentialIds(ctx, override))) {
+    const provider = providers.get(record.providerId);
+    if (provider?.status !== "active") continue;
+    if (allowedProviders && !allowedProviders.has(provider.id)) continue;
+    if (credentialStateError(record, ctx.now)) continue;
+    eligible.push({ credential: record, provider });
+  }
+  return eligible;
+}
+
+function byokPool(ctx: LlmPolicyContext): LlmCredentialCandidate[] {
+  const providers = providerMap(ctx);
+  const records = ctx.credentials.filter(
+    (credential) =>
+      credential.funding === "tenant" &&
+      credential.orgId === ctx.orgId &&
+      credential.scope === "org",
+  );
+  const eligible: LlmCredentialCandidate[] = [];
+  for (const record of sortedPool(records, byokPreferredCredentialIds(ctx))) {
+    const provider = providers.get(record.providerId);
+    if (provider?.status !== "active") continue;
+    if (credentialStateError(record, ctx.now)) continue;
+    eligible.push({ credential: record, provider });
+  }
+  return eligible;
+}
+
+function policyAllowlistLayers(
+  ctx: LlmPolicyContext,
+  path: LlmFunding,
+  override: LlmOverrideState,
+): (readonly LlmModelRef[] | null)[] {
+  const platform = platformPolicyOf(ctx);
+  const org = orgPolicyOf(ctx);
+  const member = ctx.memberPolicy;
+  const agent = agentOverrideOf(ctx);
+  const channel = channelOverrideOf(ctx);
+  const layers: (readonly LlmModelRef[] | null)[] = [];
+  if (path === "platform") {
+    // An active override's curated allowlist replaces the platform default for this org, so it can
+    // grant an extra model; without one the platform default allowlist applies.
+    layers.push(
+      override.active && ctx.platformOrgPolicy?.allowedModels !== undefined
+        ? ctx.platformOrgPolicy.allowedModels
+        : platform.allowedModels,
+    );
+  }
+  layers.push(org.allowedModels);
+  layers.push(member?.allowedModels ?? null);
+  layers.push(agent?.allowedModels ?? null);
+  layers.push(channel?.allowedModels ?? null);
+  return layers;
+}
+
+function modelAllowedByLayers(
+  model: LlmModelRef,
+  layers: readonly (readonly LlmModelRef[] | null)[],
+): boolean {
+  for (const layer of layers) {
+    if (layer === null) continue;
+    if (!layer.some((entry) => modelRefEquals(entry, model))) return false;
+  }
+  return true;
+}
+
+function availableModelsForPool(
+  ctx: LlmPolicyContext,
+  path: LlmFunding,
+  override: LlmOverrideState,
+  pool: readonly LlmCredentialCandidate[],
+): LlmModelRef[] {
+  const layers = policyAllowlistLayers(ctx, path, override);
+  const providerIds = new Set(pool.map((candidate) => candidate.provider.id));
+  const seen = new Set<string>();
+  const models: LlmModelRef[] = [];
+  for (const row of ctx.models) {
+    if (!row.available || !providerIds.has(row.providerId)) continue;
+    const ref: LlmModelRef = { providerId: row.providerId, modelId: row.modelId };
+    const key = modelKey(ref);
+    if (seen.has(key)) continue;
+    if (!modelAllowedByLayers(ref, layers)) continue;
+    // A model is offered in a path when at least one eligible credential for its provider allows it.
+    const credentialAllows = pool.some(
+      (candidate) =>
+        candidate.credential.providerId === ref.providerId &&
+        credentialAllowlistAllows(candidate.credential, ref),
+    );
+    if (!credentialAllows) continue;
+    seen.add(key);
+    models.push(ref);
+  }
+  const providerOrder = new Map(
+    [...ctx.providers]
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+      .map((provider, index) => [provider.id, index]),
+  );
+  models.sort((a, b) => {
+    const byProvider =
+      (providerOrder.get(a.providerId) ?? 0) - (providerOrder.get(b.providerId) ?? 0);
+    if (byProvider !== 0) return byProvider;
+    return a.modelId.localeCompare(b.modelId);
+  });
+  return models;
+}
+
+function defaultCredentialForPath(
+  ctx: LlmPolicyContext,
+  path: LlmFunding,
+  override: LlmOverrideState,
+  pool: readonly LlmCredentialCandidate[],
+): LlmCredentialCandidate | null {
+  if (pool.length === 0) return null;
+  const preferred =
+    path === "platform"
+      ? platformPreferredCredentialIds(ctx, override)
+      : byokPreferredCredentialIds(ctx);
+  for (const id of preferred) {
+    const found = pool.find((candidate) => candidate.credential.id === id);
+    if (found) return found;
+  }
+  return pool[0] ?? null;
+}
+
+function defaultCandidatesForPath(
+  ctx: LlmPolicyContext,
+  path: LlmFunding,
+  override: LlmOverrideState,
+  pool: readonly LlmCredentialCandidate[],
+): LlmDefaultCandidate[] {
+  const platform = platformPolicyOf(ctx);
+  const org = orgPolicyOf(ctx);
+  const member = ctx.memberPolicy;
+  const agent = agentOverrideOf(ctx);
+  const channel = channelOverrideOf(ctx);
+  const candidates: LlmDefaultCandidate[] = [];
+  const push = (model: LlmModelRef | null | undefined, source: string) => {
+    if (model) candidates.push({ model, source });
+  };
+  const defaultCredential = defaultCredentialForPath(ctx, path, override, pool);
+  // "key default" first: the path's default credential may name a default model of its own.
+  push(defaultCredential?.credential.defaultModel, "credential");
+  if (path === "platform") {
+    push(agent?.defaultModel ?? channel?.defaultModel, "agent_type");
+    push(member?.defaultModel, "member");
+    push(org.defaultModel, "org");
+    if (override.active) push(ctx.platformOrgPolicy?.defaultModel, "platform_override");
+    push(platform.defaultModel, "platform");
+  } else {
+    push(agent?.defaultModel ?? channel?.defaultModel, "agent_type");
+    push(member?.defaultModel, "member");
+    push(org.defaultModel, "org");
+  }
+  return candidates;
+}
+
+function resolveDefault(
+  candidates: readonly LlmDefaultCandidate[],
+  allowedModels: readonly LlmModelRef[],
+): {
+  defaultModel: LlmModelRef | null;
+  defaultModelSource: string | null;
+  defaultIssue: LlmDefaultIssue | null;
+} {
+  const first = candidates[0];
+  if (!first) {
+    return { defaultModel: null, defaultModelSource: null, defaultIssue: null };
+  }
+  if (allowedModels.some((entry) => modelRefEquals(entry, first.model))) {
+    return { defaultModel: first.model, defaultModelSource: first.source, defaultIssue: null };
+  }
+  return {
+    defaultModel: null,
+    defaultModelSource: null,
+    defaultIssue: {
+      code: "LLM_MODEL_NOT_ALLOWED",
+      message: `The default model from ${first.source} (${first.model.modelId}) is not in the effective model allowlist`,
+      model: first.model,
+      source: first.source,
+    },
+  };
+}
+
+function limitLayers(
+  ctx: LlmPolicyContext,
+  path: LlmFunding,
+  override: LlmOverrideState,
+): {
+  orgLayers: Parameters<typeof resolvePathLimits>[0]["orgLayers"];
+  userLayers: NonNullable<Parameters<typeof resolvePathLimits>[0]["userLayers"]>;
+  alertThresholds: LlmEffectiveAlertThresholds | null;
+} {
+  const platform = platformPolicyOf(ctx);
+  const org = orgPolicyOf(ctx);
+  const member = ctx.memberPolicy;
+  const agent = agentOverrideOf(ctx);
+  const channel = channelOverrideOf(ctx);
+  const userLayers = [];
+  if (ctx.userId) {
+    userLayers.push(member?.limits ?? null);
+    userLayers.push(org.userDefaults);
+    if (path === "platform") {
+      // A per-user cap in an active override replaces the platform user default for that user
+      // field-by-field (so an override can raise it, bounded by hard caps).
+      const overrideUser = override.active
+        ? ctx.platformOrgPolicy?.userLimits[ctx.userId]
+        : undefined;
+      userLayers.push(mergeLimits(platform.userDefaults, overrideUser));
+    }
+  }
+  if (path === "platform") {
+    // An active override's limits replace the platform limit defaults field-by-field: an override
+    // may raise a limit above the platform default, never above the platform hard caps (which stay
+    // in the min chain). Tenant/org policy and agent-type/channel layers still only narrow.
+    const platformDefaults = mergeLimits(
+      platform.limitDefaults,
+      override.active ? ctx.platformOrgPolicy?.limits : undefined,
+    );
+    const orgLayers = [
+      platform.hardCaps,
+      platformDefaults,
+      org.limits,
+      agent?.limits ?? null,
+      channel?.limits ?? null,
+    ];
+    return {
+      orgLayers,
+      userLayers,
+      alertThresholds: resolveAlertThresholds([
+        org.alertThresholds,
+        override.active ? (ctx.platformOrgPolicy?.alertThresholds ?? null) : null,
+        platform.alertThresholds,
+      ]),
+    };
+  }
+  return {
+    orgLayers: [org.limits, agent?.limits ?? null, channel?.limits ?? null],
+    userLayers,
+    alertThresholds: resolveAlertThresholds([
+      org.alertThresholds,
+      override.active ? (ctx.platformOrgPolicy?.alertThresholds ?? null) : null,
+      platform.alertThresholds,
+    ]),
+  };
+}
+
+function resolvePath(
+  ctx: LlmPolicyContext,
+  path: LlmFunding,
+  override: LlmOverrideState,
+): ResolvedPathPolicy {
+  const overrideRecord = ctx.platformOrgPolicy;
+  const platformDisabledByPolicy =
+    path === "platform" &&
+    (override.state === "disabled" ||
+      (override.active && overrideRecord?.fundingOverride === "tenant"));
+  const pool = path === "platform" ? platformPool(ctx, override) : byokPool(ctx);
+  const effectivePool = platformDisabledByPolicy ? [] : pool;
+  const allowedModels = availableModelsForPool(ctx, path, override, effectivePool);
+  const candidates = platformDisabledByPolicy
+    ? []
+    : defaultCandidatesForPath(ctx, path, override, effectivePool);
+  const resolvedDefault = resolveDefault(candidates, allowedModels);
+  const layers = limitLayers(ctx, path, override);
+  const limits = resolvePathLimits({
+    orgLayers: layers.orgLayers,
+    userLayers: layers.userLayers,
+  });
+  const defaultCredential = defaultCredentialForPath(ctx, path, override, effectivePool);
+
+  let available = effectivePool.length > 0;
+  let unavailableCode: LlmErrorCode | null = null;
+  let unavailableReason: string | null = null;
+  if (path === "platform") {
+    if (override.state === "disabled") {
+      available = false;
+      unavailableCode = "LLM_PLATFORM_FUNDING_DISABLED";
+      unavailableReason =
+        overrideRecord?.reason ?? "Platform-funded access is disabled for this organization";
+    } else if (override.active && overrideRecord?.fundingOverride === "tenant") {
+      available = false;
+      unavailableCode = "LLM_PLATFORM_FUNDING_DISABLED";
+      unavailableReason = "Platform funding is overridden to the organization's own credentials";
+    } else if (effectivePool.length === 0) {
+      unavailableCode = "LLM_NO_ELIGIBLE_CREDENTIAL";
+      unavailableReason = "No active platform credential is available";
+    }
+  } else if (effectivePool.length === 0) {
+    unavailableCode = "LLM_NO_ELIGIBLE_CREDENTIAL";
+    unavailableReason = "No active organization credential is available";
+  }
+
+  return {
+    path,
+    available,
+    unavailableCode,
+    unavailableReason,
+    allowedModels,
+    defaultModel: resolvedDefault.defaultModel,
+    defaultModelSource: resolvedDefault.defaultModelSource,
+    defaultIssue: resolvedDefault.defaultIssue,
+    defaultCredentialId: defaultCredential?.credential.id ?? null,
+    limits,
+    alertThresholds: layers.alertThresholds,
+    override,
+    credentials: effectivePool,
+  };
+}
+
+/** Resolve both funding paths for one org/user/agent-type/channel at a point in time. */
+export function resolveEffectivePolicy(ctx: LlmPolicyContext): LlmEffectivePolicy {
+  const override = resolveOverrideState(ctx.platformOrgPolicy, ctx.now);
+  return {
+    orgId: ctx.orgId,
+    userId: ctx.userId,
+    agentType: ctx.agentType,
+    channel: ctx.channel,
+    platform: resolvePath(ctx, "platform", override),
+    byok: resolvePath(ctx, "tenant", override),
+    override,
+  };
+}
+
+// `resolvePath` takes the wire funding value; the BYOK path is keyed `"byok"` on the policy object.
+function pathFunding(path: "platform" | "byok"): LlmFunding {
+  return path === "platform" ? "platform" : "tenant";
+}
+
+export function resolvePathPolicy(
+  ctx: LlmPolicyContext,
+  path: "platform" | "byok",
+): ResolvedPathPolicy {
+  const override = resolveOverrideState(ctx.platformOrgPolicy, ctx.now);
+  const resolved = resolvePath(ctx, pathFunding(path), override);
+  return resolved;
+}
+
+/** Whether a model would have been offered while an expired override/trial was still active. */
+export function modelWouldNeedExpiredOverride(
+  ctx: LlmPolicyContext,
+  model: LlmModelRef,
+): "LLM_OVERRIDE_EXPIRED" | "LLM_TRIAL_EXPIRED" | null {
+  const state = resolveOverrideState(ctx.platformOrgPolicy, ctx.now);
+  if (state.state !== "expired" && state.state !== "trial_expired") return null;
+  // Only a model the expired grant allowed and the current defaults do NOT allow needs the expiry code.
+  const current = resolvePathPolicy(ctx, "platform");
+  if (current.allowedModels.some((entry) => modelRefEquals(entry, model))) return null;
+  const activeOverride: PlatformOrgPolicyRecord = {
+    ...(ctx.platformOrgPolicy as PlatformOrgPolicyRecord),
+    expiresAt: null,
+    trialEnd: null,
+  };
+  const withOverride: LlmPolicyContext = { ...ctx, platformOrgPolicy: activeOverride };
+  const policy = resolvePathPolicy(withOverride, "platform");
+  if (!policy.allowedModels.some((entry) => modelRefEquals(entry, model))) return null;
+  return state.state === "expired" ? "LLM_OVERRIDE_EXPIRED" : "LLM_TRIAL_EXPIRED";
+}
+
+/** Typed error for a model outside a path's effective set. Never falls back to another model. */
+export function modelNotAllowedError(
+  model: LlmModelRef,
+  path: "platform" | "byok",
+  details: Record<string, unknown> = {},
+): ReturnType<typeof llmError> {
+  return llmError(
+    "LLM_MODEL_NOT_ALLOWED",
+    `Model ${model.modelId} is not in the effective allowlist for ${path === "platform" ? "platform-funded" : "BYOK"} runs`,
+    { model, funding: pathFunding(path), ...details },
+  );
+}

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { normalizeProviderUsage } from "../../llm/runtime";
 import {
   createTraceContext,
   createTraceStore,
@@ -11,7 +12,6 @@ import type { AgentLoopOptions, LoopTool } from "./loop";
 import { runAgentLoop } from "./loop";
 import { createNativeLoopTracer } from "./trace";
 import type { ModelGateway, TokenUsage } from "./types";
-import { normalizeProviderUsage } from "./usage";
 
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const AGENT_ID = "22222222-2222-4222-8222-222222222222";
@@ -29,16 +29,20 @@ function gateway(): ModelGateway {
       await request.lifecycle?.beforeAttempt?.({
         attempt: 1,
         maxAttempts: 1,
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         startedAt,
       });
       const normalized = usage();
       const outcome = {
-        provider: "openai" as const,
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         attempt: 1,
         status: "ok" as const,
         usage: normalized,
@@ -47,9 +51,11 @@ function gateway(): ModelGateway {
       };
       await request.lifecycle?.afterAttempt?.(outcome);
       return {
-        provider: "openai" as const,
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         message:
           call === 1
             ? {
@@ -100,16 +106,20 @@ function textGateway(texts: string[]): ModelGateway {
       await request.lifecycle?.beforeAttempt?.({
         attempt: 1,
         maxAttempts: 1,
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         startedAt,
       });
       const normalized = usage();
       const outcome = {
-        provider: "openai" as const,
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         attempt: 1,
         status: "ok" as const,
         usage: normalized,
@@ -118,9 +128,11 @@ function textGateway(texts: string[]): ModelGateway {
       };
       await request.lifecycle?.afterAttempt?.(outcome);
       return {
-        provider: "openai" as const,
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         message: { role: "assistant" as const, content: [{ type: "text" as const, text }] },
         finishReason: "stop",
         usage: normalized,
@@ -152,7 +164,7 @@ function loopOptions(store: TraceStore, overrides: Partial<AgentLoopOptions> = {
 }
 
 describe("AR-C1 E1 trace wiring", () => {
-  it("writes run → step → model_attempt → tool_call spans under one trace", async () => {
+  it("writes run Ã¢â€ â€™ step Ã¢â€ â€™ model_attempt Ã¢â€ â€™ tool_call spans under one trace", async () => {
     const observations: TraceObservation[] = [];
     const store = createTraceStore({
       sink: {
@@ -179,7 +191,7 @@ describe("AR-C1 E1 trace wiring", () => {
     expect(run?.stopReason).toBe("model_finished");
     expect(run?.usage.total).toBe(28);
     const modelAttempt = observations.find((entry) => entry.kind === "model_attempt");
-    expect(modelAttempt?.provider).toBe("openai");
+    expect(modelAttempt?.provider).toBe("prov-openai");
     expect(modelAttempt?.model).toBe("gpt-test");
     expect(modelAttempt?.promptHash).toBeTruthy();
     expect(modelAttempt?.usage.input).toBe(10);

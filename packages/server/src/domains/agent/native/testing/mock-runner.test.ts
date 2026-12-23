@@ -7,7 +7,6 @@ import { runMockOrchestrate, scriptForCatalogueType } from "./mock-runner";
 
 function mockDeps(): AgentExecutorLifecycleDeps {
   return {
-    secrets: { resolveLlmApiKey: vi.fn(async () => null) },
     authorization: {
       check: vi.fn(async () => true),
       grant: vi.fn(),

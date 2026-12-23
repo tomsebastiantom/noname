@@ -1,3 +1,4 @@
+import { scriptForCatalogueType, slugFromPrompt } from "../agent/tool-definitions/mock-script";
 import type {
   CanonicalMessage,
   CanonicalPart,
@@ -5,8 +6,7 @@ import type {
   ModelGateway,
   ModelOutput,
   TokenUsage,
-} from "../agent/native/types";
-import { scriptForCatalogueType, slugFromPrompt } from "../agent/tool-definitions/mock-script";
+} from "../llm";
 import type { AgentEvalDriverInput } from "./driver";
 
 /**
@@ -82,7 +82,6 @@ export function createReplayGateway(
   offeredTools: readonly string[],
 ): ModelGateway {
   const turns = replayTurnsFor(input, offeredTools);
-  const model = input.fixture.transcript?.model ?? "fixture-replay";
   let index = 0;
   return {
     async generate(request: ModelCallInput): Promise<ModelOutput> {
@@ -103,19 +102,27 @@ export function createReplayGateway(
       const message: CanonicalMessage = { role: "assistant", content: parts };
       const usage = usageOf(turn);
       const finishReason = turn.finishReason ?? (toolCalls.length > 0 ? "tool-calls" : "stop");
-      const spec = `openai/${model}`;
+      const providerId = request.model.providerId;
+      const modelId = request.model.modelId;
+      const providerKind = "openai_compatible" as const;
+      const credentialId = "replay-credential";
+      const funding = "tenant" as const;
       await request.lifecycle?.beforeAttempt?.({
         attempt: 1,
         maxAttempts: 1,
-        provider: "openai",
-        model,
-        spec,
+        providerId,
+        providerKind,
+        modelId,
+        credentialId,
+        funding,
         startedAt,
       });
       const outcome = {
-        provider: "openai" as const,
-        model,
-        spec,
+        providerId,
+        providerKind,
+        modelId,
+        credentialId,
+        funding,
         attempt: 1,
         status: "ok" as const,
         reachedModel: true,
@@ -127,9 +134,11 @@ export function createReplayGateway(
       // the loop's lifecycle so budget, usage and trace accounting are the real ones.
       await request.lifecycle?.afterAttempt?.(outcome);
       return {
-        provider: "openai",
-        model,
-        spec,
+        providerId,
+        providerKind,
+        modelId,
+        credentialId,
+        funding,
         message,
         finishReason,
         usage,

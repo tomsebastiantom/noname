@@ -79,7 +79,7 @@ function pipelineWith(responses: Array<unknown | Error>, kind?: "live" | "mock")
   const insert = vi.fn<AIGenerationStorage["insert"]>(async () => undefined);
   const { calls, provider } = scripted(responses, kind);
   const pipeline = createAIPipeline({
-    secrets: { resolveLLMProvider: async () => provider },
+    resolveProvider: async () => provider,
     storage: { insert },
   });
   return { pipeline, calls, insert };
@@ -207,7 +207,7 @@ describe("generateForm — first generation", () => {
 
     // The admin claims a checkout exists; the composition says it does not. The composition wins.
     const notPayable = createAIPipeline({
-      secrets: { resolveLLMProvider: async () => scripted([withPayment, withPayment]).provider },
+      resolveProvider: async () => scripted([withPayment, withPayment]).provider,
       capabilities: { checkoutAvailable: async () => false },
     });
     await expect(
@@ -218,7 +218,7 @@ describe("generateForm — first generation", () => {
     ).rejects.toMatchObject({ code: "FORM_GENERATION_INVALID" });
 
     const payable = createAIPipeline({
-      secrets: { resolveLLMProvider: async () => scripted([withPayment]).provider },
+      resolveProvider: async () => scripted([withPayment]).provider,
       capabilities: { checkoutAvailable: async () => true },
     });
     await expect(
@@ -455,7 +455,7 @@ describe("generateForm — provider failures are classified before validation", 
       throw new SyntaxError("Unexpected token < in the audit row");
     });
     const pipeline = createAIPipeline({
-      secrets: { resolveLLMProvider: async () => provider },
+      resolveProvider: async () => provider,
       storage: { insert },
     });
 

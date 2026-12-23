@@ -1,196 +1,209 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import {
+  isLlmError,
+  llmError,
+  type ModelCallInput,
+  type ModelGateway,
+  ModelGatewayError,
+  type ModelOutput,
+  type TokenUsage,
+} from "../llm";
 import { AIProviderUnavailableError, ContentParseError } from "./errors";
-import { createLLMProvider, createLLMProviderForApiKey } from "./providers";
+import { createLlmGenerationResolver, createLlmProvider, createMockProvider } from "./providers";
 
 /**
- * The provider adapters' HTTP boundary.
+ * The `ai-generation` provider adapter over the `llm` runtime (LLM RFC).
  *
- * The defect these tests pin: both adapters used to parse the body without looking at
- * `response.ok`. A 401/429/5xx body carries no `choices`/`content`, so the content defaulted to
- * `"{}"`, the form validator refused it, and the pipeline **retried a rejected API key** and then
- * reported `FORM_GENERATION_INVALID` (422 — "your description was bad") instead of
- * `AI_PROVIDER_UNAVAILABLE` (503). A non-JSON body from a gateway was worse: a `SyntaxError` read as
- * unparseable model output.
- *
- * The rule: the envelope belongs to the provider (non-2xx or non-JSON ⇒ 503, no retry); only
- * `JSON.parse` of the extracted content is model output (that `SyntaxError` is the one worth a retry).
+ * The old tests pinned an HTTP boundary that lived inside `ai-generation` (and its env key / base URL
+ * reads). That transport now lives in `domains/llm/runtime/adapters/ai-sdk.ts` and its retry in the
+ * gateway; this adapter's job is: ask `llm` for the default model, call the gateway, extract and
+ * parse the model text, and classify provider vs model-output failures. There is no env key, no env
+ * model and no mock fallback here.
  */
 
-const KEY = "test-key";
+const MODEL = { providerId: "prov-openai", modelId: "gpt-test" };
 
-function stubFetch(body: string, init: { status?: number; statusText?: string } = {}) {
-  const fetchMock = vi.fn(
-    async (_url: string, _request?: RequestInit) =>
-      new Response(body, {
-        status: init.status ?? 200,
-        statusText: init.statusText ?? "",
-        headers: { "content-type": "application/json" },
-      }),
-  );
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
+function usage(total = 11, input = 7, output = 4): TokenUsage {
+  return {
+    input,
+    output,
+    total,
+    cacheRead: null,
+    cacheWrite: null,
+    reasoning: null,
+    unknown: ["cacheRead", "cacheWrite", "reasoning"],
+    costMicros: null,
+    costUnknown: true,
+    raw: null,
+  };
 }
 
-const openAiBody = (content: string) =>
-  JSON.stringify({
-    choices: [{ message: { content } }],
-    model: "gpt-test",
-    usage: { total_tokens: 11 },
-  });
+function outputOf(text: string, overrides: Partial<ModelOutput> = {}): ModelOutput {
+  return {
+    providerId: "prov-openai",
+    providerKind: "openai_compatible",
+    modelId: "gpt-test",
+    credentialId: "cred-1",
+    funding: "platform",
+    message: { role: "assistant", content: [{ type: "text", text }] },
+    finishReason: "stop",
+    usage: usage(),
+    attempts: [],
+    ...overrides,
+  };
+}
 
-const anthropicBody = (text: string) =>
-  JSON.stringify({
-    content: [{ text }],
-    model: "claude-test",
-    usage: { input_tokens: 3, output_tokens: 4 },
-  });
+function runtimeWith(generate: (request: ModelCallInput) => Promise<ModelOutput>) {
+  const requests: ModelCallInput[] = [];
+  const gateway: ModelGateway = {
+    async generate(request) {
+      requests.push(request);
+      return generate(request);
+    },
+  };
+  const resolveModel = vi.fn(async () => ({ model: MODEL, credentialId: null }));
+  return {
+    runtime: { gateway, resolveModel },
+    requests,
+    resolveModel,
+  };
+}
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+describe("ai-generation adapter over the llm runtime", () => {
+  const layoutRequest = { prompt: "build a hero", targetType: "layout" as const };
 
-describe("OpenAI-compatible adapter", () => {
-  const provider = () => createLLMProviderForApiKey("openai", KEY);
-  const request = { prompt: "build a hero", targetType: "layout" as const };
+  it("asks llm for the org's default model and calls the gateway with the target system prompt", async () => {
+    const { runtime, requests, resolveModel } = runtimeWith(async () =>
+      outputOf('{"type":"container"}'),
+    );
+    const provider = createLlmProvider("org-1", runtime);
+    expect(provider.kind).toBe("live");
 
-  it("parses a 200 response into a spec", async () => {
-    stubFetch(openAiBody('{"type":"container"}'));
+    const result = await provider.generate(layoutRequest);
 
-    const result = await provider().generate(request);
-
+    expect(resolveModel).toHaveBeenCalledWith({ orgId: "org-1" });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ orgId: "org-1", model: MODEL, tools: [] });
+    const [system, user] = requests[0]!.messages;
+    expect(system?.role).toBe("system");
+    expect(system?.content).toEqual([
+      { type: "text", text: expect.stringContaining("json-render layout specs") },
+    ]);
+    expect(user).toEqual({ role: "user", content: [{ type: "text", text: "build a hero" }] });
     expect(result.response).toEqual({ type: "container" });
     expect(result.model).toBe("gpt-test");
     expect(result.tokens).toBe(11);
   });
 
-  it.each([
-    [400, "Bad Request"],
-    [401, "Unauthorized"],
-    [429, "Too Many Requests"],
-    [500, "Internal Server Error"],
-    [502, "Bad Gateway"],
-  ])("reports a %i as an unavailable provider, not as invalid output", async (status, text) => {
-    stubFetch(JSON.stringify({ error: { message: "nope" } }), { status, statusText: text });
-
-    await expect(provider().generate(request)).rejects.toBeInstanceOf(AIProviderUnavailableError);
-    await expect(provider().generate(request)).rejects.toMatchObject({ httpStatus: 503 });
+  it("sends the per-call system prompt when the target supplies one and passes maxTokens", async () => {
+    const { runtime, requests } = runtimeWith(async () => outputOf("{}"));
+    const provider = createLlmProvider("org-1", runtime);
+    await provider.generate({ ...layoutRequest, systemPrompt: "FORM RULES", maxTokens: 321 });
+    expect(requests[0]?.messages[0]?.content).toEqual([{ type: "text", text: "FORM RULES" }]);
+    expect(requests[0]?.maxOutputTokens).toBe(321);
   });
 
-  it("reports a 200 whose body is not JSON as an unavailable provider", async () => {
-    stubFetch("<html>gateway</html>");
-
-    await expect(provider().generate(request)).rejects.toMatchObject({
-      code: "AI_PROVIDER_UNAVAILABLE",
-    });
-  });
-
-  it("raises ContentParseError — and only that — for unparseable *content*", async () => {
-    stubFetch(openAiBody("not json at all"));
-
-    await expect(provider().generate(request)).rejects.toBeInstanceOf(ContentParseError);
-  });
-
-  it("classifies a transport failure as the provider being unreachable", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new TypeError("fetch failed");
+  it("parses content wrapped in prose (Anthropic-style) and keeps the model id", async () => {
+    const { runtime } = runtimeWith(async () =>
+      outputOf('Here is the spec: {"type":"container"} thanks', {
+        providerKind: "anthropic",
+        modelId: "claude-test",
       }),
     );
-
-    await expect(provider().generate(request)).rejects.toMatchObject({
-      code: "AI_PROVIDER_UNAVAILABLE",
-      httpStatus: 503,
-    });
-  });
-
-  it("sends the per-call system prompt when the target supplies one", async () => {
-    const fetchMock = stubFetch(openAiBody("{}"));
-
-    await provider().generate({ ...request, systemPrompt: "FORM RULES" });
-
-    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
-      messages: Array<{ role: string; content: string }>;
-    };
-    expect(body.messages[0]?.content).toBe("FORM RULES");
-  });
-});
-
-describe("Anthropic adapter", () => {
-  const provider = () => createLLMProviderForApiKey("anthropic", KEY);
-  const request = { prompt: "build a hero", targetType: "layout" as const };
-
-  it("parses a 200 response into a spec", async () => {
-    stubFetch(anthropicBody('{"type":"container"}'));
-
-    const result = await provider().generate(request);
-
+    const result = await createLlmProvider("org-1", runtime).generate(layoutRequest);
     expect(result.response).toEqual({ type: "container" });
-    expect(result.tokens).toBe(7);
+    expect(result.model).toBe("claude-test");
   });
 
-  it("reports a 401 as an unavailable provider", async () => {
-    stubFetch(JSON.stringify({ error: "nope" }), { status: 401, statusText: "Unauthorized" });
-
-    await expect(provider().generate(request)).rejects.toMatchObject({
+  it("classifies a provider/gateway failure as AI_PROVIDER_UNAVAILABLE (503, not retried as output)", async () => {
+    const { runtime } = runtimeWith(async () => {
+      throw new ModelGatewayError(
+        "Model attempt failed",
+        { type: "provider_error", message: "429", status: 429, retryable: true },
+        [],
+      );
+    });
+    const provider = createLlmProvider("org-1", runtime);
+    await expect(provider.generate(layoutRequest)).rejects.toBeInstanceOf(
+      AIProviderUnavailableError,
+    );
+    await expect(provider.generate(layoutRequest)).rejects.toMatchObject({
       code: "AI_PROVIDER_UNAVAILABLE",
       httpStatus: 503,
     });
   });
 
-  it("reports a 200 whose body is not JSON as an unavailable provider", async () => {
-    stubFetch("not json");
-
-    await expect(provider().generate(request)).rejects.toMatchObject({
-      code: "AI_PROVIDER_UNAVAILABLE",
-    });
+  it("raises ContentParseError — and only that — for unparseable model content", async () => {
+    const { runtime } = runtimeWith(async () => outputOf("not json at all"));
+    const cause = await createLlmProvider("org-1", runtime)
+      .generate(layoutRequest)
+      .catch((error: unknown) => error);
+    expect(cause).toBeInstanceOf(ContentParseError);
+    // The tokens the provider already charged travel on the error so the pipeline can charge them
+    // to the run (AG/AIG review AIG-01/AIG-02); `outputOf` reports a total of 11.
+    expect(cause).toMatchObject({ tokens: 11 });
   });
 
-  it("keeps the target's own system prompt when the call supplies none", async () => {
-    const fetchMock = stubFetch(anthropicBody("{}"));
+  it("propagates typed llm errors from selection (missing default/allowlist/vault) untouched", async () => {
+    const generationFailure = llmError(
+      "LLM_NO_DEFAULT_MODEL",
+      "No default model is configured for platform-funded runs",
+    );
+    const { runtime, requests } = runtimeWith(async () => outputOf("{}"));
+    runtime.resolveModel = vi.fn(async () => {
+      throw generationFailure;
+    });
+    const cause = await createLlmProvider("org-1", runtime)
+      .generate(layoutRequest)
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(isLlmError(cause)).toBe(true);
+    if (isLlmError(cause)) expect(cause.code).toBe("LLM_NO_DEFAULT_MODEL");
+    expect(requests).toHaveLength(0);
+  });
 
-    await provider().generate(request);
+  it("propagates a typed llm error thrown by the gateway's credential resolver", async () => {
+    const vaultError = llmError("LLM_VAULT_UNAVAILABLE", "Vault is unreachable");
+    const { runtime } = runtimeWith(async () => {
+      throw vaultError;
+    });
+    const cause = await createLlmProvider("org-1", runtime)
+      .generate(layoutRequest)
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(isLlmError(cause)).toBe(true);
+    if (isLlmError(cause)) expect(cause.code).toBe("LLM_VAULT_UNAVAILABLE");
+  });
 
-    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { system: string };
-    expect(body.system).toContain("json-render layout specs");
+  it("resolves one provider per org through the resolver factory", async () => {
+    const { runtime, resolveModel } = runtimeWith(async () => outputOf("{}"));
+    const resolveProvider = createLlmGenerationResolver(runtime);
+    expect(typeof resolveProvider).toBe("function");
+    const provider = await resolveProvider("org-7");
+    await provider.generate(layoutRequest);
+    expect(resolveModel).toHaveBeenCalledWith({ orgId: "org-7" });
   });
 });
 
-const CREDENTIAL_VARS = [
-  "OPENAI_API_KEY",
-  "OPENAI_BASE_URL",
-  "LITELLM_PROXY_URL",
-  "ANTHROPIC_API_KEY",
-] as const;
-
-/** Runs `body` as a credential-less deployment and always restores the environment. */
-async function withoutCredentials(body: () => Promise<void> | void): Promise<void> {
-  const saved = CREDENTIAL_VARS.map((name) => [name, process.env[name]] as const);
-  for (const name of CREDENTIAL_VARS) delete process.env[name];
-  try {
-    await body();
-  } finally {
-    for (const [name, value] of saved) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  }
-}
-
-describe("the no-credential double", () => {
-  it("declares itself as the mock, so a fabricated draft is never silent", async () => {
-    await withoutCredentials(() => {
-      expect(createLLMProvider().kind).toBe("mock");
-    });
+describe("the explicit mock double (test-only, never selected by runtime)", () => {
+  it("declares itself as the mock and answers from the target registry", async () => {
+    const provider = createMockProvider();
+    expect(provider.kind).toBe("mock");
+    const result = await provider.generate({ prompt: "signup", targetType: "form" });
+    expect(result.model).toBe("mock");
+    expect(result.tokens).toBe(0);
+    expect(result.response).toMatchObject({ title: "Generated form" });
   });
 
-  it("answers the form target from the registry, and says it is the mock", async () => {
-    await withoutCredentials(async () => {
-      const provider = createLLMProvider();
-      const result = await provider.generate({ prompt: "signup", targetType: "form" });
-      expect(result.model).toBe("mock");
-      expect(result.response).toMatchObject({ title: "Generated form" });
+  it("is not wired by createAIPipeline: a missing provider fails rather than returning mock output", async () => {
+    const { createAIPipeline } = await import("./service");
+    const pipeline = createAIPipeline({});
+    await expect(pipeline.generateLayout("org-1", "x", {})).rejects.toMatchObject({
+      code: "AI_PROVIDER_UNAVAILABLE",
     });
   });
 });

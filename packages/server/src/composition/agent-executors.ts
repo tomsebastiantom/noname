@@ -7,19 +7,22 @@ import type { AgentExecutorLifecycleDeps } from "../domains/agent/executor-deps"
 import type { AgentKillSwitchStorage } from "../domains/agent/kill-switch/ports";
 import { createAgentKillSwitchService } from "../domains/agent/kill-switch/service";
 import { createLegacyAgentExecutor } from "../domains/agent/legacy-executor";
-import { createAiSdkTransport } from "../domains/agent/native/adapters/ai-sdk";
 import { createNativeAgentExecutor } from "../domains/agent/native/executor";
-import { createModelGateway, parseModelSpec } from "../domains/agent/native/gateway";
 import type { LoopBudget } from "../domains/agent/native/loop";
 import type { AgentTaskStorage } from "../domains/agent/ports";
 import { type AgentBudgetPolicy, resolveBudgetPolicy } from "../domains/agent/spend";
 import type { AgentExecutor } from "../domains/agent/tools";
-import { envOpenAiApiKey } from "../domains/ai-generation/llm-env";
 import {
   type CapabilityInvocationDeps,
   capabilityLiveCheck,
   projectAuthorizationPermissions,
 } from "../domains/capabilities";
+import {
+  createAiSdkTransport,
+  createModelGateway,
+  type ModelCredentialResolver,
+  type ModelReference,
+} from "../domains/llm";
 import {
   budgetReservations,
   checkRunCapability,
@@ -29,11 +32,9 @@ import {
   releaseBudget,
   reserveBudget,
 } from "../domains/run-tree";
-import type { SecretsService } from "../domains/secrets/ports";
 import type { TraceStore } from "../domains/traces";
 import type { Database } from "../drizzle";
 import { DomainError } from "../kernel/errors/domain-error";
-import { noteSwallowed } from "../platform/swallowed";
 
 function envPositive(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
   const raw = env[key]?.trim();
@@ -42,41 +43,31 @@ function envPositive(env: NodeJS.ProcessEnv, key: string, fallback: number): num
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }
 
-function envSpecs(env: NodeJS.ProcessEnv, key: string): string[] {
-  const raw = env[key]?.trim();
-  if (!raw) return [];
-  return raw
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean)
-    .map((spec) => {
-      const parsed = parseModelSpec(spec);
-      return `${parsed.provider}/${parsed.model}`;
-    });
-}
-
 /**
- * The model specs the native executor may select (the same list its gateway is built with).
- *
- * The worker's tenant allowed-model gate reads this so a tenant policy that does not permit one
- * of the deployment's configured models fails the run closed instead of silently falling back.
+ * The `llm` runtime seams the agent executor consumes: the model gateway (transport + credential
+ * resolver) and per-run selection of the structured model reference/BYOK credential.
  */
-export function agentModelSpecs(env: NodeJS.ProcessEnv = process.env): {
-  primary: string;
-  fallbacks: string[];
-} {
-  const modelSpec = (env.AGENT_PLANNER_MODEL?.trim() || "openai/gpt-4o-mini").trim();
-  const parsedModel = parseModelSpec(modelSpec);
-  return {
-    primary: `${parsedModel.provider}/${parsedModel.model}`,
-    fallbacks: envSpecs(env, "AGENT_NATIVE_FALLBACK_MODELS"),
-  };
+export interface AgentLlmRuntime {
+  /** The `llm` credential-resolver port (selection + Vault); the gateway is built here with agent retry knobs. */
+  credentialResolver: ModelCredentialResolver;
+  resolveRunSelection(input: {
+    orgId: string;
+    agentType: string | null;
+    requestedModel?: ModelReference | null;
+    requestedCredentialId?: string | null;
+  }): Promise<{
+    model: ModelReference;
+    fallbackModels?: readonly ModelReference[];
+    credentialId?: string | null;
+    funding?: "platform" | "tenant";
+  }>;
 }
 
 export interface AgentExecutorCompositionDeps {
   db: Database;
   taskStorage: AgentTaskStorage & AgentKillSwitchStorage;
-  secrets: Pick<SecretsService, "resolveLlmApiKey">;
+  /** Built by the composition root over `domains/llm`; there is no env key/model fallback. */
+  llm: AgentLlmRuntime;
   /** The deployment tool deps the native executor receives (B2 run-local capabilities included). */
   toolDeps: AgentExecutorLifecycleDeps;
   /** The tenant's spend policy, resolved by composition and passed to the native executor. */
@@ -124,23 +115,17 @@ export function agentExecutorBudget(
  *
  * The native loop is the only execute path for `orchestrate` runs; there is no framework
  * fallback and no selection switch (owner decision 2026-12-20: the legacy framework was removed completely).
- * Model configuration is `AGENT_PLANNER_MODEL` only (the removed aliases are ignored).
+ * The model is resolved per run through `llm` selection (no env model config); retry/timeout/step
+ * mechanics stay on their existing `AGENT_MODEL_*` / `AGENT_MAX_STEPS` knobs.
  */
 export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps): AgentExecutor {
   const env = deps.env ?? process.env;
   const executorBudget = deps.budget ?? deps.toolDeps.budget;
-  const { primary: primarySpec, fallbacks: fallbackSpecs } = agentModelSpecs(env);
-  const configuredAllowlist = envSpecs(env, "AGENT_ALLOWED_MODELS");
-  const allowedModels =
-    configuredAllowlist.length > 0
-      ? configuredAllowlist
-      : [...new Set([primarySpec, ...fallbackSpecs])];
-
+  // The gateway is the `llm` runtime gateway (structured model reference + resolver port); only the
+  // retry/timeout *mechanics* are agent knobs, and env carries no model/credential/allowlist.
   const gateway = createModelGateway({
-    allowedModels,
-    defaultModel: primarySpec,
     transport: createAiSdkTransport(),
-    resolveCredential: createLlmCredentialResolver({ secrets: deps.secrets, env }),
+    resolveCredentials: deps.llm.credentialResolver,
     retry: {
       maxAttempts: envPositive(env, "AGENT_MODEL_MAX_ATTEMPTS", 3),
       attemptTimeoutMs: envPositive(env, "AGENT_MODEL_ATTEMPT_TIMEOUT_MS", 60_000),
@@ -156,13 +141,12 @@ export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps
     approvals: deps.taskStorage,
     taskStatus: deps.taskStorage,
     gateway,
+    resolveRunSelection: deps.llm.resolveRunSelection,
     budgetLedger: createRunTreeBudgetLedger(deps.db),
     killSwitch,
     checkGrant: createRunGrantCheck(deps.db),
     resolveGrantedCapabilities: (input) => resolveRunGrantedCapabilities(deps.db, input),
     ...(deps.trace ? { trace: deps.trace } : {}),
-    modelSpec: primarySpec,
-    ...(fallbackSpecs.length > 0 ? { fallbackModelSpecs: fallbackSpecs } : {}),
     reserveTokensPerAttempt: envPositive(env, "AGENT_MODEL_ATTEMPT_RESERVE_TOKENS", 4096),
     ...(env.AGENT_MAX_STEPS ? { maxSteps: envPositive(env, "AGENT_MAX_STEPS", 10) } : {}),
   });
@@ -187,36 +171,6 @@ export async function resolveRunGrantedCapabilities(
 ): Promise<readonly string[] | null> {
   const row = await getRunRef(db, input.orgId, input.runId);
   return row?.effectiveCaps ?? null;
-}
-
-export function createLlmCredentialResolver(input: {
-  secrets: Pick<SecretsService, "resolveLlmApiKey">;
-  env?: NodeJS.ProcessEnv;
-}): (input: {
-  orgId: string;
-  provider: "openai" | "anthropic";
-}) => Promise<{ apiKey: string; source?: string } | null> {
-  const env = input.env ?? process.env;
-  return async ({ orgId, provider }) => {
-    const resolved = await input.secrets.resolveLlmApiKey(orgId, provider);
-    if (resolved) {
-      if (resolved.provider !== provider) {
-        noteSwallowed(
-          "composition.agent-executors#credential-provider-mismatch",
-          new Error(
-            `resolveLlmApiKey returned ${resolved.provider} when ${provider} was requested`,
-          ),
-        );
-        return null;
-      }
-      return { apiKey: resolved.apiKey, source: resolved.source };
-    }
-    const envKey =
-      provider === "openai"
-        ? env.OPENAI_API_KEY?.trim() || (env === process.env ? envOpenAiApiKey() : null)
-        : env.ANTHROPIC_API_KEY?.trim() || null;
-    return envKey ? { apiKey: envKey, source: "env" } : null;
-  };
 }
 
 /** The A1 reserve → consume → release ledger as the loop's per-attempt budget port. */

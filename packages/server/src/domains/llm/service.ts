@@ -1,0 +1,1366 @@
+﻿import type {
+  LlmCredentialCreateInput,
+  LlmCredentialDto,
+  LlmCredentialGovernanceInput,
+  LlmCredentialRotateInput,
+  LlmCredentialTestInput,
+  LlmCredentialUpdateInput,
+  LlmLimits,
+  LlmModelAvailabilityInput,
+  LlmModelCreateInput,
+  LlmModelDto,
+  LlmModelRef,
+  LlmModelRefreshResult,
+  LlmOrgMemberPolicyDto,
+  LlmOrgMemberPolicyInput,
+  LlmOrgPolicyDto,
+  LlmOrgPolicyInput,
+  LlmPlatformOrgPolicyDto,
+  LlmPlatformOrgPolicyInput,
+  LlmPlatformPolicyDto,
+  LlmPlatformPolicyInput,
+  LlmProviderCreateInput,
+  LlmProviderDto,
+  LlmProviderKind,
+  LlmProviderTestResult,
+  LlmProviderUpdateInput,
+  LlmScope,
+  LlmScopedPolicy,
+  LlmUsageRowDto,
+  LlmUsageSummaryDto,
+} from "@noname/contracts";
+import { noteSwallowed } from "../../platform/swallowed";
+import {
+  applyCredentialGovernance,
+  credentialStateError,
+  EMPTY_PLATFORM_POLICY,
+  emptyOrgPolicy,
+  type LlmCredentialRecord,
+  type LlmModelRecord,
+  type LlmProviderRecord,
+  last4Of,
+  normalizeProviderBaseUrl,
+  type OrgMemberPolicyRecord,
+  type OrgPolicyRecord,
+  PLATFORM_POLICY_ID,
+  type PlatformOrgPolicyRecord,
+  type PlatformPolicyRecord,
+  parseOptionalDate,
+  toCredentialDto,
+  toModelDto,
+  toOrgMemberPolicyDto,
+  toOrgPolicyDto,
+  toPlatformOrgPolicyDto,
+  toPlatformPolicyDto,
+  toProviderDto,
+  transitionCredentialStatus,
+} from "./entity";
+import { isLlmError, llmError } from "./errors";
+import {
+  assertLimitAdmission,
+  evaluateLimitAdmission,
+  type LlmLimitAdmission,
+  type LlmPathLimits,
+} from "./limits";
+import { type LlmEffectivePolicy, resolveEffectivePolicy } from "./policy";
+import type {
+  LlmFetch,
+  LlmStoragePort,
+  LlmVaultPort,
+  OrgMemberPolicyWrite,
+  OrgPolicyWrite,
+  PlatformOrgPolicyWrite,
+  PlatformPolicyWrite,
+} from "./ports";
+import { listProviderModels } from "./provider-client";
+import {
+  type LlmRunSelection,
+  type LlmRunSelectionInput,
+  type LlmScopeInput,
+  type LlmSelectionService,
+  loadPolicyContext,
+} from "./selection";
+import {
+  listUsage as listUsageRows,
+  monthlyUsageByScope,
+  recordUsage as recordUsageRow,
+  summarizeUsage,
+  usagePeriodOf,
+} from "./usage";
+import { credentialVaultPath, DEFAULT_VAULT_PATH_PREFIX } from "./vault";
+
+/**
+ * The LLM domain service: provider/credential/model CRUD with org/platform scope, status transitions,
+ * the server-side endpoint test + list-models client, allowlist/default setters, policy CRUD,
+ * effective policy/eligibility, selection and usage (RFC Â§5â€“Â§10).
+ *
+ * Security rules enforced here, not by the HTTP layer:
+ * - a secret goes only into Vault; the DB row stores `last4` and a Vault reference, and every DTO
+ *   returned here is redacted (label/provider/last4/status/governance only);
+ * - `createCredential` writes Vault before the row and rolls the secret back if the row fails;
+ * - rotation writes a new version at the same path before updating `last4`;
+ * - revocation marks the row revoked first (fail-closed at resolution) and then retires the Vault
+ *   value best-effort so a Vault outage cannot leave a usable key active;
+ * - revoked/disabled/expired credentials never resolve for a run.
+ */
+
+export interface LlmServiceDeps {
+  storage: LlmStoragePort;
+  vault: LlmVaultPort;
+  /** Wired by `createLlmDomain`; the service delegates default/eligibility/selection here. */
+  selection?: LlmSelectionService;
+  /** Defaults to the Vault path prefix (`noname`); tests may pass a different prefix. */
+  vaultPathPrefix?: string;
+  now?: () => Date;
+  fetch?: LlmFetch;
+  randomId?: () => string;
+}
+
+export interface ScopeRef {
+  scope: LlmScope;
+  orgId: string | null;
+}
+
+interface Catalog {
+  providers: Map<string, LlmProviderRecord>;
+  models: Map<string, LlmModelRecord>;
+}
+
+function modelKey(ref: LlmModelRef): string {
+  return `${ref.providerId}\u0000${ref.modelId}`;
+}
+
+function assertScopeOrg(ref: ScopeRef): void {
+  if (ref.scope === "platform" && ref.orgId !== null) {
+    throw llmError("LLM_CREDENTIAL_INVALID", "Platform scope must not name an org", {
+      field: "orgId",
+    });
+  }
+  if (ref.scope === "org" && !ref.orgId) {
+    throw llmError("LLM_CREDENTIAL_INVALID", "Org scope requires an orgId", { field: "orgId" });
+  }
+}
+
+function normalizeLimitsInput(input: LlmLimits | undefined | null): LlmLimits {
+  if (!input) return {};
+  const result: LlmLimits = {};
+  for (const dimension of ["monthlyTokens", "runTokens", "ratePerMinute", "concurrency"] as const) {
+    const value = input[dimension];
+    if (value !== null && value !== undefined) result[dimension] = value;
+  }
+  return result;
+}
+
+function normalizeLimitsMap(
+  input: Record<string, LlmLimits> | undefined,
+): Record<string, LlmLimits> {
+  if (!input) return {};
+  const result: Record<string, LlmLimits> = {};
+  for (const [userId, limits] of Object.entries(input))
+    result[userId] = normalizeLimitsInput(limits);
+  return result;
+}
+
+function normalizeScopedMap(
+  input: Record<string, LlmScopedPolicy> | undefined,
+): Record<string, LlmScopedPolicy> {
+  if (!input) return {};
+  const result: Record<string, LlmScopedPolicy> = {};
+  for (const [key, scope] of Object.entries(input)) {
+    result[key] = {
+      ...(scope.limits !== undefined ? { limits: normalizeLimitsInput(scope.limits) } : {}),
+      ...(scope.allowedModels !== undefined ? { allowedModels: scope.allowedModels } : {}),
+      ...(scope.defaultModel !== undefined ? { defaultModel: scope.defaultModel } : {}),
+      ...(scope.defaultCredentialId !== undefined
+        ? { defaultCredentialId: scope.defaultCredentialId }
+        : {}),
+    };
+  }
+  return result;
+}
+
+export function createLlmService(deps: LlmServiceDeps) {
+  const { storage, vault } = deps;
+  const now = deps.now ?? (() => new Date());
+  const fetchImpl: LlmFetch = deps.fetch ?? ((input, init) => fetch(input, init));
+  const randomId = deps.randomId ?? (() => crypto.randomUUID());
+  const pathPrefix = deps.vaultPathPrefix ?? DEFAULT_VAULT_PATH_PREFIX;
+
+  // -------------------------------------------------------------------------
+  // Lookups / scope helpers
+  // -------------------------------------------------------------------------
+
+  async function visibleProviders(ref: ScopeRef): Promise<LlmProviderRecord[]> {
+    assertScopeOrg(ref);
+    const platform = await storage.listProviders({ scope: "platform" });
+    if (ref.scope === "platform") return platform;
+    const org = await storage.listProviders({ scope: "org", orgId: ref.orgId });
+    return [...platform, ...org];
+  }
+
+  async function loadCatalog(ref: ScopeRef): Promise<Catalog> {
+    const providers = await visibleProviders(ref);
+    const providerIds = providers.map((provider) => provider.id);
+    const models = providerIds.length > 0 ? await storage.listModels({ providerIds }) : [];
+    return {
+      providers: new Map(providers.map((provider) => [provider.id, provider])),
+      models: new Map(
+        models.map((model) => [
+          modelKey({ providerId: model.providerId, modelId: model.modelId }),
+          model,
+        ]),
+      ),
+    };
+  }
+
+  function requireProviderVisible(
+    catalog: Catalog,
+    providerId: string,
+    ref: ScopeRef,
+  ): LlmProviderRecord {
+    const provider = catalog.providers.get(providerId);
+    if (!provider) {
+      throw llmError("LLM_PROVIDER_NOT_FOUND", "The LLM provider was not found", { providerId });
+    }
+    if (ref.scope === "platform" && provider.scope !== "platform") {
+      throw llmError("LLM_PROVIDER_NOT_FOUND", "The LLM provider was not found", { providerId });
+    }
+    return provider;
+  }
+
+  async function requireProviderInScope(
+    providerId: string,
+    ref: ScopeRef,
+  ): Promise<LlmProviderRecord> {
+    assertScopeOrg(ref);
+    const provider = await storage.getProvider(providerId);
+    if (!provider) {
+      throw llmError("LLM_PROVIDER_NOT_FOUND", "The LLM provider was not found", { providerId });
+    }
+    if (provider.scope !== ref.scope || (ref.scope === "org" && provider.orgId !== ref.orgId)) {
+      throw llmError("LLM_PROVIDER_NOT_FOUND", "The LLM provider was not found", { providerId });
+    }
+    return provider;
+  }
+
+  async function requireCredentialInScope(
+    credentialId: string,
+    ref: ScopeRef,
+  ): Promise<LlmCredentialRecord> {
+    assertScopeOrg(ref);
+    const credential = await storage.getCredential(credentialId);
+    if (
+      !credential ||
+      credential.scope !== ref.scope ||
+      (ref.scope === "platform" ? credential.orgId !== null : credential.orgId !== ref.orgId)
+    ) {
+      throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The LLM credential was not found", {
+        credentialId,
+      });
+    }
+    return credential;
+  }
+
+  function credentialDto(credential: LlmCredentialRecord, catalog: Catalog): LlmCredentialDto {
+    const provider = catalog.providers.get(credential.providerId);
+    return toCredentialDto(credential, {
+      name: provider?.name ?? credential.providerId,
+      kind: provider?.kind ?? "openai_compatible",
+    });
+  }
+
+  function assertModelAvailable(catalog: Catalog, ref: LlmModelRef, field: string): void {
+    const row = catalog.models.get(modelKey(ref));
+    if (!row) {
+      throw llmError(
+        "LLM_MODEL_NOT_FOUND",
+        `Model ${ref.modelId} was not found for this provider`,
+        {
+          field,
+          model: ref,
+        },
+      );
+    }
+    if (!row.available) {
+      throw llmError("LLM_MODEL_NOT_ALLOWED", `Model ${ref.modelId} is not available`, {
+        field,
+        model: ref,
+      });
+    }
+  }
+
+  function assertModelInList(
+    list: readonly LlmModelRef[] | null,
+    ref: LlmModelRef,
+    field: string,
+  ): void {
+    if (list === null) return;
+    if (
+      !list.some((entry) => entry.providerId === ref.providerId && entry.modelId === ref.modelId)
+    ) {
+      throw llmError(
+        "LLM_MODEL_NOT_ALLOWED",
+        `Model ${ref.modelId} is not inside the allowlist being configured`,
+        { field, model: ref },
+      );
+    }
+  }
+
+  async function assertOrgCredentialForOrg(
+    credentialId: string,
+    orgId: string,
+    field: string,
+  ): Promise<void> {
+    const credential = await storage.getCredential(credentialId);
+    if (
+      credential?.scope !== "org" ||
+      credential.orgId !== orgId ||
+      credential.funding !== "tenant"
+    ) {
+      throw llmError(
+        "LLM_CREDENTIAL_NOT_FOUND",
+        "The referenced organization credential was not found",
+        {
+          field,
+          credentialId,
+        },
+      );
+    }
+  }
+
+  function validateScopedPolicies(
+    scopes: Record<string, LlmScopedPolicy>,
+    catalog: Catalog,
+    field: string,
+  ): Record<string, LlmScopedPolicy> {
+    const normalized = normalizeScopedMap(scopes);
+    for (const [key, scope] of Object.entries(normalized)) {
+      for (const ref of scope.allowedModels ?? []) {
+        assertModelAvailable(catalog, ref, `${field}.${key}.allowedModels`);
+      }
+      if (scope.defaultModel) {
+        assertModelAvailable(catalog, scope.defaultModel, `${field}.${key}.defaultModel`);
+        if (scope.allowedModels) {
+          assertModelInList(
+            scope.allowedModels,
+            scope.defaultModel,
+            `${field}.${key}.defaultModel`,
+          );
+        }
+      }
+    }
+    return normalized;
+  }
+
+  async function assertDefaultInEffectiveSet(
+    policy: LlmEffectivePolicy,
+    model: LlmModelRef,
+    source: string,
+  ): Promise<void> {
+    const allowed = [...policy.platform.allowedModels, ...policy.byok.allowedModels];
+    if (
+      !allowed.some(
+        (entry) => entry.providerId === model.providerId && entry.modelId === model.modelId,
+      )
+    ) {
+      throw llmError(
+        "LLM_MODEL_NOT_ALLOWED",
+        `The default model ${model.modelId} from ${source} is not in the effective allowlist`,
+        { model, source },
+      );
+    }
+  }
+
+  async function contextWith(
+    orgId: string,
+    userId: string | null,
+    override: {
+      platformPolicy?: PlatformPolicyRecord;
+      platformOrgPolicy?: PlatformOrgPolicyRecord;
+      orgPolicy?: OrgPolicyRecord;
+      memberPolicy?: OrgMemberPolicyRecord;
+    },
+  ): Promise<Awaited<ReturnType<typeof loadPolicyContext>>> {
+    const base = await loadPolicyContext(storage, {
+      orgId,
+      ...(userId ? { userId } : {}),
+      now: now(),
+    });
+    return {
+      ...base,
+      platformPolicy: override.platformPolicy ?? base.platformPolicy,
+      platformOrgPolicy:
+        override.platformOrgPolicy !== undefined
+          ? override.platformOrgPolicy
+          : base.platformOrgPolicy,
+      orgPolicy: override.orgPolicy ?? base.orgPolicy,
+      memberPolicy: override.memberPolicy !== undefined ? override.memberPolicy : base.memberPolicy,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Providers
+  // -------------------------------------------------------------------------
+
+  async function listProviders(ref: ScopeRef): Promise<LlmProviderDto[]> {
+    const providers = await visibleProviders(ref);
+    return providers
+      .map(toProviderDto)
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }
+
+  async function createProvider(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    body: LlmProviderCreateInput;
+    actorId: string | null;
+  }): Promise<LlmProviderDto> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    assertScopeOrg(ref);
+    const baseUrl = normalizeProviderBaseUrl(input.body.kind, input.body.baseUrl ?? null);
+    const existing = await storage.listProviders(
+      input.scope === "platform" ? { scope: "platform" } : { scope: "org", orgId: input.orgId },
+    );
+    if (
+      existing.some(
+        (provider) => provider.name.toLowerCase() === input.body.name.trim().toLowerCase(),
+      )
+    ) {
+      throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
+        field: "name",
+      });
+    }
+    const at = now();
+    const record: LlmProviderRecord = {
+      id: randomId(),
+      scope: input.scope,
+      orgId: input.orgId,
+      name: input.body.name.trim(),
+      kind: input.body.kind,
+      baseUrl,
+      status: "active",
+      capabilities: input.body.capabilities ?? {},
+      createdBy: input.actorId,
+      createdAt: at,
+      updatedAt: at,
+    };
+    await storage.insertProvider(record);
+    return toProviderDto(record);
+  }
+
+  async function updateProvider(input: {
+    providerId: string;
+    scope: LlmScope;
+    orgId: string | null;
+    body: LlmProviderUpdateInput;
+    actorId: string | null;
+  }): Promise<LlmProviderDto> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const provider = await requireProviderInScope(input.providerId, ref);
+    const kind: LlmProviderKind = input.body.kind ?? provider.kind;
+    const baseUrl =
+      input.body.kind !== undefined || input.body.baseUrl !== undefined
+        ? normalizeProviderBaseUrl(
+            kind,
+            input.body.baseUrl !== undefined ? input.body.baseUrl : provider.baseUrl,
+          )
+        : provider.baseUrl;
+    if (input.body.name !== undefined) {
+      const siblings = await storage.listProviders(
+        provider.scope === "platform"
+          ? { scope: "platform" }
+          : { scope: "org", orgId: provider.orgId },
+      );
+      if (
+        siblings.some(
+          (entry) =>
+            entry.id !== provider.id &&
+            entry.name.toLowerCase() === input.body.name!.trim().toLowerCase(),
+        )
+      ) {
+        throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
+          field: "name",
+        });
+      }
+    }
+    const updated = await storage.updateProvider(
+      provider.id,
+      {
+        ...(input.body.name !== undefined ? { name: input.body.name.trim() } : {}),
+        ...(input.body.kind !== undefined ? { kind } : {}),
+        ...(input.body.baseUrl !== undefined || input.body.kind !== undefined ? { baseUrl } : {}),
+        ...(input.body.status !== undefined ? { status: input.body.status } : {}),
+        ...(input.body.capabilities !== undefined ? { capabilities: input.body.capabilities } : {}),
+      },
+      now(),
+    );
+    if (!updated) {
+      throw llmError("LLM_PROVIDER_NOT_FOUND", "The LLM provider was not found", {
+        providerId: input.providerId,
+      });
+    }
+    return toProviderDto(updated);
+  }
+
+  // -------------------------------------------------------------------------
+  // Credentials
+  // -------------------------------------------------------------------------
+
+  async function listCredentials(ref: ScopeRef): Promise<LlmCredentialDto[]> {
+    assertScopeOrg(ref);
+    const catalog = await loadCatalog(ref);
+    const query =
+      ref.scope === "platform"
+        ? { scope: "platform" as const }
+        : ({ scope: "org", orgId: ref.orgId } as const);
+    const records = await storage.listCredentials(query);
+    return records.map((record) => credentialDto(record, catalog));
+  }
+
+  async function getCredential(
+    ref: ScopeRef & { credentialId: string },
+  ): Promise<LlmCredentialDto> {
+    const catalog = await loadCatalog(ref);
+    const credential = await requireCredentialInScope(ref.credentialId, ref);
+    return credentialDto(credential, catalog);
+  }
+
+  function validateCredentialModelPolicy(
+    catalog: Catalog,
+    providerId: string,
+    allowlist: LlmModelRef[] | null,
+    defaultModel: LlmModelRef | null,
+  ): void {
+    for (const ref of allowlist ?? []) {
+      if (ref.providerId !== providerId) {
+        throw llmError(
+          "LLM_MODEL_NOT_ALLOWED",
+          "A credential allowlist may only name models of its own provider",
+          { model: ref, providerId },
+        );
+      }
+      assertModelAvailable(catalog, ref, "modelAllowlist");
+    }
+    if (defaultModel) {
+      if (defaultModel.providerId !== providerId) {
+        throw llmError(
+          "LLM_MODEL_NOT_ALLOWED",
+          "A credential default model must belong to its own provider",
+          { model: defaultModel, providerId },
+        );
+      }
+      assertModelAvailable(catalog, defaultModel, "defaultModel");
+      if (
+        allowlist !== null &&
+        !allowlist.some((entry) => modelKey(entry) === modelKey(defaultModel))
+      ) {
+        throw llmError(
+          "LLM_MODEL_NOT_ALLOWED",
+          "The credential default model is outside its own allowlist",
+          { model: defaultModel, providerId },
+        );
+      }
+    }
+  }
+
+  async function createCredential(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    body: LlmCredentialCreateInput;
+    actorId: string | null;
+  }): Promise<LlmCredentialDto> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    assertScopeOrg(ref);
+    const catalog = await loadCatalog(ref);
+    const provider = requireProviderVisible(catalog, input.body.providerId, ref);
+    if (input.scope === "platform" && provider.scope !== "platform") {
+      throw llmError(
+        "LLM_PROVIDER_NOT_FOUND",
+        "A platform credential requires a platform provider",
+        {
+          providerId: provider.id,
+        },
+      );
+    }
+    const funding = input.body.funding ?? (input.scope === "platform" ? "platform" : "tenant");
+    if (input.scope === "platform" && funding !== "platform") {
+      throw llmError(
+        "LLM_CREDENTIAL_INVALID",
+        "A platform-scoped credential must be funded by the platform",
+        {
+          field: "funding",
+        },
+      );
+    }
+    const expiresAt = parseOptionalDate(input.body.expiresAt, "expiresAt") ?? null;
+    if (expiresAt && expiresAt.getTime() <= now().getTime()) {
+      throw llmError("LLM_CREDENTIAL_INVALID", "expiresAt must be in the future", {
+        field: "expiresAt",
+      });
+    }
+    const allowlist = input.body.modelAllowlist ?? null;
+    const defaultModel = input.body.defaultModel ?? null;
+    validateCredentialModelPolicy(catalog, provider.id, allowlist, defaultModel);
+
+    const at = now();
+    const id = randomId();
+    const vaultPath = credentialVaultPath({
+      prefix: pathPrefix,
+      scope: input.scope,
+      orgId: input.orgId,
+      credentialId: id,
+    });
+    await vault.put(vaultPath, { apiKey: input.body.apiKey.trim() });
+    const record: LlmCredentialRecord = {
+      id,
+      providerId: provider.id,
+      scope: input.scope,
+      orgId: input.orgId,
+      label: input.body.label.trim(),
+      vaultPath,
+      vaultKey: "apiKey",
+      funding,
+      status: "active",
+      trial: input.body.trial ?? false,
+      expiresAt,
+      modelAllowlist: allowlist,
+      defaultModel,
+      limits: normalizeLimitsInput(input.body.limits),
+      governance: {},
+      last4: last4Of(input.body.apiKey),
+      createdBy: input.actorId,
+      updatedBy: input.actorId,
+      createdAt: at,
+      updatedAt: at,
+    };
+    try {
+      await storage.insertCredential(record);
+    } catch (cause) {
+      // The row is the source of truth; a secret without a row must not linger in Vault.
+      try {
+        await vault.retire(vaultPath);
+      } catch (retireCause) {
+        noteSwallowed("llm.service#create-credential-vault-rollback", retireCause);
+      }
+      throw cause;
+    }
+    return credentialDto(record, catalog);
+  }
+
+  async function updateCredential(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    credentialId: string;
+    body: LlmCredentialUpdateInput;
+    actorId: string | null;
+  }): Promise<LlmCredentialDto> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const record = await requireCredentialInScope(input.credentialId, ref);
+    if (record.status === "revoked") {
+      throw llmError("LLM_CREDENTIAL_REVOKED", "A revoked LLM credential cannot be edited", {
+        credentialId: record.id,
+      });
+    }
+    const nextAllowlist =
+      input.body.modelAllowlist !== undefined ? input.body.modelAllowlist : record.modelAllowlist;
+    const nextDefault =
+      input.body.defaultModel !== undefined ? input.body.defaultModel : record.defaultModel;
+    if (input.body.modelAllowlist !== undefined || input.body.defaultModel !== undefined) {
+      validateCredentialModelPolicy(catalog, record.providerId, nextAllowlist, nextDefault);
+    }
+    const updated = await storage.updateCredential(
+      record.id,
+      {
+        ...(input.body.label !== undefined ? { label: input.body.label.trim() } : {}),
+        ...(input.body.modelAllowlist !== undefined ? { modelAllowlist: nextAllowlist } : {}),
+        ...(input.body.defaultModel !== undefined ? { defaultModel: nextDefault } : {}),
+        ...(input.body.limits !== undefined
+          ? { limits: normalizeLimitsInput(input.body.limits) }
+          : {}),
+        updatedBy: input.actorId,
+      },
+      now(),
+    );
+    if (!updated) {
+      throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The LLM credential was not found", {
+        credentialId: input.credentialId,
+      });
+    }
+    return credentialDto(updated, catalog);
+  }
+
+  async function updateCredentialGovernance(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    credentialId: string;
+    body: LlmCredentialGovernanceInput;
+    actorId: string | null;
+  }): Promise<LlmCredentialDto> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const record = await requireCredentialInScope(input.credentialId, ref);
+    // Platform governance (funding/trial/expiry) belongs to platform-funded credentials; a
+    // tenant-owned BYOK key's lifecycle is governed by the tenant (enable/disable/rotate/revoke).
+    if (record.funding !== "platform") {
+      throw llmError(
+        "LLM_CREDENTIAL_INVALID",
+        "Platform governance applies to platform-funded credentials only",
+        { credentialId: record.id },
+      );
+    }
+    const at = now();
+    const applied = applyCredentialGovernance(record, input.body, {
+      actorId: input.actorId ?? "system",
+      now: at,
+      ...(input.body.disabledReason !== undefined ? { reason: input.body.disabledReason } : {}),
+    });
+    const updated = await storage.updateCredential(
+      record.id,
+      { ...applied.patch, updatedBy: input.actorId },
+      at,
+    );
+    if (!updated) {
+      throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The LLM credential was not found", {
+        credentialId: input.credentialId,
+      });
+    }
+    return credentialDto(updated, catalog);
+  }
+
+  async function rotateCredential(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    credentialId: string;
+    body: LlmCredentialRotateInput;
+    actorId: string | null;
+  }): Promise<LlmCredentialDto> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const record = await requireCredentialInScope(input.credentialId, ref);
+    if (record.status === "revoked") {
+      throw llmError("LLM_CREDENTIAL_REVOKED", "A revoked LLM credential cannot be rotated", {
+        credentialId: record.id,
+      });
+    }
+    const apiKey = input.body.apiKey.trim();
+    // Write a new version at the immutable path; the DB row changes only after Vault accepted it.
+    await vault.put(record.vaultPath, { apiKey });
+    const updated = await storage.updateCredential(
+      record.id,
+      { last4: last4Of(apiKey), updatedBy: input.actorId },
+      now(),
+    );
+    if (!updated) {
+      throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The LLM credential was not found", {
+        credentialId: input.credentialId,
+      });
+    }
+    return credentialDto(updated, catalog);
+  }
+
+  async function setCredentialStatus(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    credentialId: string;
+    status: "active" | "disabled" | "revoked";
+    reason?: string | null;
+    actorId: string | null;
+  }): Promise<LlmCredentialDto> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const record = await requireCredentialInScope(input.credentialId, ref);
+    const at = now();
+    const transition = transitionCredentialStatus(record, input.status, {
+      actorId: input.actorId ?? "system",
+      now: at,
+      ...(input.reason !== undefined ? { reason: input.reason } : {}),
+    });
+    const updated = await storage.updateCredential(
+      record.id,
+      { ...transition.patch, updatedBy: input.actorId },
+      at,
+    );
+    if (!updated) {
+      throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The LLM credential was not found", {
+        credentialId: input.credentialId,
+      });
+    }
+    if (transition.retireSecret) {
+      // The row is already revoked (fail-closed); retiring the Vault value is cleanup and must not
+      // turn a successful revocation into a Vault-outage failure. The next revoke retires again.
+      try {
+        await vault.retire(record.vaultPath);
+      } catch (cause) {
+        noteSwallowed("llm.service#revoke-vault-retire", cause);
+      }
+    }
+    return credentialDto(updated, catalog);
+  }
+
+  async function readStoredSecret(credential: LlmCredentialRecord): Promise<string> {
+    const secret = await vault.get(credential.vaultPath);
+    if (!secret || secret.apiKey.trim().length === 0) {
+      throw llmError(
+        "LLM_CREDENTIAL_SECRET_MISSING",
+        "The LLM credential has no stored secret in Vault",
+        { credentialId: credential.id },
+      );
+    }
+    return secret.apiKey.trim();
+  }
+
+  async function testCredential(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    credentialId: string;
+    body?: LlmCredentialTestInput;
+  }): Promise<LlmProviderTestResult> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const record = await requireCredentialInScope(input.credentialId, ref);
+    const provider = catalog.providers.get(record.providerId);
+    if (!provider) {
+      throw llmError("LLM_PROVIDER_NOT_FOUND", "The credential's provider was not found", {
+        providerId: record.providerId,
+      });
+    }
+    const draftKey = input.body?.apiKey?.trim();
+    let apiKey: string;
+    if (draftKey) {
+      apiKey = draftKey;
+    } else {
+      const stateError = credentialStateError(record, now());
+      if (stateError) throw stateError;
+      apiKey = await readStoredSecret(record);
+    }
+    const listing = await listProviderModels(
+      { providerId: provider.id, kind: provider.kind, baseUrl: provider.baseUrl, apiKey },
+      fetchImpl,
+    );
+    return {
+      ok: true,
+      providerId: provider.id,
+      providerKind: provider.kind,
+      baseUrl: provider.baseUrl,
+      latencyMs: listing.latencyMs,
+      models: listing.models.map((model) => ({
+        modelId: model.modelId,
+        displayName: model.displayName ?? null,
+      })),
+    };
+  }
+
+  async function refreshModels(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    credentialId: string;
+  }): Promise<LlmModelRefreshResult> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const record = await requireCredentialInScope(input.credentialId, ref);
+    if (record.status === "revoked") {
+      throw llmError("LLM_CREDENTIAL_REVOKED", "A revoked LLM credential cannot refresh models", {
+        credentialId: record.id,
+      });
+    }
+    const provider = catalog.providers.get(record.providerId);
+    if (!provider) {
+      throw llmError("LLM_PROVIDER_NOT_FOUND", "The credential's provider was not found", {
+        providerId: record.providerId,
+      });
+    }
+    const apiKey = await readStoredSecret(record);
+    const listing = await listProviderModels(
+      { providerId: provider.id, kind: provider.kind, baseUrl: provider.baseUrl, apiKey },
+      fetchImpl,
+    );
+    const applied = await storage.applyModelFetch(provider.id, listing.models, now());
+    return {
+      providerId: provider.id,
+      credentialId: record.id,
+      models: applied.models.map(toModelDto),
+      fetched: listing.models.length,
+      markedUnavailable: applied.markedUnavailable,
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Models
+  // -------------------------------------------------------------------------
+
+  async function listModels(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    providerId?: string;
+  }): Promise<LlmModelDto[]> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    if (input.providerId) {
+      requireProviderVisible(catalog, input.providerId, ref);
+      const rows = await storage.listModels({ providerId: input.providerId });
+      return rows.map(toModelDto);
+    }
+    const providerIds = [...catalog.providers.keys()];
+    if (providerIds.length === 0) return [];
+    const rows = await storage.listModels({ providerIds });
+    return rows.map(toModelDto);
+  }
+
+  async function addManualModel(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    body: LlmModelCreateInput;
+  }): Promise<LlmModelDto> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    requireProviderVisible(catalog, input.body.providerId, ref);
+    const existing = catalog.models.get(
+      modelKey({ providerId: input.body.providerId, modelId: input.body.modelId }),
+    );
+    if (existing?.available && existing.source === "manual") return toModelDto(existing);
+    const at = now();
+    const row = await storage.upsertModel({
+      providerId: input.body.providerId,
+      modelId: input.body.modelId.trim(),
+      displayName: input.body.displayName ?? existing?.displayName ?? null,
+      source: "manual",
+      available: true,
+      lastSeenAt: existing?.lastSeenAt ?? null,
+      metadata: existing?.metadata ?? {},
+      at,
+    });
+    return toModelDto(row);
+  }
+
+  async function setModelAvailability(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    providerId: string;
+    modelId: string;
+    body: LlmModelAvailabilityInput;
+  }): Promise<LlmModelDto> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    requireProviderVisible(catalog, input.providerId, ref);
+    const updated = await storage.setModelAvailable(
+      input.providerId,
+      input.modelId,
+      input.body.available,
+      now(),
+    );
+    if (!updated) {
+      throw llmError(
+        "LLM_MODEL_NOT_FOUND",
+        `Model ${input.modelId} was not found for this provider`,
+        {
+          model: { providerId: input.providerId, modelId: input.modelId },
+        },
+      );
+    }
+    return toModelDto(updated);
+  }
+
+  // -------------------------------------------------------------------------
+  // Policies
+  // -------------------------------------------------------------------------
+
+  async function getPlatformPolicy(): Promise<LlmPlatformPolicyDto> {
+    return toPlatformPolicyDto((await storage.getPlatformPolicy()) ?? EMPTY_PLATFORM_POLICY);
+  }
+
+  async function setPlatformPolicy(input: {
+    body: LlmPlatformPolicyInput;
+    actorId: string | null;
+  }): Promise<LlmPlatformPolicyDto> {
+    const ref: ScopeRef = { scope: "platform", orgId: null };
+    const catalog = await loadCatalog(ref);
+    const write: PlatformPolicyWrite = {
+      id: PLATFORM_POLICY_ID,
+      defaultModel: input.body.defaultModel ?? null,
+      defaultCredentialId: input.body.defaultCredentialId ?? null,
+      allowedModels: input.body.allowedModels ?? null,
+      allowedProviders: input.body.allowedProviders ?? null,
+      limitDefaults: normalizeLimitsInput(input.body.limitDefaults),
+      hardCaps: normalizeLimitsInput(input.body.hardCaps),
+      userDefaults: normalizeLimitsInput(input.body.userDefaults),
+      alertThresholds: input.body.alertThresholds ?? null,
+      updatedBy: input.actorId,
+    };
+    for (const providerId of write.allowedProviders ?? []) {
+      if (!catalog.providers.has(providerId)) {
+        throw llmError("LLM_PROVIDER_NOT_FOUND", "The allowlisted provider was not found", {
+          providerId,
+        });
+      }
+    }
+    for (const model of write.allowedModels ?? []) {
+      assertModelAvailable(catalog, model, "allowedModels");
+    }
+    if (write.defaultModel) {
+      assertModelAvailable(catalog, write.defaultModel, "defaultModel");
+      assertModelInList(write.allowedModels, write.defaultModel, "defaultModel");
+    }
+    if (write.defaultCredentialId) {
+      const credential = await storage.getCredential(write.defaultCredentialId);
+      if (credential?.funding !== "platform") {
+        throw llmError(
+          "LLM_CREDENTIAL_NOT_FOUND",
+          "The default platform credential was not found",
+          {
+            credentialId: write.defaultCredentialId,
+          },
+        );
+      }
+    }
+    const saved = await storage.upsertPlatformPolicy(write, now());
+    return toPlatformPolicyDto(saved);
+  }
+
+  async function getPlatformOrgPolicy(orgId: string): Promise<LlmPlatformOrgPolicyDto | null> {
+    const record = await storage.getPlatformOrgPolicy(orgId);
+    return record ? toPlatformOrgPolicyDto(record) : null;
+  }
+
+  async function setPlatformOrgPolicy(input: {
+    orgId: string;
+    body: LlmPlatformOrgPolicyInput;
+    actorId: string | null;
+  }): Promise<LlmPlatformOrgPolicyDto> {
+    const ref: ScopeRef = { scope: "platform", orgId: null };
+    const catalog = await loadCatalog(ref);
+    const write: PlatformOrgPolicyWrite = {
+      orgId: input.orgId,
+      enabled: input.body.enabled ?? true,
+      fundingOverride: input.body.fundingOverride ?? null,
+      defaultModel: input.body.defaultModel ?? null,
+      allowedModels: input.body.allowedModels ?? null,
+      allowedProviders: input.body.allowedProviders ?? null,
+      limits: normalizeLimitsInput(input.body.limits),
+      userLimits: normalizeLimitsMap(input.body.userLimits),
+      credentialIds: input.body.credentialIds ?? null,
+      trialEnd: parseOptionalDate(input.body.trialEnd, "trialEnd") ?? null,
+      reason: input.body.reason ?? null,
+      expiresAt: parseOptionalDate(input.body.expiresAt, "expiresAt") ?? null,
+      alertThresholds: input.body.alertThresholds ?? null,
+      updatedBy: input.actorId,
+    };
+    for (const providerId of write.allowedProviders ?? []) {
+      if (!catalog.providers.has(providerId)) {
+        throw llmError("LLM_PROVIDER_NOT_FOUND", "The allowlisted provider was not found", {
+          providerId,
+        });
+      }
+    }
+    for (const model of write.allowedModels ?? []) {
+      assertModelAvailable(catalog, model, "allowedModels");
+    }
+    if (write.defaultModel) {
+      assertModelAvailable(catalog, write.defaultModel, "defaultModel");
+      assertModelInList(write.allowedModels, write.defaultModel, "defaultModel");
+    }
+    for (const credentialId of write.credentialIds ?? []) {
+      const credential = await storage.getCredential(credentialId);
+      if (credential?.funding !== "platform") {
+        throw llmError(
+          "LLM_CREDENTIAL_NOT_FOUND",
+          "The referenced platform credential was not found",
+          {
+            credentialId,
+          },
+        );
+      }
+    }
+    const saved = await storage.upsertPlatformOrgPolicy(write, now());
+    return toPlatformOrgPolicyDto(saved);
+  }
+
+  async function getOrgPolicy(orgId: string): Promise<LlmOrgPolicyDto> {
+    return toOrgPolicyDto((await storage.getOrgPolicy(orgId)) ?? emptyOrgPolicy(orgId));
+  }
+
+  async function setOrgPolicy(input: {
+    orgId: string;
+    body: LlmOrgPolicyInput;
+    actorId: string | null;
+  }): Promise<LlmOrgPolicyDto> {
+    const ref: ScopeRef = { scope: "org", orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const write: OrgPolicyWrite = {
+      orgId: input.orgId,
+      defaultModel: input.body.defaultModel ?? null,
+      allowedModels: input.body.allowedModels ?? null,
+      limits: normalizeLimitsInput(input.body.limits),
+      defaultCredentialId: input.body.defaultCredentialId ?? null,
+      defaultCredentialPerProvider: input.body.defaultCredentialPerProvider ?? {},
+      userDefaults: normalizeLimitsInput(input.body.userDefaults),
+      agentTypeOverrides: validateScopedPolicies(
+        input.body.agentTypeOverrides ?? {},
+        catalog,
+        "agentTypeOverrides",
+      ),
+      channelOverrides: validateScopedPolicies(
+        input.body.channelOverrides ?? {},
+        catalog,
+        "channelOverrides",
+      ),
+      allowPlatformFallback: input.body.allowPlatformFallback ?? false,
+      alertThresholds: input.body.alertThresholds ?? null,
+      updatedBy: input.actorId,
+    };
+    for (const model of write.allowedModels ?? []) {
+      assertModelAvailable(catalog, model, "allowedModels");
+    }
+    if (write.defaultModel) {
+      assertModelAvailable(catalog, write.defaultModel, "defaultModel");
+      assertModelInList(write.allowedModels, write.defaultModel, "defaultModel");
+    }
+    if (write.defaultCredentialId) {
+      await assertOrgCredentialForOrg(
+        write.defaultCredentialId,
+        input.orgId,
+        "defaultCredentialId",
+      );
+    }
+    for (const [providerId, credentialId] of Object.entries(write.defaultCredentialPerProvider)) {
+      if (!catalog.providers.has(providerId)) {
+        throw llmError("LLM_PROVIDER_NOT_FOUND", "The default-credential provider was not found", {
+          field: "defaultCredentialPerProvider",
+          providerId,
+        });
+      }
+      await assertOrgCredentialForOrg(
+        credentialId,
+        input.orgId,
+        `defaultCredentialPerProvider.${providerId}`,
+      );
+    }
+    for (const [scopeKey, scopes] of [
+      ["agentTypeOverrides", write.agentTypeOverrides],
+      ["channelOverrides", write.channelOverrides],
+    ] as const) {
+      for (const [key, scope] of Object.entries(scopes)) {
+        if (scope.defaultCredentialId) {
+          await assertOrgCredentialForOrg(
+            scope.defaultCredentialId,
+            input.orgId,
+            `${scopeKey}.${key}.defaultCredentialId`,
+          );
+        }
+      }
+    }
+    const at = now();
+    if (write.defaultModel) {
+      const existing = await storage.getOrgPolicy(input.orgId);
+      const proposed: OrgPolicyRecord = {
+        ...write,
+        id: existing?.id ?? "",
+        createdAt: existing?.createdAt ?? null,
+        updatedAt: at,
+      };
+      const ctx = await contextWith(input.orgId, null, { orgPolicy: proposed });
+      const policy = resolveEffectivePolicy(ctx);
+      await assertDefaultInEffectiveSet(policy, write.defaultModel, "org policy");
+    }
+    const saved = await storage.upsertOrgPolicy(write, at);
+    return toOrgPolicyDto(saved);
+  }
+
+  async function getOrgMemberPolicy(
+    orgId: string,
+    userId: string,
+  ): Promise<LlmOrgMemberPolicyDto | null> {
+    const record = await storage.getOrgMemberPolicy(orgId, userId);
+    return record ? toOrgMemberPolicyDto(record) : null;
+  }
+
+  async function setOrgMemberPolicy(input: {
+    orgId: string;
+    userId: string;
+    body: LlmOrgMemberPolicyInput;
+    actorId: string | null;
+  }): Promise<LlmOrgMemberPolicyDto> {
+    const ref: ScopeRef = { scope: "org", orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const write: OrgMemberPolicyWrite = {
+      orgId: input.orgId,
+      userId: input.userId,
+      limits: normalizeLimitsInput(input.body.limits),
+      allowedModels: input.body.allowedModels ?? null,
+      defaultModel: input.body.defaultModel ?? null,
+      defaultCredentialId: input.body.defaultCredentialId ?? null,
+      updatedBy: input.actorId,
+    };
+    for (const model of write.allowedModels ?? []) {
+      assertModelAvailable(catalog, model, "allowedModels");
+    }
+    if (write.defaultModel) {
+      assertModelAvailable(catalog, write.defaultModel, "defaultModel");
+      assertModelInList(write.allowedModels, write.defaultModel, "defaultModel");
+    }
+    if (write.defaultCredentialId) {
+      await assertOrgCredentialForOrg(
+        write.defaultCredentialId,
+        input.orgId,
+        "defaultCredentialId",
+      );
+    }
+    const at = now();
+    if (write.defaultModel) {
+      const existing = await storage.getOrgMemberPolicy(input.orgId, input.userId);
+      const proposed: OrgMemberPolicyRecord = {
+        ...write,
+        id: existing?.id ?? "",
+        createdAt: existing?.createdAt ?? null,
+        updatedAt: at,
+      };
+      const ctx = await contextWith(input.orgId, input.userId, { memberPolicy: proposed });
+      const policy = resolveEffectivePolicy(ctx);
+      await assertDefaultInEffectiveSet(policy, write.defaultModel, "member policy");
+    }
+    const saved = await storage.upsertOrgMemberPolicy(write, at);
+    return toOrgMemberPolicyDto(saved);
+  }
+
+  // -------------------------------------------------------------------------
+  // Selection / effective policy / usage
+  // -------------------------------------------------------------------------
+
+  function selectionService(): LlmSelectionService {
+    if (!deps.selection) {
+      throw llmError("LLM_SCHEMA_INVALID", "The LLM selection service is not wired");
+    }
+    return deps.selection;
+  }
+
+  async function resolveRunSelection(request: LlmRunSelectionInput): Promise<LlmRunSelection> {
+    return selectionService().resolveRunSelection(request);
+  }
+
+  async function evaluateRunAdmission(
+    request: LlmRunSelectionInput & { runTokensUsed?: number; upcomingTokens?: number },
+  ): Promise<{
+    admission: LlmLimitAdmission;
+    selection: LlmRunSelection;
+    usage: { org: number; user: number | null; credential: number | null };
+    limits: LlmPathLimits;
+  }> {
+    const selection = await resolveRunSelection(request);
+    const current = now();
+    const period = usagePeriodOf(current);
+    const usage = await monthlyUsageByScope(storage, {
+      orgId: request.orgId,
+      period,
+      funding: selection.funding,
+      userId: request.userId ?? null,
+      credentialId: selection.defaultCredentialId,
+    });
+    const admission = evaluateLimitAdmission({
+      limits: selection.limits,
+      usage,
+      userId: request.userId ?? null,
+      credentialId: selection.defaultCredentialId,
+      ...(request.runTokensUsed !== undefined ? { runTokensUsed: request.runTokensUsed } : {}),
+      ...(request.upcomingTokens !== undefined ? { upcomingTokens: request.upcomingTokens } : {}),
+    });
+    return { admission, selection, usage, limits: selection.limits };
+  }
+
+  async function assertRunAdmission(
+    request: LlmRunSelectionInput & { runTokensUsed?: number; upcomingTokens?: number },
+  ): Promise<Awaited<ReturnType<typeof evaluateRunAdmission>>> {
+    const result = await evaluateRunAdmission(request);
+    assertLimitAdmission(result.admission);
+    return result;
+  }
+
+  async function getEffectivePolicy(input: LlmScopeInput) {
+    return selectionService().getEffectivePolicy(input);
+  }
+
+  async function getComposerEligibility(input: LlmScopeInput) {
+    return selectionService().getComposerEligibility(input);
+  }
+
+  async function recordUsage(input: Parameters<typeof recordUsageRow>[1]): Promise<LlmUsageRowDto> {
+    return recordUsageRow(storage, input, { now: now(), id: randomId() });
+  }
+
+  async function getUsageSummary(input: {
+    orgId: string;
+    period?: string;
+    funding?: "platform" | "tenant";
+    userId?: string;
+    credentialId?: string;
+    providerId?: string;
+    model?: string;
+    from?: Date;
+    to?: Date;
+  }): Promise<LlmUsageSummaryDto> {
+    return summarizeUsage(storage, { ...input, now: now() });
+  }
+
+  async function listUsage(input: {
+    orgId: string;
+    period?: string;
+    funding?: "platform" | "tenant";
+    userId?: string;
+    credentialId?: string;
+    providerId?: string;
+    model?: string;
+    from?: Date;
+    to?: Date;
+    limit?: number;
+  }): Promise<LlmUsageRowDto[]> {
+    return listUsageRows(storage, { ...input, now: now() });
+  }
+
+  return {
+    // providers
+    listProviders,
+    createProvider,
+    updateProvider,
+    // credentials
+    listCredentials,
+    getCredential,
+    createCredential,
+    updateCredential,
+    updateCredentialGovernance,
+    rotateCredential,
+    setCredentialStatus,
+    revokeCredential: (input: {
+      scope: LlmScope;
+      orgId: string | null;
+      credentialId: string;
+      reason?: string | null;
+      actorId: string | null;
+    }) => setCredentialStatus({ ...input, status: "revoked" }),
+    testCredential,
+    refreshModels,
+    // models
+    listModels,
+    addManualModel,
+    setModelAvailability,
+    // policies
+    getPlatformPolicy,
+    setPlatformPolicy,
+    getPlatformOrgPolicy,
+    setPlatformOrgPolicy,
+    getOrgPolicy,
+    setOrgPolicy,
+    getOrgMemberPolicy,
+    setOrgMemberPolicy,
+    // selection / effective policy / usage
+    resolveRunSelection,
+    evaluateRunAdmission,
+    assertRunAdmission,
+    getEffectivePolicy,
+    getComposerEligibility,
+    recordUsage,
+    getUsageSummary,
+    listUsage,
+    isLlmError,
+  };
+}
+
+export type LlmService = ReturnType<typeof createLlmService>;

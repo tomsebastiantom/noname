@@ -6,13 +6,15 @@
  *   tsx packages/server/src/domains/agent-eval/cli.ts
  *   tsx .../cli.ts --mode=fixture --report=.dsh/scratch/agent-eval.json
  *   tsx .../cli.ts --suite=path/to/suite.json
- *   tsx .../cli.ts --case=site-builder.golden --mode=live --max-output-tokens=256 --max-steps=6
+ *   tsx .../cli.ts --case=site-builder.golden --mode=live --model-provider=<providerId> \
+ *     --model=<modelId> --max-output-tokens=256 --max-steps=6
  *
  * Exit codes: 0 = every case passed; 1 = a case failed/errored; 2 = could not run
  * (invalid suite/args, live unavailable, unexpected error). Fixture mode reaches
  * no network, DB, queue or shared stack. `--store=clickhouse` is opt-in and only
  * appends results; it is never needed for CI. Live mode uses the real native loop
- * and C1 ModelGateway only — a missing provider credential exits 2, never a fake
+ * and the `llm` gateway only — no env key or model is read; a deployment must inject a
+ * gateway and structured model reference (LLM RFC). Without them live exits 2, never a fake
  * fixture result.
  */
 import "../../load-env";
@@ -33,6 +35,7 @@ interface CliArgs {
   suitePath: string | null;
   reportPath: string | null;
   store: "none" | "clickhouse";
+  modelProvider: string | null;
   model: string | null;
   caseIds: string[];
   maxOutputTokens: number | null;
@@ -56,6 +59,7 @@ function parseArgs(argv: readonly string[]): CliArgs {
     suitePath: null,
     reportPath: null,
     store: "none",
+    modelProvider: null,
     model: null,
     caseIds: [],
     maxOutputTokens: null,
@@ -74,6 +78,8 @@ function parseArgs(argv: readonly string[]): CliArgs {
       args.store = "none";
     } else if (arg.startsWith("--model=")) {
       args.model = arg.slice("--model=".length);
+    } else if (arg.startsWith("--model-provider=")) {
+      args.modelProvider = arg.slice("--model-provider=".length);
     } else if (arg.startsWith("--case=")) {
       args.caseIds.push(
         ...arg
@@ -127,7 +133,9 @@ async function main(): Promise<number> {
   let liveAdapter: AgentEvalLiveAdapter | undefined;
   if (args.mode === "live") {
     liveAdapter = createLiveEval({
-      ...(args.model ? { modelSpec: args.model } : {}),
+      ...(args.modelProvider && args.model
+        ? { model: { providerId: args.modelProvider, modelId: args.model } }
+        : {}),
       ...(args.maxOutputTokens !== null ? { maxOutputTokens: args.maxOutputTokens } : {}),
       ...(args.maxSteps !== null ? { maxSteps: args.maxSteps } : {}),
       telemetry: (entry) => telemetry.push(entry),
@@ -141,8 +149,11 @@ async function main(): Promise<number> {
         503,
       );
     }
+    const modelLabel = liveAdapter.model
+      ? `${liveAdapter.model.providerId}/${liveAdapter.model.modelId}`
+      : "unknown";
     console.log(
-      `agent-eval live: model=${liveAdapter.modelSpec ?? "unknown"} ` +
+      `agent-eval live: model=${modelLabel} ` +
         `maxOutputTokens=${args.maxOutputTokens ?? "unset"} maxSteps=${args.maxSteps ?? "unset"}`,
     );
   }

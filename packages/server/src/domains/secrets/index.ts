@@ -1,5 +1,4 @@
 import type { TenantSettingsService } from "../../kernel/documents/ports";
-import { createLLMProvider, createLLMProviderForApiKey } from "../ai-generation";
 import type { SecretStorePort } from "./ports";
 import { createSecretsService } from "./service";
 
@@ -18,8 +17,6 @@ export function createSecretsDomain(deps: SecretsDomainDeps) {
   const service = createSecretsService({
     store: deps.store,
     tenantSettings: deps.tenantSettings,
-    createProvider: createLLMProvider,
-    createProviderForApiKey: createLLMProviderForApiKey,
   });
 
   return { service, store: deps.store };

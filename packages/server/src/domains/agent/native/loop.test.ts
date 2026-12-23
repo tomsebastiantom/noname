@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { emptyUsage, normalizeProviderUsage } from "../../llm/runtime";
 import { argsHashOf } from "../approval-call";
 import { type AgentLoopOptions, type LoopBudget, type LoopTool, runAgentLoop } from "./loop";
 import {
@@ -11,7 +12,6 @@ import {
   type ModelOutput,
   type TokenUsage,
 } from "./types";
-import { emptyUsage, normalizeProviderUsage } from "./usage";
 
 interface FakeAttempt {
   text?: string;
@@ -78,16 +78,20 @@ function scriptedGateway(
         await request.lifecycle?.beforeAttempt?.({
           attempt: index + 1,
           maxAttempts: entry.length,
-          provider: "openai",
-          model: "gpt-test",
-          spec: "openai/gpt-test",
+          providerId: "prov-openai",
+          providerKind: "openai_compatible" as const,
+          modelId: "gpt-test",
+          credentialId: "cred-1",
+          funding: "platform" as const,
           startedAt,
         });
         if (attempt.error) {
           const outcome: ModelAttemptOutcome = {
-            provider: "openai",
-            model: "gpt-test",
-            spec: "openai/gpt-test",
+            providerId: "prov-openai",
+            providerKind: "openai_compatible" as const,
+            modelId: "gpt-test",
+            credentialId: "cred-1",
+            funding: "platform" as const,
             attempt: index + 1,
             status: "error",
             reachedModel: attempt.reachedModel ?? true,
@@ -104,9 +108,11 @@ function scriptedGateway(
           continue;
         }
         const outcome: ModelAttemptOutcome = {
-          provider: "openai",
-          model: "gpt-test",
-          spec: "openai/gpt-test",
+          providerId: "prov-openai",
+          providerKind: "openai_compatible" as const,
+          modelId: "gpt-test",
+          credentialId: "cred-1",
+          funding: "platform" as const,
           attempt: index + 1,
           status: "ok",
           reachedModel: attempt.reachedModel ?? true,
@@ -118,9 +124,11 @@ function scriptedGateway(
         outcomes.push(outcome);
         attempts.push(outcome);
         return {
-          provider: "openai",
-          model: "gpt-test",
-          spec: "openai/gpt-test",
+          providerId: "prov-openai",
+          providerKind: "openai_compatible" as const,
+          modelId: "gpt-test",
+          credentialId: "cred-1",
+          funding: "platform" as const,
           message: responseMessage(attempt),
           finishReason: outcome.finishReason ?? "stop",
           usage: outcome.usage,
@@ -173,6 +181,7 @@ function baseOptions(gateway: ModelGateway, tools: LoopTool[] = []): AgentLoopOp
     orgId: "org-1",
     runId: "run-1",
     gateway,
+    model: { providerId: "prov-openai", modelId: "gpt-test" },
     tools,
     prompt: "do the thing",
     maxSteps: 5,

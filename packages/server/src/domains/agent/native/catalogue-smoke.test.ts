@@ -1,11 +1,11 @@
-import { PERMISSIONS } from "@noname/auth";
+﻿import { PERMISSIONS } from "@noname/auth";
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
+import { normalizeProviderUsage } from "../../llm/runtime";
 import { parseOrchestrateOutput } from "../orchestrate-output";
 import { FIXTURE_GRANT, fixtureToolDeps } from "../tool-definitions/agents/fixtures";
 import { createNativeAgentExecutor } from "./executor";
 import type { ModelGateway, ModelOutput } from "./types";
-import { normalizeProviderUsage } from "./usage";
 
 /** AR-C2 smoke: every catalogue type gets its catalogue toolset offered through the real executor. */
 function gatewayRecording(): ModelGateway & { requestedTools: string[][] } {
@@ -18,16 +18,20 @@ function gatewayRecording(): ModelGateway & { requestedTools: string[][] } {
       await request.lifecycle?.beforeAttempt?.({
         attempt: 1,
         maxAttempts: 1,
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         startedAt,
       });
       const usage = normalizeProviderUsage({ inputTokens: 2, outputTokens: 1, totalTokens: 3 });
       const outcome = {
-        provider: "openai" as const,
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         attempt: 1,
         status: "ok" as const,
         reachedModel: true,
@@ -37,9 +41,11 @@ function gatewayRecording(): ModelGateway & { requestedTools: string[][] } {
       };
       await request.lifecycle?.afterAttempt?.(outcome);
       return {
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         message: { role: "assistant", content: [{ type: "text", text: "done" }] },
         finishReason: "stop",
         usage,
@@ -57,7 +63,7 @@ describe("native executor per catalogue agent type", () => {
         ...fixtureToolDeps(),
         approvals: { claimApprovalResume: async () => null },
         gateway,
-        modelSpec: "openai/gpt-test",
+        model: { providerId: "prov-openai", modelId: "gpt-test" },
       });
       const result = await executor.execute("org-fixture", "orchestrate", "smoke", {
         taskId: `task-catalogue-${entry.type}`,

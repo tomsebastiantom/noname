@@ -41,8 +41,9 @@ const messages: CanonicalMessage[] = [
 
 function baseRequest(overrides: Partial<TransportInput> = {}): TransportInput {
   return {
-    provider: "openai",
-    model: "gpt-4o-mini",
+    providerKind: "openai_compatible",
+    baseUrl: "https://api.openai.com/v1",
+    modelId: "gpt-4o-mini",
     apiKey: "test-key",
     system: undefined,
     messages,
@@ -199,10 +200,9 @@ describe("AR-C1 AI SDK adapter", () => {
     expect(JSON.stringify(toolMessage)).toContain("call_1");
   });
 
-  it("uses an explicit base URL override for the OpenAI-compatible transport", async () => {
+  it("uses the provider row's base URL for the OpenAI-compatible transport (no env)", async () => {
     let requestedUrl = "";
     const transport = createAiSdkTransport({
-      baseURL: "https://override.example/v1",
       fetch: async (input) => {
         requestedUrl = typeof input === "string" ? input : input.toString();
         return new Response(
@@ -220,7 +220,9 @@ describe("AR-C1 AI SDK adapter", () => {
         );
       },
     });
-    const response = await transport.generate(baseRequest());
+    const response = await transport.generate(
+      baseRequest({ baseUrl: "https://override.example/v1" }),
+    );
     expect(requestedUrl).toContain("override.example");
     expect(response.finishReason).toBe("stop");
   });
@@ -248,7 +250,11 @@ describe("AR-C1 AI SDK adapter", () => {
     );
     await runAiSdkStep({
       model,
-      request: baseRequest({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
+      request: baseRequest({
+        providerKind: "anthropic",
+        baseUrl: null,
+        modelId: "claude-sonnet-4-20250514",
+      }),
     });
     const sent = (body?.messages ?? []) as Array<{ role: string; content: unknown }>;
     const assistant = sent.find((message) => message.role === "assistant");

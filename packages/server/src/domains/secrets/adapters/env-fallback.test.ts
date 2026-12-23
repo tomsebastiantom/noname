@@ -18,10 +18,18 @@ describe("createEnvFallbackSecretStore", () => {
     expect(secret).toBeNull();
   });
 
-  it("reads platform openai key from env", async () => {
+  it("never reads LLM keys (openai_api_key/anthropic_api_key) from env", async () => {
     process.env.OPENAI_API_KEY = "sk-env-openai";
+    process.env.ANTHROPIC_API_KEY = "sk-env-anthropic";
     const store = createEnvFallbackSecretStore();
-    expect(await store.getPlatformSecret("openai_api_key")).toBe("sk-env-openai");
+    expect(await store.getPlatformSecret("openai_api_key")).toBeNull();
+    expect(await store.getPlatformSecret("anthropic_api_key")).toBeNull();
+  });
+
+  it("still reads the comms platform key from env (LLM-only scope)", async () => {
+    process.env.RESEND_API_KEY = "re_env";
+    const store = createEnvFallbackSecretStore();
+    expect(await store.getPlatformSecret("resend_api_key")).toBe("re_env");
   });
 
   it("rejects putOrgSecret", async () => {

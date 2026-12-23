@@ -1,35 +1,46 @@
+import type { LlmErrorCode } from "@noname/contracts";
 import { DomainError } from "../../../kernel/errors/domain-error";
+import { isLlmError, type LlmError, llmError } from "../errors";
 import {
-  type AgentStopCause,
-  MODEL_PROVIDERS,
   type ModelAttemptContext,
   type ModelAttemptOutcome,
   type ModelCallErrorInfo,
   type ModelCallInput,
+  type ModelCredentialResolver,
   type ModelGateway,
   ModelGatewayError,
   type ModelOutput,
-  type ModelProviderName,
-  type ModelTarget,
+  type ModelReference,
   type ModelTransport,
   ModelTransportError,
+  type ResolvedModelCredential,
   type TokenUsage,
   type TransportInput,
 } from "./types";
 import { normalizeProviderUsage, sumUsage } from "./usage";
 
 /**
- * AR-C1 model gateway (synthesis C-8/C-10).
+ * Model gateway (moved from `agent/native/gateway.ts`; structured model references in plan v3).
  *
- * One owner of the provider retry policy, credential/model resolution, allowlist, usage
- * normalisation and attempt accounting. The transport is a single-step provider adapter; this
- * module never executes tools or loops over model calls itself.
+ * One owner of the provider retry policy, credential/model resolution, usage normalisation and
+ * attempt accounting. The transport is a single-step provider adapter; this module never executes
+ * tools or loops over model calls itself.
  *
- * Retry policy is ours, not provider default: retry only 408/425/429/5xx/network (and a
- * per-attempt timeout), never 400/401/403/404/409/quota/caller abort; honour Retry-After when it
- * is < 60 s; capped exponential backoff with jitter; an explicit attempt cap per target; a total
- * deadline distinct from each attempt timeout. Every provider attempt is reported to the caller's
- * attempt lifecycle, including failed/discarded ones, so budget and trace see the real calls.
+ * Resolution is a port (`ModelCredentialResolver`): it receives a structured model reference and an
+ * optional explicit BYOK credential id, and returns ordered credential candidates — each carrying
+ * the provider row's `kind`/`base_url` and the funding source — or a typed `LlmError`. There is no
+ * env fallback and no mock: a resolution failure is thrown as the typed error, never replaced.
+ *
+ * Retry policy is ours, not provider default: retry only 408/425/429/5xx/network (and a per-attempt
+ * timeout), never 400/401/403/404/409/quota/caller abort; honour Retry-After when it is < 60 s;
+ * capped exponential backoff with jitter; an explicit attempt cap per credential; a total deadline
+ * distinct from each attempt timeout. Every provider attempt is reported to the caller's attempt
+ * lifecycle, including failed/discarded ones, so budget and trace see the real calls.
+ *
+ * Fallback order: an explicit BYOK credential choice is used alone (no fallback); otherwise the
+ * ordered candidates for the primary model are tried in turn (a failed/disabled key is skipped only
+ * when another configured candidate exists), and a configured fallback model is tried only after the
+ * primary model's candidates exhaust retryable attempts.
  */
 
 export const RETRYABLE_STATUSES = new Set([
@@ -63,61 +74,25 @@ export const DEFAULT_RETRY_POLICY: RetryPolicy = {
 };
 
 export interface ModelGatewayConfig {
-  /** `provider/model` specs allowed to reach the provider. A request outside the list fails closed. */
-  allowedModels: readonly string[];
-  defaultModel: string;
-  retry?: Partial<RetryPolicy>;
   transport: ModelTransport;
-  /** Vault first, env fallback is the caller's policy; null means no credential (auth failure). */
-  resolveCredential: (input: {
-    orgId: string;
-    provider: ModelProviderName;
-  }) => Promise<{ apiKey: string; source?: string } | null>;
+  resolveCredentials: ModelCredentialResolver;
+  retry?: Partial<RetryPolicy>;
   /** Injectable for deterministic backoff/jitter tests. */
   random?: () => number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 }
 
-export function parseModelSpec(spec: string): { provider: ModelProviderName; model: string } {
-  const trimmed = spec.trim();
-  const slash = trimmed.indexOf("/");
-  const providerRaw = slash === -1 ? "openai" : trimmed.slice(0, slash);
-  const model = slash === -1 ? trimmed : trimmed.slice(slash + 1);
-  if (!(MODEL_PROVIDERS as readonly string[]).includes(providerRaw) || !model.trim()) {
-    throw new ModelGatewayError(
-      `Model configuration is invalid: unsupported provider or empty model for "${spec}"`,
-      { type: "model_not_allowed", message: "model configuration is invalid", retryable: false },
-      [],
-    );
-  }
-  const provider = providerRaw as ModelProviderName;
-  return { provider, model: model.trim() };
-}
-
-function modelTargets(request: ModelCallInput, config: ModelGatewayConfig): ModelTarget[] {
-  const allowed = new Set(config.allowedModels.map((entry) => entry.trim()));
-  const specs = [request.modelSpec?.trim() || config.defaultModel];
-  for (const fallback of request.fallbackSpecs ?? []) {
-    if (fallback.trim()) specs.push(fallback.trim());
-  }
-  const unique = [...new Set(specs)];
-  return unique.map((spec) => {
-    const parsed = parseModelSpec(spec);
-    if (!allowed.has(`${parsed.provider}/${parsed.model}`)) {
-      throw new ModelGatewayError(
-        `Model "${spec}" is not in the gateway allowlist`,
-        {
-          type: "model_not_allowed",
-          message: "model is not allowed",
-          retryable: false,
-        },
-        [],
-      );
-    }
-    return { ...parsed, spec: `${parsed.provider}/${parsed.model}` };
-  });
-}
+/** Resolution failures that may move on to a configured fallback model (never a policy/allowlist error). */
+const FALLBACK_ELIGIBLE_CODES = new Set<LlmErrorCode>([
+  "LLM_NO_ELIGIBLE_CREDENTIAL",
+  "LLM_CREDENTIAL_REVOKED",
+  "LLM_CREDENTIAL_DISABLED",
+  "LLM_CREDENTIAL_EXPIRED",
+  "LLM_CREDENTIAL_SECRET_MISSING",
+  "LLM_PROVIDER_DISABLED",
+  "LLM_VAULT_UNAVAILABLE",
+]);
 
 /** Status-based retry classification; the gateway policy overrides a provider's own suggestion. */
 export function isRetryableError(info: ModelCallErrorInfo): boolean {
@@ -212,6 +187,43 @@ async function waitForRetry(
   ]);
 }
 
+function cancelledError(attempts: readonly ModelAttemptOutcome[]): ModelGatewayError {
+  const info: ModelCallErrorInfo = {
+    type: "aborted",
+    message: "Model call cancelled",
+    cancelled: true,
+    retryable: false,
+  };
+  return new ModelGatewayError(info.message, info, attempts);
+}
+
+function deadlineError(attempts: readonly ModelAttemptOutcome[]): ModelGatewayError {
+  const info: ModelCallErrorInfo = {
+    type: "timeout",
+    message: "Model call deadline expired",
+    timeout: true,
+    retryable: false,
+  };
+  return new ModelGatewayError(info.message, info, attempts);
+}
+
+function dedupeModels(models: readonly ModelReference[]): ModelReference[] {
+  const seen = new Set<string>();
+  const result: ModelReference[] = [];
+  for (const model of models) {
+    const key = `${model.providerId}\u0000${model.modelId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(model);
+  }
+  return result;
+}
+
+/** Type guard for callers classifying gateway errors without importing `LlmError`. */
+export function isTypedLlmError(cause: unknown): cause is LlmError {
+  return isLlmError(cause);
+}
+
 export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
   const retry: RetryPolicy = { ...DEFAULT_RETRY_POLICY, ...config.retry };
   if (!Number.isInteger(retry.maxAttempts) || retry.maxAttempts < 1) {
@@ -233,9 +245,8 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
   const sleep = config.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
 
   async function attemptOnce(input: {
-    target: ModelTarget;
-    spec: string;
-    apiKey: string;
+    model: ModelReference;
+    credential: ResolvedModelCredential;
     request: ModelCallInput;
     attempt: number;
     deadlineAt: number | undefined;
@@ -248,14 +259,16 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
     providerMetadata?: Record<string, unknown>;
     attempt: ModelAttemptOutcome;
   }> {
-    const { target, request, attempt, deadlineAt } = input;
+    const { model, credential, request, attempt, deadlineAt } = input;
     const startedAt = now();
     const attemptContext: ModelAttemptContext = {
       attempt,
       maxAttempts: retry.maxAttempts,
-      provider: target.provider,
-      model: target.model,
-      spec: target.spec,
+      providerId: credential.providerId,
+      providerKind: credential.providerKind,
+      modelId: model.modelId,
+      credentialId: credential.credentialId,
+      funding: credential.funding,
       startedAt,
     };
     await request.lifecycle?.beforeAttempt?.(attemptContext);
@@ -278,9 +291,10 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
     timer.unref?.();
 
     const transportRequest: TransportInput = {
-      provider: target.provider,
-      model: target.model,
-      apiKey: input.apiKey,
+      providerKind: credential.providerKind,
+      baseUrl: credential.baseUrl,
+      modelId: model.modelId,
+      apiKey: credential.apiKey,
       system: undefined,
       messages: request.messages,
       tools: request.tools,
@@ -308,9 +322,11 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
       }
       const usage = normalizeProviderUsage(info.usage ?? null);
       const outcome: ModelAttemptOutcome = {
-        provider: target.provider,
-        model: target.model,
-        spec: target.spec,
+        providerId: credential.providerId,
+        providerKind: credential.providerKind,
+        modelId: model.modelId,
+        credentialId: credential.credentialId,
+        funding: credential.funding,
         attempt,
         status: "error",
         reachedModel: info.reachedModel ?? true,
@@ -331,9 +347,11 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
     request.abortSignal?.removeEventListener("abort", onCallerAbort);
     const usage = normalizeProviderUsage(transportResult.usage);
     const outcome: ModelAttemptOutcome = {
-      provider: target.provider,
-      model: target.model,
-      spec: target.spec,
+      providerId: credential.providerId,
+      providerKind: credential.providerKind,
+      modelId: model.modelId,
+      credentialId: credential.credentialId,
+      funding: credential.funding,
       attempt,
       status: "ok",
       reachedModel: true,
@@ -364,7 +382,7 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
 
   return {
     async generate(request: ModelCallInput): Promise<ModelOutput> {
-      const targets = modelTargets(request, config);
+      const models = dedupeModels([request.model, ...(request.fallbackModels ?? [])]);
       const deadlineAt =
         request.deadlineAt ??
         (retry.totalDeadlineMs > 0 ? now() + retry.totalDeadlineMs : undefined);
@@ -372,117 +390,142 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
       let lastError: ModelCallErrorInfo | undefined;
       let lastMessage = "Model call failed";
 
-      for (const [targetIndex, target] of targets.entries()) {
-        const credential = await config.resolveCredential({
-          orgId: request.orgId,
-          provider: target.provider,
-        });
-        if (!credential?.apiKey) {
-          const info: ModelCallErrorInfo = {
-            type: "auth",
-            message: `No credential is configured for ${target.provider}`,
-            auth: true,
-            retryable: false,
-          };
-          throw new ModelGatewayError(info.message, info, attempts);
+      for (const [modelIndex, model] of models.entries()) {
+        if (request.abortSignal?.aborted) throw cancelledError(attempts);
+        if (deadlineAt !== undefined && now() >= deadlineAt) throw deadlineError(attempts);
+
+        // 1. Resolve ordered credential candidates for this model. A typed resolution failure is
+        //    thrown as-is; only a configured fallback model may be tried after a credential-availability
+        //    failure (never after a policy/allowlist/expiry error).
+        let credentials: readonly ResolvedModelCredential[];
+        try {
+          const resolution = await config.resolveCredentials.resolve({
+            orgId: request.orgId,
+            model,
+            ...(request.credentialId ? { credentialId: request.credentialId } : {}),
+            ...(request.funding ? { funding: request.funding } : {}),
+            ...(request.userId ? { userId: request.userId } : {}),
+            ...(request.agentType ? { agentType: request.agentType } : {}),
+            ...(request.channel ? { channel: request.channel } : {}),
+          });
+          if (!resolution.ok) throw resolution.error;
+          credentials = resolution.credentials;
+          if (credentials.length === 0) {
+            throw llmError(
+              "LLM_NO_ELIGIBLE_CREDENTIAL",
+              "No eligible LLM credential is available",
+              {
+                model,
+              },
+            );
+          }
+        } catch (cause) {
+          if (isLlmError(cause)) {
+            const code = cause.llmCode;
+            if (modelIndex < models.length - 1 && FALLBACK_ELIGIBLE_CODES.has(code)) {
+              lastError = { type: code, message: cause.message, retryable: false };
+              lastMessage = cause.message;
+              continue;
+            }
+            throw cause;
+          }
+          throw cause;
         }
 
-        for (let attempt = 1; attempt <= retry.maxAttempts; attempt += 1) {
-          if (request.abortSignal?.aborted) {
-            const info: ModelCallErrorInfo = {
-              type: "aborted",
-              message: "Model call cancelled",
-              cancelled: true,
-              retryable: false,
-            };
-            throw new ModelGatewayError(info.message, info, attempts);
-          }
-          if (deadlineAt !== undefined && now() >= deadlineAt) {
-            const info: ModelCallErrorInfo = {
-              type: "timeout",
-              message: "Model call deadline expired",
-              timeout: true,
-              retryable: false,
-            };
-            throw new ModelGatewayError(info.message, info, attempts);
-          }
-          try {
-            const result = await attemptOnce({
-              target,
-              spec: target.spec,
-              apiKey: credential.apiKey,
-              request,
-              attempt,
-              deadlineAt,
-            });
-            attempts.push(result.attempt);
-            return {
-              provider: target.provider,
-              model: target.model,
-              spec: target.spec,
-              message: result.response,
-              finishReason: result.finishReason,
-              ...(result.rawFinishReason !== undefined
-                ? { rawFinishReason: result.rawFinishReason }
-                : {}),
-              usage: result.usage,
-              attempts: [...attempts],
-              ...(result.responseId ? { responseId: result.responseId } : {}),
-              ...(result.providerMetadata ? { providerMetadata: result.providerMetadata } : {}),
-            };
-          } catch (cause) {
-            if (!(cause instanceof ModelGatewayError)) throw cause;
-            lastError = cause.info;
-            lastMessage = cause.message;
-            attempts.push(...cause.attempts);
-            if (cause.info.cancelled) throw cause;
-            const retryable = isRetryableError(cause.info);
-            const longRetryAfter =
-              cause.info.retryAfterMs !== undefined &&
-              cause.info.retryAfterMs >= retry.retryAfterMaxMs;
-            const canRetry = retryable && attempt < retry.maxAttempts && !longRetryAfter;
-            if (!canRetry) {
-              const exhausted = attempt >= retry.maxAttempts;
-              if (retryable && (exhausted || longRetryAfter) && targetIndex < targets.length - 1) {
+        // 2. Try each candidate credential in order; each gets the full per-attempt retry budget.
+        for (const credential of credentials) {
+          for (let attempt = 1; attempt <= retry.maxAttempts; attempt += 1) {
+            if (request.abortSignal?.aborted) throw cancelledError(attempts);
+            if (deadlineAt !== undefined && now() >= deadlineAt) throw deadlineError(attempts);
+            try {
+              const result = await attemptOnce({
+                model,
+                credential,
+                request,
+                attempt,
+                deadlineAt,
+              });
+              attempts.push(result.attempt);
+              return {
+                providerId: credential.providerId,
+                providerKind: credential.providerKind,
+                modelId: model.modelId,
+                credentialId: credential.credentialId,
+                funding: credential.funding,
+                message: result.response,
+                finishReason: result.finishReason,
+                ...(result.rawFinishReason !== undefined
+                  ? { rawFinishReason: result.rawFinishReason }
+                  : {}),
+                usage: result.usage,
+                attempts: [...attempts],
+                ...(result.responseId ? { responseId: result.responseId } : {}),
+                ...(result.providerMetadata ? { providerMetadata: result.providerMetadata } : {}),
+              };
+            } catch (cause) {
+              if (!(cause instanceof ModelGatewayError)) throw cause;
+              lastError = cause.info;
+              lastMessage = cause.message;
+              attempts.push(...cause.attempts);
+              if (cause.info.cancelled) throw cause;
+              const retryable = isRetryableError(cause.info);
+              const longRetryAfter =
+                cause.info.retryAfterMs !== undefined &&
+                cause.info.retryAfterMs >= retry.retryAfterMaxMs;
+              const canRetry = retryable && attempt < retry.maxAttempts && !longRetryAfter;
+              if (!canRetry) {
+                // This credential is exhausted or the failure is not retryable for it:
+                // move on to the next configured credential candidate (if any).
                 break;
               }
-              throw new ModelGatewayError(cause.message, cause.info, attempts);
-            }
-            let delay: number;
-            if (
-              cause.info.retryAfterMs !== undefined &&
-              cause.info.retryAfterMs < retry.retryAfterMaxMs
-            ) {
-              delay = Math.max(0, cause.info.retryAfterMs);
-            } else {
-              delay = backoffDelay(attempt, retry, random);
-            }
-            if (deadlineAt !== undefined && now() + delay >= deadlineAt) {
-              throw new ModelGatewayError(
-                "Model call deadline expired before retry",
-                {
-                  ...cause.info,
-                  type: "timeout",
-                  timeout: true,
-                  retryable: false,
-                },
-                attempts,
-              );
-            }
-            try {
-              await waitForRetry(delay, request.abortSignal, sleep);
-            } catch {
-              const info: ModelCallErrorInfo = {
-                type: "aborted",
-                message: "Model call cancelled",
-                cancelled: true,
-                retryable: false,
-              };
-              throw new ModelGatewayError(info.message, info, attempts);
+              let delay: number;
+              if (
+                cause.info.retryAfterMs !== undefined &&
+                cause.info.retryAfterMs < retry.retryAfterMaxMs
+              ) {
+                delay = Math.max(0, cause.info.retryAfterMs);
+              } else {
+                delay = backoffDelay(attempt, retry, random);
+              }
+              if (deadlineAt !== undefined && now() + delay >= deadlineAt) {
+                throw new ModelGatewayError(
+                  "Model call deadline expired before retry",
+                  {
+                    ...cause.info,
+                    type: "timeout",
+                    timeout: true,
+                    retryable: false,
+                  },
+                  attempts,
+                );
+              }
+              try {
+                await waitForRetry(delay, request.abortSignal, sleep);
+              } catch {
+                throw cancelledError(attempts);
+              }
             }
           }
+          // Credential exhausted; the outer loop tries the next candidate credential.
         }
-        // Retryable attempts on this target are exhausted; try the next target (fallback model).
+
+        // 3. Every candidate credential for this model failed. A configured fallback model is tried
+        //    only after retryable exhaustion (or a Retry-After beyond the wait cap).
+        const retryableExhausted = lastError ? isRetryableError(lastError) : false;
+        const longRetryAfter =
+          lastError?.retryAfterMs !== undefined && lastError.retryAfterMs >= retry.retryAfterMaxMs;
+        if (modelIndex < models.length - 1 && (retryableExhausted || longRetryAfter)) {
+          continue;
+        }
+        throw new ModelGatewayError(
+          lastMessage,
+          lastError ?? {
+            type: "model_failed",
+            message: lastMessage,
+            retryable: false,
+          },
+          attempts,
+        );
       }
 
       throw new ModelGatewayError(
@@ -502,5 +545,3 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
 export function aggregateAttemptUsage(attempts: readonly ModelAttemptOutcome[]): TokenUsage {
   return sumUsage(attempts.map((attempt) => attempt.usage));
 }
-
-export type { AgentStopCause };

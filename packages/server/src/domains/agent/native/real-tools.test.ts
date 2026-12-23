@@ -1,10 +1,10 @@
-import { PERMISSIONS } from "@noname/auth";
+﻿import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
+import { normalizeProviderUsage } from "../../llm/runtime";
 import { argsHashOf } from "../approval-call";
 import { fixtureToolDeps, fixtureToolScope } from "../tool-definitions/agents/fixtures";
 import { createNativeAgentExecutor } from "./executor";
 import type { ModelCallInput, ModelGateway, ModelOutput } from "./types";
-import { normalizeProviderUsage } from "./usage";
 
 /**
  * AR-C2a integration: the native loop consumes the converted, framework-neutral tool definitions
@@ -22,9 +22,11 @@ function scriptedGateway(
       await request.lifecycle?.beforeAttempt?.({
         attempt: 1,
         maxAttempts: 1,
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         startedAt,
       });
       const withTool = call === 1 && toolName !== null;
@@ -36,9 +38,11 @@ function scriptedGateway(
         : { role: "assistant", content: [{ type: "text", text: "done" }] };
       const usage = normalizeProviderUsage({ inputTokens: 4, outputTokens: 2, totalTokens: 6 });
       const outcome = {
-        provider: "openai" as const,
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         attempt: 1,
         status: "ok" as const,
         usage,
@@ -47,9 +51,11 @@ function scriptedGateway(
       } as const;
       await request.lifecycle?.afterAttempt?.(outcome);
       return {
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         message,
         finishReason: withTool ? "tool-calls" : "stop",
         usage,
@@ -66,7 +72,7 @@ describe("native loop with real converted tool definitions", () => {
     const executor = createNativeAgentExecutor({
       ...deps,
       gateway: scriptedGateway("readAnalytics", { limit: 5 }),
-      modelSpec: "openai/gpt-test",
+      model: { providerId: "prov-openai", modelId: "gpt-test" },
     });
     const scope = fixtureToolScope({ agentType: "analyst" });
     const result = await executor.execute("org-fixture", "orchestrate", "read analytics", {
@@ -155,7 +161,7 @@ describe("native loop with real converted tool definitions", () => {
         }),
       },
       gateway: scriptedGateway(null),
-      modelSpec: "openai/gpt-test",
+      model: { providerId: "prov-openai", modelId: "gpt-test" },
     });
     const result = await executor.execute("org-fixture", "orchestrate", "patch the layout", {
       taskId: "task-fixture-2",

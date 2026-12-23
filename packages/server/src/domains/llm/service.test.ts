@@ -1,0 +1,1245 @@
+import { describe, expect, it, vi } from "vitest";
+import { createLlmSelection } from "./selection";
+import { createLlmService } from "./service";
+import {
+  byokCredential,
+  createMemoryLlmStorage,
+  credential,
+  model,
+  NOW,
+  orgPolicy,
+  platformOrgPolicy,
+  platformPolicy,
+  provider,
+  ref,
+  T0,
+  usageRow,
+} from "./testing/fixtures";
+import { createMemoryVault, type LlmVaultPort } from "./vault";
+
+/**
+ * Service rules (RFC §5, §6, §9, §10): provider/credential/model CRUD with org/platform scope,
+ * Vault-only secrets (redaction, rotation, revocation), endpoint test + list-models client,
+ * allowlist/default setters with effective-set validation, policy CRUD, and the selection/usage
+ * delegates.
+ */
+
+const OPENAI = provider({ id: "prov-openai", name: "OpenAI" });
+const ANTHROPIC = provider({
+  id: "prov-anthropic",
+  name: "Anthropic",
+  kind: "anthropic",
+  baseUrl: null,
+});
+const ORG_GATEWAY = provider({
+  id: "prov-org",
+  scope: "org",
+  orgId: "org-1",
+  name: "Org gateway",
+  baseUrl: "https://org.example/v1",
+});
+const MODELS = [
+  model("prov-openai", "gpt-a"),
+  model("prov-openai", "gpt-b"),
+  model("prov-anthropic", "claude-a"),
+  model("prov-org", "org-m"),
+];
+
+function makeService(
+  seed: Parameters<typeof createMemoryLlmStorage>[0] = {},
+  options: { vault?: LlmVaultPort; fetch?: typeof fetch; randomId?: () => string } = {},
+) {
+  const storage = createMemoryLlmStorage({
+    providers: [OPENAI, ANTHROPIC, ORG_GATEWAY],
+    models: MODELS,
+    ...seed,
+  });
+  const vault = options.vault ?? createMemoryVault();
+  const selection = createLlmSelection({ storage, now: () => NOW });
+  let counter = 0;
+  const service = createLlmService({
+    storage,
+    vault,
+    selection,
+    now: () => NOW,
+    randomId:
+      options.randomId ??
+      (() => {
+        counter += 1;
+        return `id-${counter}`;
+      }),
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+  return { storage, vault, selection, service };
+}
+
+async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
+  return promise.then(
+    () => undefined,
+    (cause: unknown) => (cause as { code?: string }).code,
+  );
+}
+
+function openAiModelsBody(ids: string[]): string {
+  return JSON.stringify({ object: "list", data: ids.map((id) => ({ id, object: "model" })) });
+}
+
+function anthropicModelsBody(entries: Array<{ id: string; display_name?: string }>): string {
+  return JSON.stringify({ data: entries.map((entry) => ({ type: "model", ...entry })) });
+}
+
+describe("provider CRUD with scope", () => {
+  it("creates and updates providers; openai_compatible requires a base URL, anthropic may omit it", async () => {
+    const { service, storage } = makeService({ providers: [], models: [] });
+    await expect(
+      service.createProvider({
+        scope: "platform",
+        orgId: null,
+        body: { name: "OpenAI", kind: "openai_compatible" },
+        actorId: "op-1",
+      }),
+    ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_INVALID", details: { field: "baseUrl" } });
+
+    const created = await service.createProvider({
+      scope: "platform",
+      orgId: null,
+      body: { name: "Anthropic", kind: "anthropic", baseUrl: null },
+      actorId: "op-1",
+    });
+    expect(created).toMatchObject({
+      id: "id-1",
+      scope: "platform",
+      orgId: null,
+      name: "Anthropic",
+      kind: "anthropic",
+      baseUrl: null,
+      status: "active",
+    });
+
+    const updated = await service.updateProvider({
+      providerId: "id-1",
+      scope: "platform",
+      orgId: null,
+      body: { name: "Anthropic (prod)", baseUrl: "https://proxy.example" },
+      actorId: "op-2",
+    });
+    expect(updated).toMatchObject({ name: "Anthropic (prod)", baseUrl: "https://proxy.example" });
+    expect(storage.state.providers.get("id-1")?.updatedAt).toEqual(NOW);
+
+    // A platform provider cannot be edited through an org scope.
+    expect(
+      await codeOf(
+        service.updateProvider({
+          providerId: "id-1",
+          scope: "org",
+          orgId: "org-1",
+          body: { name: "hijack" },
+          actorId: "u-1",
+        }),
+      ),
+    ).toBe("LLM_PROVIDER_NOT_FOUND");
+  });
+
+  it("rejects duplicate provider names within a scope and lists platform+org providers for an org", async () => {
+    const { service } = makeService();
+    await expect(
+      service.createProvider({
+        scope: "platform",
+        orgId: null,
+        body: { name: "openai", kind: "openai_compatible", baseUrl: "https://api.openai.com/v1" },
+        actorId: "op-1",
+      }),
+    ).rejects.toMatchObject({ code: "LLM_PROVIDER_CONFLICT" });
+
+    const orgProviders = await service.listProviders({ scope: "org", orgId: "org-1" });
+    expect(orgProviders.map((entry) => entry.name)).toEqual(["Anthropic", "OpenAI", "Org gateway"]);
+    const platformProviders = await service.listProviders({ scope: "platform", orgId: null });
+    expect(platformProviders.map((entry) => entry.name)).toEqual(["Anthropic", "OpenAI"]);
+  });
+});
+
+describe("credential lifecycle: Vault-only secrets, redaction, rotation, revocation", () => {
+  it("stores the secret only in Vault, keeps last4, and returns a redacted DTO", async () => {
+    const { service, vault, storage } = makeService();
+    const created = await service.createCredential({
+      scope: "platform",
+      orgId: null,
+      body: {
+        providerId: "prov-openai",
+        label: "Platform key",
+        apiKey: "sk-platform-secret-ABCD",
+        trial: true,
+        expiresAt: new Date(NOW.getTime() + 86_400_000).toISOString(),
+        limits: { monthlyTokens: 5000, runTokens: 500 },
+      },
+      actorId: "op-1",
+    });
+
+    expect(created).toMatchObject({
+      id: "id-1",
+      providerId: "prov-openai",
+      providerName: "OpenAI",
+      providerKind: "openai_compatible",
+      scope: "platform",
+      orgId: null,
+      label: "Platform key",
+      funding: "platform",
+      status: "active",
+      trial: true,
+      last4: "ABCD",
+      limits: { monthlyTokens: 5000, runTokens: 500 },
+      governance: { platformManaged: true, disabledReason: null },
+    });
+    // Vault has the secret at noname/platform/llm/<id>; the DB row has only last4 + the path.
+    expect(await vaultGet(vault, "noname/platform/llm/id-1")).toEqual({
+      apiKey: "sk-platform-secret-ABCD",
+    });
+    const row = storage.state.credentials.get("id-1");
+    expect(row?.vaultPath).toBe("noname/platform/llm/id-1");
+    expect(row?.last4).toBe("ABCD");
+    expect(JSON.stringify(row)).not.toContain("sk-platform-secret");
+    const serialized = JSON.stringify(created);
+    expect(serialized).not.toContain("sk-platform-secret");
+    expect(serialized).not.toContain("vaultPath");
+    expect(serialized).not.toContain("vaultKey");
+  });
+
+  it("writes an org credential under noname/orgs/<orgId>/llm/<id> and lists it only for that org", async () => {
+    const { service, vault } = makeService();
+    const created = await service.createCredential({
+      scope: "org",
+      orgId: "org-1",
+      body: { providerId: "prov-openai", label: "Org key", apiKey: "sk-org-secret-WXYZ" },
+      actorId: "user-1",
+    });
+    expect(created).toMatchObject({
+      scope: "org",
+      orgId: "org-1",
+      funding: "tenant",
+      last4: "WXYZ",
+    });
+    expect(await vaultGet(vault, "noname/orgs/org-1/llm/id-1")).toEqual({
+      apiKey: "sk-org-secret-WXYZ",
+    });
+    expect(await service.listCredentials({ scope: "org", orgId: "org-1" })).toHaveLength(1);
+    expect(await service.listCredentials({ scope: "org", orgId: "org-2" })).toHaveLength(0);
+    expect(await service.listCredentials({ scope: "platform", orgId: null })).toHaveLength(0);
+  });
+
+  it("fails typed when Vault is unconfigured and inserts no row", async () => {
+    const storage = createMemoryLlmStorage({ providers: [OPENAI], models: [MODELS[0]!] });
+    const selection = createLlmSelection({ storage, now: () => NOW });
+    const unconfigured: LlmVaultPort = {
+      get: async () => {
+        throw Object.assign(new Error("unconfigured"), { code: "LLM_VAULT_UNCONFIGURED" });
+      },
+      put: async () => {
+        throw Object.assign(new Error("unconfigured"), { code: "LLM_VAULT_UNCONFIGURED" });
+      },
+      retire: async () => undefined,
+    };
+    const service = createLlmService({ storage, vault: unconfigured, selection, now: () => NOW });
+    expect(
+      await codeOf(
+        service.createCredential({
+          scope: "platform",
+          orgId: null,
+          body: { providerId: "prov-openai", label: "key", apiKey: "sk-1234567890" },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_VAULT_UNCONFIGURED");
+    expect(storage.state.credentials.size).toBe(0);
+  });
+
+  it("rolls the Vault secret back when the DB insert fails", async () => {
+    const { service, storage, vault } = makeService();
+    vi.spyOn(storage, "insertCredential").mockRejectedValueOnce(new Error("db down"));
+    await expect(
+      service.createCredential({
+        scope: "platform",
+        orgId: null,
+        body: { providerId: "prov-openai", label: "key", apiKey: "sk-rollback-1234" },
+        actorId: "op-1",
+      }),
+    ).rejects.toThrow("db down");
+    expect(await vaultGet(vault, "noname/platform/llm/id-1")).toBeNull();
+  });
+
+  it("rotates at the immutable path: new Vault value + new last4; a Vault failure leaves the row unchanged", async () => {
+    const { service, vault, storage } = makeService();
+    await service.createCredential({
+      scope: "platform",
+      orgId: null,
+      body: { providerId: "prov-openai", label: "key", apiKey: "sk-first-1111" },
+      actorId: "op-1",
+    });
+    const rotated = await service.rotateCredential({
+      scope: "platform",
+      orgId: null,
+      credentialId: "id-1",
+      body: { apiKey: "sk-second-2222" },
+      actorId: "op-2",
+    });
+    expect(rotated).toMatchObject({ id: "id-1", last4: "2222", updatedBy: "op-2" });
+    expect(await vaultGet(vault, "noname/platform/llm/id-1")).toEqual({ apiKey: "sk-second-2222" });
+
+    const failingVault: LlmVaultPort = {
+      ...vault,
+      put: async () => {
+        throw Object.assign(new Error("vault down"), { code: "LLM_VAULT_UNAVAILABLE" });
+      },
+    };
+    const { service: failingService, storage: failingStorage } = makeService(
+      { credentials: [credential({ id: "cred-1", last4: "1111" })] },
+      { vault: failingVault },
+    );
+    expect(
+      await codeOf(
+        failingService.rotateCredential({
+          scope: "platform",
+          orgId: null,
+          credentialId: "cred-1",
+          body: { apiKey: "sk-third-3333" },
+          actorId: "op-2",
+        }),
+      ),
+    ).toBe("LLM_VAULT_UNAVAILABLE");
+    expect(failingStorage.state.credentials.get("cred-1")?.last4).toBe("1111");
+    expect(storage.state.credentials.get("id-1")?.last4).toBe("2222");
+  });
+
+  it("runs the status graph active ⇄ disabled → revoked, retires the secret on revoke, and never un-revokes", async () => {
+    const { service, vault, storage } = makeService({
+      credentials: [credential({ id: "cred-1" })],
+    });
+    await vaultPut(vault, "noname/platform/llm/cred-1", "sk-revoke-9999");
+
+    const disabled = await service.setCredentialStatus({
+      scope: "platform",
+      orgId: null,
+      credentialId: "cred-1",
+      status: "disabled",
+      reason: "suspicious usage",
+      actorId: "op-1",
+    });
+    expect(disabled.status).toBe("disabled");
+    expect(disabled.governance).toMatchObject({
+      disabledReason: "suspicious usage",
+      disabledBy: "op-1",
+    });
+    expect(await vault.get("noname/platform/llm/cred-1")).not.toBeNull();
+
+    const enabled = await service.setCredentialStatus({
+      scope: "platform",
+      orgId: null,
+      credentialId: "cred-1",
+      status: "active",
+      actorId: "op-1",
+    });
+    expect(enabled.status).toBe("active");
+    expect(enabled.governance.disabledReason).toBeNull();
+
+    const revoked = await service.revokeCredential({
+      scope: "platform",
+      orgId: null,
+      credentialId: "cred-1",
+      reason: "key leaked",
+      actorId: "op-1",
+    });
+    expect(revoked.status).toBe("revoked");
+    expect(revoked.governance.revokedBy).toBe("op-1");
+    // The Vault value is retired; the row stays revoked (fail-closed).
+    expect(await vault.get("noname/platform/llm/cred-1")).toBeNull();
+    expect(storage.state.credentials.get("cred-1")?.status).toBe("revoked");
+
+    expect(
+      await codeOf(
+        service.setCredentialStatus({
+          scope: "platform",
+          orgId: null,
+          credentialId: "cred-1",
+          status: "active",
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_REVOKED");
+    expect(
+      await codeOf(
+        service.rotateCredential({
+          scope: "platform",
+          orgId: null,
+          credentialId: "cred-1",
+          body: { apiKey: "sk-new-0000" },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_REVOKED");
+    expect(
+      await codeOf(
+        service.updateCredential({
+          scope: "platform",
+          orgId: null,
+          credentialId: "cred-1",
+          body: { label: "renamed" },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_REVOKED");
+  });
+
+  it("records revocation even when retiring the Vault secret fails (the row is fail-closed)", async () => {
+    const failingRetire: LlmVaultPort = {
+      get: async () => ({ apiKey: "sk-x" }),
+      put: async () => undefined,
+      retire: async () => {
+        throw Object.assign(new Error("vault down"), { code: "LLM_VAULT_UNAVAILABLE" });
+      },
+    };
+    const { service, storage } = makeService(
+      { credentials: [credential({ id: "cred-1" })] },
+      { vault: failingRetire },
+    );
+    const revoked = await service.revokeCredential({
+      scope: "platform",
+      orgId: null,
+      credentialId: "cred-1",
+      actorId: "op-1",
+    });
+    expect(revoked.status).toBe("revoked");
+    expect(storage.state.credentials.get("cred-1")?.status).toBe("revoked");
+  });
+
+  it("rejects an expiry in the past on creation and invalidates a credential's allowlist/default", async () => {
+    const { service } = makeService();
+    expect(
+      await codeOf(
+        service.createCredential({
+          scope: "platform",
+          orgId: null,
+          body: {
+            providerId: "prov-openai",
+            label: "key",
+            apiKey: "sk-1234567890",
+            expiresAt: new Date(NOW.getTime() - 1000).toISOString(),
+          },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_INVALID");
+
+    expect(
+      await codeOf(
+        service.createCredential({
+          scope: "platform",
+          orgId: null,
+          body: {
+            providerId: "prov-openai",
+            label: "key",
+            apiKey: "sk-1234567890",
+            modelAllowlist: [ref("prov-anthropic", "claude-a")],
+          },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+
+    // Default must be inside the credential's own allowlist.
+    expect(
+      await codeOf(
+        service.createCredential({
+          scope: "platform",
+          orgId: null,
+          body: {
+            providerId: "prov-openai",
+            label: "key",
+            apiKey: "sk-1234567890",
+            modelAllowlist: [ref("prov-openai", "gpt-a")],
+            defaultModel: ref("prov-openai", "gpt-b"),
+          },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+  });
+
+  it("updates tenant-editable fields and validates the allowlist/default pair", async () => {
+    const { service } = makeService({
+      credentials: [
+        byokCredential({
+          id: "cred-byok",
+          providerId: "prov-openai",
+          modelAllowlist: [ref("prov-openai", "gpt-a")],
+        }),
+      ],
+    });
+    expect(
+      await codeOf(
+        service.updateCredential({
+          scope: "org",
+          orgId: "org-1",
+          credentialId: "cred-byok",
+          body: { defaultModel: ref("prov-openai", "gpt-b") },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+
+    const updated = await service.updateCredential({
+      scope: "org",
+      orgId: "org-1",
+      credentialId: "cred-byok",
+      body: {
+        label: "Primary key",
+        modelAllowlist: [ref("prov-openai", "gpt-a"), ref("prov-openai", "gpt-b")],
+        defaultModel: ref("prov-openai", "gpt-b"),
+        limits: { monthlyTokens: 700 },
+      },
+      actorId: "user-1",
+    });
+    expect(updated).toMatchObject({
+      label: "Primary key",
+      defaultModel: ref("prov-openai", "gpt-b"),
+      limits: { monthlyTokens: 700 },
+      updatedBy: "user-1",
+    });
+  });
+
+  it("applies platform governance to platform-funded credentials only", async () => {
+    const { service } = makeService({
+      credentials: [
+        credential({ id: "cred-plat", trial: false }),
+        byokCredential({ id: "cred-byok", providerId: "prov-openai" }),
+      ],
+    });
+    const governed = await service.updateCredentialGovernance({
+      scope: "platform",
+      orgId: null,
+      credentialId: "cred-plat",
+      body: { trial: true, expiresAt: new Date(NOW.getTime() + 86_400_000).toISOString() },
+      actorId: "op-1",
+    });
+    expect(governed.trial).toBe(true);
+    expect(governed.expiresAt).not.toBeNull();
+
+    // A tenant-owned BYOK key is governed by the tenant (lifecycle), not by platform governance.
+    expect(
+      await codeOf(
+        service.updateCredentialGovernance({
+          scope: "org",
+          orgId: "org-1",
+          credentialId: "cred-byok",
+          body: { trial: true },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_INVALID");
+
+    // A platform-scoped credential cannot become tenant-funded.
+    expect(
+      await codeOf(
+        service.updateCredentialGovernance({
+          scope: "platform",
+          orgId: null,
+          credentialId: "cred-plat",
+          body: { funding: "tenant" },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_INVALID");
+  });
+});
+
+describe("endpoint test + list-models client (injected fetch)", () => {
+  it("tests a stored OpenAI-compatible credential and returns the listed models", async () => {
+    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        headers: Object.fromEntries(
+          Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [
+            k.toLowerCase(),
+            v,
+          ]),
+        ),
+      });
+      return new Response(openAiModelsBody(["gpt-a", "gpt-b"]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const { service, vault } = makeService(
+      { credentials: [credential({ id: "cred-1", providerId: "prov-openai" })] },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/platform/llm/cred-1", "sk-test-key");
+
+    const result = await service.testCredential({
+      scope: "platform",
+      orgId: null,
+      credentialId: "cred-1",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      providerId: "prov-openai",
+      providerKind: "openai_compatible",
+      baseUrl: "https://api.openai.com/v1",
+      models: [
+        { modelId: "gpt-a", displayName: null },
+        { modelId: "gpt-b", displayName: null },
+      ],
+    });
+    expect(calls[0]?.url).toBe("https://api.openai.com/v1/models");
+    expect(calls[0]?.headers.authorization).toBe("Bearer sk-test-key");
+    expect(calls[0]?.headers["x-api-key"]).toBeUndefined();
+  });
+
+  it("tests a draft key (no Vault read) and the Anthropic endpoint shape", async () => {
+    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        headers: Object.fromEntries(
+          Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [
+            k.toLowerCase(),
+            v,
+          ]),
+        ),
+      });
+      return new Response(anthropicModelsBody([{ id: "claude-a", display_name: "Claude A" }]), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const { service } = makeService(
+      { credentials: [credential({ id: "cred-1", providerId: "prov-anthropic" })] },
+      { fetch },
+    );
+    const result = await service.testCredential({
+      scope: "platform",
+      orgId: null,
+      credentialId: "cred-1",
+      body: { apiKey: "sk-ant-draft" },
+    });
+    expect(result.models).toEqual([{ modelId: "claude-a", displayName: "Claude A" }]);
+    expect(calls[0]?.url).toBe("https://api.anthropic.com/v1/models");
+    expect(calls[0]?.headers["x-api-key"]).toBe("sk-ant-draft");
+    expect(calls[0]?.headers["anthropic-version"]).toBe("2023-06-01");
+  });
+
+  it("maps endpoint 401/5xx/network/bad-body failures to typed errors without echoing the key", async () => {
+    async function testWith(fetch: typeof globalThis.fetch): Promise<string | undefined> {
+      const { service, vault } = makeService(
+        {
+          credentials: [
+            credential({
+              id: "cred-1",
+              providerId: "prov-openai",
+              vaultPath: "noname/platform/llm/cred-1",
+            }),
+          ],
+        },
+        { fetch },
+      );
+      await vaultPut(vault, "noname/platform/llm/cred-1", "sk-secret-should-not-leak");
+      try {
+        await service.testCredential({ scope: "platform", orgId: null, credentialId: "cred-1" });
+        return undefined;
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "";
+        expect(message).not.toContain("sk-secret-should-not-leak");
+        return (cause as { code?: string }).code;
+      }
+    }
+
+    expect(
+      await testWith(
+        (async () =>
+          new Response(JSON.stringify({ error: { message: "bad key" } }), {
+            status: 401,
+          })) as unknown as typeof fetch,
+      ),
+    ).toBe("LLM_PROVIDER_ENDPOINT_FAILED");
+    expect(
+      await testWith(
+        (async () => new Response("boom", { status: 502 })) as unknown as typeof fetch,
+      ),
+    ).toBe("LLM_PROVIDER_ENDPOINT_FAILED");
+    expect(
+      await testWith((async () => {
+        throw new TypeError("fetch failed");
+      }) as unknown as typeof fetch),
+    ).toBe("LLM_PROVIDER_ENDPOINT_FAILED");
+    expect(
+      await testWith(
+        (async () =>
+          new Response("<html>gateway</html>", { status: 200 })) as unknown as typeof fetch,
+      ),
+    ).toBe("LLM_MODEL_LIST_FAILED");
+    expect(
+      await testWith(
+        (async () =>
+          new Response(JSON.stringify({ nope: true }), { status: 200 })) as unknown as typeof fetch,
+      ),
+    ).toBe("LLM_MODEL_LIST_FAILED");
+  });
+
+  it("fails closed for a revoked credential test and a missing Vault secret", async () => {
+    const { service } = makeService({
+      credentials: [
+        credential({ id: "cred-revoked", providerId: "prov-openai", status: "revoked" }),
+        credential({
+          id: "cred-missing",
+          providerId: "prov-openai",
+          vaultPath: "noname/platform/llm/cred-missing",
+        }),
+      ],
+    });
+    expect(
+      await codeOf(
+        service.testCredential({ scope: "platform", orgId: null, credentialId: "cred-revoked" }),
+      ),
+    ).toBe("LLM_CREDENTIAL_REVOKED");
+    expect(
+      await codeOf(
+        service.testCredential({ scope: "platform", orgId: null, credentialId: "cred-missing" }),
+      ),
+    ).toBe("LLM_CREDENTIAL_SECRET_MISSING");
+  });
+
+  it("refreshModels upserts fetched models, marks vanished models unavailable and keeps manual models", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(openAiModelsBody(["gpt-a", "gpt-new"]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as typeof fetch;
+    const { service, vault, storage } = makeService(
+      {
+        models: [
+          model("prov-openai", "gpt-a"),
+          model("prov-openai", "gpt-b", { source: "fetched" }),
+          model("prov-openai", "gpt-manual", { source: "manual" }),
+        ],
+        credentials: [
+          credential({
+            id: "cred-1",
+            providerId: "prov-openai",
+            vaultPath: "noname/platform/llm/cred-1",
+          }),
+        ],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/platform/llm/cred-1", "sk-refresh-key");
+
+    const result = await service.refreshModels({
+      scope: "platform",
+      orgId: null,
+      credentialId: "cred-1",
+    });
+    expect(result.fetched).toBe(2);
+    expect(result.markedUnavailable).toBe(1);
+    expect(result.models.map((entry) => [entry.modelId, entry.available])).toEqual([
+      ["gpt-a", true],
+      ["gpt-b", false],
+      ["gpt-manual", true],
+      ["gpt-new", true],
+    ]);
+    expect(storage.state.models.get("prov-openai\u0000gpt-a")?.lastSeenAt).toEqual(NOW);
+
+    // Manual model add is idempotent and lists alongside fetched models.
+    const manual = await service.addManualModel({
+      scope: "platform",
+      orgId: null,
+      body: { providerId: "prov-openai", modelId: "gpt-manual-2", displayName: "Manual 2" },
+    });
+    expect(manual).toMatchObject({ modelId: "gpt-manual-2", source: "manual", available: true });
+    const again = await service.addManualModel({
+      scope: "platform",
+      orgId: null,
+      body: { providerId: "prov-openai", modelId: "gpt-manual-2" },
+    });
+    expect(again.id).toBe(manual.id);
+
+    const toggled = await service.setModelAvailability({
+      scope: "platform",
+      orgId: null,
+      providerId: "prov-openai",
+      modelId: "gpt-manual-2",
+      body: { available: false },
+    });
+    expect(toggled.available).toBe(false);
+  });
+
+  it("refreshModels fails typed on a revoked credential without touching models", async () => {
+    const { service, storage } = makeService({
+      models: [model("prov-openai", "gpt-a")],
+      credentials: [credential({ id: "cred-revoked", status: "revoked" })],
+    });
+    expect(
+      await codeOf(
+        service.refreshModels({ scope: "platform", orgId: null, credentialId: "cred-revoked" }),
+      ),
+    ).toBe("LLM_CREDENTIAL_REVOKED");
+    expect(storage.state.models.get("prov-openai\u0000gpt-a")?.available).toBe(true);
+  });
+});
+
+describe("policy setters validate against the catalogue and the effective set", () => {
+  it("prefills the platform policy and validates default/allowed/provider/credential references", async () => {
+    const { service } = makeService();
+    const initial = await service.getPlatformPolicy();
+    expect(initial).toMatchObject({
+      defaultModel: null,
+      defaultCredentialId: null,
+      allowedModels: null,
+      allowedProviders: null,
+      limitDefaults: {},
+      hardCaps: {},
+      updatedBy: null,
+      updatedAt: null,
+    });
+
+    expect(
+      await codeOf(
+        service.setPlatformPolicy({
+          body: {
+            defaultModel: ref("prov-openai", "gpt-a"),
+            allowedModels: [ref("prov-openai", "gpt-b")],
+          },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+    expect(
+      await codeOf(
+        service.setPlatformPolicy({
+          body: { allowedModels: [ref("prov-openai", "does-not-exist")] },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_FOUND");
+    expect(
+      await codeOf(
+        service.setPlatformPolicy({
+          body: { allowedProviders: ["nope"] },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_PROVIDER_NOT_FOUND");
+
+    const saved = await service.setPlatformPolicy({
+      body: {
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-anthropic", "claude-a")],
+        allowedProviders: ["prov-openai", "prov-anthropic"],
+        limitDefaults: { monthlyTokens: 1000, runTokens: 200 },
+        hardCaps: { monthlyTokens: 5000 },
+        userDefaults: { monthlyTokens: 800 },
+        alertThresholds: { monthlyTokensPercent: 80 },
+      },
+      actorId: "op-1",
+    });
+    expect(saved).toMatchObject({
+      defaultModel: ref("prov-openai", "gpt-a"),
+      updatedBy: "op-1",
+      limitDefaults: { monthlyTokens: 1000, runTokens: 200 },
+      hardCaps: { monthlyTokens: 5000 },
+      alertThresholds: { monthlyTokensPercent: 80 },
+    });
+    expect(saved.updatedAt).toBe(NOW.toISOString());
+
+    // A default platform credential must be a platform-funded credential.
+    expect(
+      await codeOf(
+        service.setPlatformPolicy({
+          body: { defaultCredentialId: "cred-byok" },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_NOT_FOUND");
+  });
+
+  it("validates org policy defaults against the effective set and its credential references", async () => {
+    const { service } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+      }),
+      credentials: [
+        credential({ id: "cred-plat", providerId: "prov-openai" }),
+        byokCredential({
+          id: "cred-byok-openai",
+          providerId: "prov-openai",
+          modelAllowlist: [ref("prov-openai", "gpt-a")],
+        }),
+        byokCredential({
+          id: "cred-byok-org",
+          providerId: "prov-org",
+          vaultPath: "noname/orgs/org-1/llm/cred-byok-org",
+        }),
+      ],
+    });
+
+    // gpt-b is not offered by the platform (allowlist [gpt-a]) and no BYOK credential allows it → invalid.
+    expect(
+      await codeOf(
+        service.setOrgPolicy({
+          orgId: "org-1",
+          body: { defaultModel: ref("prov-openai", "gpt-b") },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+
+    // A BYOK-credential default on a BYOK-offered model is valid (BYOK path offers org-m).
+    const saved = await service.setOrgPolicy({
+      orgId: "org-1",
+      body: {
+        defaultModel: ref("prov-org", "org-m"),
+        defaultCredentialPerProvider: { "prov-org": "cred-byok-org" },
+        limits: { monthlyTokens: 2000, runTokens: 400 },
+        agentTypeOverrides: { site_builder: { limits: { monthlyTokens: 1500 } } },
+        channelOverrides: { worker: { allowedModels: [ref("prov-org", "org-m")] } },
+      },
+      actorId: "user-1",
+    });
+    expect(saved).toMatchObject({
+      orgId: "org-1",
+      defaultModel: ref("prov-org", "org-m"),
+      defaultCredentialPerProvider: { "prov-org": "cred-byok-org" },
+      limits: { monthlyTokens: 2000, runTokens: 400 },
+      agentTypeOverrides: { site_builder: { limits: { monthlyTokens: 1500 } } },
+      channelOverrides: { worker: { allowedModels: [ref("prov-org", "org-m")] } },
+    });
+
+    // A default credential must be an org tenant credential (not a platform one).
+    expect(
+      await codeOf(
+        service.setOrgPolicy({
+          orgId: "org-1",
+          body: { defaultCredentialId: "cred-plat" },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_NOT_FOUND");
+    // Scoped default model must be an available model.
+    expect(
+      await codeOf(
+        service.setOrgPolicy({
+          orgId: "org-1",
+          body: {
+            agentTypeOverrides: { site_builder: { defaultModel: ref("prov-openai", "missing") } },
+          },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_FOUND");
+  });
+
+  it("validates member policy models/defaults and cannot widen past the org/effective set", async () => {
+    const { service } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+      }),
+      orgPolicy: orgPolicy({ allowedModels: [ref("prov-openai", "gpt-a")] }),
+      credentials: [
+        credential({ id: "cred-plat", providerId: "prov-openai" }),
+        byokCredential({ id: "cred-byok-openai", providerId: "prov-openai" }),
+      ],
+    });
+    expect(
+      await codeOf(
+        service.setOrgMemberPolicy({
+          orgId: "org-1",
+          userId: "user-1",
+          body: { defaultModel: ref("prov-openai", "gpt-b") },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+
+    const saved = await service.setOrgMemberPolicy({
+      orgId: "org-1",
+      userId: "user-1",
+      body: {
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+        limits: { monthlyTokens: 500 },
+      },
+      actorId: "user-1",
+    });
+    expect(saved).toMatchObject({
+      orgId: "org-1",
+      userId: "user-1",
+      defaultModel: ref("prov-openai", "gpt-a"),
+      limits: { monthlyTokens: 500 },
+    });
+    expect(await service.getOrgMemberPolicy("org-1", "user-1")).toEqual(saved);
+    expect(await service.getOrgMemberPolicy("org-1", "user-2")).toBeNull();
+  });
+
+  it("creates a platform-org override with expiry, reason, extra model and curated credentials", async () => {
+    const { service } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+      }),
+      credentials: [
+        credential({ id: "cred-plat-openai", providerId: "prov-openai" }),
+        credential({
+          id: "cred-plat-anthropic",
+          providerId: "prov-anthropic",
+          label: "Platform Anthropic",
+        }),
+      ],
+    });
+    const expiresAt = new Date(NOW.getTime() + 86_400_000).toISOString();
+    const saved = await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      body: {
+        defaultModel: ref("prov-anthropic", "claude-a"),
+        allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-anthropic", "claude-a")],
+        credentialIds: ["cred-plat-openai", "cred-plat-anthropic"],
+        limits: { monthlyTokens: 4000 },
+        trialEnd: new Date(NOW.getTime() + 2 * 86_400_000).toISOString(),
+        expiresAt,
+        reason: "pilot customer",
+        alertThresholds: { monthlyTokensPercent: 90 },
+      },
+      actorId: "op-1",
+    });
+    expect(saved).toMatchObject({
+      orgId: "org-1",
+      enabled: true,
+      defaultModel: ref("prov-anthropic", "claude-a"),
+      credentialIds: ["cred-plat-openai", "cred-plat-anthropic"],
+      limits: { monthlyTokens: 4000 },
+      reason: "pilot customer",
+      expiresAt,
+      alertThresholds: { monthlyTokensPercent: 90 },
+    });
+    expect(await service.getPlatformOrgPolicy("org-1")).toEqual(saved);
+
+    // Curated credentials must be platform-funded credentials.
+    expect(
+      await codeOf(
+        service.setPlatformOrgPolicy({
+          orgId: "org-1",
+          body: { credentialIds: ["cred-byok"] },
+          actorId: "op-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_NOT_FOUND");
+
+    // The extra model only becomes effective while the override is active.
+    const effective = await service.getEffectivePolicy({ orgId: "org-1" });
+    expect(effective.override.state).toBe("active");
+    expect(effective.platform.allowedModels.map((entry) => entry.modelId)).toEqual([
+      "claude-a",
+      "gpt-a",
+    ]);
+    expect(effective.platform.defaultModel).toEqual(ref("prov-anthropic", "claude-a"));
+    expect(effective.platform.limits.monthlyTokens).toBe(4000);
+  });
+
+  it("defaults the org policy DTO when no row exists", async () => {
+    const { service } = makeService();
+    expect(await service.getOrgPolicy("org-1")).toMatchObject({
+      orgId: "org-1",
+      defaultModel: null,
+      allowedModels: null,
+      limits: {},
+      allowPlatformFallback: false,
+      updatedBy: null,
+      updatedAt: null,
+    });
+    expect(await service.getPlatformOrgPolicy("org-1")).toBeNull();
+  });
+});
+
+describe("service delegates: selection, composer, usage and admission", () => {
+  const platformSeed = {
+    platformPolicy: platformPolicy({
+      defaultModel: ref("prov-openai", "gpt-a"),
+      allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-anthropic", "claude-a")],
+      limitDefaults: { monthlyTokens: 1000, runTokens: 200 },
+      hardCaps: { monthlyTokens: 5000, runTokens: 2000 },
+    }),
+    credentials: [
+      credential({ id: "cred-plat-openai", providerId: "prov-openai" }),
+      credential({ id: "cred-plat-anthropic", providerId: "prov-anthropic" }),
+    ],
+  };
+
+  it("delegates effective policy and composer eligibility through the service", async () => {
+    const { service } = makeService(platformSeed);
+    const effective = await service.getEffectivePolicy({ orgId: "org-1" });
+    expect(effective.platform.available).toBe(true);
+    expect(effective.byok.available).toBe(false);
+    const eligibility = await service.getComposerEligibility({ orgId: "org-1" });
+    expect(eligibility.defaultModel).toEqual(ref("prov-openai", "gpt-a"));
+    expect(eligibility.fundingPreference).toBe("platform");
+    expect(eligibility.models.map((entry) => entry.model.modelId)).toEqual(["claude-a", "gpt-a"]);
+  });
+
+  it("records usage and summarizes it per credential/user/model/funding", async () => {
+    const { service } = makeService(platformSeed);
+    await service.recordUsage({
+      orgId: "org-1",
+      userId: "user-1",
+      runId: "run-1",
+      taskId: "task-1",
+      credentialId: "cred-plat-openai",
+      providerId: "prov-openai",
+      funding: "platform",
+      model: "gpt-a",
+      tokensIn: 30,
+      tokensOut: 10,
+    });
+    await service.recordUsage({
+      orgId: "org-1",
+      userId: "user-1",
+      credentialId: "cred-plat-openai",
+      providerId: "prov-openai",
+      funding: "platform",
+      model: "gpt-a",
+      tokensIn: 20,
+      tokensOut: 5,
+    });
+    const summary = await service.getUsageSummary({ orgId: "org-1", period: "2026-12" });
+    expect(summary.total).toEqual({ tokensIn: 50, tokensOut: 15, tokensTotal: 65, runs: 2 });
+    expect(summary.byCredential).toEqual([
+      { key: "cred-plat-openai", tokensIn: 50, tokensOut: 15, tokensTotal: 65, runs: 2 },
+    ]);
+    expect(summary.byUser).toEqual([
+      { key: "user-1", tokensIn: 50, tokensOut: 15, tokensTotal: 65, runs: 2 },
+    ]);
+    expect(
+      (await service.listUsage({ orgId: "org-1", period: "2026-12" })).map(
+        (row) => row.tokensTotal,
+      ),
+    ).toEqual([25, 40]);
+  });
+
+  it("checks org, user and per-key monthly caps at admission (second key cannot bypass the org cap)", async () => {
+    const { service } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+      }),
+      orgPolicy: orgPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+        limits: { monthlyTokens: 1050 },
+      }),
+      credentials: [
+        byokCredential({
+          id: "cred-byok-a",
+          providerId: "prov-openai",
+          label: "Key A",
+          limits: { monthlyTokens: 700 },
+          createdAt: new Date(T0.getTime() + 1000),
+        }),
+        byokCredential({
+          id: "cred-byok-b",
+          providerId: "prov-openai",
+          label: "Key B",
+          limits: { monthlyTokens: 700 },
+          createdAt: new Date(T0.getTime() + 2000),
+        }),
+      ],
+      usage: [
+        usageRow({
+          id: "u-a",
+          orgId: "org-1",
+          funding: "tenant",
+          model: "gpt-a",
+          credentialId: "cred-byok-a",
+          providerId: "prov-openai",
+          tokensIn: 400,
+          tokensOut: 200,
+          tokensTotal: 600,
+          period: "2026-12",
+        }),
+        usageRow({
+          id: "u-b",
+          orgId: "org-1",
+          funding: "tenant",
+          model: "gpt-a",
+          credentialId: "cred-byok-b",
+          providerId: "prov-openai",
+          tokensIn: 300,
+          tokensOut: 100,
+          tokensTotal: 400,
+          period: "2026-12",
+        }),
+      ],
+    });
+
+    // Key A alone: 600 + 50 = 650 <= own 700 and org 1000 → allowed.
+    const keyA = await service.evaluateRunAdmission({
+      orgId: "org-1",
+      model: ref("prov-openai", "gpt-a"),
+      credentialId: "cred-byok-a",
+      upcomingTokens: 40,
+    });
+    expect(keyA.admission.ok).toBe(true);
+    expect(keyA.selection.defaultCredentialId).toBe("cred-byok-a");
+    expect(keyA.usage).toEqual({ org: 1000, user: null, credential: 600 });
+
+    // Key B: 400 + 60 = 460 <= own 700 (its key has room), but the org aggregate
+    // 600 + 400 + 60 = 1060 > 1050 → the org cap applies across both keys.
+    const keyB = await service.evaluateRunAdmission({
+      orgId: "org-1",
+      model: ref("prov-openai", "gpt-a"),
+      credentialId: "cred-byok-b",
+      upcomingTokens: 60,
+    });
+    expect(keyB.admission.ok).toBe(false);
+    expect(keyB.admission.violation).toMatchObject({ scope: "org", limit: 1050, used: 1000 });
+    expect(keyB.usage).toEqual({ org: 1000, user: null, credential: 400 });
+  });
+
+  it("assertRunAdmission throws typed LLM_LIMIT_EXCEEDED when a monthly cap is already consumed", async () => {
+    const { service } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+        limitDefaults: { monthlyTokens: 100 },
+      }),
+      credentials: [credential({ id: "cred-plat-openai", providerId: "prov-openai" })],
+      usage: [
+        usageRow({
+          id: "u-full",
+          orgId: "org-1",
+          funding: "platform",
+          model: "gpt-a",
+          credentialId: "cred-plat-openai",
+          providerId: "prov-openai",
+          tokensIn: 100,
+          tokensOut: 0,
+          tokensTotal: 100,
+          period: "2026-12",
+        }),
+      ],
+    });
+    await expect(
+      service.assertRunAdmission({ orgId: "org-1", upcomingTokens: 1 }),
+    ).rejects.toMatchObject({ code: "LLM_LIMIT_EXCEEDED", httpStatus: 429 });
+  });
+});
+
+async function vaultGet(vault: LlmVaultPort, path: string) {
+  return vault.get(path);
+}
+
+async function vaultPut(vault: LlmVaultPort, path: string, apiKey: string) {
+  await vault.put(path, { apiKey });
+}
+
+void credential;
+void platformOrgPolicy;

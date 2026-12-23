@@ -1,12 +1,14 @@
 /**
- * Public native-agent surface for other domains (the eval harness imports the C1 gateway and
- * single-step AI SDK transport here rather than reaching into the internal `adapters/` folder).
+ * Public native-agent surface. The model gateway and single-step AI SDK transport moved to
+ * `domains/llm/runtime` in the LLM RFC; re-exported here so the eval harness keeps one import site
+ * for the native loop's model seam.
  */
-export { createAiSdkTransport } from "./adapters/ai-sdk";
-export { createModelGateway, parseModelSpec } from "./gateway";
+
 export type {
   ModelGateway,
   ModelOutput,
-  ModelProviderName,
+  ModelProviderKind,
+  ModelReference,
   TokenUsage,
-} from "./types";
+} from "../../llm/runtime";
+export { createAiSdkTransport, createModelGateway } from "../../llm/runtime";

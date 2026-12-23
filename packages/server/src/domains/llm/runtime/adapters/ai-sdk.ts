@@ -2,12 +2,10 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { APICallError, generateText, jsonSchema, type ModelMessage, type ToolSet, tool } from "ai";
 import { noteSwallowed } from "../../../../platform/swallowed";
-import { openAiCompatibleBaseUrl } from "../../../ai-generation/llm-env";
 import {
   type CanonicalMessage,
   type CanonicalPart,
   type ModelCallErrorInfo,
-  type ModelProviderName,
   type ModelToolDescriptor,
   type ModelTransport,
   ModelTransportError,
@@ -16,7 +14,11 @@ import {
 } from "../types";
 
 /**
- * AR-C1 provider adapter (C-10): the Vercel AI SDK is used only for the single-step provider call.
+ * Provider adapter: the Vercel AI SDK is used only for the single-step provider call.
+ *
+ * The transport is chosen from the provider row (`providerKind` + `baseUrl`): `openai_compatible`
+ * uses the OpenAI chat-completions shape against the row's base URL; `anthropic` uses the Anthropic
+ * messages shape. No provider base URL or credential comes from the environment.
  *
  * `generateText` is called with `maxRetries: 0` (so the gateway is the only retry layer), with
  * tools that have no `execute` function (so the SDK never runs a tool or a loop) and no custom
@@ -362,19 +364,21 @@ function usageFromApiError(cause: APICallError): unknown {
 
 export type AiSdkFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-/** The AI SDK-backed transport used in production composition; credentials come from the gateway. */
-export function createAiSdkTransport(
-  options: { fetch?: AiSdkFetch; baseURL?: string | null } = {},
-): ModelTransport {
+/**
+ * The AI SDK-backed transport used in production composition. Credentials, provider kind and base
+ * URL all arrive on `TransportInput` from the gateway's resolved credential; the injectable `fetch`
+ * exists for adapter tests only.
+ */
+export function createAiSdkTransport(options: { fetch?: AiSdkFetch } = {}): ModelTransport {
   return {
     async generate(request: TransportInput): Promise<TransportOutput> {
       try {
         const model = createProviderModel(
-          request.provider,
-          request.model,
+          request.providerKind,
+          request.modelId,
           request.apiKey,
+          request.baseUrl,
           options.fetch,
-          options.baseURL,
         );
         return await runAiSdkStep({ model, request });
       } catch (cause) {
@@ -385,20 +389,23 @@ export function createAiSdkTransport(
 }
 
 function createProviderModel(
-  provider: ModelProviderName,
+  providerKind: TransportInput["providerKind"],
   modelId: string,
   apiKey: string,
+  baseUrl: string | null,
   fetchImpl?: AiSdkFetch,
-  baseURLOverride?: string | null,
 ) {
-  if (provider === "openai") {
-    const baseURL = baseURLOverride !== undefined ? baseURLOverride : openAiCompatibleBaseUrl();
+  if (providerKind === "openai_compatible") {
     const client = createOpenAI({
       apiKey,
-      ...(baseURL ? { baseURL } : {}),
+      ...(baseUrl ? { baseURL: baseUrl } : {}),
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
     });
     return client.chat(modelId);
   }
-  return createAnthropic({ apiKey, ...(fetchImpl ? { fetch: fetchImpl } : {}) })(modelId);
+  return createAnthropic({
+    apiKey,
+    ...(baseUrl ? { baseURL: baseUrl } : {}),
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+  })(modelId);
 }

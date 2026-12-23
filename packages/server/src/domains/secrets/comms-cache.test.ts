@@ -18,8 +18,6 @@ function service() {
       putOrgSecret: vi.fn(),
       hasOrgSecret: vi.fn(),
     } as never,
-    createProvider: () => ({}) as never,
-    createProviderForApiKey: () => ({}) as never,
   });
 }
 
