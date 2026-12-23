@@ -2,8 +2,9 @@
 
 **Status:** Implemented on `lane/L85` (not merged).
 **Date:** 2026-12-23 (America/New_York).
-**Baseline:** started at `origin/main @ 0974e10f`, rebased onto `origin/main @ cc0dec88` (which now includes
-the committed locale evaluation, route draft preview and layout-spec validation).
+**Baseline:** started at `origin/main @ 0974e10f`; final branch base is `origin/main @ 421e2694`
+(includes the committed locale evaluation, route draft preview, layout-spec validation and L87 page
+publish/preview).
 **Evaluation:** recorded in the owner checkout's `docs/2026-12-23/EVALUATION-LOCALE-ROUTING.md`
 after the evaluation turn; that file was not part of `origin/main` when this lane started.
 
@@ -86,6 +87,10 @@ after the evaluation turn; that file was not part of `origin/main` when this lan
   the signed preview session remains the only override.
 - The `test-imports-resolve` guard now uses `statSync(..., { throwIfNoEntry: false })` and a 60s test
   timeout; this is a Windows verification repair.
+- L87 integration after rebasing: the signed page-draft preview keeps precedence at its path/locale;
+  published routes use the locale-aware `resolveUrl`; page-address conflict checks resolve the
+  localized address; the agent composer uses the tenant default locale instead of a removed
+  hard-coded constant.
 
 ## Data compatibility note
 
@@ -119,6 +124,8 @@ rewritten.
   on changed paths. The pre-review run at `9396978f` had no assertion failures (1041 files passed,
   7187 tests passed, 131 skipped; two unrelated Vitest worker-startup timeouts, both files passing
   directly).
+- After the final rebase onto `421e2694`, the 20-file L87 + locale integration suite passed (250
+  tests) with the 20-project typecheck.
 - Live lane API check on an isolated temp tenant: `/test` and `/fr-ca/test` resolved to the correct
   locales; `/en-us/test` redirected 301 to `/test`; missing non-default `/fr-ca/only-en` redirected
   302 to `/only-en` under `redirect` and 404 under `not_found`; missing routes 404'd. After changing the

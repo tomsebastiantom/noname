@@ -1,5 +1,6 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import type { AgentAuthoritySummaryDto } from "@noname/contracts";
+import { DEFAULT_CONTENT_LOCALE } from "@noname/documents";
 import { useEffect, useMemo, useState } from "react";
 import type { RegisteredAgent } from "../../../auth/agents";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -18,11 +19,7 @@ import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { isReservedPageAddress, resolvePageAddress } from "../../../data/page-address";
-import {
-  formatRouteLocaleOption,
-  normalizeRoutePathInput,
-  ROUTING_DEFAULT_LOCALE,
-} from "../../../data/routing-entries";
+import { formatRouteLocaleOption, normalizeRoutePathInput } from "../../../data/routing-entries";
 import { listEnabledContentLocales } from "../../../documents/content-entries";
 import { useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
@@ -89,7 +86,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
   );
   const [pageAddress, setPageAddress] = useState(initialSuggestion ?? "");
   const [pageAddressEdited, setPageAddressEdited] = useState(false);
-  const [defaultLocale, setDefaultLocale] = useState(ROUTING_DEFAULT_LOCALE);
+  const [defaultLocale, setDefaultLocale] = useState(DEFAULT_CONTENT_LOCALE);
   const [localeReady, setLocaleReady] = useState(!asksForPageAddress);
   const [localeFailed, setLocaleFailed] = useState(false);
   const [addressState, setAddressState] = useState<
@@ -153,12 +150,12 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
     void listEnabledContentLocales()
       .then(({ defaultLocale: locale }) => {
         if (cancelled) return;
-        setDefaultLocale(locale || ROUTING_DEFAULT_LOCALE);
+        setDefaultLocale(locale || DEFAULT_CONTENT_LOCALE);
         setLocaleReady(true);
       })
       .catch(() => {
         if (cancelled) return;
-        setDefaultLocale(ROUTING_DEFAULT_LOCALE);
+        setDefaultLocale(DEFAULT_CONTENT_LOCALE);
         setLocaleFailed(true);
         setLocaleReady(true);
       });
