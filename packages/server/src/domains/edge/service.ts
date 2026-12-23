@@ -155,12 +155,6 @@ export function createEdgeService(
   return {
     async getSchema(siteId, options: GetSchemaOptions = {}) {
       const surface = surfaceFor(siteId);
-      // Preview environment (PREVIEW-IMPLEMENTATION-PLAN P1–P2): every layout read resolves the
-      // preview rows instead of live ones, so the page the editor sees is the snapshot, not a merge.
-      const layoutSurface = {
-        surface,
-        ...(options.previewEnvironment ? { environment: "preview" as const } : {}),
-      };
       // One settings read per request. Route resolution, the content merge and the login overlay all need it; the
       // service caches, but the request should not depend on that cache for its shape.
       let settingsPromise: Promise<TenantSettingsView> | null = null;
@@ -184,7 +178,18 @@ export function createEdgeService(
         contentRef,
         locale,
         pageKey,
+        previewDraftPage,
       } = await resolvePageRequest(routes, settings, siteId, options);
+      // Preview environment (PREVIEW-IMPLEMENTATION-PLAN P1–P2): every layout read resolves the
+      // preview rows instead of live ones, so the page the editor sees is the snapshot, not a merge. The
+      // signed unpublished page preview always reads its applied live draft row, even when the editor's
+      // other preview axes are set.
+      const layoutSurface = {
+        surface,
+        ...(options.previewEnvironment && !previewDraftPage
+          ? { environment: "preview" as const }
+          : {}),
+      };
       // Admin routes/panels are resolved from the signed-in caller's manifest on the client now; the
       // edge no longer rewrites or resolves admin templates. The org's surface still governs any
       // remaining layout resolve (public/storefront and the admin shell fallback).
@@ -265,6 +270,7 @@ export function createEdgeService(
           locale: locale ?? undefined,
           settings,
           content,
+          ...(previewDraftPage ? { source: "draft" as const } : {}),
           ...(options.previewEnvironment
             ? {
                 preview: {
@@ -637,6 +643,8 @@ interface PageRenderInput {
   contentRef: string | null;
   locale: string | null;
   pageKey: string;
+  /** The signed page draft resolved for this exact request path. */
+  previewDraftPage: boolean;
 }
 
 /**
@@ -655,7 +663,18 @@ async function resolvePageRequest(
   let contentRef = options.contentRef ?? null;
   let locale: string | null = options.locale ?? null;
 
-  if (options.url) {
+  const draftPage =
+    options.previewPageDraft &&
+    options.url &&
+    routePathFromUrl(options.url) === routePathFromUrl(options.previewPageDraft.path)
+      ? options.previewPageDraft
+      : null;
+  if (draftPage) {
+    const requestSettings = await settings();
+    locale = canonicalLocale(locale ?? requestSettings.defaultLocale ?? "en-US") ?? "en-US";
+    template = draftPage.layoutRef || template;
+    contentRef = draftPage.contentRef ?? contentRef;
+  } else if (options.url) {
     const requestSettings = await settings();
     locale = canonicalLocale(locale ?? requestSettings.defaultLocale ?? "en-US") ?? "en-US";
     const route = await routes.resolveByUrl(siteId, options.url, locale);
@@ -667,7 +686,13 @@ async function resolvePageRequest(
     locale = canonicalLocale(locale);
   }
 
-  return { template, contentRef, locale, pageKey: normalizePageKey(options.url, template) };
+  return {
+    template,
+    contentRef,
+    locale,
+    pageKey: normalizePageKey(options.url, template),
+    previewDraftPage: draftPage !== null,
+  };
 }
 
 function toExperienceAttribution(decision: ExperienceDecisionDimensions): ExperienceAttribution {
@@ -766,6 +791,8 @@ async function mergeContentIntoSpec(
   ctx: {
     contentRef: string | null;
     locale?: string;
+    /** Read the working copy of the referenced content (the creator's unpublished page preview). */
+    source?: "draft";
     /** Same per-request read as the route phase — never a second fetch of the same row. */
     settings: () => Promise<TenantSettingsView>;
     content: ContentDocumentService;
@@ -781,7 +808,10 @@ async function mergeContentIntoSpec(
 
   const requestSettings = await ctx.settings();
   const locale = ctx.locale ?? requestSettings.defaultLocale ?? "en-US";
-  const stateModel = await ctx.content.resolve(orgId, parsed.type, parsed.id, locale, ctx.preview);
+  const stateModel = await ctx.content.resolve(orgId, parsed.type, parsed.id, locale, {
+    ...(ctx.preview ?? {}),
+    ...(ctx.source ? { source: ctx.source } : {}),
+  });
   if (!stateModel) return spec;
 
   // Provider credentials live in content data; never merge them into a public spec.

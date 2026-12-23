@@ -110,6 +110,7 @@ function app(
     storage?: Record<string, unknown>;
     draftService?: Record<string, unknown>;
     onReviewRequested?: (event: unknown) => Promise<void>;
+    pagePublishEnabled?: boolean;
   } = {},
 ) {
   const drafts = options.drafts ?? [
@@ -187,6 +188,7 @@ function app(
     taskStorage: storage as never,
     draftService: draftService as never,
     audit,
+    ...(options.pagePublishEnabled ? { pagePublishEnabled: true } : {}),
     ...(options.onReviewRequested ? { onReviewRequested: options.onReviewRequested } : {}),
   });
   routes.onError((error, c) => {
@@ -282,6 +284,8 @@ describe("AR-AA1 grouped run review", () => {
           applyPermission: string;
         }>;
         canApplyAll: boolean;
+        canPublishPage: boolean;
+        canPreviewPage: boolean;
         review: { requested: boolean };
       };
     };
@@ -297,7 +301,62 @@ describe("AR-AA1 grouped run review", () => {
       target: "home",
     });
     expect(body.data.canApplyAll).toBe(true);
+    expect(body.data.canPublishPage).toBe(false);
+    expect(body.data.canPreviewPage).toBe(false);
     expect(body.data.review.requested).toBe(false);
+  });
+
+  it("projects canPublishPage from the run's address, applied drafts and publish permissions", async () => {
+    authState.permissions = [
+      PERMISSIONS.AGENT_MANAGE,
+      PERMISSIONS.LAYOUT_PUBLISH,
+      PERMISSIONS.CONTENT_PUBLISH,
+      PERMISSIONS.PAGE_DRAFT_WRITE,
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+    ];
+    const appliedDrafts = [
+      draft({ id: LAYOUT_DRAFT, kind: "layout", status: "applied", appliedRef: "layout-doc" }),
+      draft({ id: CONTENT_DRAFT, kind: "content", status: "applied", appliedRef: "content-doc" }),
+    ];
+    const pageTask = task({ input: { pageAddress: { path: "/pottery", locale: "en-US" } } });
+    const enabled = app({
+      pagePublishEnabled: true,
+      task: pageTask,
+      drafts: appliedDrafts,
+    });
+    const response = await enabled.routes.request(`/runs/${RUN_ID}/review`);
+    const body = (await response.json()) as {
+      data: { canPublishPage: boolean; canPreviewPage: boolean };
+    };
+    expect(body.data.canPublishPage).toBe(true);
+    expect(body.data.canPreviewPage).toBe(true);
+
+    const disabled = app({ pagePublishEnabled: false, task: pageTask, drafts: appliedDrafts });
+    const disabledResponse = await disabled.routes.request(`/runs/${RUN_ID}/review`);
+    const disabledBody = (await disabledResponse.json()) as {
+      data: { canPublishPage: boolean };
+    };
+    expect(disabledBody.data.canPublishPage).toBe(false);
+
+    authState.permissions = [
+      PERMISSIONS.AGENT_MANAGE,
+      PERMISSIONS.LAYOUT_PUBLISH,
+      PERMISSIONS.PAGE_DRAFT_WRITE,
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+    ];
+    const forbidden = app({
+      pagePublishEnabled: true,
+      task: pageTask,
+      drafts: appliedDrafts,
+    });
+    const forbiddenResponse = await forbidden.routes.request(`/runs/${RUN_ID}/review`);
+    const forbiddenBody = (await forbiddenResponse.json()) as {
+      data: { canPublishPage: boolean; canPreviewPage: boolean };
+    };
+    expect(forbiddenBody.data.canPublishPage).toBe(false);
+    expect(forbiddenBody.data.canPreviewPage).toBe(true);
   });
 
   it("reports validated from the draft applier, not from the permission/diff read", async () => {

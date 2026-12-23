@@ -8,6 +8,7 @@ import {
   adminRouteDtoSchema,
   adminRouteListQuerySchema,
   adminRouteSaveSchema,
+  agentPageAddressSchema,
   BULK_SUBMISSION_MAX,
   commsProviderSchema,
   FORM_PASSWORD_MAX_LENGTH,
@@ -708,6 +709,7 @@ export const adminActionSchemas = {
       registeredAgentId: z.string().min(1),
       prompt: z.string().trim().min(1),
       mode: z.enum(["drafts", "review"]).optional(),
+      pageAddress: agentPageAddressSchema.optional(),
     }),
     description: "Start an orchestrate run as the current human actor",
   },
@@ -751,6 +753,10 @@ export const adminActionSchemas = {
       note: z.string().max(1_000).optional(),
     }),
     description: "Open or update the run's review request for eligible reviewers",
+  },
+  publishAgentPage: {
+    params: z.object({ runId: z.string().min(1) }),
+    description: "Publish an agent-built page: layout and content first, then create the route",
   },
   approveAgentDraft: {
     params: z.object({ draftId: z.string().min(1), runId: z.string().min(1).optional() }),

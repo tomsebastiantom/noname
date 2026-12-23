@@ -16,6 +16,15 @@ export type AgentCreateComposerLabels = AuthorityLineLabels &
     promptLabel: string;
     promptPlaceholder: string;
     promptHint: string;
+    pageAddressLabel: string;
+    pageAddressPlaceholder: string;
+    pageAddressHint: string;
+    pageAddressLanguageLabel: string;
+    pageAddressRequiredLabel: string;
+    pageAddressInvalidLabel: string;
+    pageAddressTakenLabel: string;
+    pageAddressCheckingLabel: string;
+    pageAddressCheckFailedLabel: string;
     quickActionLabel: string;
     siteBuilderPrompt: string;
     modeLabel: string;

@@ -64,6 +64,7 @@ function draft(overrides: Partial<AgentRunReviewDraftDto> = {}): AgentRunReviewD
     status: "draft",
     validated: true,
     summary: "New landing page",
+    appliedRef: null,
     title: "Home",
     locale: "en-US",
     target: "home",

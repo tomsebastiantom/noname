@@ -23,6 +23,7 @@ import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import { resolveRunAuthority } from "../../authority";
 import type { AgentDraftDTO } from "../../draft/ports";
 import type { AgentDraftService } from "../../draft/service";
+import { canPreviewAgentPage, canPublishAgentPage } from "../../page-publish";
 import type { AgentReviewRequestDTO, AgentService, AgentTaskStorage } from "../../ports";
 import type { AgentReviewRequestedHook } from "../../review-notify";
 import { canReviewAgentTask } from "../../task-review-guard";
@@ -55,6 +56,8 @@ export interface AgentReviewRouteDeps {
   }) => Promise<unknown>;
   /** AR-AA-NOTIFY: best-effort reviewer notification after the request row and audit commit. */
   onReviewRequested?: AgentReviewRequestedHook;
+  /** Whether the composition root wired the one-action page publisher. */
+  pagePublishEnabled?: boolean;
 }
 
 function draftOperation(draft: AgentDraftDTO): string {
@@ -145,6 +148,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       status: draft.status,
       validated,
       summary: draft.summary,
+      appliedRef: draft.appliedRef,
       title: optionalField(draft, "title"),
       locale: optionalField(draft, "locale"),
       target: draftTarget(draft),
@@ -260,6 +264,18 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       (draft) => draft.status === "draft" || draft.status === "approved",
     );
     const canApplyAll = applyable.length > 0 && applyable.every((draft) => draft.canApply);
+    const canPublishPage = canPublishAgentPage({
+      task,
+      drafts,
+      permissions: auth.permissions,
+      canReview: reviewer,
+      enabled: deps.pagePublishEnabled === true,
+    });
+    const canPreviewPage = canPreviewAgentPage({
+      task,
+      drafts,
+      permissions: auth.permissions,
+    });
     const open = await taskStorage.findOpenReviewRequest(orgId, task.id);
     return ok(
       c,
@@ -269,6 +285,8 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
           run: { id: task.id, status: task.status },
           drafts,
           canApplyAll,
+          canPublishPage,
+          canPreviewPage,
           review: {
             requested: open !== null,
             requestId: open?.id ?? null,

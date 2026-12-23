@@ -117,6 +117,72 @@ describe("preview session routes", () => {
     });
   });
 
+  it("signs a creator's page draft only with layout draft permission", async () => {
+    const pageDraft = {
+      path: "/community-pottery-studio",
+      layoutRef: "community-pottery-studio",
+      contentRef: null,
+    };
+    requireActorMock.mockResolvedValue({
+      type: "human",
+      userId: "editor-1",
+      permissions: ["content:draft_write", "layout:draft_write"],
+    });
+    const response = await api().request("/api/preview/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ environment: "live", pageDraft }),
+    });
+    expect(response.status).toBe(201);
+    const token = /nn_preview=([^;]+)/.exec(response.headers.get("set-cookie") ?? "")?.[1] ?? "";
+    expect(verifyPreviewSession(token)?.pageDraft).toEqual(pageDraft);
+
+    requireActorMock.mockResolvedValue({
+      type: "human",
+      userId: "editor-1",
+      permissions: ["content:draft_write"],
+    });
+    const denied = await api().request("/api/preview/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ environment: "live", pageDraft }),
+    });
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("reports the page draft in the active session state", async () => {
+    const pageDraft = {
+      path: "/community-pottery-studio",
+      layoutRef: "community-pottery-studio",
+      contentRef: null,
+    };
+    const { token } = signPreviewSession({ orgId: "org-1", environment: "live", pageDraft });
+    const response = await api().request("/api/preview/session", {
+      headers: { cookie: `nn_preview=${token}` },
+    });
+    const body = (await response.json()) as { data: { active: boolean; pageDraft: unknown } };
+    expect(body.data).toMatchObject({ active: true, pageDraft });
+  });
+
+  it("rejects a malformed preview page address", async () => {
+    requireActorMock.mockResolvedValue({
+      type: "human",
+      userId: "editor-1",
+      permissions: ["content:draft_write", "layout:draft_write"],
+    });
+    const response = await api().request("/api/preview/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        environment: "live",
+        pageDraft: { path: "/pottery?x=1", layoutRef: "pottery", contentRef: null },
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
   it("refuses the audience axis without tenant:manage, server-side", async () => {
     requireActorMock
       .mockResolvedValueOnce({ type: "human", userId: "editor-1" })

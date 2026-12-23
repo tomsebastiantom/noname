@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   createAgentTask: vi.fn(),
   applyAgentRunDrafts: vi.fn(),
   requestAgentRunReview: vi.fn(),
+  publishAgentPage: vi.fn(),
   approveAgentDraft: vi.fn(),
   applyAgentDraft: vi.fn(),
   rejectAgentDraft: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock("../../auth/agents", async (importOriginal) => {
     createAgentTask: mocks.createAgentTask,
     applyAgentRunDrafts: mocks.applyAgentRunDrafts,
     requestAgentRunReview: mocks.requestAgentRunReview,
+    publishAgentPage: mocks.publishAgentPage,
     approveAgentDraft: mocks.approveAgentDraft,
     applyAgentDraft: mocks.applyAgentDraft,
     rejectAgentDraft: mocks.rejectAgentDraft,
@@ -103,6 +105,7 @@ function draft(overrides: Record<string, unknown> = {}) {
     status: "draft",
     validated: true,
     summary: "Landing page",
+    appliedRef: null,
     title: "Home",
     locale: "en-US",
     target: "home",
@@ -119,6 +122,8 @@ function review(overrides: Partial<AgentRunReviewDto> = {}): AgentRunReviewDto {
     run: { id: "run-1", status: "completed" },
     drafts: [draft() as never],
     canApplyAll: true,
+    canPublishPage: false,
+    canPreviewPage: false,
     review: {
       requested: false,
       requestId: null,
@@ -210,6 +215,17 @@ function useDefaultWires(): void {
     requestedAt: "2026-12-21T10:00:00.000Z",
     status: "open",
     note: null,
+  });
+  mocks.publishAgentPage.mockResolvedValue({
+    runId: "run-1",
+    path: "/pottery",
+    locale: "en-US",
+    layoutId: "layout-doc",
+    layoutRef: "pottery",
+    contentRef: "product:content-doc",
+    routeId: "route-1",
+    layoutPublished: true,
+    contentPublished: true,
   });
   mocks.approveAgentDraft.mockResolvedValue({});
   mocks.applyAgentDraft.mockResolvedValue({});
@@ -362,6 +378,27 @@ describe("agent composer and start", () => {
     expect(state[ADMIN_STATE.agentCreate.startedRequestReview]).toBe(true);
   });
 
+  it("carries the confirmed page address on the run input", async () => {
+    const { setState } = harness();
+    await agentWorkspaceActions.startAgentRun(
+      {
+        agentType: "site_builder",
+        registeredAgentId: "agent-1",
+        prompt: "Build a landing page for a community pottery studio.",
+        mode: "drafts",
+        pageAddress: { path: "/community-pottery-studio", locale: "en-US" },
+      },
+      setState,
+    );
+
+    expect(mocks.createAgentTask).toHaveBeenCalledWith({
+      type: "orchestrate",
+      prompt: "Build a landing page for a community pottery studio.",
+      registeredAgentId: "agent-1",
+      input: { pageAddress: { path: "/community-pottery-studio", locale: "en-US" } },
+    });
+  });
+
   it("refuses to start without an agent or prompt", async () => {
     const { setState } = harness();
     await expect(agentWorkspaceActions.startAgentRun({ prompt: "x" }, setState)).rejects.toThrow(
@@ -500,6 +537,14 @@ describe("draft review actions", () => {
       draftIds: ["draft-1"],
       note: "Please review",
     });
+    expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
+  });
+
+  it("publishes the run's page and refreshes the run state", async () => {
+    const { state, setState } = harness();
+    await agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, state);
+
+    expect(mocks.publishAgentPage).toHaveBeenCalledWith("run-1");
     expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
   });
 

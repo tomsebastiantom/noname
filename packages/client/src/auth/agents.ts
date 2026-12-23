@@ -5,6 +5,7 @@ import {
   type AgentAuthoritySummaryDto,
   type AgentDraftKind,
   type AgentDraftStatus,
+  type AgentPagePublishResult,
   type AgentPolicies,
   type AgentPolicy,
   type AgentReviewQueueDto,
@@ -315,6 +316,15 @@ export async function requestAgentRunReview(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
     },
+  );
+}
+
+/** Publish one run's applied page drafts as one page: layout + content, then the route. */
+export async function publishAgentPage(runId: string): Promise<AgentPagePublishResult> {
+  return apiFetchDataParsed(
+    agentRouteTable.publishPage.path.replace(":runId", encodeURIComponent(runId)),
+    agentRouteTable.publishPage.response,
+    { method: "POST" },
   );
 }
 

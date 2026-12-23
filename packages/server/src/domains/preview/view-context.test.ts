@@ -25,6 +25,7 @@ function session(overrides: Partial<PreviewSessionClaims> = {}): PreviewSessionC
     audienceKey: null,
     locale: null,
     shareId: null,
+    pageDraft: null,
     exp: Date.now() + 60_000,
     ...overrides,
   };
@@ -75,6 +76,20 @@ describe("preview view context", () => {
     });
     expect(view.audienceKey).toBe("repeat-buyers");
     expect(view.locale).toBe("de-DE");
+  });
+
+  it("carries a signed page draft into the edge options, and only when the session has one", () => {
+    const pageDraft = {
+      path: "/community-pottery-studio",
+      layoutRef: "community-pottery-studio",
+      contentRef: "product:content-1",
+    };
+    const view = resolve({
+      session: session({ environment: "live", pageDraft }),
+    });
+    expect(view.pageDraft).toEqual(pageDraft);
+    expect(previewSchemaOptions(view)).toMatchObject({ previewPageDraft: pageDraft });
+    expect(previewSchemaOptions(resolve())).not.toHaveProperty("previewPageDraft");
   });
 
   it("refuses an audience request from a caller without tenant:manage", () => {

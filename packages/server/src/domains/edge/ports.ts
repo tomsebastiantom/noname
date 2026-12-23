@@ -4,6 +4,7 @@
  * the rest of the server.
  */
 import type { EdgeSchemaResponse } from "@noname/contracts";
+import type { PreviewPageDraft } from "@noname/contracts/edge";
 
 export type {
   EdgeSchemaResponse,
@@ -30,6 +31,11 @@ export interface GetSchemaOptions {
    */
   previewEnvironment?: "preview";
   previewSnapshotId?: string | null;
+  /**
+   * The signed preview session's unpublished page draft. Applied only to an editor request for the
+   * planned path; never set from a public query parameter.
+   */
+  previewPageDraft?: PreviewPageDraft;
   /**
    * The caller's granted permissions (RFC decision 1). When present, the resolved layout and shell are projected so the
    * response only contains what this session may see (`null` layout → the no-access template). Omitted only by callers

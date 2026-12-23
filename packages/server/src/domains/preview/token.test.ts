@@ -72,6 +72,18 @@ describe("preview session signing secret", () => {
     });
   });
 
+  it("round-trips the creator's page draft and keeps old sessions draft-free", () => {
+    const pageDraft = {
+      path: "/community-pottery-studio",
+      layoutRef: "community-pottery-studio",
+      contentRef: "product:content-1",
+    };
+    const { token } = signPreviewSession({ orgId: "org-1", pageDraft });
+    expect(verifyPreviewSession(token)?.pageDraft).toEqual(pageDraft);
+    const plain = signPreviewSession({ orgId: "org-1" });
+    expect(verifyPreviewSession(plain.token)?.pageDraft).toBeNull();
+  });
+
   it("keeps AUTH_SECRET as the fallback when PREVIEW_SESSION_SECRET is absent", () => {
     process.env.NODE_ENV = "production";
     process.env.AUTH_SECRET = "shared-auth-secret";

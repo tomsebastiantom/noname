@@ -1,5 +1,6 @@
 import {
   type PreviewEnvironment,
+  type PreviewPageDraft,
   previewRoutes,
   previewSessionMintedSchema,
 } from "@noname/contracts/edge";
@@ -11,6 +12,8 @@ export type PreviewSessionAxes = {
   snapshotId: string | null;
   audienceKey: string | null;
   locale: string | null;
+  /** The unpublished page draft this session previews (creator-only). */
+  pageDraft?: PreviewPageDraft | null;
 };
 
 /**

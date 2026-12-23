@@ -1,4 +1,4 @@
-import type { PreviewEnvironment } from "@noname/contracts/edge";
+import type { PreviewEnvironment, PreviewPageDraft } from "@noname/contracts/edge";
 import { noteSwallowed } from "../../platform/swallowed";
 import { isAudienceKey } from "../audiences/audience-key";
 import type { PreviewSessionClaims } from "./token";
@@ -25,6 +25,7 @@ export type PreviewViewContext = {
   snapshotId: string | null;
   audienceKey: string | null;
   locale: string | null;
+  pageDraft: PreviewPageDraft | null;
 };
 
 const EMPTY_CONTEXT: PreviewViewContext = {
@@ -32,6 +33,7 @@ const EMPTY_CONTEXT: PreviewViewContext = {
   snapshotId: null,
   audienceKey: null,
   locale: null,
+  pageDraft: null,
 };
 
 /** Canonical BCP-47 form, or null when the tag is not one. `Intl` is the repo's existing authority. */
@@ -69,6 +71,7 @@ export function viewContextFromSession(
     snapshotId: session.snapshotId,
     audienceKey: session.audienceKey,
     locale: session.locale,
+    pageDraft: session.pageDraft,
   };
 }
 
@@ -160,6 +163,7 @@ export function resolvePreviewRequest(input: PreviewRequestInput): PreviewReques
     snapshotId: context.environment === "preview" ? context.snapshotId : null,
     audienceKey,
     locale,
+    pageDraft: context.pageDraft,
     audienceRefused: false,
     localeInvalid,
   };
@@ -174,6 +178,7 @@ export function previewSchemaOptions(view: PreviewRequestView): {
   preview: { audienceKey: string } | null;
   previewEnvironment?: "preview";
   previewSnapshotId?: string | null;
+  previewPageDraft?: PreviewPageDraft;
 } {
   return {
     ...(view.locale ? { locale: view.locale } : {}),
@@ -181,5 +186,6 @@ export function previewSchemaOptions(view: PreviewRequestView): {
     ...(view.environment === "preview"
       ? { previewEnvironment: "preview" as const, previewSnapshotId: view.snapshotId }
       : {}),
+    ...(view.pageDraft ? { previewPageDraft: view.pageDraft } : {}),
   };
 }

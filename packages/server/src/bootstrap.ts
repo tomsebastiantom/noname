@@ -22,7 +22,7 @@ import { mountSignupSurface } from "./composition/signup";
 import { createTraceStoreForServer } from "./composition/trace-store";
 import { deleteZitadelOrg } from "./composition/zitadel-org";
 import type { DomainEventName } from "./domain-events";
-import { createAgentDomain } from "./domains/agent";
+import { createAgentDocumentDeps, createAgentDomain } from "./domains/agent";
 import { createPostgresAgentTaskStorage } from "./domains/agent/adapters/postgres";
 import { createAgentRegistryStorage } from "./domains/agent/adapters/registry-postgres";
 import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
@@ -570,10 +570,9 @@ export async function createApp(): Promise<Hono> {
     // resolved here, once, instead of at module import (audit: provisioning bound env/fs at module scope).
     provisioner: createZitadelAgentProvisioner({ issuer: zitadelIssuer }),
     executor: agentExecutor,
-    layout: docs.service.layout,
     layoutCollabRooms: collab.rooms,
     // F1: apply writes through the same domains the human routes use; the document check is the shared auth rule.
-    content: docs.service.content,
+    ...createAgentDocumentDeps(docs.service),
     runtime: runtime.engine,
     audiences: audiences.service,
     documentAccess: storage,

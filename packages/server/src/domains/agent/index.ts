@@ -27,6 +27,10 @@ import { createAgentDraftAppliers } from "./draft/appliers";
 import { createAgentDraftService } from "./draft/service";
 import { createAgentRoutes } from "./http/api";
 import { createAgentKillSwitchService } from "./kill-switch/service";
+import { type AgentPagePublisherDeps, createAgentPagePublisher } from "./page-publish";
+
+export { createAgentDocumentDeps } from "./page-publish";
+
 import type { AgentProvisionerPort } from "./ports";
 import { createAgentRegistryService } from "./registry-service";
 import type { AgentReviewRequestedHook } from "./review-notify";
@@ -101,6 +105,8 @@ export interface AgentDomainDeps {
   traces?: TraceStore;
   /** AR-AA-NOTIFY: reviewer notification after a committed request-review (composition wires it). */
   onReviewRequested?: AgentReviewRequestedHook;
+  /** The one-action page publisher's document dependencies (optional so non-page deployments still boot). */
+  pagePublish?: AgentPagePublisherDeps;
 }
 
 export function createAgentDomain(deps: AgentDomainDeps) {
@@ -323,6 +329,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     registry,
     registryStorage: registryStorage,
     drafts: draftService,
+    ...(deps.pagePublish ? { pagePublisher: createAgentPagePublisher(deps.pagePublish) } : {}),
     killSwitches: killSwitch,
     identity,
     layoutPatchRevert:

@@ -99,6 +99,27 @@ describe("preview axes and session", () => {
     });
   });
 
+  it("keeps a signed page draft while changing another preview axis", () => {
+    const pageDraft = {
+      path: "/community-pottery-studio",
+      layoutRef: "community-pottery-studio",
+      contentRef: "product:content-1",
+    };
+    const axes = axesFromSession({
+      active: true,
+      environment: "live",
+      snapshotId: null,
+      audienceKey: null,
+      locale: "en-US",
+      pageDraft,
+    });
+    expect(axes.pageDraft).toEqual(pageDraft);
+    expect(sessionInput({ ...axes, locale: "fr-FR" })).toMatchObject({
+      locale: "fr-FR",
+      pageDraft,
+    });
+  });
+
   it("offers the audience, revision and changeset choices without inventing values", () => {
     expect(audienceOptions(["zeta", "alpha"], labels)).toEqual([
       { value: "", label: "All visitors" },

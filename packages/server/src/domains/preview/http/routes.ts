@@ -1,4 +1,4 @@
-import { PERMISSIONS } from "@noname/auth";
+import { hasPermission, PERMISSIONS } from "@noname/auth";
 import {
   previewCommentDtoSchema,
   previewCommentInputSchema,
@@ -201,6 +201,14 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
     if (body.locale && !locale) return error(c, "Invalid preview locale", 400);
     const snapshotId = canonicalSnapshotId(body.snapshotId);
     if (body.snapshotId && !snapshotId) return error(c, "Invalid preview snapshot", 400);
+    if (body.pageDraft) {
+      if (!hasPermission(actor.permissions, PERMISSIONS.LAYOUT_DRAFT_WRITE)) {
+        return error(c, "Previewing a page draft requires layout draft permission", 403);
+      }
+      if (!/^\/[^\s?#\\]*$/.test(body.pageDraft.path)) {
+        return error(c, "Invalid preview page address", 400);
+      }
+    }
 
     const { token, expiresAt } = signPreviewSession({
       orgId,
@@ -208,6 +216,13 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
       snapshotId,
       audienceKey,
       locale,
+      pageDraft: body.pageDraft
+        ? {
+            path: body.pageDraft.path,
+            layoutRef: body.pageDraft.layoutRef,
+            contentRef: body.pageDraft.contentRef ?? null,
+          }
+        : null,
     });
     setPreviewCookie(c, token, PREVIEW_SESSION_TTL_MS / 1000);
     return created(
@@ -251,6 +266,7 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
             audienceKey: session.audienceKey,
             locale: session.locale,
             shareId: session.shareId,
+            pageDraft: session.pageDraft,
             expiresAt: new Date(session.exp).toISOString(),
           }
         : { active: false };

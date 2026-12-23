@@ -1,5 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { PreviewEnvironment } from "@noname/contracts/edge";
+import {
+  type PreviewEnvironment,
+  type PreviewPageDraft,
+  previewPageDraftSchema,
+} from "@noname/contracts/edge";
 import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
 
@@ -37,6 +41,8 @@ export interface PreviewSessionClaims {
    * is bounded by the cookie's own short TTL (see `REVIEW_SHARE_SESSION_TTL_MS`).
    */
   shareId: string | null;
+  /** The unpublished page draft this session previews (creator-only), or null for an ordinary preview. */
+  pageDraft: PreviewPageDraft | null;
   exp: number;
 }
 
@@ -161,6 +167,7 @@ export function signPreviewSession(
     audienceKey?: string | null;
     locale?: string | null;
     shareId?: string | null;
+    pageDraft?: PreviewPageDraft | null;
   },
   now = Date.now(),
   ttlMs = PREVIEW_SESSION_TTL_MS,
@@ -173,6 +180,7 @@ export function signPreviewSession(
     audienceKey: payload.audienceKey ?? null,
     locale: payload.locale ?? null,
     shareId: payload.shareId ?? null,
+    pageDraft: payload.pageDraft ?? null,
     exp,
   });
   return { token, expiresAt: new Date(exp) };
@@ -188,7 +196,17 @@ export function verifyPreviewSession(token: string, now = Date.now()): PreviewSe
   const audienceKey = nullableString(payload.audienceKey);
   const locale = nullableString(payload.locale);
   const shareId = nullableString(payload.shareId);
+  const pageDraft =
+    payload.pageDraft === undefined || payload.pageDraft === null
+      ? { ok: true as const, value: null }
+      : (() => {
+          const parsed = previewPageDraftSchema.safeParse(payload.pageDraft);
+          return parsed.success
+            ? { ok: true as const, value: parsed.data }
+            : { ok: false as const };
+        })();
   if (!snapshotId.ok || !audienceKey.ok || !locale.ok || !shareId.ok) return null;
+  if (!pageDraft.ok) return null;
   if (typeof payload.exp !== "number" || payload.exp < now) return null;
   return {
     orgId: payload.orgId,
@@ -197,6 +215,7 @@ export function verifyPreviewSession(token: string, now = Date.now()): PreviewSe
     audienceKey: audienceKey.value,
     locale: locale.value,
     shareId: shareId.value,
+    pageDraft: pageDraft.value,
     exp: payload.exp,
   };
 }

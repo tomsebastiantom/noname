@@ -117,6 +117,7 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
       "loadAgentReviewQueue",
       "applyAgentRunDrafts",
       "requestAgentRunReview",
+      "publishAgentPage",
       "approveAgentDraft",
       "applyAgentDraft",
       "rejectAgentDraft",

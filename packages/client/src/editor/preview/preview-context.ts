@@ -1,5 +1,6 @@
 import type {
   PreviewEnvironment,
+  PreviewPageDraft,
   ReviewShareState,
   ReviewShareStatus,
 } from "@noname/contracts/edge";
@@ -21,6 +22,8 @@ export type PreviewAxes = {
   snapshotId: string | null;
   audienceKey: string | null;
   locale: string | null;
+  /** A signed unpublished page draft; preserved across axis changes in the editor toolbar. */
+  pageDraft?: PreviewPageDraft | null;
 };
 
 export type PreviewSessionState = {
@@ -30,6 +33,7 @@ export type PreviewSessionState = {
   audienceKey?: string | null;
   locale?: string | null;
   shareId?: string | null;
+  pageDraft?: PreviewPageDraft | null;
 };
 
 /**
@@ -81,6 +85,7 @@ export function axesFromSession(state: PreviewSessionState | null): PreviewAxes 
     snapshotId: state.snapshotId ?? null,
     audienceKey: state.audienceKey ?? null,
     locale: state.locale ?? null,
+    ...(state.pageDraft ? { pageDraft: state.pageDraft } : {}),
   };
 }
 
@@ -91,6 +96,7 @@ export function sessionInput(axes: PreviewAxes): PreviewAxes {
     snapshotId: axes.snapshotId || null,
     audienceKey: axes.audienceKey || null,
     locale: axes.locale || null,
+    ...(axes.pageDraft ? { pageDraft: axes.pageDraft } : {}),
   };
 }
 

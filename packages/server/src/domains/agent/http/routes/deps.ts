@@ -3,6 +3,7 @@ import type { TraceStore } from "../../../traces";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentDraftService } from "../../draft/service";
 import type { AgentKillSwitchService } from "../../kill-switch/service";
+import type { AgentPagePublisher } from "../../page-publish";
 import type { AgentService, AgentTaskStorage } from "../../ports";
 import type { AgentRegistryService } from "../../registry-service";
 import type { LayoutPatchRevertDeps } from "../../revert-layout-patch";
@@ -31,6 +32,8 @@ export interface AgentRouteDeps {
   traces?: TraceStore;
   /** F1: the review/apply surface. */
   drafts?: AgentDraftService;
+  /** One-action page publication from the run's applied layout/content drafts. */
+  pagePublisher?: AgentPagePublisher;
   /**
    * Evidence audit sink for approval decisions and draft review/apply attribution. Optional in
    * tests; the route stays functional without it (the row is the system of record).

@@ -5,7 +5,8 @@ import type {
   AgentRunReviewDto,
   AgentTaskDto,
 } from "@noname/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { agentPageAddressSchema } from "@noname/contracts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseOrchestrateOutput } from "../../../auth/agents";
 import { EffectApprovalCard } from "../../../components/agents/effect-approval-card";
 import { guardedApprovalRequests } from "../../../components/agents/effect-approval-model";
@@ -24,6 +25,10 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { resolvePageAddress } from "../../../data/page-address";
+import { savePreviewSession } from "../../../data/preview-session";
+import { formatRouteLocaleOption, routePreviewHref } from "../../../data/routing-entries";
+import { formatApiError } from "../../../lib/api";
 import { useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AgentDraftReview } from "./AgentDraftReview";
@@ -76,6 +81,12 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
   const [decidingKey, setDecidingKey] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
   const [autoReviewError, setAutoReviewError] = useState<string | null>(null);
+  const [publishingPage, setPublishingPage] = useState(false);
+  const [previewingPage, setPreviewingPage] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [pageRouteState, setPageRouteState] = useState<
+    "idle" | "checking" | "free" | "live" | "taken" | "error"
+  >("idle");
   const autoReviewRequestedRef = useRef(false);
   const { submit, error: submitError, success } = catalog;
 
@@ -91,6 +102,28 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
 
   const reviewableDrafts = (review?.drafts ?? []).filter(isDraftActionable);
   const drafts = review?.drafts ?? [];
+  const parsedPageAddress = task ? agentPageAddressSchema.safeParse(task.input?.pageAddress) : null;
+  const pageAddress = parsedPageAddress?.success ? parsedPageAddress.data : null;
+  const pageAddressPath = pageAddress?.path ?? null;
+  const pageAddressLocale = pageAddress?.locale ?? null;
+  const pageDrafts = drafts.filter(
+    (draft) => (draft.kind === "layout" || draft.kind === "content") && draft.status !== "rejected",
+  );
+  const pageLayoutDraft = pageDrafts.find((draft) => draft.kind === "layout");
+  const pageLayoutRef = pageLayoutDraft?.target ?? null;
+  const pageContentDraft = pageDrafts.find((draft) => draft.kind === "content");
+  const previewContentRef =
+    pageContentDraft?.target && pageContentDraft.appliedRef
+      ? `${pageContentDraft.target}:${pageContentDraft.appliedRef}`
+      : null;
+  const pageDraftsPending = pageDrafts.some((draft) => draft.status !== "applied");
+  const pageStructureReady =
+    pageLayoutDraft !== undefined &&
+    pageDrafts.filter((draft) => draft.kind === "layout").length === 1 &&
+    pageDrafts.filter((draft) => draft.kind === "content").length <= 1 &&
+    drafts.every(
+      (draft) => draft.status === "rejected" || draft.kind === "layout" || draft.kind === "content",
+    );
   const guarded = guardedApprovalRequests(approvals);
   const runSettled =
     status === "completed" || status === "failed" || status === "approved" || status === "rejected";
@@ -133,6 +166,30 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
       });
   }, [requestReviewOnLoad, review, runId, runSettled]);
 
+  const checkPageRoute = useCallback(() => {
+    if (!pageAddressPath || !pageAddressLocale) {
+      setPageRouteState("idle");
+      return;
+    }
+    let cancelled = false;
+    setPageRouteState("checking");
+    void resolvePageAddress(pageAddressPath, pageAddressLocale)
+      .then((route) => {
+        if (cancelled) return;
+        if (!route) setPageRouteState("free");
+        else if (pageLayoutRef && route.layoutRef === pageLayoutRef) setPageRouteState("live");
+        else setPageRouteState("taken");
+      })
+      .catch(() => {
+        if (!cancelled) setPageRouteState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pageAddressLocale, pageAddressPath, pageLayoutRef]);
+
+  useEffect(() => checkPageRoute(), [checkPageRoute]);
+
   const runAction = (
     action: Parameters<typeof submit>[0]["action"],
     params: Record<string, unknown>,
@@ -153,6 +210,50 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
       },
       props.requestReviewDoneMessage,
     );
+  };
+
+  const publishPage = () => {
+    setPublishingPage(true);
+    catalog.reset();
+    void catalog
+      .submit({
+        action: "publishAgentPage",
+        params: { runId },
+        successMessage: props.pagePublishDoneMessage,
+      })
+      .finally(() => {
+        setPublishingPage(false);
+        checkPageRoute();
+      });
+  };
+
+  const openPagePreview = () => {
+    if (!pageAddress || !pageLayoutRef) return;
+    setPreviewError(null);
+    setPreviewingPage(true);
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    void savePreviewSession({
+      environment: "live",
+      snapshotId: null,
+      audienceKey: null,
+      locale: pageAddress.locale,
+      pageDraft: {
+        path: pageAddress.path,
+        layoutRef: pageLayoutRef,
+        contentRef: previewContentRef,
+      },
+    })
+      .then(() => {
+        const href = routePreviewHref(pageAddress.path);
+        if (tab) tab.location.href = href;
+        else window.location.assign(href);
+      })
+      .catch((error: unknown) => {
+        tab?.close();
+        setPreviewError(formatApiError(error, props.pagePreviewFailedLabel));
+      })
+      .finally(() => setPreviewingPage(false));
   };
 
   const decideApproval = (request: AgentApprovalRequestDto, input: AgentApprovalDecisionInput) => {
@@ -180,6 +281,40 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
   const output = task ? parseOrchestrateOutput(task.output) : null;
   const timelineSteps = output?.steps ?? [];
   const timelineHasContent = timelineSteps.length > 0 || drafts.length > 0;
+  const pageHint =
+    task && pageAddress && review
+      ? task.status !== "completed"
+        ? props.pageRunPendingHint
+        : pageDraftsPending
+          ? props.pageApplyHint
+          : pageRouteState === "taken"
+            ? props.pageAddressConflictLabel
+            : pageRouteState === "error"
+              ? props.pageCheckFailedLabel
+              : !pageStructureReady
+                ? props.pageNotReadyHint
+                : !review.canPublishPage
+                  ? props.pagePermissionHint
+                  : pageRouteState === "live"
+                    ? null
+                    : props.pagePublishHint
+      : null;
+  const pageCanPublish = Boolean(
+    pageAddress &&
+      review?.canPublishPage &&
+      pageStructureReady &&
+      !pageDraftsPending &&
+      pageRouteState !== "checking" &&
+      pageRouteState !== "live" &&
+      pageRouteState !== "taken",
+  );
+  const pageCanPreview = Boolean(
+    pageAddress &&
+      review?.canPreviewPage &&
+      pageStructureReady &&
+      !pageDraftsPending &&
+      pageLayoutRef,
+  );
 
   return (
     <div className="max-w-5xl space-y-6">
@@ -335,6 +470,84 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
           ) : null}
         </CardContent>
       </Card>
+
+      {task && pageAddress && review ? (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <CardTitle className="text-base">{props.pageTitle}</CardTitle>
+                <CardDescription>{props.pageDescription}</CardDescription>
+              </div>
+              <Badge variant={pageRouteState === "live" ? "default" : "secondary"}>
+                {pageRouteState === "live" ? props.pageLiveLabel : props.pageNotPublicLabel}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            <dl className="grid gap-2 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-muted-foreground">{props.pageAddressLabel}</dt>
+                <dd className="break-all font-mono">{pageAddress.path}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">{props.pageLanguageLabel}</dt>
+                <dd>{formatRouteLocaleOption(pageAddress.locale)}</dd>
+              </div>
+            </dl>
+            {pageDrafts.length > 0 ? (
+              <div className="space-y-1">
+                <p className="font-medium">{props.pageChecklistTitle}</p>
+                <ul className="space-y-1">
+                  {pageDrafts.map((draft) => (
+                    <li key={draft.id} className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline">{draftKindLabel(draft.kind, props)}</Badge>
+                      <span>{draft.title ?? draft.summary}</span>
+                      <Badge variant={draft.status === "applied" ? "secondary" : "outline"}>
+                        {draft.status === "applied"
+                          ? props.pageDraftAppliedLabel
+                          : props.pageDraftPendingLabel}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {pageHint ? (
+              <Alert>
+                <AlertDescription>{pageHint}</AlertDescription>
+              </Alert>
+            ) : null}
+            {previewError ? (
+              <Alert variant="destructive">
+                <AlertDescription>{previewError}</AlertDescription>
+              </Alert>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!pageCanPreview || previewingPage || catalog.pending}
+                onClick={openPagePreview}
+              >
+                {previewingPage ? props.pagePreviewingLabel : props.pagePreviewLabel}
+              </Button>
+              <Button
+                type="button"
+                disabled={!pageCanPublish || catalog.pending}
+                onClick={publishPage}
+              >
+                {publishingPage ? props.pagePublishingLabel : props.pagePublishLabel}
+              </Button>
+              {pageRouteState === "live" ? (
+                <Button asChild variant="outline" size="sm">
+                  <a href={pageAddress.path}>{props.pageViewLabel}</a>
+                </Button>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>

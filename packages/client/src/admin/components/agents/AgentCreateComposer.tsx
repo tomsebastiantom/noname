@@ -17,10 +17,18 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { isReservedPageAddress, resolvePageAddress } from "../../../data/page-address";
+import {
+  formatRouteLocaleOption,
+  normalizeRoutePathInput,
+  ROUTING_DEFAULT_LOCALE,
+} from "../../../data/routing-entries";
+import { listEnabledContentLocales } from "../../../documents/content-entries";
 import { useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import type { AgentCreateComposerLabels } from "./agent-create-labels";
 import { authorityLine, draftKindLabelFor, startBlockReason } from "./agent-workspace-model";
+import { suggestPageAddress } from "./page-address-suggestion";
 
 function queryValue(search: string, key: string): string | null {
   const value = new URLSearchParams(search).get(key);
@@ -71,6 +79,51 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
 
   const [prompt, setPrompt] = useState(initialPrompt);
   const [mode, setMode] = useState<"drafts" | "review">("drafts");
+  const asksForPageAddress = agentType === "site_builder";
+  const initialSuggestion = useMemo(
+    () =>
+      asksForPageAddress
+        ? suggestPageAddress(initialPrompt, { isReserved: isReservedPageAddress })
+        : null,
+    [asksForPageAddress, initialPrompt],
+  );
+  const [pageAddress, setPageAddress] = useState(initialSuggestion ?? "");
+  const [pageAddressEdited, setPageAddressEdited] = useState(false);
+  const [defaultLocale, setDefaultLocale] = useState(ROUTING_DEFAULT_LOCALE);
+  const [localeReady, setLocaleReady] = useState(!asksForPageAddress);
+  const [localeFailed, setLocaleFailed] = useState(false);
+  const [addressState, setAddressState] = useState<
+    "idle" | "checking" | "available" | "taken" | "error"
+  >("idle");
+  const host = typeof window === "undefined" ? "" : window.location.host;
+  const normalizedPageAddress = useMemo(
+    () => (asksForPageAddress ? normalizeRoutePathInput(pageAddress) : null),
+    [asksForPageAddress, pageAddress],
+  );
+  const pageAddressShapeError = !asksForPageAddress
+    ? null
+    : pageAddress.trim() === ""
+      ? props.pageAddressRequiredLabel
+      : normalizedPageAddress === null || isReservedPageAddress(normalizedPageAddress)
+        ? props.pageAddressInvalidLabel
+        : null;
+  const pageAddressMessage =
+    pageAddressShapeError ??
+    (asksForPageAddress && localeFailed
+      ? props.pageAddressCheckFailedLabel
+      : asksForPageAddress && normalizedPageAddress
+        ? addressState === "taken"
+          ? props.pageAddressTakenLabel
+          : addressState === "error"
+            ? props.pageAddressCheckFailedLabel
+            : null
+        : null);
+  const pageAddressReady =
+    !asksForPageAddress ||
+    (pageAddressShapeError === null &&
+      !localeFailed &&
+      addressState === "available" &&
+      normalizedPageAddress !== null);
 
   useEffect(() => {
     if (!startedRunId) return;
@@ -81,6 +134,75 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
       }`,
     );
   }, [startedRunId, startedRequestReview, set]);
+
+  // A suggestion follows the prompt until the person edits the address themselves. The suggestion is
+  // deterministic; the user-confirmed value is what the run receives.
+  useEffect(() => {
+    if (!asksForPageAddress || pageAddressEdited) return;
+    setPageAddress(suggestPageAddress(prompt, { isReserved: isReservedPageAddress }) ?? "");
+  }, [asksForPageAddress, pageAddressEdited, prompt]);
+
+  useEffect(() => {
+    if (!asksForPageAddress) {
+      setLocaleReady(true);
+      return;
+    }
+    let cancelled = false;
+    setLocaleFailed(false);
+    setLocaleReady(false);
+    void listEnabledContentLocales()
+      .then(({ defaultLocale: locale }) => {
+        if (cancelled) return;
+        setDefaultLocale(locale || ROUTING_DEFAULT_LOCALE);
+        setLocaleReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setDefaultLocale(ROUTING_DEFAULT_LOCALE);
+        setLocaleFailed(true);
+        setLocaleReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [asksForPageAddress]);
+
+  // Availability is a deterministic read of the live route resolver. The server repeats the check when a
+  // route is created, so this only tells the person early; it is never the authority for the stored path.
+  useEffect(() => {
+    if (
+      !asksForPageAddress ||
+      pageAddressShapeError !== null ||
+      normalizedPageAddress === null ||
+      !localeReady ||
+      localeFailed
+    ) {
+      setAddressState("idle");
+      return;
+    }
+    let cancelled = false;
+    setAddressState("checking");
+    const timer = window.setTimeout(() => {
+      void resolvePageAddress(normalizedPageAddress, defaultLocale)
+        .then((route) => {
+          if (!cancelled) setAddressState(route ? "taken" : "available");
+        })
+        .catch(() => {
+          if (!cancelled) setAddressState("error");
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    asksForPageAddress,
+    defaultLocale,
+    localeFailed,
+    localeReady,
+    normalizedPageAddress,
+    pageAddressShapeError,
+  ]);
 
   const startReason = startBlockReason(loading ? "loading" : blockCode, serverReason, props);
   const agentMissing = !loading && blockCode === "none" && !agent;
@@ -98,6 +220,14 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
   const cannot = (authority?.cannot ?? []).filter((entry) => entry.kind !== "start");
   const start = () => {
     if (!agent) return;
+    if (
+      asksForPageAddress &&
+      (normalizedPageAddress === null ||
+        pageAddressShapeError !== null ||
+        addressState !== "available")
+    ) {
+      return;
+    }
     catalog.reset();
     void catalog.submit({
       action: "startAgentRun",
@@ -106,6 +236,9 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
         registeredAgentId: agent.id,
         prompt: prompt.trim(),
         mode,
+        ...(asksForPageAddress && normalizedPageAddress
+          ? { pageAddress: { path: normalizedPageAddress, locale: defaultLocale } }
+          : {}),
       },
     });
   };
@@ -212,6 +345,46 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
             ) : null}
           </div>
 
+          {asksForPageAddress ? (
+            <div className="space-y-2">
+              <Label htmlFor="agent-create-page-address">{props.pageAddressLabel}</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-muted-foreground">{host}</span>
+                <Input
+                  id="agent-create-page-address"
+                  value={pageAddress}
+                  placeholder={props.pageAddressPlaceholder}
+                  className="min-w-0 flex-1"
+                  aria-invalid={pageAddressShapeError !== null}
+                  aria-describedby="agent-create-page-address-hint"
+                  onChange={(event) => {
+                    setPageAddressEdited(true);
+                    setPageAddress(event.target.value);
+                  }}
+                  onBlur={() => {
+                    const normalized = normalizeRoutePathInput(pageAddress);
+                    if (normalized) setPageAddress(normalized);
+                  }}
+                />
+              </div>
+              <p id="agent-create-page-address-hint" className="text-xs text-muted-foreground">
+                {props.pageAddressHint}
+              </p>
+              {localeReady && !localeFailed ? (
+                <p className="text-xs text-muted-foreground">
+                  {props.pageAddressLanguageLabel}: {formatRouteLocaleOption(defaultLocale)}
+                </p>
+              ) : null}
+              {pageAddressMessage ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {pageAddressMessage}
+                </p>
+              ) : addressState === "checking" ? (
+                <p className="text-xs text-muted-foreground">{props.pageAddressCheckingLabel}</p>
+              ) : null}
+            </div>
+          ) : null}
+
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">{props.modeLabel}</legend>
             <label className="flex items-start gap-2 text-sm">
@@ -263,7 +436,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
           <div className="flex flex-wrap items-center gap-3">
             <Button
               type="button"
-              disabled={!canStart || promptMissing || catalog.pending}
+              disabled={!canStart || promptMissing || !pageAddressReady || catalog.pending}
               onClick={start}
             >
               {catalog.pending ? props.startingLabel : props.startLabel}

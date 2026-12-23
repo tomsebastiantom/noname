@@ -31,6 +31,9 @@ const hoisted = vi.hoisted(() => ({
   execute: vi.fn(async () => undefined),
   set: vi.fn(),
   navigateApp: vi.fn(),
+  resolvePageAddress: vi.fn(),
+  listEnabledContentLocales: vi.fn(),
+  savePreviewSession: vi.fn(),
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -55,6 +58,20 @@ vi.mock("../../../platform/admin-manifest", () => ({
 
 vi.mock("../../../platform/app-navigation", () => ({
   navigateApp: hoisted.navigateApp,
+}));
+
+vi.mock("../../../data/page-address", () => ({
+  isReservedPageAddress: (path: string) =>
+    path === "/admin" || path === "/login" || path === "/api" || path.startsWith("/api/"),
+  resolvePageAddress: (...args: unknown[]) => hoisted.resolvePageAddress(...args),
+}));
+
+vi.mock("../../../documents/content-entries", () => ({
+  listEnabledContentLocales: () => hoisted.listEnabledContentLocales(),
+}));
+
+vi.mock("../../../data/preview-session", () => ({
+  savePreviewSession: (...args: unknown[]) => hoisted.savePreviewSession(...args),
 }));
 
 function specProps(spec: unknown, type: string): Record<string, unknown> {
@@ -123,6 +140,7 @@ function draft(overrides: Partial<Draft> = {}): Draft {
     status: "draft",
     validated: true,
     summary: "Landing page",
+    appliedRef: null,
     title: "Home",
     locale: "en-US",
     target: "home",
@@ -146,6 +164,8 @@ function review(overrides: Partial<AgentRunReviewDto> = {}): AgentRunReviewDto {
     run: { id: "run-1", status: "completed" },
     drafts: [draft()],
     canApplyAll: true,
+    canPublishPage: false,
+    canPreviewPage: false,
     review: {
       requested: false,
       requestId: null,
@@ -214,6 +234,24 @@ async function click(name: string): Promise<void> {
   });
 }
 
+async function setInputValue(input: HTMLInputElement, value: string): Promise<void> {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error("timed out waiting for the composer");
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 20));
+    });
+  }
+}
+
 function baseState(): Record<string, unknown> {
   return {
     [ADMIN_STATE.agentRun.task]: TASK,
@@ -233,6 +271,15 @@ beforeEach(() => {
   hoisted.execute.mockClear();
   hoisted.set.mockClear();
   hoisted.navigateApp.mockClear();
+  hoisted.resolvePageAddress.mockReset();
+  hoisted.resolvePageAddress.mockResolvedValue(null);
+  hoisted.listEnabledContentLocales.mockReset();
+  hoisted.listEnabledContentLocales.mockResolvedValue({
+    locales: ["en-US"],
+    defaultLocale: "en-US",
+  });
+  hoisted.savePreviewSession.mockReset();
+  hoisted.savePreviewSession.mockResolvedValue(undefined);
   window.history.replaceState({}, "", "/admin/agents/runs/run-1");
   container = document.createElement("div");
   document.body.append(container);
@@ -338,7 +385,7 @@ describe("deep-link agent composer", () => {
     };
   }
 
-  it("prefills the editable prompt from the deep link and has no per-tool checkboxes", () => {
+  it("prefills the editable prompt from the deep link and has no per-tool checkboxes", async () => {
     window.history.replaceState(
       {},
       "",
@@ -348,14 +395,17 @@ describe("deep-link agent composer", () => {
     render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
 
     const input = container.querySelector("#agent-create-prompt") as HTMLInputElement;
+    const address = container.querySelector("#agent-create-page-address") as HTMLInputElement;
     expect(input.value).toBe("Build a landing page for a yoga studio.");
+    expect(address.value).toBe("/yoga-studio");
     expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
     expect(container.textContent).not.toMatch(/generateLayoutDraft|patchLayoutDraft|nango_trigger/);
     expect(container.textContent).toContain("can read + propose drafts");
+    await waitFor(() => !button("Start run").disabled);
     expect(button("Start run").disabled).toBe(false);
   });
 
-  it("disables start with the server reason when no proposal is permitted", () => {
+  it("disables start with the server reason when no proposal is permitted", async () => {
     window.history.replaceState({}, "", "/admin/agents/create?agentType=site_builder");
     composerState({
       [ADMIN_STATE.agentCreate.authority]: {
@@ -373,6 +423,7 @@ describe("deep-link agent composer", () => {
         "none of this agent's tools are within your permissions",
     });
     render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+    await waitFor(() => container.textContent?.includes("English") ?? false);
 
     expect(button("Start run").disabled).toBe(true);
     expect(container.textContent).toContain(
@@ -384,10 +435,11 @@ describe("deep-link agent composer", () => {
     window.history.replaceState(
       {},
       "",
-      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page.",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+yoga+studio.",
     );
     composerState();
     render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+    await waitFor(() => !button("Start run").disabled);
 
     const reviewMode = Array.from(container.querySelectorAll('input[type="radio"]')).find(
       (input) => (input as HTMLInputElement).value === "review",
@@ -402,10 +454,90 @@ describe("deep-link agent composer", () => {
       params: {
         agentType: "site_builder",
         registeredAgentId: "agent-1",
-        prompt: "Build a landing page.",
+        prompt: "Build a landing page for a yoga studio.",
         mode: "review",
+        pageAddress: { path: "/yoga-studio", locale: "en-US" },
       },
     });
+  });
+
+  it("shows a taken address and keeps start disabled", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+yoga+studio.",
+    );
+    hoisted.resolvePageAddress.mockResolvedValue({
+      routeId: "route-1",
+      path: "/yoga-studio",
+      locale: "en-US",
+      layoutRef: "home",
+      contentRef: null,
+    });
+    composerState();
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+
+    await waitFor(() => container.textContent?.includes("already has a page") ?? false);
+    expect(button("Start run").disabled).toBe(true);
+    expect(hoisted.resolvePageAddress).toHaveBeenCalledWith("/yoga-studio", "en-US");
+  });
+
+  it("lets the person override the suggestion and sends the canonical path", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+community+pottery+studio.",
+    );
+    composerState();
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+
+    const address = container.querySelector("#agent-create-page-address") as HTMLInputElement;
+    expect(address.value).toBe("/community-pottery-studio");
+    await setInputValue(address, "pottery-studio");
+    await waitFor(() => !button("Start run").disabled);
+    await click("Start run");
+
+    expect(hoisted.execute).toHaveBeenLastCalledWith({
+      action: "startAgentRun",
+      params: {
+        agentType: "site_builder",
+        registeredAgentId: "agent-1",
+        prompt: "Build a landing page for a community pottery studio.",
+        mode: "drafts",
+        pageAddress: { path: "/pottery-studio", locale: "en-US" },
+      },
+    });
+  });
+
+  it("reports an invalid address and keeps start disabled", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+community+pottery+studio.",
+    );
+    composerState();
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+
+    const address = container.querySelector("#agent-create-page-address") as HTMLInputElement;
+    await setInputValue(address, "community pottery");
+
+    expect(container.textContent).toContain("no spaces, query strings or fragments");
+    expect(button("Start run").disabled).toBe(true);
+  });
+
+  it("keeps start disabled when the tenant locale cannot be loaded", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+yoga+studio.",
+    );
+    hoisted.listEnabledContentLocales.mockRejectedValue(new Error("settings unavailable"));
+    composerState();
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+
+    await waitFor(() => container.textContent?.includes("Could not check that address") ?? false);
+    expect(button("Start run").disabled).toBe(true);
+    expect(hoisted.resolvePageAddress).not.toHaveBeenCalled();
   });
 
   it("navigates to the run workspace on start and carries the review mode in the URL", async () => {
@@ -724,6 +856,107 @@ describe("agent run workspace", () => {
       action: "requestAgentRunReview",
       params: { runId: "run-1", draftIds: ["draft-1"] },
     });
+  });
+
+  it("shows the page address and applied drafts, then publishes the page", async () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.task]: {
+        ...TASK,
+        input: {
+          pageAddress: { path: "/community-pottery-studio", locale: "en-US" },
+        },
+      },
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [
+          draft({
+            id: "draft-1",
+            kind: "layout",
+            status: "applied",
+            target: "community-pottery-studio",
+          }),
+          draft({ id: "draft-2", kind: "content", status: "applied", target: "product" }),
+        ],
+        canPublishPage: true,
+      }),
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("/community-pottery-studio");
+    expect(container.textContent).toContain("What will go live");
+    await waitFor(() => !button("Publish page").disabled);
+    await click("Publish page");
+
+    expect(hoisted.execute).toHaveBeenCalledWith({
+      action: "publishAgentPage",
+      params: { runId: "run-1" },
+    });
+  });
+
+  it("opens a private editor preview of the applied page drafts", async () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.task]: {
+        ...TASK,
+        input: {
+          pageAddress: { path: "/community-pottery-studio", locale: "en-US" },
+        },
+      },
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [
+          draft({
+            id: "draft-1",
+            kind: "layout",
+            status: "applied",
+            appliedRef: "layout-doc",
+            target: "community-pottery-studio",
+          }),
+          draft({
+            id: "draft-2",
+            kind: "content",
+            status: "applied",
+            appliedRef: "content-doc",
+            target: "product",
+          }),
+        ],
+        canPreviewPage: true,
+      }),
+    };
+    const tab = {
+      opener: null,
+      location: { href: "" },
+      close: vi.fn(),
+    };
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    try {
+      await act(async () => {
+        root.render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => !button("Preview").disabled);
+      await act(async () => {
+        button("Preview").click();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(hoisted.savePreviewSession).toHaveBeenCalledWith({
+        environment: "live",
+        snapshotId: null,
+        audienceKey: null,
+        locale: "en-US",
+        pageDraft: {
+          path: "/community-pottery-studio",
+          layoutRef: "community-pottery-studio",
+          contentRef: "product:content-doc",
+        },
+      });
+      await waitFor(() => tab.location.href === "/community-pottery-studio?edit=true");
+      await waitFor(() => !button("Preview").disabled);
+    } finally {
+      openSpy.mockRestore();
+    }
   });
 });
 

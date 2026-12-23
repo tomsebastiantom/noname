@@ -45,4 +45,42 @@ describe("preview session transport", () => {
       locale: "fr-FR",
     });
   });
+
+  it("can carry the creator's unpublished page draft in the signed session", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        calls.push({ url, init });
+        return new Response(
+          JSON.stringify({ data: { active: true, expiresAt: "2026-12-22T00:00:00.000Z" } }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+
+    await savePreviewSession({
+      environment: "live",
+      snapshotId: null,
+      audienceKey: null,
+      locale: "en-US",
+      pageDraft: {
+        path: "/community-pottery-studio",
+        layoutRef: "community-pottery-studio",
+        contentRef: "product:content-1",
+      },
+    });
+
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      environment: "live",
+      snapshotId: null,
+      audienceKey: null,
+      locale: "en-US",
+      pageDraft: {
+        path: "/community-pottery-studio",
+        layoutRef: "community-pottery-studio",
+        contentRef: "product:content-1",
+      },
+    });
+  });
 });

@@ -616,6 +616,8 @@ export const agentRunReviewDraftDtoSchema = z.object({
   status: agentDraftStatusSchema,
   validated: z.boolean(),
   summary: z.string(),
+  /** What apply produced for this draft (layout/content document id), or null before it is applied. */
+  appliedRef: z.string().nullable(),
   title: z.string().nullable(),
   locale: z.string().nullable(),
   target: z.string().nullable(),
@@ -645,6 +647,10 @@ export const agentRunReviewDtoSchema = z.object({
   run: z.object({ id: z.string(), status: agentTaskStatusSchema }),
   drafts: z.array(agentRunReviewDraftDtoSchema),
   canApplyAll: z.boolean(),
+  /** The viewer can publish this run's applied page drafts as one page (address + layout/content + route). */
+  canPublishPage: z.boolean(),
+  /** The viewer can open the private visual-editor preview of the applied page drafts. */
+  canPreviewPage: z.boolean(),
   review: z.object({
     requested: z.boolean(),
     requestId: z.string().nullable(),
@@ -655,6 +661,27 @@ export const agentRunReviewDtoSchema = z.object({
   }),
 });
 export type AgentRunReviewDto = z.infer<typeof agentRunReviewDtoSchema>;
+
+/** The optional page target captured on a page-building run's input. */
+export const agentPageAddressSchema = z.object({
+  path: z.string().trim().min(1).max(2048),
+  locale: z.string().trim().min(1).max(35),
+});
+export type AgentPageAddress = z.infer<typeof agentPageAddressSchema>;
+
+/** The one-action page publication result: the route is created only after the layout/content are live. */
+export const agentPagePublishResultSchema = z.object({
+  runId: z.string(),
+  path: z.string(),
+  locale: z.string(),
+  layoutId: z.string(),
+  layoutRef: z.string(),
+  contentRef: z.string().nullable(),
+  routeId: z.string(),
+  layoutPublished: z.boolean(),
+  contentPublished: z.boolean(),
+});
+export type AgentPagePublishResult = z.infer<typeof agentPagePublishResultSchema>;
 
 /** `POST /api/agents/runs/:runId/drafts/apply` body (RFC §8.3). */
 export const agentRunDraftApplyInputSchema = z.strictObject({
@@ -767,6 +794,11 @@ export const agentRouteTable = {
     method: "POST",
     path: "/api/agents/runs/:runId/request-review",
     response: agentReviewRequestDtoSchema,
+  },
+  publishPage: {
+    method: "POST",
+    path: "/api/agents/runs/:runId/publish-page",
+    response: agentPagePublishResultSchema,
   },
   reviews: {
     method: "GET",

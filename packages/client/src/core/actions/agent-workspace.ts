@@ -18,6 +18,7 @@ import {
   fetchRegisteredAgents,
   type RegisteredAgent,
   rejectAgentDraft,
+  publishAgentPage as requestAgentPagePublish,
   requestAgentRunReview,
 } from "../../auth/agents";
 import { readSessionSnapshot } from "../../auth/session-snapshot";
@@ -341,19 +342,28 @@ export const agentWorkspaceActions = {
   }) satisfies CatalogActionHandler,
 
   startAgentRun: (async (params, setState) => {
-    const { agentType, registeredAgentId, prompt, mode } = (params ?? {}) as {
+    const { agentType, registeredAgentId, prompt, mode, pageAddress } = (params ?? {}) as {
       agentType?: string;
       registeredAgentId?: string;
       prompt?: string;
       mode?: "drafts" | "review";
+      pageAddress?: { path?: string; locale?: string };
     };
     if (!registeredAgentId) throw new Error("No runnable agent was selected.");
     if (!prompt?.trim()) throw new Error("A prompt is required.");
     void agentType;
+    const confirmedPageAddress =
+      typeof pageAddress?.path === "string" &&
+      pageAddress.path.trim().length > 0 &&
+      typeof pageAddress.locale === "string" &&
+      pageAddress.locale.trim().length > 0
+        ? { path: pageAddress.path.trim(), locale: pageAddress.locale.trim() }
+        : undefined;
     const task = await createAgentTask({
       type: "orchestrate",
       prompt: prompt.trim(),
       registeredAgentId,
+      ...(confirmedPageAddress ? { input: { pageAddress: confirmedPageAddress } } : {}),
     });
     setState(ADMIN_STATE.agentCreate.startedRunId, task.id);
     setState(ADMIN_STATE.agentCreate.startedRequestReview, mode === "review");
@@ -440,6 +450,13 @@ export const agentWorkspaceActions = {
       ...(draftIds && draftIds.length > 0 ? { draftIds } : {}),
       ...(note?.trim() ? { note: note.trim() } : {}),
     });
+    await refreshLoadedSurfaces(setState, state, runId);
+  }) satisfies CatalogActionHandler,
+
+  publishAgentPage: (async (params, setState, state) => {
+    const { runId } = (params ?? {}) as { runId?: string };
+    if (!runId) throw new Error("A run is required.");
+    await requestAgentPagePublish(runId);
     await refreshLoadedSurfaces(setState, state, runId);
   }) satisfies CatalogActionHandler,
 };

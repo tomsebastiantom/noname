@@ -303,6 +303,50 @@ describe("Edge admin audience preview (RFC-PREVIEW-001)", () => {
     }
   });
 
+  it("previews the creator's unpublished page draft only for the signed editor request at its path", async () => {
+    const pageDraft = {
+      path: "/community-pottery-studio",
+      layoutRef: "pottery-draft",
+      contentRef: "product:content-1",
+    };
+    const { service, resolvedOptions, content } = createService();
+    content.resolve = vi.fn(async () => ({ data: { title: "Community Pottery" } })) as never;
+
+    const result = await service.getSchema("org-1", {
+      edit: true,
+      url: "https://shop.example/community-pottery-studio",
+      locale: "en-US",
+      previewPageDraft: pageDraft,
+    });
+
+    expect(result.contentRef).toBe("product:content-1");
+    expect(result.templateName).toBe("pottery-draft");
+    // The applied draft layout row is a live row (status draft), not a preview-environment copy.
+    for (const options of resolvedOptions) {
+      expect(options?.environment).toBeUndefined();
+    }
+    expect(content.resolve).toHaveBeenCalledWith("org-1", "product", "content-1", "en-US", {
+      source: "draft",
+    });
+
+    // The signed draft context also renders read-only at the planned path (the editor preview can drop edit),
+    // but never at another path.
+    const nonEditor = createService();
+    const nonEditorResult = await nonEditor.service.getSchema("org-1", {
+      url: "https://shop.example/community-pottery-studio",
+      previewPageDraft: pageDraft,
+    });
+    expect(nonEditorResult.templateName).toBe("pottery-draft");
+
+    const otherPath = createService();
+    const otherPathResult = await otherPath.service.getSchema("org-1", {
+      edit: true,
+      url: "https://shop.example/somewhere-else",
+      previewPageDraft: pageDraft,
+    });
+    expect(otherPathResult.templateName).not.toBe("pottery-draft");
+  });
+
   it("returns a response that satisfies the shared wire contract", async () => {
     const { service } = createService();
     const result = await service.getSchema("org-1", {

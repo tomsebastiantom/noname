@@ -95,6 +95,18 @@ export const previewEnvironmentSchema = z.enum(["live", "preview"]);
 export type PreviewEnvironment = z.infer<typeof previewEnvironmentSchema>;
 
 /**
+ * A creator-only preview of an unpublished page draft: the applied layout template, optional content
+ * reference and the intended public path. It is signed into the preview session cookie, never taken from
+ * a public request query; the edge applies it only when the request is an editor request for that path.
+ */
+export const previewPageDraftSchema = z.object({
+  path: z.string().trim().min(1).max(2048),
+  layoutRef: z.string().trim().min(1).max(128),
+  contentRef: z.string().trim().min(1).max(512).nullable().default(null),
+});
+export type PreviewPageDraft = z.infer<typeof previewPageDraftSchema>;
+
+/**
  * `GET /api/preview/session` — the active view context, or `{ active: false }`.
  *
  * The inactive answer carries nothing else on purpose: a stale cookie must not be able to describe a
@@ -109,6 +121,8 @@ export const previewSessionStateSchema = z.object({
   locale: z.string().nullable().optional(),
   /** The review share this context was derived from (a reviewer's link), or null for an editor preview. */
   shareId: z.string().nullable().optional(),
+  /** The unpublished page draft this session previews, when it was minted from a page run. */
+  pageDraft: previewPageDraftSchema.nullable().optional(),
   expiresAt: z.string().optional(),
 });
 export type PreviewSessionState = z.infer<typeof previewSessionStateSchema>;
@@ -122,6 +136,7 @@ export const previewSessionInputSchema = z.object({
   snapshotId: z.string().nullable().optional(),
   audienceKey: z.string().nullable().optional(),
   locale: z.string().nullable().optional(),
+  pageDraft: previewPageDraftSchema.nullable().optional(),
 });
 
 /** `POST /api/preview/sessions` — minted and activated in one request. */

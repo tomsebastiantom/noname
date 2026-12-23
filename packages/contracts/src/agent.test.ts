@@ -12,6 +12,8 @@ import {
   agentDraftListQuerySchema,
   agentDraftPageSchema,
   agentKillSwitchDtoSchema,
+  agentPageAddressSchema,
+  agentPagePublishResultSchema,
   agentPoliciesSchema,
   agentPolicySchema,
   agentRouteTable,
@@ -62,6 +64,30 @@ describe("agent wire shapes", () => {
     expect(agentRouteTable.mintToken.path).toBe("/api/agents/registry/:id/token");
     expect(agentRouteTable.tasks.path).toBe("/api/agents/tasks");
     expect(agentRouteTable.approveTask.path).toBe("/api/agents/tasks/:id/approve");
+    expect(agentRouteTable.publishPage).toMatchObject({
+      method: "POST",
+      path: "/api/agents/runs/:runId/publish-page",
+    });
+  });
+
+  it("describes the page address and one-action publish result", () => {
+    expect(agentPageAddressSchema.safeParse({ path: "/pottery", locale: "en-US" }).success).toBe(
+      true,
+    );
+    expect(agentPageAddressSchema.safeParse({ path: " ", locale: "en-US" }).success).toBe(false);
+    expect(
+      agentPagePublishResultSchema.safeParse({
+        runId: "run-1",
+        path: "/pottery",
+        locale: "en-US",
+        layoutId: "layout-1",
+        layoutRef: "pottery",
+        contentRef: null,
+        routeId: "route-1",
+        layoutPublished: true,
+        contentPublished: false,
+      }).success,
+    ).toBe(true);
   });
 
   it("describes the task and draft lists as strict standard cursor pages", () => {

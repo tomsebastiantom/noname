@@ -3,6 +3,7 @@ import type { UserIdentityResolver } from "../../../kernel/auth/user-identity";
 import type { AgentRouteDeps } from "./routes/deps";
 import { registerAgentDraftRoutes } from "./routes/drafts";
 import { registerAgentKillSwitchRoutes } from "./routes/kill-switches";
+import { registerAgentPagePublishRoutes } from "./routes/page-publish";
 import { registerAgentRegistryRoutes } from "./routes/registry";
 import { registerAgentReviewRoutes } from "./routes/review";
 import { registerAgentTaskRoutes } from "./routes/tasks";
@@ -45,7 +46,17 @@ export function createAgentRoutes(deps: AgentRouteDeps & { identity: UserIdentit
       ...(deps.now ? { now: deps.now } : {}),
       ...(deps.audit ? { audit: deps.audit } : {}),
       ...(deps.onReviewRequested ? { onReviewRequested: deps.onReviewRequested } : {}),
+      pagePublishEnabled: deps.pagePublisher !== undefined,
     });
+    if (deps.pagePublisher) {
+      registerAgentPagePublishRoutes(routes, {
+        service: deps.service,
+        registryStorage: deps.registryStorage,
+        draftService: deps.drafts,
+        pagePublisher: deps.pagePublisher,
+        ...(deps.audit ? { audit: deps.audit } : {}),
+      });
+    }
   }
   if (deps.killSwitches && deps.registryStorage) {
     registerAgentKillSwitchRoutes(routes, {
