@@ -693,6 +693,29 @@ runtime + old limit authority removal; L4 = new UI + composer + platform panel +
 (after L2 AND L3; L3/L4 must not run in parallel). No code, no state, no stack commands; plan/analysis uncommitted
 while on hold.
 
+## Run 2026-12-23-llm-rfc — IMPLEMENTATION (approved)
+
+**Approval 2026-12-23:** owner approved plan v3 ("Go ahead i approve plan v3"). Plan v3 + boundary analysis
+committed `9b66ea5e` and pushed (`origin/main` = 9b66ea5e). Run state: `.dsh/runs/2026-12-23-llm-rfc/state.json`
+(generation 2, running), `.dsh/current-run` = `2026-12-23-llm-rfc`, scratch `.dsh/scratch/2026-12-23-llm-rfc/`.
+Base = 9b66ea5e.
+
+**Worktree observation:** L61 (`lane/L85`) and L63 (`lane/L87`) are DIRTY with active uncommitted work from
+another writer (locale/settings/agent-composer files, mtimes 11:32-11:37); left untouched. Reused clean
+`C:\Workspace\noname-lane-L62` -> retargeted `lane/L1` @ 9b66ea5e (L86 branch was merged, ahead=0). Guard
+against touching main: another writer also has `docs/progress/lead.md` modified + untracked
+`docs/2026-12-23/AI-NATIVE-EVALUATION.md`; never stage those.
+
+**Dispatch 2026-12-23 (L1):** fresh worker `llm-l1` spawned on lane/L1, worktree `noname-lane-L62`; scope = L1
+kernel + llm domain + runtime move + secrets/ai-generation LLM removal + seeds + boundary test + CONTEXT.md.
+L1 brief in `docs/progress/L1.md` (committed 9b66ea5e). No stack, no live walk, no push from lane. Wave 2
+(L2 || L3) waits for L1 merge; L4 waits for L2 and L3. Worktree capacity: only L62 is clean/ours; L2/L3
+worktrees to be decided at dispatch (do not touch L61/L63 while another writer is active).
+
 ## Resume here
 
-> Owner has answered the pre-approval questions (boundary analysis + decisions a/b/c); plan is v3. Await owner approval of docs/2026-12-23/LLM-RFC-LANE-PLAN.md (v3). On approval: create .dsh/runs/2026-12-23-llm-rfc/state.json + .dsh/current-run, write docs/progress/L1.md from TEMPLATE.md, spawn L1 worker on lane/L1 (worktree reuse rules, max 3 dirs). Start from then-current origin/main (b28b0a26 at plan time); RFC text landed at 0974e10f. Run boundary analysis doc is the decision record; deletion checklist in its section 6(c).
+> Wait for `llm-l1` (lane/L1). On return: review diff + gates, merge L1 sequentially, run per-merge regression,
+> commit/push, then prepare L2 || L3. If only one clean worktree is available, retarget L62 for L2 and create/
+> free a second before running L2 and L3 concurrently (never touch L61/L63 dirty work). Start state
+> `.dsh/runs/2026-12-23-llm-rfc/state.json`; base 9b66ea5e (L1 branch from it). Deletion checklist in
+> LLM-DOMAIN-BOUNDARY-ANALYSIS.md section 6(c).
