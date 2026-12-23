@@ -12,7 +12,7 @@ const child = spawn(
   process.execPath,
   [
     "node_modules/tsx/dist/cli.mjs",
-    "packages/server/src/domains/agent-eval/cli.ts",
+    "packages/server/src/composition/agent-eval-cli.ts",
     ...args,
   ],
   { stdio: "inherit", env: process.env },

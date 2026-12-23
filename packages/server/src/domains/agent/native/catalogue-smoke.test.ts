@@ -1,4 +1,4 @@
-﻿import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS } from "@noname/auth";
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import { normalizeProviderUsage } from "../../llm/runtime";

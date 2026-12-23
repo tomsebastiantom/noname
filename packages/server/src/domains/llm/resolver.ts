@@ -1,5 +1,6 @@
 import { isLlmError, type LlmError, llmError } from "./errors";
 import type { LlmVaultPort } from "./ports";
+import { assertProviderBaseUrlAllowed } from "./provider-url";
 import type {
   ModelCredentialResolution,
   ModelCredentialResolver,
@@ -43,6 +44,15 @@ export function createLlmCredentialResolver(deps: {
       let firstMissing: LlmError | null = null;
       for (const candidate of resolvedSelection.credentials) {
         try {
+          // Fail closed on a legacy/out-of-band provider row that bypasses the create/update SSRF
+          // rules: a tenant (org-scoped) provider base URL must still be a public https endpoint at
+          // model-call resolution time (review round 2 P0-A). Platform-scoped self-hosted rows stay
+          // allowed; embedded credentials are rejected in every scope.
+          assertProviderBaseUrlAllowed(
+            candidate.provider.kind,
+            candidate.provider.baseUrl,
+            candidate.provider.scope,
+          );
           const secret = await deps.vault.get(candidate.credential.vaultPath);
           if (!secret || secret.apiKey.trim().length === 0) {
             const missing = llmError(
@@ -60,6 +70,7 @@ export function createLlmCredentialResolver(deps: {
             credentialId: candidate.credential.id,
             providerId: candidate.provider.id,
             providerKind: candidate.provider.kind,
+            providerScope: candidate.provider.scope,
             baseUrl: candidate.provider.baseUrl,
             funding: candidate.credential.funding,
             apiKey: secret.apiKey,

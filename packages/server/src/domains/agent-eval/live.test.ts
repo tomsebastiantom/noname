@@ -190,6 +190,43 @@ describe("AR-C2 live agent-eval adapter", () => {
     });
   });
 
+  it("forwards the static-seam selection context (funding/credential/user/channel) to the gateway call", async () => {
+    const tenant = FIRST_SLICE_SUITE.tenants[0]!;
+    const caseDefinition = FIRST_SLICE_SUITE.cases.find(
+      (entry) => entry.id === "site-builder.golden",
+    )!;
+    const runtime = createFixtureTenantRuntime(tenant);
+    const gateway = gatewayReturningText();
+    const driver = createLiveEval({
+      model: LIVE_MODEL,
+      gateway,
+      funding: "platform",
+      credentialId: "cred-live",
+      userId: "user-1",
+      channel: "agent_eval",
+    }).createDriver();
+    const observation = await driver.execute({
+      caseId: caseDefinition.id,
+      agentType: caseDefinition.agentType,
+      prompt: caseDefinition.prompt,
+      input: caseDefinition.input ?? {},
+      fixture: caseDefinition.fixture,
+      tenant,
+      runtime,
+    });
+    expect(observation.stopReason).toBe("completed");
+    expect(gateway.requests).toHaveLength(1);
+    // The static `model` seam is no longer funding-agnostic: callers pass the pinned context, and the
+    // production CLI path uses the selection resolver instead (round 2 P2-J).
+    expect(gateway.requests[0]).toMatchObject({
+      model: LIVE_MODEL,
+      funding: "platform",
+      credentialId: "cred-live",
+      userId: "user-1",
+      channel: "agent_eval",
+    });
+  });
+
   it("propagates a provider failure as an error, not as a fake fixture observation", async () => {
     const gateway: ModelGateway = {
       async generate() {

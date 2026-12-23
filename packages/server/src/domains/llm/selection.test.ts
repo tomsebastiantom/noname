@@ -622,6 +622,43 @@ describe("selection limits and alert thresholds", () => {
     // org usage 250 / org cap 1000 = 25% < 80% → no alert; the alert object is notify-only.
     expect(result.alert).toEqual({ notify: false, percentUsed: 25, thresholdPercent: 80 });
   });
+
+  it("separates user scope from key scope and computes alerts against the org cap (round 2 P1-B/P2-F)", async () => {
+    const { selection } = selectionWith({
+      platformPolicy: platformPolicy({
+        defaultModel: gptA,
+        limitDefaults: { monthlyTokens: 1000, runTokens: 200 },
+        hardCaps: { monthlyTokens: 5000, runTokens: 2000 },
+        userDefaults: { monthlyTokens: 500 },
+      }),
+      platformOrgPolicy: platformOrgPolicy({ alertThresholds: { monthlyTokensPercent: 80 } }),
+      memberPolicy: memberPolicy({ limits: { monthlyTokens: 200 } }),
+      usage: [
+        usageRow({
+          id: "u-alert",
+          orgId: "org-1",
+          userId: "user-2",
+          funding: "platform",
+          model: "gpt-a",
+          credentialId: "cred-plat-openai",
+          providerId: "prov-openai",
+          tokensIn: 200,
+          tokensOut: 50,
+          tokensTotal: 250,
+          period: "2026-12",
+          createdAt: new Date("2026-12-20T00:00:00Z"),
+        }),
+      ],
+    });
+    const result = await selection.resolveRunSelection({ orgId: "org-1", userId: "user-1" });
+    // user scope is narrowed by the member cap (200); the key scope is org layers + key cap (1000,
+    // not user-narrowed), and org is 1000.
+    expect(result.limits.org.monthlyTokens).toBe(1000);
+    expect(result.limits.user.monthlyTokens).toBe(200);
+    expect(result.limits.credential.monthlyTokens).toBe(1000);
+    // Alert is org-scope: 250 / 1000 = 25%, NOT 250 / 200 = 125% (the old mixed-scope bug).
+    expect(result.alert).toEqual({ notify: false, percentUsed: 25, thresholdPercent: 80 });
+  });
 });
 
 describe("effective policy DTO", () => {
@@ -653,6 +690,11 @@ describe("effective policy DTO", () => {
     expect(effective.byok.available).toBe(true);
     expect(effective.byok.defaultModel).toEqual(gptA);
     expect(effective.byok.limits.monthlyTokens).toBe(3000);
+    expect(effective).toMatchObject({
+      allowPlatformFallback: false,
+      fundingOverride: null,
+      platformForced: false,
+    });
     expect(effective.override).toMatchObject({
       present: true,
       active: true,
@@ -669,6 +711,66 @@ describe("effective policy DTO", () => {
     expect(serialized).not.toContain("cred-plat-anthropic");
     // The org's own BYOK default credential id is allowed (it is a tenant-owned row).
     expect(effective.byok.defaultCredentialId).toBe("cred-byok-a");
+  });
+
+  it("exposes the fallback/override fields so tenant surfaces can tell when the platform path is unusable (round 2 P2-E)", async () => {
+    // BYOK present + fallback off: platform.available is policy-level true, yet selection/composer
+    // cannot use it; the DTO fields let the UI derive usability instead of showing it as available.
+    const unusable = selectionWith({
+      orgPolicy: orgPolicy({ allowedModels: [gptA] }),
+      credentials: [
+        ...PLATFORM_CREDS,
+        byokCredential({ id: "cred-byok-a", providerId: "prov-openai" }),
+      ],
+    });
+    const fallbackOff = await unusable.selection.getEffectivePolicy({ orgId: "org-1" });
+    expect(fallbackOff.platform.available).toBe(true);
+    expect(fallbackOff.byok.available).toBe(true);
+    expect(fallbackOff).toMatchObject({
+      allowPlatformFallback: false,
+      fundingOverride: null,
+      platformForced: false,
+    });
+    // Platform usability rule documented in the contract: available && (!byok.available || fallback || forced).
+    expect(
+      fallbackOff.platform.available &&
+        (!fallbackOff.byok.available ||
+          fallbackOff.allowPlatformFallback ||
+          fallbackOff.platformForced),
+    ).toBe(false);
+
+    // Platform-forced override: same BYOK+platform org, platform path is now forced/usable.
+    const forced = selectionWith({
+      orgPolicy: orgPolicy({ allowedModels: [gptA] }),
+      platformOrgPolicy: platformOrgPolicy({ fundingOverride: "platform" }),
+      credentials: [
+        ...PLATFORM_CREDS,
+        byokCredential({ id: "cred-byok-a", providerId: "prov-openai" }),
+      ],
+    });
+    const forcedPolicy = await forced.selection.getEffectivePolicy({ orgId: "org-1" });
+    expect(forcedPolicy).toMatchObject({
+      allowPlatformFallback: false,
+      fundingOverride: "platform",
+      platformForced: true,
+    });
+    expect(
+      forcedPolicy.platform.available &&
+        (!forcedPolicy.byok.available ||
+          forcedPolicy.allowPlatformFallback ||
+          forcedPolicy.platformForced),
+    ).toBe(true);
+
+    // Fallback explicitly allowed: usable as well.
+    const relaxed = selectionWith({
+      orgPolicy: orgPolicy({ allowedModels: [gptA], allowPlatformFallback: true }),
+      credentials: [
+        ...PLATFORM_CREDS,
+        byokCredential({ id: "cred-byok-a", providerId: "prov-openai" }),
+      ],
+    });
+    const relaxedPolicy = await relaxed.selection.getEffectivePolicy({ orgId: "org-1" });
+    expect(relaxedPolicy.allowPlatformFallback).toBe(true);
   });
 });
 
@@ -794,7 +896,7 @@ describe("composer eligibility", () => {
     expect(eligibility.blocked).toBeNull();
   });
 
-  it("hides platform models and reports the typed fallback-disabled reason when allowPlatformFallback is false", async () => {
+  it("hides platform models but keeps explicit BYOK choices selectable when allowPlatformFallback is false (defaultIssue, not blocked)", async () => {
     const { selection } = selectionWith({
       orgPolicy: orgPolicy({ allowedModels: [gptA, gptB] }),
       platformOrgPolicy: platformOrgPolicy({ allowedModels: [gptA] }),
@@ -809,9 +911,17 @@ describe("composer eligibility", () => {
     for (const entry of eligibility.models) {
       expect(entry.funding).toEqual(["tenant"]);
     }
-    expect(eligibility.blocked).toMatchObject({ code: "LLM_PLATFORM_FALLBACK_DISABLED" });
+    // Round 2 P2-D: a default-path problem must not block explicit BYOK choices. `blocked` stays null;
+    // the fallback-disabled reason is exposed as `defaultIssue` for the inline message.
+    expect(eligibility.blocked).toBeNull();
+    expect(eligibility.defaultIssue).toMatchObject({ code: "LLM_PLATFORM_FALLBACK_DISABLED" });
     expect(eligibility.defaultModel).toBeNull();
     expect(eligibility.fundingPreference).toBeNull();
+    // The explicit choice the composer offered actually resolves.
+    const explicit = await selection.resolveRunSelection({ orgId: "org-1", model: gptB });
+    expect(explicit.path).toBe("byok");
+    expect(explicit.model).toEqual(gptB);
+    expect(explicit.funding).toBe("tenant");
   });
 
   it("computes each credential's remaining budget at key scope (path org caps + key cap, not user narrowing)", async () => {
@@ -855,6 +965,7 @@ describe("composer eligibility", () => {
     const blocked = await noCreds.selection.getComposerEligibility({ orgId: "org-1" });
     expect(blocked.models).toEqual([]);
     expect(blocked.blocked).toMatchObject({ code: "LLM_NO_ELIGIBLE_CREDENTIAL" });
+    expect(blocked.defaultIssue).toMatchObject({ code: "LLM_NO_ELIGIBLE_CREDENTIAL" });
     expect(blocked.defaultModel).toBeNull();
     expect(blocked.fundingPreference).toBeNull();
 
@@ -863,17 +974,23 @@ describe("composer eligibility", () => {
     });
     const blockedDisabled = await disabled.selection.getComposerEligibility({ orgId: "org-1" });
     expect(blockedDisabled.blocked).toMatchObject({ code: "LLM_PLATFORM_FUNDING_DISABLED" });
+    expect(blockedDisabled.defaultIssue).toMatchObject({ code: "LLM_PLATFORM_FUNDING_DISABLED" });
     expect(blockedDisabled.blocked?.message).toContain("suspended");
   });
 
-  it("blocks with LLM_MODEL_NOT_ALLOWED when the configured default is outside the effective set", async () => {
+  it("reports an invalid default as defaultIssue while explicit models stay selectable (round 2 P2-D)", async () => {
     const { selection } = selectionWith({
       platformPolicy: platformPolicy({ defaultModel: gptB, allowedModels: [gptA] }),
     });
     const eligibility = await selection.getComposerEligibility({ orgId: "org-1" });
     expect(eligibility.defaultModel).toBeNull();
-    expect(eligibility.blocked).toMatchObject({ code: "LLM_MODEL_NOT_ALLOWED" });
+    expect(eligibility.blocked).toBeNull();
+    expect(eligibility.defaultIssue).toMatchObject({ code: "LLM_MODEL_NOT_ALLOWED" });
     expect(eligibility.models.map((entry) => entry.model)).toEqual([gptA]);
+    // The explicit model in the list is valid even though the saved default is misconfigured.
+    const explicit = await selection.resolveRunSelection({ orgId: "org-1", model: gptA });
+    expect(explicit.path).toBe("platform");
+    expect(explicit.model).toEqual(gptA);
   });
 
   it("chooseDefault prefers BYOK then platform and reports the typed blocked reason", async () => {

@@ -1,19 +1,18 @@
-import { createLlmComposition } from "../../composition/llm";
-import { createDatabase } from "../../drizzle";
-import { noteSwallowed } from "../../platform/swallowed";
+import type { AgentEvalLiveRuntime, AgentEvalLiveRuntimeResult } from "../domains/agent-eval/live";
 import {
   createAgentRunSelectionResolver,
   createAiSdkTransport,
   createModelGateway,
   LLM_CHANNELS,
-  type LlmAgentRunSelectionInput,
-  type LlmAgentRunSelectionResolver,
-  type ModelGateway,
   type ModelReference,
-} from "../llm";
+} from "../domains/llm";
+import { createDatabase } from "../drizzle";
+import { noteSwallowed } from "../platform/swallowed";
+import { createLlmComposition } from "./llm";
 
 /**
- * Live-eval composition for the agent-eval CLI (review S5).
+ * Live-eval composition for the agent-eval CLI (review S5; moved out of the domain in review round 2
+ * P2-J so the domain never imports the composition root or the database handle).
  *
  * `agent-eval --mode=live` used to rely on `OPENAI_API_KEY`/`ANTHROPIC_API_KEY` + `AGENT_PLANNER_MODEL`.
  * Under the LLM RFC there is no env key or env model: the CLI now builds the real `llm` runtime the
@@ -23,23 +22,13 @@ import {
  * policy exactly like a worker run. Missing DATABASE_URL or Vault config is a clear exit-2
  * `AGENT_EVAL_LIVE_UNAVAILABLE` reason, never a fallback.
  */
-export interface LiveEvalRuntime {
-  gateway: ModelGateway;
-  resolveRunSelection: LlmAgentRunSelectionResolver;
-  close(): Promise<void>;
-}
-
-export type LiveEvalRuntimeResult =
-  | { ok: true; runtime: LiveEvalRuntime }
-  | { ok: false; reason: string };
-
 export function createLiveEvalRuntime(
   input: {
     env?: NodeJS.ProcessEnv;
     /** Explicit `--model-provider`/`--model` choice; validated by `llm` selection (typed error if not allowed). */
     requestedModel?: ModelReference | null;
   } = {},
-): LiveEvalRuntimeResult {
+): AgentEvalLiveRuntimeResult {
   const env = input.env ?? process.env;
   const databaseUrl = env.DATABASE_URL?.trim();
   if (!databaseUrl) {
@@ -67,22 +56,19 @@ export function createLiveEvalRuntime(
     channel: LLM_CHANNELS.agentEval,
   });
   const requested = input.requestedModel ?? null;
-  const resolveRunSelection: LlmAgentRunSelectionResolver = (request: LlmAgentRunSelectionInput) =>
-    selection({ ...request, ...(requested ? { requestedModel: requested } : {}) });
-  return {
-    ok: true,
-    runtime: {
-      gateway,
-      resolveRunSelection,
-      async close() {
-        const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
-        try {
-          await client?.end?.();
-        } catch (cause) {
-          // Observable pool-close failure (review: no silent catch); the process is exiting anyway.
-          noteSwallowed("agent-eval.live-runtime#pool-close", cause);
-        }
-      },
+  const runtime: AgentEvalLiveRuntime = {
+    gateway,
+    resolveRunSelection: (request) =>
+      selection({ ...request, ...(requested ? { requestedModel: requested } : {}) }),
+    async close() {
+      const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
+      try {
+        await client?.end?.();
+      } catch (cause) {
+        // Observable pool-close failure (review: no silent catch); the process is exiting anyway.
+        noteSwallowed("agent-eval.live-runtime#pool-close", cause);
+      }
     },
   };
+  return { ok: true, runtime };
 }

@@ -718,13 +718,35 @@ describe("platform-org override allowlists and funding flags (review P1-1/P1-4)"
     ).toBe(true);
   });
 
-  it("treats an empty curated list as unset (no curation), matching explicit-null clear semantics", () => {
+  it("treats an explicit empty curated list as deny-all, never as unset (round 2 P2-H)", () => {
+    // Each empty list curates that dimension to nothing: it must NOT widen back to platform defaults.
+    for (const empty of [{ allowedModels: [] }, { allowedProviders: [] }, { credentialIds: [] }]) {
+      const ctx = baseContext({
+        platformPolicy: platformPolicy({ defaultModel: gptA, allowedModels: [gptA, claudeA] }),
+        platformOrgPolicy: platformOrgPolicy({
+          defaultModel: null,
+          ...empty,
+        }),
+        credentials: bothPlatformCreds,
+      });
+      const policy = resolveEffectivePolicy(ctx);
+      if ("allowedModels" in empty) {
+        expect(modelRefsEqual(policy.platform.allowedModels, [])).toBe(true);
+      }
+      if ("allowedProviders" in empty || "credentialIds" in empty) {
+        expect(policy.platform.credentials).toEqual([]);
+        expect(policy.platform.available).toBe(false);
+      }
+    }
+  });
+
+  it("still uses platform defaults when the lists are explicitly null (unset)", () => {
     const ctx = baseContext({
       platformPolicy: platformPolicy({ defaultModel: gptA, allowedModels: [gptA, claudeA] }),
       platformOrgPolicy: platformOrgPolicy({
-        allowedModels: [],
-        allowedProviders: [],
-        credentialIds: [],
+        allowedModels: null,
+        allowedProviders: null,
+        credentialIds: null,
       }),
       credentials: bothPlatformCreds,
     });
@@ -734,6 +756,35 @@ describe("platform-org override allowlists and funding flags (review P1-1/P1-4)"
       "cred-plat-anthropic",
       "cred-plat-openai",
     ]);
+  });
+
+  it("excludes legacy scope/funding-mismatched credentials from both pools (round 2 P2-I)", () => {
+    const legacyOrgPlatformFunded = credential({
+      id: "cred-legacy-org-platform",
+      scope: "org",
+      orgId: "org-1",
+      funding: "platform",
+      providerId: "prov-openai",
+      vaultPath: "noname/platform/llm/cred-legacy-org-platform",
+    });
+    const legacyPlatformTenantFunded = credential({
+      id: "cred-legacy-platform-tenant",
+      scope: "platform",
+      orgId: null,
+      funding: "tenant",
+      providerId: "prov-openai",
+      vaultPath: "noname/orgs/org-1/llm/cred-legacy-platform-tenant",
+    });
+    const ctx = baseContext({
+      credentials: [legacyOrgPlatformFunded, legacyPlatformTenantFunded],
+    });
+    const policy = resolveEffectivePolicy(ctx);
+    // Neither mismatched row may pay platform or BYOK runs (even though the org-scoped one is visible
+    // to org-1 and its funding says "platform").
+    expect(policy.platform.credentials).toEqual([]);
+    expect(policy.platform.available).toBe(false);
+    expect(policy.byok.credentials).toEqual([]);
+    expect(policy.byok.available).toBe(false);
   });
 
   it("expiry restores platform defaults (the expired override's allowlist/default/limits disappear)", () => {

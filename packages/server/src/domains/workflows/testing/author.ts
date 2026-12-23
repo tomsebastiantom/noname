@@ -1,4 +1,4 @@
-﻿import { DomainError } from "../../../kernel/errors/domain-error";
+import { DomainError } from "../../../kernel/errors/domain-error";
 import type { WorkflowActor } from "../lifecycle";
 import type {
   WorkflowDocumentRow,

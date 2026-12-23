@@ -241,6 +241,26 @@ export function credentialAllowlistAllows(
  * Fail-closed credential usability at resolution/call time. Revoked, disabled and expired (trial or
  * timed) credentials never reach a provider; the caller gets the typed reason, never a fallback.
  */
+/**
+ * Canonical funding/scope invariant (round 2 P2-I): a platform-funded credential is platform-scoped
+ * with no org (`scope:"platform"`, `orgId:null`, `funding:"platform"`), and a tenant (BYOK) credential
+ * is org-scoped to its org (`scope:"org"`, `orgId:<org>`, `funding:"tenant"`). A legacy/out-of-band
+ * row that mixes scope and funding is ineligible for BOTH pools; service operations reject it too.
+ * (A composite DB CHECK on `(scope, funding)` is recorded as a migration follow-up.)
+ */
+export function isPlatformCredentialRecord(
+  record: Pick<LlmCredentialRecord, "scope" | "orgId" | "funding">,
+): boolean {
+  return record.scope === "platform" && record.orgId === null && record.funding === "platform";
+}
+
+export function isTenantCredentialRecord(
+  record: Pick<LlmCredentialRecord, "scope" | "orgId" | "funding">,
+  orgId: string,
+): boolean {
+  return record.scope === "org" && record.orgId === orgId && record.funding === "tenant";
+}
+
 export function credentialStateError(
   record: Pick<LlmCredentialRecord, "status" | "expiresAt">,
   now: Date,

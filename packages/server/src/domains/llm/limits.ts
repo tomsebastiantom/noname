@@ -62,14 +62,20 @@ export interface LlmPathLimits {
   org: LlmEffectiveLimits;
   /** Actor scope: org layers plus user defaults and the member policy (equals `org` without a userId). */
   user: LlmEffectiveLimits;
-  /** One credential: actor layers plus that credential's own caps. */
+  /**
+   * One key's scope: org layers plus that credential's own caps, NOT user/member layers. A key's
+   * spend is org-wide across all users (`usage.credential`), so comparing it to a user-narrowed
+   * ceiling would block every user once the key's shared spend crosses one user's cap (round 2 P1-B).
+   */
   credential: LlmEffectiveLimits;
 }
 
 /**
  * Resolve the three scopes in one call. `userLayers` are the layers that only apply when a concrete
  * user is acting (platform user defaults, per-user limits in an override, org user defaults, member
- * policy). `credentialLimits` is the selected credential's own cap; omit it to get the actor ceiling.
+ * policy). `credentialLimits` is the selected credential's own cap. The key scope (`credential`) is
+ * org layers + key cap; the run ceiling is `min(user.runTokens, credential.runTokens)` so the key's
+ * run cap is also bounded by the acting user's/member's run cap (see `evaluateLimitAdmission`).
  */
 export function resolvePathLimits(input: {
   orgLayers: readonly (LlmLimits | null | undefined)[];
@@ -78,12 +84,16 @@ export function resolvePathLimits(input: {
 }): LlmPathLimits {
   const org = minLimits(input.orgLayers);
   const user = minLimits([...input.orgLayers, ...(input.userLayers ?? [])]);
-  const credential = minLimits([
-    ...input.orgLayers,
-    ...(input.userLayers ?? []),
-    input.credentialLimits ?? null,
-  ]);
+  // Key scope = org layers + the credential's own caps only: user/member layers apply to the acting
+  // user, while a key's spend is org-wide (round 2 P1-B).
+  const credential = minLimits([...input.orgLayers, input.credentialLimits ?? null]);
   return { org, user, credential };
+}
+
+function minNullable(a: number | null, b: number | null): number | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Math.min(a, b);
 }
 
 export function monthlyRemaining(limit: number | null, used: number): number | null {
@@ -124,16 +134,22 @@ export interface LlmLimitAdmission {
 /**
  * Monthly + per-run admission check for one funding path.
  *
- * The org aggregate cap is checked against the org's total across ALL credentials in that path, so
- * adding a second key under the same org cannot bypass the org cap; the per-credential cap is checked
- * against that key's own usage. A user cap is checked against the user's usage. `upcomingTokens`
- * (default 0) lets a caller ask "would this next call still fit?"; the run cap compares the run's
- * tokens so far plus the upcoming estimate against the resolved `runTokens` ceiling.
+ * Scope alignment (round 2 P1-B):
+ * - org scope: org layers, checked against org spend across the path;
+ * - user scope: org + user/member layers, checked against the acting user's spend;
+ * - key scope: org layers + the credential's own caps (NO user/member narrowing), checked against
+ *   that key's org-wide spend (`usage.credential`), so a shared key's total is never compared to a
+ *   single user's cap;
+ * - run scope: `min(user.runTokens, credential.runTokens)` when a credential is selected (i.e. org +
+ *   user/member + key run caps; the key's run cap alone does not escape a user's run ceiling), else
+ *   the user/org run ceiling; compared against run tokens so far + upcoming estimate.
+ *
+ * `upcomingTokens` (default 0) lets a caller ask "would this next call still fit?".
  *
  * Caller contract: when `userId`/`credentialId` is named, the matching `usage.user`/`usage.credential`
  * counter MUST be supplied (a missing counter is a typed input error — never a skipped cap). The
- * per-run ceiling is the chosen credential's `runTokens` when a credential is selected (that scope
- * already includes the org/user/credential minima), else the user/org ceiling.
+ * per-run ceiling is `min(limits.user.runTokens, limits.credential.runTokens)` when a credential is
+ * selected (org + user/member + key run caps), else the user/org ceiling.
  */
 export function evaluateLimitAdmission(input: {
   limits: LlmPathLimits;
@@ -159,7 +175,9 @@ export function evaluateLimitAdmission(input: {
       { field: "usage.credential" },
     );
   }
-  const runLimit = input.credentialId ? limits.credential.runTokens : limits.user.runTokens;
+  const runLimit = input.credentialId
+    ? minNullable(limits.user.runTokens, limits.credential.runTokens)
+    : limits.user.runTokens;
   const remaining = {
     orgMonthly: monthlyRemaining(limits.org.monthlyTokens, usage.org),
     userMonthly:

@@ -116,4 +116,83 @@ describe("gateway credential resolver: pinned funding path (S4)", () => {
     expect(resolved.ok).toBe(false);
     if (!resolved.ok) expect(resolved.error.llmCode).toBe("LLM_CREDENTIAL_REVOKED");
   });
+
+  it("rejects a legacy org-scoped provider row with a private base URL at resolution time (SSRF, round 2 P0-A)", async () => {
+    const legacy = provider({
+      id: "prov-legacy",
+      scope: "org",
+      orgId: "org-1",
+      name: "Legacy org gateway",
+      baseUrl: "https://127.0.0.1/v1",
+    });
+    const legacyModel = ref("prov-legacy", "legacy-m");
+    const storage = createMemoryLlmStorage({
+      providers: [legacy],
+      models: [model("prov-legacy", "legacy-m")],
+      orgPolicy: orgPolicy({ defaultModel: legacyModel, allowedModels: [legacyModel] }),
+      credentials: [
+        byokCredential({
+          id: "cred-legacy",
+          providerId: "prov-legacy",
+          vaultPath: "noname/orgs/org-1/llm/cred-legacy",
+        }),
+      ],
+    });
+    const vault = createMemoryVault();
+    await vault.put("noname/orgs/org-1/llm/cred-legacy", { apiKey: "sk-legacy" });
+    const selection = createLlmSelection({ storage, now: () => NOW });
+    const resolver = createLlmCredentialResolver({ selection, vault });
+    // Selection still includes the provider (policy does not validate URLs), so the resolver is the
+    // last line of defense: it must reject the legacy/out-of-band private target before any call.
+    const resolved = await resolver.resolve({
+      orgId: "org-1",
+      model: legacyModel,
+      funding: "tenant",
+    });
+    expect(resolved.ok).toBe(false);
+    if (!resolved.ok) {
+      expect(resolved.error.llmCode).toBe("LLM_CREDENTIAL_INVALID");
+      expect(resolved.error.details).toMatchObject({ field: "baseUrl" });
+    }
+  });
+
+  it("still allows a platform-scoped self-hosted http gateway at resolution time", async () => {
+    const selfHosted = provider({
+      id: "prov-self",
+      scope: "platform",
+      orgId: null,
+      name: "Self-hosted LiteLLM",
+      baseUrl: "http://litellm.internal:4000/v1",
+    });
+    const selfModel = ref("prov-self", "self-m");
+    const storage = createMemoryLlmStorage({
+      providers: [selfHosted],
+      models: [model("prov-self", "self-m")],
+      platformPolicy: platformPolicy({ defaultModel: selfModel, allowedModels: [selfModel] }),
+      credentials: [
+        credential({
+          id: "cred-self",
+          providerId: "prov-self",
+          vaultPath: "noname/platform/llm/cred-self",
+        }),
+      ],
+    });
+    const vault = createMemoryVault();
+    await vault.put("noname/platform/llm/cred-self", { apiKey: "sk-self" });
+    const selection = createLlmSelection({ storage, now: () => NOW });
+    const resolver = createLlmCredentialResolver({ selection, vault });
+    const resolved = await resolver.resolve({
+      orgId: "org-1",
+      model: selfModel,
+      funding: "platform",
+    });
+    expect(resolved.ok).toBe(true);
+    if (resolved.ok) {
+      expect(resolved.credentials[0]).toMatchObject({
+        credentialId: "cred-self",
+        providerScope: "platform",
+        baseUrl: "http://litellm.internal:4000/v1",
+      });
+    }
+  });
 });

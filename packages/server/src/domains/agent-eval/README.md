@@ -59,10 +59,14 @@ label); `1.3.0` is the AR-AA1 proposal-auto/effect-approval recast.
   uploads `agent-eval-report.json`).
 - `live.ts` — `AgentEvalLiveAdapter` over the `llm` runtime gateway + native executor; available
   only when the caller injects a gateway and a selection resolver (or a structured
-  `{ providerId, modelId }`). `live-runtime.ts` composes the gateway over Postgres + Vault
+  `{ providerId, modelId }`). `composition/agent-eval-live.ts` composes the gateway over Postgres + Vault
   (`DATABASE_URL`, `VAULT_ADDR`/`VAULT_TOKEN`); its selection resolver runs `llm` selection per
   case (model + pinned funding/credential/policy context, honoring `--model-provider`/`--model` when
-  both are given). No env key, no env model, no mock fallback; missing DB/Vault or no eligible
-  credential exits 2, never a fixture result.
-- `cli.ts` — fixture and bounded live entry point; `migration.test.ts` pins
-  `0004_agent_eval_results.sql`.
+  both are given). No env key, no env model, no mock fallback. Missing/invalid args or missing
+  DB/Vault configuration exits 2 before any case runs; an ineligible credential or model/runtime
+  failure during a case is recorded as that case's error and exits 1, never a fixture result.
+  The static `model` seam accepts explicit `funding`/`credentialId`/`userId`/`channel`; the
+  production CLI path uses the selection resolver.
+- `cli.ts` - fixture + bounded-live CLI logic with the live runtime factory injected; entry point is
+  `composition/agent-eval-cli.ts` (`pnpm agent:eval`), which loads env and injects
+  `composition/agent-eval-live.ts`. `migration.test.ts` pins `0004_agent_eval_results.sql`.

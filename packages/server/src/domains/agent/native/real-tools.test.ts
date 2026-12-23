@@ -1,4 +1,4 @@
-﻿import { PERMISSIONS } from "@noname/auth";
+import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import { normalizeProviderUsage } from "../../llm/runtime";
 import { argsHashOf } from "../approval-call";

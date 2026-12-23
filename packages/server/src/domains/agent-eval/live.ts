@@ -1,4 +1,9 @@
-import type { LlmAgentRunSelectionResolver, ModelGateway, ModelReference } from "../llm";
+import type {
+  LlmAgentRunSelectionResolver,
+  LlmFunding,
+  ModelGateway,
+  ModelReference,
+} from "../llm";
 import type { AgentEvalDriver } from "./driver";
 import { liveUnavailableError } from "./errors";
 import { createNativeEvalDriver, type NativeEvalTelemetry } from "./native-driver";
@@ -7,7 +12,8 @@ import { createNativeEvalDriver, type NativeEvalTelemetry } from "./native-drive
  * Live-mode adapter (AR-E2 seam, implemented by AR-C2; reworked for the LLM RFC).
  *
  * The model seam is the `llm` runtime gateway plus either a structured model reference or the `llm`
- * selection resolver (the CLI composes both over Postgres + Vault; see `live-runtime.ts`). There is
+ * selection resolver (the composition root composes both over Postgres + Vault; see
+ * `composition/agent-eval-live.ts`). There is
  * **no env key and no env model**: provider keys live in Vault behind `llm_credentials`, and the
  * model/default comes from `llm` policy. Without an injected gateway + model/resolver `availability()`
  * is false and `createDriver()` throws `AGENT_EVAL_LIVE_UNAVAILABLE` (CLI exit 2) - it never
@@ -20,6 +26,23 @@ export interface AgentEvalLiveAdapter {
   createDriver(): AgentEvalDriver;
 }
 
+/** Runtime seams the composition root builds for live mode (gateway + per-case selection resolver). */
+export interface AgentEvalLiveRuntime {
+  gateway: ModelGateway;
+  resolveRunSelection: LlmAgentRunSelectionResolver;
+  close(): Promise<void>;
+}
+
+export type AgentEvalLiveRuntimeResult =
+  | { ok: true; runtime: AgentEvalLiveRuntime }
+  | { ok: false; reason: string };
+
+/** Injected by the composition root entry; the domain CLI never imports DB/Vault/composition code. */
+export type AgentEvalLiveRuntimeFactory = (input: {
+  requestedModel?: ModelReference | null;
+  env?: NodeJS.ProcessEnv;
+}) => AgentEvalLiveRuntimeResult;
+
 export interface LiveAgentEvalOptions {
   /** The `llm` gateway wired over the environment's credential resolver and Vault. */
   gateway?: ModelGateway;
@@ -31,6 +54,16 @@ export interface LiveAgentEvalOptions {
    * over the static `model` reference.
    */
   resolveRunSelection?: LlmAgentRunSelectionResolver;
+  /**
+   * Static-seam selection context (test/eval callers that pass `model` instead of the resolver):
+   * pinned funding path, explicit BYOK credential, user and channel forwarded to every model call.
+   * The production CLI path always uses `resolveRunSelection`; a static caller that omits these
+   * resolves with the resolver in the gateway when it is wired, otherwise the gateway sees no pin.
+   */
+  funding?: LlmFunding;
+  credentialId?: string;
+  userId?: string | null;
+  channel?: string | null;
   /** Bound the live smoke's single-step output; never set in the fixture path. */
   maxOutputTokens?: number;
   maxSteps?: number;
@@ -76,6 +109,10 @@ export function createLiveEval(options: LiveAgentEvalOptions = {}): AgentEvalLiv
         ...(options.resolveRunSelection
           ? { resolveRunSelection: options.resolveRunSelection }
           : {}),
+        ...(options.funding ? { funding: options.funding } : {}),
+        ...(options.credentialId ? { credentialId: options.credentialId } : {}),
+        ...(options.userId !== undefined ? { userId: options.userId } : {}),
+        ...(options.channel !== undefined ? { channel: options.channel } : {}),
         ...(options.maxOutputTokens !== undefined
           ? { maxOutputTokens: options.maxOutputTokens }
           : {}),

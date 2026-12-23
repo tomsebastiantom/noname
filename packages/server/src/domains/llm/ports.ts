@@ -30,7 +30,7 @@ import type {
 
 /**
  * Ports of the `llm` domain. The service and the pure policy/selection code depend on these
- * interfaces only; `adapters/postgres.ts` and `vault.ts` are the real implementations and tests use
+ * interfaces only; `adapters/postgres.ts` and `adapters/vault.ts` are the real implementations and tests use
  * in-memory fakes. No port names another domain's tables: `llm` owns its rows, the Vault path scheme
  * and the usage ledger. Value shapes live in `storage-types.ts` (re-exported here).
  */

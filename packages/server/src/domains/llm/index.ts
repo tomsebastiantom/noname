@@ -67,7 +67,6 @@ export {
 } from "./adapters/provider-client";
 export {
   createLlmVaultFromEnv,
-  createMemoryVault,
   createVaultSecretStore,
   type VaultSecretStoreOptions,
   vaultConfigFromEnv,

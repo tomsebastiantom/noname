@@ -494,6 +494,17 @@ export const llmEffectivePolicyDtoSchema = z.object({
   userId: z.string().nullable(),
   agentType: z.string().nullable(),
   channel: z.string().nullable(),
+  /**
+   * Org policy: when the org has eligible BYOK credentials, is the platform-funded path allowed as a
+   * fallback? An org with NO eligible BYOK credentials always uses the platform trial path when it is
+   * available (this flag only governs the BYOK-configured case). Tenant UIs derive platform-path
+   * usability as `platform.available && (!byok.available || allowPlatformFallback || platformForced)`.
+   */
+  allowPlatformFallback: z.boolean(),
+  /** Active platform-org override `funding_override`, or null when no override is active. */
+  fundingOverride: llmFundingSchema.nullable(),
+  /** True when an active platform override forces the platform-funded path (`fundingOverride: "platform"`). */
+  platformForced: z.boolean(),
   /** Platform-funded path (platform hard caps ∩ override ∩ defaults ∩ org/member/scope ∩ credential). */
   platform: llmEffectivePathSchema,
   /** Org-BYOK path (org/member/scope ∩ credential; no platform cap, disable or revoke applies). */
@@ -512,9 +523,10 @@ export const llmComposerCredentialChoiceSchema = z.object({
   funding: llmFundingSchema,
   last4: z.string().nullable(),
   /**
-   * Remaining tokens under this credential's monthly cap (min of path policy caps and the
-   * credential's own cap) minus this credential's spend in the period; null when uncapped/unknown.
-   * User/member narrowing is enforced separately at run admission, so this is key-scope remaining.
+   * Remaining tokens under this credential's monthly cap (min of the org-scope path caps and the
+   * credential's own cap, NOT user/member narrowing) minus this credential's spend in the period;
+   * null when uncapped/unknown. User/member narrowing is enforced separately at run admission, so
+   * this is key-scope remaining.
    */
   remainingMonthlyTokens: z.number().int().nullable(),
 });
@@ -546,8 +558,19 @@ export const llmComposerEligibilityDtoSchema = z.object({
   defaultCredentialId: z.string().nullable(),
   /** Which path is preferred when the actor did not choose one; null when neither is available. */
   fundingPreference: llmFundingSchema.nullable(),
-  /** Set when nothing is eligible; the composer blocks the run and explains why, with no provider call. */
+  /**
+   * Set ONLY when no model/credential is selectable at all (every explicit choice would fail): the
+   * composer blocks the run and explains why, with no provider call. When explicit BYOK models are
+   * selectable, a default-path problem is reported in `defaultIssue` instead and does NOT block.
+   */
   blocked: z.object({ code: llmErrorCodeSchema, message: z.string() }).nullable(),
+  /**
+   * A default-path problem while one or more explicit model/credential choices remain selectable:
+   * e.g. an invalid default (`LLM_MODEL_NOT_ALLOWED`) or BYOK credentials with no BYOK default and
+   * platform fallback disabled (`LLM_PLATFORM_FALLBACK_DISABLED`). Tenant UIs show this as an inline
+   * message next to the model picker; they must not block an explicit valid choice.
+   */
+  defaultIssue: z.object({ code: llmErrorCodeSchema, message: z.string() }).nullable(),
 });
 export type LlmComposerEligibilityDto = z.infer<typeof llmComposerEligibilityDtoSchema>;
 

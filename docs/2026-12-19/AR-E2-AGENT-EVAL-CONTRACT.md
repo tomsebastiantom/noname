@@ -12,7 +12,7 @@ behaviour; older dated notes remain as records.
 [AGENT-RUNTIME-LANE-PLAN.md](./AGENT-RUNTIME-LANE-PLAN.md) wave 3 (AR-E2).
 **Code:** `packages/server/src/domains/agent-eval/`.
 **Migration:** `packages/server/clickhouse/migrations/0004_agent_eval_results.sql`.
-**CI entry point:** `pnpm agent:eval` → `packages/server/src/domains/agent-eval/cli.ts`.
+**CI entry point:** `pnpm agent:eval` -> `packages/server/src/composition/agent-eval-cli.ts` (domain CLI logic in `domains/agent-eval/cli.ts`; live runtime composition in `composition/agent-eval-live.ts`).
 
 ## Scope and non-goals
 

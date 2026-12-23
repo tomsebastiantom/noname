@@ -217,9 +217,10 @@ describe("AR-F1 agent worker permit / deny / release", () => {
   });
 
   it("ignores legacy configuredModels provider pinning in the limiter scope (the env model gate is deleted; the llm gate is L3)", async () => {
-    // On the pre-RFC worker this `configuredModels` pinned `provider: "openai"` on the acquire call;
-    // the env/configured-model gate is deleted, so the legacy dep must have no effect (parent-failing
-    // regression pin).
+    // Regression pin against the pre-RFC worker (`origin/main`): it read `configuredModels` and pinned
+    // `provider: providerOfModelSpec(primary)` on the acquire call. The gate was already deleted by L1
+    // in `12170d04`, so this test passes on both `12170d04` and HEAD by design; it fails only on the
+    // pre-RFC worker tree and guards against reintroducing the legacy dep.
     const { acquire } = wire({ extraDeps: { configuredModels: { primary: "openai/gpt-x" } } });
     await processor?.(makeJob(), "token-1");
     const acquired = acquire.mock.calls[0]?.[0] as Record<string, unknown> | undefined;

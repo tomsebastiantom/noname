@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLiveEvalRuntime } from "./live-runtime";
+import { createLiveEvalRuntime } from "./agent-eval-live";
 
 /**
  * Live-eval CLI runtime (review S5): the live mode is composed over Postgres + Vault, never env keys

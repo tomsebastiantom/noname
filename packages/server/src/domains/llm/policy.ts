@@ -12,6 +12,8 @@ import {
   credentialStateError,
   EMPTY_PLATFORM_POLICY,
   emptyOrgPolicy,
+  isPlatformCredentialRecord,
+  isTenantCredentialRecord,
   type LlmCredentialRecord,
   type LlmModelRecord,
   type LlmProviderRecord,
@@ -170,12 +172,13 @@ export function modelRefsEqual(
 }
 
 /**
- * A curated override list is one that actually curates. `null` (and an empty array) means "no
- * curated list set" — the platform default applies — so a limits/expiry-only override never drops
- * the platform allowlist (review finding S3/P1-1).
+ * An override list: `null`/`undefined` means "not set" so the platform default applies (a
+ * limits/expiry-only override never drops the platform allowlist, round 1 S3/P1-1). An explicit
+ * empty array `[]` IS a curated list and denies everything at that layer (round 2 P2-H):
+ * clearing a multi-select to empty must never widen access to the platform default.
  */
 function curatedList<T>(list: readonly T[] | null | undefined): readonly T[] | null {
-  return Array.isArray(list) && list.length > 0 ? list : null;
+  return Array.isArray(list) ? list : null;
 }
 
 /**
@@ -216,11 +219,6 @@ export function resolveOverrideState(
 
 function providerMap(ctx: LlmPolicyContext): Map<string, LlmProviderRecord> {
   return new Map(ctx.providers.map((provider) => [provider.id, provider]));
-}
-
-/** Which credentials pay in a path: `funding` decides, and the org may only see its own org rows. */
-function credentialVisibleToOrg(credential: LlmCredentialRecord, orgId: string): boolean {
-  return credential.scope === "platform" || credential.orgId === orgId;
 }
 
 function agentOverrideOf(ctx: LlmPolicyContext): LlmScopedPolicy | null {
@@ -316,8 +314,9 @@ function platformPool(ctx: LlmPolicyContext, override: LlmOverrideState): LlmCre
     platform.allowedProviders;
   const allowedProviders = providerAllowlist ? new Set(providerAllowlist) : null;
   const records = ctx.credentials.filter((credential) => {
-    if (credential.funding !== "platform") return false;
-    if (!credentialVisibleToOrg(credential, ctx.orgId)) return false;
+    // Only canonical platform rows (`scope:"platform"`, `orgId:null`, `funding:"platform"`) are
+    // platform candidates; legacy org-scoped platform-funded rows are ineligible (round 2 P2-I).
+    if (!isPlatformCredentialRecord(credential)) return false;
     if (overrideCredentialIds && !overrideCredentialIds.has(credential.id)) return false;
     return true;
   });
@@ -334,11 +333,8 @@ function platformPool(ctx: LlmPolicyContext, override: LlmOverrideState): LlmCre
 
 function byokPool(ctx: LlmPolicyContext): LlmCredentialCandidate[] {
   const providers = providerMap(ctx);
-  const records = ctx.credentials.filter(
-    (credential) =>
-      credential.funding === "tenant" &&
-      credential.orgId === ctx.orgId &&
-      credential.scope === "org",
+  const records = ctx.credentials.filter((credential) =>
+    isTenantCredentialRecord(credential, ctx.orgId),
   );
   const eligible: LlmCredentialCandidate[] = [];
   for (const record of sortedPool(records, byokPreferredCredentialIds(ctx))) {

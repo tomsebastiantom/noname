@@ -34,6 +34,8 @@ import {
   credentialStateError,
   EMPTY_PLATFORM_POLICY,
   emptyOrgPolicy,
+  isPlatformCredentialRecord,
+  isTenantCredentialRecord,
   type LlmCredentialRecord,
   type LlmModelRecord,
   type LlmProviderRecord,
@@ -249,13 +251,15 @@ export function createLlmService(deps: LlmServiceDeps) {
   ): Promise<LlmCredentialRecord> {
     assertScopeOrg(ref);
     const credential = await storage.getCredential(credentialId);
-    if (
-      !credential ||
-      credential.scope !== ref.scope ||
-      (ref.scope === "platform"
-        ? credential.orgId !== null || credential.funding !== "platform"
-        : credential.orgId !== ref.orgId || credential.funding !== "tenant")
-    ) {
+    // Canonical scope/funding invariant (round 2 P2-I): platform rows are scope platform + orgId null
+    // + funding platform; org rows are scope org + that org + funding tenant. A legacy mixed row is
+    // neither readable nor mutable through any scope.
+    const inScope = credential
+      ? ref.scope === "platform"
+        ? isPlatformCredentialRecord(credential)
+        : isTenantCredentialRecord(credential, ref.orgId ?? "")
+      : false;
+    if (!credential || !inScope) {
       throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The LLM credential was not found", {
         credentialId,
       });
@@ -510,7 +514,13 @@ export function createLlmService(deps: LlmServiceDeps) {
         ? { scope: "platform" as const }
         : ({ scope: "org", orgId: ref.orgId, funding: "tenant" as const } as const);
     const records = await storage.listCredentials(query);
-    return records.map((record) => credentialDto(record, catalog));
+    return records
+      .filter((record) =>
+        ref.scope === "platform"
+          ? isPlatformCredentialRecord(record)
+          : isTenantCredentialRecord(record, ref.orgId ?? ""),
+      )
+      .map((record) => credentialDto(record, catalog));
   }
 
   async function getCredential(

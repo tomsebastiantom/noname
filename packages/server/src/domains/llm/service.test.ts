@@ -1697,6 +1697,176 @@ describe("review round 1: scope, ownership, fallback, merge and SSRF rules", () 
   });
 });
 
+describe("review round 2: scope-aligned admission, deny-all curated lists, canonical rows", () => {
+  it("admits an acting user under the user cap even when a shared key's org-wide spend exceeds it (P1-B)", async () => {
+    const sharedKey = credential({
+      id: "cred-shared",
+      providerId: "prov-openai",
+      label: "Shared platform key",
+    });
+    const { service } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        limitDefaults: { monthlyTokens: 500_000 },
+        userDefaults: { monthlyTokens: 100_000 },
+        hardCaps: { monthlyTokens: 1_000_000 },
+      }),
+      credentials: [sharedKey],
+      usage: [
+        usageRow({
+          id: "u-other",
+          orgId: "org-1",
+          userId: "user-other",
+          funding: "platform",
+          model: "gpt-a",
+          credentialId: "cred-shared",
+          providerId: "prov-openai",
+          tokensIn: 100_000,
+          tokensOut: 0,
+          tokensTotal: 100_000,
+          period: "2026-12",
+        }),
+      ],
+    });
+    // Other users spent 100k on the shared key; the acting user spent 0. Key scope = org + key caps
+    // (500k), user scope = 100k, org scope = 500k. Before the fix, the key was checked against the
+    // user-narrowed 100k cap and every user was blocked once shared-key spend reached 100k.
+    const admitted = await service.evaluateRunAdmission({
+      orgId: "org-1",
+      userId: "user-1",
+      upcomingTokens: 1_000,
+    });
+    expect(admitted.admission.ok).toBe(true);
+    expect(admitted.selection.limits.org.monthlyTokens).toBe(500_000);
+    expect(admitted.selection.limits.user.monthlyTokens).toBe(100_000);
+    expect(admitted.selection.limits.credential.monthlyTokens).toBe(500_000);
+    expect(admitted.usage).toEqual({ org: 100_000, user: 0, credential: 100_000 });
+
+    // A credential cap tighter than the org cap is still enforced against the key-wide spend.
+    const { service: tighter } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        limitDefaults: { monthlyTokens: 500_000 },
+        userDefaults: { monthlyTokens: 100_000 },
+        hardCaps: { monthlyTokens: 1_000_000 },
+      }),
+      credentials: [
+        credential({
+          id: "cred-shared",
+          providerId: "prov-openai",
+          label: "Shared capped key",
+          limits: { monthlyTokens: 150_000 },
+        }),
+      ],
+      usage: [
+        usageRow({
+          id: "u-over-key",
+          orgId: "org-1",
+          userId: "user-other",
+          funding: "platform",
+          model: "gpt-a",
+          credentialId: "cred-shared",
+          providerId: "prov-openai",
+          tokensIn: 160_000,
+          tokensOut: 0,
+          tokensTotal: 160_000,
+          period: "2026-12",
+        }),
+      ],
+    });
+    const denied = await tighter.evaluateRunAdmission({
+      orgId: "org-1",
+      userId: "user-1",
+      upcomingTokens: 1,
+    });
+    expect(denied.admission.ok).toBe(false);
+    expect(denied.admission.violation).toMatchObject({
+      scope: "credential",
+      limit: 150_000,
+      used: 160_000,
+    });
+  });
+
+  it("stores an explicit empty override allowlist as deny-all; explicit null restores platform defaults (P2-H)", async () => {
+    const { service } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+      }),
+      credentials: [credential({ id: "cred-plat-openai", providerId: "prov-openai" })],
+    });
+    const denyAll = await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      actorId: "op-1",
+      body: { allowedModels: [], defaultModel: null },
+    });
+    expect(denyAll.allowedModels).toEqual([]);
+    const effective = await service.getEffectivePolicy({ orgId: "org-1" });
+    expect(effective.platform.allowedModels).toEqual([]);
+
+    // Clearing the override allowlist must be an explicit null (unset), which restores platform defaults.
+    await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      actorId: "op-1",
+      body: { allowedModels: null },
+    });
+    const restored = await service.getEffectivePolicy({ orgId: "org-1" });
+    expect(restored.platform.allowedModels).toEqual([ref("prov-openai", "gpt-a")]);
+  });
+
+  it("ignores legacy scope/funding-mismatched rows in both platform and org scopes (P2-I)", async () => {
+    const legacyOrgPlatform = credential({
+      id: "cred-legacy-org-platform",
+      scope: "org",
+      orgId: "org-1",
+      funding: "platform",
+      providerId: "prov-openai",
+      vaultPath: "noname/platform/llm/cred-legacy-org-platform",
+    });
+    const legacyPlatformTenant = credential({
+      id: "cred-legacy-platform-tenant",
+      scope: "platform",
+      orgId: null,
+      funding: "tenant",
+      providerId: "prov-openai",
+      vaultPath: "noname/orgs/org-1/llm/cred-legacy-platform-tenant",
+    });
+    const { service } = makeService({
+      credentials: [legacyOrgPlatform, legacyPlatformTenant],
+    });
+    expect(await service.listCredentials({ scope: "platform", orgId: null })).toEqual([]);
+    expect(await service.listCredentials({ scope: "org", orgId: "org-1" })).toEqual([]);
+    for (const call of [
+      () =>
+        service.getCredential({
+          scope: "platform",
+          orgId: null,
+          credentialId: "cred-legacy-org-platform",
+        }),
+      () =>
+        service.getCredential({
+          scope: "platform",
+          orgId: null,
+          credentialId: "cred-legacy-platform-tenant",
+        }),
+      () =>
+        service.getCredential({
+          scope: "org",
+          orgId: "org-1",
+          credentialId: "cred-legacy-platform-tenant",
+        }),
+      () =>
+        service.getCredential({
+          scope: "org",
+          orgId: "org-1",
+          credentialId: "cred-legacy-org-platform",
+        }),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ code: "LLM_CREDENTIAL_NOT_FOUND" });
+    }
+  });
+});
+
 async function vaultGet(vault: LlmVaultPort, path: string) {
   return vault.get(path);
 }

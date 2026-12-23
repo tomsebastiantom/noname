@@ -1,4 +1,4 @@
-﻿import type { LlmFunding, LlmModelRef, LlmProviderKind } from "@noname/contracts";
+import type { LlmFunding, LlmModelRef, LlmProviderKind, LlmScope } from "@noname/contracts";
 import type { LlmError } from "../errors";
 
 /**
@@ -94,6 +94,12 @@ export interface ResolvedModelCredential {
   credentialId: string;
   providerId: string;
   providerKind: ModelProviderKind;
+  /**
+   * The provider row's scope. Carried so the transport can re-apply the SSRF base-URL rule at the
+   * model-call boundary (org rows are tenant-configured and must be public https; platform rows are
+   * trusted operator config and may be self-hosted http/private).
+   */
+  providerScope: LlmScope;
   baseUrl: string | null;
   funding: LlmFunding;
   apiKey: string;
@@ -250,6 +256,8 @@ export class ModelTransportError extends Error {
 
 export interface TransportInput {
   providerKind: ModelProviderKind;
+  /** Provider row scope; the transport re-validates `baseUrl` against it (review round 2 P0-A). */
+  providerScope: LlmScope;
   /** Provider row's base URL; null means the SDK's public default (Anthropic only). */
   baseUrl: string | null;
   modelId: string;

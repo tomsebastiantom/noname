@@ -30,6 +30,7 @@ function credential(overrides: Partial<ResolvedModelCredential> = {}): ResolvedM
     credentialId: "cred-1",
     providerId: "prov-openai",
     providerKind: "openai_compatible",
+    providerScope: "org",
     baseUrl: "https://row.example/v1",
     funding: "platform",
     apiKey: "test-key",
@@ -233,6 +234,58 @@ describe("LLM model gateway (structured model reference + credential resolver)",
     // Both the caller-abort bridge and the backoff-wait listener are removed when the call ends.
     expect(added.length).toBeGreaterThanOrEqual(2);
     for (const listener of added) expect(removed).toContain(listener);
+  });
+
+  it("fails a provider 302 redirect typed and non-retryable on the model-call path (redirect never followed)", async () => {
+    // Real AI SDK transport + a provider answering 302 to an internal metadata address (round 2 P0-A).
+    let fetched = 0;
+    let seenRedirect: RequestRedirect | undefined;
+    const gw = createModelGateway({
+      transport: createAiSdkTransport({
+        fetch: async (_input, init) => {
+          fetched += 1;
+          seenRedirect = init?.redirect;
+          return new Response(null, {
+            status: 302,
+            headers: { location: "http://169.254.169.254/latest/meta-data" },
+          });
+        },
+      }),
+      resolveCredentials: {
+        async resolve() {
+          return {
+            ok: true,
+            credentials: [
+              credential({
+                providerScope: "org",
+                providerKind: "openai_compatible",
+                baseUrl: "https://api.example.com/v1",
+              }),
+            ],
+          };
+        },
+      },
+      retry: { ...DEFAULT_RETRY_POLICY, maxAttempts: 3, baseDelayMs: 10, jitterRatio: 0 },
+      sleep: async () => {},
+    });
+    const cause = await gw.generate(request()).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(cause).toBeInstanceOf(ModelGatewayError);
+    if (cause instanceof ModelGatewayError) {
+      expect(cause.info).toMatchObject({
+        type: "provider_redirect",
+        status: 302,
+        retryable: false,
+        reachedModel: false,
+      });
+      // Non-retryable: one attempt, no retry, no credential switch.
+      expect(cause.attempts).toHaveLength(1);
+      expect(cause.attempts[0]?.error).toMatchObject({ type: "provider_redirect" });
+    }
+    expect(fetched).toBe(1);
+    expect(seenRedirect).toBe("manual");
   });
 
   it("does not retry 400/401/403/404/409/quota/caller abort", async () => {

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Public runtime surface of the `llm` domain: the model-call vocabulary, the gateway, the single-step
  * AI SDK transport and usage normalisation. `agent`, `agent-eval` and `composition` import these from
  * `domains/llm` (or `domains/llm/runtime`); nothing outside `llm` reaches into `runtime/adapters`.

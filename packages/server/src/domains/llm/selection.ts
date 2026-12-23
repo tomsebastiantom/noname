@@ -942,7 +942,10 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
     const limits: LlmPathLimits = {
       org: pathPolicy.limits.org,
       user: pathPolicy.limits.user,
-      credential: withLimits(pathPolicy.limits.user, first.credential.limits),
+      // Key scope = org layers + the key's own caps (NOT user/member narrowing): `usage.credential`
+      // is that key's org-wide spend, so comparing it to a user-narrowed ceiling would block every
+      // user once shared-key spend crosses one user's cap (round 2 P1-B).
+      credential: withLimits(pathPolicy.limits.org, first.credential.limits),
     };
     const period = usagePeriodOf(current);
     const usage = await monthlyUsageByScope(storage, {
@@ -1096,15 +1099,22 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
       defaultCredentialId = first?.credential.id ?? policy.byok.defaultCredentialId;
     }
 
-    const blocked = choice.issue
+    // A default-path problem (invalid default, or BYOK without default and fallback off) is NOT a
+    // reason to block the composer when explicit BYOK models remain selectable: expose it as
+    // `defaultIssue` so the UI shows an inline message while still allowing an explicit valid choice
+    // (round 2 P2-D). `blocked` is reserved for "nothing is selectable at all".
+    const defaultIssue = choice.issue
       ? { code: choice.issue.code, message: choice.issue.message }
-      : (choice.blocked ??
-        (models.length === 0
-          ? {
-              code: "LLM_NO_ELIGIBLE_CREDENTIAL" as const,
-              message: "No model is eligible for this organization",
-            }
-          : null));
+      : choice.blocked
+        ? { code: choice.blocked.code, message: choice.blocked.message }
+        : null;
+    const blocked =
+      models.length === 0
+        ? (defaultIssue ?? {
+            code: "LLM_NO_ELIGIBLE_CREDENTIAL" as const,
+            message: "No model is eligible for this organization",
+          })
+        : null;
     return {
       orgId: input.orgId,
       userId: input.userId ?? null,
@@ -1115,6 +1125,7 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
       defaultCredentialId,
       fundingPreference: defaultPath ? pathFunding(defaultPath) : null,
       blocked,
+      defaultIssue,
     };
   }
 
@@ -1143,6 +1154,12 @@ export function toEffectivePolicyDto(policy: LlmEffectivePolicy): LlmEffectivePo
     userId: policy.userId,
     agentType: policy.agentType,
     channel: policy.channel,
+    // Round 2 P2-E: expose the org's platform-fallback policy/override forcing so tenant surfaces
+    // can tell whether the platform path is actually usable (platform.available alone is policy-level
+    // availability; with BYOK + fallback off the platform path is not selectable).
+    allowPlatformFallback: policy.allowPlatformFallback,
+    fundingOverride: policy.fundingOverride,
+    platformForced: policy.platformForced,
     platform: toEffectivePathDto(mapPath(policy.platform, "platform")),
     byok: toEffectivePathDto(mapPath(policy.byok, "tenant")),
     override: policy.override,

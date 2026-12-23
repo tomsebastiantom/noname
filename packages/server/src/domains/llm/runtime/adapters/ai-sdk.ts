@@ -2,6 +2,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { APICallError, generateText, jsonSchema, type ModelMessage, type ToolSet, tool } from "ai";
 import { noteSwallowed } from "../../../../platform/swallowed";
+import { assertProviderBaseUrlAllowed } from "../../provider-url";
 import {
   type CanonicalMessage,
   type CanonicalPart,
@@ -303,9 +304,14 @@ function connectFailure(cause: unknown): boolean {
 }
 
 function transportErrorOf(cause: unknown): ModelTransportError {
-  if (cause instanceof ModelTransportError) return cause;
+  const transport = findTransportError(cause);
+  if (transport) return transport;
   if (cause instanceof APICallError) {
     const status = cause.statusCode;
+    // A redirect is never followed: the guarded fetch uses `redirect: "manual"` and reports 3xx as a
+    // typed non-retryable failure. The SDK wraps a thrown fetch error in APICallError; mapping the
+    // status here as well covers any provider/SDK path that surfaces the 3xx response directly.
+    if (status !== undefined && status >= 300 && status < 400) return redirectError(status);
     const quota = quotaError(status, cause.data);
     const auth = status === 401 || (status === 403 && !quota);
     const headers = cause.responseHeaders;
@@ -345,6 +351,33 @@ function transportErrorOf(cause: unknown): ModelTransportError {
   });
 }
 
+const REDIRECT_MESSAGE = "Provider endpoint redirect is not allowed (redirects are not followed)";
+
+/** Typed, non-retryable failure for a 3xx provider answer (review round 2 P0-A). */
+function redirectError(status: number): ModelTransportError {
+  return new ModelTransportError(REDIRECT_MESSAGE, {
+    type: "provider_redirect",
+    message: "Provider endpoint redirect is not allowed",
+    status,
+    retryable: false,
+    reachedModel: false,
+  });
+}
+
+/** Unwrap an SDK-wrapped error to a transport error we threw from the guarded fetch. */
+function findTransportError(cause: unknown): ModelTransportError | null {
+  let current: unknown = cause;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (current instanceof ModelTransportError) return current;
+    if (typeof current === "object" && "cause" in current) {
+      current = (current as { cause?: unknown }).cause;
+      continue;
+    }
+    break;
+  }
+  return null;
+}
+
 function usageFromApiError(cause: APICallError): unknown {
   const bodies: unknown[] = [cause.data];
   if (typeof cause.responseBody === "string") {
@@ -365,6 +398,22 @@ function usageFromApiError(cause: APICallError): unknown {
 export type AiSdkFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 /**
+ * Guarded fetch for both provider SDKs (review round 2 P0-A): force `redirect: "manual"` so a
+ * provider response can never move the server-side model call to another (internal) address, and map
+ * any 3xx to a typed non-retryable `ModelTransportError`. The injectable fetch exists for tests.
+ */
+function createGuardedFetch(fetchImpl?: AiSdkFetch): AiSdkFetch {
+  const base: AiSdkFetch = fetchImpl ?? ((input, init) => fetch(input, init));
+  return async (input, init) => {
+    const response = await base(input, { ...init, redirect: "manual" });
+    if (response.status >= 300 && response.status < 400) {
+      throw redirectError(response.status);
+    }
+    return response;
+  };
+}
+
+/**
  * The AI SDK-backed transport used in production composition. Credentials, provider kind and base
  * URL all arrive on `TransportInput` from the gateway's resolved credential; the injectable `fetch`
  * exists for adapter tests only.
@@ -373,12 +422,29 @@ export function createAiSdkTransport(options: { fetch?: AiSdkFetch } = {}): Mode
   return {
     async generate(request: TransportInput): Promise<TransportOutput> {
       try {
+        // Defense in depth: re-apply the scope-aware SSRF rule at the model-call boundary too (the
+        // resolver and provider create/update already enforce it; legacy/out-of-band rows and direct
+        // transport callers must fail closed here as well).
+        try {
+          assertProviderBaseUrlAllowed(
+            request.providerKind,
+            request.baseUrl,
+            request.providerScope,
+          );
+        } catch {
+          throw new ModelTransportError("Provider base URL is not allowed for its scope", {
+            type: "provider_endpoint_invalid",
+            message: "Provider base URL is not allowed for its scope",
+            retryable: false,
+            reachedModel: false,
+          });
+        }
         const model = createProviderModel(
           request.providerKind,
           request.modelId,
           request.apiKey,
           request.baseUrl,
-          options.fetch,
+          createGuardedFetch(options.fetch),
         );
         return await runAiSdkStep({ model, request });
       } catch (cause) {

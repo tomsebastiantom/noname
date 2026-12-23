@@ -66,7 +66,7 @@ describe("resolvePathLimits: org, user and credential scopes", () => {
   const orgLayers = [{ monthlyTokens: 800, runTokens: 80, ratePerMinute: 8, concurrency: 4 }];
   const userLayers = [{ monthlyTokens: 600, runTokens: 60 }];
 
-  it("keeps user layers out of the org scope and credential caps out of both aggregate scopes", () => {
+  it("keeps user layers out of the org scope and out of the key scope; credential caps stay out of org/user scopes", () => {
     const limits = resolvePathLimits({
       orgLayers,
       userLayers,
@@ -90,6 +90,15 @@ describe("resolvePathLimits: org, user and credential scopes", () => {
       ratePerMinute: 3,
       concurrency: 1,
     });
+    // User/member narrowing applies to the user scope only: a key's spend is org-wide, so its scope
+    // is org layers + the key's own caps (round 2 P1-B).
+    const keyWiderThanUser = resolvePathLimits({
+      orgLayers: [{ monthlyTokens: 800 }],
+      userLayers: [{ monthlyTokens: 600 }],
+      credentialLimits: { monthlyTokens: 700 },
+    });
+    expect(keyWiderThanUser.user.monthlyTokens).toBe(600);
+    expect(keyWiderThanUser.credential.monthlyTokens).toBe(700);
   });
 
   it("without user layers the user scope equals the org scope", () => {
@@ -194,6 +203,102 @@ describe("evaluateLimitAdmission: aggregate caps cannot be bypassed by a second 
       upcomingTokens: 0,
     });
     expect(noCredential.violation).toMatchObject({ scope: "run", limit: 400, used: 410 });
+  });
+
+  it("checks key-wide spend against the key-scope cap (org + key), not a user-narrowed ceiling", () => {
+    // Round 2 P1-B repro: platform defaults monthly 500k, userDefaults 100k, one shared key. The org
+    // spent 100k via other users; the acting user spent 0; the key's org-wide spend is 100k.
+    const limits = resolvePathLimits({
+      orgLayers: [{ monthlyTokens: 500_000 }],
+      userLayers: [{ monthlyTokens: 100_000 }],
+      credentialLimits: {},
+    });
+    expect(limits.org.monthlyTokens).toBe(500_000);
+    expect(limits.user.monthlyTokens).toBe(100_000);
+    expect(limits.credential.monthlyTokens).toBe(500_000);
+    const admitted = evaluateLimitAdmission({
+      limits,
+      usage: { org: 100_000, user: 0, credential: 100_000 },
+      userId: "user-1",
+      credentialId: "shared-key",
+      upcomingTokens: 1_000,
+    });
+    // Old behavior: credential limit = min(user 100k) and key spend 100k → blocked every user.
+    expect(admitted).toMatchObject({
+      ok: true,
+      remaining: {
+        orgMonthly: 400_000,
+        userMonthly: 100_000,
+        credentialMonthly: 400_000,
+      },
+    });
+
+    // The user's own cap still applies against the user's spend.
+    const userBlocked = evaluateLimitAdmission({
+      limits,
+      usage: { org: 100_000, user: 99_500, credential: 100_000 },
+      userId: "user-1",
+      credentialId: "shared-key",
+      upcomingTokens: 1_000,
+    });
+    expect(userBlocked.violation).toMatchObject({ scope: "user", limit: 100_000, used: 99_500 });
+
+    // A credential cap tighter than the org cap is enforced against the key-wide spend.
+    const keyTight = resolvePathLimits({
+      orgLayers: [{ monthlyTokens: 500_000 }],
+      userLayers: [{ monthlyTokens: 100_000 }],
+      credentialLimits: { monthlyTokens: 150_000 },
+    });
+    expect(keyTight.credential.monthlyTokens).toBe(150_000);
+    const keyBlocked = evaluateLimitAdmission({
+      limits: keyTight,
+      usage: { org: 50_000, user: 0, credential: 160_000 },
+      userId: "user-1",
+      credentialId: "shared-key",
+      upcomingTokens: 1,
+    });
+    expect(keyBlocked.violation).toMatchObject({
+      scope: "credential",
+      limit: 150_000,
+      used: 160_000,
+    });
+  });
+
+  it("run ceiling is min(user-scope run cap, key run cap) when a credential is selected", () => {
+    // User/member run cap (100) tighter than the key's run cap (400 of org 500) → run ceiling 100.
+    const userTight = resolvePathLimits({
+      orgLayers: [{ runTokens: 500 }],
+      userLayers: [{ runTokens: 100 }],
+      credentialLimits: { runTokens: 400 },
+    });
+    expect(userTight.credential.runTokens).toBe(400);
+    expect(
+      evaluateLimitAdmission({
+        limits: userTight,
+        usage: { org: 0, user: 0, credential: 0 },
+        userId: "user-1",
+        credentialId: "cred-a",
+        runTokensUsed: 90,
+        upcomingTokens: 20,
+      }).violation,
+    ).toMatchObject({ scope: "run", limit: 100, used: 90 });
+
+    // Key run cap (100) tighter than the user run cap (400) → run ceiling 100 too.
+    const keyTight = resolvePathLimits({
+      orgLayers: [{ runTokens: 500 }],
+      userLayers: [{ runTokens: 400 }],
+      credentialLimits: { runTokens: 100 },
+    });
+    expect(
+      evaluateLimitAdmission({
+        limits: keyTight,
+        usage: { org: 0, user: 0, credential: 0 },
+        userId: "user-1",
+        credentialId: "cred-a",
+        runTokensUsed: 90,
+        upcomingTokens: 20,
+      }).violation,
+    ).toMatchObject({ scope: "run", limit: 100, used: 90 });
   });
 
   it("fails closed when a named user/credential scope has no usage counter", () => {
