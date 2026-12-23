@@ -86,3 +86,5 @@ symptom is now `/health 200` with `/ready 503`.
 - All `packages/eval` tests: 31 files / 182 passed, 1 skipped.
 - Full `pnpm test` on the rebased lane: **1044 files / 7202 tests passed**, 30 files / 131 tests skipped
   (1074 files / 7333 total), exit 0.
+- Live on the merged `main` (`6a55585d`) against the owner-managed stack: API `/health` 200, API `/ready` 200 with
+  `checks.identityReady: true`, edge `/ready` 200.
