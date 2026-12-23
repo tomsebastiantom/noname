@@ -179,6 +179,7 @@ export function createEdgeService(
         locale,
         pageKey,
         previewDraftPage,
+        previewDraftContent,
       } = await resolvePageRequest(routes, settings, siteId, options);
       // Preview environment (PREVIEW-IMPLEMENTATION-PLAN P1–P2): every layout read resolves the
       // preview rows instead of live ones, so the page the editor sees is the snapshot, not a merge. The
@@ -270,7 +271,7 @@ export function createEdgeService(
           locale: locale ?? undefined,
           settings,
           content,
-          ...(previewDraftPage ? { source: "draft" as const } : {}),
+          ...(previewDraftContent ? { source: "draft" as const } : {}),
           ...(options.previewEnvironment
             ? {
                 preview: {
@@ -645,6 +646,8 @@ interface PageRenderInput {
   pageKey: string;
   /** The signed page draft resolved for this exact request path. */
   previewDraftPage: boolean;
+  /** The merged content came from the signed page draft's own content reference. */
+  previewDraftContent: boolean;
 }
 
 /**
@@ -663,21 +666,26 @@ async function resolvePageRequest(
   let contentRef = options.contentRef ?? null;
   let locale: string | null = options.locale ?? null;
 
-  const draftPage =
-    options.previewPageDraft &&
-    options.url &&
-    routePathFromUrl(options.url) === routePathFromUrl(options.previewPageDraft.path)
-      ? options.previewPageDraft
-      : null;
+  let draftPage: GetSchemaOptions["previewPageDraft"] | null = null;
+  if (options.url || options.previewPageDraft) {
+    const requestSettings = await settings();
+    locale = canonicalLocale(locale ?? requestSettings.defaultLocale ?? "en-US") ?? "en-US";
+    if (
+      options.previewPageDraft &&
+      options.url &&
+      routePathFromUrl(options.url) === routePathFromUrl(options.previewPageDraft.path) &&
+      locale === options.previewPageDraft.locale
+    ) {
+      draftPage = options.previewPageDraft;
+    }
+  }
   if (draftPage) {
-    const requestSettings = await settings();
-    locale = canonicalLocale(locale ?? requestSettings.defaultLocale ?? "en-US") ?? "en-US";
     template = draftPage.layoutRef || template;
-    contentRef = draftPage.contentRef ?? contentRef;
+    // The signed draft context is authoritative for its own page: do not inherit a content ref
+    // from the route, and only read that content's working copy when the draft named it.
+    contentRef = draftPage.contentRef;
   } else if (options.url) {
-    const requestSettings = await settings();
-    locale = canonicalLocale(locale ?? requestSettings.defaultLocale ?? "en-US") ?? "en-US";
-    const route = await routes.resolveByUrl(siteId, options.url, locale);
+    const route = await routes.resolveByUrl(siteId, options.url, locale ?? "en-US");
     if (route) {
       template = route.layoutRef || template;
       contentRef = route.contentRef || contentRef;
@@ -692,6 +700,7 @@ async function resolvePageRequest(
     locale,
     pageKey: normalizePageKey(options.url, template),
     previewDraftPage: draftPage !== null,
+    previewDraftContent: draftPage?.contentRef != null,
   };
 }
 

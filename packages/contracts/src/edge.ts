@@ -95,12 +95,16 @@ export const previewEnvironmentSchema = z.enum(["live", "preview"]);
 export type PreviewEnvironment = z.infer<typeof previewEnvironmentSchema>;
 
 /**
- * A creator-only preview of an unpublished page draft: the applied layout template, optional content
- * reference and the intended public path. It is signed into the preview session cookie, never taken from
- * a public request query; the edge applies it only when the request is an editor request for that path.
+ * A creator-only preview of an unpublished page draft: the run, intended public path/locale and the
+ * authoritative applied layout/content references. A page-draft session resolves these values from the
+ * run server-side at mint; they are signed into the cookie, never taken from a public request query.
+ * The edge applies the draft only at that path and locale.
  */
 export const previewPageDraftSchema = z.object({
+  /** The page-building run whose applied drafts this preview is allowed to render. */
+  runId: z.string().trim().min(1).max(128),
   path: z.string().trim().min(1).max(2048),
+  locale: z.string().trim().min(1).max(35),
   layoutRef: z.string().trim().min(1).max(128),
   contentRef: z.string().trim().min(1).max(512).nullable().default(null),
 });

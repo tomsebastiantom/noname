@@ -107,4 +107,67 @@ describe("POST /tasks input trust boundary (AR-D1)", () => {
       expect(recorded).not.toHaveProperty(key);
     }
   });
+
+  it("canonicalizes the planned page address through the page publisher before storing it", async () => {
+    const create = vi.fn(
+      async (_orgId: string, input: Record<string, unknown>) =>
+        ({
+          id: "task-1",
+          orgId: "org-1",
+          type: "orchestrate",
+          status: "pending",
+          prompt: "Build a page",
+          input: input.input ?? {},
+          output: null,
+          error: null,
+          model: null,
+          tokens: null,
+          registeredAgentId: "agent-1",
+          createdBy: null,
+          approvedBy: null,
+          rejectedBy: null,
+          createdAt: new Date("2026-12-20T00:00:00Z"),
+          updatedAt: new Date("2026-12-20T00:00:00Z"),
+          heartbeatAt: null,
+        }) as AgentTaskDTO,
+    );
+    const checkPageAddress = vi.fn(async () => ({
+      path: "/community-pottery-studio",
+      locale: "en-US",
+    }));
+    const routes = new Hono();
+    routes.use("*", async (c, next) => {
+      c.set(ORG_ID_KEY, "org-1");
+      await next();
+    });
+    registerAgentTaskRoutes(routes, {
+      service: { create, get: vi.fn(), reject: vi.fn() } as never,
+      taskStorage: {} as never,
+      registryStorage: { findById: vi.fn(async () => null) } as never,
+      drafts: { rejectForTask: vi.fn() } as never,
+      pagePublisher: { checkPageAddress } as never,
+    });
+
+    const response = await routes.request("/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "orchestrate",
+        prompt: "Build a page",
+        registeredAgentId: "agent-1",
+        input: { pageAddress: { path: "//community-pottery-studio/", locale: "en-us" } },
+      }),
+    });
+
+    expect(response.status).toBe(201);
+    expect(checkPageAddress).toHaveBeenCalledWith({
+      orgId: "org-1",
+      pageAddress: { path: "//community-pottery-studio/", locale: "en-us" },
+    });
+    const [, input] = create.mock.calls[0] as [string, Record<string, unknown>];
+    expect((input.input as Record<string, unknown>).pageAddress).toEqual({
+      path: "/community-pottery-studio",
+      locale: "en-US",
+    });
+  });
 });

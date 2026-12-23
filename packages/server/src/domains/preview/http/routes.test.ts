@@ -119,7 +119,9 @@ describe("preview session routes", () => {
 
   it("signs a creator's page draft only with layout draft permission", async () => {
     const pageDraft = {
+      runId: "run-1",
       path: "/community-pottery-studio",
+      locale: "en-US",
       layoutRef: "community-pottery-studio",
       contentRef: null,
     };
@@ -128,7 +130,8 @@ describe("preview session routes", () => {
       userId: "editor-1",
       permissions: ["content:draft_write", "layout:draft_write"],
     });
-    const response = await api().request("/api/preview/sessions", {
+    const authorize = vi.fn(async () => pageDraft);
+    const response = await api({ authorizePageDraft: authorize }).request("/api/preview/sessions", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ environment: "live", pageDraft }),
@@ -142,18 +145,21 @@ describe("preview session routes", () => {
       userId: "editor-1",
       permissions: ["content:draft_write"],
     });
-    const denied = await api().request("/api/preview/sessions", {
+    const denied = await api({ authorizePageDraft: authorize }).request("/api/preview/sessions", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ environment: "live", pageDraft }),
     });
     expect(denied.status).toBe(403);
     expect(denied.headers.get("set-cookie")).toBeNull();
+    expect(authorize).toHaveBeenCalledTimes(1);
   });
 
   it("reports the page draft in the active session state", async () => {
     const pageDraft = {
+      runId: "run-1",
       path: "/community-pottery-studio",
+      locale: "en-US",
       layoutRef: "community-pottery-studio",
       contentRef: null,
     };
@@ -165,7 +171,51 @@ describe("preview session routes", () => {
     expect(body.data).toMatchObject({ active: true, pageDraft });
   });
 
-  it("rejects a malformed preview page address", async () => {
+  it("signs the server-resolved page draft, not the refs the caller supplied", async () => {
+    requireActorMock.mockResolvedValue({
+      type: "human",
+      userId: "editor-1",
+      permissions: ["content:draft_write", "layout:draft_write"],
+    });
+    const resolved = {
+      runId: "run-1",
+      path: "/community-pottery-studio",
+      locale: "en-US",
+      layoutRef: "resolved-layout",
+      contentRef: "product:content-1",
+    };
+    const callerDraft = {
+      runId: "run-1",
+      path: "/caller-supplied",
+      locale: "fr-FR",
+      layoutRef: "caller-layout",
+      contentRef: "product:caller",
+    };
+    const authorize = vi.fn(async () => resolved);
+    const authorized = await api({ authorizePageDraft: authorize }).request(
+      "/api/preview/sessions",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          environment: "live",
+          pageDraft: callerDraft,
+        }),
+      },
+    );
+    expect(authorized.status).toBe(201);
+    expect(authorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        userId: "editor-1",
+        pageDraft: callerDraft,
+      }),
+    );
+    const token = /nn_preview=([^;]+)/.exec(authorized.headers.get("set-cookie") ?? "")?.[1] ?? "";
+    expect(verifyPreviewSession(token)?.pageDraft).toEqual(resolved);
+  });
+
+  it("refuses a page draft when no run-scoped authorizer is wired", async () => {
     requireActorMock.mockResolvedValue({
       type: "human",
       userId: "editor-1",
@@ -176,10 +226,41 @@ describe("preview session routes", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         environment: "live",
-        pageDraft: { path: "/pottery?x=1", layoutRef: "pottery", contentRef: null },
+        pageDraft: {
+          runId: "run-1",
+          path: "/community-pottery-studio",
+          locale: "en-US",
+          layoutRef: "community-pottery-studio",
+          contentRef: null,
+        },
       }),
     });
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("refuses a page draft the run-scoped authorizer declines", async () => {
+    requireActorMock.mockResolvedValue({
+      type: "human",
+      userId: "editor-1",
+      permissions: ["content:draft_write", "layout:draft_write"],
+    });
+    const pageDraft = {
+      runId: "run-1",
+      path: "/community-pottery-studio",
+      locale: "en-US",
+      layoutRef: "community-pottery-studio",
+      contentRef: null,
+    };
+    const response = await api({ authorizePageDraft: vi.fn(async () => null) }).request(
+      "/api/preview/sessions",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ environment: "live", pageDraft }),
+      },
+    );
+    expect(response.status).toBe(403);
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 

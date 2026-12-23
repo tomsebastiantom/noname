@@ -27,6 +27,7 @@ import { createAgentDraftAppliers } from "./draft/appliers";
 import { createAgentDraftService } from "./draft/service";
 import { createAgentRoutes } from "./http/api";
 import { createAgentKillSwitchService } from "./kill-switch/service";
+import { createAgentPagePreviewAuthorizer } from "./page-preview-authorizer";
 import { type AgentPagePublisherDeps, createAgentPagePublisher } from "./page-publish";
 
 export { createAgentDocumentDeps } from "./page-publish";
@@ -322,6 +323,8 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       }
     : undefined;
 
+  const pagePublisher = deps.pagePublish ? createAgentPagePublisher(deps.pagePublish) : null;
+
   const routes = createAgentRoutes({
     service: taskService,
     taskStorage,
@@ -329,7 +332,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     registry,
     registryStorage: registryStorage,
     drafts: draftService,
-    ...(deps.pagePublish ? { pagePublisher: createAgentPagePublisher(deps.pagePublish) } : {}),
+    ...(pagePublisher ? { pagePublisher } : {}),
     killSwitches: killSwitch,
     identity,
     layoutPatchRevert:
@@ -365,6 +368,14 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     ...(deps.traces ? { traces: deps.traces } : {}),
     ...(deps.onReviewRequested ? { onReviewRequested: deps.onReviewRequested } : {}),
   });
+  const authorizePageDraftPreview = pagePublisher
+    ? createAgentPagePreviewAuthorizer({
+        service: taskService,
+        drafts: draftService,
+        registryStorage,
+        publisher: pagePublisher,
+      })
+    : undefined;
   const worker = startAgentWorker(taskStorage, deps.executor, {
     // The worker needs the per-type resolver and the per-type spend, because enforcement point 2 is at run start.
     budget: budgetDeps
@@ -391,5 +402,6 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     killSwitches: killSwitch,
     routes,
     worker,
+    ...(authorizePageDraftPreview ? { authorizePageDraftPreview } : {}),
   };
 }

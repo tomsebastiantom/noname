@@ -110,7 +110,15 @@ async function requireApprovalActorAccess(c: Context): Promise<TaskRouteAuth | R
 }
 
 export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): void {
-  const { service, registryStorage, layoutPatchRevert, taskStorage, budget, drafts } = deps;
+  const {
+    service,
+    registryStorage,
+    layoutPatchRevert,
+    taskStorage,
+    budget,
+    drafts,
+    pagePublisher,
+  } = deps;
   const now = deps.now ?? (() => new Date());
   if (!registryStorage) {
     throw new ServiceUnavailableError("Agent task routes require registryStorage");
@@ -204,6 +212,19 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         400,
       );
     }
+    const input = withoutReservedAgentInput(body.input ?? {});
+    let pageAddress: { path: string; locale: string } | undefined;
+    if (input.pageAddress !== undefined) {
+      if (!pagePublisher) {
+        throw new ServiceUnavailableError(
+          "Page address validation is not wired on this deployment",
+        );
+      }
+      pageAddress = await pagePublisher.checkPageAddress({
+        orgId,
+        pageAddress: input.pageAddress,
+      });
+    }
     const audit = writeAuditFromActor({
       type: "human",
       userId: auth.userId,
@@ -217,7 +238,8 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         // The delegator's grant is recorded by the route, never taken from the body: a client that could claim its own
         // permissions would make the read ceiling meaningless. Spreading the body first means this always wins.
         input: {
-          ...withoutReservedAgentInput(body.input ?? {}),
+          ...input,
+          ...(pageAddress ? { pageAddress } : {}),
           actorGrant: {
             permissions: auth.permissions,
             verticalPermissions: auth.verticalPermissions,

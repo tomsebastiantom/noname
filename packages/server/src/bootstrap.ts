@@ -14,6 +14,7 @@ import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { mountExternalConnections } from "./composition/external-connections";
 import { createFormContactPort } from "./composition/form-contact";
+import { mountPreviewRoutes } from "./composition/preview";
 import { createCapabilityHandlerRunTree } from "./composition/run-tree";
 import { createRuntimeComposition } from "./composition/runtime";
 import { createRuntimeLimits } from "./composition/runtime-limits";
@@ -67,7 +68,7 @@ import {
 import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
 import { createPostgresDeliveryRowSource } from "./domains/notifications/read-delivery-rows";
-import { createPreviewRoutes, createPreviewTrace } from "./domains/preview";
+import { createPreviewTrace } from "./domains/preview";
 import { createPostgresPreviewStore } from "./domains/preview/adapters/postgres";
 import { createReleaseDomain } from "./domains/release";
 import {
@@ -610,10 +611,7 @@ export async function createApp(): Promise<Hono> {
 
   // Preview sessions (PREVIEW-IMPLEMENTATION-PLAN P1–P2). Mounted under `/api` so the development proxy
   // forwards them exactly as it forwards every other API call; production serves both from one origin.
-  app.route(
-    "/api/preview",
-    createPreviewRoutes({ shareStore: storage, commentStore: previewStore, audit: previewAudit }),
-  );
+  mountPreviewRoutes(app, storage, previewStore, previewAudit, agent.authorizePageDraftPreview);
 
   const verdictService = createGateVerdictService(evidence.service);
   /**

@@ -65,7 +65,9 @@ describe("preview session transport", () => {
       audienceKey: null,
       locale: "en-US",
       pageDraft: {
+        runId: "run-1",
         path: "/community-pottery-studio",
+        locale: "en-US",
         layoutRef: "community-pottery-studio",
         contentRef: "product:content-1",
       },
@@ -77,7 +79,9 @@ describe("preview session transport", () => {
       audienceKey: null,
       locale: "en-US",
       pageDraft: {
+        runId: "run-1",
         path: "/community-pottery-studio",
+        locale: "en-US",
         layoutRef: "community-pottery-studio",
         contentRef: "product:content-1",
       },

@@ -117,10 +117,12 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
       ? `${pageContentDraft.target}:${pageContentDraft.appliedRef}`
       : null;
   const pageDraftsPending = pageDrafts.some((draft) => draft.status !== "applied");
+  const pageDraftsAreCreates = pageDrafts.every((draft) => draft.operation === "create");
   const pageStructureReady =
     pageLayoutDraft !== undefined &&
     pageDrafts.filter((draft) => draft.kind === "layout").length === 1 &&
     pageDrafts.filter((draft) => draft.kind === "content").length <= 1 &&
+    pageDraftsAreCreates &&
     drafts.every(
       (draft) => draft.status === "rejected" || draft.kind === "layout" || draft.kind === "content",
     );
@@ -239,7 +241,9 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
       audienceKey: null,
       locale: pageAddress.locale,
       pageDraft: {
+        runId,
         path: pageAddress.path,
+        locale: pageAddress.locale,
         layoutRef: pageLayoutRef,
         contentRef: previewContentRef,
       },

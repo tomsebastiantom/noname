@@ -74,7 +74,9 @@ describe("preview session signing secret", () => {
 
   it("round-trips the creator's page draft and keeps old sessions draft-free", () => {
     const pageDraft = {
+      runId: "run-1",
       path: "/community-pottery-studio",
+      locale: "en-US",
       layoutRef: "community-pottery-studio",
       contentRef: "product:content-1",
     };

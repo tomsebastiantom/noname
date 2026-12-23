@@ -947,7 +947,9 @@ describe("agent run workspace", () => {
         audienceKey: null,
         locale: "en-US",
         pageDraft: {
+          runId: "run-1",
           path: "/community-pottery-studio",
+          locale: "en-US",
           layoutRef: "community-pottery-studio",
           contentRef: "product:content-doc",
         },

@@ -80,7 +80,9 @@ describe("preview view context", () => {
 
   it("carries a signed page draft into the edge options, and only when the session has one", () => {
     const pageDraft = {
+      runId: "run-1",
       path: "/community-pottery-studio",
+      locale: "en-US",
       layoutRef: "community-pottery-studio",
       contentRef: "product:content-1",
     };

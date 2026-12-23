@@ -1,7 +1,7 @@
 # Page draft preview and one-action publish
 
-**Date:** 2026-12-23 · **Status:** building (unit/integration gates green; live verification pending)
-**Lane:** L87 · **Branch:** `lane/L87` @ `b28b0a26` (rebased on the merged layout-contract + route-preview work)
+**Date:** 2026-12-23 · **Status:** review fixes applied; full gates and live verification pending
+**Lane:** L87 · **Branch:** `lane/L87` (rebased onto the merged layout-contract + route-preview work)
 
 ## Context
 
@@ -13,72 +13,92 @@ the run and a user could see drafts but not a page.
 The target flow is page-centric: ask for the page address once, keep the page invisible until publish,
 let the creator preview it, then publish the whole page with one action.
 
+Review round 2 added the missing authority boundaries: the address is now canonicalized and preflighted
+at run creation as well as at publish, publication is create-only, the content draft locale must match the
+planned address, and preview mints are authorized against the run (starter or reviewer) with the server
+resolving the applied refs.
+
 ## Decisions
 
 1. **The deterministic address is chosen at creation.** The create composer owns a `Page address` field
    for `site_builder`; it is pre-filled by a tested pure helper from the prompt or subject
    (`page-address-suggestion.ts`), editable, normalized on blur, and checked for live conflicts through
-   the existing route resolver. The tenant default locale is shown; no locale or content-type question
-   is asked. The user's confirmed `{ path, locale }` is stored on the run input as `pageAddress`. No
-   schema migration: the run's applied layout/content drafts plus that input are the page draft.
+   the existing route resolver. The tenant default locale is shown; no locale or content-type question is
+   asked. The confirmed `{ path, locale }` is stored on the run input as `pageAddress`. No schema
+   migration: the run's applied layout/content drafts plus that input are the page draft.
+   - Server authority: task creation passes a supplied `pageAddress` through the page publisher's
+     address preflight before storing it. It canonicalizes the path/locale, rejects platform-reserved
+     paths (`/admin`, `/api`, `/account` and layout-catalogue paths such as `/login`), rejects a disabled
+     locale, and refuses an exact-locale live-route conflict. A page run without an address still cannot
+     publish; editor/update runs that do not start a page do not need one.
    - Options: AI-generated slug; deterministic extraction; user types only. Chosen: deterministic
      extraction + manual accept/edit. OSS precedent: WordPress/Payload put the slug beside the page and
      leave it editable; URL identity stays deterministic.
    - Rollback: remove the composer field/action parameter; the run input key is ignored.
 
-2. **The page draft is a signed preview context, not a public route.** Preview mints the existing
-   HttpOnly preview session with a new optional `pageDraft = { path, layoutRef, contentRef }`. It requires
-   `content:draft_write` (existing mint permission) and `layout:draft_write`. The edge applies it only when
-   the signed session's path matches the requested URL; it then resolves the applied layout row from the
-   live environment and reads content with `source: "draft"` (including when the toolbar changes another
-   preview axis). A public request without the cookie resolves only a published route. The creator's
-   Preview button opens the intended path with `?edit=true` using the existing visual editor; the editor
-   toolbar's Open preview also works read-only because the path match does not require edit mode.
+2. **The page draft is a run-resolved signed preview context, not a public route.**
+   A preview session mint with `pageDraft` requires `content:draft_write` and `layout:draft_write` and is
+   authorized by the agent domain: the caller must be the run's starter or a reviewer, and the page
+   publisher resolves the planned path/locale and applied `layoutRef`/`contentRef` from the run itself.
+   The client's page-draft refs are never signed. The signed cookie carries
+   `{ runId, path, locale, layoutRef, contentRef }`; the edge applies it only when the request path **and
+   locale** match, resolving the applied layout row from the live environment and reading content with
+   `source: "draft"` only when that page draft supplied the content reference. If the layout has its own
+   published content, a layout-only page preview keeps that content live. Public requests without the
+   cookie resolve only a published route. The editor toolbar preserves the page draft (including its
+   runId) across axis changes, and the mint re-authorizes the run each time.
    - Options: a draft route row; snapshot/preview-environment rows; public query parameters; a new
      admin-only renderer. Chosen: signed cookie context. It reuses the repo's preview-cookie primitive
      (Sanity Presentation / Payload draft-preview precedent) and needs no new route table or public
      resolution rule.
-   - Security: the pageDraft is signed, never read from a query parameter; the mint rechecks the draft
-     permission; the edge only matches the exact path; the public route does not exist until publish.
+   - Security: the pageDraft is signed, never read from a public request query; the mint rechecks the run
+     relationship, draft permission and applied refs; the edge matches path + locale; the public route
+     does not exist until publish.
    - Rollback: ignore/remove `pageDraft` from the session; normal preview axes still work.
 
 3. **Publish is one human-gated page action that creates the route last.**
    `POST /api/agents/runs/:runId/publish-page` requires the review gate, `page:draft_write`,
    `layout:publish` and, when a content draft is present, `content:publish`. It reads the run's applied
-   layout/content drafts, canonicalizes the planned address, verifies the locale is enabled and no live
-   route owns the address (preflight before any write), publishes the layout, publishes the content
-   locale, then creates the route. The returned DTO names the route and the two published artifacts. The
-   route is the only public visibility switch; a failure after layout/content publish leaves the public
-   address unrouted.
-   - Options: independent publish buttons; a draft-route row; agent auto-publish. Chosen: the human
-     review route with one action. The agent remains propose-only and its catalogue has no publish tool.
+   layout/content **create** drafts (update drafts are refused), canonicalizes the planned address,
+   verifies the locale is enabled, the content draft's locale matches the planned page locale, and no live
+   route owns the address at that exact locale (preflight before any write). It publishes the layout,
+   publishes the content locale, then creates the route. The returned DTO names the route and the two
+   published artifacts. The route is the only public visibility switch; a failure after layout/content
+   publish leaves the public address unrouted.
+   - Options: independent publish buttons; a draft-route row; agent auto-publish. Chosen: the human review
+     route with one action. The agent remains propose-only and its catalogue has no publish tool.
    - Rollback: remove the route and the new action; layout/content publish endpoints remain usable
      individually. No stored schema change.
 
 4. **The run surface projects its own readiness.** The grouped review DTO now carries `appliedRef` on
    each draft plus `canPreviewPage` and `canPublishPage`; the server computes both with the same draft
-   selection and permission rules. The run workspace shows a Page card: address, language, what will go
-   live, draft states, Preview, Publish page, and a View live page link when the public route already
-   points at this layout. A successful publish refreshes the run and rechecks the route.
+   selection/permission rules. The run workspace shows a Page card: address, language, what will go live,
+   draft states, Preview, Publish page, and a View live page link when the public route already points at
+   this layout. A successful publish refreshes the run and rechecks the route.
 
 ## Public shapes changed
 
 - `agentRouteTable.publishPage` (`POST /api/agents/runs/:runId/publish-page`,
   `agentPagePublishResultSchema`), `agentPageAddressSchema`, `agentRunReviewDtoSchema` (`appliedRef`,
   `canPublishPage`, `canPreviewPage`), and `previewSessionInputSchema` / `previewSessionStateSchema`
-  (`pageDraft`).
+  (`pageDraft`, now with `runId` and `locale`).
 - `AgentRunWorkspace` and `AgentCreateComposer` catalogue props got their new flat labels; the existing
   platform-owned seed panels must be republished for the live deployment (seeding is non-destructive).
 
 ## Residuals / follow-ups
 
-- The publisher handles a page run's applied layout (create) and one optional content draft; replacing an
-  existing route and multi-locale page variants remain explicit follow-up work.
-- The browser blocks platform-reserved addresses; the publisher canonicalizes and checks live conflicts
-  at publish time, while platform-reserved-prefix refusal on the server remains a route-domain follow-up
-  (shared with the existing route API).
+- The page flow publishes one newly created layout and at most one newly created content entry; replacing
+  an existing route or editing an existing public layout through this flow is a separate update flow.
+  Update drafts are refused by the publisher, preview authorizer and readiness projection.
+- The browser and the address preflight block platform-reserved paths for a page. The general route API
+  still does not own a reserved-prefix rule; moving the rule into route creation would protect non-agent
+  callers too.
 - A failed publish after layout/content publication can leave those artifacts published without a route;
-  retrying the page action is safe for the public address but may create another layout version. A
-  transactional multi-document publish is a follow-up if the domain gains one.
-- The preview cookie carries the draft context for its normal one-hour TTL; no share link is offered for
-  a draft page preview.
+  retry is safe for the public address but may create another layout version. A transactional multi-document
+  publish is a follow-up if the domain gains one.
+- The draft listing used by review, preview and publish is the first 100 drafts of the run; a run with more
+  than 100 drafts could hide an extra page draft from the selection guard.
+- The preview cookie carries the run-scoped draft for its normal one-hour TTL; the cookie itself is not
+  re-authorized on every page request. Axis changes re-mint and re-authorize through the run. No share
+  link is offered for a draft page preview.
+- Live verification on the merged revision and the seed-panel republish remain pending.

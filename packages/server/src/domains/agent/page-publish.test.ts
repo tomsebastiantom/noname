@@ -163,6 +163,18 @@ describe("selectAgentPageDrafts", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toContain(reason);
   });
+
+  it("refuses update drafts: the page flow creates a new page", () => {
+    const result = selectAgentPageDrafts([
+      draft({
+        id: "layout-1",
+        kind: "layout",
+        payload: { operation: "update", templateName: "pottery", spec: {} },
+      }),
+    ]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toContain("newly created");
+  });
 });
 
 describe("createAgentPagePublisher", () => {
@@ -262,7 +274,10 @@ describe("createAgentPagePublisher", () => {
 
   it("checks the address conflict before publishing the layout or content", async () => {
     const { publisher, layout, content, routes } = setup();
-    routes.resolveByUrl.mockResolvedValue({ routeId: "existing-route" } as never);
+    routes.resolveByUrl.mockResolvedValue({
+      routeId: "existing-route",
+      locale: "en-US",
+    } as never);
     await expect(
       publisher.publishPage({
         orgId: "org-1",
@@ -323,6 +338,103 @@ describe("createAgentPagePublisher", () => {
       }),
     ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
   });
+
+  it("refuses an update layout draft before publishing anything", async () => {
+    const { publisher, layout, content, routes } = setup();
+    await expect(
+      publisher.publishPage({
+        orgId: "org-1",
+        task: task(),
+        drafts: [
+          draft({
+            id: "layout-draft",
+            kind: "layout",
+            payload: { operation: "update", templateName: "pottery", spec: {} },
+          }),
+          draft({ id: "content-draft", kind: "content" }),
+        ],
+        audit: AUDIT,
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(layout.publish).not.toHaveBeenCalled();
+    expect(content.publish).not.toHaveBeenCalled();
+    expect(routes.createRoute).not.toHaveBeenCalled();
+  });
+
+  it("refuses a content draft authored in another locale before publishing", async () => {
+    const { publisher, layout, content, routes } = setup();
+    await expect(
+      publisher.publishPage({
+        orgId: "org-1",
+        task: task(),
+        drafts: [
+          draft({ id: "layout-draft", kind: "layout" }),
+          draft({
+            id: "content-draft",
+            kind: "content",
+            payload: { operation: "create", contentType: "product", locale: "fr-FR", data: {} },
+          }),
+        ],
+        audit: AUDIT,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "contentDraft.locale" },
+    });
+    expect(layout.publish).not.toHaveBeenCalled();
+    expect(content.publish).not.toHaveBeenCalled();
+    expect(routes.createRoute).not.toHaveBeenCalled();
+  });
+
+  it("checks a non-default locale for an exact published route", async () => {
+    const { publisher, layout, routes, tenantSettings } = setup();
+    tenantSettings.get.mockResolvedValue({ locales: ["en-US", "fr-FR"], defaultLocale: "en-US" });
+    routes.resolveByUrl.mockResolvedValue({
+      routeId: "default-locale-route",
+      locale: "en-US",
+    } as never);
+    const address = await publisher.checkPageAddress({
+      orgId: "org-1",
+      pageAddress: { path: "//pottery/", locale: "fr-fr" },
+    });
+    expect(address).toEqual({ path: "/pottery", locale: "fr-FR" });
+    expect(layout.publish).not.toHaveBeenCalled();
+    expect(routes.createRoute).not.toHaveBeenCalled();
+  });
+
+  it("refuses a reserved platform address at address preflight", async () => {
+    const { publisher } = setup();
+    await expect(
+      publisher.checkPageAddress({
+        orgId: "org-1",
+        pageAddress: { path: "/admin/settings", locale: "en-US" },
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "pageAddress.path" } });
+  });
+
+  it("preflights a live conflict for an exact locale", async () => {
+    const { publisher, routes } = setup();
+    routes.resolveByUrl.mockResolvedValue({ routeId: "existing-route", locale: "en-US" } as never);
+    await expect(
+      publisher.checkPageAddress({
+        orgId: "org-1",
+        pageAddress: { path: "/pottery", locale: "en-US" },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("resolves preview refs from the run's applied drafts", async () => {
+    const { publisher } = setup();
+    await expect(
+      publisher.resolvePreviewPage({ orgId: "org-1", task: task(), drafts: DRAFTS }),
+    ).resolves.toEqual({
+      runId: "run-1",
+      path: "/pottery",
+      locale: "en-US",
+      layoutRef: "pottery",
+      contentRef: "product:content-doc",
+    });
+  });
 });
 
 describe("canPublishAgentPage", () => {
@@ -357,6 +469,31 @@ describe("canPublishAgentPage", () => {
         permissions: [PERMISSIONS.LAYOUT_PUBLISH, PERMISSIONS.PAGE_DRAFT_WRITE],
       }),
     ).toBe(false);
+    expect(
+      canPublishAgentPage({
+        ...base,
+        drafts: [
+          draft({
+            id: "layout-draft",
+            kind: "layout",
+            payload: { operation: "update", templateName: "pottery", spec: {} },
+          }),
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      canPublishAgentPage({
+        ...base,
+        drafts: [
+          draft({ id: "layout-draft", kind: "layout" }),
+          draft({
+            id: "content-draft",
+            kind: "content",
+            payload: { operation: "create", contentType: "product", locale: "fr-FR", data: {} },
+          }),
+        ],
+      }),
+    ).toBe(false);
   });
 });
 
@@ -384,5 +521,18 @@ describe("canPreviewAgentPage", () => {
     ).toBe(false);
     expect(canPreviewAgentPage({ ...base, task: task({ status: "running" }) })).toBe(false);
     expect(canPreviewAgentPage({ ...base, task: task({ input: {} }) })).toBe(false);
+    expect(
+      canPreviewAgentPage({
+        ...base,
+        drafts: [
+          draft({ id: "layout-draft", kind: "layout" }),
+          draft({
+            id: "content-draft",
+            kind: "content",
+            payload: { operation: "create", contentType: "product", locale: "fr-FR", data: {} },
+          }),
+        ],
+      }),
+    ).toBe(false);
   });
 });

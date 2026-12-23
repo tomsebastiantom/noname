@@ -101,7 +101,9 @@ describe("preview axes and session", () => {
 
   it("keeps a signed page draft while changing another preview axis", () => {
     const pageDraft = {
+      runId: "run-1",
       path: "/community-pottery-studio",
+      locale: "en-US",
       layoutRef: "community-pottery-studio",
       contentRef: "product:content-1",
     };

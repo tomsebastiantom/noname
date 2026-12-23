@@ -1,5 +1,6 @@
-import { hasPermission, PERMISSIONS } from "@noname/auth";
+import { hasPermission, PERMISSIONS, type PermissionKey } from "@noname/auth";
 import {
+  type PreviewPageDraft,
   previewCommentDtoSchema,
   previewCommentInputSchema,
   previewCommentListQuerySchema,
@@ -79,6 +80,13 @@ export interface PreviewRouteDeps {
   audit?: PreviewAuditReader;
   /** `preview_comments` storage. Without it the comment and trace routes answer 503. */
   commentStore?: PreviewCommentStore;
+  /** Resolves and authorizes a run-scoped unpublished page draft; the client's refs are never trusted. */
+  authorizePageDraft?: (input: {
+    orgId: string;
+    userId: string;
+    permissions: readonly PermissionKey[];
+    pageDraft: PreviewPageDraft;
+  }) => Promise<PreviewPageDraft | null>;
   /** Test/deployment cursor codec for the paged preview comment thread. */
   cursorCodec?: CursorCodec;
   now?: () => number;
@@ -201,13 +209,21 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
     if (body.locale && !locale) return error(c, "Invalid preview locale", 400);
     const snapshotId = canonicalSnapshotId(body.snapshotId);
     if (body.snapshotId && !snapshotId) return error(c, "Invalid preview snapshot", 400);
+    let pageDraft: PreviewPageDraft | null = null;
     if (body.pageDraft) {
       if (!hasPermission(actor.permissions, PERMISSIONS.LAYOUT_DRAFT_WRITE)) {
         return error(c, "Previewing a page draft requires layout draft permission", 403);
       }
-      if (!/^\/[^\s?#\\]*$/.test(body.pageDraft.path)) {
-        return error(c, "Invalid preview page address", 400);
+      if (!deps.authorizePageDraft) {
+        return error(c, "Page draft previews are not wired on this deployment", 503);
       }
+      pageDraft = await deps.authorizePageDraft({
+        orgId,
+        userId: actor.userId,
+        permissions: actor.permissions,
+        pageDraft: body.pageDraft,
+      });
+      if (!pageDraft) return error(c, "Page draft preview not available", 403);
     }
 
     const { token, expiresAt } = signPreviewSession({
@@ -216,13 +232,7 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
       snapshotId,
       audienceKey,
       locale,
-      pageDraft: body.pageDraft
-        ? {
-            path: body.pageDraft.path,
-            layoutRef: body.pageDraft.layoutRef,
-            contentRef: body.pageDraft.contentRef ?? null,
-          }
-        : null,
+      pageDraft,
     });
     setPreviewCookie(c, token, PREVIEW_SESSION_TTL_MS / 1000);
     return created(

@@ -59,7 +59,10 @@ const dimensions = {
   variantId: "summer-sale",
 };
 
-function createService(analyticsOverride?: Partial<AnalyticsService>) {
+function createService(
+  analyticsOverride?: Partial<AnalyticsService>,
+  layoutContentRef: string | null = null,
+) {
   const resolvedVariants: string[] = [];
   const resolvedOptions: Array<{ environment?: string } | undefined> = [];
   const layout = {
@@ -76,7 +79,7 @@ function createService(analyticsOverride?: Partial<AnalyticsService>) {
         segment: variant,
         version: 1,
         spec: { type: "Page", props: { variant } },
-        contentRef: null,
+        contentRef: layoutContentRef,
         renderAs: "standalone" as const,
         shellRef: null,
         conflicts: [],
@@ -305,7 +308,9 @@ describe("Edge admin audience preview (RFC-PREVIEW-001)", () => {
 
   it("previews the creator's unpublished page draft only for the signed editor request at its path", async () => {
     const pageDraft = {
+      runId: "run-1",
       path: "/community-pottery-studio",
+      locale: "en-US",
       layoutRef: "pottery-draft",
       contentRef: "product:content-1",
     };
@@ -345,6 +350,42 @@ describe("Edge admin audience preview (RFC-PREVIEW-001)", () => {
       previewPageDraft: pageDraft,
     });
     expect(otherPathResult.templateName).not.toBe("pottery-draft");
+  });
+
+  it("scopes the signed page draft to its locale", async () => {
+    const pageDraft = {
+      runId: "run-1",
+      path: "/community-pottery-studio",
+      locale: "en-US",
+      layoutRef: "pottery-draft",
+      contentRef: null,
+    };
+    const { service } = createService();
+    const otherLocale = await service.getSchema("org-1", {
+      url: "https://shop.example/community-pottery-studio",
+      locale: "fr-FR",
+      previewPageDraft: pageDraft,
+    });
+    expect(otherLocale.templateName).not.toBe("pottery-draft");
+  });
+
+  it("keeps the layout's own content live when the page draft has no content draft", async () => {
+    const pageDraft = {
+      runId: "run-1",
+      path: "/community-pottery-studio",
+      locale: "en-US",
+      layoutRef: "pottery-draft",
+      contentRef: null,
+    };
+    const { service, content } = createService(undefined, "product:content-1");
+    content.resolve = vi.fn(async () => ({ data: { title: "Live content" } })) as never;
+    await service.getSchema("org-1", {
+      edit: true,
+      url: "https://shop.example/community-pottery-studio",
+      locale: "en-US",
+      previewPageDraft: pageDraft,
+    });
+    expect(content.resolve).toHaveBeenCalledWith("org-1", "product", "content-1", "en-US", {});
   });
 
   it("returns a response that satisfies the shared wire contract", async () => {
