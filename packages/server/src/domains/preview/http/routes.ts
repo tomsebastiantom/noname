@@ -224,14 +224,18 @@ export function createPreviewRoutes(deps: PreviewRouteDeps = {}): Hono {
         pageDraft: body.pageDraft,
       });
       if (!pageDraft) return error(c, "Page draft preview not available", 403);
+      if (body.locale && locale !== pageDraft.locale) {
+        return error(c, "This page draft can only be previewed in its planned locale", 409);
+      }
     }
+    const sessionLocale = pageDraft?.locale ?? locale;
 
     const { token, expiresAt } = signPreviewSession({
       orgId,
       environment: body.environment ?? "preview",
       snapshotId,
       audienceKey,
-      locale,
+      locale: sessionLocale,
       pageDraft,
     });
     setPreviewCookie(c, token, PREVIEW_SESSION_TTL_MS / 1000);

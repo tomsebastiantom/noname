@@ -48,6 +48,7 @@ export function createAgentRoutes(deps: AgentRouteDeps & { identity: UserIdentit
       ...(deps.audit ? { audit: deps.audit } : {}),
       ...(deps.onReviewRequested ? { onReviewRequested: deps.onReviewRequested } : {}),
       pagePublishEnabled: deps.pagePublisher !== undefined,
+      ...(deps.tenantSettings ? { tenantSettings: deps.tenantSettings } : {}),
     });
     if (deps.pagePublisher) {
       registerAgentPagePublishRoutes(routes, {

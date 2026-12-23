@@ -76,6 +76,8 @@ export interface AgentDraftService {
     filters: AgentDraftFilters,
     pageRequest: AgentListPageQuery,
   ): Promise<CursorPage<AgentDraftDTO>>;
+  /** All drafts of one run, paging the store to exhaustion; page review/publish must not stop at the first page. */
+  listAllForTask(orgId: string, taskId: string): Promise<AgentDraftDTO[]>;
   /** The review read: the draft plus its diff against live state. */
   review(orgId: string, id: string): Promise<AgentDraftDTO & { diff: AgentDraftDiff }>;
   /**
@@ -351,6 +353,21 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
         items: page.items.map(({ cursorCreatedAt: _cursor, ...draft }) => draft),
         nextCursor: page.nextCursor,
       };
+    },
+
+    async listAllForTask(orgId, taskId) {
+      const limit = 100;
+      const all: AgentDraftDTO[] = [];
+      let position: AgentListPageQuery["position"] = null;
+      while (true) {
+        const rows = await deps.storage.listDrafts(orgId, { taskId }, { limit, position });
+        const pageRows = rows.length > limit ? rows.slice(0, limit) : rows;
+        all.push(...pageRows.map(({ cursorCreatedAt: _cursor, ...draft }) => draft));
+        if (rows.length <= limit) return all;
+        const last = pageRows[pageRows.length - 1];
+        if (!last) return all;
+        position = [last.cursorCreatedAt, last.id];
+      }
     },
 
     get: (orgId, id) => deps.storage.findDraftById(orgId, id),

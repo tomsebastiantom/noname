@@ -1,7 +1,6 @@
 import { hasPermission, PERMISSIONS, type PermissionName, type WriteAudit } from "@noname/auth";
 import { type AgentPagePublishResult, agentPageAddressSchema } from "@noname/contracts";
 import { localizedRouteUrl } from "@noname/documents";
-import { LAYOUT_CATALOGUE } from "@noname/layout-defaults";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
@@ -14,7 +13,7 @@ import {
   ValidationError,
 } from "../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../platform/swallowed";
-import { canonicalRouteLocale, canonicalRoutePath } from "../documents";
+import { canonicalRouteLocale, canonicalRoutePath, isReservedRoutePath } from "../documents";
 import type { AgentDraftDTO } from "./draft/ports";
 import type { AgentTaskDTO } from "./ports";
 
@@ -41,21 +40,6 @@ export interface AgentPagePreview {
 export type PageDraftSelection<T extends PageDraftLike> =
   | { ok: true; layout: T; content: T | null }
   | { ok: false; reason: string };
-
-const RESERVED_PAGE_PREFIXES = ["/admin", "/api", "/account"] as const;
-
-function isReservedPagePath(path: string): boolean {
-  if (RESERVED_PAGE_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
-    return true;
-  }
-  return LAYOUT_CATALOGUE.some((entry) =>
-    (entry.paths ?? []).some((declared) =>
-      declared.prefix
-        ? path === declared.path || path.startsWith(`${declared.path}/`)
-        : declared.path === path,
-    ),
-  );
-}
 
 function pageDraftOperation(draft: PageDraftLike): string {
   const value = draft.operation ?? draft.payload?.operation;
@@ -105,14 +89,19 @@ export function selectAgentPageDrafts<T extends PageDraftLike>(
   return { ok: true, layout: layouts[0] as T, content: contents[0] ?? null };
 }
 
-function contentDraftLocaleIsPage(content: PageDraftLike | null, pageLocale: string): boolean {
+function contentDraftLocaleIsPage(
+  content: PageDraftLike | null,
+  pageLocale: string,
+  defaultLocale: string | undefined,
+): boolean {
   if (!content) return true;
   const raw = pageDraftLocale(content);
-  // Absent means the tenant's default locale; readiness cannot resolve that without settings, so the
-  // publisher's exact check is the authority for that case.
-  if (!raw) return true;
+  // Absent means the tenant's default locale. Without the settings read we cannot confirm it, so the
+  // readiness flag stays false rather than inviting a publish the publisher must refuse.
+  const effective = raw ?? defaultLocale;
+  if (!effective) return false;
   try {
-    return canonicalRouteLocale(raw, raw) === pageLocale;
+    return canonicalRouteLocale(effective, effective) === pageLocale;
   } catch (cause) {
     noteSwallowed("agent.page-publish.content-locale", cause);
     return false;
@@ -122,6 +111,7 @@ function contentDraftLocaleIsPage(content: PageDraftLike | null, pageLocale: str
 function draftsReadyForPage(input: {
   task: Pick<AgentTaskDTO, "status" | "input">;
   drafts: readonly PageDraftLike[];
+  defaultLocale?: string;
 }):
   | {
       ok: true;
@@ -138,7 +128,9 @@ function draftsReadyForPage(input: {
   if (selection.content && selection.content.status !== "applied") return { ok: false };
   try {
     const pageLocale = canonicalRouteLocale(address.data.locale, "en-US");
-    if (!contentDraftLocaleIsPage(selection.content, pageLocale)) return { ok: false };
+    if (!contentDraftLocaleIsPage(selection.content, pageLocale, input.defaultLocale)) {
+      return { ok: false };
+    }
   } catch (cause) {
     noteSwallowed("agent.page-publish.readiness-locale", cause);
     return { ok: false };
@@ -157,6 +149,7 @@ export function canPublishAgentPage(input: {
   permissions: readonly PermissionName[];
   canReview: boolean;
   enabled: boolean;
+  defaultLocale?: string;
 }): boolean {
   if (!input.enabled || !input.canReview) return false;
   const ready = draftsReadyForPage(input);
@@ -179,8 +172,10 @@ export function canPreviewAgentPage(input: {
   task: Pick<AgentTaskDTO, "status" | "input">;
   drafts: readonly PageDraftLike[];
   permissions: readonly PermissionName[];
+  enabled: boolean;
+  defaultLocale?: string;
 }): boolean {
-  if (!draftsReadyForPage(input).ok) return false;
+  if (!input.enabled || !draftsReadyForPage(input).ok) return false;
   return [PERMISSIONS.LAYOUT_DRAFT_WRITE, PERMISSIONS.CONTENT_DRAFT_WRITE].every((permission) =>
     hasPermission(input.permissions, permission),
   );
@@ -277,7 +272,7 @@ async function canonicalPageAddress(
     }
   }
   const path = canonicalRoutePath(parsed.data.path);
-  if (isReservedPagePath(path)) {
+  if (isReservedRoutePath(path)) {
     throw new ValidationError("pageAddress.path", "This address is reserved by the platform");
   }
   return { path, locale, fallbackLocale, settings };

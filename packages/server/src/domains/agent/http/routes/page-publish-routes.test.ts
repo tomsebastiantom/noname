@@ -122,6 +122,7 @@ function app(
     } as never,
     draftService: {
       list: vi.fn(async () => ({ items: drafts, nextCursor: null })),
+      listAllForTask: vi.fn(async () => drafts),
     } as never,
     pagePublisher: { publishPage } as never,
     audit,

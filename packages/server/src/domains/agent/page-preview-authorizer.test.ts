@@ -36,10 +36,7 @@ const PAGE_DRAFT = {
 
 function setup(overrides: { task?: AgentTaskDTO | null } = {}) {
   const get = vi.fn(async () => ("task" in overrides ? overrides.task : task()));
-  const list = vi.fn(async () => ({
-    items: [{ id: "layout-draft", kind: "layout" }],
-    nextCursor: null,
-  }));
+  const listAllForTask = vi.fn(async () => [{ id: "layout-draft", kind: "layout" }]);
   const resolvePreviewPage = vi.fn(async () => ({
     runId: "run-1",
     path: "/pottery",
@@ -49,11 +46,11 @@ function setup(overrides: { task?: AgentTaskDTO | null } = {}) {
   }));
   const authorize = createAgentPagePreviewAuthorizer({
     service: { get } as never,
-    drafts: { list } as never,
+    drafts: { listAllForTask } as never,
     registryStorage: { findById: vi.fn(async () => null) } as never,
     publisher: { resolvePreviewPage } as never,
   });
-  return { authorize, get, list, resolvePreviewPage };
+  return { authorize, get, listAllForTask, resolvePreviewPage };
 }
 
 describe("createAgentPagePreviewAuthorizer", () => {
@@ -77,7 +74,7 @@ describe("createAgentPagePreviewAuthorizer", () => {
   });
 
   it("allows a store agent admin as reviewer and rejects an outsider before reading drafts", async () => {
-    const { authorize, list } = setup();
+    const { authorize, listAllForTask } = setup();
     await expect(
       authorize({
         orgId: "org-1",
@@ -96,15 +93,15 @@ describe("createAgentPagePreviewAuthorizer", () => {
         pageDraft: PAGE_DRAFT,
       }),
     ).resolves.toBeNull();
-    expect(outsider.list).not.toHaveBeenCalled();
-    expect(list).toHaveBeenCalled();
+    expect(outsider.listAllForTask).not.toHaveBeenCalled();
+    expect(listAllForTask).toHaveBeenCalled();
   });
 
   it("rejects an unknown run", async () => {
-    const { authorize, list } = setup({ task: null });
+    const { authorize, listAllForTask } = setup({ task: null });
     await expect(
       authorize({ orgId: "org-1", userId: "user-1", permissions: [], pageDraft: PAGE_DRAFT }),
     ).resolves.toBeNull();
-    expect(list).not.toHaveBeenCalled();
+    expect(listAllForTask).not.toHaveBeenCalled();
   });
 });

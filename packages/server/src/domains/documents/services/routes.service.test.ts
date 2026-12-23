@@ -300,6 +300,24 @@ describe("createRoutesService", () => {
     expect(fr.data.translationKey).toBe(key);
   });
 
+  it("refuses paths reserved by the platform or the layout catalogue for every route caller", async () => {
+    const { storage } = routeStorage();
+    const routes = createRoutesService(storage);
+
+    for (const path of [
+      "/admin/settings",
+      "/api/l87",
+      "/account",
+      "/login",
+      "/signup",
+      "/f/form",
+    ]) {
+      await expect(routes.createRoute(ORG, { path, layoutRef: "home" })).rejects.toMatchObject({
+        details: { field: "path" },
+      });
+    }
+  });
+
   it("refuses a duplicate canonical path+locale across trailing-slash spellings", async () => {
     const { storage, rows } = routeStorage();
     const routes = createRoutesService(storage);

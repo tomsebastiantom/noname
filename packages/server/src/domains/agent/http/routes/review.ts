@@ -58,6 +58,10 @@ export interface AgentReviewRouteDeps {
   onReviewRequested?: AgentReviewRequestedHook;
   /** Whether the composition root wired the one-action page publisher. */
   pagePublishEnabled?: boolean;
+  /** Tenant settings, for resolving a content draft with no explicit locale to the tenant default. */
+  tenantSettings?: {
+    get(orgId: string): Promise<{ defaultLocale?: string } | null>;
+  };
 }
 
 function draftOperation(draft: AgentDraftDTO): string {
@@ -169,9 +173,9 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     viewer: { userId: string; permissions: Parameters<typeof hasPermission>[0] },
     canReview: boolean,
   ) {
-    const page = await draftService.list(orgId, { taskId }, { limit: 100, position: null });
+    const items = await draftService.listAllForTask(orgId, taskId);
     const drafts = [];
-    for (const draft of page.items) {
+    for (const draft of items) {
       drafts.push(await reviewDraftFor(orgId, draft, viewer, canReview));
     }
     return drafts;
@@ -260,6 +264,14 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     const starter = task.createdBy?.actorId === auth.userId;
     if (!reviewer && !starter) return c.json({ error: "Forbidden" }, 403);
     const drafts = await listRunDrafts(orgId, task.id, auth, reviewer);
+    let defaultLocale: string | undefined;
+    if (deps.tenantSettings && task.input.pageAddress !== undefined) {
+      try {
+        defaultLocale = (await deps.tenantSettings.get(orgId))?.defaultLocale;
+      } catch (cause) {
+        noteSwallowed("agent.review.page-locale", cause);
+      }
+    }
     const applyable = drafts.filter(
       (draft) => draft.status === "draft" || draft.status === "approved",
     );
@@ -270,11 +282,14 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       permissions: auth.permissions,
       canReview: reviewer,
       enabled: deps.pagePublishEnabled === true,
+      defaultLocale,
     });
     const canPreviewPage = canPreviewAgentPage({
       task,
       drafts,
       permissions: auth.permissions,
+      enabled: deps.pagePublishEnabled === true,
+      defaultLocale,
     });
     const open = await taskStorage.findOpenReviewRequest(orgId, task.id);
     return ok(

@@ -960,6 +960,42 @@ describe("agent run workspace", () => {
       openSpy.mockRestore();
     }
   });
+
+  it("keeps page preview and publish disabled when an applied page draft is an update", async () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.task]: {
+        ...TASK,
+        input: {
+          pageAddress: { path: "/community-pottery-studio", locale: "en-US" },
+        },
+      },
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [
+          draft({
+            id: "draft-1",
+            kind: "layout",
+            operation: "update",
+            status: "applied",
+            target: "layout-doc",
+          }),
+          draft({ id: "draft-2", kind: "content", status: "applied", target: "product" }),
+        ],
+        canPublishPage: true,
+        canPreviewPage: true,
+      }),
+    };
+    await act(async () => {
+      root.render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => container.textContent?.includes("What will go live"));
+
+    expect(button("Preview").disabled).toBe(true);
+    expect(button("Publish page").disabled).toBe(true);
+    expect(container.textContent).toContain("This run is not ready to publish as a page yet.");
+  });
 });
 
 describe("reviewer queue", () => {

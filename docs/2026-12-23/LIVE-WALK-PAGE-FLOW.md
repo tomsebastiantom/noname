@@ -26,6 +26,10 @@ from the merged main, and republishing the two seeded admin panels (below).
   - `admin_agents_create` id `ff9e6619-54ea-5fab-a087-6cfc6499c8b4`, revision/publishedRevision `4`.
   - `admin_agents_run` id `d8a89c12-06d5-5c1d-b28a-5bf0f2bd79d0`, revision/publishedRevision `4`.
 - No browser assertions have been run against these panels or the page flow yet.
+- **P2 follow-up pending merge:** the scenario also needs the follow-up commit that closes the review P2s
+  (tenant-default readiness, new-page address requirement, agent target locale, preview locale/content
+  scoping, all-draft enumeration and the route-domain reserved-path rule). Re-run this walk only after that
+  commit is merged and the stack is rebuilt.
 
 ## Preconditions to re-check at the combined walk
 
@@ -136,6 +140,31 @@ from the merged main, and republishing the two seeded admin panels (below).
   and the duplicate/conflict check.
 - Any failures with the exact page text/HTTP status; anything not verified must be recorded as unverified,
   never inferred from the UI alone.
+
+## API checks (direct, alongside the browser walk)
+
+Run these with the tenant admin's browser session (or an authenticated API client for that session); use
+the seeded editor account for outsider negatives. Record the exact HTTP status and error `code`.
+
+1. **New-page address is required.** `POST /api/agents/tasks` as the site_builder agent with
+   `input: {}` must answer `400` with `code: "page_address_required"` and create no task. The editor path
+   (`input: { targetLayoutDocumentId: ... }`) must still create an address-free update run and must not
+   offer the page publish card.
+2. **Address preflight.** Same POST with `pageAddress.path` under `/admin` or `/api`, or under `/login`,
+   must answer `400` (`VALIDATION_ERROR`, field `pageAddress.path`). With an address that already has an
+   exact-locale route it must answer `409` (`CONFLICT`); use the address of an existing live route.
+3. **Route-domain reserved paths.** `POST /api/documents/routes` with `path: "/admin/l87"` or
+   `path: "/login"` must answer `400` with field `path` for any caller, not only the page composer.
+4. **Preview authorization and locale.** `POST /api/preview/sessions` with the run's `pageDraft` as the
+   starter must answer `201`; as a non-starter/non-reviewer must answer `403`; with a session `locale`
+   different from the signed page draft's planned locale must answer `409` and set no cookie.
+5. **Duplicate publish.** After the browser publish, a second direct
+   `POST /api/agents/runs/<runId>/publish-page` must answer `409` and must not create another route.
+6. **Readiness after apply.** `GET /api/agents/runs/<runId>/review` must report
+   `canPublishPage`/`canPreviewPage` true for the permitted reviewer after both drafts are applied, false
+   for a viewer without the publish permissions, and false when the page publisher is not wired. If the
+   tenant has a second enabled locale, test the tenant-default resolution for a content draft without an
+   explicit locale in that combined locale session.
 
 ## Observed
 

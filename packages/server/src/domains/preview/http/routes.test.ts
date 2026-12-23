@@ -264,6 +264,31 @@ describe("preview session routes", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 
+  it("refuses a page draft mint in a locale other than its planned one", async () => {
+    requireActorMock.mockResolvedValue({
+      type: "human",
+      userId: "editor-1",
+      permissions: ["content:draft_write", "layout:draft_write"],
+    });
+    const pageDraft = {
+      runId: "run-1",
+      path: "/community-pottery-studio",
+      locale: "en-US",
+      layoutRef: "community-pottery-studio",
+      contentRef: null,
+    };
+    const response = await api({ authorizePageDraft: vi.fn(async () => pageDraft) }).request(
+      "/api/preview/sessions",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ environment: "live", locale: "fr-FR", pageDraft }),
+      },
+    );
+    expect(response.status).toBe(409);
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
   it("refuses the audience axis without tenant:manage, server-side", async () => {
     requireActorMock
       .mockResolvedValueOnce({ type: "human", userId: "editor-1" })

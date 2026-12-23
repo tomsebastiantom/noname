@@ -158,6 +158,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       registeredAgentId?: string | null;
     }>();
     const registeredAgentId = body.registeredAgentId ?? null;
+    let registeredAgentType: string | null = null;
     if (registeredAgentId) {
       const allowed =
         isStoreAgentAdmin(auth.permissions) ||
@@ -166,6 +167,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       // AR-AA1/I1: a run may not start without at least one catalogue tool inside the starter's
       // own permission ceiling. The same resolver the offer/dispatch path uses decides this.
       const agent = await registryStorage.findById(orgId, registeredAgentId);
+      registeredAgentType = agent?.agentType ?? null;
       if (agent) {
         const entry = agent.agentType ? agentCatalogueEntry(agent.agentType) : null;
         const runTools = resolveRunAllowedTools({
@@ -225,6 +227,19 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         pageAddress: input.pageAddress,
       });
     }
+    const targetedLayout =
+      typeof input.targetLayoutDocumentId === "string" && input.targetLayoutDocumentId.trim()
+        ? input.targetLayoutDocumentId
+        : null;
+    if (registeredAgentType === "site_builder" && pageAddress === undefined && !targetedLayout) {
+      return c.json(
+        {
+          error: "A page address is required to start a new page-building run",
+          code: "page_address_required",
+        },
+        400,
+      );
+    }
     const audit = writeAuditFromActor({
       type: "human",
       userId: auth.userId,
@@ -239,7 +254,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         // permissions would make the read ceiling meaningless. Spreading the body first means this always wins.
         input: {
           ...input,
-          ...(pageAddress ? { pageAddress } : {}),
+          ...(pageAddress ? { pageAddress, targetLocale: pageAddress.locale } : {}),
           actorGrant: {
             permissions: auth.permissions,
             verticalPermissions: auth.verticalPermissions,

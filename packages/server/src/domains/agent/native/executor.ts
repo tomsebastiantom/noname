@@ -396,6 +396,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
               tools: effectiveToolIds,
               draftKinds: agentCatalogueEntry(agentType)?.draftKinds ?? [],
               ...(tenantVocabulary ? { tenantVocabulary } : {}),
+              ...(runContext?.targetLocale ? { targetLocale: runContext.targetLocale } : {}),
               ...(layoutSpecJson
                 ? { untrusted: [{ label: "layout-spec", value: layoutSpecJson }] }
                 : {}),

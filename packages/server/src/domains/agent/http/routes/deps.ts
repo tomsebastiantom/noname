@@ -34,6 +34,10 @@ export interface AgentRouteDeps {
   drafts?: AgentDraftService;
   /** One-action page publication from the run's applied layout/content drafts. */
   pagePublisher?: AgentPagePublisher;
+  /** Tenant settings, for the review surface's page-locale readiness projection. */
+  tenantSettings?: {
+    get(orgId: string): Promise<{ defaultLocale?: string } | null>;
+  };
   /**
    * Evidence audit sink for approval decisions and draft review/apply attribution. Optional in
    * tests; the route stays functional without it (the row is the system of record).

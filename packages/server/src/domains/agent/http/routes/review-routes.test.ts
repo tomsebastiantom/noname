@@ -111,6 +111,7 @@ function app(
     draftService?: Record<string, unknown>;
     onReviewRequested?: (event: unknown) => Promise<void>;
     pagePublishEnabled?: boolean;
+    tenantSettings?: { get(orgId: string): Promise<{ defaultLocale?: string } | null> };
   } = {},
 ) {
   const drafts = options.drafts ?? [
@@ -121,6 +122,7 @@ function app(
     permissionFor: (kind: string) =>
       kind === "layout" ? PERMISSIONS.LAYOUT_DRAFT_WRITE : PERMISSIONS.CONTENT_DRAFT_WRITE,
     list: vi.fn(async () => ({ items: drafts, nextCursor: null })),
+    listAllForTask: vi.fn(async () => drafts),
     get: vi.fn(async (_org: string, id: string) => drafts.find((entry) => entry.id === id) ?? null),
     review: vi.fn(async (_org: string, id: string) => ({
       ...(drafts.find((entry) => entry.id === id) ?? drafts[0]),
@@ -189,6 +191,7 @@ function app(
     draftService: draftService as never,
     audit,
     ...(options.pagePublishEnabled ? { pagePublishEnabled: true } : {}),
+    ...(options.tenantSettings ? { tenantSettings: options.tenantSettings } : {}),
     ...(options.onReviewRequested ? { onReviewRequested: options.onReviewRequested } : {}),
   });
   routes.onError((error, c) => {
@@ -335,9 +338,10 @@ describe("AR-AA1 grouped run review", () => {
     const disabled = app({ pagePublishEnabled: false, task: pageTask, drafts: appliedDrafts });
     const disabledResponse = await disabled.routes.request(`/runs/${RUN_ID}/review`);
     const disabledBody = (await disabledResponse.json()) as {
-      data: { canPublishPage: boolean };
+      data: { canPublishPage: boolean; canPreviewPage: boolean };
     };
     expect(disabledBody.data.canPublishPage).toBe(false);
+    expect(disabledBody.data.canPreviewPage).toBe(false);
 
     authState.permissions = [
       PERMISSIONS.AGENT_MANAGE,
@@ -357,6 +361,49 @@ describe("AR-AA1 grouped run review", () => {
     };
     expect(forbiddenBody.data.canPublishPage).toBe(false);
     expect(forbiddenBody.data.canPreviewPage).toBe(true);
+  });
+
+  it("uses the tenant default to resolve a content draft with no explicit locale", async () => {
+    authState.permissions = [
+      PERMISSIONS.AGENT_MANAGE,
+      PERMISSIONS.LAYOUT_PUBLISH,
+      PERMISSIONS.CONTENT_PUBLISH,
+      PERMISSIONS.PAGE_DRAFT_WRITE,
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+    ];
+    const appliedDrafts = [
+      draft({ id: LAYOUT_DRAFT, kind: "layout", status: "applied", appliedRef: "layout-doc" }),
+      draft({
+        id: CONTENT_DRAFT,
+        kind: "content",
+        status: "applied",
+        appliedRef: "content-doc",
+        payload: { operation: "create", contentType: "product", data: {} },
+      }),
+    ];
+    const pageTask = task({ input: { pageAddress: { path: "/pottery", locale: "fr-CA" } } });
+    const matching = app({
+      pagePublishEnabled: true,
+      task: pageTask,
+      drafts: appliedDrafts,
+      tenantSettings: { get: async () => ({ defaultLocale: "fr-CA" }) },
+    });
+    const matched = (await (await matching.routes.request(`/runs/${RUN_ID}/review`)).json()) as {
+      data: { canPublishPage: boolean; canPreviewPage: boolean };
+    };
+    expect(matched.data).toMatchObject({ canPublishPage: true, canPreviewPage: true });
+
+    const mismatch = app({
+      pagePublishEnabled: true,
+      task: pageTask,
+      drafts: appliedDrafts,
+      tenantSettings: { get: async () => ({ defaultLocale: "en-US" }) },
+    });
+    const mismatched = (await (await mismatch.routes.request(`/runs/${RUN_ID}/review`)).json()) as {
+      data: { canPublishPage: boolean; canPreviewPage: boolean };
+    };
+    expect(mismatched.data).toMatchObject({ canPublishPage: false, canPreviewPage: false });
   });
 
   it("reports validated from the draft applier, not from the permission/diff read", async () => {

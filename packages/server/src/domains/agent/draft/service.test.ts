@@ -534,3 +534,51 @@ describe("review", () => {
     );
   });
 });
+
+describe("run draft enumeration", () => {
+  it("pages past the first 100 drafts instead of hiding later proposals", async () => {
+    const storage = memoryStorage();
+    for (let index = 0; index < 105; index += 1) {
+      const createdAt = new Date(Date.UTC(2026, 0, 1, 0, 0, index));
+      storage.rows.set(
+        `draft-${String(index).padStart(3, "0")}`,
+        baseDraft({
+          id: `draft-${String(index).padStart(3, "0")}`,
+          createdAt,
+          updatedAt: createdAt,
+        }),
+      );
+    }
+    const listDrafts = vi.fn(
+      async (
+        _orgId: string,
+        _filters: unknown,
+        page: { limit: number; position: readonly [string, string] | null },
+      ) => {
+        const rows = [...storage.rows.values()]
+          .sort(
+            (left, right) =>
+              right.createdAt.getTime() - left.createdAt.getTime() ||
+              right.id.localeCompare(left.id),
+          )
+          .map((row) => ({ ...row, cursorCreatedAt: row.createdAt.toISOString() }));
+        const after = page.position
+          ? rows.filter(
+              (row) =>
+                row.cursorCreatedAt < page.position![0] ||
+                (row.cursorCreatedAt === page.position![0] && row.id < page.position![1]),
+            )
+          : rows;
+        return after.slice(0, page.limit + 1);
+      },
+    );
+    storage.listDrafts = listDrafts as never;
+    const service = createAgentDraftService({ storage, appliers: {} });
+
+    const drafts = await service.listAllForTask("org-1", "task-1");
+
+    expect(drafts).toHaveLength(105);
+    expect(new Set(drafts.map((draft) => draft.id)).size).toBe(105);
+    expect(listDrafts).toHaveBeenCalledTimes(2);
+  });
+});

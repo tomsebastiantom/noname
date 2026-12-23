@@ -413,6 +413,32 @@ describe("Edge admin audience preview (RFC-PREVIEW-001)", () => {
     expect(otherLocale.templateName).not.toBe("pottery-draft");
   });
 
+  it("keeps page-draft content on its draft source when a snapshot preview axis is also set", async () => {
+    const pageDraft = {
+      runId: "run-1",
+      path: "/community-pottery-studio",
+      locale: "en-US",
+      layoutRef: "pottery-draft",
+      contentRef: "product:content-1",
+    };
+    const { service, content, resolvedOptions } = createService();
+    content.resolve = vi.fn(async () => ({ data: { title: "Draft content" } })) as never;
+    await service.getSchema("org-1", {
+      edit: true,
+      url: "https://shop.example/community-pottery-studio",
+      locale: "en-US",
+      previewPageDraft: pageDraft,
+      previewEnvironment: "preview",
+      previewSnapshotId: "snap-1",
+    });
+    expect(content.resolve).toHaveBeenCalledWith("org-1", "product", "content-1", "en-US", {
+      source: "draft",
+    });
+    for (const options of resolvedOptions) {
+      expect(options?.environment).toBeUndefined();
+    }
+  });
+
   it("keeps the layout's own content live when the page draft has no content draft", async () => {
     const pageDraft = {
       runId: "run-1",

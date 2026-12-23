@@ -56,12 +56,8 @@ export function registerAgentPagePublishRoutes(
       throw new DomainError("Publishing a page requires the review gate", "FORBIDDEN", 403);
     }
 
-    const page = await deps.draftService.list(
-      orgId,
-      { taskId: task.id },
-      { limit: 100, position: null },
-    );
-    const selection = selectAgentPageDrafts(page.items);
+    const drafts = await deps.draftService.listAllForTask(orgId, task.id);
+    const selection = selectAgentPageDrafts(drafts);
     if (!selection.ok) throw new ValidationError("pageDrafts", selection.reason);
     const required: PermissionName[] = [
       PERMISSIONS.PAGE_DRAFT_WRITE,
@@ -79,7 +75,7 @@ export function registerAgentPagePublishRoutes(
     const result = await deps.pagePublisher.publishPage({
       orgId,
       task,
-      drafts: page.items,
+      drafts,
       audit: auditFor(auth),
     });
     if (deps.audit) {

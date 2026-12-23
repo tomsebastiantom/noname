@@ -297,7 +297,7 @@ export function createEdgeService(
           settings,
           content,
           ...(previewDraftContent ? { source: "draft" as const } : {}),
-          ...(options.previewEnvironment
+          ...(options.previewEnvironment && !previewDraftPage
             ? {
                 preview: {
                   environment: "preview" as const,

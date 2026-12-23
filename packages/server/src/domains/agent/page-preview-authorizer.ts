@@ -8,7 +8,7 @@ import { canReviewAgentTask } from "./task-review-guard";
 
 export interface AgentPagePreviewAuthorizerDeps {
   service: Pick<AgentService, "get">;
-  drafts: Pick<AgentDraftService, "list">;
+  drafts: Pick<AgentDraftService, "listAllForTask">;
   registryStorage: AgentRegistryStorage;
   publisher: Pick<AgentPagePublisher, "resolvePreviewPage">;
 }
@@ -36,15 +36,11 @@ export function createAgentPagePreviewAuthorizer(deps: AgentPagePreviewAuthorize
       [...input.permissions],
     );
     if (!reviewer && task.createdBy?.actorId !== input.userId) return null;
-    const page = await deps.drafts.list(
-      input.orgId,
-      { taskId: task.id },
-      { limit: 100, position: null },
-    );
+    const drafts = await deps.drafts.listAllForTask(input.orgId, task.id);
     return deps.publisher.resolvePreviewPage({
       orgId: input.orgId,
       task,
-      drafts: page.items,
+      drafts,
     });
   };
 }

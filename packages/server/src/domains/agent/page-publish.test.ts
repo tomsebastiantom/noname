@@ -477,6 +477,20 @@ describe("canPublishAgentPage", () => {
         drafts: [draft({ id: "layout-draft", kind: "layout", status: "approved" })],
       }),
     ).toBe(false);
+    const missingLocale = draft({
+      id: "content-draft",
+      kind: "content",
+      payload: { operation: "create", contentType: "product", data: {} },
+    });
+    const frenchTask = task({ input: { pageAddress: { path: "/pottery", locale: "fr-CA" } } });
+    const frenchBase = {
+      ...base,
+      task: frenchTask,
+      drafts: [draft({ id: "layout-draft", kind: "layout" }), missingLocale],
+    };
+    expect(canPublishAgentPage({ ...frenchBase, defaultLocale: "fr-CA" })).toBe(true);
+    expect(canPublishAgentPage({ ...frenchBase, defaultLocale: "en-US" })).toBe(false);
+    expect(canPublishAgentPage(frenchBase)).toBe(false);
     expect(
       canPublishAgentPage({
         ...base,
@@ -522,6 +536,7 @@ describe("canPreviewAgentPage", () => {
       task: task(),
       drafts: DRAFTS,
       permissions: DRAFT_PERMISSIONS,
+      enabled: true,
     };
     expect(canPreviewAgentPage(base)).toBe(true);
     expect(canPreviewAgentPage({ ...base, permissions: [PERMISSIONS.LAYOUT_DRAFT_WRITE] })).toBe(
@@ -535,6 +550,7 @@ describe("canPreviewAgentPage", () => {
     ).toBe(false);
     expect(canPreviewAgentPage({ ...base, task: task({ status: "running" }) })).toBe(false);
     expect(canPreviewAgentPage({ ...base, task: task({ input: {} }) })).toBe(false);
+    expect(canPreviewAgentPage({ ...base, enabled: false })).toBe(false);
     expect(
       canPreviewAgentPage({
         ...base,
@@ -548,5 +564,18 @@ describe("canPreviewAgentPage", () => {
         ],
       }),
     ).toBe(false);
+    const missingLocale = draft({
+      id: "content-draft",
+      kind: "content",
+      payload: { operation: "create", contentType: "product", data: {} },
+    });
+    const frenchBase = {
+      ...base,
+      task: task({ input: { pageAddress: { path: "/pottery", locale: "fr-CA" } } }),
+      drafts: [draft({ id: "layout-draft", kind: "layout" }), missingLocale],
+    };
+    expect(canPreviewAgentPage({ ...frenchBase, defaultLocale: "fr-CA" })).toBe(true);
+    expect(canPreviewAgentPage({ ...frenchBase, defaultLocale: "en-US" })).toBe(false);
+    expect(canPreviewAgentPage(frenchBase)).toBe(false);
   });
 });

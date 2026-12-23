@@ -12,5 +12,6 @@ export { createStorefrontContentRoutes } from "./http/routes/storefront-content"
  */
 export { buildContentData, prepareContentWrite } from "./services/content-write";
 export { validateSpec, validateTemplateName } from "./services/layout-helpers";
+export { isReservedRoutePath } from "./services/reserved-paths";
 export { canonicalRouteLocale, canonicalRoutePath } from "./services/routes.service";
 export { contentValidator } from "./validation/validator";

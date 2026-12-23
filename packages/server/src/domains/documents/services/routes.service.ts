@@ -41,6 +41,7 @@ import { RouteEvents } from "../events";
 import { isPublished } from "../shared/document-status";
 import type { SettingsReader } from "../shared/settings-reader";
 import { storageSettingsReader } from "../shared/settings-reader";
+import { isReservedRoutePath } from "./reserved-paths";
 
 /** RouteStores: the shared row store, the indexed route lookup and tenant locale settings. */
 type RouteStores = DocumentRowStore &
@@ -155,6 +156,9 @@ function validateRouteShape(input: {
   site: SiteLocaleConfig;
 }): RouteData {
   const path = canonicalRoutePath(input.path);
+  if (isReservedRoutePath(path)) {
+    throw new ValidationError("path", "path is reserved by the platform");
+  }
   const locale = canonicalRouteLocale(input.locale, input.site.defaultLocale);
   if (!input.site.locales.includes(locale)) {
     throw new ValidationError("locale", `locale '${locale}' is not enabled for this tenant`);

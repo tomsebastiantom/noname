@@ -88,6 +88,7 @@ export interface AgentDomainDeps {
       agentBudget?: AgentBudgetPolicyLike | null;
       agentPolicies?: AgentPolicies | null;
       agentRuntimePolicy?: AgentRuntimePolicy | null;
+      defaultLocale?: string;
     } | null>;
   };
   /** Evidence audit, for spend warnings, kill-switch decisions and draft transitions. */
@@ -333,6 +334,7 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     registryStorage: registryStorage,
     drafts: draftService,
     ...(pagePublisher ? { pagePublisher } : {}),
+    ...(deps.tenantSettings ? { tenantSettings: deps.tenantSettings } : {}),
     killSwitches: killSwitch,
     identity,
     layoutPatchRevert:
