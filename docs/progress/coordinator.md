@@ -652,3 +652,47 @@ in `ACCEPTANCE-MATRIX.md`.
 
 > Read this file, `docs/progress/L10.md`/`L11.md`, and the lane branches. Verify the two round-3 heads with a fresh agent;
 > merge each with its wiring, run the wave gate and the walks. Stage named files only.
+
+---
+
+# Run 2026-12-23-llm-rfc - LLM Providers/Keys/Models/Limits implementation (PLAN stage)
+
+Plan written for owner approval, nothing built. PLAN: docs/2026-12-23/LLM-RFC-LANE-PLAN.md.
+BACKLOG = docs/2026-12-22/RFC-LLM-PROVIDER-KEYS-MODELS-AND-LIMITS.md @ origin/main 0974e10f. GATE = pnpm verify; UI gate = real-browser walk on merged head.
+Lanes: L1 foundation (alone) -> Wave2 L2 HTTP || L3 runtime -> Wave3 L4 tenant UI || L5 platform UI -> close (sequential merges, dual reviews, full gate, WALK docs, closure).
+STATE not yet created; workers not yet spawned. Compute: coordinator-only stack ops, max 2 building lanes.
+
+**Decision 2026-12-23**: owner chose HOLD - plan presented, not approved yet. No state, no workers, no code.
+
+**Plan review 2026-12-23 (lead):** v1 evaluated against RFC + code; 12 corrections written into PLAN v2
+(same file, revision log at top). Key cuts: L1 shrinks to kernel (migration + contracts + llm domain +
+policy/limits/effective-policy resolver + Vault port + migrate script); runtime gateway/worker/bootstrap/
+env+model removal moves to L3; model identity becomes `{providerId, modelId}` (old `provider/model`
+parsing cannot represent OpenRouter-style ids/provider rows); `llm_usage` + `agent_tasks` attribution
+columns added; old Vault BYOK / tenant settings migration via explicit script; LLM-only env-fallback
+removal (comms unchanged); routes follow domain-router convention and add `platform_llm_manage` in
+packages/auth; single policy authority (old agentBudget/agentRuntimePolicy read as compat inputs);
+one UI lane L4 (shared registry/specs/capabilities/seed files would collide under v1 L4||L5); acceptance
+matrix maps RFC 13 rows 1-6 + workflow-child test; per-merge regression + live walk per contract 6.3.
+No code, no state, no stack commands. Plan remains uncommitted while on hold.
+
+**Boundary analysis 2026-12-23 (lead):** wrote docs/2026-12-23/LLM-DOMAIN-BOUNDARY-ANALYSIS.md.
+Owner decisions locked: (a) no env fallback (LLM only; comms unchanged); (b) new llm_usage rows, no backfill;
+(c) remove old implementation from the start, dev reset/re-seed, no compat shims. Boundary verdict: GO on a
+separate domains/llm that owns the WHOLE model-access layer including gateway/ai-sdk transport + model-call types
+(moving them out of agent/native), because agent already imports ai-generation and keeping transport in agent
+would force ai-generation -> agent (cycle) or a second provider path. llm is a leaf (no imports of agent/
+ai-generation/run-tree/secrets/integrations/documents); agent + ai-generation import llm; loop/tools/prompts/runs
+stay in agent; generations stay in ai-generation; secrets keeps comms only; integrations keeps comms/OAuth.
+Old agent limit authority (agentBudget/agentPolicies limit fields/agentRuntimePolicy, runtime-policy.ts, spend.ts
+token-rate parts, /api/agents/budget policy parts, tenant-settings DTO/routes, admin policy UI) is deleted, not
+mapped; actionsPerRun/maxSteps + retry/timeout mechanics stay. Naming follows CONTEXT.md: new tables/fields say
+org (org_policy, platform_org_policy, org_member_policy, org_id). Plan updated to v3: L1 = kernel + llm domain
+(incl. runtime move + secrets/ai-generation LLM removal); L2 = new HTTP + authz (platform_llm_manage); L3 = agent
+runtime + old limit authority removal; L4 = new UI + composer + platform panel + delete old tenant LLM surface
+(after L2 AND L3; L3/L4 must not run in parallel). No code, no state, no stack commands; plan/analysis uncommitted
+while on hold.
+
+## Resume here
+
+> Owner has answered the pre-approval questions (boundary analysis + decisions a/b/c); plan is v3. Await owner approval of docs/2026-12-23/LLM-RFC-LANE-PLAN.md (v3). On approval: create .dsh/runs/2026-12-23-llm-rfc/state.json + .dsh/current-run, write docs/progress/L1.md from TEMPLATE.md, spawn L1 worker on lane/L1 (worktree reuse rules, max 3 dirs). Start from then-current origin/main (b28b0a26 at plan time); RFC text landed at 0974e10f. Run boundary analysis doc is the decision record; deletion checklist in its section 6(c).
