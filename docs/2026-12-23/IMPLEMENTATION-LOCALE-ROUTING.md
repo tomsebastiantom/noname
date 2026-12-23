@@ -1,0 +1,104 @@
+# Implementation — locale-aware routing, locale admin and default-locale migration
+
+**Status:** Implemented on `lane/L85` (not merged).
+**Date:** 2026-12-23 (America/New_York).
+**Baseline:** started at `origin/main @ 0974e10f`, rebased onto `origin/main @ cc0dec88` (which now includes
+the committed locale evaluation, route draft preview and layout-spec validation).
+**Evaluation:** recorded in the owner checkout's `docs/2026-12-23/EVALUATION-LOCALE-ROUTING.md`
+after the evaluation turn; that file was not part of `origin/main` when this lane started.
+
+## What shipped
+
+### Canonical URLs and locale-relative routes
+
+- A route stores its path **within one locale**; public URLs are derived:
+  - tenant default locale: `/about`, `/test`;
+  - non-default locale: `/fr-ca/about`, `/fr-ca/test`.
+- The locale URL prefix is lowercased from the canonical BCP 47 tag; canonicalization redirects
+  (301) the wrong casing, a duplicated/trailing slash, and the default locale's prefixed spelling.
+- The public URL is the locale authority. An anonymous `?locale=` no longer overrides it; a signed
+  preview session may still use the preview axis.
+- Route writes reject an unenabled locale and default-locale paths that start with a reserved
+  locale prefix. Enabling a locale checks existing default-locale prefixes and refuses a conflict.
+- The route list supports an exact locale filter.
+
+### Missing localized page policy
+
+- `missingLocalePolicy` is stored on tenant settings:
+  - `redirect` (default): a missing non-default route answers 302 to the matching default-language
+    canonical URL when one exists;
+  - `not_found`: the same request answers 404.
+- A missing default-language route is always 404. The resolver never renders the default layout
+  under a localized URL and then reports the wrong language.
+- The SPA receives a `redirect` instruction for 301/302 and navigates; crawler/bot SSR turns the
+  same instruction into a real HTTP redirect. A 404 now becomes a real not-found state instead of a
+  generic load error.
+
+### Locale registry and admin
+
+- Tenant settings now expose the locale registry with server-side validation:
+  canonical BCP 47, unique entries, default included, policy enum. General settings writes cannot
+  silently change the locale list or the default.
+- New Settings → Languages panel (`/admin/settings/languages`):
+  - add/remove languages;
+  - choose the missing-page policy;
+  - see the current default;
+  - review and confirm a default-locale migration.
+- The same form is available per tenant in the platform admin console. Both surfaces call the same
+  `SiteLocaleSettingsService`; the platform routes require platform read/write permissions.
+- The tenant Settings → Languages panel is a seeded admin panel/route (`admin_site_locales` /
+  `/admin/settings/languages`). A deployment must run the admin-registry seed (the same step that
+  publishes every other admin panel/route) for the entry to appear; it is not created on API boot.
+- The route editor shows the derived public URL, collapses a one-option locale into a fixed value,
+  and uses the tenant default rather than a hard-coded `en-US`.
+- The content editor hides its locale tab row when only one locale is enabled; the preview locale
+  menu no longer duplicates the default; forms use the configured default, not `locales[0]`.
+
+### Guided default-locale migration
+
+- Changing the default is refused through ordinary settings. The dedicated flow:
+  1. previews every canonical URL that moves (old default → prefixed, target default → unprefixed);
+  2. reports URLs that would have no target route and would return 404;
+  3. reports target routes whose paths collide with a reserved locale prefix and blocks them;
+  4. pins the preview to a digest and applies only if the locale/route snapshot is unchanged.
+- Applying changes only `defaultLocale`; route rows stay locale-relative and neither data nor route
+  paths are rewritten. The old default's URLs become prefixed, the new default's become unprefixed.
+
+## Data compatibility note
+
+Route records before this change were stored as full paths by convention but the code did not parse
+locale prefixes. The live development database was read before the change and contained five route
+rows, all `en-US` and all unprefixed (`/`, `/test`, `/search`, `/collections/all`,
+`/products/demo-sneakers`). No route data rewrite was required there. A production deployment should
+run the same audit before enabling a locale or changing the default; an existing route whose
+default-locale path starts with a locale prefix is reported as a conflict and is not silently
+rewritten.
+
+## Explicitly not in this slice
+
+- Translation-group identity, language switcher and `hreflang` alternates. Routes can be paired by
+  path/locale today, but the stable group key and SEO alternates are a separate capability.
+- The cross-consumer content fallback helper (`pickLocalizedValue` still keeps its existing order;
+  public published content still composes requested + default slices).
+- Admin-UI translation, RTL, localized currency and notification-template language.
+
+## Verification
+
+- `pnpm check` (Biome, 2780 files), `pnpm -r typecheck` (20 projects), `pnpm check:contracts`
+  (388 routes/364 responders/287 validated), and the focused locale/edge/route tests passed.
+- The final full Vitest suite result is recorded in `docs/progress/L85.md` (`pwsh-4fe8d82c7b944a43`).
+  That run had no assertion failures: 1041 files passed (30 skipped) and 7187 tests passed (131 skipped).
+  Vitest reported two unhandled worker-startup timeouts for unrelated client test files on this Windows host;
+  both files passed when run directly, along with the locale-settings service tests.
+- Live lane API check on an isolated temp tenant: `/test` and `/fr-ca/test` resolved to the correct
+  locales; `/en-us/test` redirected 301 to `/test`; missing non-default `/fr-ca/only-en` redirected
+  302 to `/only-en` under `redirect` and 404 under `not_found`; missing routes 404'd. After changing the
+  temp default to fr-CA, `/test` resolved fr-CA and `/en-us/test` en-US. The temporary tenant and its
+  rows were removed and the lane API/worker stopped.
+- The admin browser walk could not be done on the shared owner checkout without overwriting its
+  uncommitted work or using an authenticated session that was not present. Admin surfaces are covered
+  by rendered component tests, the admin-registry seed/manifest tests, and the typecheck/contract gates.
+- After the rebase onto `cc0dec88`, the post-rebase integration set (route preview, loader, locale routes and
+  services, layout validation; 12 files / 93 tests) passed with the full typecheck and Biome gates. The earlier
+  full-suite run and live API checks were on the pre-rebase feature commit; the conflict resolution kept the
+  route/edge resolver files unchanged.

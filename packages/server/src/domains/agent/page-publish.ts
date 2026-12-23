@@ -1,5 +1,6 @@
 import { hasPermission, PERMISSIONS, type PermissionName, type WriteAudit } from "@noname/auth";
 import { type AgentPagePublishResult, agentPageAddressSchema } from "@noname/contracts";
+import { localizedRouteUrl } from "@noname/documents";
 import { LAYOUT_CATALOGUE } from "@noname/layout-defaults";
 import type {
   ContentDocumentService,
@@ -195,7 +196,7 @@ export interface AgentPagePublishInput {
 export interface AgentPagePublisherDeps {
   layout: Pick<LayoutDocumentService, "get" | "publish">;
   content?: Pick<ContentDocumentService, "findById" | "publish">;
-  routes: Pick<RouteService, "resolveByUrl" | "createRoute">;
+  routes: Pick<RouteService, "resolveUrl" | "createRoute">;
   tenantSettings?: {
     get(orgId: string): Promise<{ locales?: string[]; defaultLocale?: string } | null>;
   };
@@ -290,14 +291,18 @@ async function canonicalPageAddress(
 async function assertPageAddressAvailable(
   deps: AgentPagePublisherDeps,
   orgId: string,
-  address: { path: string; locale: string },
+  address: Pick<CanonicalPageAddress, "path" | "locale" | "fallbackLocale">,
 ): Promise<void> {
-  const existing = await deps.routes.resolveByUrl(orgId, address.path, address.locale);
-  if (existing && existing.locale === address.locale) {
+  const existing = await deps.routes.resolveUrl(
+    orgId,
+    localizedRouteUrl(address.path, address.locale, address.fallbackLocale),
+    { redirects: false },
+  );
+  if (existing.kind === "route" && existing.locale === address.locale) {
     throw new ConflictError(`A route already exists for ${address.path} (${address.locale})`, {
       path: address.path,
       locale: address.locale,
-      routeId: existing.routeId,
+      routeId: existing.route.routeId,
     });
   }
 }

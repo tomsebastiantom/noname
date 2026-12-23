@@ -131,12 +131,63 @@ describe("tenant settings extensions (EXT-04)", () => {
   it("leaves the stored list alone while updating other settings", async () => {
     const tenantSettings = settings({ extensions: ["commerce"] });
 
-    const response = await put(app(tenantSettings), { defaultLocale: "fr-FR" });
+    const response = await put(app(tenantSettings), {
+      seo: { metaTitleTemplate: "{title}" },
+    });
 
     expect(response.status).toBe(200);
     expect(tenantSettings.upsert).toHaveBeenCalledWith(
       "org-1",
-      expect.objectContaining({ extensions: ["commerce"], defaultLocale: "fr-FR" }),
+      expect.objectContaining({
+        extensions: ["commerce"],
+        defaultLocale: "en-US",
+        seo: { metaTitleTemplate: "{title}" },
+      }),
+    );
+  });
+});
+
+describe("tenant locale settings boundary", () => {
+  beforeEach(() => {
+    denyUnlessMock.mockReset();
+    denyUnlessMock.mockResolvedValue(undefined);
+  });
+
+  it("refuses a default-locale change and points at the guided migration", async () => {
+    const tenantSettings = settings();
+
+    const response = await put(app(tenantSettings), { defaultLocale: "fr-FR" });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "default_locale_requires_migration" });
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
+  });
+
+  it("refuses enabling a locale through the general settings write", async () => {
+    const tenantSettings = settings();
+
+    const response = await put(app(tenantSettings), {
+      locales: ["en-US", "de-DE"],
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "locales_require_locale_endpoint" });
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
+  });
+
+  it("stores the missing-locale policy while carrying the current locale registry forward", async () => {
+    const tenantSettings = settings();
+
+    const response = await put(app(tenantSettings), { missingLocalePolicy: "not_found" });
+
+    expect(response.status).toBe(200);
+    expect(tenantSettings.upsert).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({
+        locales: ["en-US"],
+        defaultLocale: "en-US",
+        missingLocalePolicy: "not_found",
+      }),
     );
   });
 });
@@ -153,7 +204,7 @@ describe("tenant settings slug write (G1)", () => {
 
     const response = await put(app(tenantSettings, domain), {
       slug: "yogastore-new",
-      defaultLocale: "fr-FR",
+      seo: { metaTitleTemplate: "{title}" },
     });
 
     expect(response.status).toBe(200);
@@ -165,7 +216,10 @@ describe("tenant settings slug write (G1)", () => {
       actorId: "user-1",
       actorType: "user",
       via: "tenant",
-      patch: expect.objectContaining({ defaultLocale: "fr-FR" }),
+      patch: expect.objectContaining({
+        defaultLocale: "en-US",
+        seo: { metaTitleTemplate: "{title}" },
+      }),
     });
     // The P2: the route used to write the document again after the service had written the slug.
     expect(tenantSettings.upsert).not.toHaveBeenCalled();
@@ -229,11 +283,13 @@ describe("tenant settings PUT without a slug (L47 live reproduction)", () => {
   it("keeps the stored slug and publishable key on an ordinary settings save", async () => {
     const tenantSettings = realTenantSettings({ publishableKey: "pk_test_keep" });
 
-    const response = await put(app(tenantSettings), { defaultLocale: "fr-FR" });
+    const response = await put(app(tenantSettings), {
+      branding: { displayName: "Keep me" },
+    });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      data: { slug: "yogastore", defaultLocale: "fr-FR", publishableKey: "pk_test_keep" },
+      data: { slug: "yogastore", defaultLocale: "en-US", publishableKey: "pk_test_keep" },
     });
   });
 
@@ -408,7 +464,7 @@ describe("AR-F1 agent runtime policy settings", () => {
       channels: { worker: { runsPerMinute: 3 } },
     });
 
-    const unrelated = await put(routes, { locales: ["en-US", "de-DE"] });
+    const unrelated = await put(routes, { branding: { displayName: "Unrelated" } });
     expect(unrelated.status).toBe(200);
     const after = (await unrelated.json()) as { data: { agentRuntimePolicy: unknown } };
     expect(after.data.agentRuntimePolicy).toEqual(written.data.agentRuntimePolicy);

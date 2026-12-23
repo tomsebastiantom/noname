@@ -124,6 +124,8 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
     ADMIN_STATE.forms.csv,
   );
   const locales = useStateValue<string[]>(ADMIN_STATE.forms.locales) ?? [];
+  const defaultLocale =
+    useStateValue<string>(ADMIN_STATE.forms.defaultLocale) ?? locales[0] ?? "en";
   const share = useStateValue<FormDistribution | null>(ADMIN_STATE.forms.share) ?? null;
   const qr = useStateValue<string | null>(ADMIN_STATE.forms.qr) ?? null;
   const shareLoading = useStateValue<boolean>(ADMIN_STATE.forms.shareLoading) ?? false;
@@ -548,6 +550,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
         <EditorView
           props={props}
           locales={locales}
+          defaultLocale={defaultLocale}
           draft={draft}
           problems={problems}
           problemsHeading={labels.problemsHeading}
@@ -591,7 +594,13 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
               {props.backToFieldsAction}
             </Button>
           </div>
-          <LogicEditor draft={draft} labels={labels} locales={locales} onDraft={setDraft} />
+          <LogicEditor
+            draft={draft}
+            labels={labels}
+            locales={locales}
+            defaultLocale={defaultLocale}
+            onDraft={setDraft}
+          />
           <div className="flex flex-wrap gap-2">
             <Button onClick={save} disabled={!canSave}>
               {props.saveLabel}
@@ -755,6 +764,7 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
           error={aiError}
           loading={aiLoading}
           locales={locales}
+          defaultLocale={defaultLocale}
           stale={aiStale}
           labels={props}
           onGenerate={({ prompt, context }) =>
@@ -964,6 +974,7 @@ function Listview({
 function EditorView({
   props,
   locales,
+  defaultLocale,
   draft,
   onDraft,
   onField,
@@ -986,6 +997,8 @@ function EditorView({
   props: FormsAdminProps;
   /** Tenant locales; the first is the default the primary label input edits. */
   locales: string[];
+  /** The tenant's configured default, independent of the list order. */
+  defaultLocale: string;
   draft: Draft;
   onDraft: (draft: Draft) => void;
   onField: (index: number, patch: Partial<FormAdminField>) => void;
@@ -1011,7 +1024,7 @@ function EditorView({
   /** Set (`string`) or clear (`null`) the gate. A separate save: a credential is not part of the draft. */
   onPassword: (password: string | null) => void;
 }) {
-  const defaultLocale = locales[0] ?? "en";
+  const otherLocales = locales.filter((locale) => locale !== defaultLocale);
   const notifyEmails = Array.isArray(draft.settings.notifyEmails)
     ? (draft.settings.notifyEmails as string[]).join(", ")
     : "";
@@ -1257,15 +1270,15 @@ function EditorView({
                 </div>
               ) : null}
 
-              {locales.length > 1 ? (
+              {otherLocales.length > 0 ? (
                 <details className="mt-2">
                   <summary className="cursor-pointer text-xs text-muted-foreground">
                     {filled(props.translationsSummaryTemplate, {
-                      locales: locales.slice(1).join(", "),
+                      locales: otherLocales.join(", "),
                     })}
                   </summary>
                   <div className="mt-2 grid gap-2 md:grid-cols-2">
-                    {locales.slice(1).map((locale) => (
+                    {otherLocales.map((locale) => (
                       <div key={locale} className="space-y-1">
                         <Label htmlFor={`label-${index}-${locale}`}>{locale}</Label>
                         <Input

@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import {
+  canonicalLocaleTag,
+  localePrefixOwner,
+  localeUrlPrefix,
+  localizedRouteUrl,
+  normalizeLocalizedPath,
+  parseLocaleList,
+  parseLocalizedRoutePath,
+  pathConflictsWithLocalePrefix,
+  resolveSiteLocaleConfig,
+} from "./locale-routing";
+
+describe("locale normalization", () => {
+  it("canonicalizes BCP 47 tags and drops unusable entries", () => {
+    expect(canonicalLocaleTag(" fr-ca ")).toBe("fr-CA");
+    expect(canonicalLocaleTag("not a locale")).toBeNull();
+    expect(parseLocaleList(["en-us", "fr-CA", "fr-ca", "fr CA", ""])).toEqual({
+      locales: ["en-US", "fr-CA"],
+      invalid: ["fr CA", ""],
+    });
+  });
+
+  it("uses a lowercase URL prefix independent of storage casing", () => {
+    expect(localeUrlPrefix("fr-CA")).toBe("fr-ca");
+  });
+});
+
+describe("localized route URLs", () => {
+  const locales = ["en-US", "fr-CA", "de-DE"];
+  const defaultLocale = "en-US";
+
+  it("keeps the default locale unprefixed and prefixes every other locale", () => {
+    expect(localizedRouteUrl("/test", "en-US", defaultLocale)).toBe("/test");
+    expect(localizedRouteUrl("/test", "fr-CA", defaultLocale)).toBe("/fr-ca/test");
+    expect(localizedRouteUrl("/a-propos", "fr-CA", defaultLocale)).toBe("/fr-ca/a-propos");
+    expect(localizedRouteUrl("/", "fr-CA", defaultLocale)).toBe("/fr-ca");
+    expect(localizedRouteUrl("/", "en-US", defaultLocale)).toBe("/");
+  });
+
+  it("parses an unprefixed path as the default locale", () => {
+    expect(parseLocalizedRoutePath("/test", { locales, defaultLocale })).toEqual({
+      locale: "en-US",
+      path: "/test",
+      localeExplicit: false,
+      usedDefaultPrefix: false,
+      canonicalPath: "/test",
+      needsCanonicalRedirect: false,
+    });
+  });
+
+  it("parses a non-default prefix and keeps the relative path", () => {
+    expect(parseLocalizedRoutePath("/fr-ca/a-propos", { locales, defaultLocale })).toEqual({
+      locale: "fr-CA",
+      path: "/a-propos",
+      localeExplicit: true,
+      usedDefaultPrefix: false,
+      canonicalPath: "/fr-ca/a-propos",
+      needsCanonicalRedirect: false,
+    });
+  });
+
+  it("redirects the default locale's prefixed spelling and non-canonical prefix casing", () => {
+    expect(parseLocalizedRoutePath("/en-us/test", { locales, defaultLocale })).toMatchObject({
+      locale: "en-US",
+      path: "/test",
+      usedDefaultPrefix: true,
+      canonicalPath: "/test",
+      needsCanonicalRedirect: true,
+    });
+    expect(parseLocalizedRoutePath("/FR-ca/test", { locales, defaultLocale })).toMatchObject({
+      locale: "fr-CA",
+      path: "/test",
+      canonicalPath: "/fr-ca/test",
+      needsCanonicalRedirect: true,
+    });
+  });
+
+  it("treats an unenabled prefix as an ordinary default-locale path", () => {
+    expect(parseLocalizedRoutePath("/es-ES/test", { locales, defaultLocale })).toMatchObject({
+      locale: "en-US",
+      path: "/es-ES/test",
+      localeExplicit: false,
+    });
+  });
+
+  it("normalizes duplicate/trailing slashes but flags the canonical redirect", () => {
+    expect(normalizeLocalizedPath("//fr-ca//test//")).toBe("/fr-ca/test");
+    expect(parseLocalizedRoutePath("/fr-ca/test/", { locales, defaultLocale })).toMatchObject({
+      canonicalPath: "/fr-ca/test",
+      needsCanonicalRedirect: true,
+    });
+    expect(parseLocalizedRoutePath("/fr-ca/", { locales, defaultLocale })).toMatchObject({
+      path: "/",
+      canonicalPath: "/fr-ca",
+      needsCanonicalRedirect: true,
+    });
+  });
+
+  it("names prefix owners and detects reserved first segments", () => {
+    expect(localePrefixOwner("/fr-ca/test", locales)).toBe("fr-CA");
+    expect(localePrefixOwner("/test", locales)).toBeNull();
+    expect(pathConflictsWithLocalePrefix("/fr-ca/test", "fr-CA")).toBe(true);
+    expect(pathConflictsWithLocalePrefix("/", "fr-CA")).toBe(false);
+  });
+});
+
+describe("site locale read view", () => {
+  it("is total and includes the default in the enabled list", () => {
+    expect(resolveSiteLocaleConfig({ locales: ["fr-CA"], defaultLocale: "en-US" })).toEqual({
+      locales: ["fr-CA", "en-US"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "redirect",
+    });
+    expect(
+      resolveSiteLocaleConfig({
+        locales: ["en-US", "fr-CA"],
+        defaultLocale: "fr-CA",
+        missingLocalePolicy: "not_found",
+      }),
+    ).toEqual({
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+  });
+});

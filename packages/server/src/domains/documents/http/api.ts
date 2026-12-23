@@ -12,6 +12,7 @@ import { registerLayoutRoutes } from "./routes/layout";
 import { registerRedirectRoutes } from "./routes/redirects";
 import { registerRefRoutes } from "./routes/refs";
 import { registerRouteRoutes } from "./routes/routes";
+import { registerTenantLocaleRoutes } from "./routes/site-locales";
 import { registerSnapshotRoutes } from "./routes/snapshots";
 import { registerTenantSettingsRoutes } from "./routes/tenant-settings";
 
@@ -37,6 +38,7 @@ export function createDocumentsRoutes(
 
   registerContentTypeRoutes(routes, deps);
   registerTenantSettingsRoutes(routes, deps);
+  registerTenantLocaleRoutes(routes, deps);
   registerAssetRoutes(routes, deps, assetBinary);
   registerLayoutRoutes(routes, deps);
   registerRouteRoutes(routes, deps);

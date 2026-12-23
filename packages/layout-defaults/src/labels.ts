@@ -22,6 +22,66 @@ export const siteDomainLabels = {
     "The rename may have been saved, but the edge cache could not be refreshed. Check the address and try saving again.",
 };
 
+/** Copy for the locale registry and guided default-locale migration, shared by tenant and platform panels. */
+export const siteLocalesLabels = {
+  title: "Languages",
+  description:
+    "Choose the languages this site publishes in. The default language has no URL prefix; every other language uses /<locale>/…. Changing the default is a guided URL migration.",
+  loadingLabel: "Loading languages…",
+  saveLabel: "Save languages",
+  savingLabel: "Saving…",
+  savedMessage: "Languages saved.",
+  addLocaleLabel: "Add a language",
+  addLocalePlaceholder: "fr-CA",
+  addLocaleButtonLabel: "Add",
+  addLocaleInvalid: "Enter a valid BCP 47 language tag such as fr-CA or de-DE.",
+  addLocaleDuplicate: "That language is already enabled.",
+  localeCodeHint:
+    "Use the language code only, for example fr-CA. The URL prefix is added automatically.",
+  enabledLocalesLabel: "Enabled languages",
+  defaultBadgeLabel: "Default",
+  removeLabel: "Remove",
+  removeConfirmTemplate:
+    "Remove {locale}? Existing content in this language is kept, but its public routes stop serving it.",
+  defaultLocaleCannotRemoveLabel: "The default language cannot be removed.",
+  defaultLocaleLabel: "Default language",
+  defaultChangeTitle: "Change the default language",
+  defaultChangeDescription:
+    "Changing the default moves every unprefixed URL to the new language. Review the affected URLs before confirming.",
+  defaultChangeSelectLabel: "New default language",
+  defaultChangeReviewLabel: "Review URL changes",
+  defaultChangeReviewingLabel: "Reviewing…",
+  defaultChangeNoTargetLabel: "Add another language before changing the default.",
+  saveBeforeMigrationLabel:
+    "Save the language list and missing-page policy before changing the default.",
+  migrationSummaryTemplate:
+    "{defaultRoutes} default-language route(s) move under /{oldPrefix}; {targetRoutes} {target} route(s) become unprefixed; {unchanged} route(s) do not change.",
+  migrationReplacedTemplate:
+    "{count} unprefixed URL(s) will start serving {target} instead of {old}.",
+  migrationMissingTemplate:
+    "{count} unprefixed URL(s) will have no {target} route and will return 404 until one is created.",
+  migrationNoChangesLabel: "No route URLs change.",
+  migrationConflictsTitleTemplate: "{count} route(s) collide with a reserved locale prefix",
+  migrationConflictsHelp: "Rename these route paths before changing the default.",
+  migrationChangesHeading: "URL changes",
+  migrationShownTemplate: "Showing {shown} of {total} changed route(s).",
+  migrationConfirmLabel: "Change default language",
+  migrationConfirmingLabel: "Changing…",
+  migrationConfirmHint:
+    "This changes which language every unprefixed URL serves. The old default language becomes prefixed.",
+  migrationCancelLabel: "Cancel",
+  migrationSavedTemplate: "Default language changed to {locale}.",
+  migrationStaleLabel:
+    "The languages or routes changed after this preview. Review the URL changes again.",
+  policyTitle: "Missing localized page",
+  policyRedirectLabel: "Redirect to the default-language page",
+  policyRedirectHint:
+    "A visitor to a missing translation is sent to the matching URL in the default language. If there is no matching page, they get 404.",
+  policyNotFoundLabel: "Show not found (404)",
+  policyNotFoundHint:
+    "A missing translation answers 404; the default language is never served at the localized URL.",
+};
+
 export const adminAccountLabels = {
   loadingLabel: "Loading your account…",
   identitySectionTitle: "You",
@@ -893,12 +953,14 @@ export const pageEntryAdminLabels = {
   previewHint:
     "Opens the visual editor with this route's draft layout and content so you can review it before publishing.",
   previewFailedMessage: "Preview could not be opened.",
-  pageKeyLabel: "Path",
+  pageKeyLabel: "Path within the locale",
   pageKeyPlaceholder: "/about",
-  routePathHint: "Normalized to start with / and without a trailing slash.",
+  routePathHint:
+    "Enter the path without a locale prefix. The URL prefix is added automatically: /test for the default language, /fr-ca/test for fr-CA.",
   localeLabel: "Locale",
   localePlaceholder: "en-US",
   localeColumnHeader: "Locale",
+  publicUrlLabel: "Public URL",
   statusSeparator: " · ",
   layoutRefLabel: "Layout",
   layoutSelectPlaceholder: "Choose a layout",
@@ -931,11 +993,12 @@ export const pageEntryAdminLabels = {
   pathInvalidError: "Use a URL path without spaces, query strings, fragments or backslashes.",
   localeRequiredError: "Enter a locale.",
   localeInvalidError: "Use a valid locale such as en-US.",
-  localeHint: "One route per path and locale; a duplicate combination is rejected.",
+  localeHint:
+    "One route per path and locale. The default language is served at the unprefixed URL; other languages use their /<locale>/ prefix.",
   localeLoadErrorLabel:
     "Enabled locales could not be loaded. The current locale is kept; reload before saving.",
   localeUnavailableLabel:
-    "No locales are enabled for this site yet. Configure locales in tenant settings before creating a route.",
+    "No locales are enabled for this site yet. Add a language in Settings → Languages before creating a route.",
   localeNoOptionsLabel: "No enabled locales",
   emptyListMessage: "No routes yet.",
   noMatchesMessage: "No routes match these filters.",
@@ -945,6 +1008,8 @@ export const pageEntryAdminLabels = {
   allStatusesOptionLabel: "All statuses",
   layoutFilterLabel: "Layout",
   allLayoutsOptionLabel: "All layouts",
+  localeFilterLabel: "Locale",
+  allLocalesOptionLabel: "All locales",
   applyFiltersLabel: "Apply filters",
   clearFiltersLabel: "Clear filters",
   previousLabel: "Previous",
@@ -1107,6 +1172,7 @@ export const platformTenantsAdminLabels = {
   rollbackLabel: "Rollback",
   historyLabel: "History",
   domainLabel: "Domain",
+  languagesLabel: "Languages",
   purgeLabel: "Purge",
   deleteLabel: "Delete",
   inviteEmailPlaceholder: "owner@example.com",
@@ -3355,6 +3421,9 @@ export const hostShellLabels = {
   loadingThisPageLabel: "Loading this page…",
   pageLoadTimeoutMessage: "This page took too long to load. Reload to try again.",
   addressNotStoreError: "This address does not point at a store.",
+  pageNotFoundTitle: "Page not found",
+  pageNotFoundDescription: "This page does not exist in the requested language.",
+  pageNotFoundHomeLabel: "Go to home",
   previewRequiresAdminError: "Preview requires a tenant admin sign-in",
   noLayoutSpecError: "No layout spec returned",
   invalidLayoutSpecError: "Layout spec is invalid: {issues}",

@@ -4,8 +4,15 @@ import {
   type AgentRuntimePolicy,
   agentPoliciesUpdateSchema,
   agentRuntimePolicyUpdateSchema,
+  missingLocalePolicySchema,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
+import {
+  canonicalLocaleTag,
+  type MissingLocalePolicy,
+  parseLocaleList,
+  resolveSiteLocaleConfig,
+} from "@noname/documents";
 import type { Hono } from "hono";
 import type { TenantAuthConfig } from "../../../../kernel/documents/ports";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -112,6 +119,7 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       slug?: string | null;
       locales?: string[];
       defaultLocale?: string;
+      missingLocalePolicy?: string;
       seo?: Record<string, unknown>;
       integrations?: Record<string, string | null>;
       branding?: {
@@ -189,7 +197,49 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       }
       incomingAgentRuntimePolicy = parsed.data;
     }
-    const current = await tenantSettings.get(orgId);
+    const current = await (tenantSettings.getFresh ?? tenantSettings.get)(orgId);
+    const currentLocales = resolveSiteLocaleConfig(current);
+    let incomingMissingPolicy: MissingLocalePolicy | undefined;
+    if (body.missingLocalePolicy !== undefined) {
+      const parsedPolicy = missingLocalePolicySchema.safeParse(body.missingLocalePolicy);
+      if (!parsedPolicy.success) {
+        return error(c, "Invalid missingLocalePolicy", 400, "validation_error");
+      }
+      incomingMissingPolicy = parsedPolicy.data;
+    }
+    if (body.defaultLocale !== undefined) {
+      const requestedDefault = canonicalLocaleTag(body.defaultLocale);
+      if (!requestedDefault) {
+        return error(c, "Invalid defaultLocale", 400, "validation_error");
+      }
+      if (requestedDefault !== currentLocales.defaultLocale) {
+        return error(
+          c,
+          "Changing the default locale requires the guided migration endpoint",
+          400,
+          "default_locale_requires_migration",
+        );
+      }
+    }
+    if (body.locales !== undefined) {
+      const parsedLocales = parseLocaleList(body.locales);
+      if (parsedLocales.invalid.length > 0) {
+        return error(
+          c,
+          `Invalid locale(s): ${parsedLocales.invalid.map((value) => `'${value}'`).join(", ")}`,
+          400,
+          "validation_error",
+        );
+      }
+      if (JSON.stringify(parsedLocales.locales) !== JSON.stringify(currentLocales.locales)) {
+        return error(
+          c,
+          "Enabled locales are managed by the locale settings endpoint, not the general settings write",
+          400,
+          "locales_require_locale_endpoint",
+        );
+      }
+    }
     // Extensions are installs now; this document must not be a second writer.
     if ("extensions" in (body as Record<string, unknown>)) {
       return c.json(
@@ -212,8 +262,13 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
      * is the same stale-cache problem without a cache key to purge, and no caller performs it.
      */
     const patch = {
-      locales: body.locales ?? current.locales,
-      defaultLocale: body.defaultLocale ?? current.defaultLocale,
+      // Locales and default are validated above and written through their dedicated endpoints. An
+      // unrelated settings write carries the current values forward, never a second writer.
+      locales: currentLocales.locales,
+      defaultLocale: currentLocales.defaultLocale,
+      ...(incomingMissingPolicy !== undefined
+        ? { missingLocalePolicy: incomingMissingPolicy }
+        : {}),
       seo: (body.seo ?? current.seo) as never,
       integrations: (body.integrations ?? current.integrations) as never,
       extensions: current.extensions,

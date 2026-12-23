@@ -1,4 +1,5 @@
 import { isTransparent } from "@noname/catalog/capabilities";
+import type { EdgeRedirect } from "@noname/contracts";
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
 import { extensionAdminNavIdsNotInstalled } from "@noname/extensions/admin-panels";
@@ -173,6 +174,30 @@ export function createEdgeService(
         return enabledExtensionsPromise;
       };
 
+      const pageRequest = await resolvePageRequest(routes, settings, siteId, options);
+      if (pageRequest.kind === "redirect") {
+        return buildSchemaResponse({
+          siteId,
+          layout: null,
+          templateName: "redirect",
+          renderAs: "standalone",
+          shell: null,
+          shellRef: null,
+          flags: {},
+          pageKey: pageRequest.path,
+          locale: pageRequest.locale,
+          experience: null,
+          preview: null,
+          previewMode: options.previewEnvironment ?? null,
+          contentRef: null,
+          state: null,
+          dropped: [],
+          redirect: { to: pageRequest.to, status: pageRequest.status },
+        });
+      }
+      if (pageRequest.kind === "not_found") {
+        throw new NotFoundError("Page", pageRequest.path);
+      }
       const {
         template: requestedTemplate,
         contentRef,
@@ -180,7 +205,7 @@ export function createEdgeService(
         pageKey,
         previewDraftPage,
         previewDraftContent,
-      } = await resolvePageRequest(routes, settings, siteId, options);
+      } = pageRequest;
       // Preview environment (PREVIEW-IMPLEMENTATION-PLAN P1–P2): every layout read resolves the
       // preview rows instead of live ones, so the page the editor sees is the snapshot, not a merge. The
       // signed unpublished page preview always reads its applied live draft row, even when the editor's
@@ -619,6 +644,7 @@ function buildSchemaResponse(input: {
   contentRef: string | null;
   /** Bounded initial state for list-driven layouts (SRV-C-03). */
   state?: Record<string, unknown> | null;
+  redirect?: EdgeRedirect | null;
   dropped: DroppedBlock[];
 }): EdgeSchemaResponse {
   return {
@@ -635,6 +661,7 @@ function buildSchemaResponse(input: {
     previewMode: input.previewMode,
     contentRef: input.contentRef,
     state: input.state ?? null,
+    ...(input.redirect ? { redirect: input.redirect } : {}),
     dropped: input.dropped,
   };
 }
@@ -650,18 +677,29 @@ interface PageRenderInput {
   previewDraftContent: boolean;
 }
 
+type PageRequestResolution =
+  | (PageRenderInput & { kind: "render" })
+  | {
+      kind: "redirect";
+      to: string;
+      status: 301 | 302;
+      locale: string;
+      path: string;
+    }
+  | { kind: "not_found"; locale: string; path: string };
+
 /**
  * Route phase: request → template, content ref, locale, page key.
  *
- * A URL that matches a page tree row wins over the `template` option. A URL that matches nothing still
- * produces a page key, so flags and experience attribution stay keyed to what was asked for.
+ * A URL that matches a route wins over the `template` option. A URL with no route is a 404 unless the
+ * caller explicitly supplied a template (platform/auth pages), which remains the template render path.
  */
 async function resolvePageRequest(
   routes: RouteService,
   settings: () => Promise<TenantSettingsView>,
   siteId: string,
   options: GetSchemaOptions,
-): Promise<PageRenderInput> {
+): Promise<PageRequestResolution> {
   let template = options.template ?? "home";
   let contentRef = options.contentRef ?? null;
   let locale: string | null = options.locale ?? null;
@@ -684,23 +722,70 @@ async function resolvePageRequest(
     // The signed draft context is authoritative for its own page: do not inherit a content ref
     // from the route, and only read that content's working copy when the draft named it.
     contentRef = draftPage.contentRef;
-  } else if (options.url) {
-    const route = await routes.resolveByUrl(siteId, options.url, locale ?? "en-US");
-    if (route) {
-      template = route.layoutRef || template;
-      contentRef = route.contentRef || contentRef;
-    }
-  } else {
-    locale = canonicalLocale(locale);
+    return {
+      kind: "render",
+      template,
+      contentRef,
+      locale,
+      pageKey: normalizePageKey(options.url, template),
+      previewDraftPage: true,
+      previewDraftContent: draftPage.contentRef != null,
+    };
   }
+  if (options.url) {
+    const resolved = await routes.resolveUrl(siteId, options.url, {
+      localeOverride: options.locale,
+      // A preview/editor URL is an inspection surface: canonicalization must not navigate the operator
+      // out of the draft they are looking at.
+      redirects: !options.edit && !options.locale,
+    });
+    if (resolved.kind === "redirect") {
+      return {
+        kind: "redirect",
+        to: resolved.to,
+        status: resolved.status,
+        locale: resolved.locale,
+        path: resolved.path,
+      };
+    }
+    if (resolved.kind === "not_found") {
+      if (options.template) {
+        const requestSettings = await settings();
+        return {
+          kind: "render",
+          template,
+          contentRef,
+          locale: canonicalLocale(resolved.locale) ?? requestSettings.defaultLocale ?? "en-US",
+          pageKey: normalizePageKey(options.url, template),
+          previewDraftPage: false,
+          previewDraftContent: false,
+        };
+      }
+      return { kind: "not_found", locale: resolved.locale, path: resolved.path };
+    }
+    template = resolved.route.layoutRef || template;
+    contentRef = resolved.route.contentRef || contentRef;
+    locale = resolved.locale;
+    return {
+      kind: "render",
+      template,
+      contentRef,
+      locale,
+      pageKey: resolved.path,
+      previewDraftPage: false,
+      previewDraftContent: false,
+    };
+  }
+  locale = canonicalLocale(locale);
 
   return {
+    kind: "render",
     template,
     contentRef,
     locale,
     pageKey: normalizePageKey(options.url, template),
-    previewDraftPage: draftPage !== null,
-    previewDraftContent: draftPage?.contentRef != null,
+    previewDraftPage: false,
+    previewDraftContent: false,
   };
 }
 

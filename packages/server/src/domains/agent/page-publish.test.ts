@@ -97,7 +97,12 @@ function setup() {
     publish: vi.fn(async () => ({ publishedLocales: ["en-US"], sharedPublished: true })),
   };
   const routes = {
-    resolveByUrl: vi.fn(async () => null),
+    resolveUrl: vi.fn(async () => ({
+      kind: "not_found",
+      locale: "en-US",
+      path: "/pottery",
+      reason: "missing_route",
+    })),
     createRoute: vi.fn(async (_orgId: string, input: Record<string, unknown>) => ({
       id: "route-1",
       orgId: "org-1",
@@ -195,7 +200,7 @@ describe("createAgentPagePublisher", () => {
       expectedRevision: 7,
       audit: AUDIT,
     });
-    expect(routes.resolveByUrl).toHaveBeenCalledWith("org-1", "/pottery", "en-US");
+    expect(routes.resolveUrl).toHaveBeenCalledWith("org-1", "/pottery", { redirects: false });
     expect(routes.createRoute).toHaveBeenCalledWith("org-1", {
       path: "/pottery",
       locale: "en-US",
@@ -274,9 +279,10 @@ describe("createAgentPagePublisher", () => {
 
   it("checks the address conflict before publishing the layout or content", async () => {
     const { publisher, layout, content, routes } = setup();
-    routes.resolveByUrl.mockResolvedValue({
-      routeId: "existing-route",
+    routes.resolveUrl.mockResolvedValue({
+      kind: "route",
       locale: "en-US",
+      route: { routeId: "existing-route" },
     } as never);
     await expect(
       publisher.publishPage({
@@ -389,15 +395,19 @@ describe("createAgentPagePublisher", () => {
   it("checks a non-default locale for an exact published route", async () => {
     const { publisher, layout, routes, tenantSettings } = setup();
     tenantSettings.get.mockResolvedValue({ locales: ["en-US", "fr-FR"], defaultLocale: "en-US" });
-    routes.resolveByUrl.mockResolvedValue({
-      routeId: "default-locale-route",
+    routes.resolveUrl.mockResolvedValue({
+      kind: "route",
       locale: "en-US",
+      route: { routeId: "default-locale-route" },
     } as never);
     const address = await publisher.checkPageAddress({
       orgId: "org-1",
       pageAddress: { path: "//pottery/", locale: "fr-fr" },
     });
     expect(address).toEqual({ path: "/pottery", locale: "fr-FR" });
+    expect(routes.resolveUrl).toHaveBeenCalledWith("org-1", "/fr-fr/pottery", {
+      redirects: false,
+    });
     expect(layout.publish).not.toHaveBeenCalled();
     expect(routes.createRoute).not.toHaveBeenCalled();
   });
@@ -414,7 +424,11 @@ describe("createAgentPagePublisher", () => {
 
   it("preflights a live conflict for an exact locale", async () => {
     const { publisher, routes } = setup();
-    routes.resolveByUrl.mockResolvedValue({ routeId: "existing-route", locale: "en-US" } as never);
+    routes.resolveUrl.mockResolvedValue({
+      kind: "route",
+      locale: "en-US",
+      route: { routeId: "existing-route" },
+    } as never);
     await expect(
       publisher.checkPageAddress({
         orgId: "org-1",

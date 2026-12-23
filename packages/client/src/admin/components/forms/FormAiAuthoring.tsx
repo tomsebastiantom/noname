@@ -321,8 +321,10 @@ export interface FormAiAuthoringProps {
   proposal: GeneratedFormDto | null;
   error: FormAiError | null;
   loading: boolean;
-  /** Tenant locales (the first is the default): part of the closed prompt context, never a free-form list. */
+  /** Tenant locales: part of the closed prompt context, never a free-form list. */
   locales: string[];
+  /** The configured default locale; older callers may omit it and fall back to the first locale. */
+  defaultLocale?: string;
   /** The draft no longer matches the patch's `baseHash`, so Apply is refused before it is clicked. */
   stale?: boolean;
   templates?: readonly FormStarterTemplateDto[];
@@ -342,6 +344,7 @@ export function FormAiAuthoring({
   error,
   loading,
   locales,
+  defaultLocale,
   stale = false,
   templates = FORM_STARTER_TEMPLATES,
   labels,
@@ -353,7 +356,7 @@ export function FormAiAuthoring({
   const [prompt, setPrompt] = useState("");
   const [vertical, setVertical] = useState("");
   const [fieldTypes, setFieldTypes] = useState<FieldType[]>([]);
-  const locale = locales[0] ?? "en";
+  const locale = defaultLocale ?? locales[0] ?? "en";
 
   const diff = useMemo(
     () => (proposal ? describeProposal(proposal, base, locale) : null),

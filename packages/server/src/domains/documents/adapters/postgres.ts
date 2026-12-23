@@ -1,3 +1,4 @@
+import { DEFAULT_MISSING_LOCALE_POLICY, type MissingLocalePolicy } from "@noname/documents";
 import {
   and,
   asc,
@@ -94,6 +95,11 @@ export function mergeTenantSettingsData(
     slug: data.slug === undefined ? existingSlug : data.slug,
     locales: data.locales,
     defaultLocale: data.defaultLocale,
+    // Omitted by unrelated writers; an explicit value (the locale settings form) wins.
+    missingLocalePolicy:
+      data.missingLocalePolicy ??
+      (existingData.missingLocalePolicy as MissingLocalePolicy | undefined) ??
+      DEFAULT_MISSING_LOCALE_POLICY,
     seo: data.seo,
     integrations: data.integrations,
     auth: data.auth,
@@ -932,6 +938,9 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       if (filter.layoutRef) {
         conditions.push(sql`${documents.data}->>'layoutRef' = ${filter.layoutRef}`);
       }
+      if (filter.locale) {
+        conditions.push(sql`${documents.data}->>'locale' = ${filter.locale}`);
+      }
       if (filter.q) {
         const pattern = `%${filter.q.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
         conditions.push(
@@ -1538,6 +1547,9 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
     slug: typeof data.slug === "string" && data.slug.trim() !== "" ? data.slug.trim() : null,
     locales: (data.locales as string[]) ?? ["en-US"],
     defaultLocale: (data.defaultLocale as string) ?? "en-US",
+    missingLocalePolicy:
+      (data.missingLocalePolicy as MissingLocalePolicy | undefined) ??
+      DEFAULT_MISSING_LOCALE_POLICY,
     seo: {
       metaTitleTemplate: seo.metaTitleTemplate as string | undefined,
       metaDescription: seo.metaDescription as string | undefined,

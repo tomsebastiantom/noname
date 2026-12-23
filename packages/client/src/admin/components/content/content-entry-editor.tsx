@@ -582,40 +582,47 @@ export function ContentEntryEditor({
             </Alert>
           ) : null}
 
-          <div
-            role="tablist"
-            aria-label={labels.localeTabsLabel}
-            className="flex flex-wrap gap-1 border-b border-border"
-          >
-            {enabledLocales.map((candidate) => {
-              const isActive = candidate === locale;
-              const publication = publicationForLocale(candidate);
-              const state = publicationStateLabel(publication, labels);
-              return (
-                <button
-                  key={candidate}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  disabled={busy}
-                  id={`content-locale-tab-${candidate}`}
-                  aria-controls="content-locale-panel"
-                  onClick={() => switchLocale(candidate)}
-                  className={`-mb-px flex flex-col items-start rounded-t-md border border-b-0 px-3 py-2 text-left text-sm ${
-                    isActive
-                      ? "border-border bg-background font-medium"
-                      : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <span>{localeDisplayName(candidate)}</span>
-                  <span className="flex items-center gap-1 text-[11px] font-normal text-muted-foreground">
-                    <span className="font-mono">{candidate}</span>
-                    {state ? <span>· {state}</span> : null}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          {enabledLocales.length > 1 ? (
+            <div
+              role="tablist"
+              aria-label={labels.localeTabsLabel}
+              className="flex flex-wrap gap-1 border-b border-border"
+            >
+              {enabledLocales.map((candidate) => {
+                const isActive = candidate === locale;
+                const publication = publicationForLocale(candidate);
+                const state = publicationStateLabel(publication, labels);
+                return (
+                  <button
+                    key={candidate}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    disabled={busy}
+                    id={`content-locale-tab-${candidate}`}
+                    aria-controls="content-locale-panel"
+                    onClick={() => switchLocale(candidate)}
+                    className={`-mb-px flex flex-col items-start rounded-t-md border border-b-0 px-3 py-2 text-left text-sm ${
+                      isActive
+                        ? "border-border bg-background font-medium"
+                        : "border-transparent text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <span>{localeDisplayName(candidate)}</span>
+                    <span className="flex items-center gap-1 text-[11px] font-normal text-muted-foreground">
+                      <span className="font-mono">{candidate}</span>
+                      {state ? <span>· {state}</span> : null}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : enabledLocales.length === 1 ? (
+            <p className="flex items-center gap-2 border-b border-border pb-2 text-sm">
+              <span>{localeDisplayName(locale)}</span>
+              <span className="font-mono text-xs text-muted-foreground">{locale}</span>
+            </p>
+          ) : null}
           {disabledLocales.length > 0 ? (
             <p className="text-xs text-muted-foreground">
               {fillContentTemplate(labels.disabledLocalesTemplate, {
@@ -627,7 +634,7 @@ export function ContentEntryEditor({
           <div
             id="content-locale-panel"
             role="tabpanel"
-            aria-labelledby={`content-locale-tab-${locale}`}
+            aria-labelledby={enabledLocales.length > 1 ? `content-locale-tab-${locale}` : undefined}
             className="flex flex-col gap-6"
           >
             {sharedFields.length > 0 ? (

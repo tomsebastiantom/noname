@@ -28,13 +28,23 @@ function row(
 function routeStorage(
   initial: DocumentDTO[] = [],
   layoutStates: Record<string, "published" | "draft" | "archived" | "missing"> = {},
+  settings: {
+    locales?: string[];
+    defaultLocale?: string;
+    missingLocalePolicy?: "redirect" | "not_found";
+  } = {},
 ) {
   const rows = new Map(initial.map((entry) => [entry.id, entry]));
   let sequence = 0;
   const lookups: Array<{ orgId: string; path: string; locale: string }> = [];
 
   const storage = {
-    getTenantSettings: async () => ({ defaultLocale: "en-US" }),
+    getTenantSettings: async () => ({
+      locales: ["en-US", "fr-FR", "de-DE"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "redirect",
+      ...settings,
+    }),
     async findPublishedRouteByPath(orgId: string, path: string, locale: string) {
       lookups.push({ orgId, path, locale });
       return (
@@ -80,7 +90,12 @@ function routeStorage(
     },
     async listRouteRows(
       orgId: string,
-      filter: { q: string | null; status: string | null; layoutRef: string | null },
+      filter: {
+        q: string | null;
+        status: string | null;
+        layoutRef: string | null;
+        locale?: string | null;
+      },
       page: { limit: number; position: readonly [string, string] | null },
     ) {
       const needle = filter.q?.toLowerCase() ?? null;
@@ -92,6 +107,7 @@ function routeStorage(
             entry.type === "route" &&
             (!filter.status || entry.status === filter.status) &&
             (!filter.layoutRef || entry.data.layoutRef === filter.layoutRef) &&
+            (!filter.locale || entry.data.locale === filter.locale) &&
             (!needle ||
               [entry.data.path, entry.data.layoutRef, entry.data.contentRef ?? ""].some((value) =>
                 String(value).toLowerCase().includes(needle),
@@ -279,7 +295,7 @@ describe("createRoutesService", () => {
 
     const listed = await routes.listRoutes(
       ORG,
-      { q: null, status: null, layoutRef: null },
+      { q: null, status: null, layoutRef: null, locale: null },
       { limit: 50, position: null },
     );
     expect(listed.items.map((entry) => `${entry.data.locale}:${entry.data.path}`).sort()).toEqual([
@@ -291,7 +307,7 @@ describe("createRoutesService", () => {
     expect(await routes.getRoute(ORG, legacy.id)).toBeNull();
   });
 
-  it("resolves the storefront URL through the indexed path+locale lookup, with default-locale fallback", async () => {
+  it("resolves the URL's locale prefix and falls back to the default page only as a redirect", async () => {
     const aboutPage = row("about", "page", { title: { "en-US": "About" } });
     const { storage, lookups } = routeStorage([aboutPage]);
     const routes = createRoutesService(storage);
@@ -303,27 +319,54 @@ describe("createRoutesService", () => {
     });
     await routes.createRoute(ORG, { path: "/a-propos", locale: "fr-FR", layoutRef: "fr-layout" });
 
-    const exact = await routes.resolveByUrl(ORG, "/a-propos/?utm=1", "fr-FR");
+    const exact = await routes.resolveUrl(ORG, "/fr-fr/a-propos?utm=1");
     expect(exact).toMatchObject({
+      kind: "route",
       path: "/a-propos",
       locale: "fr-FR",
-      layoutRef: "fr-layout",
-      contentRef: null,
+      canonicalUrl: "/fr-fr/a-propos",
+      route: { layoutRef: "fr-layout", contentRef: null },
     });
 
-    // A locale with no dedicated route still resolves the default-locale path, preserving route availability.
-    const fallback = await routes.resolveByUrl(ORG, "/about/", "de-DE");
-    expect(fallback).toMatchObject({ path: "/about", locale: "en-US", layoutRef: "about-layout" });
+    // An enabled locale with no variant does not serve the default layout under the localized URL: it
+    // redirects to the default-language canonical URL.
+    const fallback = await routes.resolveUrl(ORG, "/de-de/about");
+    expect(fallback).toMatchObject({
+      kind: "redirect",
+      status: 302,
+      to: "/about",
+      reason: "missing_locale",
+    });
     expect(lookups).toContainEqual({ orgId: ORG, path: "/about", locale: "en-US" });
 
-    expect(await routes.resolveByUrl(ORG, "/missing", "en-US")).toBeNull();
+    expect(await routes.resolveUrl(ORG, "/missing")).toMatchObject({
+      kind: "not_found",
+      path: "/missing",
+    });
   });
 
-  it("looks a stored canonical path up through the same duplicate-slash spelling", async () => {
+  it("redirects non-canonical prefixes and path spellings to the canonical URL", async () => {
     const { storage } = routeStorage();
     const routes = createRoutesService(storage);
     await routes.createRoute(ORG, { path: "/a/b", layoutRef: "home" });
-    expect(await routes.resolveByUrl(ORG, "/a//b", "en-US")).toMatchObject({ path: "/a/b" });
+    await routes.createRoute(ORG, { path: "/about", layoutRef: "home" });
+    await routes.createRoute(ORG, { path: "/a-propos", locale: "fr-FR", layoutRef: "fr" });
+
+    expect(await routes.resolveUrl(ORG, "/a//b")).toMatchObject({
+      kind: "redirect",
+      status: 301,
+      to: "/a/b",
+    });
+    expect(await routes.resolveUrl(ORG, "/en-us/about")).toMatchObject({
+      kind: "redirect",
+      status: 301,
+      to: "/about",
+    });
+    expect(await routes.resolveUrl(ORG, "/FR-fr/a-propos")).toMatchObject({
+      kind: "redirect",
+      status: 301,
+      to: "/fr-fr/a-propos",
+    });
   });
 
   it("rejects dot-segment routes and never resolves them through URL normalization", async () => {
@@ -334,10 +377,57 @@ describe("createRoutesService", () => {
     ).rejects.toMatchObject({ details: { field: "path" } });
 
     await routes.createRoute(ORG, { path: "/b", layoutRef: "home" });
-    expect(await routes.resolveByUrl(ORG, "/b", "en-US")).toMatchObject({ path: "/b" });
-    expect(await routes.resolveByUrl(ORG, "/a/../b", "en-US")).toBeNull();
-    expect(await routes.resolveByUrl(ORG, "https://shop.test/a/../b", "en-US")).toBeNull();
-    expect(await routes.resolveByUrl(ORG, "/a/%2e%2e/b", "en-US")).toBeNull();
+    expect(await routes.resolveUrl(ORG, "/b")).toMatchObject({ kind: "route", path: "/b" });
+    expect(await routes.resolveUrl(ORG, "/a/../b")).toMatchObject({ kind: "not_found" });
+    expect(await routes.resolveUrl(ORG, "https://shop.test/a/../b")).toMatchObject({
+      kind: "not_found",
+    });
+    expect(await routes.resolveUrl(ORG, "/a/%2e%2e/b")).toMatchObject({ kind: "not_found" });
+  });
+
+  it("honors the missing-locale policy and never falls back for the default locale", async () => {
+    const { storage } = routeStorage([], {}, { missingLocalePolicy: "not_found" });
+    const routes = createRoutesService(storage);
+    await routes.createRoute(ORG, { path: "/about", layoutRef: "home" });
+
+    expect(await routes.resolveUrl(ORG, "/fr-fr/about")).toMatchObject({
+      kind: "not_found",
+      locale: "fr-FR",
+    });
+    expect(await routes.resolveUrl(ORG, "/about")).toMatchObject({ kind: "route" });
+  });
+
+  it("validates route locales and reserves locale prefixes under the default locale", async () => {
+    const { storage } = routeStorage();
+    const routes = createRoutesService(storage);
+
+    await expect(
+      routes.createRoute(ORG, { path: "/es", locale: "es-ES", layoutRef: "home" }),
+    ).rejects.toMatchObject({ details: { field: "locale" } });
+    await expect(
+      routes.createRoute(ORG, { path: "/fr-fr/about", layoutRef: "home" }),
+    ).rejects.toMatchObject({ details: { field: "path" } });
+    // The same slug under a non-default locale is valid: its canonical URL starts with its own prefix.
+    await expect(
+      routes.createRoute(ORG, { path: "/fr-fr/about", locale: "fr-FR", layoutRef: "home" }),
+    ).resolves.toMatchObject({
+      data: { path: "/fr-fr/about", locale: "fr-FR" },
+    });
+  });
+
+  it("preview locale overrides resolve a localized variant without navigating", async () => {
+    const { storage } = routeStorage();
+    const routes = createRoutesService(storage);
+    await routes.createRoute(ORG, { path: "/about", locale: "en-US", layoutRef: "en" });
+    await routes.createRoute(ORG, { path: "/about", locale: "fr-FR", layoutRef: "fr" });
+
+    expect(await routes.resolveUrl(ORG, "/about", { localeOverride: "fr-FR" })).toMatchObject({
+      kind: "route",
+      locale: "fr-FR",
+      path: "/about",
+      canonicalUrl: "/fr-fr/about",
+      route: { layoutRef: "fr" },
+    });
   });
 
   it("rejects missing or unpublished layout/content targets on create and update", async () => {
@@ -421,8 +511,11 @@ describe("createRoutesService", () => {
     });
     // Retirement is a later lifecycle event, not cascaded into the route table.
     rows.set("page-1", { ...page, status: "archived" });
-    const resolved = await routes.resolveByUrl(ORG, "/retired", "en-US");
-    expect(resolved).toMatchObject({ routeId: created.id, contentRef: "page:page-1" });
+    const resolved = await routes.resolveUrl(ORG, "/retired");
+    expect(resolved).toMatchObject({
+      kind: "route",
+      route: { routeId: created.id, contentRef: "page:page-1" },
+    });
     // A later save is refused until the reference is repaired.
     await expect(routes.updateRoute(ORG, created.id, { path: "/retired-2" })).rejects.toMatchObject(
       {
@@ -478,7 +571,7 @@ describe("createRoutesService", () => {
     );
     const { storage, rows } = routeStorage(seeded);
     const routes = createRoutesService(storage, undefined, { cursorCodec: testCodec });
-    const filter = { q: null, status: null, layoutRef: null };
+    const filter = { q: null, status: null, layoutRef: null, locale: null };
 
     const first = await routes.listRoutes(ORG, filter, { limit: 2, position: null });
     expect(first.items.map((entry) => entry.id)).toEqual(["r-c", "r-b"]);
@@ -533,22 +626,39 @@ describe("createRoutesService", () => {
 
     expect(
       (
-        await routes.listRoutes(ORG, { q: "sneakers", status: null, layoutRef: null }, page)
+        await routes.listRoutes(
+          ORG,
+          { q: "sneakers", status: null, layoutRef: null, locale: null },
+          page,
+        )
       ).items.map((entry) => entry.id),
     ).toEqual(["r-1"]);
     expect(
-      (await routes.listRoutes(ORG, { q: "product-detail", status: null, layoutRef: null }, page))
-        .items,
+      (
+        await routes.listRoutes(
+          ORG,
+          { q: "product-detail", status: null, layoutRef: null, locale: null },
+          page,
+        )
+      ).items,
     ).toHaveLength(1);
     expect(
-      (await routes.listRoutes(ORG, { q: null, status: null, layoutRef: "about" }, page)).items.map(
-        (entry) => entry.id,
-      ),
+      (
+        await routes.listRoutes(
+          ORG,
+          { q: null, status: null, layoutRef: "about", locale: null },
+          page,
+        )
+      ).items.map((entry) => entry.id),
     ).toEqual(["r-2"]);
     expect(
-      (await routes.listRoutes(ORG, { q: null, status: "draft", layoutRef: null }, page)).items.map(
-        (entry) => entry.id,
-      ),
+      (
+        await routes.listRoutes(
+          ORG,
+          { q: null, status: "draft", layoutRef: null, locale: null },
+          page,
+        )
+      ).items.map((entry) => entry.id),
     ).toEqual(["r-2"]);
 
     expect(() => assertRouteCursorPosition(["not-micros", "r-1"])).toThrow(/cursor/);

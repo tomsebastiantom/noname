@@ -16,6 +16,7 @@ export * from "./document-row-store";
 export * from "./document-version-history";
 export * from "./facade";
 export * from "./layout";
+export * from "./locale-settings";
 export { DOCUMENT_STORE_PARTITION } from "./partition";
 export { REFS_READER_MEMBERS, type RefsReader } from "./refs-reader";
 export * from "./routes";

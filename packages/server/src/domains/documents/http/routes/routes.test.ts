@@ -114,12 +114,18 @@ function testApp() {
   };
   const routes = {
     codec: () => testCodec,
-    resolveByUrl: vi.fn(async () => ({
-      routeId: ROUTE_ID,
-      path: "/about",
+    resolveUrl: vi.fn(async () => ({
+      kind: "route",
+      route: {
+        routeId: ROUTE_ID,
+        path: "/about",
+        locale: "en-US",
+        layoutRef: "home",
+        contentRef: null,
+      },
       locale: "en-US",
-      layoutRef: "home",
-      contentRef: null,
+      path: "/about",
+      canonicalUrl: "/about",
     })),
     listRoutes: vi.fn(async () => ({ items: [ROUTE], nextCursor: null })),
     getRoute: vi.fn(async (_orgId: string, id: string) => (id === ROUTE_ID ? ROUTE : null)),
@@ -254,7 +260,7 @@ describe("route API", () => {
     expect(list.status).toBe(200);
     expect(routes.listRoutes).toHaveBeenCalledWith(
       ORG,
-      { q: null, status: null, layoutRef: null },
+      { q: null, status: null, layoutRef: null, locale: null },
       { limit: 50, position: null },
     );
     const listed = (await list.json()) as {
@@ -315,7 +321,10 @@ describe("route API", () => {
       { headers: authHeaders() },
     );
     expect(resolved.status).toBe(200);
-    expect(routes.resolveByUrl).toHaveBeenCalledWith(ORG, "/about/", "en-US");
+    expect(routes.resolveUrl).toHaveBeenCalledWith(ORG, "/about/", {
+      localeOverride: "en-US",
+      redirects: false,
+    });
     expect(routes.getRoute).not.toHaveBeenCalled();
     const payload = (await resolved.json()) as { data: { routeId: string; layoutRef: string } };
     expect(payload.data).toMatchObject({ routeId: ROUTE_ID, layoutRef: "home" });
@@ -328,13 +337,13 @@ describe("route API", () => {
   it("parses route list filters and sends a validated cursor page request", async () => {
     const { app, routes } = testApp();
     const res = await app.request(
-      "/api/documents/routes?q=about&status=published&layoutRef=home&limit=1",
+      "/api/documents/routes?q=about&status=published&layoutRef=home&locale=fr-FR&limit=1",
       { headers: authHeaders() },
     );
     expect(res.status).toBe(200);
     expect(routes.listRoutes).toHaveBeenCalledWith(
       ORG,
-      { q: "about", status: "published", layoutRef: "home" },
+      { q: "about", status: "published", layoutRef: "home", locale: "fr-FR" },
       { limit: 1, position: null },
     );
   });
@@ -347,7 +356,7 @@ describe("route API", () => {
     expect(capped.status).toBe(200);
     expect(routes.listRoutes).toHaveBeenLastCalledWith(
       ORG,
-      { q: null, status: null, layoutRef: null },
+      { q: null, status: null, layoutRef: null, locale: null },
       { limit: 200, position: null },
     );
 
@@ -362,7 +371,12 @@ describe("route API", () => {
 
   it("rejects malformed, tampered, wrong-filter and wrong-shape cursors instead of restarting page one", async () => {
     const { app, routes } = testApp();
-    const filter = { q: null, status: "published" as const, layoutRef: null };
+    const filter = {
+      q: null,
+      status: "published" as const,
+      layoutRef: null,
+      locale: null,
+    };
     const cursor = testCodec.encode({
       kind: ROUTE_LIST_CURSOR_KIND,
       fingerprint: routeListFingerprint(filter),

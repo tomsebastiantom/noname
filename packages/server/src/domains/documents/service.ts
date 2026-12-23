@@ -10,6 +10,7 @@ import type { ContentServiceOptions } from "./services/content.service";
 import { createContentService } from "./services/content.service";
 import { createContentTypesService } from "./services/content-types.service";
 import { createLayoutService } from "./services/layouts.service";
+import { createSiteLocaleSettingsService } from "./services/locale-settings.service";
 import {
   createRoutesService,
   normalizeRoutePath,
@@ -53,10 +54,12 @@ export function createDocumentsService(
     ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
   });
   const routes = createRoutesService(storage, getSettings);
+  const siteLocales = createSiteLocaleSettingsService(storage, tenantSettings);
 
   return {
     contentTypes,
     tenantSettings,
+    siteLocales,
     content,
     layout,
     assets,

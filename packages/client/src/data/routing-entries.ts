@@ -17,8 +17,6 @@ export type RouteListQueryInput = Partial<RouteListQuery>;
 export type RouteView = RouteDto;
 export type RouteViewData = RouteView["data"];
 
-export const ROUTING_DEFAULT_LOCALE = "en-US";
-
 /** The route id segment of `/admin/routes/:id`; the new path is not an id. */
 export function routeIdFromPath(pathname: string): string {
   const match = pathname.match(/^\/admin\/routes\/?([^/]+)/);
@@ -53,6 +51,7 @@ export function routeListPageUrl(query: RouteListQueryInput = {}): string {
       q: query.q?.trim() || undefined,
       status: query.status,
       layoutRef: query.layoutRef?.trim() || undefined,
+      locale: query.locale?.trim() || undefined,
     },
   );
 }

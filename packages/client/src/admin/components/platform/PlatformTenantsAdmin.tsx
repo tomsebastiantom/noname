@@ -1,6 +1,6 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { PERMISSIONS } from "@noname/auth";
-import { siteDomainLabels } from "@noname/layout-defaults";
+import { siteDomainLabels, siteLocalesLabels } from "@noname/layout-defaults";
 import { Fragment, useState } from "react";
 import {
   PLATFORM_ERROR_CODES,
@@ -12,6 +12,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { manifestAllowsPermission, useAdminManifest } from "../../../platform/admin-manifest";
 import { SiteDomainForm } from "../settings/SiteDomainForm";
+import { SiteLocalesForm } from "../settings/SiteLocalesForm";
 
 /**
  * Platform operator console — tenant inventory, provisioning and release actions.
@@ -125,6 +126,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
   const [releaseId, setReleaseId] = useState("");
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [domainOrgId, setDomainOrgId] = useState<string | null>(null);
+  const [localesOrgId, setLocalesOrgId] = useState<string | null>(null);
 
   const run = (action: string, params?: Record<string, unknown>) =>
     void execute({ action, ...(params ? { params } : {}) });
@@ -284,6 +286,15 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                             >
                               {props.domainLabel}
                             </button>
+                            <button
+                              type="button"
+                              className="ml-2 text-xs underline"
+                              onClick={() =>
+                                setLocalesOrgId(localesOrgId === tenant.orgId ? null : tenant.orgId)
+                              }
+                            >
+                              {props.languagesLabel}
+                            </button>
                             {tenant.status === "deleted" ? (
                               <button
                                 type="button"
@@ -345,9 +356,19 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                     </tr>
                     {canManagePlatform && domainOrgId === tenant.orgId ? (
                       <tr className="border-t border-border">
-                        <td colSpan={6} className="py-2">
+                        <td colSpan={7} className="py-2">
                           <SiteDomainForm
                             props={{ ...siteDomainLabels, orgId: tenant.orgId }}
+                            emit={() => undefined}
+                          />
+                        </td>
+                      </tr>
+                    ) : null}
+                    {canManagePlatform && localesOrgId === tenant.orgId ? (
+                      <tr className="border-t border-border">
+                        <td colSpan={7} className="py-2">
+                          <SiteLocalesForm
+                            props={{ ...siteLocalesLabels, orgId: tenant.orgId }}
                             emit={() => undefined}
                           />
                         </td>

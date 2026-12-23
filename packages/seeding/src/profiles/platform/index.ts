@@ -264,8 +264,6 @@ async function runPlatformSeed(context: SeedContext) {
 
   await api("PUT", "/api/documents/tenant_settings/default", {
     slug: storeSlug,
-    locales: ["en-US"],
-    defaultLocale: "en-US",
   });
 
   const googleIdpId = process.env.ZITADEL_GOOGLE_IDP_ID?.trim();

@@ -143,6 +143,23 @@ export {
   labelFromContentData,
   pickLocalizedValue,
 } from "./locale";
+export {
+  canonicalLocaleTag,
+  DEFAULT_MISSING_LOCALE_POLICY,
+  firstPathSegment,
+  type LocalizedPathInfo,
+  localePrefixOwner,
+  localeUrlPrefix,
+  localizedRouteUrl,
+  MISSING_LOCALE_POLICIES,
+  type MissingLocalePolicy,
+  normalizeLocalizedPath,
+  parseLocaleList,
+  parseLocalizedRoutePath,
+  pathConflictsWithLocalePrefix,
+  resolveSiteLocaleConfig,
+  type SiteLocaleConfig,
+} from "./locale-routing";
 
 export {
   LOGIN_AUTH_TYPE,
