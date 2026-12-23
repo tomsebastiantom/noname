@@ -215,11 +215,12 @@ If the **k3s host** IP changes, update the three Nango URLs in `deploy/remote/ku
 ### Owner actions (cannot be completed from this session)
 
 1. **Reserve the network addresses.** Currently:
-   - k3s host `192.168.2.16` is DHCP on Wi-Fi (`wlo1`);
-   - laptop callback IP `192.168.2.15` is DHCP on Wi-Fi.
+   - k3s host `192.168.2.16` is static on Wi-Fi (`wlo1`) since 2026-12-19;
+   - laptop callback IP `192.168.2.15` is still DHCP on Wi-Fi.
 
-   Reserve both on the router or make the host static. If the host IP changes, update the `.env` infra URLs,
-   Zitadel issuer/client config (rerun `pnpm init:zitadel` if the issuer changes), and the three Nango URLs in
+   Host MAC is `20:1e:88:02:5c:d8`. Reserve `.16` (and `.15` if desired) on the router too, so DHCP cannot
+   later hand them to another device. If the host IP changes, update the `.env` infra URLs, Zitadel issuer/client
+   config (rerun `pnpm init:zitadel` if the issuer changes), and the three Nango URLs in
    `deploy/remote/kustomization.yaml`. If the laptop IP changes, rerun `pnpm infra nango-init`.
 2. **Make Debian the default boot target.** The firmware boot order still starts Windows first; EFI variable
    storage is full. Use ASUS Esc/F8 to choose debian today. Set the boot order in the firmware UI when possible.
@@ -234,8 +235,9 @@ If the **k3s host** IP changes, update the three Nango URLs in `deploy/remote/ku
 
 ## 8. Known problems / risks
 
-- **IP fragility:** the k3s host and Nango callback are both DHCP; several URLs and credentials are tied to
-  these addresses.
+- **IP fragility:** the k3s host is now static at `192.168.2.16`, so its `.env`/Zitadel/Nango URLs no longer
+  depend on DHCP renewal; the Nango callback `.15` is still DHCP. A router reservation for `.16` is still
+  recommended to prevent a DHCP-pool collision.
 - **Nango timeout is a workaround:** the specific slow migration was not root-caused. The workaround is remote
   dev only; local Rancher and staging/production settings are untouched.
 - **Nango cron lock noise:** a few `set_key_already_exists` messages during the pod rollout; final service is
@@ -298,3 +300,14 @@ The owner rebooted the Debian k3s host. Checks after it came back:
 - A post-reboot helper is available: `pnpm infra wait` waits for the node, all service probes and all pods, prints
   full status, then starts the existing `pnpm dev:stack` only if the local stack is not already running. Use
   `--timeout=<seconds>` or `--no-stack` as needed.
+
+## 12. Wi-Fi disconnect fix — 2026-12-21
+
+- The host was reachable again at 08:18 with uptime `2d23h`, so it had not rebooted. NetworkManager logs show
+  the Wi-Fi 4-way handshake failed at 2026-12-20 21:21:58; it then asked for a new secret, found no available
+  agent, failed `BELL803`, and did not retry. The lid had been closed since Dec 19 19:36 (sleep was masked).
+- Fixed on the host: `802-11-wireless.powersave=2`, `connection.autoconnect-retries=0`, and
+  `noname-wifi-watchdog.timer` every 30 seconds.
+- Live test passed: Wi-Fi down at 08:26:09, watchdog activation and connection at 08:26:10. Static IP
+  `192.168.2.16` and k3s availability were unchanged.
+- Laptop convenience alias added: `ssh k8s` uses `tom@192.168.2.16` and `~/.ssh/noname_infra_ed25519`.

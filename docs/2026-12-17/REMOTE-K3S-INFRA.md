@@ -4,6 +4,8 @@
 **Owner instruction (2026-12-17):** infrastructure lives on the other machine's Debian k3s cluster. The API,
 edge worker and client stay on the developer laptop for now. Local Rancher Desktop is a fallback only.
 
+ssh -i $env:USERPROFILE\.ssh\noname_infra_ed25519 tom@192.168.2.16
+
 For the requirement-by-requirement “done / left / problems” snapshot, start with
 [REMOTE-INFRA-GOAL-AND-STATUS.md](REMOTE-INFRA-GOAL-AND-STATUS.md).
 
@@ -23,7 +25,7 @@ code still only needs the normal host dev loop.
 
 ## Host and storage
 
-- Host: Debian 12.15, hostname `k8s`, LAN IP `192.168.2.16`, SSH user `tom`.
+- Host: Debian 12.15, hostname `k8s`, LAN IP `192.168.2.16` (static on `wlo1` since 2026-12-19), SSH user `tom`.
 - k3s `v1.37.3+k3s1`, single-node server, API on `:6443` (LAN reachable, no tunnel).
 - Local kubeconfig: `~/.kube/noname-infra.yaml`, copied from `/etc/rancher/k3s/k3s.yaml` and with
   `server:` rewritten to `https://192.168.2.16:6443`.
@@ -44,6 +46,8 @@ code still only needs the normal host dev loop.
   an open item.
 - Automatic sleep is disabled: the sleep targets are masked and logind ignores the lid switch and idle
   action. The host must remain plugged in. If it is offline, wake it; do not move infra back to the laptop.
+- Wi-Fi watchdog: `noname-wifi-watchdog.timer` runs every 30 seconds and reactivates `BELL803` if `wlo1` is
+  down. Wi-Fi power save is disabled and autoconnect retries are unlimited. See the 2026-12-21 verification.
 
 ## Services on the LAN
 
@@ -94,6 +98,9 @@ pnpm infra wait              # after a reboot: wait for infra, then start/reuse 
 pnpm dev:stack               # local API + edge + client against the configured infra
 pnpm seed:demo:full          # demo users, layouts, products, checkout workflows
 ```
+
+To open a shell on the Debian host from the laptop: `ssh k8s`. The laptop's `~/.ssh/config` alias expands to
+`tom@192.168.2.16` with identity file `~/.ssh/noname_infra_ed25519`.
 
 ### After a host reboot
 
@@ -257,9 +264,10 @@ the default.
 ## Known gaps
 
 - Firmware default boot order remains Windows first; use the ASUS boot menu for Debian. EFI NVRAM is full.
-- `192.168.2.16` is currently a DHCP address. Reserve it on the router (or make it static) before treating
-  the cluster as permanent; changing it requires updating `.env` and the Zitadel external domain/issuer, then
-  re-running `pnpm init:zitadel`. This is the main fragility in the current setup.
+- `192.168.2.16` is static on Wi-Fi (`wlo1`) since 2026-12-19; the laptop callback `.15` is still DHCP.
+  Reserve `.16` for MAC `20:1e:88:02:5c:d8` on the router too, so the DHCP server cannot later hand it to
+  another device if it is inside the DHCP pool. If the host IP ever changes, update `.env`, the Zitadel
+  issuer/client and the Nango URLs, then rerun `pnpm init:zitadel` and `pnpm infra nango-init` as applicable.
 - The infra API is plain HTTP on the LAN. The owner accepted this for the dev cluster.
 - `init:platform-accounts` can leave its Node process open after it has created identities.
 
@@ -276,6 +284,35 @@ the default.
 - `pnpm dev:stack` → API `:3300` health 200, edge `:8787` health 200, client `:5173`.
 - `POST /api/auth/yogastore/login` through the edge as `admin@zitadel.localhost` → 200 with an access token.
 - Platform identities for `noname-platform` were created against the remote Zitadel.
+
+## Verification — static IP on 2026-12-19
+
+- NetworkManager `BELL803` changed from DHCP to manual: `192.168.2.16/24`, gateway `192.168.2.1`, DNS
+  `192.168.2.1 207.164.234.193`, `connection.autoconnect yes`.
+- `nmcli connection up BELL803` completed at 19:25:21; the temporary DHCP rollback timer was cancelled after
+  verification.
+- `ip -br addr show wlo1` → `192.168.2.16/24`; `ip route` default via `192.168.2.1` with `proto static`.
+- From the laptop, TCP 22, 6443, 30432, 30080, 30900, 30379 and 30380 were reachable; DNS resolves on the host;
+  k3s is active and node `k8s` is Ready.
+- After key rotation on 2026-12-19, `/home/tom/.ssh/authorized_keys` contains only the current
+  `noname-infra-laptop` key (`SHA256:2h59oVLiXr1nPi91tAukpNYsvH8km1jpoVh2ef97wVs`); both earlier keys were
+  revoked. A fresh SSH login with the current laptop key at `~/.ssh/noname_infra_ed25519` was verified, and the
+  old key is rejected. `/root/.ssh` has no `authorized_keys`.
+- No app/config updates were needed because the address, k3s `--node-ip`/`--tls-san`, `.env`, Zitadel issuer
+  and Nango URLs remain `192.168.2.16`.
+- Router-side DHCP reservation for the host MAC remains recommended.
+
+## Verification — Wi-Fi disconnect fix on 2026-12-21
+
+- The host was reachable again at 08:18 with uptime `2d23h`; it had not rebooted. NetworkManager logs show
+  the Wi-Fi 4-way handshake failed at 2026-12-20 21:21:58, then reported `no agents were available` for a new
+  secret and left `BELL803` failed. The laptop lid had been closed since Dec 19 19:36; sleep targets were masked.
+- `802-11-wireless.powersave=2`; `iw dev wlo1 get power_save` → `off`. `connection.autoconnect-retries=0`
+  (forever).
+- Enabled `noname-wifi-watchdog.timer` (30-second interval). Live test: `nmcli connection down BELL803` at
+  08:26:09; the watchdog logged `BELL803 activated` and the connection returned at 08:26:10. The temporary
+  fallback reconnect timer was cancelled.
+- `wlo1` remains static at `192.168.2.16/24`; SSH with `ssh k8s` and k3s node checks are unaffected.
 
 ## Related
 
