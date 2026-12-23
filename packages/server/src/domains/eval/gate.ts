@@ -17,7 +17,7 @@ export type EvalGateInput = {
 };
 
 export type EvalGateDecision = {
-  decision: "pass" | "blocked";
+  decision: "pass" | "unverified" | "blocked";
   evidenceId: string;
 };
 
@@ -25,7 +25,19 @@ export async function recordGateDecision(
   evidence: EvidenceService,
   input: EvalGateInput,
 ): Promise<EvalGateDecision> {
-  const decision = input.result.passed ? "pass" : "blocked";
+  const failed = input.result.checks.some(
+    (check) => check.status === "fail" && check.level === "error",
+  );
+  const unverified = input.result.counts.unverified > 0;
+  // A skipped required check is unverified, not a failure (RFC-RELEASE-GATE §3): recording it as `blocked` would turn
+  // the human-acknowledged unverified path into a hard block, and recording it as `pass` would hide the gap.
+  const decision = failed
+    ? "blocked"
+    : unverified
+      ? "unverified"
+      : input.result.passed
+        ? "pass"
+        : "blocked";
   recordEvalResult(input.result);
 
   const failingCheckIds = input.result.checks

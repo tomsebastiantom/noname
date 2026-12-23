@@ -52,6 +52,8 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 10
             failureThreshold: 12
+            # The probe spawns a client and connects; the Kubernetes default (1 s) is shorter than that work under load.
+            timeoutSeconds: 10
           resources:
             requests: { cpu: 200m, memory: 512Mi }
             limits: { memory: 2Gi }

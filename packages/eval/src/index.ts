@@ -174,7 +174,12 @@ export async function evaluateChecks(
     if (result.reused) counts.reused += 1;
   }
 
-  const passed = !adjusted.some((check) => check.status === "fail" && check.level === "error");
+  // A required check that could not run is unverified, never a pass (RFC-RELEASE-GATE §3). The release verdict layer
+  // already downgraded this downstream; the run's own verdict must say the same thing to every direct consumer, the
+  // CLI exit code included.
+  const passed =
+    counts.unverified === 0 &&
+    !adjusted.some((check) => check.status === "fail" && check.level === "error");
   return {
     checks: adjusted,
     passed,

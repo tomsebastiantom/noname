@@ -77,6 +77,8 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 5
             failureThreshold: 24
+            # /ready probes the IdP (bounded by a 5 s fetch); the Kubernetes 1 s default would time the answer out.
+            timeoutSeconds: 10
           livenessProbe:
             httpGet: { path: /health, port: http }
             initialDelaySeconds: 45

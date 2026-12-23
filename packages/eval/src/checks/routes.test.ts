@@ -154,7 +154,7 @@ describe("R1.resolve / R2.blocks", () => {
   it("skips the template comparison — never passes it — when routing pages cannot be read", async () => {
     const result = await run(clientWith({ routing: null }));
 
-    expect(result.passed).toBe(true);
+    expect(result.passed).toBe(false);
     expect(result.checks.find((check) => check.id === "R1.resolve")?.status).toBe("pass");
     expect(result.checks.find((check) => check.id === "R2.blocks")).toMatchObject({
       status: "skip",

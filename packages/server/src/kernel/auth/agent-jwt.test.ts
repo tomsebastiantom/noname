@@ -143,7 +143,12 @@ describe("verifyZitadelAgentToken", () => {
 
   it("rejects a tampered signature", async () => {
     const valid = token(payload());
-    const tampered = `${valid.slice(0, -2)}xx`;
+    const [header, body, signature] = valid.split(".") as [string, string, string];
+    // Change a decoded byte, not a base64url suffix character: the last character's low bits are padding, so replacing
+    // trailing characters can decode to the identical signature (for `xw` → `xx`, the tampered token would still verify).
+    const bytes = Buffer.from(signature, "base64url");
+    bytes[0] ^= 0x01;
+    const tampered = `${header}.${body}.${bytes.toString("base64url")}`;
     expect(await verifyZitadelAgentToken(tampered, options)).toBeNull();
   });
 });

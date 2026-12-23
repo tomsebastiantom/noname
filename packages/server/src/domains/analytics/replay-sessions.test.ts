@@ -254,6 +254,31 @@ describe("listReplaySessions", () => {
     expect(page.items.map((session) => session.sessionId)).toEqual(["present"]);
   });
 
+  it("keeps a session whose first chunk is gone when a later chunk is still present", async () => {
+    const svc = {
+      query: vi.fn(async () => [
+        chunk("split", "2026-12-04T10:00:00Z", "replays/org-1/split/a.json"),
+        chunk("split", "2026-12-04T10:01:00Z", "replays/org-1/split/b.json"),
+      ]),
+      listReplaySessionRefs: vi.fn(async () => [
+        { sessionId: "split", lastTimestamp: "2026-12-04T10:01:00.000Z" },
+      ]),
+      loadReplaySessionIdentities: vi.fn(async () => ({})),
+    };
+    const isAvailable = vi.fn(async (key: string) =>
+      key.endsWith("/b.json") ? ("present" as const) : ("missing" as const),
+    );
+
+    const page = await listReplaySessions(svc, anonymousIdentity(), policy, "org-1", {
+      isAvailable,
+      now,
+    });
+
+    expect(page.items.map((session) => session.sessionId)).toEqual(["split"]);
+    expect(isAvailable).toHaveBeenCalledWith("replays/org-1/split/a.json");
+    expect(isAvailable).toHaveBeenCalledWith("replays/org-1/split/b.json");
+  });
+
   it("throws a storage-unavailable error instead of presenting an empty or stale list", async () => {
     const svc = service([chunk("s1", "2026-12-04T10:00:00Z", "replays/org-1/s1/a.json")]);
 

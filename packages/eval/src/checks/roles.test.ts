@@ -88,6 +88,7 @@ describe("M2.roles", () => {
 
     expect(result.checks[0]).toMatchObject({ id: "M2.roles", status: "skip", level: "error" });
     expect(result.counts.unverified).toBe(1);
+    expect(result.passed).toBe(false);
   });
 
   it("skips when the tenant has none of the declared audience roles", async () => {

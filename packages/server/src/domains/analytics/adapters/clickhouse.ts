@@ -316,6 +316,26 @@ function fromRow(row: Record<string, unknown>): AnalyticsEventDTO {
   };
 }
 
+async function countReplayChunkEvents(orgId: string, eventIds: string[]): Promise<number> {
+  const response = await state.client!.query({
+    query: `
+      SELECT count() AS count
+      FROM analytics_events
+      WHERE org_id = {orgId:String}
+        AND event_type = 'session_replay.chunk'
+        AND event_id IN {eventIds:Array(UUID)}
+    `,
+    format: "JSONEachRow",
+    query_params: { orgId, eventIds },
+  });
+  const rows = await response.json<{ count: string | number }>();
+  const count = Number(rows[0]?.count ?? 0);
+  if (!Number.isFinite(count) || count < 0) {
+    throw new ServiceUnavailableError("ClickHouse returned an invalid replay chunk count");
+  }
+  return count;
+}
+
 export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
   if (!state.client) state.client = getClickHouseClient();
 
@@ -715,11 +735,12 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
      *
      * The predicate names the event type as well as the ids: retention must never be able to delete an ordinary analytics event
      * even if an id were somehow duplicated across types. `mutations_sync = 2` waits for completion, so a sweep that reports
-     * "removed" has actually removed — an async mutation's row count is written before the data is gone.
+     * "removed" has actually removed.
      *
-     * The return value is ClickHouse's own `written_rows` when it reports one (rows actually deleted) and the requested count
-     * only when it does not: a mutation can match fewer rows than asked (a concurrent sweep, a missing row), and reporting the
-     * request as the result would inflate an audit trail.
+     * The returned count is measured, not assumed: rows matching the predicate before the mutation minus those still matching
+     * after it. An `ALTER … DELETE` response's `written_rows` is not a deleted-row count on every ClickHouse version (some
+     * report 0 after a real delete); the old fallback then reported the requested batch size, which inflated the retention
+     * audit whenever an id was already gone.
      */
     async deleteReplayChunkEvents(orgId, eventIds) {
       if (eventIds.length === 0) return 0;
@@ -728,7 +749,9 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
       // ClickHouse client's own URL length), so the mutation is issued in bounded slices.
       for (let start = 0; start < eventIds.length; start += REPLAY_DELETE_BATCH) {
         const batch = eventIds.slice(start, start + REPLAY_DELETE_BATCH);
-        const result = (await state.client!.command({
+        const before = await countReplayChunkEvents(orgId, batch);
+        if (before === 0) continue;
+        await state.client!.command({
           query: `
             ALTER TABLE analytics_events
             DELETE WHERE org_id = {orgId:String}
@@ -737,12 +760,9 @@ export function createClickHouseAnalyticsStorage(): AnalyticsStorage {
           `,
           query_params: { orgId, eventIds: batch },
           clickhouse_settings: { mutations_sync: "2" },
-        })) as { summary?: { written_rows?: string | number } } | undefined;
-        const written = result?.summary?.written_rows;
-        const parsed = written === undefined ? Number.NaN : Number(written);
-        // `ALTER … DELETE` reports `written_rows: 0` on some ClickHouse versions even when the mutation removes rows.
-        // Fall back to the requested batch size in that case, so an audit row never claims "0 removed" after a real delete.
-        removed += Number.isFinite(parsed) && parsed > 0 ? parsed : batch.length;
+        });
+        const after = await countReplayChunkEvents(orgId, batch);
+        removed += Math.max(0, before - after);
       }
       return removed;
     },

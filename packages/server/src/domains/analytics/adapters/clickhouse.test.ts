@@ -246,4 +246,35 @@ describe("ClickHouse analytics dimensions", () => {
       { sessionId: "s1", lastTimestamp: "2026-12-04T10:00:00.000Z" },
     ]);
   });
+
+  it("measures deleted replay rows before/after the mutation instead of trusting written_rows", async () => {
+    const storage = createClickHouseAnalyticsStorage();
+    clickhouseClient.query
+      .mockResolvedValueOnce({ json: vi.fn(async () => [{ count: "1" }]) })
+      .mockResolvedValueOnce({ json: vi.fn(async () => [{ count: "0" }]) });
+    clickhouseClient.command.mockResolvedValueOnce({ summary: { written_rows: "0" } });
+
+    await expect(storage.deleteReplayChunkEvents("org-1", ["id-a", "id-b", "id-c"])).resolves.toBe(
+      1,
+    );
+
+    expect(clickhouseClient.query).toHaveBeenCalledTimes(2);
+    const countQuery = clickhouseClient.query.mock.calls[0]?.[0] as {
+      query: string;
+      query_params: { eventIds: string[] };
+    };
+    expect(countQuery.query).toContain("SELECT count() AS count");
+    expect(countQuery.query_params.eventIds).toEqual(["id-a", "id-b", "id-c"]);
+    expect(clickhouseClient.command).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not issue a delete mutation when none of the ids match", async () => {
+    const storage = createClickHouseAnalyticsStorage();
+    clickhouseClient.query.mockResolvedValueOnce({
+      json: vi.fn(async () => [{ count: "0" }]),
+    });
+
+    await expect(storage.deleteReplayChunkEvents("org-1", ["already-gone"])).resolves.toBe(0);
+    expect(clickhouseClient.command).not.toHaveBeenCalled();
+  });
 });

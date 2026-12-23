@@ -57,6 +57,7 @@ describe("a hung check", () => {
     // A hung check is "we could not verify", so the run is unverified — not failed.
     expect(result.counts.unverified).toBeGreaterThan(0);
     expect(result.counts.fail).toBe(0);
+    expect(result.passed).toBe(false);
   }, 10_000);
 
   it("states a generous default so a slow-but-correct run is not unverified", () => {

@@ -92,7 +92,7 @@ describe("M1.references", () => {
       },
     });
 
-    expect(result.passed).toBe(true);
+    expect(result.passed).toBe(false);
     expect(result.checks[0]).toMatchObject({ id: "M1.references", status: "skip", level: "error" });
   });
 });

@@ -45,7 +45,7 @@ export type CheckResult = {
 
 export type EvalResult = {
   checks: CheckResult[];
-  /** Derived: no `error`-level failure. Never passed in. */
+  /** Derived: no `error`-level failure and no required check left unverified. Never passed in. */
   passed: boolean;
   counts: {
     pass: number;

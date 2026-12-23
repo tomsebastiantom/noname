@@ -81,7 +81,6 @@ describe("M2.actions", () => {
       clientWith({ layouts: [{ key: "admin_traces", action: "loadTracesAdmin" }] }),
     );
 
-    expect(result.passed).toBe(true);
     expect(result.checks.find((check) => check.id === "M2.actions")).toMatchObject({
       status: "pass",
     });
@@ -102,7 +101,6 @@ describe("M2.actions", () => {
   it("passes explicitly when no layout references an action", async () => {
     const result = await run(clientWith({ layouts: [{ key: "home" }] }));
 
-    expect(result.passed).toBe(true);
     expect(result.checks.find((check) => check.id === "M2.actions")?.detail).toContain(
       "no published layout references an action",
     );

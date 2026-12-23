@@ -628,6 +628,16 @@ export const ROUTE_POLICIES: readonly RoutePolicy[] = [
   },
   {
     method: GET,
+    pattern: /^\/ready$/,
+    public: true,
+    optionalAuth: false,
+    orgFrom: "none",
+    stripOrg: "none",
+    resolveSlug: false,
+    forwardSessionId: false,
+  },
+  {
+    method: GET,
     pattern: /^\/\.well-known\/jwks\.json$/,
     public: true,
     optionalAuth: false,
