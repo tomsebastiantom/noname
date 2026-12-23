@@ -129,7 +129,8 @@ export async function recordUsage(
 
 function filterFor(input: {
   orgId: string;
-  period: string;
+  /** Omitted for a from/to-only range query (spans months). */
+  period?: string;
   funding?: LlmFunding;
   userId?: string;
   credentialId?: string;
@@ -141,7 +142,7 @@ function filterFor(input: {
 }): LlmUsageFilter {
   return {
     orgId: input.orgId,
-    period: input.period,
+    ...(input.period !== undefined ? { period: input.period } : {}),
     ...(input.funding ? { funding: input.funding } : {}),
     ...(input.userId ? { userId: input.userId } : {}),
     ...(input.credentialId ? { credentialId: input.credentialId } : {}),
@@ -216,10 +217,12 @@ function normalizeBuckets(rows: readonly LlmUsageBucket[]): LlmUsageBucket[] {
 }
 
 /**
- * Monthly usage summary: total, per-credential, per-user, per-model and per-funding.
+ * Usage summary: total, per-credential, per-user, per-model and per-funding.
  *
- * A period query and from/to range are mutually exclusive; the explicit period wins. `from`/`to`
- * restrict rows inside the period window (e.g. a rolling dashboard range).
+ * - Monthly query: pass `period` (or nothing → current UTC month); rows are restricted to that month.
+ * - Range query: pass `from`/`to` without `period`; rows are restricted to the instant range across
+ *   months (no month filter is added). `period` in the result is then the month of `from` (or `now`).
+ * - Both: the explicit period narrows the month and `from`/`to` narrow further inside it.
  */
 export async function summarizeUsage(
   storage: LlmStoragePort,
@@ -237,13 +240,16 @@ export async function summarizeUsage(
   },
 ): Promise<LlmUsageSummaryDto> {
   const now = input.now ?? new Date();
-  const period = input.period ?? usagePeriodOf(now);
+  const rangeOnly =
+    input.period === undefined && (input.from !== undefined || input.to !== undefined);
+  const period = input.period ?? usagePeriodOf(input.from ?? now);
   if (!isValidPeriod(period)) {
     throw llmError("LLM_INVALID_SELECTION", "usage period must be YYYY-MM", { field: "period" });
   }
   const filter = filterFor({
     orgId: input.orgId,
-    period,
+    // A from/to-only query spans months; adding the current month would drop prior-month rows.
+    ...(rangeOnly ? {} : { period }),
     ...(input.funding ? { funding: input.funding } : {}),
     ...(input.userId ? { userId: input.userId } : {}),
     ...(input.credentialId ? { credentialId: input.credentialId } : {}),
@@ -292,13 +298,15 @@ export async function listUsage(
   },
 ): Promise<LlmUsageRowDto[]> {
   const now = input.now ?? new Date();
+  if (input.period !== undefined && !isValidPeriod(input.period)) {
+    throw llmError("LLM_INVALID_SELECTION", "usage period must be YYYY-MM", { field: "period" });
+  }
+  // Precedence: explicit period → that month; from/to only → instant range across months (no month
+  // filter); neither → current UTC month.
+  const periodFilter = input.period ?? (input.from || input.to ? undefined : usagePeriodOf(now));
   const filter = filterFor({
     orgId: input.orgId,
-    ...(input.period
-      ? { period: input.period }
-      : input.from || input.to
-        ? { period: usagePeriodOf(now) }
-        : { period: usagePeriodOf(now) }),
+    ...(periodFilter ? { period: periodFilter } : {}),
     ...(input.userId ? { userId: input.userId } : {}),
     ...(input.credentialId ? { credentialId: input.credentialId } : {}),
     ...(input.providerId ? { providerId: input.providerId } : {}),

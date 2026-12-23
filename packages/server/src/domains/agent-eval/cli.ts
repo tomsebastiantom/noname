@@ -25,6 +25,7 @@ import { createClickHouseAgentEvalResultStorage } from "./adapters/clickhouse";
 import { FIRST_SLICE_SUITE } from "./corpus/first-slice";
 import { agentEvalError } from "./errors";
 import { type AgentEvalLiveAdapter, createLiveEval } from "./live";
+import { createLiveEvalRuntime, type LiveEvalRuntime } from "./live-runtime";
 import type { NativeEvalTelemetry } from "./native-driver";
 import { runAgentEvalSuite } from "./runner";
 import type { AgentEvalMode, AgentEvalSuite } from "./suite";
@@ -131,11 +132,33 @@ async function main(): Promise<number> {
   const suite = filterSuite(loadSuite(args.suitePath), args.caseIds);
   const telemetry: NativeEvalTelemetry[] = [];
   let liveAdapter: AgentEvalLiveAdapter | undefined;
+  let liveRuntime: LiveEvalRuntime | undefined;
   if (args.mode === "live") {
+    if ((args.modelProvider === null) !== (args.model === null)) {
+      throw agentEvalError(
+        "AGENT_EVAL_INVALID_ARGUMENT",
+        "--model-provider and --model must be passed together (structured { providerId, modelId } reference)",
+      );
+    }
+    const requestedModel =
+      args.modelProvider && args.model
+        ? { providerId: args.modelProvider, modelId: args.model }
+        : null;
+    const runtime = createLiveEvalRuntime({
+      ...(requestedModel ? { requestedModel } : {}),
+    });
+    if (!runtime.ok) {
+      throw agentEvalError(
+        "AGENT_EVAL_LIVE_UNAVAILABLE",
+        `Agent eval live mode is not available: ${runtime.reason}`,
+        { reason: runtime.reason },
+        503,
+      );
+    }
+    liveRuntime = runtime.runtime;
     liveAdapter = createLiveEval({
-      ...(args.modelProvider && args.model
-        ? { model: { providerId: args.modelProvider, modelId: args.model } }
-        : {}),
+      gateway: liveRuntime.gateway,
+      resolveRunSelection: liveRuntime.resolveRunSelection,
       ...(args.maxOutputTokens !== null ? { maxOutputTokens: args.maxOutputTokens } : {}),
       ...(args.maxSteps !== null ? { maxSteps: args.maxSteps } : {}),
       telemetry: (entry) => telemetry.push(entry),
@@ -149,22 +172,27 @@ async function main(): Promise<number> {
         503,
       );
     }
-    const modelLabel = liveAdapter.model
-      ? `${liveAdapter.model.providerId}/${liveAdapter.model.modelId}`
-      : "unknown";
+    const modelLabel = requestedModel
+      ? `${requestedModel.providerId}/${requestedModel.modelId} (explicit, validated by llm selection)`
+      : "selection default (llm policy)";
     console.log(
       `agent-eval live: model=${modelLabel} ` +
         `maxOutputTokens=${args.maxOutputTokens ?? "unset"} maxSteps=${args.maxSteps ?? "unset"}`,
     );
   }
-  const run = await runAgentEvalSuite({
-    suite,
-    mode: args.mode,
-    ...(liveAdapter ? { liveAdapter } : {}),
-    ...(args.store === "clickhouse"
-      ? { resultStore: createClickHouseAgentEvalResultStorage() }
-      : {}),
-  });
+  let run: Awaited<ReturnType<typeof runAgentEvalSuite>>;
+  try {
+    run = await runAgentEvalSuite({
+      suite,
+      mode: args.mode,
+      ...(liveAdapter ? { liveAdapter } : {}),
+      ...(args.store === "clickhouse"
+        ? { resultStore: createClickHouseAgentEvalResultStorage() }
+        : {}),
+    });
+  } finally {
+    await liveRuntime?.close();
+  }
 
   for (const result of run.results) {
     const failed = result.assertionResults.filter((assertion) => !assertion.passed);

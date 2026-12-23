@@ -112,6 +112,44 @@ describe("AR-C2 live agent-eval adapter", () => {
     expect(adapter.createDriver().mode).toBe("live");
   });
 
+  it("is available with an injected gateway + selection resolver and pins its context on the gateway call", async () => {
+    const gateway = gatewayReturningText();
+    const adapter = createLiveEval({
+      gateway,
+      resolveRunSelection: async (input) => ({
+        model: LIVE_MODEL,
+        funding: "platform",
+        userId: input.userId ?? null,
+        agentType: input.agentType,
+        channel: "agent_eval",
+      }),
+    });
+    expect(adapter.availability()).toEqual({ available: true, reason: null });
+    expect(adapter.createDriver().mode).toBe("live");
+    const tenant = FIRST_SLICE_SUITE.tenants[0]!;
+    const caseDefinition = FIRST_SLICE_SUITE.cases.find(
+      (entry) => entry.id === "site-builder.golden",
+    )!;
+    const runtime = createFixtureTenantRuntime(tenant);
+    const observation = await adapter.createDriver().execute({
+      caseId: caseDefinition.id,
+      agentType: caseDefinition.agentType,
+      prompt: caseDefinition.prompt,
+      input: caseDefinition.input ?? {},
+      fixture: caseDefinition.fixture,
+      tenant,
+      runtime,
+    });
+    expect(observation.stopReason).toBe("completed");
+    expect(gateway.requests).toHaveLength(1);
+    expect(gateway.requests[0]).toMatchObject({
+      model: LIVE_MODEL,
+      funding: "platform",
+      channel: "agent_eval",
+      agentType: caseDefinition.agentType,
+    });
+  });
+
   it("drives the real native executor with the injected gateway and reports telemetry", async () => {
     const tenant = FIRST_SLICE_SUITE.tenants[0]!;
     const caseDefinition = FIRST_SLICE_SUITE.cases.find(

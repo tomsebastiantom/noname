@@ -218,47 +218,6 @@ export function emptyOrgPolicy(orgId: string): OrgPolicyRecord {
 }
 
 // ---------------------------------------------------------------------------
-// Provider rules
-// ---------------------------------------------------------------------------
-
-function assertHttpUrl(label: string, value: string | null): string | null {
-  if (value === null) return null;
-  const trimmed = value.trim();
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw llmError("LLM_CREDENTIAL_INVALID", `${label} must be an absolute http(s) URL`, {
-      field: "baseUrl",
-    });
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw llmError("LLM_CREDENTIAL_INVALID", `${label} must use http or https`, {
-      field: "baseUrl",
-    });
-  }
-  return trimmed.replace(/\/$/, "");
-}
-
-/**
- * A provider row selects the transport. An OpenAI-compatible provider has no SDK default worth
- * guessing for a governance product (OpenAI, OpenRouter, LiteLLM, Groq are all distinguished by
- * `base_url`), so its base URL is required; Anthropic defaults to its public endpoint when absent.
- */
-export function normalizeProviderBaseUrl(
-  kind: LlmProviderKind,
-  baseUrl: string | null | undefined,
-): string | null {
-  const normalized = assertHttpUrl("provider baseUrl", baseUrl ?? null);
-  if (kind === "openai_compatible" && !normalized) {
-    throw llmError("LLM_CREDENTIAL_INVALID", "An openai_compatible provider requires a baseUrl", {
-      field: "baseUrl",
-    });
-  }
-  return normalized;
-}
-
-// ---------------------------------------------------------------------------
 // Credential rules
 // ---------------------------------------------------------------------------
 

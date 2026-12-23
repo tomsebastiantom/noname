@@ -163,6 +163,59 @@ describe("evaluateLimitAdmission: aggregate caps cannot be bypassed by a second 
     expect(result.violation).toMatchObject({ scope: "run", limit: 500, used: 480 });
   });
 
+  it("enforces the selected credential's runTokens cap (per-key run cap, min of org/user/key)", () => {
+    // org run cap 500, user run cap 400, credential run cap 100 → credential.runTokens = 100.
+    const tight = resolvePathLimits({
+      orgLayers: [{ runTokens: 500 }],
+      userLayers: [{ runTokens: 400 }],
+      credentialLimits: { runTokens: 100 },
+    });
+    expect(tight.credential.runTokens).toBe(100);
+    expect(tight.user.runTokens).toBe(400);
+    const result = evaluateLimitAdmission({
+      limits: tight,
+      usage: { org: 50, user: 50, credential: 50 },
+      userId: "user-1",
+      credentialId: "cred-tight",
+      runTokensUsed: 90,
+      upcomingTokens: 20,
+    });
+    // Previously the run check used limits.user.runTokens (400) and missed the key's 100 cap.
+    expect(result.ok).toBe(false);
+    expect(result.violation).toMatchObject({ scope: "run", limit: 100, used: 90 });
+    expect(result.remaining.run).toBe(10);
+
+    // Without a selected credential the user/org run ceiling still applies.
+    const noCredential = evaluateLimitAdmission({
+      limits: tight,
+      usage: { org: 0, user: 0 },
+      userId: "user-1",
+      runTokensUsed: 410,
+      upcomingTokens: 0,
+    });
+    expect(noCredential.violation).toMatchObject({ scope: "run", limit: 400, used: 410 });
+  });
+
+  it("fails closed when a named user/credential scope has no usage counter", () => {
+    const limits = resolvePathLimits({
+      orgLayers: [{ monthlyTokens: 1000 }],
+      userLayers: [{ monthlyTokens: 500 }],
+      credentialLimits: { monthlyTokens: 300 },
+    });
+    for (const input of [
+      { limits, usage: { org: 0, credential: 0 }, userId: "user-1" },
+      { limits, usage: { org: 0, user: 0 }, credentialId: "cred-a" },
+    ]) {
+      try {
+        evaluateLimitAdmission({ ...input, upcomingTokens: 0 });
+        throw new Error("expected evaluateLimitAdmission to throw");
+      } catch (cause) {
+        expect(isLlmError(cause)).toBe(true);
+        if (isLlmError(cause)) expect(cause.code).toBe("LLM_INVALID_SELECTION");
+      }
+    }
+  });
+
   it("passes when every scope has room and reports the remaining values", () => {
     const result = evaluateLimitAdmission({
       limits,

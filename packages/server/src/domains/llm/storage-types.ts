@@ -141,3 +141,24 @@ export interface LlmRuntimeInjection {
   fetch?: LlmFetch;
   randomId?: () => string;
 }
+
+/** Result of one provider model listing (the server-side "test endpoint / fetch models" call). */
+export interface ProviderModelListing {
+  models: FetchedModelInput[];
+  latencyMs: number;
+}
+
+/**
+ * Provider endpoint port: the server-side list-models call. Injected into the service so the
+ * transport client stays an adapter (`adapters/provider-client.ts`) and tests can script it.
+ */
+export interface LlmProviderEndpointPort {
+  listModels(input: {
+    providerId: string;
+    /** `org` rows are tenant-supplied and SSRF-validated; `platform` rows are trusted operator config. */
+    providerScope: LlmScope;
+    kind: LlmProviderKind;
+    baseUrl: string | null;
+    apiKey: string;
+  }): Promise<ProviderModelListing>;
+}

@@ -178,13 +178,20 @@ async function waitForRetry(
     return;
   }
   if (signal.aborted) throw new RetryAborted("aborted");
-  await Promise.race([
-    sleep(delayMs),
-    new Promise<never>((_resolve, reject) => {
-      const onAbort = () => reject(new RetryAborted("aborted"));
-      signal.addEventListener("abort", onAbort, { once: true });
-    }),
-  ]);
+  let onAbort: (() => void) | undefined;
+  try {
+    await Promise.race([
+      sleep(delayMs),
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => reject(new RetryAborted("aborted"));
+        signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    // The listener must not outlive the backoff wait (a long-lived run signal would otherwise
+    // accumulate one listener per retry).
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
 }
 
 function cancelledError(attempts: readonly ModelAttemptOutcome[]): ModelGatewayError {

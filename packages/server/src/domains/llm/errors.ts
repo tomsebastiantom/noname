@@ -1,5 +1,4 @@
 import type { LlmErrorCode } from "@noname/contracts";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { DomainError } from "../../kernel/errors/domain-error";
 
 /**
@@ -17,7 +16,9 @@ import { DomainError } from "../../kernel/errors/domain-error";
  * - 400 validation: model not allowed, no default model, invalid selection, invalid credential input;
  * - 429 enforcement: limit exceeded.
  */
-const HTTP_STATUS: Record<LlmErrorCode, ContentfulStatusCode> = {
+type LlmHttpStatus = ConstructorParameters<typeof DomainError>[2];
+
+const HTTP_STATUS: Record<LlmErrorCode, LlmHttpStatus> = {
   LLM_VAULT_UNCONFIGURED: 503,
   LLM_VAULT_UNAVAILABLE: 503,
   LLM_CREDENTIAL_SECRET_MISSING: 503,
@@ -36,6 +37,7 @@ const HTTP_STATUS: Record<LlmErrorCode, ContentfulStatusCode> = {
   LLM_NO_DEFAULT_MODEL: 400,
   LLM_NO_ELIGIBLE_CREDENTIAL: 409,
   LLM_PLATFORM_FUNDING_DISABLED: 409,
+  LLM_PLATFORM_FALLBACK_DISABLED: 409,
   LLM_OVERRIDE_EXPIRED: 409,
   LLM_TRIAL_EXPIRED: 409,
   LLM_LIMIT_EXCEEDED: 429,

@@ -8,7 +8,12 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import { resolveTenantVocabulary } from "../../ai-generation/prompts/tenant-vocabulary";
-import { llmError } from "../../llm";
+import {
+  LLM_CHANNELS,
+  type LlmAgentRunSelectionResolver,
+  type LlmFunding,
+  llmError,
+} from "../../llm";
 import {
   createTraceContext,
   normalizeTraceContext,
@@ -191,23 +196,19 @@ export interface NativeAgentExecutorDeps extends AgentExecutorLifecycleDeps {
   /**
    * Static structured model reference for tests/unit callers; production resolves the run's model
    * (and explicit BYOK credential choice) through `resolveRunSelection` over the `llm` domain.
+   * `funding`/`credentialId`/`userId`/`channel` pin the selection context for those static callers
+   * (e.g. agent-eval live) so the gateway's call-time re-resolution uses the same path.
    */
   model?: ModelReference;
+  funding?: LlmFunding;
+  credentialId?: string;
+  userId?: string | null;
+  channel?: string | null;
   /**
    * Resolve the run's model/credential through `llm` selection (effective allowlist + defaults).
    * A missing default / out-of-allowlist choice throws the typed `LlmError` before any model call.
    */
-  resolveRunSelection?: (input: {
-    orgId: string;
-    agentType: string | null;
-    requestedModel?: ModelReference | null;
-    requestedCredentialId?: string | null;
-  }) => Promise<{
-    model: ModelReference;
-    fallbackModels?: readonly ModelReference[];
-    credentialId?: string | null;
-    funding?: "platform" | "tenant";
-  }>;
+  resolveRunSelection?: LlmAgentRunSelectionResolver;
   /** Hooks are injectable for tests/composition; production has no default hook stack. */
   hooks?: AgentLoopHooks;
   reserveTokensPerAttempt?: number;
@@ -335,18 +336,30 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
       let resolvedModel: ModelReference | undefined;
       let resolvedFallbackModels: readonly ModelReference[] | undefined;
       let resolvedCredentialId: string | undefined;
+      let resolvedFunding: LlmFunding | undefined;
+      let resolvedUserId: string | null | undefined;
+      let resolvedChannel: string | null | undefined;
+      const actorUserId = runContext?.onBehalfOf ?? null;
       if (deps.resolveRunSelection) {
         const selected = await deps.resolveRunSelection({
           orgId,
           agentType,
+          userId: actorUserId,
           ...(requestedModel ? { requestedModel } : {}),
           ...(requestedCredentialId ? { requestedCredentialId } : {}),
         });
         resolvedModel = selected.model;
         resolvedFallbackModels = selected.fallbackModels;
         resolvedCredentialId = selected.credentialId ?? undefined;
+        resolvedFunding = selected.funding;
+        resolvedUserId = selected.userId;
+        resolvedChannel = selected.channel;
       } else if (deps.model) {
         resolvedModel = deps.model;
+        resolvedFunding = deps.funding;
+        resolvedCredentialId = deps.credentialId;
+        resolvedUserId = deps.userId ?? actorUserId;
+        resolvedChannel = deps.channel ?? LLM_CHANNELS.worker;
       }
       if (!resolvedModel) {
         throw llmError("LLM_NO_DEFAULT_MODEL", "No model reference was resolved for this run");
@@ -541,6 +554,12 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
             ? { fallbackModels: resolvedFallbackModels }
             : {}),
           ...(resolvedCredentialId ? { credentialId: resolvedCredentialId } : {}),
+          // Pin the selected funding path and policy scope for the gateway's call-time credential
+          // re-resolution (review S4): the re-check still re-validates credential state and
+          // allowlists, but it must not switch BYOK <-> platform or drop agentType/channel/userId.
+          ...(resolvedFunding ? { funding: resolvedFunding } : {}),
+          ...(resolvedUserId ? { userId: resolvedUserId } : {}),
+          ...(resolvedChannel ? { channel: resolvedChannel } : {}),
           ...(deps.maxOutputTokens !== undefined ? { maxOutputTokens: deps.maxOutputTokens } : {}),
           maxSteps,
           maxToolCalls,

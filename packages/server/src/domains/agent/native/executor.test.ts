@@ -1202,6 +1202,96 @@ describe("AR-C1 native executor", () => {
     expect(result.output.summary).toBe("from fallback");
   });
 
+  it("forwards requested model/credential and userId to selection and pins funding/context on the model call (S4)", async () => {
+    const gateway = gatewayReturning("done");
+    let captured: Record<string, unknown> | undefined;
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        resolveRunSelection: async (input) => {
+          captured = input as unknown as Record<string, unknown>;
+          return {
+            model: { providerId: "prov-openai", modelId: "gpt-a" },
+            funding: "platform",
+            userId: input.userId ?? null,
+            agentType: input.agentType,
+            channel: "worker",
+          };
+        },
+      }),
+    );
+    const result = await executor.execute(
+      "org-1",
+      "orchestrate",
+      "build it",
+      runInput({
+        model: { providerId: "prov-anthropic", modelId: "claude-x" },
+        credentialId: "cred-explicit",
+      }),
+    );
+    expect(result.output).toMatchObject({ stoppedReason: "completed" });
+    expect(captured).toMatchObject({
+      orgId: "org-1",
+      agentType: "site_builder",
+      userId: "user-1",
+      requestedModel: { providerId: "prov-anthropic", modelId: "claude-x" },
+      requestedCredentialId: "cred-explicit",
+    });
+    // Call-time re-resolution in the gateway must receive the pinned selection context, not just model.
+    expect(gateway.requests[0]).toMatchObject({
+      orgId: "org-1",
+      model: { providerId: "prov-openai", modelId: "gpt-a" },
+      funding: "platform",
+      userId: "user-1",
+      agentType: "site_builder",
+      channel: "worker",
+    });
+    expect(gateway.requests[0]?.credentialId).toBeUndefined();
+  });
+
+  it("forwards the static selection context (funding/credential/user/channel) for eval-style callers", async () => {
+    const gateway = gatewayReturning("done");
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        model: { providerId: "prov-openai", modelId: "gpt-a" },
+        funding: "platform",
+        credentialId: "cred-explicit",
+        userId: "user-9",
+        channel: "agent_eval",
+      }),
+    );
+    await executor.execute("org-1", "orchestrate", "build it", runInput());
+    expect(gateway.requests[0]).toMatchObject({
+      model: { providerId: "prov-openai", modelId: "gpt-a" },
+      funding: "platform",
+      credentialId: "cred-explicit",
+      userId: "user-9",
+      channel: "agent_eval",
+      agentType: "site_builder",
+    });
+  });
+
+  it("validates a requested model reference and fails typed when no model can be resolved", async () => {
+    const gateway = gatewayReturning("done");
+    const executor = createNativeAgentExecutor(deps({ gateway }));
+    // The legacy string form `provider/model` is rejected; only a structured reference is accepted.
+    await expect(
+      executor.execute("org-1", "orchestrate", "build it", runInput({ model: "openai/gpt-4o" })),
+    ).rejects.toThrow(/structured model reference/);
+    expect(gateway.requests).toHaveLength(0);
+
+    const noModel = createNativeAgentExecutor(
+      deps({ gateway, model: undefined } as unknown as Partial<NativeAgentExecutorDeps>),
+    );
+    await expect(
+      noModel.execute("org-1", "orchestrate", "build it", runInput()),
+    ).rejects.toMatchObject({
+      code: "LLM_NO_DEFAULT_MODEL",
+    });
+    expect(gateway.requests).toHaveLength(0);
+  });
+
   it("reports a total-token run over the tenant ceiling as token_ceiling/budget_exhausted", async () => {
     const executor = createNativeAgentExecutor(
       deps({

@@ -7,7 +7,13 @@ import { createNativeAgentExecutor } from "../agent/native/executor";
 import type { AgentLoopHooks, LoopBudget } from "../agent/native/loop";
 import { parseOrchestrateOutput } from "../agent/orchestrate-output";
 import { resolveActiveTools } from "../agent/tool-definitions/active-tools";
-import { type ModelGateway, ModelGatewayError, type ModelReference, type TokenUsage } from "../llm";
+import {
+  type LlmAgentRunSelectionResolver,
+  type ModelGateway,
+  ModelGatewayError,
+  type ModelReference,
+  type TokenUsage,
+} from "../llm";
 import "../agent/tool-definitions/modules";
 import { toolIdsForAgentType } from "../agent/tool-definitions/registry";
 import type { AgentEvalDriver, AgentEvalDriverInput } from "./driver";
@@ -55,6 +61,8 @@ export interface NativeEvalDriverOptions {
   gateway?: ModelGateway;
   /** Structured model reference the gateway is asked for (fixture replay uses its own label). */
   model?: ModelReference;
+  /** Live mode: resolve the model + pinned selection context per run through `llm` selection. */
+  resolveRunSelection?: LlmAgentRunSelectionResolver;
   telemetry?: (entry: NativeEvalTelemetry) => void;
   maxSteps?: number;
   maxOutputTokens?: number;
@@ -365,10 +373,14 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
           },
         },
         gateway: wrappedGateway,
-        model: options.model ?? {
-          providerId: "eval-replay",
-          modelId: input.fixture.transcript?.model ?? "fixture-replay",
-        },
+        ...(options.resolveRunSelection
+          ? { resolveRunSelection: options.resolveRunSelection }
+          : {
+              model: options.model ?? {
+                providerId: "eval-replay",
+                modelId: input.fixture.transcript?.model ?? "fixture-replay",
+              },
+            }),
         budget: { policy: async () => policy },
         budgetLedger: ledger,
         resolveGrantedCapabilities: async () => environment.effectiveCaps,

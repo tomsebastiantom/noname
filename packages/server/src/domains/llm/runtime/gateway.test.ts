@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isLlmError, llmError } from "../errors";
 import { createAiSdkTransport } from "./adapters/ai-sdk";
 import {
@@ -195,6 +195,44 @@ describe("LLM model gateway (structured model reference + credential resolver)",
     ]);
     await five.gw.generate(request());
     expect(five.sleeps).toEqual([100]);
+  });
+
+  it("removes its abort listener after a successful retry backoff (no listener leak on long-lived run signals)", async () => {
+    const controller = new AbortController();
+    const added: Array<(...args: unknown[]) => void> = [];
+    const removed: Array<(...args: unknown[]) => void> = [];
+    const add = controller.signal.addEventListener.bind(controller.signal);
+    const remove = controller.signal.removeEventListener.bind(controller.signal);
+    vi.spyOn(controller.signal, "addEventListener").mockImplementation(
+      (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
+        if (type === "abort" && typeof listener === "function") {
+          added.push(listener as (...args: unknown[]) => void);
+        }
+        add(type, listener as EventListener, options as AddEventListenerOptions);
+      },
+    );
+    vi.spyOn(controller.signal, "removeEventListener").mockImplementation(
+      (type: string, listener: EventListenerOrEventListenerObject | null, options?: unknown) => {
+        if (type === "abort" && typeof listener === "function") {
+          removed.push(listener as (...args: unknown[]) => void);
+        }
+        remove(type, listener as EventListener, options as EventListenerOptions);
+      },
+    );
+    const { gw } = flatGateway([
+      {
+        error: new ModelTransportError("500", {
+          type: "provider_error",
+          message: "500",
+          status: 500,
+        }),
+      },
+      { text: "ok" },
+    ]);
+    await gw.generate(request({ abortSignal: controller.signal }));
+    // Both the caller-abort bridge and the backoff-wait listener are removed when the call ends.
+    expect(added.length).toBeGreaterThanOrEqual(2);
+    for (const listener of added) expect(removed).toContain(listener);
   });
 
   it("does not retry 400/401/403/404/409/quota/caller abort", async () => {
@@ -400,7 +438,7 @@ describe("LLM model gateway (structured model reference + credential resolver)",
     expect(resolutionRequests).toHaveLength(1);
   });
 
-  it("fails closed with the typed resolver error â€” no transport call, no env/mock fallback", async () => {
+  it("fails closed with the typed resolver error — no transport call, no env/mock fallback", async () => {
     const { gw, requests, resolutionRequests } = flatGateway([], {
       resolve: async () => ({
         ok: false,

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { createProviderEndpointClient } from "./adapters/provider-client";
+import { createMemoryVault, createVaultSecretStore, type LlmVaultPort } from "./adapters/vault";
 import { createLlmSelection } from "./selection";
 import { createLlmService } from "./service";
 import {
@@ -15,7 +17,6 @@ import {
   T0,
   usageRow,
 } from "./testing/fixtures";
-import { createMemoryVault, type LlmVaultPort } from "./vault";
 
 /**
  * Service rules (RFC §5, §6, §9, §10): provider/credential/model CRUD with org/platform scope,
@@ -55,11 +56,15 @@ function makeService(
     ...seed,
   });
   const vault = options.vault ?? createMemoryVault();
+  const endpoint = createProviderEndpointClient({
+    ...(options.fetch ? { fetch: options.fetch as never } : {}),
+  });
   const selection = createLlmSelection({ storage, now: () => NOW });
   let counter = 0;
   const service = createLlmService({
     storage,
     vault,
+    endpoint,
     selection,
     now: () => NOW,
     randomId:
@@ -68,7 +73,6 @@ function makeService(
         counter += 1;
         return `id-${counter}`;
       }),
-    ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   return { storage, vault, selection, service };
 }
@@ -229,16 +233,15 @@ describe("credential lifecycle: Vault-only secrets, redaction, rotation, revocat
   it("fails typed when Vault is unconfigured and inserts no row", async () => {
     const storage = createMemoryLlmStorage({ providers: [OPENAI], models: [MODELS[0]!] });
     const selection = createLlmSelection({ storage, now: () => NOW });
-    const unconfigured: LlmVaultPort = {
-      get: async () => {
-        throw Object.assign(new Error("unconfigured"), { code: "LLM_VAULT_UNCONFIGURED" });
-      },
-      put: async () => {
-        throw Object.assign(new Error("unconfigured"), { code: "LLM_VAULT_UNCONFIGURED" });
-      },
-      retire: async () => undefined,
-    };
-    const service = createLlmService({ storage, vault: unconfigured, selection, now: () => NOW });
+    // Real unconfigured Vault adapter (typed LlmError, not a hand-rolled `{ code }` object).
+    const unconfigured: LlmVaultPort = createVaultSecretStore(null);
+    const service = createLlmService({
+      storage,
+      vault: unconfigured,
+      endpoint: createProviderEndpointClient(),
+      selection,
+      now: () => NOW,
+    });
     expect(
       await codeOf(
         service.createCredential({
@@ -1230,6 +1233,467 @@ describe("service delegates: selection, composer, usage and admission", () => {
     await expect(
       service.assertRunAdmission({ orgId: "org-1", upcomingTokens: 1 }),
     ).rejects.toMatchObject({ code: "LLM_LIMIT_EXCEEDED", httpStatus: 429 });
+  });
+});
+
+describe("review round 1: scope, ownership, fallback, merge and SSRF rules", () => {
+  it("rejects self-declared platform funding and governance fields on org-scope credential creation", async () => {
+    const { service, storage } = makeService();
+    const base = {
+      scope: "org" as const,
+      orgId: "org-1",
+      actorId: "org-admin",
+    };
+    await expect(
+      service.createCredential({
+        ...base,
+        body: {
+          providerId: "prov-openai",
+          label: "BYOK",
+          apiKey: "sk-1234567890",
+          funding: "platform",
+        },
+      }),
+    ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_INVALID", details: { field: "funding" } });
+    await expect(
+      service.createCredential({
+        ...base,
+        body: { providerId: "prov-openai", label: "Trial", apiKey: "sk-1234567890", trial: true },
+      }),
+    ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_INVALID", details: { field: "trial" } });
+    await expect(
+      service.createCredential({
+        ...base,
+        body: {
+          providerId: "prov-openai",
+          label: "Expiring",
+          apiKey: "sk-1234567890",
+          expiresAt: new Date(NOW.getTime() + 86_400_000).toISOString(),
+        },
+      }),
+    ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_INVALID", details: { field: "expiresAt" } });
+    expect(storage.state.credentials.size).toBe(0);
+
+    // A plain BYOK create is tenant-funded, org-scoped and has no governance.
+    const created = await service.createCredential({
+      ...base,
+      body: { providerId: "prov-openai", label: "BYOK", apiKey: "sk-1234567890" },
+    });
+    expect(created).toMatchObject({
+      scope: "org",
+      orgId: "org-1",
+      funding: "tenant",
+      trial: false,
+      expiresAt: null,
+      status: "active",
+    });
+
+    // Platform scope still requires platform funding.
+    await expect(
+      service.createCredential({
+        scope: "platform",
+        orgId: null,
+        actorId: "op-1",
+        body: {
+          providerId: "prov-openai",
+          label: "Platform BYOK?",
+          apiKey: "sk-1234567890",
+          funding: "tenant",
+        },
+      }),
+    ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_INVALID", details: { field: "funding" } });
+  });
+
+  it("keeps platform governance fields off the tenant create wire schema", async () => {
+    const contracts = await import("@noname/contracts");
+    const orgSchema = contracts.llmOrgCredentialCreateInputSchema;
+    expect(
+      orgSchema.safeParse({ providerId: "p", label: "l", apiKey: "sk-1234567890" }).success,
+    ).toBe(true);
+    for (const extra of [{ funding: "platform" }, { trial: true }, { expiresAt: "2030-01-01" }]) {
+      expect(
+        orgSchema.safeParse({ providerId: "p", label: "l", apiKey: "sk-1234567890", ...extra })
+          .success,
+      ).toBe(false);
+    }
+    // The platform (privileged) input still accepts governance fields.
+    expect(
+      contracts.llmCredentialCreateInputSchema.safeParse({
+        providerId: "p",
+        label: "l",
+        apiKey: "sk-1234567890",
+        funding: "platform",
+        trial: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("org operations never touch a platform-funded row (defense in depth)", async () => {
+    const legacyPlatformFunded = credential({
+      id: "cred-legacy",
+      scope: "org",
+      orgId: "org-1",
+      funding: "platform",
+      providerId: "prov-openai",
+      vaultPath: "noname/platform/llm/cred-legacy",
+    });
+    const { service } = makeService({ credentials: [legacyPlatformFunded] });
+    // Not listed as a tenant credential, not readable, not mutable through org scope.
+    expect(await service.listCredentials({ scope: "org", orgId: "org-1" })).toEqual([]);
+    for (const call of [
+      () => service.getCredential({ scope: "org", orgId: "org-1", credentialId: "cred-legacy" }),
+      () =>
+        service.updateCredential({
+          scope: "org",
+          orgId: "org-1",
+          credentialId: "cred-legacy",
+          body: { label: "hijack" },
+        }),
+      () =>
+        service.setCredentialStatus({
+          scope: "org",
+          orgId: "org-1",
+          credentialId: "cred-legacy",
+          status: "disabled",
+        }),
+      () =>
+        service.rotateCredential({
+          scope: "org",
+          orgId: "org-1",
+          credentialId: "cred-legacy",
+          body: { apiKey: "sk-rotated-123456" },
+        }),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ code: "LLM_CREDENTIAL_NOT_FOUND" });
+    }
+  });
+
+  it("catalogue writes require provider ownership: a BYOK key on a platform provider cannot mutate shared models", async () => {
+    const fetch = vi.fn(async () => {
+      return new Response(openAiModelsBody(["gpt-a", "gpt-b"]), { status: 200 });
+    }) as unknown as typeof fetch;
+    const { service, storage, vault } = makeService(
+      {
+        credentials: [
+          credential({ id: "cred-plat-openai", providerId: "prov-openai", label: "Platform" }),
+          byokCredential({ id: "cred-byok-a", providerId: "prov-openai", label: "Org BYOK" }),
+        ],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-byok-a", "sk-byok-1234567890");
+    const before = JSON.stringify([...storage.state.models.values()]);
+
+    for (const call of [
+      () => service.refreshModels({ scope: "org", orgId: "org-1", credentialId: "cred-byok-a" }),
+      () =>
+        service.addManualModel({
+          scope: "org",
+          orgId: "org-1",
+          body: { providerId: "prov-openai", modelId: "gpt-manual" },
+        }),
+      () =>
+        service.setModelAvailability({
+          scope: "org",
+          orgId: "org-1",
+          providerId: "prov-openai",
+          modelId: "gpt-a",
+          body: { available: false },
+        }),
+    ]) {
+      await expect(call()).rejects.toMatchObject({
+        code: "LLM_PROVIDER_NOT_FOUND",
+        details: { reason: "not_org_owned" },
+      });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(JSON.stringify([...storage.state.models.values()])).toBe(before);
+
+    // Read-only endpoint test with the org BYOK key on the platform provider still works.
+    const tested = await service.testCredential({
+      scope: "org",
+      orgId: "org-1",
+      credentialId: "cred-byok-a",
+    });
+    expect(tested.ok).toBe(true);
+    expect(tested.models.map((entry) => entry.modelId)).toEqual(["gpt-a", "gpt-b"]);
+  });
+
+  it("an org-owned provider's catalogue is writable by the org (refresh + manual + availability)", async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe("https://org.example/v1/models");
+      return new Response(openAiModelsBody(["org-m", "org-n"]), { status: 200 });
+    }) as unknown as typeof fetch;
+    const { service, vault } = makeService(
+      {
+        credentials: [
+          byokCredential({
+            id: "cred-org",
+            providerId: "prov-org",
+            vaultPath: "noname/orgs/org-1/llm/cred-org",
+          }),
+        ],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-org", "sk-org-gateway-123456");
+    const refreshed = await service.refreshModels({
+      scope: "org",
+      orgId: "org-1",
+      credentialId: "cred-org",
+    });
+    expect(refreshed.models.map((entry) => entry.modelId).sort()).toEqual(["org-m", "org-n"]);
+
+    const manual = await service.addManualModel({
+      scope: "org",
+      orgId: "org-1",
+      body: { providerId: "prov-org", modelId: "org-manual" },
+    });
+    expect(manual).toMatchObject({ modelId: "org-manual", source: "manual", available: true });
+    const toggled = await service.setModelAvailability({
+      scope: "org",
+      orgId: "org-1",
+      providerId: "prov-org",
+      modelId: "org-manual",
+      body: { available: false },
+    });
+    expect(toggled.available).toBe(false);
+  });
+
+  it("validates a saved default against the path that will evaluate it (platform-only default rejected with BYOK)", async () => {
+    const seed = {
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+      }),
+      credentials: [
+        credential({ id: "cred-plat-openai", providerId: "prov-openai" }),
+        byokCredential({
+          id: "cred-byok-a",
+          providerId: "prov-openai",
+          modelAllowlist: [ref("prov-openai", "gpt-b")],
+        }),
+      ],
+    };
+    const { service } = makeService(seed);
+    // BYOK effective allowlist is only gpt-b; gpt-a is platform-only and fallback is off.
+    await expect(
+      service.setOrgPolicy({
+        orgId: "org-1",
+        actorId: "org-admin",
+        body: { defaultModel: ref("prov-openai", "gpt-a") },
+      }),
+    ).rejects.toMatchObject({ code: "LLM_MODEL_NOT_ALLOWED", details: { path: "byok" } });
+    // With allowPlatformFallback the platform path also evaluates the default → accepted.
+    const saved = await service.setOrgPolicy({
+      orgId: "org-1",
+      actorId: "org-admin",
+      body: { defaultModel: ref("prov-openai", "gpt-a"), allowPlatformFallback: true },
+    });
+    expect(saved.defaultModel).toEqual(ref("prov-openai", "gpt-a"));
+    expect(saved.allowPlatformFallback).toBe(true);
+    // A default valid in neither path is still rejected.
+    await expect(
+      service.setOrgPolicy({
+        orgId: "org-1",
+        actorId: "org-admin",
+        body: { defaultModel: ref("prov-anthropic", "claude-a") },
+      }),
+    ).rejects.toMatchObject({ code: "LLM_MODEL_NOT_ALLOWED" });
+  });
+
+  it("merges partial policy updates (omitted fields preserved, explicit null clears)", async () => {
+    const { service } = makeService({
+      credentials: [
+        credential({ id: "cred-plat-openai", providerId: "prov-openai" }),
+        byokCredential({ id: "cred-byok-a", providerId: "prov-openai", label: "Org key" }),
+      ],
+    });
+    const expiresAt = new Date(NOW.getTime() + 86_400_000).toISOString();
+    const first = await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      actorId: "op-1",
+      body: {
+        enabled: true,
+        allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-openai", "gpt-b")],
+        defaultModel: ref("prov-openai", "gpt-a"),
+        limits: { monthlyTokens: 5000 },
+        reason: "extended trial",
+        expiresAt,
+      },
+    });
+    expect(first.allowedModels).toHaveLength(2);
+    // A limits-only update keeps allowlist/default/expiry/reason and the enabled state.
+    const second = await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      actorId: "op-1",
+      body: { limits: { monthlyTokens: 1200 } },
+    });
+    expect(second).toMatchObject({
+      enabled: true,
+      defaultModel: ref("prov-openai", "gpt-a"),
+      reason: "extended trial",
+      expiresAt,
+      limits: { monthlyTokens: 1200 },
+    });
+    expect(second.allowedModels).toEqual([
+      ref("prov-openai", "gpt-a"),
+      ref("prov-openai", "gpt-b"),
+    ]);
+    // Disabling, then a partial update, must not silently re-enable the override.
+    await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      actorId: "op-1",
+      body: { enabled: false, reason: "suspended" },
+    });
+    const stillDisabled = await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      actorId: "op-1",
+      body: { limits: { monthlyTokens: 900 } },
+    });
+    expect(stillDisabled.enabled).toBe(false);
+    expect(stillDisabled.reason).toBe("suspended");
+    expect(stillDisabled.allowedModels).toHaveLength(2);
+
+    // Platform policy partial update keeps allowedModels/defaultModel/hardCaps.
+    const basePlatform = await service.setPlatformPolicy({
+      actorId: "op-1",
+      body: {
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-openai", "gpt-b")],
+        hardCaps: { monthlyTokens: 50_000 },
+      },
+    });
+    expect(basePlatform.allowedModels).toHaveLength(2);
+    const patchedPlatform = await service.setPlatformPolicy({
+      actorId: "op-1",
+      body: { hardCaps: { monthlyTokens: 40_000 } },
+    });
+    expect(patchedPlatform).toMatchObject({
+      defaultModel: ref("prov-openai", "gpt-a"),
+      hardCaps: { monthlyTokens: 40_000 },
+    });
+    expect(patchedPlatform.allowedModels).toEqual([
+      ref("prov-openai", "gpt-a"),
+      ref("prov-openai", "gpt-b"),
+    ]);
+
+    // Org policy partial update keeps default/allowed/fallback/credential routing; null clears.
+    await service.setOrgPolicy({
+      orgId: "org-1",
+      actorId: "org-admin",
+      body: {
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-openai", "gpt-b")],
+        defaultCredentialId: "cred-byok-a",
+        allowPlatformFallback: true,
+        limits: { monthlyTokens: 2000 },
+        userDefaults: { monthlyTokens: 500 },
+      },
+    });
+    const patchedOrg = await service.setOrgPolicy({
+      orgId: "org-1",
+      actorId: "org-admin",
+      body: { limits: { monthlyTokens: 1500 } },
+    });
+    expect(patchedOrg).toMatchObject({
+      defaultModel: ref("prov-openai", "gpt-a"),
+      defaultCredentialId: "cred-byok-a",
+      allowPlatformFallback: true,
+      limits: { monthlyTokens: 1500 },
+      userDefaults: { monthlyTokens: 500 },
+    });
+    expect(patchedOrg.allowedModels).toEqual([
+      ref("prov-openai", "gpt-a"),
+      ref("prov-openai", "gpt-b"),
+    ]);
+    const clearedOrg = await service.setOrgPolicy({
+      orgId: "org-1",
+      actorId: "org-admin",
+      body: { defaultModel: null },
+    });
+    expect(clearedOrg.defaultModel).toBeNull();
+    expect(clearedOrg.allowedModels).toHaveLength(2);
+    expect(clearedOrg.defaultCredentialId).toBe("cred-byok-a");
+
+    // Member policy partial update keeps default/allowed/limit fields.
+    await service.setOrgMemberPolicy({
+      orgId: "org-1",
+      userId: "user-1",
+      actorId: "org-admin",
+      body: {
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+        limits: { monthlyTokens: 500 },
+      },
+    });
+    const patchedMember = await service.setOrgMemberPolicy({
+      orgId: "org-1",
+      userId: "user-1",
+      actorId: "org-admin",
+      body: { limits: { monthlyTokens: 300 } },
+    });
+    expect(patchedMember).toMatchObject({
+      defaultModel: ref("prov-openai", "gpt-a"),
+      allowedModels: [ref("prov-openai", "gpt-a")],
+      limits: { monthlyTokens: 300 },
+    });
+  });
+
+  it("applies SSRF rules to org provider create/update and allows trusted platform self-hosted URLs", async () => {
+    const { service } = makeService({ providers: [], models: [] });
+    for (const baseUrl of [
+      "http://api.example.com/v1",
+      "https://localhost/v1",
+      "https://127.0.0.1/v1",
+      "https://169.254.169.254/latest",
+      "https://[::1]/v1",
+      "https://user:pass@api.example.com/v1",
+    ]) {
+      await expect(
+        service.createProvider({
+          scope: "org",
+          orgId: "org-1",
+          actorId: "org-admin",
+          body: { name: `Org ${baseUrl}`, kind: "openai_compatible", baseUrl },
+        }),
+        baseUrl,
+      ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_INVALID", details: { field: "baseUrl" } });
+    }
+    const publicOrg = await service.createProvider({
+      scope: "org",
+      orgId: "org-1",
+      actorId: "org-admin",
+      body: {
+        name: "Org public gateway",
+        kind: "openai_compatible",
+        baseUrl: "https://api.example.com/v1",
+      },
+    });
+    expect(publicOrg.baseUrl).toBe("https://api.example.com/v1");
+    // Updating to an internal target is rejected too.
+    await expect(
+      service.updateProvider({
+        providerId: publicOrg.id,
+        scope: "org",
+        orgId: "org-1",
+        actorId: "org-admin",
+        body: { baseUrl: "https://10.0.0.5/v1" },
+      }),
+    ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_INVALID", details: { field: "baseUrl" } });
+
+    // Platform admins may configure a private/self-hosted gateway over http (trusted operator config).
+    const selfHosted = await service.createProvider({
+      scope: "platform",
+      orgId: null,
+      actorId: "op-1",
+      body: {
+        name: "Self-hosted LiteLLM",
+        kind: "openai_compatible",
+        baseUrl: "http://litellm.internal:4000/v1",
+      },
+    });
+    expect(selfHosted.baseUrl).toBe("http://litellm.internal:4000/v1");
   });
 });
 

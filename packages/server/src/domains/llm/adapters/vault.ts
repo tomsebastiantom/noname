@@ -1,5 +1,14 @@
-import { llmError } from "./errors";
-import type { LlmFetch, LlmSecretValue, LlmVaultConfig, LlmVaultPort } from "./ports";
+import { llmError } from "../errors";
+import type { LlmFetch, LlmSecretValue, LlmVaultConfig, LlmVaultPort } from "../ports";
+import { DEFAULT_VAULT_MOUNT, DEFAULT_VAULT_PATH_PREFIX, encodeVaultPath } from "../vault-paths";
+
+export {
+  credentialVaultPath,
+  DEFAULT_VAULT_MOUNT,
+  DEFAULT_VAULT_PATH_PREFIX,
+  orgCredentialVaultPath,
+  platformCredentialVaultPath,
+} from "../vault-paths";
 
 /**
  * Vault storage for LLM credentials (RFC §9), self-contained so `llm` never depends on `domains/secrets`.
@@ -17,9 +26,6 @@ import type { LlmFetch, LlmSecretValue, LlmVaultConfig, LlmVaultPort } from "./p
  * `LLM_VAULT_UNAVAILABLE`; a path with no usable `apiKey` → `LLM_CREDENTIAL_SECRET_MISSING`.
  */
 
-export const DEFAULT_VAULT_PATH_PREFIX = "noname";
-export const DEFAULT_VAULT_MOUNT = "secret";
-
 export function vaultConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmVaultConfig | null {
   const addr = env.VAULT_ADDR?.trim();
   const token = env.VAULT_TOKEN?.trim();
@@ -32,45 +38,8 @@ export function vaultConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmVau
   };
 }
 
-export function platformCredentialVaultPath(prefix: string, credentialId: string): string {
-  return `${prefix}/platform/llm/${credentialId}`;
-}
-
-export function orgCredentialVaultPath(
-  prefix: string,
-  orgId: string,
-  credentialId: string,
-): string {
-  return `${prefix}/orgs/${orgId}/llm/${credentialId}`;
-}
-
-export function credentialVaultPath(input: {
-  prefix: string;
-  scope: "platform" | "org";
-  orgId: string | null;
-  credentialId: string;
-}): string {
-  if (input.scope === "platform") {
-    return platformCredentialVaultPath(input.prefix, input.credentialId);
-  }
-  if (!input.orgId) {
-    throw llmError("LLM_CREDENTIAL_INVALID", "An org-scoped credential requires an orgId", {
-      field: "orgId",
-    });
-  }
-  return orgCredentialVaultPath(input.prefix, input.orgId, input.credentialId);
-}
-
-function encodePath(logicalPath: string): string {
-  return logicalPath
-    .split("/")
-    .filter((segment) => segment.length > 0)
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-}
-
 function dataUrl(config: LlmVaultConfig, logicalPath: string): string {
-  return `${config.addr}/v1/${encodeURIComponent(config.mount)}/data/${encodePath(logicalPath)}`;
+  return `${config.addr}/v1/${encodeURIComponent(config.mount)}/data/${encodeVaultPath(logicalPath)}`;
 }
 
 function unconfigured(): never {

@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { normalizeProviderUsage } from "../../llm/runtime";
 import {
@@ -164,7 +164,7 @@ function loopOptions(store: TraceStore, overrides: Partial<AgentLoopOptions> = {
 }
 
 describe("AR-C1 E1 trace wiring", () => {
-  it("writes run Ã¢â€ â€™ step Ã¢â€ â€™ model_attempt Ã¢â€ â€™ tool_call spans under one trace", async () => {
+  it("writes run → step → model_attempt → tool_call spans under one trace", async () => {
     const observations: TraceObservation[] = [];
     const store = createTraceStore({
       sink: {

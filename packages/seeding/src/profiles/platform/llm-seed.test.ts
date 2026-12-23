@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LlmSeedStore } from "../../../../server/src/domains/llm/seed-store";
+import type { LlmSeedStore } from "../../../../server/src/domains/llm";
 import { LLM_SEED_PROVIDERS, type llmSeedPolicy, seedLlmRecords } from "./llm-seed";
 
 /**

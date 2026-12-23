@@ -126,6 +126,17 @@ export interface LlmEffectivePolicy {
   platform: ResolvedPathPolicy;
   byok: ResolvedPathPolicy;
   override: LlmOverrideState;
+  /**
+   * Org policy: when the org has eligible BYOK credentials, may the platform-funded path be used
+   * as a fallback (default fallback and call-time key fallback)? A tenant with NO eligible BYOK
+   * credentials always uses the platform-funded trial path when platform funding is enabled —
+   * `allowPlatformFallback` only governs the BYOK-already-configured case (RFC §8, §13.1).
+   */
+  allowPlatformFallback: boolean;
+  /** Active override `funding_override`, if any (`tenant` disables platform; `platform` forces it). */
+  fundingOverride: LlmFunding | null;
+  /** True when an active platform override forces the platform-funded path (`funding_override: "platform"`). */
+  platformForced: boolean;
 }
 
 function modelKey(model: LlmModelRef): string {
@@ -156,6 +167,15 @@ export function modelRefsEqual(
   if (!a || !b || a.length !== b.length) return false;
   const keys = new Set(a.map(modelKey));
   return b.every((entry) => keys.has(modelKey(entry)));
+}
+
+/**
+ * A curated override list is one that actually curates. `null` (and an empty array) means "no
+ * curated list set" — the platform default applies — so a limits/expiry-only override never drops
+ * the platform allowlist (review finding S3/P1-1).
+ */
+function curatedList<T>(list: readonly T[] | null | undefined): readonly T[] | null {
+  return Array.isArray(list) && list.length > 0 ? list : null;
 }
 
 /**
@@ -243,33 +263,57 @@ function platformPreferredCredentialIds(
   const platform = platformPolicyOf(ctx);
   const ids: string[] = [];
   if (platform.defaultCredentialId) ids.push(platform.defaultCredentialId);
-  if (override.active && ctx.platformOrgPolicy?.credentialIds) {
-    ids.push(...ctx.platformOrgPolicy.credentialIds);
+  const overrideIds = override.active ? curatedList(ctx.platformOrgPolicy?.credentialIds) : null;
+  if (overrideIds) {
+    ids.push(...overrideIds);
   }
   return ids;
 }
 
+/** Per-provider default credentials in deterministic order (provider name, then provider id). */
+function perProviderDefaultCredentialIds(ctx: LlmPolicyContext): string[] {
+  const org = orgPolicyOf(ctx);
+  const providerOrder = new Map(
+    [...ctx.providers]
+      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+      .map((provider, index) => [provider.id, index]),
+  );
+  return Object.entries(org.defaultCredentialPerProvider)
+    .sort(([a], [b]) => {
+      const byOrder =
+        (providerOrder.get(a) ?? Number.MAX_SAFE_INTEGER) -
+        (providerOrder.get(b) ?? Number.MAX_SAFE_INTEGER);
+      return byOrder !== 0 ? byOrder : a.localeCompare(b);
+    })
+    .map(([, credentialId]) => credentialId);
+}
+
+/** Scoped → member → org → per-provider credential defaults (BYOK; all are org tenant credentials). */
 function byokPreferredCredentialIds(ctx: LlmPolicyContext): string[] {
   const org = orgPolicyOf(ctx);
+  const agent = agentOverrideOf(ctx);
+  const channel = channelOverrideOf(ctx);
   const ids: string[] = [];
+  if (agent?.defaultCredentialId) ids.push(agent.defaultCredentialId);
+  if (channel?.defaultCredentialId) ids.push(channel.defaultCredentialId);
   if (ctx.memberPolicy?.defaultCredentialId) ids.push(ctx.memberPolicy.defaultCredentialId);
   if (org.defaultCredentialId) ids.push(org.defaultCredentialId);
+  ids.push(...perProviderDefaultCredentialIds(ctx));
   return ids;
 }
 
 function platformPool(ctx: LlmPolicyContext, override: LlmOverrideState): LlmCredentialCandidate[] {
   const providers = providerMap(ctx);
   const platform = platformPolicyOf(ctx);
-  const overrideCredentialIds =
-    override.active && ctx.platformOrgPolicy?.credentialIds
-      ? new Set(ctx.platformOrgPolicy.credentialIds)
-      : null;
+  const curatedCredentialIds = override.active
+    ? curatedList(ctx.platformOrgPolicy?.credentialIds)
+    : null;
+  const overrideCredentialIds = curatedCredentialIds ? new Set(curatedCredentialIds) : null;
   // An active override's provider allowlist replaces the platform default for this org (it may
-  // grant a provider the default does not offer); without one the platform list applies.
+  // grant a provider the default does not offer); without a curated list the platform default applies.
   const providerAllowlist =
-    override.active && ctx.platformOrgPolicy?.allowedProviders
-      ? ctx.platformOrgPolicy.allowedProviders
-      : platform.allowedProviders;
+    (override.active ? curatedList(ctx.platformOrgPolicy?.allowedProviders) : null) ??
+    platform.allowedProviders;
   const allowedProviders = providerAllowlist ? new Set(providerAllowlist) : null;
   const records = ctx.credentials.filter((credential) => {
     if (credential.funding !== "platform") return false;
@@ -319,11 +363,11 @@ function policyAllowlistLayers(
   const layers: (readonly LlmModelRef[] | null)[] = [];
   if (path === "platform") {
     // An active override's curated allowlist replaces the platform default for this org, so it can
-    // grant an extra model; without one the platform default allowlist applies.
+    // grant an extra model; without a non-empty curated list the platform default allowlist applies
+    // (a limits/expiry-only override stores allowed_models = null and must NOT drop the platform list).
     layers.push(
-      override.active && ctx.platformOrgPolicy?.allowedModels !== undefined
-        ? ctx.platformOrgPolicy.allowedModels
-        : platform.allowedModels,
+      (override.active ? curatedList(ctx.platformOrgPolicy?.allowedModels) : null) ??
+        platform.allowedModels,
     );
   }
   layers.push(org.allowedModels);
@@ -384,22 +428,44 @@ function availableModelsForPool(
   return models;
 }
 
+/**
+ * The "key default" candidates: the path's default credentials in preference order — the global
+ * default credential (platform policy / member / org) first, then the scoped agent/channel default,
+ * then per-provider defaults (`org.defaultCredentialPerProvider`, sorted by provider name/id) for
+ * BYOK. If none of the preferred ids is in the pool, the first ordered pool credential is the
+ * default key. Each of these credentials' `defaultModel` is a "credential" default candidate.
+ */
+function defaultCredentialsForPath(
+  ctx: LlmPolicyContext,
+  path: LlmFunding,
+  override: LlmOverrideState,
+  pool: readonly LlmCredentialCandidate[],
+): LlmCredentialCandidate[] {
+  if (pool.length === 0) return [];
+  const preferred =
+    path === "platform"
+      ? platformPreferredCredentialIds(ctx, override)
+      : byokPreferredCredentialIds(ctx);
+  const ordered: LlmCredentialCandidate[] = [];
+  const seen = new Set<string>();
+  for (const id of preferred) {
+    const found = pool.find((candidate) => candidate.credential.id === id);
+    if (found && !seen.has(found.credential.id)) {
+      ordered.push(found);
+      seen.add(found.credential.id);
+    }
+  }
+  if (ordered.length === 0 && pool[0]) ordered.push(pool[0]);
+  return ordered;
+}
+
 function defaultCredentialForPath(
   ctx: LlmPolicyContext,
   path: LlmFunding,
   override: LlmOverrideState,
   pool: readonly LlmCredentialCandidate[],
 ): LlmCredentialCandidate | null {
-  if (pool.length === 0) return null;
-  const preferred =
-    path === "platform"
-      ? platformPreferredCredentialIds(ctx, override)
-      : byokPreferredCredentialIds(ctx);
-  for (const id of preferred) {
-    const found = pool.find((candidate) => candidate.credential.id === id);
-    if (found) return found;
-  }
-  return pool[0] ?? null;
+  return defaultCredentialsForPath(ctx, path, override, pool)[0] ?? null;
 }
 
 function defaultCandidatesForPath(
@@ -417,17 +483,19 @@ function defaultCandidatesForPath(
   const push = (model: LlmModelRef | null | undefined, source: string) => {
     if (model) candidates.push({ model, source });
   };
-  const defaultCredential = defaultCredentialForPath(ctx, path, override, pool);
-  // "key default" first: the path's default credential may name a default model of its own.
-  push(defaultCredential?.credential.defaultModel, "credential");
+  // "key default" first: the path's default credential(s) may name a default model of their own.
+  // Per-provider defaults (`org.defaultCredentialPerProvider`) are part of this ordering.
+  for (const defaultCredential of defaultCredentialsForPath(ctx, path, override, pool)) {
+    push(defaultCredential.credential.defaultModel, "credential");
+  }
+  push(agent?.defaultModel, "agent_type");
+  push(channel?.defaultModel, "channel");
   if (path === "platform") {
-    push(agent?.defaultModel ?? channel?.defaultModel, "agent_type");
     push(member?.defaultModel, "member");
     push(org.defaultModel, "org");
     if (override.active) push(ctx.platformOrgPolicy?.defaultModel, "platform_override");
     push(platform.defaultModel, "platform");
   } else {
-    push(agent?.defaultModel ?? channel?.defaultModel, "agent_type");
     push(member?.defaultModel, "member");
     push(org.defaultModel, "org");
   }
@@ -590,6 +658,7 @@ function resolvePath(
 /** Resolve both funding paths for one org/user/agent-type/channel at a point in time. */
 export function resolveEffectivePolicy(ctx: LlmPolicyContext): LlmEffectivePolicy {
   const override = resolveOverrideState(ctx.platformOrgPolicy, ctx.now);
+  const fundingOverride = override.active ? (ctx.platformOrgPolicy?.fundingOverride ?? null) : null;
   return {
     orgId: ctx.orgId,
     userId: ctx.userId,
@@ -598,6 +667,9 @@ export function resolveEffectivePolicy(ctx: LlmPolicyContext): LlmEffectivePolic
     platform: resolvePath(ctx, "platform", override),
     byok: resolvePath(ctx, "tenant", override),
     override,
+    allowPlatformFallback: orgPolicyOf(ctx).allowPlatformFallback,
+    fundingOverride,
+    platformForced: fundingOverride === "platform",
   };
 }
 
@@ -620,13 +692,15 @@ export function modelWouldNeedExpiredOverride(
   ctx: LlmPolicyContext,
   model: LlmModelRef,
 ): "LLM_OVERRIDE_EXPIRED" | "LLM_TRIAL_EXPIRED" | null {
-  const state = resolveOverrideState(ctx.platformOrgPolicy, ctx.now);
+  const overrideRecord = ctx.platformOrgPolicy;
+  if (!overrideRecord) return null;
+  const state = resolveOverrideState(overrideRecord, ctx.now);
   if (state.state !== "expired" && state.state !== "trial_expired") return null;
   // Only a model the expired grant allowed and the current defaults do NOT allow needs the expiry code.
   const current = resolvePathPolicy(ctx, "platform");
   if (current.allowedModels.some((entry) => modelRefEquals(entry, model))) return null;
   const activeOverride: PlatformOrgPolicyRecord = {
-    ...(ctx.platformOrgPolicy as PlatformOrgPolicyRecord),
+    ...overrideRecord,
     expiresAt: null,
     trialEnd: null,
   };

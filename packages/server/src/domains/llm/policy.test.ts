@@ -676,3 +676,115 @@ describe("small helpers", () => {
     expect(last4Of("short")).toBeNull();
   });
 });
+
+describe("platform-org override allowlists and funding flags (review P1-1/P1-4)", () => {
+  const gptA = ref("prov-openai", "gpt-a");
+  const claudeA = ref("prov-anthropic", "claude-a");
+  const bothPlatformCreds = [
+    platformCredential(),
+    credential({
+      id: "cred-plat-anthropic",
+      providerId: "prov-anthropic",
+      label: "Platform Anthropic",
+    }),
+  ];
+
+  it("a limits-only override (allowed_models = null) keeps the platform allowlist instead of dropping it", () => {
+    const ctx = baseContext({
+      platformPolicy: platformPolicy({ defaultModel: gptA, allowedModels: [gptA, claudeA] }),
+      platformOrgPolicy: platformOrgPolicy({ limits: { monthlyTokens: 1000 } }),
+      credentials: bothPlatformCreds,
+    });
+    const policy = resolveEffectivePolicy(ctx);
+    expect(policy.override.active).toBe(true);
+    // Before the fix, null replaced the platform layer and every platform model was dropped.
+    expect(modelRefsEqual(policy.platform.allowedModels, [gptA, claudeA])).toBe(true);
+    expect(policy.platform.defaultModel).toEqual(gptA);
+  });
+
+  it("an active override's non-empty curated list can add a model", () => {
+    const ctx = baseContext({
+      platformPolicy: platformPolicy({
+        defaultModel: gptA,
+        allowedModels: [gptA],
+        limitDefaults: { monthlyTokens: 5000 },
+        hardCaps: { monthlyTokens: 50_000 },
+      }),
+      platformOrgPolicy: platformOrgPolicy({ allowedModels: [gptA, claudeA] }),
+      credentials: bothPlatformCreds,
+    });
+    expect(
+      modelRefsEqual(resolveEffectivePolicy(ctx).platform.allowedModels, [gptA, claudeA]),
+    ).toBe(true);
+  });
+
+  it("treats an empty curated list as unset (no curation), matching explicit-null clear semantics", () => {
+    const ctx = baseContext({
+      platformPolicy: platformPolicy({ defaultModel: gptA, allowedModels: [gptA, claudeA] }),
+      platformOrgPolicy: platformOrgPolicy({
+        allowedModels: [],
+        allowedProviders: [],
+        credentialIds: [],
+      }),
+      credentials: bothPlatformCreds,
+    });
+    const policy = resolveEffectivePolicy(ctx);
+    expect(modelRefsEqual(policy.platform.allowedModels, [gptA, claudeA])).toBe(true);
+    expect(policy.platform.credentials.map((entry) => entry.credential.id).sort()).toEqual([
+      "cred-plat-anthropic",
+      "cred-plat-openai",
+    ]);
+  });
+
+  it("expiry restores platform defaults (the expired override's allowlist/default/limits disappear)", () => {
+    const ctx = baseContext({
+      platformPolicy: platformPolicy({
+        defaultModel: gptA,
+        allowedModels: [gptA],
+        limitDefaults: { monthlyTokens: 5000 },
+        hardCaps: { monthlyTokens: 50_000 },
+      }),
+      platformOrgPolicy: platformOrgPolicy({
+        allowedModels: [gptA, claudeA],
+        defaultModel: claudeA,
+        limits: { monthlyTokens: 10 },
+        expiresAt: new Date(NOW.getTime() - 1000),
+      }),
+      credentials: bothPlatformCreds,
+    });
+    const policy = resolveEffectivePolicy(ctx);
+    expect(policy.override.state).toBe("expired");
+    expect(modelRefsEqual(policy.platform.allowedModels, [gptA])).toBe(true);
+    expect(policy.platform.defaultModel).toEqual(gptA);
+    expect(policy.platform.limits.org.monthlyTokens).toBe(5000);
+  });
+
+  it("exposes allowPlatformFallback, fundingOverride and platformForced on the effective policy", () => {
+    const plain = resolveEffectivePolicy(baseContext());
+    expect(plain.allowPlatformFallback).toBe(false);
+    expect(plain.fundingOverride).toBeNull();
+    expect(plain.platformForced).toBe(false);
+
+    const fallbackOn = resolveEffectivePolicy(
+      baseContext({ orgPolicy: orgPolicy({ allowPlatformFallback: true }) }),
+    );
+    expect(fallbackOn.allowPlatformFallback).toBe(true);
+
+    const forced = resolveEffectivePolicy(
+      baseContext({ platformOrgPolicy: platformOrgPolicy({ fundingOverride: "platform" }) }),
+    );
+    expect(forced.platformForced).toBe(true);
+    expect(forced.fundingOverride).toBe("platform");
+    expect(forced.platform.available).toBe(true);
+
+    // A disabled override is inactive: its funding_override does not force platform.
+    const disabled = resolveEffectivePolicy(
+      baseContext({
+        platformOrgPolicy: platformOrgPolicy({ fundingOverride: "platform", enabled: false }),
+      }),
+    );
+    expect(disabled.platformForced).toBe(false);
+    expect(disabled.fundingOverride).toBeNull();
+    expect(disabled.platform.available).toBe(false);
+  });
+});

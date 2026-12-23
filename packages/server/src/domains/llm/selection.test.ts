@@ -168,18 +168,86 @@ describe("default run selection", () => {
     expect(result.defaultCredentialId).toBe("cred-byok-b");
   });
 
-  it("uses the platform default when BYOK credentials exist but no BYOK default is configured", async () => {
-    const { selection } = selectionWith({
+  it("requires allowPlatformFallback to use the platform default when BYOK exists but has no valid default", async () => {
+    const seed = {
       orgPolicy: orgPolicy({ allowedModels: [gptA, gptB] }),
       credentials: [
         ...PLATFORM_CREDS,
         byokCredential({ id: "cred-byok-a", providerId: "prov-openai" }),
       ],
+    };
+    const off = selectionWith(seed);
+    // The old behavior silently fell through to platform; fallback is now opt-in (never silent).
+    expect(await codeOf(off.selection.resolveRunSelection({ orgId: "org-1" }))).toBe(
+      "LLM_PLATFORM_FALLBACK_DISABLED",
+    );
+    const on = selectionWith({
+      ...seed,
+      orgPolicy: orgPolicy({ allowedModels: [gptA, gptB], allowPlatformFallback: true }),
     });
-    const result = await selection.resolveRunSelection({ orgId: "org-1" });
+    const result = await on.selection.resolveRunSelection({ orgId: "org-1" });
     expect(result.path).toBe("platform");
     expect(result.model).toEqual(gptA);
     expect(result.funding).toBe("platform");
+  });
+
+  it("honors fundingOverride platform (forces platform even with a valid BYOK default) and tenant (disables platform)", async () => {
+    const seed = {
+      orgPolicy: orgPolicy({ defaultModel: gptA, allowedModels: [gptA, gptB] }),
+      credentials: [
+        ...PLATFORM_CREDS,
+        byokCredential({ id: "cred-byok-a", providerId: "prov-openai" }),
+      ],
+    };
+    // Without an override the valid BYOK default runs on BYOK.
+    const plain = await selectionWith(seed).selection.resolveRunSelection({ orgId: "org-1" });
+    expect(plain.path).toBe("byok");
+    expect(plain.model).toEqual(gptA);
+
+    const forced = selectionWith({
+      ...seed,
+      platformOrgPolicy: platformOrgPolicy({ fundingOverride: "platform" }),
+    });
+    const forcedRun = await forced.selection.resolveRunSelection({ orgId: "org-1" });
+    expect(forcedRun.path).toBe("platform");
+    expect(forcedRun.funding).toBe("platform");
+    expect(forcedRun.model).toEqual(gptA);
+    // An explicit BYOK credential choice cannot override a platform-forcing override.
+    expect(
+      await codeOf(
+        forced.selection.resolveRunSelection({
+          orgId: "org-1",
+          model: gptA,
+          credentialId: "cred-byok-a",
+        }),
+      ),
+    ).toBe("LLM_INVALID_SELECTION");
+    // Composer shows only platform models while platform is forced.
+    const forcedComposer = await forced.selection.getComposerEligibility({ orgId: "org-1" });
+    expect(forcedComposer.models.map((entry) => entry.model)).toEqual([gptA, gptB]);
+    for (const entry of forcedComposer.models) expect(entry.funding).toEqual(["platform"]);
+    expect(forcedComposer.defaultModel).toEqual(gptA);
+    expect(forcedComposer.fundingPreference).toBe("platform");
+
+    // fundingOverride "tenant" disables the platform path; BYOK still runs.
+    const tenant = selectionWith({
+      ...seed,
+      orgPolicy: orgPolicy({ defaultModel: gptB, allowedModels: [gptA, gptB] }),
+      platformOrgPolicy: platformOrgPolicy({ fundingOverride: "tenant" }),
+    });
+    const tenantRun = await tenant.selection.resolveRunSelection({ orgId: "org-1" });
+    expect(tenantRun.path).toBe("byok");
+    expect(tenantRun.model).toEqual(gptB);
+    expect(
+      await codeOf(tenant.selection.resolveRunSelection({ orgId: "org-1", model: claudeA })),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+    // An org with no BYOK gets the typed platform-disabled error.
+    const noByok = selectionWith({
+      platformOrgPolicy: platformOrgPolicy({ fundingOverride: "tenant" }),
+    });
+    expect(await codeOf(noByok.selection.resolveRunSelection({ orgId: "org-1" }))).toBe(
+      "LLM_PLATFORM_FUNDING_DISABLED",
+    );
   });
 
   it("fails with LLM_MODEL_NOT_ALLOWED when the BYOK default is outside the effective allowlist — no platform fallback", async () => {
@@ -211,7 +279,11 @@ describe("default run selection", () => {
 
 describe("explicit model and credential choices", () => {
   const byokSeed = {
-    orgPolicy: orgPolicy({ defaultModel: gptA, allowedModels: [gptA, gptB, claudeA] }),
+    orgPolicy: orgPolicy({
+      defaultModel: gptA,
+      allowedModels: [gptA, gptB, claudeA],
+      allowPlatformFallback: true,
+    }),
     credentials: [
       ...PLATFORM_CREDS,
       byokCredential({ id: "cred-byok-a", providerId: "prov-openai", label: "Org key A" }),
@@ -253,6 +325,135 @@ describe("explicit model and credential choices", () => {
     expect(platform.path).toBe("platform");
     expect(platform.funding).toBe("platform");
     expect(platform.defaultCredentialId).toBe("cred-plat-anthropic");
+  });
+
+  it("rejects a platform-only explicit model with LLM_PLATFORM_FALLBACK_DISABLED when BYOK exists and fallback is off", async () => {
+    const { selection } = selectionWith({
+      orgPolicy: orgPolicy({ allowedModels: [gptA, claudeA] }),
+      credentials: [
+        ...PLATFORM_CREDS,
+        byokCredential({ id: "cred-byok-a", providerId: "prov-openai" }),
+      ],
+    });
+    expect(await codeOf(selection.resolveRunSelection({ orgId: "org-1", model: claudeA }))).toBe(
+      "LLM_PLATFORM_FALLBACK_DISABLED",
+    );
+    // The same request succeeds once fallback is explicitly allowed.
+    const { selection: allowed } = selectionWith({
+      orgPolicy: orgPolicy({ allowedModels: [gptA, claudeA], allowPlatformFallback: true }),
+      credentials: [
+        ...PLATFORM_CREDS,
+        byokCredential({ id: "cred-byok-a", providerId: "prov-openai" }),
+      ],
+    });
+    const routed = await allowed.resolveRunSelection({ orgId: "org-1", model: claudeA });
+    expect(routed.path).toBe("platform");
+    expect(routed.funding).toBe("platform");
+  });
+
+  it("pins the funding path on call-time re-resolution and appends platform fallback candidates for BYOK", async () => {
+    const { selection } = selectionWith({
+      orgPolicy: orgPolicy({ allowedModels: [gptA, gptB], allowPlatformFallback: true }),
+      credentials: [
+        ...PLATFORM_CREDS,
+        byokCredential({ id: "cred-byok-a", providerId: "prov-openai" }),
+      ],
+    });
+    // No BYOK default + fallback allowed → selection picks the platform default gpt-a.
+    const initial = await selection.resolveRunSelection({ orgId: "org-1" });
+    expect(initial.path).toBe("platform");
+    expect(initial.model).toEqual(gptA);
+    expect(initial.funding).toBe("platform");
+    // Call-time re-resolution with the pinned funding keeps platform even though BYOK offers gpt-a.
+    const pinned = await selection.resolveRunSelection({
+      orgId: "org-1",
+      model: initial.model,
+      funding: initial.funding,
+    });
+    expect(pinned.path).toBe("platform");
+    expect(pinned.funding).toBe("platform");
+    expect(pinned.credentials.map((entry) => entry.credential.id)).toEqual(["cred-plat-openai"]);
+    // A BYOK selection with allowPlatformFallback appends platform candidates for the SAME model
+    // after the BYOK candidates, each carrying its own funding for attempt-level accounting.
+    const byok = await selection.resolveRunSelection({
+      orgId: "org-1",
+      model: gptA,
+      funding: "tenant",
+    });
+    expect(byok.path).toBe("byok");
+    expect(byok.credentials.map((entry) => entry.credential.id)).toEqual([
+      "cred-byok-a",
+      "cred-plat-openai",
+    ]);
+    expect(byok.credentials.map((entry) => entry.credential.funding)).toEqual([
+      "tenant",
+      "platform",
+    ]);
+  });
+
+  it("uses a scoped defaultCredentialId (agentType/channel override) and per-provider defaults in the key-default chain", async () => {
+    const credentials = [
+      ...PLATFORM_CREDS,
+      byokCredential({
+        id: "cred-byok-a",
+        providerId: "prov-openai",
+        label: "Org key A",
+        createdAt: new Date(T0.getTime() + 2000),
+      }),
+      byokCredential({
+        id: "cred-byok-b",
+        providerId: "prov-openai",
+        label: "Org key B",
+        defaultModel: gptB,
+        createdAt: new Date(T0.getTime() + 3000),
+      }),
+    ];
+    // Only the per-provider default (cred-b) names a defaultModel → it is the key default.
+    const perProvider = selectionWith({
+      orgPolicy: orgPolicy({
+        defaultModel: gptA,
+        defaultCredentialPerProvider: { "prov-openai": "cred-byok-b" },
+      }),
+      credentials,
+    });
+    const perProviderRun = await perProvider.selection.resolveRunSelection({ orgId: "org-1" });
+    expect(perProviderRun.path).toBe("byok");
+    expect(perProviderRun.model).toEqual(gptB);
+    expect(perProviderRun.modelSource).toBe("credential");
+    expect(perProviderRun.credentials.map((entry) => entry.credential.id)).toEqual([
+      "cred-byok-b",
+      "cred-byok-a",
+    ]);
+
+    // An agent-type override's defaultCredentialId pins cred-b for that agent type only.
+    const scoped = selectionWith({
+      orgPolicy: orgPolicy({
+        defaultModel: gptA,
+        agentTypeOverrides: { site_builder: { defaultCredentialId: "cred-byok-b" } },
+        channelOverrides: { worker: { defaultCredentialId: "cred-byok-b" } },
+      }),
+      credentials,
+    });
+    const scopedRun = await scoped.selection.resolveRunSelection({
+      orgId: "org-1",
+      agentType: "site_builder",
+      channel: "worker",
+    });
+    expect(scopedRun.model).toEqual(gptB);
+    expect(scopedRun.modelSource).toBe("credential");
+    expect(scopedRun.defaultCredentialId).toBe("cred-byok-b");
+    expect(scopedRun.credentials.map((entry) => entry.credential.id)).toEqual([
+      "cred-byok-b",
+      "cred-byok-a",
+    ]);
+    // A different agent type/channel does not consume either scoped default.
+    const plainRun = await scoped.selection.resolveRunSelection({
+      orgId: "org-1",
+      agentType: "other_agent",
+      channel: "other_channel",
+    });
+    expect(plainRun.model).toEqual(gptA);
+    expect(plainRun.modelSource).toBe("org");
   });
 
   it("rejects an explicit model outside the effective set with LLM_MODEL_NOT_ALLOWED (no fallback)", async () => {
@@ -462,6 +663,12 @@ describe("effective policy DTO", () => {
     expect(serialized).not.toContain("vaultPath");
     expect(serialized).not.toContain("apiKey");
     expect(serialized).not.toContain("sk-");
+    // Platform credential ids never cross to a tenant-facing effective-policy DTO (RFC section 6.4).
+    expect(effective.platform.defaultCredentialId).toBeNull();
+    expect(serialized).not.toContain("cred-plat-openai");
+    expect(serialized).not.toContain("cred-plat-anthropic");
+    // The org's own BYOK default credential id is allowed (it is a tenant-owned row).
+    expect(effective.byok.defaultCredentialId).toBe("cred-byok-a");
   });
 });
 
@@ -485,7 +692,13 @@ describe("composer eligibility", () => {
 
   it("lists labelled BYOK credential choices with remaining monthly tokens and never a secret", async () => {
     const { selection } = selectionWith({
-      orgPolicy: orgPolicy({ defaultModel: gptA, allowedModels: [gptA, gptB] }),
+      // allowPlatformFallback=true so gpt-a is labelled with both funding paths; the false case is
+      // covered separately below.
+      orgPolicy: orgPolicy({
+        defaultModel: gptA,
+        allowedModels: [gptA, gptB],
+        allowPlatformFallback: true,
+      }),
       platformOrgPolicy: platformOrgPolicy({ allowedModels: [gptA] }),
       credentials: [
         ...PLATFORM_CREDS,
@@ -579,6 +792,62 @@ describe("composer eligibility", () => {
     });
     expect(eligibility.models.map((entry) => entry.model.modelId)).toEqual(["gpt-a"]);
     expect(eligibility.blocked).toBeNull();
+  });
+
+  it("hides platform models and reports the typed fallback-disabled reason when allowPlatformFallback is false", async () => {
+    const { selection } = selectionWith({
+      orgPolicy: orgPolicy({ allowedModels: [gptA, gptB] }),
+      platformOrgPolicy: platformOrgPolicy({ allowedModels: [gptA] }),
+      credentials: [
+        ...PLATFORM_CREDS,
+        byokCredential({ id: "cred-byok-a", providerId: "prov-openai" }),
+      ],
+    });
+    const eligibility = await selection.getComposerEligibility({ orgId: "org-1" });
+    // BYOK offers gpt-a/gpt-b; platform-only models are hidden because selection cannot pick them.
+    expect(eligibility.models.map((entry) => entry.model)).toEqual([gptA, gptB]);
+    for (const entry of eligibility.models) {
+      expect(entry.funding).toEqual(["tenant"]);
+    }
+    expect(eligibility.blocked).toMatchObject({ code: "LLM_PLATFORM_FALLBACK_DISABLED" });
+    expect(eligibility.defaultModel).toBeNull();
+    expect(eligibility.fundingPreference).toBeNull();
+  });
+
+  it("computes each credential's remaining budget at key scope (path org caps + key cap, not user narrowing)", async () => {
+    const { selection } = selectionWith({
+      orgPolicy: orgPolicy({ defaultModel: gptA, allowedModels: [gptA] }),
+      memberPolicy: memberPolicy({ limits: { monthlyTokens: 500 } }),
+      credentials: [
+        ...PLATFORM_CREDS,
+        byokCredential({
+          id: "cred-byok-a",
+          providerId: "prov-openai",
+          limits: { monthlyTokens: 1000 },
+        }),
+      ],
+      usage: [
+        usageRow({
+          id: "u-key-scope",
+          orgId: "org-1",
+          funding: "tenant",
+          model: "gpt-a",
+          credentialId: "cred-byok-a",
+          providerId: "prov-openai",
+          tokensIn: 200,
+          tokensOut: 100,
+          tokensTotal: 300,
+          period: "2026-12",
+        }),
+      ],
+    });
+    const eligibility = await selection.getComposerEligibility({
+      orgId: "org-1",
+      userId: "user-1",
+    });
+    const gptAModel = eligibility.models.find((entry) => modelRefEquals(entry.model, gptA));
+    // key cap 1000 - key spend 300 = 700; the member's 500 cap narrows run admission, not the key budget.
+    expect(gptAModel?.credentialChoices[0]?.remainingMonthlyTokens).toBe(700);
   });
 
   it("reports a blocked composer state with a typed reason when nothing is eligible", async () => {

@@ -1,6 +1,7 @@
-import type { LlmProviderKind } from "@noname/contracts";
-import { llmError } from "./errors";
-import type { FetchedModelInput } from "./ports";
+import type { LlmProviderKind, LlmScope } from "@noname/contracts";
+import { llmError } from "../errors";
+import type { FetchedModelInput, LlmProviderEndpointPort, ProviderModelListing } from "../ports";
+import { assertProviderBaseUrlAllowed } from "../provider-url";
 
 /**
  * The server-side provider endpoint client: list models for a provider row + key (RFC §10: "test
@@ -10,6 +11,10 @@ import type { FetchedModelInput } from "./ports";
  * - `openai_compatible`: `GET {base_url}/models`, `Authorization: Bearer <key>`; rows have `id`.
  * - `anthropic`: `GET {base_url ?? https://api.anthropic.com}/v1/models`, `x-api-key` +
  *   `anthropic-version: 2023-06-01`; rows have `id` and `display_name`.
+ *
+ * SSRF: the base URL is validated again at fetch time (`assertProviderBaseUrlAllowed`) and every
+ * request uses `redirect: "manual"` — a redirect is reported as an endpoint failure and never
+ * followed, so a response cannot send the server-side call to an internal address.
  */
 
 export const ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com";
@@ -20,15 +25,13 @@ export type ProviderFetch = (input: RequestInfo | URL, init?: RequestInit) => Pr
 
 export interface ProviderEndpointInput {
   providerId: string;
+  providerScope: LlmScope;
   kind: LlmProviderKind;
   baseUrl: string | null;
   apiKey: string;
 }
 
-export interface ProviderModelListing {
-  models: FetchedModelInput[];
-  latencyMs: number;
-}
+export type { ProviderModelListing };
 
 function modelsUrl(kind: LlmProviderKind, baseUrl: string | null): string {
   if (kind === "openai_compatible") {
@@ -99,13 +102,16 @@ function parseListing(body: unknown): FetchedModelInput[] {
 
 /**
  * List the provider's models (the "test endpoint / fetch models" operation). A rejected key, a
- * non-2xx answer, an unreachable host or a malformed body is a typed failure — never a silent empty
- * list and never a fallback provider.
+ * non-2xx answer, a redirect, an unreachable host or a malformed body is a typed failure — never a
+ * silent empty list and never a fallback provider.
  */
 export async function listProviderModels(
   input: ProviderEndpointInput,
   fetchImpl: ProviderFetch = (request, init) => fetch(request, init),
 ): Promise<ProviderModelListing> {
+  // Re-validate at fetch time: rows written before the create/update SSRF rule (or edited outside
+  // the service) must not become a server-side request to an internal address.
+  assertProviderBaseUrlAllowed(input.kind, input.baseUrl, input.providerScope);
   const url = modelsUrl(input.kind, input.baseUrl);
   const startedAt = Date.now();
   let response: Response;
@@ -113,6 +119,7 @@ export async function listProviderModels(
     response = await fetchImpl(url, {
       method: "GET",
       headers: headersFor(input.kind, input.apiKey),
+      redirect: "manual",
       signal: AbortSignal.timeout(LIST_MODELS_TIMEOUT_MS),
     });
   } catch (cause) {
@@ -121,6 +128,13 @@ export async function listProviderModels(
       "LLM_PROVIDER_ENDPOINT_FAILED",
       "The LLM provider endpoint could not be reached",
       { providerId: input.providerId },
+    );
+  }
+  if (response.status >= 300 && response.status < 400) {
+    throw llmError(
+      "LLM_PROVIDER_ENDPOINT_FAILED",
+      "The LLM provider endpoint answered with a redirect; redirects are not followed",
+      { providerId: input.providerId, status: response.status },
     );
   }
   if (!response.ok) {
@@ -142,4 +156,16 @@ export async function listProviderModels(
   }
   const models = parseListing(body);
   return { models, latencyMs: Math.max(0, Date.now() - startedAt) };
+}
+
+/** The provider-endpoint port implementation injected into the service/composition. */
+export function createProviderEndpointClient(
+  options: { fetch?: ProviderFetch } = {},
+): LlmProviderEndpointPort {
+  const fetchImpl: ProviderFetch = options.fetch ?? ((request, init) => fetch(request, init));
+  return {
+    listModels(input) {
+      return listProviderModels(input, fetchImpl);
+    },
+  };
 }

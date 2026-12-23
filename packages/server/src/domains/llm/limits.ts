@@ -129,6 +129,11 @@ export interface LlmLimitAdmission {
  * against that key's own usage. A user cap is checked against the user's usage. `upcomingTokens`
  * (default 0) lets a caller ask "would this next call still fit?"; the run cap compares the run's
  * tokens so far plus the upcoming estimate against the resolved `runTokens` ceiling.
+ *
+ * Caller contract: when `userId`/`credentialId` is named, the matching `usage.user`/`usage.credential`
+ * counter MUST be supplied (a missing counter is a typed input error — never a skipped cap). The
+ * per-run ceiling is the chosen credential's `runTokens` when a credential is selected (that scope
+ * already includes the org/user/credential minima), else the user/org ceiling.
  */
 export function evaluateLimitAdmission(input: {
   limits: LlmPathLimits;
@@ -142,6 +147,19 @@ export function evaluateLimitAdmission(input: {
 }): LlmLimitAdmission {
   const upcoming = Math.max(0, Math.floor(input.upcomingTokens ?? 0));
   const { limits, usage } = input;
+  if (input.userId && usage.user == null) {
+    throw llmError("LLM_INVALID_SELECTION", "usage.user is required when userId is provided", {
+      field: "usage.user",
+    });
+  }
+  if (input.credentialId && usage.credential == null) {
+    throw llmError(
+      "LLM_INVALID_SELECTION",
+      "usage.credential is required when credentialId is provided",
+      { field: "usage.credential" },
+    );
+  }
+  const runLimit = input.credentialId ? limits.credential.runTokens : limits.user.runTokens;
   const remaining = {
     orgMonthly: monthlyRemaining(limits.org.monthlyTokens, usage.org),
     userMonthly:
@@ -152,10 +170,7 @@ export function evaluateLimitAdmission(input: {
       input.credentialId && usage.credential != null
         ? monthlyRemaining(limits.credential.monthlyTokens, usage.credential)
         : null,
-    run:
-      limits.user.runTokens === null
-        ? null
-        : Math.max(0, limits.user.runTokens - Math.max(0, input.runTokensUsed ?? 0)),
+    run: runLimit === null ? null : Math.max(0, runLimit - Math.max(0, input.runTokensUsed ?? 0)),
   };
 
   const violate = (scope: LlmLimitScope, limit: number, used: number): LlmLimitAdmission => ({
@@ -169,16 +184,15 @@ export function evaluateLimitAdmission(input: {
     return violate("org", orgLimit, usage.org);
   }
   const userLimit = limits.user.monthlyTokens;
-  if (input.userId && usage.user != null && userLimit !== null) {
+  if (input.userId && userLimit !== null && usage.user != null) {
     if (usage.user + upcoming > userLimit) return violate("user", userLimit, usage.user);
   }
   const credentialLimit = limits.credential.monthlyTokens;
-  if (input.credentialId && usage.credential != null && credentialLimit !== null) {
+  if (input.credentialId && credentialLimit !== null && usage.credential != null) {
     if (usage.credential + upcoming > credentialLimit) {
       return violate("credential", credentialLimit, usage.credential);
     }
   }
-  const runLimit = limits.user.runTokens;
   if (runLimit !== null && Math.max(0, input.runTokensUsed ?? 0) + upcoming > runLimit) {
     return violate("run", runLimit, Math.max(0, input.runTokensUsed ?? 0));
   }

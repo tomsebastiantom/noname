@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isLlmError } from "./errors";
-import type { LlmFetch } from "./ports";
+import { isLlmError } from "../errors";
+import type { LlmFetch } from "../ports";
 import {
   createLlmVaultFromEnv,
   createMemoryVault,

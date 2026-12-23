@@ -20,8 +20,8 @@ import {
 import {
   createAiSdkTransport,
   createModelGateway,
+  type LlmAgentRunSelectionResolver,
   type ModelCredentialResolver,
-  type ModelReference,
 } from "../domains/llm";
 import {
   budgetReservations,
@@ -50,17 +50,7 @@ function envPositive(env: NodeJS.ProcessEnv, key: string, fallback: number): num
 export interface AgentLlmRuntime {
   /** The `llm` credential-resolver port (selection + Vault); the gateway is built here with agent retry knobs. */
   credentialResolver: ModelCredentialResolver;
-  resolveRunSelection(input: {
-    orgId: string;
-    agentType: string | null;
-    requestedModel?: ModelReference | null;
-    requestedCredentialId?: string | null;
-  }): Promise<{
-    model: ModelReference;
-    fallbackModels?: readonly ModelReference[];
-    credentialId?: string | null;
-    funding?: "platform" | "tenant";
-  }>;
+  resolveRunSelection: LlmAgentRunSelectionResolver;
 }
 
 export interface AgentExecutorCompositionDeps {

@@ -3,8 +3,9 @@ import {
   createPostgresLlmSeedStore,
   type LlmSeedPolicyWrite,
   type LlmSeedStore,
-} from "../../../../server/src/domains/llm/seed-store";
+} from "../../../../server/src/domains/llm";
 import { createDatabase } from "../../../../server/src/drizzle";
+import { noteSwallowed } from "../../../../server/src/platform/swallowed";
 
 /**
  * LLM seed records (LLM RFC plan v3 §L1; owner decision (a): no env fallback).
@@ -151,6 +152,11 @@ export async function seedLlmRecordsFromEnv(
     return await seedLlmRecords(createPostgresLlmSeedStore(db));
   } finally {
     const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
-    await client?.end?.().catch(() => undefined);
+    try {
+      await client?.end?.();
+    } catch (cause) {
+      // Observable pool-close failure; the seed result is already computed.
+      noteSwallowed("seeding.llm-seed#pool-close", cause);
+    }
   }
 }

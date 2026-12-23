@@ -44,7 +44,7 @@ import { monthlyUsageByScope, usagePeriodOf } from "./usage";
 
 /**
  * Selection: defaults, effective models, ordered credential fallback candidates and composer
- * eligibility (RFC Â§6.1, Â§6.2, Â§6.4). Built on the pure `policy.ts` resolution.
+ * eligibility (RFC §6.1, §6.2, §6.4). Built on the pure `policy.ts` resolution.
  *
  * Invariants:
  * - A default or explicit choice outside the effective allowlist is a typed error
@@ -75,6 +75,9 @@ export interface LlmRunSelectionInput extends LlmScopeInput {
 
 export interface LlmRunSelection {
   orgId: string;
+  userId: string | null;
+  agentType: string | null;
+  channel: string | null;
   model: LlmModelRef;
   modelSource: string | null;
   funding: LlmFunding;
@@ -89,6 +92,82 @@ export interface LlmRunSelection {
   policy: LlmEffectivePolicy;
   override: LlmOverrideState;
   alert: { notify: boolean; percentUsed: number | null; thresholdPercent: number | null };
+}
+
+/**
+ * Adapter shape consumed by the agent executor / agent-eval: the structured model reference, the
+ * pinned funding path, the explicit BYOK credential (if any) and the policy context to forward to
+ * the gateway's credential resolver on every call (S4: call-time re-resolution must use the same
+ * path/context as the selection, while still re-checking credential state and allowlists).
+ */
+export interface LlmAgentRunSelectionInput {
+  orgId: string;
+  agentType: string | null;
+  userId?: string | null;
+  requestedModel?: LlmModelRef | null;
+  requestedCredentialId?: string | null;
+}
+
+export interface LlmAgentRunSelection {
+  model: LlmModelRef;
+  fallbackModels?: readonly LlmModelRef[];
+  credentialId?: string | null;
+  /** Pinned funding path from selection (forwarded to the gateway's call-time re-resolution). */
+  funding?: LlmFunding;
+  userId?: string | null;
+  agentType?: string | null;
+  channel?: string | null;
+}
+
+export type LlmAgentRunSelectionResolver = (
+  input: LlmAgentRunSelectionInput,
+) => Promise<LlmAgentRunSelection>;
+
+/** Build the executor-facing selection resolver with a named channel (worker / agent_eval). */
+export function createAgentRunSelectionResolver(
+  selection: Pick<LlmSelectionService, "resolveRunSelection">,
+  options: { channel: string },
+): LlmAgentRunSelectionResolver {
+  return async (input) => {
+    const resolved = await selection.resolveRunSelection({
+      orgId: input.orgId,
+      agentType: input.agentType,
+      userId: input.userId ?? null,
+      channel: options.channel,
+      ...(input.requestedModel ? { model: input.requestedModel } : {}),
+      ...(input.requestedCredentialId ? { credentialId: input.requestedCredentialId } : {}),
+    });
+    return {
+      model: resolved.model,
+      fallbackModels: [],
+      credentialId: resolved.explicitCredentialId,
+      funding: resolved.funding,
+      userId: resolved.userId,
+      agentType: resolved.agentType,
+      channel: resolved.channel,
+    };
+  };
+}
+
+/**
+ * Is the platform-funded path usable for selection/composer under the org's fallback policy?
+ * - No eligible BYOK credentials → yes when platform funding is enabled (normal trial path).
+ * - BYOK present → only when the org allows platform fallback or an active override forces platform.
+ */
+function canUsePlatformPath(policy: LlmEffectivePolicy): boolean {
+  if (!policy.platform.available) return false;
+  if (!policy.byok.available) return true;
+  return policy.allowPlatformFallback || policy.platformForced;
+}
+
+function platformFallbackDisabledError(model: LlmModelRef | null): LlmError {
+  return llmError(
+    "LLM_PLATFORM_FALLBACK_DISABLED",
+    model
+      ? `Platform-funded fallback is disabled for this organization (allowPlatformFallback=false); model ${model.modelId} is only offered by platform funding`
+      : "Platform-funded fallback is disabled for this organization (allowPlatformFallback=false)",
+    { ...(model ? { model } : {}), funding: "platform" },
+  );
 }
 
 function pathFunding(path: PathKey): LlmFunding {
@@ -165,12 +244,16 @@ export interface LlmDefaultChoice {
 }
 
 /**
- * Which path runs by default and which model it uses (RFC Â§6.2):
+ * Which path runs by default and which model it uses (RFC section 6.2 and section 8).
  *
- * - A tenant with eligible BYOK credentials and a valid BYOK default (`key â†’ member/org`) uses BYOK.
- * - Its default is never silently replaced: an invalid BYOK default is a typed error.
- * - Without a BYOK default, the platform-funded default chain (`key â†’ agent/member/org â†’ override â†’
- *   platform`) applies when platform funding is available.
+ * - No eligible BYOK credentials: the platform-funded trial path is the normal path when platform
+ *   funding is enabled, independent of `allowPlatformFallback` (RFC section 13.1).
+ * - An active platform-org override `funding_override: "platform"` forces the platform path.
+ * - Org with eligible BYOK credentials: BYOK is preferred when a valid BYOK default resolves. If the
+ *   BYOK default is invalid or missing (or BYOK fails at call time):
+ *   - `allowPlatformFallback === true` and platform available: fall back to the platform default chain;
+ *   - otherwise a clear typed error (`LLM_PLATFORM_FALLBACK_DISABLED` when platform could serve,
+ *     else the BYOK default issue / `LLM_NO_DEFAULT_MODEL`) — never silently use the platform path.
  * - With neither path available the blocked reason is the typed policy reason.
  */
 export function chooseDefault(policy: LlmEffectivePolicy): LlmDefaultChoice {
@@ -208,18 +291,52 @@ export function chooseDefault(policy: LlmEffectivePolicy): LlmDefaultChoice {
     };
   };
 
+  const byokIssueChoice = (): LlmDefaultChoice => {
+    const issue = policy.byok.defaultIssue!;
+    return {
+      path: "byok",
+      model: null,
+      modelSource: null,
+      issue,
+      blocked: { code: issue.code, message: issue.message },
+    };
+  };
+
+  const fallbackToPlatform = (): LlmDefaultChoice => {
+    if (policy.platform.available) return tryPlatform();
+    if (policy.byok.defaultIssue) return byokIssueChoice();
+    return {
+      path: null,
+      model: null,
+      modelSource: null,
+      issue: null,
+      blocked: {
+        code: "LLM_NO_DEFAULT_MODEL",
+        message: "No BYOK default model is configured and platform-funded fallback is unavailable",
+      },
+    };
+  };
+
+  // An active override that forces platform funding wins even when BYOK credentials exist.
+  if (policy.platformForced) {
+    if (policy.platform.available) return tryPlatform();
+    return {
+      path: null,
+      model: null,
+      modelSource: null,
+      issue: null,
+      blocked: {
+        code: policy.platform.unavailableCode ?? "LLM_NO_ELIGIBLE_CREDENTIAL",
+        message:
+          policy.platform.unavailableReason ??
+          "Platform funding is forced for this organization but no platform credential is available",
+      },
+    };
+  }
+
   if (policy.byok.available) {
     if (policy.byok.defaultIssue) {
-      return {
-        path: "byok",
-        model: null,
-        modelSource: null,
-        issue: policy.byok.defaultIssue,
-        blocked: {
-          code: policy.byok.defaultIssue.code,
-          message: policy.byok.defaultIssue.message,
-        },
-      };
+      return policy.allowPlatformFallback ? fallbackToPlatform() : byokIssueChoice();
     }
     if (policy.byok.defaultModel) {
       return {
@@ -230,9 +347,21 @@ export function chooseDefault(policy: LlmEffectivePolicy): LlmDefaultChoice {
         blocked: null,
       };
     }
-    // BYOK credentials exist but no default is configured anywhere: the platform default may run
-    // instead (its default chain includes the org/member defaults) when platform funding is available.
-    if (policy.platform.available) return tryPlatform();
+    // BYOK credentials exist but no default is configured anywhere.
+    if (policy.allowPlatformFallback) return fallbackToPlatform();
+    if (policy.platform.available) {
+      return {
+        path: null,
+        model: null,
+        modelSource: null,
+        issue: null,
+        blocked: {
+          code: "LLM_PLATFORM_FALLBACK_DISABLED",
+          message:
+            "No BYOK default model is configured and platform fallback is disabled (org policy allowPlatformFallback=false)",
+        },
+      };
+    }
     return {
       path: null,
       model: null,
@@ -278,6 +407,8 @@ function orderCandidatesForModel(
   const org = orgPolicyOf(ctx);
   const platform = platformPolicyOf(ctx);
   const override = resolveOverrideState(ctx.platformOrgPolicy, ctx.now);
+  const agent = ctx.agentType ? org.agentTypeOverrides[ctx.agentType] : undefined;
+  const channel = ctx.channel ? org.channelOverrides[ctx.channel] : undefined;
   const preferredIds: string[] = [];
   if (explicitCredentialId) preferredIds.push(explicitCredentialId);
   if (path === "platform") {
@@ -286,6 +417,8 @@ function orderCandidatesForModel(
       preferredIds.push(...ctx.platformOrgPolicy.credentialIds);
     }
   } else {
+    if (agent?.defaultCredentialId) preferredIds.push(agent.defaultCredentialId);
+    if (channel?.defaultCredentialId) preferredIds.push(channel.defaultCredentialId);
     if (ctx.memberPolicy?.defaultCredentialId)
       preferredIds.push(ctx.memberPolicy.defaultCredentialId);
     if (org.defaultCredentialId) preferredIds.push(org.defaultCredentialId);
@@ -380,7 +513,6 @@ function explicitCandidate(
     path: PathKey;
     model: LlmModelRef;
     credentialId: string;
-    allowPlatformCredentialId?: boolean;
   },
 ): LlmCredentialCandidate {
   const record = ctx.credentials.find((entry) => entry.id === input.credentialId);
@@ -388,7 +520,8 @@ function explicitCandidate(
     !record ||
     !candidateVisibleToOrg(record, ctx.orgId) ||
     pathOfFunding(record.funding) !== input.path ||
-    (input.path === "platform" && !input.allowPlatformCredentialId)
+    // Platform credentials are routed internally, never named by a caller.
+    input.path === "platform"
   ) {
     throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The selected LLM credential was not found", {
       credentialId: input.credentialId,
@@ -409,18 +542,6 @@ function explicitCandidate(
   }
   const pathPolicy = pathPolicyOf(policy, input.path);
   if (!pathPolicy.allowedModels.some((entry) => modelRefEquals(entry, input.model))) {
-    if (input.path === "platform") {
-      const expiredCode = modelWouldNeedExpiredOverride(ctx, input.model);
-      if (expiredCode) {
-        throw llmError(
-          expiredCode,
-          expiredCode === "LLM_OVERRIDE_EXPIRED"
-            ? `The platform override that allowed ${input.model.modelId} has expired`
-            : `The trial that allowed ${input.model.modelId} has expired`,
-          { model: input.model },
-        );
-      }
-    }
     throw modelNotAllowedError(input.model, input.path, { credentialId: record.id });
   }
   if (!credentialAllowlistAllows(record, input.model)) {
@@ -430,22 +551,12 @@ function explicitCandidate(
       { model: input.model, credentialId: record.id },
     );
   }
-  const override = policy.override;
-  if (input.path === "platform" && override.active && ctx.platformOrgPolicy?.credentialIds) {
-    if (!ctx.platformOrgPolicy.credentialIds.includes(record.id)) {
-      throw llmError(
-        "LLM_NO_ELIGIBLE_CREDENTIAL",
-        "The selected platform credential is not assigned to this organization",
-        { credentialId: record.id },
-      );
-    }
-  }
   return { credential: record, provider };
 }
 
 /**
- * Ordered credentials for one model on one path. Explicit BYOK choice â†’ only that credential (no
- * fallback). Otherwise: path default credential â†’ provider default â†’ remaining active credentials
+ * Ordered credentials for one model on one path. Explicit BYOK choice → only that credential (no
+ * fallback). Otherwise: path default credential → provider default → remaining active credentials
  * (a failed/disabled key is skipped only when another configured candidate is eligible).
  */
 export function resolveCredentialCandidatesForModel(
@@ -455,21 +566,17 @@ export function resolveCredentialCandidatesForModel(
     path: PathKey;
     model: LlmModelRef;
     credentialId?: string | null;
-    allowPlatformCredentialId?: boolean;
   },
 ): { candidates: LlmCredentialCandidate[]; explicit: LlmCredentialCandidate | null } {
   const pathPolicy = pathPolicyOf(policy, input.path);
   if (input.credentialId) {
-    // An explicit BYOK choice is validated directly (state â†’ provider â†’ allowlists) so the typed
+    // An explicit BYOK choice is validated directly (state → provider → allowlists) so the typed
     // reason for a revoked/disabled/expired credential or a disabled provider is not masked by the
     // path-level availability code. It is the only candidate: no fallback is used.
     const candidate = explicitCandidate(ctx, policy, {
       path: input.path,
       model: input.model,
       credentialId: input.credentialId,
-      ...(input.allowPlatformCredentialId !== undefined
-        ? { allowPlatformCredentialId: input.allowPlatformCredentialId }
-        : {}),
     });
     return { candidates: [candidate], explicit: candidate };
   }
@@ -511,10 +618,39 @@ export function resolveCredentialCandidatesForModel(
       { model: input.model, funding: pathFunding(input.path) },
     );
   }
-  return {
-    candidates: orderCandidatesForModel(ctx, input.path, matching, input.model, null),
-    explicit: null,
-  };
+  const ordered = orderCandidatesForModel(ctx, input.path, matching, input.model, null);
+  // Call-time BYOK fallback (RFC section 8): when the org allows platform fallback and the platform
+  // path is available, append eligible platform credentials for the SAME model after the BYOK
+  // candidates. The gateway tries them in order and every attempt records its own funding. The
+  // platform allowlists/override/curated credentials are resolved by the platform path policy, so a
+  // platform candidate can never serve a model the platform policy does not allow.
+  if (input.path === "byok" && policy.allowPlatformFallback && policy.platform.available) {
+    const platformMatches = policy.platform.credentials.filter(
+      (candidate) =>
+        candidate.credential.providerId === input.model.providerId &&
+        credentialAllowlistAllows(candidate.credential, input.model),
+    );
+    if (
+      platformMatches.length > 0 &&
+      policy.platform.allowedModels.some((entry) => modelRefEquals(entry, input.model))
+    ) {
+      const platformOrdered = orderCandidatesForModel(
+        ctx,
+        "platform",
+        platformMatches,
+        input.model,
+        null,
+      );
+      const seen = new Set(ordered.map((candidate) => candidate.credential.id));
+      for (const candidate of platformOrdered) {
+        if (!seen.has(candidate.credential.id)) {
+          ordered.push(candidate);
+          seen.add(candidate.credential.id);
+        }
+      }
+    }
+  }
+  return { candidates: ordered, explicit: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -592,17 +728,36 @@ function resolveModelForPath(
   return { model: pathPolicy.defaultModel, source: pathPolicy.defaultModelSource };
 }
 
-/** Pick the funding path for an explicit model: BYOK when offered there, otherwise platform. */
-function pathForRequestedModel(policy: LlmEffectivePolicy, model: LlmModelRef): PathKey | null {
+/**
+ * Pick the funding path for an explicit model.
+ *
+ * - `platformForced`: platform only (BYOK is not selected while the override forces platform).
+ * - BYOK offered: BYOK.
+ * - Platform offered: allowed when the org has no eligible BYOK credentials (trial path),
+ *   `allowPlatformFallback` is true, or platform is forced; otherwise the caller gets a typed
+ *   `LLM_PLATFORM_FALLBACK_DISABLED` rather than a silent platform call.
+ */
+function pathForRequestedModel(
+  policy: LlmEffectivePolicy,
+  model: LlmModelRef,
+): { path: PathKey | null; fallbackDisabled: boolean } {
   const inByok =
     policy.byok.available &&
     policy.byok.allowedModels.some((entry) => modelRefEquals(entry, model));
-  if (inByok) return "byok";
   const inPlatform =
     policy.platform.available &&
     policy.platform.allowedModels.some((entry) => modelRefEquals(entry, model));
-  if (inPlatform) return "platform";
-  return null;
+  if (policy.platformForced) {
+    return { path: inPlatform ? "platform" : null, fallbackDisabled: false };
+  }
+  if (inByok) return { path: "byok", fallbackDisabled: false };
+  if (inPlatform) {
+    if (policy.byok.available && !policy.allowPlatformFallback) {
+      return { path: null, fallbackDisabled: true };
+    }
+    return { path: "platform", fallbackDisabled: false };
+  }
+  return { path: null, fallbackDisabled: false };
 }
 
 function modelNotAllowedAnywhereError(
@@ -626,6 +781,22 @@ function modelNotAllowedAnywhereError(
         : `The trial that allowed ${model.modelId} has expired`,
       { model },
     );
+  }
+  if (policy.platformForced) {
+    if (!policy.platform.available) {
+      return llmError(
+        policy.platform.unavailableCode ?? "LLM_NO_ELIGIBLE_CREDENTIAL",
+        policy.platform.unavailableReason ?? "Platform funding is forced for this organization",
+        { model, funding: "platform" },
+      );
+    }
+    return modelNotAllowedError(model, "platform");
+  }
+  const inPlatform =
+    policy.platform.available &&
+    policy.platform.allowedModels.some((entry) => modelRefEquals(entry, model));
+  if (policy.byok.available && inPlatform && !policy.allowPlatformFallback) {
+    return platformFallbackDisabledError(model);
   }
   if (!policy.platform.available && !policy.byok.available) {
     const failed = stateFailureForPath(ctx, "platform") ?? stateFailureForPath(ctx, "byok");
@@ -663,7 +834,12 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
     let path: PathKey;
     if (request.credentialId) {
       const record = ctx.credentials.find((entry) => entry.id === request.credentialId);
-      if (!record || !candidateVisibleToOrg(record, request.orgId)) {
+      if (
+        !record ||
+        !candidateVisibleToOrg(record, request.orgId) ||
+        record.scope !== "org" ||
+        record.orgId !== request.orgId
+      ) {
         throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The selected LLM credential was not found", {
           credentialId: request.credentialId,
         });
@@ -673,6 +849,20 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
           "LLM_CREDENTIAL_NOT_FOUND",
           "Platform credentials are selected by routing, not named by a caller",
           { credentialId: request.credentialId },
+        );
+      }
+      if (policy.platformForced) {
+        throw llmError(
+          "LLM_INVALID_SELECTION",
+          "Platform funding is forced for this organization by a platform override; BYOK cannot be selected",
+          { credentialId: request.credentialId, funding: "platform" },
+        );
+      }
+      if (request.funding && request.funding !== record.funding) {
+        throw llmError(
+          "LLM_INVALID_SELECTION",
+          "The requested funding path does not match the selected credential's funding",
+          { credentialId: request.credentialId, funding: request.funding },
         );
       }
       path = pathOfFunding(record.funding);
@@ -693,11 +883,29 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
         });
       }
     } else if (request.funding) {
+      // A pinned funding path (call-time re-resolution) must still be allowed by the current policy.
+      if (request.funding === "platform") {
+        if (!policy.platform.available) {
+          throw pathUnavailableError(ctx, "platform", policy.platform);
+        }
+        if (policy.byok.available && !policy.allowPlatformFallback && !policy.platformForced) {
+          const fallbackModel =
+            request.model ?? policy.platform.defaultModel ?? policy.byok.defaultModel;
+          throw platformFallbackDisabledError(fallbackModel);
+        }
+      } else if (policy.platformForced) {
+        throw llmError(
+          "LLM_INVALID_SELECTION",
+          "Platform funding is forced for this organization by a platform override; BYOK cannot be selected",
+          { funding: "tenant" },
+        );
+      }
       path = pathOfFunding(request.funding);
     } else if (request.model) {
       const offered = pathForRequestedModel(policy, request.model);
-      if (!offered) throw modelNotAllowedAnywhereError(ctx, policy, request.model);
-      path = offered;
+      if (offered.path) path = offered.path;
+      else if (offered.fallbackDisabled) throw platformFallbackDisabledError(request.model);
+      else throw modelNotAllowedAnywhereError(ctx, policy, request.model);
     } else {
       const choice = chooseDefault(policy);
       if (choice.blocked) {
@@ -745,12 +953,17 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
       credentialId: first.credential.id,
     });
     const alert = evaluateAlertThresholds({
-      limits: limits.user,
+      // Alert thresholds are org-level notifications: compare org spend against the org-scope cap
+      // (not the user-narrowed ceiling, which would mix scopes).
+      limits: limits.org,
       thresholds: pathPolicy.alertThresholds,
       monthlyTokensUsed: usage.org,
     });
     return {
       orgId: request.orgId,
+      userId: ctx.userId,
+      agentType: ctx.agentType,
+      channel: ctx.channel,
       model,
       modelSource: source,
       funding: pathFunding(path),
@@ -793,10 +1006,13 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
       });
     }
 
-    // Remaining monthly tokens per BYOK credential (used by the labelled credential picker).
+    // Remaining monthly tokens per BYOK credential (used by the labelled credential picker). Scope
+    // is the credential's key budget: path policy caps that apply at org scope (hard caps/defaults/
+    // org limits) plus the credential's own cap, minus this credential's spend. User/member
+    // narrowing is enforced separately at run admission (it is not a per-key budget).
     const remainingByCredential = new Map<string, number | null>();
     for (const candidate of policy.byok.credentials) {
-      const cap = withLimits(policy.byok.limits.user, candidate.credential.limits).monthlyTokens;
+      const cap = withLimits(policy.byok.limits.org, candidate.credential.limits).monthlyTokens;
       if (cap === null) {
         remainingByCredential.set(candidate.credential.id, null);
         continue;
@@ -811,13 +1027,11 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
     }
 
     const models: LlmComposerModel[] = [];
-    const seen = new Set<string>();
+    const byKey = new Map<string, LlmComposerModel>();
     const addModel = (ref: LlmModelRef, funding: LlmFunding) => {
       const key = `${ref.providerId}\u0000${ref.modelId}`;
       const meta = modelMeta.get(key);
-      let entry = models.find(
-        (candidate) => `${candidate.model.providerId}\u0000${candidate.model.modelId}` === key,
-      );
+      let entry = byKey.get(key);
       if (!entry) {
         entry = {
           model: ref,
@@ -829,7 +1043,7 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
           credentialChoices: [],
         };
         models.push(entry);
-        seen.add(key);
+        byKey.set(key, entry);
       }
       if (!entry.funding.includes(funding)) entry.funding.push(funding);
       if (funding === "tenant") {
@@ -850,8 +1064,16 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
         entry.credentialChoices = [...entry.credentialChoices, ...choices];
       }
     };
-    for (const ref of policy.platform.allowedModels) addModel(ref, "platform");
-    for (const ref of policy.byok.allowedModels) addModel(ref, "tenant");
+    // The composer shows only what selection can actually pick: platform models are hidden when the
+    // org has BYOK credentials and neither allows platform fallback nor has a forcing override.
+    const platformUsable = canUsePlatformPath(policy);
+    const byokUsable = policy.byok.available && !policy.platformForced;
+    if (platformUsable) {
+      for (const ref of policy.platform.allowedModels) addModel(ref, "platform");
+    }
+    if (byokUsable) {
+      for (const ref of policy.byok.allowedModels) addModel(ref, "tenant");
+    }
 
     // Default preselection follows the same rule as selection: BYOK default first, then platform.
     const defaultModel = choice.issue ? null : choice.model;
@@ -876,13 +1098,13 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
 
     const blocked = choice.issue
       ? { code: choice.issue.code, message: choice.issue.message }
-      : models.length === 0
-        ? (choice.blocked ?? {
-            code: "LLM_NO_ELIGIBLE_CREDENTIAL" as const,
-            message: "No model is eligible for this organization",
-          })
-        : null;
-    void seen;
+      : (choice.blocked ??
+        (models.length === 0
+          ? {
+              code: "LLM_NO_ELIGIBLE_CREDENTIAL" as const,
+              message: "No model is eligible for this organization",
+            }
+          : null));
     return {
       orgId: input.orgId,
       userId: input.userId ?? null,
@@ -903,14 +1125,16 @@ export type LlmSelectionService = ReturnType<typeof createLlmSelection>;
 
 /** Map the internal resolution onto the effective-policy DTO (no secrets, no credential rows). */
 export function toEffectivePolicyDto(policy: LlmEffectivePolicy): LlmEffectivePolicyDto {
-  const mapPath = (path: LlmEffectivePolicy["platform"]) => ({
+  const mapPath = (path: LlmEffectivePolicy["platform"], funding: LlmFunding) => ({
     available: path.available,
     unavailableCode: path.unavailableCode,
     unavailableReason: path.unavailableReason,
     allowedModels: path.allowedModels,
     defaultModel: path.defaultModel,
     defaultModelSource: path.defaultModelSource,
-    defaultCredentialId: path.defaultCredentialId,
+    // A platform credential id is routing state of the platform-funded path and never crosses to a
+    // tenant-facing DTO (RFC section 6.4); only the org's own BYOK credential id is exposed.
+    defaultCredentialId: funding === "platform" ? null : path.defaultCredentialId,
     limits: path.limits.user,
     alertThresholds: path.alertThresholds,
   });
@@ -919,8 +1143,8 @@ export function toEffectivePolicyDto(policy: LlmEffectivePolicy): LlmEffectivePo
     userId: policy.userId,
     agentType: policy.agentType,
     channel: policy.channel,
-    platform: toEffectivePathDto(mapPath(policy.platform)),
-    byok: toEffectivePathDto(mapPath(policy.byok)),
+    platform: toEffectivePathDto(mapPath(policy.platform, "platform")),
+    byok: toEffectivePathDto(mapPath(policy.byok, "tenant")),
     override: policy.override,
     alertThresholds: policy.platform.alertThresholds ?? policy.byok.alertThresholds ?? null,
   };

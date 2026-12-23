@@ -1,4 +1,5 @@
-﻿import type { LlmStoragePort, LlmVaultPort } from "./ports";
+import { createProviderEndpointClient } from "./adapters/provider-client";
+import type { LlmStoragePort, LlmVaultPort } from "./ports";
 import { createLlmCredentialResolver } from "./resolver";
 import { createLlmSelection } from "./selection";
 import { createLlmService } from "./service";
@@ -6,16 +7,19 @@ import { createLlmService } from "./service";
 /**
  * Public surface of the `llm` domain (27th domain, Supporting).
  *
- * `llm` owns providers, credentials, models, Vault paths, policy â†’ effective limits/allowlists/
- * defaults, usage, and the model-call runtime (gateway/transport). It is a leaf: it imports only
- * `kernel/*`, `@noname/contracts`, `platform/swallowed` and its own modules â€” never `agent`,
- * `ai-generation`, `run-tree`, `secrets`, `integrations` or `documents` (enforced by
- * `domains/llm/boundary.test.ts`).
+ * `llm` owns providers, credentials, models, Vault paths, policy -> effective limits/allowlists/
+ * defaults, usage, and the model-call runtime (gateway/transport). It is a leaf: it imports only its
+ * own modules, `kernel/*`, `@noname/contracts`, `platform/swallowed` and the adapter-only libraries
+ * (`drizzle-orm`/`drizzle`, `ai`/`@ai-sdk/*`) - never `agent`, `ai-generation`, `run-tree`,
+ * `secrets`, `integrations` or `documents` (enforced by `domains/llm/boundary.test.ts`).
  *
- * The composition root builds the Postgres storage and the Vault adapters and passes them in; the
- * domain never constructs an adapter from env. `credentialResolver` is the gateway's port; the
- * gateway itself is composed by the caller so retry mechanics can differ per caller (agent runs use
- * `AGENT_MODEL_*` retry knobs; generation uses one attempt and its own bounded retry).
+ * Adapter construction: `createLlmDomain` (the domain factory) receives the Postgres storage and the
+ * Vault adapter from the composition root and constructs only the provider-endpoint client (with an
+ * injectable fetch) for the service port; it never reads env. The exported `createLlmVaultFromEnv` /
+ * `createPostgresLlmSeedStore` helpers are for the composition root / seed CLI, not the factory.
+ * `credentialResolver` is the gateway's port; the gateway itself is composed by the caller so retry
+ * mechanics can differ per caller (agent runs use `AGENT_MODEL_*` retry knobs; generation uses one
+ * attempt and its own bounded retry).
  */
 export interface LlmDomainDeps {
   storage: LlmStoragePort;
@@ -23,29 +27,51 @@ export interface LlmDomainDeps {
   /** Vault path prefix (`noname`); the same value the Vault adapter uses. */
   vaultPathPrefix?: string;
   now?: () => Date;
+  /** Injectable fetch for the provider-endpoint client (endpoint test / model listing). */
   fetch?: typeof fetch;
   randomId?: () => string;
 }
 
 export function createLlmDomain(deps: LlmDomainDeps) {
   const now = deps.now ?? (() => new Date());
+  const endpoint = createProviderEndpointClient({
+    ...(deps.fetch ? { fetch: deps.fetch } : {}),
+  });
   const selection = createLlmSelection({ storage: deps.storage, now });
   const service = createLlmService({
     storage: deps.storage,
     vault: deps.vault,
+    endpoint,
     selection,
     ...(deps.vaultPathPrefix !== undefined ? { vaultPathPrefix: deps.vaultPathPrefix } : {}),
     ...(deps.now ? { now: deps.now } : {}),
-    ...(deps.fetch ? { fetch: deps.fetch } : {}),
     ...(deps.randomId ? { randomId: deps.randomId } : {}),
   });
   const credentialResolver = createLlmCredentialResolver({ selection, vault: deps.vault });
-  return { storage: deps.storage, service, selection, credentialResolver };
+  return { storage: deps.storage, service, selection, credentialResolver, endpoint };
 }
 
 export type LlmDomain = ReturnType<typeof createLlmDomain>;
 
-export type { LlmErrorCode } from "@noname/contracts";
+export {
+  LLM_CHANNELS,
+  type LlmChannel,
+  type LlmErrorCode,
+  type LlmFunding,
+} from "@noname/contracts";
+export {
+  createProviderEndpointClient,
+  listProviderModels,
+  type ProviderEndpointInput,
+  type ProviderFetch,
+} from "./adapters/provider-client";
+export {
+  createLlmVaultFromEnv,
+  createMemoryVault,
+  createVaultSecretStore,
+  type VaultSecretStoreOptions,
+  vaultConfigFromEnv,
+} from "./adapters/vault";
 export type {
   LlmCredentialRecord,
   LlmModelRecord,
@@ -61,7 +87,6 @@ export {
   EMPTY_PLATFORM_POLICY,
   emptyOrgPolicy,
   last4Of,
-  normalizeProviderBaseUrl,
   PLATFORM_POLICY_ID,
 } from "./entity";
 export { isLlmError, LLM_ERROR_HTTP_STATUS, LlmError, llmError } from "./errors";
@@ -91,7 +116,9 @@ export {
   resolveOverrideState,
 } from "./policy";
 export type {
+  LlmCredentialFilter,
   LlmFetch,
+  LlmProviderEndpointPort,
   LlmSecretValue,
   LlmStoragePort,
   LlmUsageBucketRow,
@@ -99,7 +126,13 @@ export type {
   LlmUsageGroupBy,
   LlmVaultConfig,
   LlmVaultPort,
+  ProviderModelListing,
 } from "./ports";
+export {
+  assertProviderBaseUrlAllowed,
+  normalizeProviderBaseUrl,
+  orgProviderHostViolation,
+} from "./provider-url";
 export { createLlmCredentialResolver } from "./resolver";
 export {
   aggregateAttemptUsage,
@@ -143,8 +176,17 @@ export {
   type TransportOutput,
 } from "./runtime";
 export {
+  createPostgresLlmSeedStore,
+  type LlmSeedPolicyWrite,
+  type LlmSeedStore,
+} from "./seed-store";
+export {
   chooseDefault,
+  createAgentRunSelectionResolver,
   createLlmSelection,
+  type LlmAgentRunSelection,
+  type LlmAgentRunSelectionInput,
+  type LlmAgentRunSelectionResolver,
   type LlmRunSelection,
   type LlmRunSelectionInput,
   type LlmScopeInput,
@@ -153,14 +195,20 @@ export {
   resolveCredentialCandidatesForModel,
   toEffectivePolicyDto,
 } from "./selection";
-export { createLlmService, type LlmService, type LlmServiceDeps } from "./service";
-export { monthlyUsageByScope, tokensFromProviderUsage, usagePeriodOf } from "./usage";
+export { createLlmService, type LlmService, type LlmServiceDeps, type ScopeRef } from "./service";
 export {
-  createLlmVaultFromEnv,
-  createMemoryVault,
-  createVaultSecretStore,
+  listUsage,
+  monthlyUsageByScope,
+  recordUsage,
+  summarizeUsage,
+  tokensFromProviderUsage,
+  usagePeriodOf,
+} from "./usage";
+export { validateDefaultModelForPolicy } from "./validation";
+export {
   credentialVaultPath,
+  DEFAULT_VAULT_MOUNT,
+  DEFAULT_VAULT_PATH_PREFIX,
   orgCredentialVaultPath,
   platformCredentialVaultPath,
-  vaultConfigFromEnv,
-} from "./vault";
+} from "./vault-paths";

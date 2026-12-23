@@ -281,6 +281,45 @@ describe("recordUsage → monthly aggregation", () => {
     ).rejects.toMatchObject({ code: "LLM_INVALID_SELECTION" });
   });
 
+  it("treats from/to without a period as a cross-month range (never forces the current month)", async () => {
+    const storage = seededStorage();
+    // Rows: u1/u2/u3 in 2026-12, u4 in 2026-11 (u5 is org-2 and never appears).
+    const nov = await listUsage(storage, {
+      orgId: "org-1",
+      from: new Date("2026-11-01T00:00:00Z"),
+      to: new Date("2026-11-30T23:59:59Z"),
+      now: NOW,
+    });
+    // Before the fix a from/to-only query applied period = current month (2026-12) and dropped u4.
+    expect(nov.map((entry) => entry.id)).toEqual(["u4"]);
+
+    const range = await listUsage(storage, {
+      orgId: "org-1",
+      from: new Date("2026-11-01T00:00:00Z"),
+      to: new Date("2026-12-31T23:59:59Z"),
+      now: NOW,
+    });
+    expect(range.map((entry) => entry.id).sort()).toEqual(["u1", "u2", "u3", "u4"]);
+
+    // Summary over a range aggregates across months; the period field is the month of `from`.
+    const summary = await summarizeUsage(storage, {
+      orgId: "org-1",
+      from: new Date("2026-11-01T00:00:00Z"),
+      to: new Date("2026-12-31T23:59:59Z"),
+      now: NOW,
+    });
+    expect(summary.period).toBe("2026-11");
+    expect(summary.total).toMatchObject({ tokensTotal: 825, runs: 4 });
+    expect(summary.byFunding.map((bucket) => bucket.key).sort()).toEqual(["platform", "tenant"]);
+
+    // An explicit period still narrows to that month (from/to then apply inside it).
+    const december = await listUsage(storage, { orgId: "org-1", period: "2026-12" });
+    expect(december.map((entry) => entry.id)).toEqual(["u3", "u2", "u1"]);
+    expect(
+      (await summarizeUsage(storage, { orgId: "org-1", period: "2026-12" })).total.tokensTotal,
+    ).toBe(800);
+  });
+
   it("computes monthly usage per scope (org, user, credential) inside one funding path", async () => {
     const storage = seededStorage();
     const platform = await monthlyUsageByScope(storage, {

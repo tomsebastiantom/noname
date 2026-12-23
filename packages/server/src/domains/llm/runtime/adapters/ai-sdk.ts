@@ -264,7 +264,7 @@ function quotaError(status: number | undefined, body: unknown): boolean {
   try {
     text = typeof body === "string" ? body : JSON.stringify(body ?? "");
   } catch (cause) {
-    noteSwallowed("agent.native.ai-sdk#quota-body", cause);
+    noteSwallowed("llm.runtime.ai-sdk#quota-body", cause);
     text = "";
   }
   return /quota|billing|insufficient[_-]?quota|credit/i.test(text);
@@ -351,7 +351,7 @@ function usageFromApiError(cause: APICallError): unknown {
     try {
       bodies.push(JSON.parse(cause.responseBody));
     } catch (parseCause) {
-      noteSwallowed("agent.native.ai-sdk#error-body", parseCause);
+      noteSwallowed("llm.runtime.ai-sdk#error-body", parseCause);
     }
   }
   for (const body of bodies) {

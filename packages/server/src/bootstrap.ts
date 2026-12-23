@@ -10,6 +10,7 @@ import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { mountExternalConnections } from "./composition/external-connections";
 import { createFormContactPort } from "./composition/form-contact";
+import { createLlmComposition } from "./composition/llm";
 import { mountPreviewRoutes } from "./composition/preview";
 import { createCapabilityHandlerRunTree } from "./composition/run-tree";
 import { createRuntimeComposition } from "./composition/runtime";
@@ -23,11 +24,7 @@ import { createAgentDocumentDeps, createAgentDomain } from "./domains/agent";
 import { createPostgresAgentTaskStorage } from "./domains/agent/adapters/postgres";
 import { createAgentRegistryStorage } from "./domains/agent/adapters/registry-postgres";
 import { createZitadelAgentProvisioner } from "./domains/agent/zitadel-provisioning";
-import {
-  createAIGenerationRoutes,
-  createAIPipelineDomain,
-  createLlmGenerationResolver,
-} from "./domains/ai-generation";
+import { createAIGenerationRoutes, createAIPipelineDomain } from "./domains/ai-generation";
 import { createAIGenerationStorage } from "./domains/ai-generation/adapters/postgres";
 import { createAnalyticsDomain } from "./domains/analytics";
 import {
@@ -65,14 +62,6 @@ import {
   createR2FormUploadStorage,
   unconfiguredFormUploadStorage,
 } from "./domains/forms/adapters/r2-uploads";
-import {
-  createAiSdkTransport,
-  createLlmDomain,
-  createLlmVaultFromEnv,
-  createModelGateway,
-  vaultConfigFromEnv,
-} from "./domains/llm";
-import { createPostgresLlmStorage } from "./domains/llm/adapters/postgres";
 import { digestVariables } from "./domains/notifications";
 import { createNotificationsStore } from "./domains/notifications/adapters/postgres-store";
 import { createPostgresDeliveryRowSource } from "./domains/notifications/read-delivery-rows";
@@ -492,33 +481,11 @@ export async function createApp(): Promise<Hono> {
 
   app.route("/api/runtime", runtime.routes);
 
-  // The LLM domain owns providers/credentials/models/policy/usage and the model-call runtime. The
-  // composition root builds the Postgres storage and Vault adapters; there is no env key/model fallback.
-  const vaultConfig = vaultConfigFromEnv();
-  const llm = createLlmDomain({
-    storage: createPostgresLlmStorage(db),
-    vault: createLlmVaultFromEnv(),
-    ...(vaultConfig?.pathPrefix ? { vaultPathPrefix: vaultConfig.pathPrefix } : {}),
-  });
-  // Generation uses one provider attempt per call: the pipeline owns its own bounded retry and only
-  // retries unparseable model content.
-  const llmGenerationGateway = createModelGateway({
-    transport: createAiSdkTransport(),
-    resolveCredentials: llm.credentialResolver,
-    retry: { maxAttempts: 1, attemptTimeoutMs: 60_000, totalDeadlineMs: 120_000 },
-  });
+  // LLM domain + gateways (composition/llm.ts); no env key/base URL/model fallback.
+  const llmComposition = createLlmComposition({ db });
   const aiPipeline = createAIPipelineDomain({
     storage: createAIGenerationStorage(db),
-    resolveProvider: createLlmGenerationResolver({
-      gateway: llmGenerationGateway,
-      resolveModel: async ({ orgId }) => {
-        const selection = await llm.selection.resolveRunSelection({
-          orgId,
-          channel: "ai_generation",
-        });
-        return { model: selection.model, credentialId: selection.explicitCredentialId };
-      },
-    }),
+    resolveProvider: llmComposition.generationProviderResolver,
     // The generator may propose a payment field only when this tenant can take money (the request's claim is not trusted).
     capabilities: {
       checkoutAvailable: async (orgId: string) => {
@@ -560,23 +527,7 @@ export async function createApp(): Promise<Hono> {
   const agentExecutor = createAgentExecutorsForServer({
     db,
     taskStorage: agentTaskStorage,
-    llm: {
-      credentialResolver: llm.credentialResolver,
-      resolveRunSelection: async ({ orgId, agentType, requestedModel, requestedCredentialId }) => {
-        const selection = await llm.selection.resolveRunSelection({
-          orgId,
-          agentType,
-          channel: "worker",
-          ...(requestedModel ? { model: requestedModel } : {}),
-          ...(requestedCredentialId ? { credentialId: requestedCredentialId } : {}),
-        });
-        return {
-          model: selection.model,
-          credentialId: selection.explicitCredentialId,
-          funding: selection.funding,
-        };
-      },
-    },
+    llm: llmComposition.agentLlm,
     budget: agentExecutorBudget(docs.service.tenantSettings, agentTaskStorage),
     ...(traceStore ? { trace: traceStore } : {}),
     toolDeps: {

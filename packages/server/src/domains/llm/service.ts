@@ -1,11 +1,10 @@
-﻿import type {
+import type {
   LlmCredentialCreateInput,
   LlmCredentialDto,
   LlmCredentialGovernanceInput,
   LlmCredentialRotateInput,
   LlmCredentialTestInput,
   LlmCredentialUpdateInput,
-  LlmLimits,
   LlmModelAvailabilityInput,
   LlmModelCreateInput,
   LlmModelDto,
@@ -39,7 +38,6 @@ import {
   type LlmModelRecord,
   type LlmProviderRecord,
   last4Of,
-  normalizeProviderBaseUrl,
   type OrgMemberPolicyRecord,
   type OrgPolicyRecord,
   PLATFORM_POLICY_ID,
@@ -64,7 +62,7 @@ import {
 } from "./limits";
 import { type LlmEffectivePolicy, resolveEffectivePolicy } from "./policy";
 import type {
-  LlmFetch,
+  LlmProviderEndpointPort,
   LlmStoragePort,
   LlmVaultPort,
   OrgMemberPolicyWrite,
@@ -72,7 +70,7 @@ import type {
   PlatformOrgPolicyWrite,
   PlatformPolicyWrite,
 } from "./ports";
-import { listProviderModels } from "./provider-client";
+import { normalizeProviderBaseUrl } from "./provider-url";
 import {
   type LlmRunSelection,
   type LlmRunSelectionInput,
@@ -87,12 +85,23 @@ import {
   summarizeUsage,
   usagePeriodOf,
 } from "./usage";
-import { credentialVaultPath, DEFAULT_VAULT_PATH_PREFIX } from "./vault";
+import {
+  assertOrgCredentialCreateGovernance,
+  mergeField,
+  mergeLimits,
+  mergeLimitsMap,
+  mergeNullable,
+  mergeParsedDate,
+  normalizeLimitsInput,
+  normalizeScopedMap,
+  validateDefaultModelForPolicy,
+} from "./validation";
+import { credentialVaultPath, DEFAULT_VAULT_PATH_PREFIX } from "./vault-paths";
 
 /**
  * The LLM domain service: provider/credential/model CRUD with org/platform scope, status transitions,
  * the server-side endpoint test + list-models client, allowlist/default setters, policy CRUD,
- * effective policy/eligibility, selection and usage (RFC Â§5â€“Â§10).
+ * effective policy/eligibility, selection and usage (RFC sections 5-10).
  *
  * Security rules enforced here, not by the HTTP layer:
  * - a secret goes only into Vault; the DB row stores `last4` and a Vault reference, and every DTO
@@ -107,12 +116,13 @@ import { credentialVaultPath, DEFAULT_VAULT_PATH_PREFIX } from "./vault";
 export interface LlmServiceDeps {
   storage: LlmStoragePort;
   vault: LlmVaultPort;
+  /** Provider endpoint port (list-models / test); the concrete transport client is an adapter. */
+  endpoint: LlmProviderEndpointPort;
   /** Wired by `createLlmDomain`; the service delegates default/eligibility/selection here. */
   selection?: LlmSelectionService;
   /** Defaults to the Vault path prefix (`noname`); tests may pass a different prefix. */
   vaultPathPrefix?: string;
   now?: () => Date;
-  fetch?: LlmFetch;
   randomId?: () => string;
 }
 
@@ -141,48 +151,9 @@ function assertScopeOrg(ref: ScopeRef): void {
   }
 }
 
-function normalizeLimitsInput(input: LlmLimits | undefined | null): LlmLimits {
-  if (!input) return {};
-  const result: LlmLimits = {};
-  for (const dimension of ["monthlyTokens", "runTokens", "ratePerMinute", "concurrency"] as const) {
-    const value = input[dimension];
-    if (value !== null && value !== undefined) result[dimension] = value;
-  }
-  return result;
-}
-
-function normalizeLimitsMap(
-  input: Record<string, LlmLimits> | undefined,
-): Record<string, LlmLimits> {
-  if (!input) return {};
-  const result: Record<string, LlmLimits> = {};
-  for (const [userId, limits] of Object.entries(input))
-    result[userId] = normalizeLimitsInput(limits);
-  return result;
-}
-
-function normalizeScopedMap(
-  input: Record<string, LlmScopedPolicy> | undefined,
-): Record<string, LlmScopedPolicy> {
-  if (!input) return {};
-  const result: Record<string, LlmScopedPolicy> = {};
-  for (const [key, scope] of Object.entries(input)) {
-    result[key] = {
-      ...(scope.limits !== undefined ? { limits: normalizeLimitsInput(scope.limits) } : {}),
-      ...(scope.allowedModels !== undefined ? { allowedModels: scope.allowedModels } : {}),
-      ...(scope.defaultModel !== undefined ? { defaultModel: scope.defaultModel } : {}),
-      ...(scope.defaultCredentialId !== undefined
-        ? { defaultCredentialId: scope.defaultCredentialId }
-        : {}),
-    };
-  }
-  return result;
-}
-
 export function createLlmService(deps: LlmServiceDeps) {
-  const { storage, vault } = deps;
+  const { storage, vault, endpoint } = deps;
   const now = deps.now ?? (() => new Date());
-  const fetchImpl: LlmFetch = deps.fetch ?? ((input, init) => fetch(input, init));
   const randomId = deps.randomId ?? (() => crypto.randomUUID());
   const pathPrefix = deps.vaultPathPrefix ?? DEFAULT_VAULT_PATH_PREFIX;
 
@@ -228,6 +199,35 @@ export function createLlmService(deps: LlmServiceDeps) {
     return provider;
   }
 
+  /**
+   * Catalogue ownership: only the owner may mutate a provider's model rows. Platform scope owns
+   * platform providers; an org may mutate only its own org-scoped provider. A tenant BYOK credential
+   * on a platform provider READS the platform catalogue (and may test its key against the endpoint),
+   * but cannot refresh models / add manual models / toggle availability on shared rows — those rows
+   * are keyed by providerId alone and affect every org.
+   */
+  function requireProviderOwnedForCatalogue(
+    catalog: Catalog,
+    providerId: string,
+    ref: ScopeRef,
+  ): LlmProviderRecord {
+    const provider = requireProviderVisible(catalog, providerId, ref);
+    if (ref.scope === "platform") {
+      if (provider.scope !== "platform") {
+        throw llmError("LLM_PROVIDER_NOT_FOUND", "The LLM provider was not found", { providerId });
+      }
+      return provider;
+    }
+    if (provider.scope !== "org" || provider.orgId !== ref.orgId) {
+      throw llmError(
+        "LLM_PROVIDER_NOT_FOUND",
+        "The provider's model catalogue is not owned by this organization",
+        { providerId, reason: "not_org_owned" },
+      );
+    }
+    return provider;
+  }
+
   async function requireProviderInScope(
     providerId: string,
     ref: ScopeRef,
@@ -252,7 +252,9 @@ export function createLlmService(deps: LlmServiceDeps) {
     if (
       !credential ||
       credential.scope !== ref.scope ||
-      (ref.scope === "platform" ? credential.orgId !== null : credential.orgId !== ref.orgId)
+      (ref.scope === "platform"
+        ? credential.orgId !== null || credential.funding !== "platform"
+        : credential.orgId !== ref.orgId || credential.funding !== "tenant")
     ) {
       throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The LLM credential was not found", {
         credentialId,
@@ -352,23 +354,12 @@ export function createLlmService(deps: LlmServiceDeps) {
     return normalized;
   }
 
-  async function assertDefaultInEffectiveSet(
+  function assertDefaultInEffectiveSet(
     policy: LlmEffectivePolicy,
     model: LlmModelRef,
     source: string,
-  ): Promise<void> {
-    const allowed = [...policy.platform.allowedModels, ...policy.byok.allowedModels];
-    if (
-      !allowed.some(
-        (entry) => entry.providerId === model.providerId && entry.modelId === model.modelId,
-      )
-    ) {
-      throw llmError(
-        "LLM_MODEL_NOT_ALLOWED",
-        `The default model ${model.modelId} from ${source} is not in the effective allowlist`,
-        { model, source },
-      );
-    }
+  ): void {
+    validateDefaultModelForPolicy(policy, model, source);
   }
 
   async function contextWith(
@@ -417,7 +408,11 @@ export function createLlmService(deps: LlmServiceDeps) {
   }): Promise<LlmProviderDto> {
     const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
     assertScopeOrg(ref);
-    const baseUrl = normalizeProviderBaseUrl(input.body.kind, input.body.baseUrl ?? null);
+    const baseUrl = normalizeProviderBaseUrl(
+      input.body.kind,
+      input.body.baseUrl ?? null,
+      input.scope,
+    );
     const existing = await storage.listProviders(
       input.scope === "platform" ? { scope: "platform" } : { scope: "org", orgId: input.orgId },
     );
@@ -463,6 +458,7 @@ export function createLlmService(deps: LlmServiceDeps) {
         ? normalizeProviderBaseUrl(
             kind,
             input.body.baseUrl !== undefined ? input.body.baseUrl : provider.baseUrl,
+            provider.scope,
           )
         : provider.baseUrl;
     if (input.body.name !== undefined) {
@@ -512,7 +508,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     const query =
       ref.scope === "platform"
         ? { scope: "platform" as const }
-        : ({ scope: "org", orgId: ref.orgId } as const);
+        : ({ scope: "org", orgId: ref.orgId, funding: "tenant" as const } as const);
     const records = await storage.listCredentials(query);
     return records.map((record) => credentialDto(record, catalog));
   }
@@ -571,6 +567,9 @@ export function createLlmService(deps: LlmServiceDeps) {
   }): Promise<LlmCredentialDto> {
     const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
     assertScopeOrg(ref);
+    // Tenant (org-scope) creation is BYOK only: no self-declared platform funding, no platform
+    // governance fields (trial/expiresAt). Platform admin creates platform-funded credentials.
+    assertOrgCredentialCreateGovernance(input.scope, input.body);
     const catalog = await loadCatalog(ref);
     const provider = requireProviderVisible(catalog, input.body.providerId, ref);
     if (input.scope === "platform" && provider.scope !== "platform") {
@@ -582,8 +581,12 @@ export function createLlmService(deps: LlmServiceDeps) {
         },
       );
     }
-    const funding = input.body.funding ?? (input.scope === "platform" ? "platform" : "tenant");
-    if (input.scope === "platform" && funding !== "platform") {
+    const funding = input.scope === "platform" ? ("platform" as const) : ("tenant" as const);
+    if (
+      input.scope === "platform" &&
+      input.body.funding !== undefined &&
+      input.body.funding !== "platform"
+    ) {
       throw llmError(
         "LLM_CREDENTIAL_INVALID",
         "A platform-scoped credential must be funded by the platform",
@@ -834,10 +837,13 @@ export function createLlmService(deps: LlmServiceDeps) {
       if (stateError) throw stateError;
       apiKey = await readStoredSecret(record);
     }
-    const listing = await listProviderModels(
-      { providerId: provider.id, kind: provider.kind, baseUrl: provider.baseUrl, apiKey },
-      fetchImpl,
-    );
+    const listing = await endpoint.listModels({
+      providerId: provider.id,
+      providerScope: provider.scope,
+      kind: provider.kind,
+      baseUrl: provider.baseUrl,
+      apiKey,
+    });
     return {
       ok: true,
       providerId: provider.id,
@@ -864,17 +870,17 @@ export function createLlmService(deps: LlmServiceDeps) {
         credentialId: record.id,
       });
     }
-    const provider = catalog.providers.get(record.providerId);
-    if (!provider) {
-      throw llmError("LLM_PROVIDER_NOT_FOUND", "The credential's provider was not found", {
-        providerId: record.providerId,
-      });
-    }
+    // Catalogue writes require provider ownership: an org may only refresh models for its own
+    // org-scoped provider; a BYOK key on a platform provider reads the platform catalogue instead.
+    const provider = requireProviderOwnedForCatalogue(catalog, record.providerId, ref);
     const apiKey = await readStoredSecret(record);
-    const listing = await listProviderModels(
-      { providerId: provider.id, kind: provider.kind, baseUrl: provider.baseUrl, apiKey },
-      fetchImpl,
-    );
+    const listing = await endpoint.listModels({
+      providerId: provider.id,
+      providerScope: provider.scope,
+      kind: provider.kind,
+      baseUrl: provider.baseUrl,
+      apiKey,
+    });
     const applied = await storage.applyModelFetch(provider.id, listing.models, now());
     return {
       providerId: provider.id,
@@ -914,7 +920,7 @@ export function createLlmService(deps: LlmServiceDeps) {
   }): Promise<LlmModelDto> {
     const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
     const catalog = await loadCatalog(ref);
-    requireProviderVisible(catalog, input.body.providerId, ref);
+    requireProviderOwnedForCatalogue(catalog, input.body.providerId, ref);
     const existing = catalog.models.get(
       modelKey({ providerId: input.body.providerId, modelId: input.body.modelId }),
     );
@@ -942,7 +948,7 @@ export function createLlmService(deps: LlmServiceDeps) {
   }): Promise<LlmModelDto> {
     const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
     const catalog = await loadCatalog(ref);
-    requireProviderVisible(catalog, input.providerId, ref);
+    requireProviderOwnedForCatalogue(catalog, input.providerId, ref);
     const updated = await storage.setModelAvailable(
       input.providerId,
       input.modelId,
@@ -975,16 +981,22 @@ export function createLlmService(deps: LlmServiceDeps) {
   }): Promise<LlmPlatformPolicyDto> {
     const ref: ScopeRef = { scope: "platform", orgId: null };
     const catalog = await loadCatalog(ref);
+    const existing = await storage.getPlatformPolicy();
+    const body = input.body;
+    // PATCH-like merge: omitted fields keep the stored value; explicit null clears; supplied replaces.
     const write: PlatformPolicyWrite = {
       id: PLATFORM_POLICY_ID,
-      defaultModel: input.body.defaultModel ?? null,
-      defaultCredentialId: input.body.defaultCredentialId ?? null,
-      allowedModels: input.body.allowedModels ?? null,
-      allowedProviders: input.body.allowedProviders ?? null,
-      limitDefaults: normalizeLimitsInput(input.body.limitDefaults),
-      hardCaps: normalizeLimitsInput(input.body.hardCaps),
-      userDefaults: normalizeLimitsInput(input.body.userDefaults),
-      alertThresholds: input.body.alertThresholds ?? null,
+      defaultModel: mergeNullable(body.defaultModel, existing?.defaultModel ?? null),
+      defaultCredentialId: mergeNullable(
+        body.defaultCredentialId,
+        existing?.defaultCredentialId ?? null,
+      ),
+      allowedModels: mergeNullable(body.allowedModels, existing?.allowedModels ?? null),
+      allowedProviders: mergeNullable(body.allowedProviders, existing?.allowedProviders ?? null),
+      limitDefaults: mergeLimits(body.limitDefaults, existing?.limitDefaults),
+      hardCaps: mergeLimits(body.hardCaps, existing?.hardCaps),
+      userDefaults: mergeLimits(body.userDefaults, existing?.userDefaults),
+      alertThresholds: mergeNullable(body.alertThresholds, existing?.alertThresholds ?? null),
       updatedBy: input.actorId,
     };
     for (const providerId of write.allowedProviders ?? []) {
@@ -1003,7 +1015,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     }
     if (write.defaultCredentialId) {
       const credential = await storage.getCredential(write.defaultCredentialId);
-      if (credential?.funding !== "platform") {
+      if (credential?.scope !== "platform" || credential.funding !== "platform") {
         throw llmError(
           "LLM_CREDENTIAL_NOT_FOUND",
           "The default platform credential was not found",
@@ -1029,20 +1041,26 @@ export function createLlmService(deps: LlmServiceDeps) {
   }): Promise<LlmPlatformOrgPolicyDto> {
     const ref: ScopeRef = { scope: "platform", orgId: null };
     const catalog = await loadCatalog(ref);
+    const existing = await storage.getPlatformOrgPolicy(input.orgId);
+    const body = input.body;
+    const trialEnd = parseOptionalDate(body.trialEnd, "trialEnd");
+    const expiresAt = parseOptionalDate(body.expiresAt, "expiresAt");
+    // PATCH-like merge: omitted fields keep the stored value (a disabled override stays disabled
+    // unless `enabled: true` is sent; a limits-only update keeps allowlists/expiry/credentials).
     const write: PlatformOrgPolicyWrite = {
       orgId: input.orgId,
-      enabled: input.body.enabled ?? true,
-      fundingOverride: input.body.fundingOverride ?? null,
-      defaultModel: input.body.defaultModel ?? null,
-      allowedModels: input.body.allowedModels ?? null,
-      allowedProviders: input.body.allowedProviders ?? null,
-      limits: normalizeLimitsInput(input.body.limits),
-      userLimits: normalizeLimitsMap(input.body.userLimits),
-      credentialIds: input.body.credentialIds ?? null,
-      trialEnd: parseOptionalDate(input.body.trialEnd, "trialEnd") ?? null,
-      reason: input.body.reason ?? null,
-      expiresAt: parseOptionalDate(input.body.expiresAt, "expiresAt") ?? null,
-      alertThresholds: input.body.alertThresholds ?? null,
+      enabled: body.enabled ?? existing?.enabled ?? true,
+      fundingOverride: mergeNullable(body.fundingOverride, existing?.fundingOverride ?? null),
+      defaultModel: mergeNullable(body.defaultModel, existing?.defaultModel ?? null),
+      allowedModels: mergeNullable(body.allowedModels, existing?.allowedModels ?? null),
+      allowedProviders: mergeNullable(body.allowedProviders, existing?.allowedProviders ?? null),
+      limits: mergeLimits(body.limits, existing?.limits),
+      userLimits: mergeLimitsMap(body.userLimits, existing?.userLimits),
+      credentialIds: mergeNullable(body.credentialIds, existing?.credentialIds ?? null),
+      trialEnd: mergeParsedDate(trialEnd, existing?.trialEnd ?? null),
+      reason: mergeNullable(body.reason, existing?.reason ?? null),
+      expiresAt: mergeParsedDate(expiresAt, existing?.expiresAt ?? null),
+      alertThresholds: mergeNullable(body.alertThresholds, existing?.alertThresholds ?? null),
       updatedBy: input.actorId,
     };
     for (const providerId of write.allowedProviders ?? []) {
@@ -1061,7 +1079,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     }
     for (const credentialId of write.credentialIds ?? []) {
       const credential = await storage.getCredential(credentialId);
-      if (credential?.funding !== "platform") {
+      if (credential?.scope !== "platform" || credential.funding !== "platform") {
         throw llmError(
           "LLM_CREDENTIAL_NOT_FOUND",
           "The referenced platform credential was not found",
@@ -1086,26 +1104,34 @@ export function createLlmService(deps: LlmServiceDeps) {
   }): Promise<LlmOrgPolicyDto> {
     const ref: ScopeRef = { scope: "org", orgId: input.orgId };
     const catalog = await loadCatalog(ref);
+    const existing = await storage.getOrgPolicy(input.orgId);
+    const body = input.body;
+    // PATCH-like merge: omitted fields keep the stored value; explicit null clears; supplied replaces.
     const write: OrgPolicyWrite = {
       orgId: input.orgId,
-      defaultModel: input.body.defaultModel ?? null,
-      allowedModels: input.body.allowedModels ?? null,
-      limits: normalizeLimitsInput(input.body.limits),
-      defaultCredentialId: input.body.defaultCredentialId ?? null,
-      defaultCredentialPerProvider: input.body.defaultCredentialPerProvider ?? {},
-      userDefaults: normalizeLimitsInput(input.body.userDefaults),
-      agentTypeOverrides: validateScopedPolicies(
-        input.body.agentTypeOverrides ?? {},
-        catalog,
-        "agentTypeOverrides",
+      defaultModel: mergeNullable(body.defaultModel, existing?.defaultModel ?? null),
+      allowedModels: mergeNullable(body.allowedModels, existing?.allowedModels ?? null),
+      limits: mergeLimits(body.limits, existing?.limits),
+      defaultCredentialId: mergeNullable(
+        body.defaultCredentialId,
+        existing?.defaultCredentialId ?? null,
       ),
-      channelOverrides: validateScopedPolicies(
-        input.body.channelOverrides ?? {},
-        catalog,
-        "channelOverrides",
+      defaultCredentialPerProvider: mergeField(
+        body.defaultCredentialPerProvider,
+        existing?.defaultCredentialPerProvider,
+        {},
       ),
-      allowPlatformFallback: input.body.allowPlatformFallback ?? false,
-      alertThresholds: input.body.alertThresholds ?? null,
+      userDefaults: mergeLimits(body.userDefaults, existing?.userDefaults),
+      agentTypeOverrides:
+        body.agentTypeOverrides !== undefined
+          ? validateScopedPolicies(body.agentTypeOverrides, catalog, "agentTypeOverrides")
+          : (existing?.agentTypeOverrides ?? {}),
+      channelOverrides:
+        body.channelOverrides !== undefined
+          ? validateScopedPolicies(body.channelOverrides, catalog, "channelOverrides")
+          : (existing?.channelOverrides ?? {}),
+      allowPlatformFallback: body.allowPlatformFallback ?? existing?.allowPlatformFallback ?? false,
+      alertThresholds: mergeNullable(body.alertThresholds, existing?.alertThresholds ?? null),
       updatedBy: input.actorId,
     };
     for (const model of write.allowedModels ?? []) {
@@ -1151,7 +1177,6 @@ export function createLlmService(deps: LlmServiceDeps) {
     }
     const at = now();
     if (write.defaultModel) {
-      const existing = await storage.getOrgPolicy(input.orgId);
       const proposed: OrgPolicyRecord = {
         ...write,
         id: existing?.id ?? "",
@@ -1182,13 +1207,19 @@ export function createLlmService(deps: LlmServiceDeps) {
   }): Promise<LlmOrgMemberPolicyDto> {
     const ref: ScopeRef = { scope: "org", orgId: input.orgId };
     const catalog = await loadCatalog(ref);
+    const existing = await storage.getOrgMemberPolicy(input.orgId, input.userId);
+    const body = input.body;
+    // PATCH-like merge: omitted fields keep the stored value; explicit null clears; supplied replaces.
     const write: OrgMemberPolicyWrite = {
       orgId: input.orgId,
       userId: input.userId,
-      limits: normalizeLimitsInput(input.body.limits),
-      allowedModels: input.body.allowedModels ?? null,
-      defaultModel: input.body.defaultModel ?? null,
-      defaultCredentialId: input.body.defaultCredentialId ?? null,
+      limits: mergeLimits(body.limits, existing?.limits),
+      allowedModels: mergeNullable(body.allowedModels, existing?.allowedModels ?? null),
+      defaultModel: mergeNullable(body.defaultModel, existing?.defaultModel ?? null),
+      defaultCredentialId: mergeNullable(
+        body.defaultCredentialId,
+        existing?.defaultCredentialId ?? null,
+      ),
       updatedBy: input.actorId,
     };
     for (const model of write.allowedModels ?? []) {
@@ -1207,7 +1238,6 @@ export function createLlmService(deps: LlmServiceDeps) {
     }
     const at = now();
     if (write.defaultModel) {
-      const existing = await storage.getOrgMemberPolicy(input.orgId, input.userId);
       const proposed: OrgMemberPolicyRecord = {
         ...write,
         id: existing?.id ?? "",

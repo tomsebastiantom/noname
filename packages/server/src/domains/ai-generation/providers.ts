@@ -1,6 +1,6 @@
 import {
   chargeableTokens,
-  isLlmError,
+  type LlmFunding,
   type ModelGateway,
   ModelGatewayError,
   type ModelReference,
@@ -30,10 +30,18 @@ function systemPromptFor(req: { systemPrompt?: string; targetType: AIGenerationT
 /** The model-call seams the adapter needs from `llm`: a gateway and default-model resolution. */
 export interface LlmGenerationRuntime {
   gateway: ModelGateway;
-  /** Resolve the org's default model (and optional explicit BYOK credential) through `llm` selection. */
+  /**
+   * Resolve the org's default model (and the pinned selection context) through `llm` selection.
+   * The funding path/user/agent-type/channel are forwarded to the gateway so call-time credential
+   * re-resolution uses the same path as selection (review S4).
+   */
   resolveModel(input: { orgId: string }): Promise<{
     model: ModelReference;
     credentialId?: string | null;
+    funding?: LlmFunding;
+    userId?: string | null;
+    agentType?: string | null;
+    channel?: string | null;
   }>;
 }
 
@@ -86,19 +94,18 @@ export function createLlmProvider(orgId: string, runtime: LlmGenerationRuntime):
   return {
     kind: "live",
     async generate(req: LLMInput): Promise<LLMOutput> {
-      let selection: { model: ModelReference; credentialId?: string | null };
-      try {
-        selection = await runtime.resolveModel({ orgId });
-      } catch (cause) {
-        if (isLlmError(cause)) throw cause;
-        throw cause;
-      }
+      // Typed LLM errors from selection/Vault propagate untouched (the HTTP layer maps their code).
+      const selection = await runtime.resolveModel({ orgId });
       let output: Awaited<ReturnType<ModelGateway["generate"]>>;
       try {
         output = await runtime.gateway.generate({
           orgId,
           model: selection.model,
           ...(selection.credentialId ? { credentialId: selection.credentialId } : {}),
+          ...(selection.funding ? { funding: selection.funding } : {}),
+          ...(selection.userId ? { userId: selection.userId } : {}),
+          ...(selection.agentType ? { agentType: selection.agentType } : {}),
+          ...(selection.channel ? { channel: selection.channel } : {}),
           messages: [
             {
               role: "system",

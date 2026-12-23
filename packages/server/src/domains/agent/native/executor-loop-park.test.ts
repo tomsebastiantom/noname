@@ -238,7 +238,7 @@ describe("AR-AA1: park one request with the concrete guarded call", () => {
     expect(approvalSpan?.toolCallId).toBe("call_provider_42");
     expect(approvalSpan?.toolName).toBe("patchLayoutDraft");
     expect(approvalSpan?.approvalDecision).toBe("approved");
-    // Real park â†’ decision duration, not a fabricated instant.
+    // Real park → decision duration, not a fabricated instant.
     expect(approvalSpan?.durationMs).toBeGreaterThanOrEqual(4_000);
     expect(JSON.parse(approvalSpan?.metadataJson ?? "{}")).toMatchObject({
       argsHash: item.argsHash,

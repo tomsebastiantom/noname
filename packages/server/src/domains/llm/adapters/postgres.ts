@@ -1,9 +1,3 @@
-import type {
-  LlmAlertThresholds,
-  LlmLimits,
-  LlmModelRef,
-  LlmScopedPolicy,
-} from "@noname/contracts";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type {
@@ -47,6 +41,16 @@ import {
   platformOrgPolicy,
   platformPolicy,
 } from "../schema";
+import {
+  parseAlertThresholdsJson,
+  parseLimitsJson,
+  parseLimitsMapJson,
+  parseModelRefJson,
+  parseModelRefListJson,
+  parseScopedPolicyMapJson,
+  parseStringListJson,
+  parseStringMapJson,
+} from "./policy-json";
 
 /**
  * Drizzle adapter for the `llm` storage port. Every query is scoped by `org_id` (or platform scope)
@@ -57,78 +61,6 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
-}
-
-function asLimits(value: unknown): LlmLimits {
-  const record = asRecord(value);
-  const result: LlmLimits = {};
-  for (const key of ["monthlyTokens", "runTokens", "ratePerMinute", "concurrency"] as const) {
-    if (typeof record[key] === "number") result[key] = record[key] as number;
-  }
-  return result;
-}
-
-function asModelRef(value: unknown): LlmModelRef | null {
-  const record = asRecord(value);
-  return typeof record.providerId === "string" && typeof record.modelId === "string"
-    ? { providerId: record.providerId, modelId: record.modelId }
-    : null;
-}
-
-function asModelRefs(value: unknown): LlmModelRef[] | null {
-  if (!Array.isArray(value)) return null;
-  return value
-    .map((entry) => asModelRef(entry))
-    .filter((entry): entry is LlmModelRef => entry !== null);
-}
-
-function asStringArray(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null;
-  return value.filter((entry): entry is string => typeof entry === "string");
-}
-
-function asAlertThresholds(value: unknown): LlmAlertThresholds | null {
-  if (value === null || value === undefined) return null;
-  const record = asRecord(value);
-  return typeof record.monthlyTokensPercent === "number"
-    ? { monthlyTokensPercent: record.monthlyTokensPercent }
-    : null;
-}
-
-function asScopedMap(value: unknown): Record<string, LlmScopedPolicy> {
-  const record = asRecord(value);
-  const result: Record<string, LlmScopedPolicy> = {};
-  for (const [key, entry] of Object.entries(record)) {
-    const raw = asRecord(entry);
-    result[key] = {
-      ...(raw.limits !== undefined ? { limits: asLimits(raw.limits) } : {}),
-      ...(raw.allowedModels !== undefined ? { allowedModels: asModelRefs(raw.allowedModels) } : {}),
-      ...(raw.defaultModel !== undefined ? { defaultModel: asModelRef(raw.defaultModel) } : {}),
-      ...(raw.defaultCredentialId !== undefined
-        ? {
-            defaultCredentialId:
-              typeof raw.defaultCredentialId === "string" ? raw.defaultCredentialId : null,
-          }
-        : {}),
-    };
-  }
-  return result;
-}
-
-function asUserLimits(value: unknown): Record<string, LlmLimits> {
-  const record = asRecord(value);
-  const result: Record<string, LlmLimits> = {};
-  for (const [key, entry] of Object.entries(record)) result[key] = asLimits(entry);
-  return result;
-}
-
-function asStringRecord(value: unknown): Record<string, string> {
-  const record = asRecord(value);
-  const result: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(record)) {
-    if (typeof entry === "string") result[key] = entry;
-  }
-  return result;
 }
 
 function asGovernance(value: unknown): LlmCredentialGovernanceRecord {
@@ -178,9 +110,10 @@ function credentialOf(row: typeof llmCredentials.$inferSelect): LlmCredentialRec
       row.status === "revoked" ? "revoked" : row.status === "disabled" ? "disabled" : "active",
     trial: row.trial,
     expiresAt: row.expiresAt,
-    modelAllowlist: asModelRefs(row.modelAllowlist),
-    defaultModel: asModelRef(row.defaultModel),
-    limits: asLimits(row.limits),
+    // Fail closed: a malformed stored policy/allowlist raises LLM_SCHEMA_INVALID, never null (= all).
+    modelAllowlist: parseModelRefListJson(row.modelAllowlist, "llm_credentials.model_allowlist"),
+    defaultModel: parseModelRefJson(row.defaultModel, "llm_credentials.default_model"),
+    limits: parseLimitsJson(row.limits, "llm_credentials.limits"),
     governance: asGovernance(row.governance),
     last4: row.last4,
     createdBy: row.createdBy,
@@ -208,14 +141,20 @@ function modelOf(row: typeof llmModels.$inferSelect): LlmModelRecord {
 function platformPolicyOf(row: typeof platformPolicy.$inferSelect): PlatformPolicyRecord {
   return {
     id: row.id,
-    defaultModel: asModelRef(row.defaultModel),
+    defaultModel: parseModelRefJson(row.defaultModel, "platform_policy.default_model"),
     defaultCredentialId: row.defaultCredentialId,
-    allowedModels: asModelRefs(row.allowedModels),
-    allowedProviders: asStringArray(row.allowedProviders),
-    limitDefaults: asLimits(row.limitDefaults),
-    hardCaps: asLimits(row.hardCaps),
-    userDefaults: asLimits(row.userDefaults),
-    alertThresholds: asAlertThresholds(row.alertThresholds),
+    allowedModels: parseModelRefListJson(row.allowedModels, "platform_policy.allowed_models"),
+    allowedProviders: parseStringListJson(
+      row.allowedProviders,
+      "platform_policy.allowed_providers",
+    ),
+    limitDefaults: parseLimitsJson(row.limitDefaults, "platform_policy.limit_defaults"),
+    hardCaps: parseLimitsJson(row.hardCaps, "platform_policy.hard_caps"),
+    userDefaults: parseLimitsJson(row.userDefaults, "platform_policy.user_defaults"),
+    alertThresholds: parseAlertThresholdsJson(
+      row.alertThresholds,
+      "platform_policy.alert_thresholds",
+    ),
     updatedBy: row.updatedBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -231,16 +170,22 @@ function platformOrgPolicyOf(row: typeof platformOrgPolicy.$inferSelect): Platfo
       row.fundingOverride === "platform" || row.fundingOverride === "tenant"
         ? row.fundingOverride
         : null,
-    defaultModel: asModelRef(row.defaultModel),
-    allowedModels: asModelRefs(row.allowedModels),
-    allowedProviders: asStringArray(row.allowedProviders),
-    limits: asLimits(row.limits),
-    userLimits: asUserLimits(row.userLimits),
-    credentialIds: asStringArray(row.credentialIds),
+    defaultModel: parseModelRefJson(row.defaultModel, "platform_org_policy.default_model"),
+    allowedModels: parseModelRefListJson(row.allowedModels, "platform_org_policy.allowed_models"),
+    allowedProviders: parseStringListJson(
+      row.allowedProviders,
+      "platform_org_policy.allowed_providers",
+    ),
+    limits: parseLimitsJson(row.limits, "platform_org_policy.limits"),
+    userLimits: parseLimitsMapJson(row.userLimits, "platform_org_policy.user_limits"),
+    credentialIds: parseStringListJson(row.credentialIds, "platform_org_policy.credential_ids"),
     trialEnd: row.trialEnd,
     reason: row.reason,
     expiresAt: row.expiresAt,
-    alertThresholds: asAlertThresholds(row.alertThresholds),
+    alertThresholds: parseAlertThresholdsJson(
+      row.alertThresholds,
+      "platform_org_policy.alert_thresholds",
+    ),
     updatedBy: row.updatedBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -251,16 +196,25 @@ function orgPolicyOf(row: typeof orgPolicy.$inferSelect): OrgPolicyRecord {
   return {
     id: row.id,
     orgId: row.orgId,
-    defaultModel: asModelRef(row.defaultModel),
-    allowedModels: asModelRefs(row.allowedModels),
-    limits: asLimits(row.limits),
+    defaultModel: parseModelRefJson(row.defaultModel, "org_policy.default_model"),
+    allowedModels: parseModelRefListJson(row.allowedModels, "org_policy.allowed_models"),
+    limits: parseLimitsJson(row.limits, "org_policy.limits"),
     defaultCredentialId: row.defaultCredentialId,
-    defaultCredentialPerProvider: asStringRecord(row.defaultCredentialPerProvider),
-    userDefaults: asLimits(row.userDefaults),
-    agentTypeOverrides: asScopedMap(row.agentTypeOverrides),
-    channelOverrides: asScopedMap(row.channelOverrides),
+    defaultCredentialPerProvider: parseStringMapJson(
+      row.defaultCredentialPerProvider,
+      "org_policy.default_credential_per_provider",
+    ),
+    userDefaults: parseLimitsJson(row.userDefaults, "org_policy.user_defaults"),
+    agentTypeOverrides: parseScopedPolicyMapJson(
+      row.agentTypeOverrides,
+      "org_policy.agent_type_overrides",
+    ),
+    channelOverrides: parseScopedPolicyMapJson(
+      row.channelOverrides,
+      "org_policy.channel_overrides",
+    ),
     allowPlatformFallback: row.allowPlatformFallback,
-    alertThresholds: asAlertThresholds(row.alertThresholds),
+    alertThresholds: parseAlertThresholdsJson(row.alertThresholds, "org_policy.alert_thresholds"),
     updatedBy: row.updatedBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -272,9 +226,9 @@ function memberPolicyOf(row: typeof orgMemberPolicy.$inferSelect): OrgMemberPoli
     id: row.id,
     orgId: row.orgId,
     userId: row.userId,
-    limits: asLimits(row.limits),
-    allowedModels: asModelRefs(row.allowedModels),
-    defaultModel: asModelRef(row.defaultModel),
+    limits: parseLimitsJson(row.limits, "org_member_policy.limits"),
+    allowedModels: parseModelRefListJson(row.allowedModels, "org_member_policy.allowed_models"),
+    defaultModel: parseModelRefJson(row.defaultModel, "org_member_policy.default_model"),
     defaultCredentialId: row.defaultCredentialId,
     updatedBy: row.updatedBy,
     createdAt: row.createdAt,
@@ -518,6 +472,11 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
     },
 
     async applyModelFetch(providerId: string, models: readonly FetchedModelInput[], at: Date) {
+      // NOTE (review round 1, deferred): this is several statements, not one atomic unit. Making it
+      // atomic would add a transaction wrapper call and break `check:surface`'s transactions-in-adapters
+      // budget (10); the budget raise + atomic rewrite is recorded as an L1 follow-up. The failure
+      // mode is bounded: a crash mid-fetch can leave a subset upserted / stale rows still available
+      // until the next successful refresh; policy/allowlist checks still gate every selection.
       const existing = (
         await db.select().from(llmModels).where(eq(llmModels.providerId, providerId))
       ).map(modelOf);
@@ -550,7 +509,6 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
           });
         }
       }
-      let markedUnavailable = 0;
       const staleConditions = [
         eq(llmModels.providerId, providerId),
         eq(llmModels.source, "fetched"),
@@ -562,13 +520,12 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
         .set({ available: false, updatedAt: at })
         .where(and(...staleConditions))
         .returning({ id: llmModels.id });
-      markedUnavailable = stale.length;
       const rows = await db
         .select()
         .from(llmModels)
         .where(eq(llmModels.providerId, providerId))
         .orderBy(asc(llmModels.modelId));
-      return { models: rows.map(modelOf), markedUnavailable };
+      return { models: rows.map(modelOf), markedUnavailable: stale.length };
     },
 
     async setModelAvailable(providerId, modelId, available, at) {

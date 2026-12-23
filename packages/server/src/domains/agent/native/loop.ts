@@ -30,6 +30,7 @@ import {
   type ModelAttemptLifecycle,
   type ModelAttemptOutcome,
   type ModelCallErrorInfo,
+  type ModelCallInput,
   type ModelGateway,
   ModelGatewayError,
   type ModelOutput,
@@ -299,6 +300,14 @@ export interface AgentLoopOptions {
   fallbackModels?: readonly ModelReference[];
   /** Explicit BYOK credential choice; absent lets the gateway use the ordered policy candidates. */
   credentialId?: string;
+  /**
+   * Selection context pinned at run start and forwarded to the gateway's call-time credential
+   * re-resolution (review S4): the funding path, user, agent type and channel must be the SAME as
+   * the selection that produced `model`, so the call cannot silently switch payer/policy scope.
+   */
+  funding?: ModelCallInput["funding"];
+  userId?: ModelCallInput["userId"];
+  channel?: ModelCallInput["channel"];
   providerOptions?: Record<string, Record<string, unknown>>;
   maxSteps: number;
   maxToolCalls: number;
@@ -962,6 +971,10 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         model: currentModel,
         ...(options.fallbackModels ? { fallbackModels: options.fallbackModels } : {}),
         ...(options.credentialId ? { credentialId: options.credentialId } : {}),
+        ...(options.funding ? { funding: options.funding } : {}),
+        ...(options.userId ? { userId: options.userId } : {}),
+        ...(options.agentType ? { agentType: options.agentType } : {}),
+        ...(options.channel ? { channel: options.channel } : {}),
         messages: cloneTranscript(transcript),
         tools: offeredDescriptors,
         ...(options.maxOutputTokens !== undefined

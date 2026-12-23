@@ -37,6 +37,18 @@ export const llmModelSourceSchema = z.enum(LLM_MODEL_SOURCES);
 export type LlmModelSource = z.infer<typeof llmModelSourceSchema>;
 
 /**
+ * Channel labels used in `channelOverrides` (e.g. `worker`, `ai_generation`, `agent_eval`). They are
+ * policy scope keys, not routes: the caller names the channel it selects under so a channel override
+ * narrows only that caller's runs/generations.
+ */
+export const LLM_CHANNELS = {
+  worker: "worker",
+  aiGeneration: "ai_generation",
+  agentEval: "agent_eval",
+} as const;
+export type LlmChannel = (typeof LLM_CHANNELS)[keyof typeof LLM_CHANNELS];
+
+/**
  * Typed LLM failures. The server throws `LlmError` carrying one of these codes; the HTTP layer maps the
  * code (never a message) to a status and the client can branch on it.
  */
@@ -59,6 +71,7 @@ export const LLM_ERROR_CODES = [
   "LLM_NO_DEFAULT_MODEL",
   "LLM_NO_ELIGIBLE_CREDENTIAL",
   "LLM_PLATFORM_FUNDING_DISABLED",
+  "LLM_PLATFORM_FALLBACK_DISABLED",
   "LLM_OVERRIDE_EXPIRED",
   "LLM_TRIAL_EXPIRED",
   "LLM_LIMIT_EXCEEDED",
@@ -230,6 +243,26 @@ export const llmCredentialCreateInputSchema = z.object({
 });
 export type LlmCredentialCreateInput = z.infer<typeof llmCredentialCreateInputSchema>;
 
+/**
+ * Tenant (org-scope) credential creation: BYOK only.
+ *
+ * Funding (`tenant` is implied), `trial` and `expiresAt` are platform governance fields and are NOT
+ * on the tenant surface — a tenant cannot mint a platform-funded key or set a trial expiry. The
+ * strict object rejects them at the wire boundary; the service rejects them again as defense in
+ * depth (a direct caller cannot self-declare `funding: "platform"`).
+ */
+export const llmOrgCredentialCreateInputSchema = z
+  .object({
+    providerId: z.string().trim().min(1),
+    label: z.string().trim().min(1).max(80),
+    apiKey: z.string().trim().min(8).max(4096),
+    modelAllowlist: z.array(llmModelRefSchema).nullable().optional(),
+    defaultModel: llmModelRefSchema.nullable().optional(),
+    limits: llmLimitsSchema.optional(),
+  })
+  .strict();
+export type LlmOrgCredentialCreateInput = z.infer<typeof llmOrgCredentialCreateInputSchema>;
+
 export const llmCredentialUpdateInputSchema = z.object({
   label: z.string().trim().min(1).max(80).optional(),
   modelAllowlist: z.array(llmModelRefSchema).nullable().optional(),
@@ -318,6 +351,11 @@ export const llmPlatformPolicyDtoSchema = z.object({
 });
 export type LlmPlatformPolicyDto = z.infer<typeof llmPlatformPolicyDtoSchema>;
 
+/**
+ * Merge semantics (PATCH-like, used by the policy setters): an omitted field keeps the stored
+ * value; an explicit `null` clears it; a supplied array/object replaces it. This way a partial
+ * update (e.g. changing `hardCaps`) never wipes `allowedModels`/`defaultModel`/credential routing.
+ */
 export const llmPlatformPolicyInputSchema = z.object({
   defaultModel: llmModelRefSchema.nullable().optional(),
   defaultCredentialId: z.string().nullable().optional(),
@@ -349,6 +387,7 @@ export const llmPlatformOrgPolicyDtoSchema = z.object({
 });
 export type LlmPlatformOrgPolicyDto = z.infer<typeof llmPlatformOrgPolicyDtoSchema>;
 
+/** Merge semantics: omitted fields keep the stored value; explicit `null` clears (see platform policy input). */
 export const llmPlatformOrgPolicyInputSchema = z.object({
   enabled: z.boolean().optional(),
   fundingOverride: llmFundingSchema.nullable().optional(),
@@ -382,6 +421,7 @@ export const llmOrgPolicyDtoSchema = z.object({
 });
 export type LlmOrgPolicyDto = z.infer<typeof llmOrgPolicyDtoSchema>;
 
+/** Merge semantics: omitted fields keep the stored value; explicit `null` clears (see platform policy input). */
 export const llmOrgPolicyInputSchema = z.object({
   defaultModel: llmModelRefSchema.nullable().optional(),
   allowedModels: z.array(llmModelRefSchema).nullable().optional(),
@@ -408,6 +448,7 @@ export const llmOrgMemberPolicyDtoSchema = z.object({
 });
 export type LlmOrgMemberPolicyDto = z.infer<typeof llmOrgMemberPolicyDtoSchema>;
 
+/** Merge semantics: omitted fields keep the stored value; explicit `null` clears (see platform policy input). */
 export const llmOrgMemberPolicyInputSchema = z.object({
   limits: llmLimitsSchema.optional(),
   allowedModels: z.array(llmModelRefSchema).nullable().optional(),
@@ -427,6 +468,11 @@ export const llmEffectivePathSchema = z.object({
   allowedModels: z.array(llmModelRefSchema),
   defaultModel: llmModelRefSchema.nullable(),
   defaultModelSource: z.string().nullable(),
+  /**
+   * Default credential for the path. Always `null` on the platform-funded path: a tenant never sees
+   * or chooses a platform credential id (RFC §6.4); platform routing is internal to `llm`/L3. On the
+   * BYOK path it is the org's own credential id.
+   */
   defaultCredentialId: z.string().nullable(),
   limits: llmEffectiveLimitsSchema,
   alertThresholds: llmEffectiveAlertThresholdsSchema.nullable(),
@@ -465,7 +511,11 @@ export const llmComposerCredentialChoiceSchema = z.object({
   label: z.string(),
   funding: llmFundingSchema,
   last4: z.string().nullable(),
-  /** Remaining tokens under this credential's own monthly cap; null when uncapped or unknown. */
+  /**
+   * Remaining tokens under this credential's monthly cap (min of path policy caps and the
+   * credential's own cap) minus this credential's spend in the period; null when uncapped/unknown.
+   * User/member narrowing is enforced separately at run admission, so this is key-scope remaining.
+   */
   remainingMonthlyTokens: z.number().int().nullable(),
 });
 export type LlmComposerCredentialChoice = z.infer<typeof llmComposerCredentialChoiceSchema>;
@@ -574,6 +624,7 @@ export type LlmUsageBucket = z.infer<typeof llmUsageBucketSchema>;
 
 export const llmUsageSummaryDtoSchema = z.object({
   orgId: z.string(),
+  /** Month key for a monthly query; for a `from`/`to` range query it is the month of `from` (or now). */
   period: z.string(),
   total: z.object({
     tokensIn: z.number().int().nonnegative(),

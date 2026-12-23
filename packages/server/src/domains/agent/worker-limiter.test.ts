@@ -103,6 +103,8 @@ function wire(input: {
   execute?: () => Promise<{ output: Record<string, unknown>; model: string; tokens: number }>;
   runtime?: Partial<Pick<TenantRuntimeLimiter, "resolveLimits" | "acquire">>;
   initial?: Partial<AgentTaskDTO>;
+  /** Legacy/unknown deps passed through: regression pins for removed env/model gating. */
+  extraDeps?: Record<string, unknown>;
 }) {
   const storage = memoryStorage(taskRow(input.initial));
   const release = vi.fn(async () => {});
@@ -143,6 +145,7 @@ function wire(input: {
       killSwitch: { check: vi.fn(async () => null), auditBlocked: vi.fn(async () => {}) },
       drafts: { create: vi.fn(async () => ({ id: "draft-1" })) } as never,
       runtime: runtime as never,
+      ...(input.extraDeps ?? {}),
     },
   );
   return { storage, release, acquire, runtime };
@@ -213,8 +216,11 @@ describe("AR-F1 agent worker permit / deny / release", () => {
     }
   });
 
-  it("pins no env/configured provider in the limiter scope (env model config is deleted; the llm gate is L3)", async () => {
-    const { acquire } = wire({});
+  it("ignores legacy configuredModels provider pinning in the limiter scope (the env model gate is deleted; the llm gate is L3)", async () => {
+    // On the pre-RFC worker this `configuredModels` pinned `provider: "openai"` on the acquire call;
+    // the env/configured-model gate is deleted, so the legacy dep must have no effect (parent-failing
+    // regression pin).
+    const { acquire } = wire({ extraDeps: { configuredModels: { primary: "openai/gpt-x" } } });
     await processor?.(makeJob(), "token-1");
     const acquired = acquire.mock.calls[0]?.[0] as Record<string, unknown> | undefined;
     expect(acquired).toBeDefined();

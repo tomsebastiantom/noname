@@ -1,4 +1,4 @@
-﻿import { isLlmError, type LlmError, llmError } from "./errors";
+import { isLlmError, type LlmError, llmError } from "./errors";
 import type { LlmVaultPort } from "./ports";
 import type {
   ModelCredentialResolution,
@@ -15,7 +15,7 @@ import type { LlmRunSelection, LlmSelectionService } from "./selection";
  * policy fails closed at call time, not only when the run was created. Ordered candidates are read
  * from Vault in order: a missing secret on one candidate is skipped when another configured
  * candidate exists (and no explicit credential was chosen); Vault unconfigured/unavailable is always
- * a typed failure â€” never an env key and never a mock.
+ * a typed failure — never an env key and never a mock.
  */
 export function createLlmCredentialResolver(deps: {
   selection: Pick<LlmSelectionService, "resolveRunSelection">;

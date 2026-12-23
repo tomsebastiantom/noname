@@ -42,6 +42,7 @@ export type {
   LlmFetch,
   LlmModelFilter,
   LlmModelUpsertInput,
+  LlmProviderEndpointPort,
   LlmProviderFilter,
   LlmProviderPatch,
   LlmRuntimeInjection,
@@ -56,6 +57,7 @@ export type {
   OrgPolicyWrite,
   PlatformOrgPolicyWrite,
   PlatformPolicyWrite,
+  ProviderModelListing,
 } from "./storage-types";
 
 export interface LlmStoragePort {

@@ -95,6 +95,28 @@ describe("ai-generation adapter over the llm runtime", () => {
     expect(result.tokens).toBe(11);
   });
 
+  it("pins the llm selection context (funding/credential/user/agentType/channel) on the gateway call (S4)", async () => {
+    const { runtime, requests } = runtimeWith(async () => outputOf("{}"));
+    runtime.resolveModel = vi.fn(async () => ({
+      model: MODEL,
+      credentialId: "cred-byok",
+      funding: "tenant" as const,
+      userId: "user-1",
+      agentType: "site_builder",
+      channel: "ai_generation",
+    }));
+    await createLlmProvider("org-1", runtime).generate(layoutRequest);
+    expect(requests[0]).toMatchObject({
+      orgId: "org-1",
+      model: MODEL,
+      credentialId: "cred-byok",
+      funding: "tenant",
+      userId: "user-1",
+      agentType: "site_builder",
+      channel: "ai_generation",
+    });
+  });
+
   it("sends the per-call system prompt when the target supplies one and passes maxTokens", async () => {
     const { runtime, requests } = runtimeWith(async () => outputOf("{}"));
     const provider = createLlmProvider("org-1", runtime);

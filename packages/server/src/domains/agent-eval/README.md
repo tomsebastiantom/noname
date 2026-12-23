@@ -10,10 +10,10 @@ shared report/kernel with release eval. Full contract:
 pnpm agent:eval                         # built-in first-slice corpus, exit 0/1
 pnpm agent:eval --suite=my-suite.json   # external suite with the same schema
 pnpm agent:eval --report=run.json       # also write the JSON run
-pnpm agent:eval --mode=live             # native llm gateway live run; exit 2 unless a gateway+model are injected
+pnpm agent:eval --mode=live             # native llm gateway live run (needs DATABASE_URL + Vault env; exit 2 otherwise)
 pnpm agent:eval --mode=live --case=site-builder.golden \
   --model-provider=<providerId> --model=<modelId> \
-  --max-output-tokens=256 --max-steps=6 # bounded live smoke (structured model reference, no env keys)
+  --max-output-tokens=256 --max-steps=6 # bounded live smoke with an explicit (selection-validated) model
 pnpm agent:eval --store=clickhouse      # opt-in append to agent_eval_results
 ```
 
@@ -58,7 +58,11 @@ label); `1.3.0` is the AR-AA1 proposal-auto/effect-approval recast.
   registered for `/metrics` via `routes/health.ts` (the CLI's own process is short-lived; CI
   uploads `agent-eval-report.json`).
 - `live.ts` — `AgentEvalLiveAdapter` over the `llm` runtime gateway + native executor; available
-  only when the caller injects a gateway and a structured `{ providerId, modelId }` (no env key,
-  no env model, no mock fallback); otherwise unavailable (CLI exit 2), never a fixture result.
+  only when the caller injects a gateway and a selection resolver (or a structured
+  `{ providerId, modelId }`). `live-runtime.ts` composes the gateway over Postgres + Vault
+  (`DATABASE_URL`, `VAULT_ADDR`/`VAULT_TOKEN`); its selection resolver runs `llm` selection per
+  case (model + pinned funding/credential/policy context, honoring `--model-provider`/`--model` when
+  both are given). No env key, no env model, no mock fallback; missing DB/Vault or no eligible
+  credential exits 2, never a fixture result.
 - `cli.ts` — fixture and bounded live entry point; `migration.test.ts` pins
   `0004_agent_eval_results.sql`.
