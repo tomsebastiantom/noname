@@ -730,15 +730,28 @@ commits now pushed; main clean except pre-existing `docs/progress/lead.md` + unt
 - Spec: PASS WITH FIXES (P1): same 1/3/4/5 + per-key run_tokens never enforced; P2 per-provider default credential
   ignored, default validation union, PATCH/full-replace setters, scoped defaultCredentialId unused, dropped L3
   handoff paragraph in L1.md after rebase.
-- Standards: still running.
-- Consolidated findings sent to `llm-l1` (~15:45) for a fix round on top of `12170d04`; Standards findings to follow.
+- Standards: PASS WITH FIXES (3 P0 + 7 P1 + P2): **P0** bootstrap-size ratchet red (`bootstrap.ts` 984→1031,
+  `bootstrap-size.test.ts` MAX 985) → move LLM composition to `composition/llm.ts`; **P0** encoding-guard red
+  (mojibake 14 lines / 7 files, incl. two pre-existing agent-native test files whose `→` was corrupted by L1 edits) →
+  restore UTF-8, BOM check; **P0** same override allowlist bypass. **P1**: gateway re-resolution drops funding path +
+  userId/agentType/channel (mixed BYOK+platform can flip to tenant key); org funding=platform; catalogue ownership;
+  allowPlatformFallback/fundingOverride dead; default validation union; `agent-eval --mode=live` always exit 2 with
+  dead flags; README still lists OPENAI/ANTHROPIC env keys. P2s: dead `seen`/no-op catch/orphan `agent/native/index.ts`/
+  stale swallowed labels/adapter layout/usage from-to semantics/test gaps/limits silent skip/abort listener leak/
+  AgentLlmRuntime userId/channel constants/seeding silent catch/alert scope mix.
+- Both messages sent to `llm-l1` (Spec+DDD ~15:45, Standards ~15:52) for one fix round on top of `12170d04`.
   L1 not merged until fixes + re-review pass.
+
+**Environment facts (15:52):** dev stack is ALREADY RUNNING from `C:\Workspace\noname` (dev.mjs + tsx watch API 3300 +
+wrangler 8787 + rspack 5173; started by the other writer/session) — do not kill it; tsx/rspack watch main, so merge
+auto-reloads API/client. Migration 0024 still to apply at walk time. `noname-lane-L61`/`L63` are now clean but their
+`lane/L85`/`lane/L87` branches have unmerged commits (not reusable); L62 ours.
 
 ## Resume here
 
-> `llm-l1` fixing review round 1 on `lane/L1` (base `12170d04`). When it returns: verify fixes + tests, forward any
-> Standards findings, re-run Standards/Spec/DDD recheck on the new commit, then merge L1 into main (base `e0ec9e38`),
-> run per-merge regression + wave gate (`pnpm verify`, `pnpm -r build`, `pnpm check:surface`), record ledger, push,
-> then dispatch L2 || L3. L1 live walk is deferred (no user-facing surface until L2/L4); RFC §13 rows need L2–L4.
-> Worktrees: L62 ours; L61 dirty other writer; L63 clean but `lane/L87` unmerged (not reusable); L2/L3 need a second
-> worktree (create one only when needed). State `.dsh/runs/2026-12-23-llm-rfc/state.json`.
+> `llm-l1` fixing review round 1 on `lane/L1` (base `12170d04`). When it returns: verify fixes + gates (incl.
+> `bootstrap-size.test.ts`, `encoding-guard.test.ts`), re-run Standards/Spec/DDD recheck on the new commit, then merge
+> L1 into main (base `e0ec9e38`), run per-merge regression + wave gate (`pnpm verify`, `pnpm -r build`,
+> `pnpm check:surface`), record ledger, push, then dispatch L2 || L3. L1 live walk deferred (no user-facing surface
+> until L2/L4); RFC §13 rows need L2–L4. Worktrees: L62 ours; L2/L3 need one additional worktree (create
+> `noname-lane-L64` only when needed; never touch L61/L63 branches). State `.dsh/runs/2026-12-23-llm-rfc/state.json`.
