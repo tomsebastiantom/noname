@@ -1,8 +1,8 @@
 # Page draft preview and one-action publish
 
-**Date:** 2026-12-23 · **Status:** review fixes applied; follow-up reviews clean (no P0/P1); focused gates
-and workspace typecheck green; live verification pending (full `pnpm test` intentionally skipped at the
-owner's request)
+**Date:** 2026-12-23 · **Status:** merged into main at `2ef50f5e`; review rounds clean (no P0/P1); focused
+gates and workspace typecheck green; full `pnpm test` intentionally skipped at the owner's request; the
+combined live walk is deferred and planned in `docs/2026-12-23/LIVE-WALK-PAGE-FLOW.md`
 **Lane:** L87 · **Branch:** `lane/L87` (rebased onto the merged layout-contract + route-preview work)
 
 ## Context
@@ -119,4 +119,6 @@ resolving the applied refs.
 - The preview cookie carries the run-scoped draft for its normal one-hour TTL; the cookie itself is not
   re-authorized on every page request. Axis changes re-mint and re-authorize through the run. No share
   link is offered for a draft page preview.
-- Live verification on the merged revision and the seed-panel republish remain pending.
+- The two seeded admin panels were republished after the merge (revision 4 each), but the browser live
+  walk is deferred by the owner to the combined walk after L85/other routing work and a stack rebuild.
+  The scenario plan and evidence checklist are in `docs/2026-12-23/LIVE-WALK-PAGE-FLOW.md`.
