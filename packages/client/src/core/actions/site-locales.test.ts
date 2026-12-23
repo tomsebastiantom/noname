@@ -10,7 +10,18 @@ const mocks = vi.hoisted(() => ({
   migrateDefaultLocale: vi.fn(),
 }));
 
+const contentEntriesMock = vi.hoisted(() => ({
+  listEnabledContentLocales: vi.fn(),
+}));
+
 vi.mock("../../documents/site-locales", () => mocks);
+vi.mock("../../documents/content-entries", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../documents/content-entries")>();
+  return {
+    ...actual,
+    listEnabledContentLocales: contentEntriesMock.listEnabledContentLocales,
+  };
+});
 
 import { siteLocaleActions } from "./site-locales";
 
@@ -62,9 +73,27 @@ beforeEach(() => {
   mocks.saveSiteLocales.mockReset();
   mocks.previewDefaultLocale.mockReset();
   mocks.migrateDefaultLocale.mockReset();
+  contentEntriesMock.listEnabledContentLocales.mockReset();
 });
 
 describe("site locale action handlers", () => {
+  it("loads the route-admin locales through an action", async () => {
+    contentEntriesMock.listEnabledContentLocales.mockResolvedValue({
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "en-US",
+    });
+    const { writes, setState } = harness();
+
+    await siteLocaleActions.loadRoutingLocales({}, setState);
+
+    expect(contentEntriesMock.listEnabledContentLocales).toHaveBeenCalled();
+    expect(writes.get(ADMIN_STATE.routingLocales.loaded)).toMatchObject({
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "en-US",
+    });
+    expect(writes.get(ADMIN_STATE.routingLocales.loading)).toBe(false);
+  });
+
   it("loads the tenant settings with loadedAt and the platform org id", async () => {
     mocks.loadSiteLocales.mockResolvedValue(SETTINGS);
     const { writes, setState } = harness();
@@ -72,7 +101,10 @@ describe("site locale action handlers", () => {
     await siteLocaleActions.loadSiteLocales({ orgId: "org-2" }, setState);
 
     expect(mocks.loadSiteLocales).toHaveBeenCalledWith("org-2");
-    expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject(SETTINGS);
+    expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({
+      ...SETTINGS,
+      orgId: "org-2",
+    });
     expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toEqual(
       expect.objectContaining({ loadedAt: expect.any(Number) }),
     );
@@ -83,11 +115,36 @@ describe("site locale action handlers", () => {
 
   it("loads its own tenant through the tenant route when no org id is bound", async () => {
     mocks.loadSiteLocales.mockResolvedValue(SETTINGS);
-    const { setState } = harness();
+    const { writes, setState } = harness();
 
     await siteLocaleActions.loadSiteLocales({}, setState);
 
     expect(mocks.loadSiteLocales).toHaveBeenCalledWith(null);
+    expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({ orgId: null });
+  });
+
+  it("ignores a slow load that a newer tenant request superseded", async () => {
+    let resolveFirst: ((value: typeof SETTINGS) => void) | undefined;
+    mocks.loadSiteLocales
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ ...SETTINGS, defaultLocale: "fr-CA" });
+    const { writes, setState } = harness();
+
+    const first = siteLocaleActions.loadSiteLocales({ orgId: "org-a" }, setState);
+    await siteLocaleActions.loadSiteLocales({ orgId: "org-b" }, setState);
+    resolveFirst?.(SETTINGS);
+    await first;
+
+    expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({
+      orgId: "org-b",
+      defaultLocale: "fr-CA",
+    });
+    expect(writes.get(ADMIN_STATE.siteLocales.loading)).toBe(false);
   });
 
   it("writes a load failure to state and clears the previous settings", async () => {
@@ -128,6 +185,7 @@ describe("site locale action handlers", () => {
     expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({
       locales: ["en-US", "fr-CA", "de-DE"],
       missingLocalePolicy: "not_found",
+      orgId: "org-2",
     });
     expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toEqual(
       expect.objectContaining({ loadedAt: expect.any(Number) }),
@@ -187,6 +245,7 @@ describe("site locale action handlers", () => {
     );
     expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({
       defaultLocale: "fr-CA",
+      orgId: "org-2",
     });
     expect(writes.get(ADMIN_STATE.siteLocales.preview)).toBeNull();
   });
@@ -203,6 +262,7 @@ describe("site locale action handlers", () => {
       ),
     ).rejects.toBe(stale);
     expect(writes.get(ADMIN_STATE.siteLocales.migrationStale)).toBe(true);
+    expect(writes.get(ADMIN_STATE.siteLocales.preview)).toBeNull();
   });
 
   it("does not mark a non-409 apply failure as stale", async () => {

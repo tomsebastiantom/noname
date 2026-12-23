@@ -28,6 +28,9 @@ import {
 import { z } from "zod";
 
 export const adminActionSchemas = {
+  loadRoutingLocales: {
+    description: "Load the enabled locales used by route-admin filters and previews",
+  },
   loadSchedules: {
     description: "Load schedules and the definitions available to create one from",
   },

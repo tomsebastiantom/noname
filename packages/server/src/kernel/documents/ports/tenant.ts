@@ -98,7 +98,7 @@ export interface TenantSettingsDTO {
   slug: string | null;
   locales: string[];
   defaultLocale: string;
-  /** Missing localized route behavior; absent on old rows means the platform default (`redirect`). */
+  /** Missing localized route behavior; absent on old rows means the platform default (`not_found`). */
   missingLocalePolicy?: MissingLocalePolicy;
   seo: TenantSeoConfig;
   integrations: TenantIntegrations;

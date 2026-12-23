@@ -119,7 +119,7 @@ describe("site locale read view", () => {
     expect(resolveSiteLocaleConfig({ locales: ["fr-CA"], defaultLocale: "en-US" })).toEqual({
       locales: ["fr-CA", "en-US"],
       defaultLocale: "en-US",
-      missingLocalePolicy: "redirect",
+      missingLocalePolicy: "not_found",
     });
     expect(
       resolveSiteLocaleConfig({
@@ -132,6 +132,13 @@ describe("site locale read view", () => {
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
     });
+    expect(
+      resolveSiteLocaleConfig({
+        locales: ["en-US"],
+        defaultLocale: "en-US",
+        missingLocalePolicy: "redirect",
+      }),
+    ).toMatchObject({ missingLocalePolicy: "redirect" });
   });
 });
 

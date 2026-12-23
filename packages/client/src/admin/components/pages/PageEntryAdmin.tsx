@@ -1,3 +1,4 @@
+import { useStateValue } from "@json-render/react";
 import { localizedRouteUrl } from "@noname/documents";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
@@ -7,6 +8,9 @@ import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import { useCursorPager } from "../../../components/use-cursor-pager";
+import type { RoutingLocalesLoaded } from "../../../core/actions/site-locales";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
 import { savePreviewSession } from "../../../data/preview-session";
 import {
@@ -71,6 +75,8 @@ type PageEntryLabels = {
   layoutRequiredError: string;
   contentRefLabel: string;
   contentRefHint: string;
+  contentLocaleScopeTemplate: string;
+  contentLocaleEmptyTemplate: string;
   contentRefPlaceholder: string;
   noContentOptionLabel: string;
   clearContentLabel: string;
@@ -114,6 +120,7 @@ type PageEntryLabels = {
   layoutFilterLabel: string;
   allLayoutsOptionLabel: string;
   localeFilterLabel: string;
+  localeFilterLoadErrorLabel: string;
   allLocalesOptionLabel: string;
   applyFiltersLabel: string;
   clearFiltersLabel: string;
@@ -136,9 +143,11 @@ const PAGE_SIZE = 25;
 function useRoutePreview(labels: PageEntryLabels, defaultLocale: string) {
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const canPreview = Boolean(defaultLocale);
 
   const openPreview = useCallback(
     async (route: RouteView) => {
+      if (!defaultLocale) return;
       setPreviewError(null);
       setPreviewingId(route.id);
       const tab = window.open("about:blank", "_blank");
@@ -150,9 +159,7 @@ function useRoutePreview(labels: PageEntryLabels, defaultLocale: string) {
           audienceKey: null,
           locale: route.data.locale || null,
         });
-        const publicPath = defaultLocale
-          ? localizedRouteUrl(route.data.path, route.data.locale, defaultLocale)
-          : route.data.path;
+        const publicPath = localizedRouteUrl(route.data.path, route.data.locale, defaultLocale);
         const href = routePreviewHref(publicPath);
         if (tab) tab.location.href = href;
         else window.location.assign(href);
@@ -166,7 +173,7 @@ function useRoutePreview(labels: PageEntryLabels, defaultLocale: string) {
     [defaultLocale, labels.previewFailedMessage],
   );
 
-  return { previewingId, previewError, openPreview };
+  return { previewingId, previewError, openPreview, canPreview };
 }
 
 type ContentOption = { value: string; label: string };
@@ -350,25 +357,17 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
   const [status, setStatus] = useState<StatusFilter>("");
   const [layoutRef, setLayoutRef] = useState("");
   const [locale, setLocale] = useState("");
-  const [locales, setLocales] = useState<string[]>([]);
-  const [defaultLocale, setDefaultLocale] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-    void listEnabledContentLocales()
-      .then((settings) => {
-        if (!cancelled) {
-          setLocales(settings.locales);
-          setDefaultLocale(settings.defaultLocale);
-        }
-      })
-      .catch(() => {
-        // A failed option load leaves only "All locales"; the list itself still works.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  useMountAction("loadRoutingLocales");
+  const routingLocales = useStateValue(ADMIN_STATE.routingLocales.loaded) as
+    | RoutingLocalesLoaded
+    | null
+    | undefined;
+  const routingLocalesError = useStateValue(ADMIN_STATE.routingLocales.error) as
+    | string
+    | null
+    | undefined;
+  const locales = useMemo(() => routingLocales?.locales ?? [], [routingLocales]);
+  const defaultLocale = routingLocales?.defaultLocale ?? "";
 
   const query = useMemo<RouteListQueryInput>(
     () => ({
@@ -501,6 +500,7 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
               id="routes-locale-filter"
               className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               value={localeDraft}
+              disabled={Boolean(routingLocalesError)}
               onChange={(event) => setLocaleDraft(event.target.value)}
             >
               <option value="">{labels.allLocalesOptionLabel}</option>
@@ -510,6 +510,11 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
                 </option>
               ))}
             </select>
+            {routingLocalesError ? (
+              <p role="status" className="text-xs text-destructive">
+                {labels.localeFilterLoadErrorLabel}
+              </p>
+            ) : null}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -600,7 +605,7 @@ function RoutesList({ labels }: { labels: PageEntryLabels }) {
                   variant="outline"
                   size="sm"
                   title={labels.previewHint}
-                  disabled={preview.previewingId === row.id}
+                  disabled={!preview.canPreview || preview.previewingId === row.id}
                   aria-busy={preview.previewingId === row.id ? true : undefined}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -984,7 +989,7 @@ function RouteEditor({
             variant="outline"
             size="sm"
             title={labels.previewHint}
-            disabled={preview.previewingId !== null}
+            disabled={!preview.canPreview || preview.previewingId !== null}
             aria-busy={preview.previewingId !== null ? true : undefined}
             onClick={() => void preview.openPreview(route)}
           >
@@ -1036,7 +1041,11 @@ function RouteEditor({
             {pathError ? <p className="text-xs text-destructive">{pathError}</p> : null}
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="route-locale">{labels.localeLabel}</Label>
+            {localeOptions.length === 1 && !currentLocaleDisabled ? (
+              <span className="text-sm font-medium leading-none">{labels.localeLabel}</span>
+            ) : (
+              <Label htmlFor="route-locale">{labels.localeLabel}</Label>
+            )}
             {currentLocaleDisabled ? (
               <p role="status" className="text-xs text-destructive">
                 <span className="font-mono">{formatRouteLocaleOption(locale)}</span>{" "}
@@ -1192,6 +1201,12 @@ function RouteEditor({
               </div>
             ) : null}
             <p className="text-xs text-muted-foreground">{labels.contentRefHint}</p>
+            <p className="text-xs text-muted-foreground">
+              {labels.contentLocaleScopeTemplate.replace(
+                "{locale}",
+                formatRouteLocaleOption(contentLocale || defaultLocale),
+              )}
+            </p>
             {contentOptionsLoading ? (
               <p className="text-xs text-muted-foreground">{labels.optionsLoadingLabel}</p>
             ) : null}
@@ -1200,6 +1215,17 @@ function RouteEditor({
             ) : null}
             {!contentOptionsLoading && contentOptions.length === 0 && contentQuery ? (
               <p className="text-xs text-muted-foreground">{labels.contentNoMatchesLabel}</p>
+            ) : null}
+            {!contentOptionsLoading &&
+            !contentOptionsError &&
+            contentOptions.length === 0 &&
+            !contentQuery ? (
+              <p className="text-xs text-muted-foreground">
+                {labels.contentLocaleEmptyTemplate.replace(
+                  "{locale}",
+                  formatRouteLocaleOption(contentLocale || defaultLocale),
+                )}
+              </p>
             ) : null}
           </div>
         </div>

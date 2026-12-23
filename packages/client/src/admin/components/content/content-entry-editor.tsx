@@ -483,6 +483,14 @@ export function ContentEntryEditor({
         : labels.untitledEntryLabel;
   const publicationForLocale = (candidate: string) =>
     entry?.publication?.locales.find((item) => item.locale === candidate);
+  const singleLocale = enabledLocales.length === 1 ? enabledLocales[0] : null;
+  const singleLocaleState = singleLocale
+    ? publicationStateLabel(publicationForLocale(singleLocale), labels)
+    : "";
+  const tabPanelProps =
+    enabledLocales.length > 1
+      ? { role: "tabpanel" as const, "aria-labelledby": `content-locale-tab-${locale}` }
+      : {};
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -621,6 +629,9 @@ export function ContentEntryEditor({
             <p className="flex items-center gap-2 border-b border-border pb-2 text-sm">
               <span>{localeDisplayName(locale)}</span>
               <span className="font-mono text-xs text-muted-foreground">{locale}</span>
+              {singleLocaleState ? (
+                <span className="text-xs text-muted-foreground">· {singleLocaleState}</span>
+              ) : null}
             </p>
           ) : null}
           {disabledLocales.length > 0 ? (
@@ -631,12 +642,7 @@ export function ContentEntryEditor({
             </p>
           ) : null}
 
-          <div
-            id="content-locale-panel"
-            role="tabpanel"
-            aria-labelledby={enabledLocales.length > 1 ? `content-locale-tab-${locale}` : undefined}
-            className="flex flex-col gap-6"
-          >
+          <div id="content-locale-panel" {...tabPanelProps} className="flex flex-col gap-6">
             {sharedFields.length > 0 ? (
               <section className="flex flex-col gap-4 rounded-lg border border-border p-4">
                 <div>

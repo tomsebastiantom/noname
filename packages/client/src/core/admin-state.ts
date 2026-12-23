@@ -238,6 +238,11 @@ export const ADMIN_STATE = {
     /** True after the server refused a confirmation because the previewed snapshot went stale. */
     migrationStale: "/admin/site-locales/migrationStale",
   },
+  routingLocales: {
+    loaded: "/admin/routing/locales/loaded",
+    loading: "/admin/routing/locales/loading",
+    error: "/admin/routing/locales/error",
+  },
   integrations: {
     llm: {
       loaded: "/admin/integrations/llm/loaded",

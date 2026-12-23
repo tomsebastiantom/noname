@@ -68,7 +68,9 @@ function localeConfigRepairNotes(raw: Awaited<ReturnType<TenantSettingsService["
     rawPolicy !== undefined &&
     !(MISSING_LOCALE_POLICIES as readonly string[]).includes(rawPolicy)
   ) {
-    notes.push("An unknown missing-page policy was replaced by redirect.");
+    notes.push(
+      `An unknown missing-page policy was replaced by ${resolveSiteLocaleConfig(raw).missingLocalePolicy}.`,
+    );
   }
   return notes;
 }

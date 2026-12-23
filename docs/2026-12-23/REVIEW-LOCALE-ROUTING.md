@@ -93,8 +93,16 @@ contract/port boundary were the strongest parts.
 
 ## Verification after fixes
 
-- `pnpm -r typecheck`: 20 projects passed.
-- `pnpm check`: 2791 files clean after formatting.
+- `pnpm -r typecheck`: 20 projects passed after the review fixes.
+- Owner follow-up: the platform default for a missing localized route is now **404**
+  (`DEFAULT_MISSING_LOCALE_POLICY`), while a tenant's stored redirect choice still wins. After this
+  change, the affected packages (`contracts`, `documents`, `server`, `client`, `layout-defaults`,
+  `catalog`) typechecked and the focused suite passed.
+- `pnpm check`: 2794 files clean after formatting.
 - `pnpm check:contracts`: 388 routes, 364 responders, 287 validated, 0 outside `@noname/contracts`.
-- Targeted suite: 23 files / 208 tests passed before the final full run.
-- Final full-suite result is recorded in `docs/progress/L85.md`.
+- Focused suite: 26 files / 221 tests passed after the review fixes; after the 404-default and
+  default-selection UI changes, 14 files / 149 tests passed. After the `/spec-driven-ui` follow-up,
+  a 16-file / 160-test focused suite passed; see `docs/2026-12-23/SPEC-DRIVEN-UI-REVIEW.md`.
+- The full Vitest suite was not rerun after the review fixes, per the owner's instruction to focus on
+  the changed paths. The pre-review run at `9396978f` had no assertion failures (see
+  `docs/progress/L85.md`).

@@ -176,12 +176,12 @@ describe("tenant locale settings boundary", () => {
   it("stores the missing-locale policy without echoing the locale registry", async () => {
     const tenantSettings = settings();
 
-    const response = await put(app(tenantSettings), { missingLocalePolicy: "not_found" });
+    const response = await put(app(tenantSettings), { missingLocalePolicy: "redirect" });
 
     expect(response.status).toBe(200);
     expect(tenantSettings.upsert).toHaveBeenCalledWith(
       "org-1",
-      expect.objectContaining({ missingLocalePolicy: "not_found" }),
+      expect.objectContaining({ missingLocalePolicy: "redirect" }),
     );
     const data = tenantSettings.upsert.mock.calls[0]?.[1];
     expect(data).not.toHaveProperty("locales");

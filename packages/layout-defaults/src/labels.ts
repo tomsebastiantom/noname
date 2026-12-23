@@ -41,6 +41,7 @@ export const siteLocalesLabels = {
   enabledLocalesLabel: "Enabled languages",
   defaultBadgeLabel: "Default",
   removeLabel: "Remove",
+  removeAriaLabelTemplate: "Remove {locale}",
   removeConfirmTemplate:
     "Remove {locale}? Existing content in this language is kept, but its public routes stop serving it.",
   removeImpactTemplate:
@@ -84,7 +85,7 @@ export const siteLocalesLabels = {
     "A visitor to a missing translation is sent to the matching URL in the default language. If there is no matching page, they get 404.",
   policyNotFoundLabel: "Show not found (404)",
   policyNotFoundHint:
-    "A missing translation answers 404; the default language is never served at the localized URL.",
+    "A missing translation answers 404; the default language is never served at the localized URL. This is the default, and an admin can change it to redirect.",
 };
 
 export const adminAccountLabels = {
@@ -981,6 +982,9 @@ export const pageEntryAdminLabels = {
   contentRefLabel: "Content entry (optional)",
   contentRefPlaceholder: "No content entry",
   contentRefHint: "Leave empty to render the layout without a content entry.",
+  contentLocaleScopeTemplate: "Content choices are scoped to entries published in {locale}.",
+  contentLocaleEmptyTemplate:
+    "No content entries are published in {locale} yet. You can save the route without a content entry.",
   noContentOptionLabel: "No content entry",
   clearContentLabel: "Clear content",
   optionsLoadingLabel: "Loading options…",
@@ -1018,6 +1022,8 @@ export const pageEntryAdminLabels = {
   layoutFilterLabel: "Layout",
   allLayoutsOptionLabel: "All layouts",
   localeFilterLabel: "Locale",
+  localeFilterLoadErrorLabel:
+    "Enabled languages could not be loaded; the locale filter is unavailable.",
   allLocalesOptionLabel: "All locales",
   applyFiltersLabel: "Apply filters",
   clearFiltersLabel: "Clear filters",

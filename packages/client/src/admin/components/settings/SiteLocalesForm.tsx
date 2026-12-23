@@ -97,6 +97,7 @@ function SiteLocalesFields({
   const changedRoutes = visiblePreview
     ? visiblePreview.counts.defaultRoutesPrefixed + visiblePreview.counts.targetRoutesPromoted
     : 0;
+  const busy = saveCatalog.pending || previewCatalog.pending || migrationCatalog.pending;
   const saveError = mergeCatalogError(saveCatalog.error, loadError);
   const migrationError = migrationStale
     ? labels.migrationStaleLabel
@@ -122,6 +123,7 @@ function SiteLocalesFields({
   }
 
   function addLocale(): void {
+    if (busy) return;
     setAddError(null);
     const canonical = canonicalLocaleTag(newLocale);
     if (!canonical) {
@@ -139,6 +141,7 @@ function SiteLocalesFields({
 
   function removeLocale(locale: string): void {
     if (locale === defaultLocale) return;
+    if (busy) return;
     const usage = loaded.usage?.[locale];
     const message = usage
       ? filled(labels.removeImpactTemplate, {
@@ -255,7 +258,16 @@ function SiteLocalesFields({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={locale === defaultLocale}
+                    disabled={locale === defaultLocale || busy}
+                    aria-label={
+                      locale === defaultLocale
+                        ? `${filled(labels.removeAriaLabelTemplate, {
+                            locale: localeLabel(locale),
+                          })} — ${labels.defaultLocaleCannotRemoveLabel}`
+                        : filled(labels.removeAriaLabelTemplate, {
+                            locale: localeLabel(locale),
+                          })
+                    }
                     title={
                       locale === defaultLocale ? labels.defaultLocaleCannotRemoveLabel : undefined
                     }
@@ -276,6 +288,11 @@ function SiteLocalesFields({
                   id={`${idPrefix}-new-locale`}
                   value={newLocale}
                   placeholder={labels.addLocalePlaceholder}
+                  disabled={busy}
+                  aria-invalid={addError ? true : undefined}
+                  aria-describedby={`${idPrefix}-add-hint${
+                    addError ? ` ${idPrefix}-add-error` : ""
+                  }`}
                   onChange={(event) => {
                     setNewLocale(event.target.value);
                     setAddError(null);
@@ -290,12 +307,18 @@ function SiteLocalesFields({
                   spellCheck={false}
                   className="max-w-xs"
                 />
-                <Button type="button" variant="outline" onClick={addLocale}>
+                <Button type="button" variant="outline" disabled={busy} onClick={addLocale}>
                   {labels.addLocaleButtonLabel}
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">{labels.localeCodeHint}</p>
-              {addError ? <p className="text-xs text-destructive">{addError}</p> : null}
+              <p id={`${idPrefix}-add-hint`} className="text-xs text-muted-foreground">
+                {labels.localeCodeHint}
+              </p>
+              {addError ? (
+                <p id={`${idPrefix}-add-error`} role="alert" className="text-xs text-destructive">
+                  {addError}
+                </p>
+              ) : null}
             </div>
           </section>
 
@@ -306,6 +329,7 @@ function SiteLocalesFields({
                 type="radio"
                 name={`${idPrefix}-missing-policy`}
                 checked={draftPolicy === "redirect"}
+                disabled={busy}
                 onChange={() => {
                   setDraftPolicy("redirect");
                   markEdited();
@@ -324,6 +348,7 @@ function SiteLocalesFields({
                 type="radio"
                 name={`${idPrefix}-missing-policy`}
                 checked={draftPolicy === "not_found"}
+                disabled={busy}
                 onChange={() => {
                   setDraftPolicy("not_found");
                   markEdited();
@@ -351,11 +376,7 @@ function SiteLocalesFields({
           ) : null}
 
           <div>
-            <Button
-              type="button"
-              disabled={saveCatalog.pending}
-              onClick={() => void saveLanguages()}
-            >
+            <Button type="button" disabled={busy} onClick={() => void saveLanguages()}>
               {saveCatalog.pending ? labels.savingLabel : labels.saveLabel}
             </Button>
           </div>
@@ -369,26 +390,28 @@ function SiteLocalesFields({
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${idPrefix}-new-default`}>{labels.defaultChangeSelectLabel}</Label>
             {targetOptions.length === 0 ? (
               <p className="text-sm text-muted-foreground">{labels.defaultChangeNoTargetLabel}</p>
             ) : (
-              <select
-                id={`${idPrefix}-new-default`}
-                className="h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                value={activeMigrationTarget}
-                disabled={dirty || previewCatalog.pending || migrationCatalog.pending}
-                onChange={(event) => {
-                  setMigrationTarget(event.target.value);
-                  markEdited();
-                }}
-              >
-                {targetOptions.map((locale) => (
-                  <option key={locale} value={locale}>
-                    {localeLabel(locale)}
-                  </option>
-                ))}
-              </select>
+              <>
+                <Label htmlFor={`${idPrefix}-new-default`}>{labels.defaultChangeSelectLabel}</Label>
+                <select
+                  id={`${idPrefix}-new-default`}
+                  className="h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  value={activeMigrationTarget}
+                  disabled={dirty || busy}
+                  onChange={(event) => {
+                    setMigrationTarget(event.target.value);
+                    markEdited();
+                  }}
+                >
+                  {targetOptions.map((locale) => (
+                    <option key={locale} value={locale}>
+                      {localeLabel(locale)}
+                    </option>
+                  ))}
+                </select>
+              </>
             )}
             {dirty ? (
               <p className="text-xs text-muted-foreground">{labels.saveBeforeMigrationLabel}</p>
@@ -398,12 +421,7 @@ function SiteLocalesFields({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={
-                    dirty ||
-                    previewCatalog.pending ||
-                    migrationCatalog.pending ||
-                    !activeMigrationTarget
-                  }
+                  disabled={dirty || busy || !activeMigrationTarget}
                   onClick={() => void reviewDefaultChange()}
                 >
                   {previewCatalog.pending
@@ -494,11 +512,7 @@ function SiteLocalesFields({
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
-                  disabled={
-                    migrationCatalog.pending ||
-                    previewCatalog.pending ||
-                    visiblePreview.conflicts.length > 0
-                  }
+                  disabled={busy || visiblePreview.conflicts.length > 0}
                   onClick={() => void confirmDefaultChange()}
                 >
                   {migrationCatalog.pending
@@ -508,7 +522,7 @@ function SiteLocalesFields({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={migrationCatalog.pending}
+                  disabled={busy}
                   onClick={() => {
                     clearPreviewState();
                     previewCatalog.reset();
@@ -542,7 +556,7 @@ export function SiteLocalesForm({ props }: SiteLocalesFormProps) {
   const previewCatalog = useCatalogSubmit();
   const migrationCatalog = useCatalogSubmit();
 
-  if (loading) {
+  if (loading || (loaded && loaded.orgId !== targetOrgId)) {
     return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
   }
 

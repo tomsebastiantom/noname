@@ -32,7 +32,7 @@ function harness(
     slug: null,
     locales: initial.locales ?? ["en-US", "fr-CA"],
     defaultLocale: initial.defaultLocale ?? "en-US",
-    missingLocalePolicy: initial.missingLocalePolicy ?? "redirect",
+    missingLocalePolicy: initial.missingLocalePolicy ?? "not_found",
     seo: {},
     integrations: {},
     auth: { providers: [], idpIds: {}, allowPassword: true },
@@ -141,7 +141,7 @@ describe("site locale settings", () => {
 
     expect(settings.locales).toEqual(["en-US", "fr-CA", "de-DE"]);
     expect(settings.defaultLocale).toBe("de-DE");
-    expect(settings.missingLocalePolicy).toBe("redirect");
+    expect(settings.missingLocalePolicy).toBe("not_found");
     expect(settings.repairNotes).toEqual(
       expect.arrayContaining([
         expect.stringContaining("Invalid locale tag"),

@@ -289,6 +289,8 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                             <button
                               type="button"
                               className="ml-2 text-xs underline"
+                              aria-expanded={localesOrgId === tenant.orgId}
+                              aria-controls={`tenant-locales-${tenant.orgId}`}
                               onClick={() =>
                                 setLocalesOrgId(localesOrgId === tenant.orgId ? null : tenant.orgId)
                               }
@@ -365,7 +367,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                       </tr>
                     ) : null}
                     {canManagePlatform && localesOrgId === tenant.orgId ? (
-                      <tr className="border-t border-border">
+                      <tr id={`tenant-locales-${tenant.orgId}`} className="border-t border-border">
                         <td colSpan={7} className="py-2">
                           <SiteLocalesForm
                             props={{ ...siteLocalesLabels, orgId: tenant.orgId }}

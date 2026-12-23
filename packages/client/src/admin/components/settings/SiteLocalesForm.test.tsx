@@ -3,7 +3,6 @@
 import {
   type ComponentRegistry,
   createStateStore,
-  defineRegistry,
   JSONUIProvider,
   type SetState,
 } from "@json-render/react";
@@ -11,10 +10,9 @@ import { siteLocalesLabels } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { siteLocaleActions } from "../../../core/actions/site-locales";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { ApiFailureError } from "../../../lib/api";
-import { catalog } from "../../../platform/catalog";
+import { handlers } from "../../../platform/handlers";
 import { SiteLocalesForm } from "./SiteLocalesForm";
 
 const mocks = vi.hoisted(() => ({
@@ -25,10 +23,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../documents/site-locales", () => mocks);
-
-const { handlers: createHandlers } = defineRegistry(catalog, {
-  actions: siteLocaleActions as never,
-});
 
 const SINGLE = {
   locales: ["en-US"],
@@ -84,13 +78,13 @@ async function flush(): Promise<void> {
 }
 
 async function renderForm(orgId: string | null = null): Promise<void> {
-  const handlers = createHandlers(
+  const actionHandlers = handlers(
     () => store.set.bind(store) as unknown as SetState,
     () => store.getSnapshot(),
   );
   await act(async () => {
     root.render(
-      <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={handlers}>
+      <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
         <SiteLocalesForm props={{ ...siteLocalesLabels, orgId }} emit={() => undefined} />
       </JSONUIProvider>,
     );
@@ -132,6 +126,21 @@ afterEach(() => {
 });
 
 describe("SiteLocalesForm", () => {
+  it("defaults the missing-page policy to 404 for a tenant that has not chosen, and lets it change", async () => {
+    mocks.loadSiteLocales.mockResolvedValue({ ...SINGLE, missingLocalePolicy: "not_found" });
+    await renderForm(null);
+
+    const radios = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(radios[1]?.checked).toBe(true);
+    expect(radios[0]?.checked).toBe(false);
+
+    await act(async () => {
+      radios[0]?.click();
+      await flush();
+    });
+    expect(radios[0]?.checked).toBe(true);
+  });
+
   it("loads through the state store, then adds a locale and saves it with the chosen policy", async () => {
     mocks.loadSiteLocales.mockResolvedValue(SINGLE);
     mocks.saveSiteLocales.mockResolvedValue({

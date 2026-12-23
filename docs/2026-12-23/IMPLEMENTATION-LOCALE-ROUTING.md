@@ -25,9 +25,12 @@ after the evaluation turn; that file was not part of `origin/main` when this lan
 ### Missing localized page policy
 
 - `missingLocalePolicy` is stored on tenant settings:
-  - `redirect` (default): a missing non-default route answers 302 to the matching default-language
-    canonical URL when one exists;
-  - `not_found`: the same request answers 404.
+  - `not_found` (platform default): a missing non-default route answers 404;
+  - `redirect`: the same request answers 302 to the matching default-language canonical URL when
+    one exists.
+- The tenant's stored choice wins over the platform default. Both admin surfaces can change it for
+  that tenant, so a tenant that explicitly selects redirect gets fallback; a tenant with no stored
+  choice (or one that selects 404) does not.
 - A missing default-language route is always 404. The resolver never renders the default layout
   under a localized URL and then reports the wrong language.
 - The SPA receives a `redirect` instruction for 301/302 and navigates; crawler/bot SSR turns the
@@ -106,21 +109,21 @@ rewritten.
 
 ## Verification
 
-- `pnpm check` (Biome, 2780 files), `pnpm -r typecheck` (20 projects), `pnpm check:contracts`
-  (388 routes/364 responders/287 validated), and the focused locale/edge/route tests passed.
-- The final full Vitest suite result is recorded in `docs/progress/L85.md` (`pwsh-4fe8d82c7b944a43`).
-  That run had no assertion failures: 1041 files passed (30 skipped) and 7187 tests passed (131 skipped).
-  Vitest reported two unhandled worker-startup timeouts for unrelated client test files on this Windows host;
-  both files passed when run directly, along with the locale-settings service tests.
+- `pnpm check` (Biome, 2794 files) and `pnpm check:contracts` (388 routes/364 responders/287 validated)
+  passed after the review fixes and the 404-default change.
+- `pnpm -r typecheck` (20 projects) passed after the review fixes; after the 404-default change the six
+  affected packages passed.
+- Focused verification after review: 26 files / 221 tests; after the 404 default and
+  default-selection UI: 14 files / 149 tests; after the `/spec-driven-ui` follow-up: 16 files / 160
+  tests. The full Vitest suite was not rerun after the review fixes, per owner instruction to focus
+  on changed paths. The pre-review run at `9396978f` had no assertion failures (1041 files passed,
+  7187 tests passed, 131 skipped; two unrelated Vitest worker-startup timeouts, both files passing
+  directly).
 - Live lane API check on an isolated temp tenant: `/test` and `/fr-ca/test` resolved to the correct
   locales; `/en-us/test` redirected 301 to `/test`; missing non-default `/fr-ca/only-en` redirected
   302 to `/only-en` under `redirect` and 404 under `not_found`; missing routes 404'd. After changing the
   temp default to fr-CA, `/test` resolved fr-CA and `/en-us/test` en-US. The temporary tenant and its
   rows were removed and the lane API/worker stopped.
-- The admin browser walk could not be done on the shared owner checkout without overwriting its
-  uncommitted work or using an authenticated session that was not present. Admin surfaces are covered
-  by rendered component tests, the admin-registry seed/manifest tests, and the typecheck/contract gates.
-- After the rebase onto `cc0dec88`, the post-rebase integration set (route preview, loader, locale routes and
-  services, layout validation; 12 files / 93 tests) passed with the full typecheck and Biome gates. The earlier
-  full-suite run and live API checks were on the pre-rebase feature commit; the conflict resolution kept the
-  route/edge resolver files unchanged.
+- The combined tenant-admin, platform-admin and storefront walk is pending on the merged stack; the
+  scenarios are in `docs/2026-12-23/LIVE-WALK-LOCALE-ROUTING.md`. The browser/admin surfaces are
+  otherwise covered by rendered component tests and the admin-registry seed/manifest tests.

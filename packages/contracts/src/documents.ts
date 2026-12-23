@@ -301,7 +301,7 @@ export type DocumentOpsQuery = z.infer<typeof documentOpsQuerySchema>;
 /** The closed vocabulary for what a missing localized route does. */
 export const MISSING_LOCALE_POLICIES = ["redirect", "not_found"] as const;
 export type MissingLocalePolicy = (typeof MISSING_LOCALE_POLICIES)[number];
-export const DEFAULT_MISSING_LOCALE_POLICY: MissingLocalePolicy = "redirect";
+export const DEFAULT_MISSING_LOCALE_POLICY: MissingLocalePolicy = "not_found";
 
 /** `redirect` falls back to the default-language canonical URL; `not_found` answers 404. */
 export const missingLocalePolicySchema = z.enum(MISSING_LOCALE_POLICIES);
@@ -405,7 +405,7 @@ export const tenantSettingsDtoSchema = z.object({
   slug: z.string().nullable(),
   locales: z.array(z.string()),
   defaultLocale: z.string(),
-  /** Optional on old rows: absent means the platform default (`redirect`). */
+  /** Optional on old rows: absent means the platform default (`not_found`). */
   missingLocalePolicy: missingLocalePolicySchema.optional(),
   seo: z.record(z.string(), z.unknown()),
   integrations: z.record(z.string(), z.unknown()),

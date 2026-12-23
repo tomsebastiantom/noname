@@ -229,11 +229,15 @@ export function resolveSiteLocaleConfig(input: {
   const defaultLocale =
     canonicalLocaleTag(input.defaultLocale) ?? locales[0] ?? DEFAULT_CONTENT_LOCALE;
   if (!locales.includes(defaultLocale)) locales.push(defaultLocale);
+  const missingLocalePolicy =
+    typeof input.missingLocalePolicy === "string" &&
+    (MISSING_LOCALE_POLICIES as readonly string[]).includes(input.missingLocalePolicy)
+      ? (input.missingLocalePolicy as MissingLocalePolicy)
+      : DEFAULT_MISSING_LOCALE_POLICY;
   return {
     locales,
     defaultLocale,
-    missingLocalePolicy:
-      input.missingLocalePolicy === "not_found" ? "not_found" : DEFAULT_MISSING_LOCALE_POLICY,
+    missingLocalePolicy,
   };
 }
 
