@@ -1,6 +1,12 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { PERMISSIONS } from "@noname/auth";
-import { siteDomainLabels, siteLocalesLabels } from "@noname/layout-defaults";
+import {
+  PLATFORM_INVITE_FAILED_NOTICE_TEMPLATE,
+  PLATFORM_ONBOARDING_PATH,
+  platformOnboardingLabels,
+  siteDomainLabels,
+  siteLocalesLabels,
+} from "@noname/layout-defaults";
 import { Fragment, useState } from "react";
 import {
   PLATFORM_ERROR_CODES,
@@ -40,8 +46,6 @@ function filled(template: string, values: Record<string, string | number>): stri
 
 function noticeText(props: PlatformTenantsAdminProps, notice: PlatformNotice): string {
   switch (notice.kind) {
-    case "provisioning":
-      return filled(props.provisioningNoticeTemplate, { slug: notice.slug });
     case "backfill":
       return filled(props.backfillNoticeTemplate, {
         examined: notice.examined,
@@ -49,6 +53,12 @@ function noticeText(props: PlatformTenantsAdminProps, notice: PlatformNotice): s
       });
     case "invited":
       return filled(props.invitedNoticeTemplate, { email: notice.email });
+    case "inviteFailed":
+      // A console-specific fallback: this is an existing tenant, so the onboarding "still created"
+      // sentence would be wrong (and the seed's full sentence is used whenever the panel has it).
+      return filled(props.inviteFailedNoticeTemplate ?? PLATFORM_INVITE_FAILED_NOTICE_TEMPLATE, {
+        email: notice.email,
+      });
     case "acknowledged":
       return props.acknowledgedNotice;
     case "releaseIdRequired":
@@ -66,8 +76,6 @@ function errorText(props: PlatformTenantsAdminProps, error: string | null): stri
       return null;
     case PLATFORM_ERROR_CODES.loadTenants:
       return props.loadFailedMessage;
-    case PLATFORM_ERROR_CODES.create:
-      return props.createFailedMessage;
     case PLATFORM_ERROR_CODES.backfill:
       return props.backfillFailedMessage;
     case PLATFORM_ERROR_CODES.invite:
@@ -106,6 +114,13 @@ function purgeText(props: PlatformTenantsAdminProps, purge: PurgeSummary): strin
   }
 }
 
+/** `?tenant=<orgId>` opens that tenant's Languages disclosure once the row is loaded. */
+function tenantFromLocation(): string | null {
+  if (typeof window === "undefined") return null;
+  const tenant = new URLSearchParams(window.location.search).get("tenant");
+  return tenant?.trim() ? tenant.trim() : null;
+}
+
 export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTenantsAdminProps>>) {
   const { execute } = useActions();
   const adminManifest = useAdminManifest();
@@ -122,11 +137,10 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
   const history = useStateValue(ADMIN_STATE.platform.history) as HistoryEvent[] | null;
   const historyOrgId = useStateValue(ADMIN_STATE.platform.historyOrgId) as string | null;
 
-  const [slug, setSlug] = useState("");
   const [releaseId, setReleaseId] = useState("");
   const [emails, setEmails] = useState<Record<string, string>>({});
   const [domainOrgId, setDomainOrgId] = useState<string | null>(null);
-  const [localesOrgId, setLocalesOrgId] = useState<string | null>(null);
+  const [localesOrgId, setLocalesOrgId] = useState<string | null>(tenantFromLocation);
 
   const run = (action: string, params?: Record<string, unknown>) =>
     void execute({ action, ...(params ? { params } : {}) });
@@ -143,26 +157,16 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
         ) : null}
       </header>
 
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!canManagePlatform) return;
-          const trimmed = slug.trim().toLowerCase();
-          if (trimmed) run("createPlatformTenant", { slug: trimmed });
-        }}
-      >
+      <div className="flex flex-wrap items-end gap-2">
         {canManagePlatform ? (
           <>
-            <label className="text-sm">
-              <span className="block text-muted-foreground">{props.newTenantSlugLabel}</span>
-              <input
-                className="rounded border border-border px-2 py-1"
-                value={slug}
-                onChange={(event) => setSlug(event.target.value)}
-                placeholder={props.newTenantSlugPlaceholder}
-              />
-            </label>
+            {/* Onboarding is the only create path: a tenant cannot be created without a default language. */}
+            <a
+              className="rounded border border-border px-3 py-1 text-sm"
+              href={props.onboardingHref ?? PLATFORM_ONBOARDING_PATH}
+            >
+              {props.onboardingLinkLabel ?? platformOnboardingLabels.title}
+            </a>
             <label className="text-sm">
               <span className="block text-muted-foreground">{props.releaseIdLabel}</span>
               <input
@@ -172,9 +176,6 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                 placeholder={props.releaseIdPlaceholder}
               />
             </label>
-            <button type="submit" className="rounded border border-border px-3 py-1 text-sm">
-              {props.createLabel}
-            </button>
             <button
               type="button"
               className="text-sm underline"
@@ -191,7 +192,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
         >
           {loading ? props.refreshingLabel : props.refreshLabel}
         </button>
-      </form>
+      </div>
 
       {displayNotice ? <p className="text-sm text-muted-foreground">{displayNotice}</p> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}

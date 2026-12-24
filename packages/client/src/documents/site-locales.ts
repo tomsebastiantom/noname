@@ -45,6 +45,9 @@ export async function saveSiteLocales(
   input: SiteLocaleSettingsUpdate,
   orgId?: string | null,
 ): Promise<SiteLocaleSettingsDto> {
+  // `defaultLocale` is optional on the update contract and only legal for an unconfigured tenant's
+  // initial set (the server refuses a different default on a configured tenant — that is the guided
+  // migration's job). The read DTO's `defaultLocale` is nullable: null means "not configured yet".
   return apiFetchDataParsed(
     routes(orgId).update,
     siteLocaleSettingsDtoSchema,

@@ -155,6 +155,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
 
   // platform console
   PlatformTenantsAdmin: READ_PLATFORM,
+  /** Platform-operator tenant onboarding: creating a tenant is a platform write (`releases:platform_write`). */
+  PlatformTenantOnboarding: WRITE_PLATFORM,
   SchedulesAdmin: READ_PLATFORM,
   /** Platform-only admin panel/route definitions. Tenant orgs never receive the platform surface manifest. */
   AdminRoutesManager: MANAGE_PLATFORM_ADMIN_REGISTRY,
@@ -189,6 +191,8 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   replay: { all: [PERMISSIONS.SESSION_REPLAY] },
   traces: { all: [PERMISSIONS.TRACES_VIEW] },
   platform: READ_PLATFORM,
+  /** Platform-only onboarding route (`/admin/platform/onboarding`); creating a tenant requires platform write. */
+  platform_onboarding: WRITE_PLATFORM,
   /** Platform-only LLM console nav/route (`/admin/platform/llm`); never tenant-grantable. */
   platform_llm: MANAGE_PLATFORM_LLM,
   /**

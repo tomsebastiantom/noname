@@ -79,8 +79,15 @@ export const adminActionSchemas = {
     description: "Load every tenant with its provisioning and verdict state",
   },
   createPlatformTenant: {
-    params: z.object({ slug: z.string().min(1) }),
-    description: "Provision a new tenant from a slug",
+    params: z.object({
+      slug: z.string().min(1),
+      /** Required: a tenant is never created without an explicit supported default site language. */
+      defaultLocale: z.string().min(2),
+      idempotencyKey: z.string().min(8),
+      inviteeEmail: z.string().email().optional(),
+    }),
+    description:
+      "Onboard a tenant with a required default site language and optional first-admin invite",
   },
   backfillPlatformTenants: {
     description: "Give pre-existing tenants a provisioning record",
@@ -281,9 +288,15 @@ export const adminActionSchemas = {
     params: z.object({
       orgId: z.string().min(1).nullable().optional(),
       locales: z.array(z.string()),
+      /**
+       * Initial-set only: sent when an unconfigured tenant (`defaultLocale: null`) sets its first
+       * default. A configured tenant never sends it — that change is the guided migration.
+       */
+      defaultLocale: z.string().min(2).max(35).optional(),
       missingLocalePolicy: missingLocalePolicySchema,
     }),
-    description: "Save the locale registry and missing-page policy without changing the default",
+    description:
+      "Save the locale registry and missing-page policy; optionally set the initial default for an unconfigured tenant (configured defaults change only through the migration)",
   },
   previewDefaultLocaleMigration: {
     params: z.object({

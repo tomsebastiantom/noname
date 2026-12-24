@@ -1,70 +1,21 @@
 import {
+  type SignupRequestDto,
   type SignupStatusResultDto,
   type SignupVerifyResultDto,
   tenantPath,
   tenantSignupRouteTable,
 } from "@noname/contracts";
 import { fetchWithTimeout } from "@noname/http";
+import { isSignupErrorCode, SignupApiError } from "./signup-errors";
 
 /**
- * The public signup calls, typed by the contract's own route table.
+ * The public signup wire layer, typed by the contract's own route table.
  *
- * The URL is never spelled here: `tenantSignupRouteTable` is what the server mounts, so a moved path is one edit in
- * the contract and both sides follow. (The client's `/api/` path-literal ratchet counts hand-written paths, and a
- * second spelling is how the client and server drifted apart before.)
- *
- * Errors are a typed code, not a message: the form decides which field to mark from `SIGNUP_SLUG_TAKEN` etc., and a
- * message is prose that a UI must not branch on.
+ * **Handlers only.** The component never imports these functions: `core/actions/signup.ts` calls them
+ * and writes structured outcomes to `$state`. Keeping the HTTP edge in one module means the URL is
+ * never spelled twice — `tenantSignupRouteTable` is what the server mounts, so a moved path is one
+ * edit in the contract and both sides follow.
  */
-export class SignupApiError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly details?: Record<string, unknown>,
-  ) {
-    super(message);
-    this.name = "SignupApiError";
-  }
-
-  /**
-   * The status token a failure can still carry.
-   *
-   * `SIGNUP_PROVISIONING_UNAVAILABLE` (503) happens *after* the mailbox was proven and the row was stamped with a
-   * token; without it the caller's only way back would be a second claim from scratch. The server includes it in
-   * the error details for exactly that reason.
-   */
-  get statusToken(): string | null {
-    const token = this.details?.statusToken;
-    return typeof token === "string" && token.length > 0 ? token : null;
-  }
-
-  /** Seconds to wait, from the server's `details.retryAfterSeconds` (also sent as `Retry-After`). */
-  get retryAfterSeconds(): number | null {
-    const value = this.details?.retryAfterSeconds;
-    return typeof value === "number" && value > 0 ? value : null;
-  }
-}
-
-/** Codes the signup service can answer; anything else is treated as `unknown`. */
-export const SIGNUP_ERROR_CODES = [
-  "SIGNUP_INVALID_EMAIL",
-  "SIGNUP_INVALID_SLUG",
-  "SIGNUP_SLUG_RESERVED",
-  "SIGNUP_SLUG_TAKEN",
-  "SIGNUP_RATE_LIMITED",
-  "SIGNUP_INVALID_TOKEN",
-  "SIGNUP_UNVERIFIED",
-  "SIGNUP_SUPERSEDED",
-  "SIGNUP_NOT_RETRYABLE",
-  "SIGNUP_PROVISIONING_UNAVAILABLE",
-] as const;
-
-export type SignupErrorCode = (typeof SIGNUP_ERROR_CODES)[number];
-
-function isSignupErrorCode(code: string): code is SignupErrorCode {
-  return (SIGNUP_ERROR_CODES as readonly string[]).includes(code);
-}
-
 async function call<T>(url: string, init: RequestInit, parse: (data: unknown) => T): Promise<T> {
   const response = await fetchWithTimeout(url, {
     credentials: "same-origin",
@@ -92,10 +43,9 @@ async function call<T>(url: string, init: RequestInit, parse: (data: unknown) =>
 }
 
 /** `POST /api/signup` — always the same body, by design: it must not reveal whether the email exists. */
-export async function requestSignup(input: {
-  email: string;
-  slug: string;
-}): Promise<{ status: "pending_email" }> {
+export async function requestSignup(
+  input: Pick<SignupRequestDto, "email" | "slug" | "defaultLocale">,
+): Promise<{ status: "pending_email" }> {
   return call(
     tenantSignupRouteTable.request.path,
     { method: tenantSignupRouteTable.request.method, body: JSON.stringify(input) },
@@ -143,54 +93,4 @@ export async function fetchSlugAvailability(
   return call(url, { method: tenantSignupRouteTable.slug.method }, (data) =>
     tenantSignupRouteTable.slug.response.parse(data),
   );
-}
-
-/**
- * The signup session's client-side memory.
- *
- * `sessionStorage`, like the login flow's MFA hand-off: the status token is a bearer for one signup in one tab, and
- * it must survive a reload of the provisioning screen (people reload) without being readable by another tab that
- * somebody left signed in. The verification token is never stored — it arrives in the URL, is spent by the verify
- * call, and is stripped from the address bar immediately.
- */
-const STATUS_TOKEN_KEY = "noname_signup_status_token";
-const EMAIL_KEY = "noname_signup_email";
-
-export function rememberSignup(input: { email: string; statusToken: string }): void {
-  try {
-    sessionStorage.setItem(STATUS_TOKEN_KEY, input.statusToken);
-    sessionStorage.setItem(EMAIL_KEY, input.email);
-  } catch {
-    // Private mode / storage disabled: the flow still works in this page, it just cannot resume after a reload.
-  }
-}
-
-export function forgotSignup(): void {
-  try {
-    sessionStorage.removeItem(STATUS_TOKEN_KEY);
-    sessionStorage.removeItem(EMAIL_KEY);
-  } catch {
-    /* nothing to forget */
-  }
-}
-
-export function rememberedSignup(): { statusToken: string | null; email: string | null } {
-  try {
-    return {
-      statusToken: sessionStorage.getItem(STATUS_TOKEN_KEY),
-      email: sessionStorage.getItem(EMAIL_KEY),
-    };
-  } catch {
-    return { statusToken: null, email: null };
-  }
-}
-
-/** The `?token=` the verification email carries. Read once, then removed from the URL (it is a credential). */
-export function takeVerificationTokenFromUrl(): string | null {
-  const url = new URL(window.location.href);
-  const token = url.searchParams.get("token");
-  if (!token) return null;
-  url.searchParams.delete("token");
-  window.history.replaceState({}, "", url.pathname + url.search + url.hash);
-  return token;
 }

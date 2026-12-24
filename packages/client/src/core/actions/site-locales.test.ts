@@ -206,6 +206,55 @@ describe("site locale action handlers", () => {
     ).rejects.toThrow("save refused");
   });
 
+  it("forwards defaultLocale only when the caller sends an initial set", async () => {
+    mocks.saveSiteLocales.mockResolvedValue({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+    const { writes, setState } = harness();
+
+    await siteLocaleActions.saveSiteLocales(
+      {
+        orgId: "org-2",
+        locales: ["fr-CA"],
+        defaultLocale: "fr-CA",
+        missingLocalePolicy: "not_found",
+      },
+      setState,
+    );
+
+    expect(mocks.saveSiteLocales).toHaveBeenCalledWith(
+      { locales: ["fr-CA"], defaultLocale: "fr-CA", missingLocalePolicy: "not_found" },
+      "org-2",
+    );
+    expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      orgId: "org-2",
+    });
+  });
+
+  it("loads an unconfigured tenant's nullable default without inventing one", async () => {
+    mocks.loadSiteLocales.mockResolvedValue({
+      locales: [],
+      defaultLocale: null,
+      missingLocalePolicy: "not_found",
+      repairNotes: ["No explicit default language is configured."],
+    });
+    const { writes, setState } = harness();
+
+    await siteLocaleActions.loadSiteLocales({}, setState);
+
+    expect(writes.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({
+      locales: [],
+      defaultLocale: null,
+      missingLocalePolicy: "not_found",
+      repairNotes: ["No explicit default language is configured."],
+      orgId: null,
+    });
+  });
+
   it("previews the migration into shared state and forwards the org id", async () => {
     mocks.previewDefaultLocale.mockResolvedValue(PREVIEW);
     const { writes, setState } = harness();
@@ -283,5 +332,27 @@ describe("site locale action handlers", () => {
   it("is declared in the catalog action vocabulary", () => {
     const declared = new Set(Object.keys(adminActionSchemas));
     expect(Object.keys(siteLocaleActions).filter((name) => !declared.has(name))).toEqual([]);
+  });
+
+  it("declares defaultLocale on saveSiteLocales for initial sets and rejects a blank one", () => {
+    const params = adminActionSchemas.saveSiteLocales.params;
+    expect(params.safeParse({ locales: ["fr-CA"], missingLocalePolicy: "not_found" }).success).toBe(
+      true,
+    );
+    expect(
+      params.safeParse({
+        locales: ["fr-CA"],
+        defaultLocale: "fr-CA",
+        missingLocalePolicy: "not_found",
+      }).success,
+    ).toBe(true);
+    expect(
+      params.safeParse({
+        locales: ["fr-CA"],
+        defaultLocale: "",
+        missingLocalePolicy: "not_found",
+      }).success,
+    ).toBe(false);
+    expect(adminActionSchemas.saveSiteLocales.description).toContain("initial default");
   });
 });

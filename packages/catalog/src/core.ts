@@ -25,6 +25,11 @@ export const signupFormViewFieldsSchema = z.object({
     fields: z.object({
       email: z.string(),
       slug: z.string(),
+      /** The public site's explicit default language; options are the shared supported registry. */
+      defaultLocale: z.string(),
+      defaultLocalePlaceholder: z.string(),
+      defaultLocaleHint: z.string(),
+      defaultLocaleRequired: z.string(),
       slugHint: z.string(),
       submit: z.string(),
       submitting: z.string(),
@@ -34,6 +39,7 @@ export const signupFormViewFieldsSchema = z.object({
       slugReserved: z.string(),
       invalidEmail: z.string(),
       invalidSlug: z.string(),
+      invalidLocale: z.string(),
       rateLimited: z.string(),
       superseded: z.string(),
       genericError: z.string(),
@@ -60,6 +66,7 @@ export const signupFormViewFieldsSchema = z.object({
         identity: z.string(),
         eval_account: z.string(),
         layouts: z.string(),
+        site_locale: z.string(),
         invite: z.string(),
       }),
       stepDone: z.string(),
@@ -91,6 +98,11 @@ export const DEFAULT_SIGNUP_FORM_VIEWS: SignupFormViewFields = {
     fields: {
       email: "Work email",
       slug: "Site address",
+      defaultLocale: "Default site language",
+      defaultLocalePlaceholder: "Choose a language",
+      defaultLocaleHint:
+        "The language your public site starts in. You can add more languages later.",
+      defaultLocaleRequired: "Choose a default site language.",
       slugHint: "Lowercase letters, numbers and single dashes.",
       submit: "Create my site",
       submitting: "Creating…",
@@ -100,6 +112,7 @@ export const DEFAULT_SIGNUP_FORM_VIEWS: SignupFormViewFields = {
       slugReserved: "That address is reserved. Try another.",
       invalidEmail: "Enter a valid email address.",
       invalidSlug: "Use lowercase letters, numbers and single dashes, 1–63 characters.",
+      invalidLocale: "That site language is not supported. Choose one from the list.",
       rateLimited: "Too many attempts. Wait a minute and try again.",
       superseded: "A newer signup for this address exists. Use the link in the most recent email.",
       genericError: "We could not start your site. Try again in a moment.",
@@ -129,6 +142,7 @@ export const DEFAULT_SIGNUP_FORM_VIEWS: SignupFormViewFields = {
         identity: "Creating your account",
         eval_account: "Preparing your workspace",
         layouts: "Building your first pages",
+        site_locale: "Setting your site language",
         invite: "Inviting you as the owner",
       },
       stepDone: "Done",
@@ -458,6 +472,31 @@ export const coreComponentSchemas = {
 };
 
 export const coreActionSchemas = {
+  checkSignupSlug: {
+    params: z.object({ slug: z.string().trim().min(1).max(63) }),
+    description: "Check whether a public site slug is available for signup",
+  },
+  requestSignup: {
+    params: z.object({
+      email: z.string().trim().email(),
+      slug: z.string().trim().min(1).max(63),
+      /** Canonicalized and registry-checked by the server; the UI only offers supported locales. */
+      defaultLocale: z.string().trim().min(2).max(35),
+    }),
+    description: "Start a self-serve signup and send the verification email",
+  },
+  verifySignup: {
+    params: z.object({ token: z.string().min(1) }),
+    description: "Spend the signup verification token and start tenant provisioning",
+  },
+  loadSignupStatus: {
+    params: z.object({ statusToken: z.string().min(1) }),
+    description: "Load provisioning progress for a signup",
+  },
+  retrySignup: {
+    params: z.object({ statusToken: z.string().min(1) }),
+    description: "Resume a signup whose provisioning failed",
+  },
   loadLoginConfig: {
     params: z.object({
       storeSlug: z.string().min(1),

@@ -85,6 +85,24 @@ export const ADMIN_STATE = {
     historyOrgId: "/admin/platform/historyOrgId",
     showRetired: "/admin/platform/showRetired",
   },
+  platformOnboarding: {
+    /** The typed `{orgId, state, steps, invite?}` result of the last successful create, plus its inputs. */
+    result: "/admin/platform/onboarding/result",
+    loading: "/admin/platform/onboarding/loading",
+    error: "/admin/platform/onboarding/error",
+  },
+  /**
+   * Self-serve signup outcomes. `/signup` is a public page, but it renders through the same catalog
+   * action surface as every other spec: the handlers write structured outcomes here and the form reads
+   * them after `execute`, so the component never calls the signup wire layer itself.
+   */
+  signup: {
+    request: "/signup/request",
+    verify: "/signup/verify",
+    status: "/signup/status",
+    retry: "/signup/retry",
+    slug: "/signup/slug",
+  },
   platformAdmin: {
     /** Cursor page snapshot for platform admin routes (mirrored by the shared CursorPager). */
     routes: "/admin/platformAdmin/routes",

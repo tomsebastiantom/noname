@@ -22,6 +22,8 @@ import {
   ADMIN_ROUTE_SEEDS,
   PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
   PLATFORM_LLM_PATH,
+  PLATFORM_ONBOARDING_PANEL_KEY,
+  PLATFORM_ONBOARDING_PATH,
 } from "./admin-registry-seed-data";
 
 const ORG = "platform-org";
@@ -156,6 +158,7 @@ describe("admin registry seed", () => {
     for (const path of [
       "/admin",
       "/admin/platform",
+      "/admin/platform/onboarding",
       "/admin/platform/llm",
       "/admin/routes",
       "/admin/content/:contentType",
@@ -241,6 +244,28 @@ describe("admin registry seed", () => {
     );
     expect(JSON.stringify(operator)).not.toContain("seedKey");
 
+    // Onboarding is the only platform create path: platform write, off the nav, and seeded.
+    const onboardingRoute = operator.routes.find(
+      (route) => route.path === PLATFORM_ONBOARDING_PATH,
+    );
+    expect(onboardingRoute).toBeDefined();
+    expect(onboardingRoute).toMatchObject({
+      title: "Onboard a tenant",
+      section: "Platform",
+      surface: "platform",
+      nav: false,
+      requiredPermissions: [PERMISSIONS.RELEASES_PLATFORM_WRITE],
+    });
+    const onboardingPanel = operator.panels.find((panel) => panel.id === onboardingRoute?.panelRef);
+    expect(onboardingPanel).toMatchObject({
+      title: "Onboard a tenant",
+      renderMode: "spec",
+    });
+    expect(ADMIN_PANEL_SEEDS.some((seed) => seed.key === PLATFORM_ONBOARDING_PANEL_KEY)).toBe(true);
+    const onboardingSpec = JSON.stringify(onboardingPanel?.spec);
+    expect(onboardingSpec).toContain("PlatformTenantOnboarding");
+    expect(onboardingSpec).toContain("defaultLocaleLabel");
+
     const tenant = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: TENANT,
@@ -252,11 +277,13 @@ describe("admin registry seed", () => {
       false,
     );
     expect(tenant.routes.some((route) => route.path === "/admin/platform")).toBe(false);
+    expect(tenant.routes.some((route) => route.path === PLATFORM_ONBOARDING_PATH)).toBe(false);
     expect(tenant.routes.some((route) => route.path === PLATFORM_LLM_PATH)).toBe(false);
     expect(
       tenant.panels.some((panel) => panel.panelKey === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY),
     ).toBe(false);
     expect(tenant.panels.some((panel) => panel.id === llmPanel?.id)).toBe(false);
+    expect(tenant.panels.some((panel) => panel.id === onboardingPanel?.id)).toBe(false);
     expect(tenant.routes.some((route) => route.path === "/admin")).toBe(true);
     expect(tenant.routes.some((route) => route.path === "/admin/workflows/:workflowId")).toBe(true);
     expect(tenant.routes.some((route) => route.path === "/admin/agents/create")).toBe(true);
@@ -424,7 +451,17 @@ describe("admin registry seed", () => {
     const tenants = elements.platformTenants;
     expect(tenants?.type).toBe("PlatformTenantsAdmin");
     expect(tenants?.props?.languagesLabel).toBe("Languages");
+    expect(tenants?.props?.onboardingHref).toBe(PLATFORM_ONBOARDING_PATH);
+    expect(tenants?.props?.onboardingLinkLabel).toBe("Onboard a tenant");
     const { languagesLabel: _removed, ...withoutLanguages } = tenants?.props ?? {};
+    // Simulate an older published panel: the onboarding link and invite-failed notice did not exist yet,
+    // and the operator had edited the empty copy.
+    const {
+      onboardingHref: _href,
+      onboardingLinkLabel: _link,
+      inviteFailedNoticeTemplate: _inviteFailed,
+      ...legacyPanel
+    } = withoutLanguages;
     const edited = await service.savePanel({
       orgId: ORG,
       id,
@@ -439,7 +476,7 @@ describe("admin registry seed", () => {
             ...elements,
             platformTenants: {
               ...tenants,
-              props: { ...withoutLanguages, emptyLabel: "Operator empty" },
+              props: { ...legacyPanel, emptyLabel: "Operator empty" },
             },
           },
         },
@@ -457,7 +494,15 @@ describe("admin registry seed", () => {
       | { props?: Record<string, unknown> }
       | undefined;
     expect(restoredTenants?.props?.languagesLabel).toBe("Languages");
+    expect(restoredTenants?.props?.onboardingHref).toBe(PLATFORM_ONBOARDING_PATH);
+    expect(restoredTenants?.props?.onboardingLinkLabel).toBe("Onboard a tenant");
+    expect(restoredTenants?.props?.inviteFailedNoticeTemplate).toBe(
+      "Invite failed for {email}. The tenant was not changed.",
+    );
     expect(restoredTenants?.props?.emptyLabel).toBe("Operator empty");
+    // The removed inline-create labels are not re-added by the seed.
+    expect(restoredTenants?.props).not.toHaveProperty("newTenantSlugLabel");
+    expect(restoredTenants?.props).not.toHaveProperty("createLabel");
     expect(restored?.revision).toBeGreaterThan(edited.revision);
     expect(restored?.publishedRevision).toBe(restored?.revision);
   });

@@ -6,6 +6,7 @@ import {
 } from "@noname/auth";
 import type { AdminPanelDraft } from "@noname/contracts";
 import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
+import { PLATFORM_ONBOARDING_PATH } from "@noname/layout-defaults";
 import {
   adminAccountSpec,
   adminAgentCreateSpec,
@@ -23,6 +24,7 @@ import {
   adminIntegrationsSpec,
   adminLayoutSpec,
   adminPlatformLlmSpec,
+  adminPlatformOnboardingSpec,
   adminPlatformSpec,
   adminReplaySpec,
   adminRoutesSpec,
@@ -78,6 +80,8 @@ export const PLATFORM_ADMIN_ROUTES_MANAGER_PATH = "/admin/platform/admin-routes"
 export const PLATFORM_ADMIN_ROUTES_MANAGER_PERMISSION = "platform:admin_routes_manage";
 export const PLATFORM_LLM_PANEL_KEY = "admin_platform_llm";
 export const PLATFORM_LLM_PATH = "/admin/platform/llm";
+export const PLATFORM_ONBOARDING_PANEL_KEY = "admin_platform_onboarding";
+export { PLATFORM_ONBOARDING_PATH };
 
 type SpecElement = {
   type?: unknown;
@@ -143,6 +147,7 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
   admin_agents_policy: adminAgentPolicySpec,
   admin_agents_run: adminAgentRunSpec,
   admin_platform: adminPlatformSpec,
+  admin_platform_onboarding: adminPlatformOnboardingSpec,
   admin_platform_llm: adminPlatformLlmSpec,
 };
 
@@ -194,6 +199,7 @@ const PANEL_KEYS = [
   "admin_agents_policy",
   "admin_agents_run",
   "admin_platform",
+  "admin_platform_onboarding",
   "admin_platform_llm",
   "admin_orders",
 ] as const;
@@ -622,6 +628,18 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     order: 11,
     surface: "platform",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform,
+    nav: false,
+    system: true,
+  }),
+  routeFrom({
+    key: "platform.onboarding",
+    path: PLATFORM_ONBOARDING_PATH,
+    panelKey: PLATFORM_ONBOARDING_PANEL_KEY,
+    title: "Onboard a tenant",
+    section: "Platform",
+    order: 15,
+    surface: "platform",
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform_onboarding,
     nav: false,
     system: true,
   }),
