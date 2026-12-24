@@ -968,3 +968,60 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
 - origin/main = 1cb0118d (2 docs commits ahead of L4 base; disjoint — merge directly after fixes). Next: L4 fix
   recheck → merge L4 → wave-3 gate (erify, build, surface, integration) → reset/republish dev data + seed →
   browser walks W1–W6 on merged head → closure/snapshot/WALKS index/goal complete.
+## Update 2026-12-24 04:40 — L4 merged, wave-3 green, W1–W6 walked; walk defect fixed
+
+- **L4 review round 1** (Standards/Spec/DDD, 822415f1): PASS WITH FIXES; 3 P1s (platform org selector stale
+  after Refresh; per-key remaining computed from filtered usage; invalid userLimits silently dropped with
+  success) + P2s (typed codes, composer funding enum/defaultIssue, revoked controls, duplicate DOM ids,
+  capability/route coherence, member roster, stale org preview, userLimits raw, integrations:null 500,
+  allowlist-replace copy, expiry/allowed names, dead exports, label parity test, tests/docs). Fix round 18dc501
+  (+36b10b48 docs): 3 P1s fixed; typed CODE: message; composer funding locale + explicit pick after
+  defaultIssue; revoked controls hidden; per-form id prefixes; LlmSettingsAdmin narrowed to
+  ll[integrations:manage] with policy/member forms gated; bounded member roster + free-text fallback; org
+  view reload + filter reset; raw strict payloads; non-object integrations → 400; baseUrl required; allowlist
+  replacement + expiry/allowed names; shared widgets extracted; label types from AdminComponentProps + exact
+  parity test; tests expanded; ledger corrected. Gates: typecheck 0, biome 2888, contracts 432/408/333/75, surface
+  1749, guards 14/43, client 179/1189, batch 1246, focused 134. One real runtime bug fixed: json-render nested vs
+  flat state read (eadStateValue), which had broken pagination/org reload in the browser.
+- **L4 merged** into main ec212661 (on 8ba4999; L4 base 0a83edc + docs commits), pushed. **Wave-3 gate on
+  ec212661:** pnpm verify exit 0 — **1091 files passed | 30 skipped; 7831 tests passed | 131 skipped**; pnpm -r
+  build exit 0; pnpm check:surface 0 (1749 files).
+- **Dev data for walks:** pnpm seed:demo exit 0 (skipped completed platform; ran demo-directory + llm:
+  providers created=2, models created=2, policy=created). pnpm seed:admin-registry first failed on the old
+  dmin_agents_create panel because the new required composer undingLabels record was absent; fixed on main
+  2f7bb18e (composer schema undingLabels optional + fallback to wire value; older published panels stay valid
+  — composer tests 31/31, biome) and re-ran seed: dmin_agents_create labels updated (rev 6), dmin_platform_llm
+  panel + route created/published; 26 panels unchanged. dmin_integrations panel still held the old
+  IntegrationsLlmForm (published rev 2); replaced with the new seed spec via the platform-admin service (rev 4).
+  Replaced dmin_agents_create with the new spec too (rev 8). Verified in DB: dmin_integrations has
+  LlmSettingsAdmin/no old form; dmin_platform_llm has PlatformLlmAdmin; /admin/settings/integrations and
+  /admin/platform/llm routes published.
+- **Walk W1–W6 on live stack** (docs/2026-12-23/WALK-LLM-PROVIDERS-KEYS-AND-LIMITS.md, evidence in
+  walk-evidence/): W1 PASS (OpenRouter provider + platform key, test 460 models 566 ms, refresh 460, subset +
+  default + caps; tenant read-only projection, composer default, tenant 999,999 limit did not raise platform caps;
+  Anthropic live + platform browser login recorded as boundaries); W2 PASS (override active with extra
+  openai/gpt-4o + higher caps + expiry; after expiry state Expired, base models and caps restored; override
+  deleted); W3 PASS (BYOK key A via real UI form; test 460 models 1269 ms; platform hard caps temporarily 100/100;
+  agent run  d969e91 completed with 18,064 tokens/9 attempts on BYOK key A; platform usage real BYOK id; audit
+  llm.credential.created/.tested; caps restored); W4 PASS after fix (per-key cap A 18,000 refused; org
+  aggregate 25,000 refused key B despite per-key remaining 16,350; member cap 26,000 refused; alert 80% did not
+  block before hard cap; usage by key/user/model/funding); W5 PASS (Vault secret deleted → LLM_CREDENTIAL_SECRET_
+  MISSING; revoke → read-only; explicit revoked task → 409 LLM_CREDENTIAL_REVOKED, usage unchanged); W6 PASS
+  (defaultIssue LLM_MODEL_NOT_ALLOWED/LLM_PLATFORM_FALLBACK_DISABLED, Start disabled until explicit pick;
+  explicit pick run 7e06e53d completed on openai/gpt-4.1-mini + key B (11,118 tokens/6 attempts); empty
+  allowlist → blocked composer, no provider call).
+- **Defect found by W4 and fixed on main cda4b571:** the native executor's tool generation actor omitted the
+  run's pinned model/credentialId/unding, so a run explicitly choosing BYOK key B spent planner calls on B
+  then generation-tool calls on the org default key A (failed on exhausted A; first B run e4085904 recorded 1,407
+  tokens on B). Fix mirrors the legacy executor; regression test pins the run's explicit model/credential/funding
+  on a generation tool; pnpm -r typecheck 0, biome clean, executor 28 + llm-enforcement 18 tests pass. Re-walk:
+  run 52019aa2 spent all 8 attempts on key B (then refused at org cap); run 7e06e53d completed with all 6
+  attempts on key B + gpt-4.1-mini.
+- **Final-state greps clean:** no IntegrationsLlmForm|loadIntegrationsLlm|saveIntegrationsLlm|TenantLlmIntegration|
+  getLlmConfig|updateLlmConfig|llmIntegrationSchema in production; no OPENAI_API_KEY|ANTHROPIC_API_KEY|
+  OPENAI_BASE_URL|LITELLM_PROXY_URL|AGENT_PLANNER_MODEL|AGENT_ALLOWED_MODELS|AGENT_NATIVE_FALLBACK_MODELS|
+  parseModelSpec|resolveLlmApiKey|resolveLLMProvider|createLLMProvider in LLM/agent production; old
+  gentBudget/agentRuntimePolicy/runtime-policy only in deletion comments; integrations.llm only in comments
+  + the 400 refusal message.
+- **Final gate running** on ea169ba (walk docs; code = cda4b571) in background job
+  pwsh-28d69a48f4ad465a; then integration tests, closure doc, run-state snapshot, cleanup, goal complete.
