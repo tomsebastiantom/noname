@@ -1581,7 +1581,9 @@ export const adminComponentSchemas = {
       rollbackLabel: z.string(),
       historyLabel: z.string(),
       domainLabel: z.string(),
-      languagesLabel: z.string(),
+      // Optional for published panels seeded before this disclosure existed; the component falls back
+      // to the Languages heading so an older panel remains usable without rewriting operator edits.
+      languagesLabel: z.string().optional(),
       purgeLabel: z.string(),
       deleteLabel: z.string(),
       inviteEmailPlaceholder: z.string(),
