@@ -820,3 +820,31 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
 > UI (or explicit dev step); shared stack is running — do not kill it. **Do not stage files you did not edit** — the
 > other writer is active on main (lead.md / seeding / platform UI / locales). State
 > `.dsh/runs/2026-12-23-llm-rfc/state.json`. Deletion checklist: LLM-DOMAIN-BOUNDARY-ANALYSIS.md §6(c).
+## Update 2026-12-23 22:50 — L2/L3 review rounds and fix rounds in flight
+
+- **L2** (base 746e7613, code+docs after rebase 80599d4f/c889f0b8; round-2 fixes in flight on top, dirty):
+  - Round 1 (Standards+Spec+DDD): PASS WITH FIXES — common P1 tenant `GET /usage` leaked platform credential ids
+    (rows + summary buckets + filter oracle); P2s org-existence 404, provider/test baseUrl projection, strict
+    tenant schemas, slug-vs-raw-id docs/harness, usage cursor pagination, guard/parity/audit/seeds, nested PATCH
+    merge, scoped default validation, Org naming, platform-admin BYOK deferral, docs metrics.
+  - Fix round 1 (9927c68 → rebased 80599d4f): usage projection; pages {items,nextCursor,summary}; orgExists;
+    strict schemas; slug wiring; parity/acting-org/audit tests; field-wise merge; Org naming; 435/411/334/77; gates green.
+  - Round 2 rechecks (Standards + Spec/DDD): PASS WITH FIXES, no P0/P1; 6 P2s (usage default-period + cursor
+    fingerprint; Postgres keyset UTC literal; route-parity unknown-org test weak; production mount/orgResolver
+    required + wiring test; capabilities projection test vacuous; defaultCredentialPerProvider ownership; malformed
+    non-UUID → 500; contract comments; dead validation exports; strict action schemas; ledger claims). Sent 23:05.
+- **L3** (base a1f6100, HEAD ae4b3cc, code  06b8fc4, 103 paths, gates: typecheck/biome/contracts/surface 0,
+  targeted 1203 suites/3303 tests; DB/Redis integration skipped):
+  - Round 1 (Standards+Spec+DDD): PASS WITH FIXES. P1: **route-contracts snapshot stale** after removing
+    `/api/agents/budget` (guard red); **org limiter tier fed narrowed limits** (agent override concurrency 1 blocks
+    unrelated runs / channel override narrows org); **tool-called generation accounting errors swallowed** as
+    tool_execution_failed; **legacy non-orchestrate task types bypass user caps + attribution** (no actor →
+    user_id/run_id/task_id null, no per-run ceiling, channel mismatch). P2s: fallback/generation key rate+concurrency,
+    per-attempt admission in composition vs llm, duplicated default-path/min-of-caps helpers, BYOK default pin
+    mismatch, dead spend helpers/_now/stale comments, attribution failure path + approval-resume accumulators,
+    query amplification, test gaps, stale seeded panels need dev reset, eval live hooks, workflow-child wording.
+  - Fix round 1 in flight (editing llm/{policy,limits,selection,service,index}, agent legacy/loop, composition).
+- **Main** 32f7126 (other writer: demo directory seed fix + locale docs); docs/progress/lead.md modified +
+  untracked AI-NATIVE-EVALUATION.md are theirs. Wave-1 gate GREEN on  30effe0 (verify 7617 tests, build 0,
+  surface 0). L2/L3 must be rebased onto latest main when merged (L2 first, then L3; regenerate route-contracts
+  snapshot after both; re-run L3 DB/Redis integration tests at wave gate with DATABASE_URL/REDIS_URL).
