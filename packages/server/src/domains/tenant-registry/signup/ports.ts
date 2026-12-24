@@ -5,6 +5,8 @@ export type SignupRow = {
   id: string;
   email: string;
   slug: string;
+  /** The explicit public-site default chosen at request time; null on legacy rows (never invented). */
+  defaultLocale: string | null;
   status: SignupStatus;
   verificationTokenHash: string | null;
   verificationExpiresAt: Date | null;
@@ -23,6 +25,8 @@ export type CreateSignupInput = {
   id: string;
   email: string;
   slug: string;
+  /** Canonical supported site default; persisted so verification/retry carry the same choice. */
+  defaultLocale: string;
   verificationTokenHash: string;
   verificationExpiresAt: Date;
   now: Date;
@@ -31,6 +35,8 @@ export type CreateSignupInput = {
 export type SignupPatch = {
   /** Moving the claim to a different hostname (a request repeated with a corrected slug). */
   slug?: string;
+  /** A repeat request may change the chosen default; persisted with the rotated token. */
+  defaultLocale?: string;
   status?: SignupStatus;
   verificationTokenHash?: string | null;
   verificationSentAt?: Date | null;
@@ -168,6 +174,8 @@ export type SignupProvisioningPort = {
   /** Creates the org and the provisioning record, then hands the run to the queue. Idempotent by `idempotencyKey`. */
   start(input: {
     slug: string;
+    /** The explicit public-site default carried from the signup row into provisioning. */
+    defaultLocale: string;
     idempotencyKey: string;
     requestedBy: string;
   }): Promise<{ orgId: string; created: boolean }>;

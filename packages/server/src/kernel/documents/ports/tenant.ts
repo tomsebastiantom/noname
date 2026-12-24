@@ -90,8 +90,13 @@ export interface TenantSettingsDTO {
   id: string;
   orgId: string;
   slug: string | null;
+  /** Enabled site locales. Empty when none has been configured — never synthesised on read. */
   locales: string[];
-  defaultLocale: string;
+  /**
+   * The explicit default site locale, or `null` when none is configured. Public serving refuses a
+   * tenant with no explicit default; the read never invents one.
+   */
+  defaultLocale: string | null;
   /** Missing localized route behavior; absent on old rows means the platform default (`not_found`). */
   missingLocalePolicy?: MissingLocalePolicy;
   seo: TenantSeoConfig;

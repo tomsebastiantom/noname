@@ -67,8 +67,7 @@ export async function publishAuthProviderSideEffect(
   const next = mergeAuthConfig(current, { idpIds });
   await deps.tenantSettings.upsert(orgId, {
     // No slug: only the site-domain service writes it.
-    locales: settings.locales,
-    defaultLocale: settings.defaultLocale,
+    // No locales/defaultLocale: the locale service owns them (omitted fields are preserved by the store).
     seo: settings.seo,
     integrations: settings.integrations,
     auth: next,

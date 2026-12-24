@@ -21,12 +21,10 @@ export function registerTenantPublishableKeyRoutes(routes: Hono, deps: TenantRou
     if (!orgId) return notFound(c);
     const crossTenant = assertActingOrg(c, orgId);
     if (crossTenant) return crossTenant;
-    // Rotation is get + generate + upsert — one flow, no second service method. The slug is dropped:
-    // only the site-domain service writes it, and a stale copy here would revert a rename.
-    const current = await tenantSettings.get(orgId);
-    const { id: _id, orgId: _org, slug: _slug, ...rest } = current;
     const publishableKey = generatePublishableKey();
-    await tenantSettings.upsert(orgId, { ...rest, publishableKey });
+    // Rotation writes the key and nothing else: spreading the document it read back would echo
+    // slug/locale/auth fields from a possibly stale snapshot (the store preserves omitted fields).
+    await tenantSettings.upsert(orgId, { publishableKey });
     return ok(c, { publishableKey });
   });
 }

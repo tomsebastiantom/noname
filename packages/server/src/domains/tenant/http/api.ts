@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
+import type { PublicSiteReadiness } from "../../tenant-registry/ports";
 import type { CatalogBundleStorage } from "../adapters/r2";
 import type { ClientBundleResolver, TenantCatalogService } from "../ports";
 import type { SiteDomainService } from "../site-domain";
@@ -16,6 +17,7 @@ export function createTenantRoutes(
   clientBundle?: ClientBundleResolver,
   bundleStorage?: CatalogBundleStorage,
   siteDomain?: SiteDomainService,
+  readiness?: PublicSiteReadiness,
 ) {
   const routes = new Hono();
   const deps: TenantRouteDeps = {
@@ -24,6 +26,7 @@ export function createTenantRoutes(
     clientBundle,
     bundleStorage,
     siteDomain,
+    readiness,
   };
 
   registerTenantResolveRoutes(routes, deps);

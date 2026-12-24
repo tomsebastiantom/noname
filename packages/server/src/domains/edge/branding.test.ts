@@ -64,7 +64,9 @@ function service(settings: Partial<TenantSettingsView>) {
     ingestServerEvent: vi.fn(async () => undefined),
   } as unknown as AnalyticsService;
 
-  return createEdgeService(layout, content, tenantSettings, audiences, flags, analytics, pages);
+  return createEdgeService(layout, content, tenantSettings, audiences, flags, analytics, pages, {
+    status: vi.fn(async () => ({ ready: true as const })),
+  });
 }
 
 describe("login branding injection", () => {

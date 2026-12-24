@@ -145,10 +145,13 @@ export {
   pickLocalizedValue,
 } from "./locale";
 export {
+  type ConfiguredSiteLocaleConfig,
   canonicalLocaleTag,
+  canonicalSiteLocale,
   checkGeneralLocaleSettingsWrite,
   DEFAULT_MISSING_LOCALE_POLICY,
   firstPathSegment,
+  isSupportedSiteLocale,
   type LocalizedPathInfo,
   localePrefixOwner,
   localeUrlPrefix,
@@ -159,8 +162,15 @@ export {
   parseLocaleList,
   parseLocalizedRoutePath,
   pathConflictsWithLocalePrefix,
+  resolveConfiguredSiteLocales,
   resolveSiteLocaleConfig,
+  SITE_LOCALES,
   type SiteLocaleConfig,
+  type SiteLocaleEntry,
+  type SiteLocaleTag,
+  SUPPORTED_SITE_LOCALE_TAGS,
+  siteLocaleAutonym,
+  siteLocaleTagSchema,
   stripLocalePrefix,
 } from "./locale-routing";
 

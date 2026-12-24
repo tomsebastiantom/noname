@@ -9,6 +9,7 @@ import {
   parseLocaleList,
   parseLocalizedRoutePath,
   pathConflictsWithLocalePrefix,
+  resolveConfiguredSiteLocales,
   resolveSiteLocaleConfig,
   stripLocalePrefix,
 } from "./locale-routing";
@@ -142,6 +143,42 @@ describe("site locale read view", () => {
   });
 });
 
+describe("configured site locale read (no synthesis)", () => {
+  it("returns the stored canonical locales and an explicit default only when it is enabled", () => {
+    expect(
+      resolveConfiguredSiteLocales({
+        locales: ["fr-ca", "en-US"],
+        defaultLocale: "fr-ca",
+        missingLocalePolicy: "redirect",
+      }),
+    ).toEqual({
+      locales: ["fr-CA", "en-US"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "redirect",
+    });
+    // No stored default: null, never locales[0] or en-US.
+    expect(resolveConfiguredSiteLocales({ locales: ["en-US"] })).toEqual({
+      locales: ["en-US"],
+      defaultLocale: null,
+      missingLocalePolicy: "not_found",
+    });
+    // Stored default not in the enabled list: null (the readiness rule requires it present).
+    expect(
+      resolveConfiguredSiteLocales({ locales: ["en-US"], defaultLocale: "fr-CA" }),
+    ).toMatchObject({ locales: ["en-US"], defaultLocale: null });
+    // Invalid default: null.
+    expect(
+      resolveConfiguredSiteLocales({ locales: ["en-US"], defaultLocale: "not a locale" }),
+    ).toMatchObject({ defaultLocale: null });
+    // An absent row is unconfigured, not English.
+    expect(resolveConfiguredSiteLocales({})).toEqual({
+      locales: [],
+      defaultLocale: null,
+      missingLocalePolicy: "not_found",
+    });
+  });
+});
+
 describe("general settings locale write guard", () => {
   const current = {
     locales: ["en-US", "fr-CA"],
@@ -179,5 +216,21 @@ describe("general settings locale write guard", () => {
     expect(
       checkGeneralLocaleSettingsWrite(current, { missingLocalePolicy: "serve_default" }),
     ).toMatchObject({ ok: false, code: "validation_error" });
+  });
+
+  it("refuses setting a default through general settings on an unconfigured tenant", () => {
+    const unconfigured = {
+      locales: [],
+      defaultLocale: null,
+      missingLocalePolicy: "not_found" as const,
+    };
+    // General settings must not become an initial-set writer either: the locale endpoint owns it.
+    expect(checkGeneralLocaleSettingsWrite(unconfigured, { defaultLocale: "en-US" })).toMatchObject(
+      {
+        ok: false,
+        code: "default_locale_requires_migration",
+      },
+    );
+    expect(checkGeneralLocaleSettingsWrite(unconfigured, {})).toEqual({ ok: true });
   });
 });

@@ -321,8 +321,8 @@
   },
   "packages/server/src/domains/tenant-registry/provisioning/http/api.ts": {
     "routes": 6,
-    "responders": 6,
-    "parsed": 0
+    "responders": 7,
+    "parsed": 3
   },
   "packages/server/src/domains/tenant-registry/signup/http/api.ts": {
     "routes": 5,
@@ -352,7 +352,7 @@
   "packages/server/src/domains/tenant/http/routes/resolve.ts": {
     "routes": 1,
     "responders": 2,
-    "parsed": 0
+    "parsed": 2
   },
   "packages/server/src/domains/tenant/http/routes/site-domain.ts": {
     "routes": 2,

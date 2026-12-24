@@ -9,6 +9,9 @@ vi.mock("../zitadel/authorizations", () => ({
   listProjectAuthorizations: vi.fn(),
 }));
 
+const { findZitadelUserByIdMock } = vi.hoisted(() => ({ findZitadelUserByIdMock: vi.fn() }));
+vi.mock("../zitadel/users", () => ({ findZitadelUserById: findZitadelUserByIdMock }));
+
 import { listProjectAuthorizations } from "../zitadel/authorizations";
 import { requireAuthenticatedUser } from "./guards";
 import { requirePlatformOperator } from "./platform-guard";
@@ -26,6 +29,11 @@ function app(orgId: string) {
     const operator = await requirePlatformOperator(c);
     if (operator instanceof Response) return operator;
     return c.json({ userId: operator.userId, roles: operator.roles });
+  });
+  instance.get("/email", async (c) => {
+    const operator = await requirePlatformOperator(c, { withEmail: true });
+    if (operator instanceof Response) return operator;
+    return c.json({ userId: operator.userId, email: operator.email ?? null });
   });
   return instance;
 }
@@ -76,5 +84,41 @@ describe("requirePlatformOperator", () => {
     delete process.env.PLATFORM_ORG_ID;
     const response = await app(PLATFORM_ORG).request("/");
     expect(response.status).toBe(503);
+  });
+
+  it("resolves the operator email only when asked, preferring the verified token claim", async () => {
+    vi.mocked(requireAuthenticatedUser).mockResolvedValue({
+      userId: "sa-1",
+      userToken: "token",
+      payload: { sub: "sa-1", email: "Operator@Example.test" },
+    });
+    findZitadelUserByIdMock.mockReset();
+
+    const response = await app(PLATFORM_ORG).request("/email");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ userId: "sa-1", email: "operator@example.test" });
+    // A claim is free: no IdP read is made when the token already carries the email.
+    expect(findZitadelUserByIdMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to one ZITADEL user read when the token has no email claim", async () => {
+    findZitadelUserByIdMock.mockResolvedValue({
+      userId: "sa-1",
+      email: "Operator@Example.test",
+      displayName: null,
+      state: null,
+    });
+
+    const response = await app(PLATFORM_ORG).request("/email");
+    expect(await response.json()).toEqual({ userId: "sa-1", email: "operator@example.test" });
+    expect(findZitadelUserByIdMock).toHaveBeenCalledWith(PLATFORM_ORG, "sa-1");
+  });
+
+  it("treats an unresolvable operator email as null (advisory) without failing the guard", async () => {
+    findZitadelUserByIdMock.mockRejectedValue(new Error("management API unavailable"));
+
+    const response = await app(PLATFORM_ORG).request("/email");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ userId: "sa-1", email: null });
   });
 });

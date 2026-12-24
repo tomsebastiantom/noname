@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { siteLocaleTagSchema } from "./site-locales";
 
 /**
  * The platform console's surface (CON-01): tenants, their provisioning and verdict, the lifecycle writes, and the rollout result.
@@ -30,13 +31,32 @@ export const tenantDirectoryEntrySchema = z.object({
 /** The list route answers `{ tenants }`, not a bare array. */
 export const tenantListDtoSchema = z.object({ tenants: z.array(tenantDirectoryEntrySchema) });
 
-/** A provisioning run's record. Dates cross the wire as ISO strings. */
+/** One provisioning step's outcome. `unknown` is honest for steps that predate a run or do not apply. */
+export const provisioningStepSchema = z.object({
+  status: z.enum(["pending", "done", "failed", "unknown"]),
+  at: z.string().optional(),
+  error: z.string().optional(),
+  /** Step-specific result (e.g. layout counts, the configured locale). */
+  detail: z.unknown().optional(),
+});
+
+/**
+ * A provisioning run's record. Dates cross the wire as ISO strings.
+ *
+ * `steps` are step **objects** (`{status, at?, error?, detail?}`) — the server has always returned
+ * them; the earlier `Record<string, string>` made the console parse every record as `unknown`.
+ */
 export const provisioningRecordSchema = z.object({
   orgId: z.string(),
   slug: z.string(),
   idempotencyKey: z.string(),
   state: z.enum(["pending", "in_progress", "ready", "failed"]),
-  steps: z.record(z.string(), z.string()),
+  steps: z.record(z.string(), provisioningStepSchema),
+  /**
+   * The explicit site default this record carries into the `site_locale` step. Null for legacy /
+   * backfilled records written before the column existed.
+   */
+  defaultLocale: z.string().nullable().optional(),
   requestedBy: z.string(),
   attempts: z.number().int().nonnegative(),
   lastError: z.string().nullable(),
@@ -63,6 +83,53 @@ export const rolloutResultSchema = z.object({
   ),
 });
 
+/**
+ * The platform operator's tenant-create body.
+ *
+ * `defaultLocale` is required: a platform-created tenant must never begin without an explicit site
+ * default. `inviteeEmail` is the optional first-admin invitee — not the operator's own address.
+ * The previous dead `seed` flag is gone; strict parsing refuses it rather than accepting a field
+ * that never did anything.
+ */
+export const platformTenantCreateRequestSchema = z
+  .object({
+    /** Optional: when omitted the org is created from the slug. */
+    orgId: z.string().min(1).optional(),
+    slug: z.string().min(1).max(63),
+    defaultLocale: siteLocaleTagSchema,
+    /** Same key twice must not create two tenants. Callers pass something stable, e.g. the request id. */
+    idempotencyKey: z.string().min(8).max(200),
+    inviteeEmail: z.string().trim().email().optional(),
+  })
+  .strict();
+
+/**
+ * The result of inviting a tenant's first admin.
+ *
+ * `status` is `failed` when the account could not be ensured; the tenant is already created and the
+ * failure is reported without losing it. `userId` is the invited human's IdP id when known;
+ * `emailDelivered` reports the best-effort notifications delivery (absent when no mail was attempted).
+ */
+export const platformInviteResultSchema = z.object({
+  email: z.string(),
+  status: z.enum(["invited", "failed"]),
+  userId: z.string().optional(),
+  emailDelivered: z.boolean().optional(),
+});
+
+/**
+ * The platform create response: the tenant record's progress plus the optional invite result.
+ *
+ * `steps` are step objects (see `provisioningStepSchema`). `invite` is present only when the create
+ * request supplied an `inviteeEmail`.
+ */
+export const platformTenantCreateResultSchema = z.object({
+  orgId: z.string(),
+  state: z.enum(["pending", "in_progress", "ready", "failed"]),
+  steps: z.record(z.string(), provisioningStepSchema),
+  invite: platformInviteResultSchema.optional(),
+});
+
 /** One audit row from the platform stream. */
 export const platformHistoryEventSchema = z.object({
   action: z.string(),
@@ -78,7 +145,7 @@ export const platformRouteTable = {
   createTenant: {
     method: "POST",
     path: "/api/platform/tenants",
-    response: z.object({}).loose(),
+    response: platformTenantCreateResultSchema,
   },
   backfill: {
     method: "POST",
@@ -103,7 +170,7 @@ export const platformRouteTable = {
   invite: {
     method: "POST",
     path: "/api/platform/tenants/:orgId/invite",
-    response: z.object({}).loose(),
+    response: platformInviteResultSchema,
   },
   history: {
     method: "GET",
@@ -142,4 +209,8 @@ export function platformPath(route: { path: string }, params: Record<string, str
 
 export type TenantDirectoryEntryDto = z.infer<typeof tenantDirectoryEntrySchema>;
 export type ProvisioningRecordDto = z.infer<typeof provisioningRecordSchema>;
+export type ProvisioningStepDto = z.infer<typeof provisioningStepSchema>;
+export type PlatformTenantCreateRequest = z.infer<typeof platformTenantCreateRequestSchema>;
+export type PlatformTenantCreateResult = z.infer<typeof platformTenantCreateResultSchema>;
+export type PlatformInviteResult = z.infer<typeof platformInviteResultSchema>;
 export type PlatformHistoryEventDto = z.infer<typeof platformHistoryEventSchema>;

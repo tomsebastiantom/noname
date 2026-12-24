@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveSite } from "../resolve-slug";
 import { createStorefrontRoutes } from "./storefront";
 
 vi.mock("../hmac", () => ({ hmacHeaders: vi.fn(async () => ({ "x-org-id": "org-1" })) }));
 vi.mock("../resolve-slug", () => ({
-  resolveSite: vi.fn(async () => ({ kind: "resolved", orgId: "org-1" })),
+  resolveSite: vi.fn(async () => ({ kind: "found", orgId: "org-1", servable: true })),
 }));
 
 const BOT_UA = "Googlebot/2.1 (+http://www.google.com/bot.html)";
@@ -212,5 +213,99 @@ describe("published redirect answers before the storefront", () => {
 
     expect(response.status).toBe(503);
     expect(response.headers.get("Location")).toBeNull();
+  });
+});
+
+describe("public HTML readiness gate", () => {
+  const HUMAN_UA = "Mozilla/5.0";
+
+  function humanApp() {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/api/edge/redirects/")) {
+        return Response.json({ data: { rules: [] } });
+      }
+      return Response.json({ data: null });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const app = createStorefrontRoutes();
+    const request = (pathname: string) =>
+      app.request(
+        `http://yogastore.localhost${pathname}`,
+        { headers: { "User-Agent": HUMAN_UA, "x-forwarded-host": "yogastore.localhost" } },
+        {
+          API_ORIGIN: "http://origin.test",
+          WORKER_SERVER_SECRET: "s",
+          KV: kvWith(undefined),
+          R2: { get: vi.fn(async () => null) },
+        } as never,
+      );
+    return { request, fetchMock };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(resolveSite).mockResolvedValue({ kind: "found", orgId: "org-1", servable: true });
+  });
+
+  it("returns a real 404 for a human public path on a tenant that is not ready (not the 200 shell)", async () => {
+    vi.mocked(resolveSite).mockResolvedValue({
+      kind: "found",
+      orgId: "org-1",
+      servable: false,
+    });
+    const { request, fetchMock } = humanApp();
+
+    const response = await request("/products");
+
+    expect(response.status).toBe(404);
+    // No redirect map read and no bundle resolution for a non-servable public path.
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns a real 404 for an unknown storefront host instead of serving the shell", async () => {
+    vi.mocked(resolveSite).mockResolvedValue({ kind: "missing" });
+    const { request } = humanApp();
+    expect((await request("/products")).status).toBe(404);
+  });
+
+  it("reports an origin outage on a public path as 503, not as a missing tenant", async () => {
+    vi.mocked(resolveSite).mockResolvedValue({
+      kind: "unavailable",
+      failure: { code: "origin_unavailable", retryAfterSeconds: 15, detail: "HTTP 503" },
+    });
+    const { request } = humanApp();
+    const response = await request("/products");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("15");
+  });
+
+  it("keeps login, admin, account, auth and signup paths reachable while not ready, and gates /f", async () => {
+    vi.mocked(resolveSite).mockResolvedValue({
+      kind: "found",
+      orgId: "org-1",
+      servable: false,
+    });
+    for (const path of [
+      "/login",
+      "/admin",
+      "/admin/settings/languages",
+      "/account/security",
+      "/auth/callback",
+      "/signup",
+    ]) {
+      const { request } = humanApp();
+      const response = await request(path);
+      // No R2 bundle in this fake: the shell path answers 503, which proves the readiness precheck let
+      // the request through instead of turning it into a 404.
+      expect(response.status).toBe(503);
+    }
+    expect(resolveSite).not.toHaveBeenCalled();
+
+    // Public form pages are public site content (D14): not ready answers a real 404, never the shell.
+    vi.mocked(resolveSite).mockClear();
+    const formApp = humanApp();
+    const formResponse = await formApp.request("/f/contact");
+    expect(formResponse.status).toBe(404);
+    expect(resolveSite).toHaveBeenCalled();
   });
 });

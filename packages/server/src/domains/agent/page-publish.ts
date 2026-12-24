@@ -92,7 +92,7 @@ export function selectAgentPageDrafts<T extends PageDraftLike>(
 function contentDraftLocaleIsPage(
   content: PageDraftLike | null,
   pageLocale: string,
-  defaultLocale: string | undefined,
+  defaultLocale: string | null | undefined,
 ): boolean {
   if (!content) return true;
   const raw = pageDraftLocale(content);
@@ -105,7 +105,7 @@ function contentDraftLocaleIsPage(
 function draftsReadyForPage(input: {
   task: Pick<AgentTaskDTO, "status" | "input">;
   drafts: readonly PageDraftLike[];
-  defaultLocale?: string;
+  defaultLocale?: string | null;
 }):
   | {
       ok: true;
@@ -143,7 +143,7 @@ export function canPublishAgentPage(input: {
   permissions: readonly PermissionName[];
   canReview: boolean;
   enabled: boolean;
-  defaultLocale?: string;
+  defaultLocale?: string | null;
 }): boolean {
   if (!input.enabled || !input.canReview) return false;
   const ready = draftsReadyForPage(input);
@@ -167,7 +167,7 @@ export function canPreviewAgentPage(input: {
   drafts: readonly PageDraftLike[];
   permissions: readonly PermissionName[];
   enabled: boolean;
-  defaultLocale?: string;
+  defaultLocale?: string | null;
 }): boolean {
   if (!input.enabled || !draftsReadyForPage(input).ok) return false;
   return [PERMISSIONS.LAYOUT_DRAFT_WRITE, PERMISSIONS.CONTENT_DRAFT_WRITE].every((permission) =>
@@ -187,7 +187,7 @@ export interface AgentPagePublisherDeps {
   content?: Pick<ContentDocumentService, "findById" | "publish">;
   routes: Pick<RouteService, "resolveUrl" | "createRoute">;
   tenantSettings?: {
-    get(orgId: string): Promise<{ locales?: string[]; defaultLocale?: string } | null>;
+    get(orgId: string): Promise<{ locales?: string[]; defaultLocale?: string | null } | null>;
   };
 }
 
@@ -236,7 +236,7 @@ interface CanonicalPageAddress {
   path: string;
   locale: string;
   fallbackLocale: string;
-  settings: { locales?: string[]; defaultLocale?: string } | null;
+  settings: { locales?: string[]; defaultLocale?: string | null } | null;
 }
 
 async function canonicalPageAddress(

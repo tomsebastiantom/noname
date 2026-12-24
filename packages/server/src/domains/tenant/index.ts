@@ -1,4 +1,5 @@
 import type { TenantSettingsService } from "../../kernel/documents/ports";
+import type { PublicSiteReadiness } from "../tenant-registry/ports";
 import type { CatalogBuildStore } from "./adapters/build-store";
 import type { CatalogBundleStorage } from "./adapters/r2";
 import type { ExtensionInstallService } from "./extension-install-service";
@@ -26,6 +27,8 @@ export interface TenantDomainDeps {
     hash: string;
     version: number | string;
   }) => Promise<{ keyId: string; value: string }>;
+  /** Public-site readiness for `/resolve/:slug`'s `servable` flag. */
+  readiness?: PublicSiteReadiness;
 }
 
 export function createTenantDomain(deps: TenantDomainDeps) {
@@ -44,6 +47,7 @@ export function createTenantDomain(deps: TenantDomainDeps) {
     deps.clientBundle,
     storage,
     deps.siteDomain,
+    deps.readiness,
   );
   const worker = startCatalogBuildWorker(storage, buildStore, deps.tenantSettings, deps.signPack);
 

@@ -13,6 +13,7 @@ import { parseWire } from "../../../../kernel/http/parsed-response";
 import { error, ok } from "../../../../kernel/http/respond";
 import { logLine } from "../../../../platform/logger";
 import { resolveSiteIdToOrgId } from "../../../../platform/site-id";
+import type { PublicSiteReadiness } from "../../../tenant-registry/ports";
 
 /**
  * The edge's read of one site's published redirect map (F4 D7 / §12.3).
@@ -25,18 +26,27 @@ import { resolveSiteIdToOrgId } from "../../../../platform/site-id";
  * anonymous browser via the edge. The tenant comes from the path, and the answer is only ever a *published* map —
  * a draft must not redirect anybody.
  *
+ * **Readiness-gated like every other public serving path.** A redirect is published site content (D14): a tenant
+ * that is not ready or has no explicit default answers 404, so the edge cannot redirect a visitor on behalf of a
+ * site that must not be served yet. The worker treats this 404 as "no rules" and falls through to its own
+ * readiness gate.
+ *
  * An empty map is a 200 with `rules: []`, not a 404: "no redirects" is a fact the edge can cache, while a 404 would
  * make an unpublished map indistinguishable from a broken read.
  */
 export function createRedirectEdgeRoutes(deps: {
   content: Pick<ContentDocumentService, "findByType">;
   tenantSettings: TenantSettingsService;
+  /** The public readiness authority: a non-servable tenant's redirects are never handed to the edge. */
+  readiness: PublicSiteReadiness;
 }) {
   const routes = new Hono();
 
   routes.get("/:siteId", async (c) => {
     const orgId = await resolveSiteIdToOrgId(deps.tenantSettings, c.req.param("siteId"));
     if (!orgId) return error(c, "Unknown site", 404);
+    const ready = await deps.readiness.status(orgId);
+    if (!ready.ready) return error(c, "Site is not available", 404);
 
     const rows = await deps.content.findByType(orgId, REDIRECT_DOCUMENT_TYPE);
     const published = rows.find(

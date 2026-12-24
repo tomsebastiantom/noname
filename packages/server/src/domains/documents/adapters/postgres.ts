@@ -62,7 +62,6 @@ import {
 } from "../schema";
 import { composePublishedBlobs } from "../shared/content-publication";
 import { DEFAULT_TENANT_AUTH, normalizeAuthConfig } from "../tenant/auth-config";
-import { DEFAULT_DEFAULT_LOCALE, DEFAULT_LOCALES } from "../tenant/locale-defaults";
 import { isAdminRegistryDocumentType } from "../validation/document-type-rules";
 import {
   refreshContentAdminProjection,
@@ -135,12 +134,11 @@ export function mergeTenantSettingsData(
     // Omitted by every writer except the site-domain service → keep the stored slug.
     slug: data.slug === undefined ? existingSlug : data.slug,
     // Locale-owned fields are omitted by unrelated writers; the locale service is the only writer
-    // that sends them, so a stale read cannot revert a concurrent locale edit.
-    locales: data.locales ?? (existingData.locales as string[] | undefined) ?? [...DEFAULT_LOCALES],
-    defaultLocale:
-      data.defaultLocale ??
-      (existingData.defaultLocale as string | undefined) ??
-      DEFAULT_DEFAULT_LOCALE,
+    // that sends them, so a stale read cannot revert a concurrent locale edit. Neither is ever
+    // invented here: an omitted locale/default stays absent (the read reports `[]` / `null`), so no
+    // unrelated save can materialize an implicit `en-US`.
+    locales: data.locales ?? (existingData.locales as string[] | undefined),
+    defaultLocale: data.defaultLocale ?? (existingData.defaultLocale as string | undefined),
     // Omitted by unrelated writers; an explicit value (the locale settings form) wins.
     missingLocalePolicy:
       data.missingLocalePolicy ??
@@ -308,7 +306,10 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
           if (!row) throw new StorageError("Failed to update tenant settings");
           // Labels are rendered at the tenant default locale. A default-locale change must rebuild
           // every entry's label in the same transaction; unrelated settings writes do no work.
-          if (existingData.defaultLocale !== merged.defaultLocale) {
+          if (
+            existingData.defaultLocale !== merged.defaultLocale &&
+            merged.defaultLocale !== undefined
+          ) {
             await refreshContentAdminProjectionsForOrg(executor, orgId);
           }
           return toTenantSettings(row);
@@ -1629,8 +1630,13 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
     id: row.id,
     orgId: row.orgId,
     slug: typeof data.slug === "string" && data.slug.trim() !== "" ? data.slug.trim() : null,
-    locales: (data.locales as string[]) ?? [...DEFAULT_LOCALES],
-    defaultLocale: (data.defaultLocale as string) ?? DEFAULT_DEFAULT_LOCALE,
+    locales: Array.isArray(data.locales)
+      ? data.locales.filter((value): value is string => typeof value === "string")
+      : [],
+    defaultLocale:
+      typeof data.defaultLocale === "string" && data.defaultLocale.trim() !== ""
+        ? data.defaultLocale
+        : null,
     missingLocalePolicy:
       (data.missingLocalePolicy as MissingLocalePolicy | undefined) ??
       DEFAULT_MISSING_LOCALE_POLICY,

@@ -1,3 +1,4 @@
+import { DEFAULT_CONTENT_LOCALE } from "@noname/documents";
 import type { DocumentService, DocumentStorage } from "../../kernel/documents/ports";
 import { findInboundRefs as collectInboundRefs } from "../../kernel/documents/refs/inbound";
 import { resolveDocumentRefs } from "../../kernel/documents/refs/resolve";
@@ -16,7 +17,6 @@ import {
   routePathFromUrl,
 } from "./services/routes.service";
 import { createTenantSettingsService } from "./services/tenant-settings.service";
-import { DEFAULT_DEFAULT_LOCALE } from "./tenant/locale-defaults";
 import { contentValidator } from "./validation/validator";
 
 export { normalizeRoutePath, routePathFromUrl };
@@ -69,7 +69,9 @@ export function createDocumentsService(
     routes,
     async resolveRefs(orgId, ids, locale, refOptions) {
       const ts = await getSettings(orgId);
-      const defaultLocale = ts?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;
+      // Admin/authoring read: a tenant with no configured default still resolves refs against the
+      // requested locale or the product content locale. Public serving gates before it ever gets here.
+      const defaultLocale = ts?.defaultLocale ?? locale?.trim() ?? DEFAULT_CONTENT_LOCALE;
       const resolvedLocale = locale?.trim() || defaultLocale;
       return resolveDocumentRefs(
         storage,

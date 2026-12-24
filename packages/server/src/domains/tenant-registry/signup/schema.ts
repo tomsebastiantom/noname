@@ -23,6 +23,13 @@ export const tenantSignups = pgTable(
     /** Normalized (trimmed, lowercased) before the insert; the unique index is on this form. */
     email: text("email").notNull(),
     slug: text("slug").notNull(),
+    /**
+     * The explicit public-site default chosen on the public signup form (canonical supported tag).
+     *
+     * Nullable in the database for rows created before explicit defaults existed; a new request always
+     * writes it, and `materialize` fails closed when a legacy row has none instead of inventing `en-US`.
+     */
+    defaultLocale: text("default_locale"),
     status: text("status").notNull().default("pending_email"),
     /** SHA-256 of the token that was mailed. Null until a request produced one. */
     verificationTokenHash: text("verification_token_hash"),

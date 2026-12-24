@@ -27,7 +27,7 @@ export interface AgentRouteDeps {
   pagePublisher?: AgentPagePublisher;
   /** Tenant settings, for the review surface's page-locale readiness projection. */
   tenantSettings?: {
-    get(orgId: string): Promise<{ defaultLocale?: string } | null>;
+    get(orgId: string): Promise<{ defaultLocale?: string | null } | null>;
   };
   /** Document lookup for validating a targeted editor run's existing layout. */
   documentAccess?: Pick<DocumentStorage, "findDocumentById">;

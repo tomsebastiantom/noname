@@ -17,11 +17,19 @@ const SLUG_CACHE_TTL = 300;
  * storefront served a 200 shell (WRK-07).
  */
 export type SiteResolution =
-  | { kind: "found"; orgId: string }
+  | { kind: "found"; orgId: string; servable: boolean }
   | { kind: "missing" }
   | { kind: "unavailable"; failure: UpstreamFailure };
 
-/** Resolve store slug to org id — KV cache, then API. Negative-caches only a definitive miss. */
+/**
+ * Resolve store slug to org id and public readiness — KV cache, then API.
+ *
+ * Only definitive **positive** answers are cached: a miss is negative-cached for the short default
+ * window, and a `servable: false` answer is never cached. That asymmetry is what keeps readiness
+ * flips visible: a tenant that just became ready is served on the next request instead of waiting
+ * out a stale "not ready" entry. A cached entry from an older deploy (no `servable`) fails schema
+ * validation and is treated as a miss, so it is re-resolved rather than assumed servable.
+ */
 export async function resolveSite(env: Env, siteId: string): Promise<SiteResolution> {
   const slug = siteId.trim().toLowerCase();
   if (!slug) return { kind: "missing" };
@@ -29,7 +37,7 @@ export async function resolveSite(env: Env, siteId: string): Promise<SiteResolut
   const cached = await getCached<unknown>(env, slugCacheKey(slug));
   // A cache entry from an older deploy is validated like any other input: an entry this version cannot read is a miss.
   const resolved = readCachedData(tenantSlugResolutionSchema, cached);
-  if (resolved) return { kind: "found", orgId: resolved.orgId };
+  if (resolved?.servable) return { kind: "found", orgId: resolved.orgId, servable: true };
   if (isMiss(cached)) return { kind: "missing" };
 
   let res: Response;
@@ -80,8 +88,9 @@ export async function resolveSite(env: Env, siteId: string): Promise<SiteResolut
     logInfrastructure("resolve-slug", "warn", `${slug} contract violation: ${read.detail}`);
     return { kind: "unavailable", failure: contractViolation(read.detail) };
   }
-  await setCache(env, slugCacheKey(slug), read.data, SLUG_CACHE_TTL);
-  return { kind: "found", orgId: read.data.orgId };
+  // Positive readiness is cacheable; non-servable is not (a stale negative would hide the flip).
+  if (read.data.servable) await setCache(env, slugCacheKey(slug), read.data, SLUG_CACHE_TTL);
+  return { kind: "found", orgId: read.data.orgId, servable: read.data.servable };
 }
 
 export async function resolveSiteFromHost(env: Env, host: string): Promise<SiteResolution> {

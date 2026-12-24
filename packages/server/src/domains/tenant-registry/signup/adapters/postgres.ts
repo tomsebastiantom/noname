@@ -18,6 +18,7 @@ function mapRow(row: Row): SignupRow {
     id: row.id,
     email: row.email,
     slug: row.slug,
+    defaultLocale: row.defaultLocale,
     status: row.status as SignupStatus,
     verificationTokenHash: row.verificationTokenHash,
     verificationExpiresAt: row.verificationExpiresAt,
@@ -74,6 +75,7 @@ export function createSignupPostgresStore(
           id: input.id,
           email: input.email,
           slug: input.slug,
+          defaultLocale: input.defaultLocale,
           status: "pending_email",
           verificationTokenHash: input.verificationTokenHash,
           verificationSentAt: input.now,
@@ -133,6 +135,7 @@ export function createSignupPostgresStore(
         .update(tenantSignups)
         .set({
           ...(patch.slug ? { slug: patch.slug } : {}),
+          ...(patch.defaultLocale !== undefined ? { defaultLocale: patch.defaultLocale } : {}),
           ...(patch.status ? { status: patch.status } : {}),
           ...(patch.verificationTokenHash !== undefined
             ? { verificationTokenHash: patch.verificationTokenHash }

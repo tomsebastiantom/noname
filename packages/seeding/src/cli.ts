@@ -1,119 +1,16 @@
 import "dotenv/config";
-import { createPostgresLlmSeedStore } from "../../server/src/domains/llm";
 import { createSeedRunLedger, describePreviousRun } from "../../server/src/domains/seed/run-ledger";
-import { tenantDirectory } from "../../server/src/domains/tenant-registry/schema";
 import { createDatabase } from "../../server/src/drizzle";
-import { noteSwallowed } from "../../server/src/platform/swallowed";
-import { resolveDemoDirectoryRow } from "./demo-directory";
 import { resolveSeedIdentity } from "./identity";
-import { createSeedContext, runSeedProfile, type SeedContext } from "./index";
-import { runCommerceSeed } from "./profiles/commerce/index";
-import { runPlatformSeed } from "./profiles/platform/index";
-import { seedLlmRecords } from "./profiles/platform/llm-seed";
+import { createSeedContext, runSeedProfile } from "./index";
+import { seedStepsFor } from "./seed-steps";
 
 const profile = process.argv[2] ?? "platform";
 const identity = resolveSeedIdentity();
 const apiBase = identity.apiBase;
 const storeSlug = identity.storeSlug;
 
-/**
- * LLM catalogue seed (LLM RFC plan v3 §L1): providers, manual model ids and the platform policy —
- * no credentials/keys. It talks to Postgres directly (`DATABASE_URL`), so a remote-only seed skips
- * it with a warning instead of failing the whole run.
- */
-async function runLlmSeed(context: SeedContext): Promise<void> {
-  const url = process.env.DATABASE_URL?.trim();
-  if (!url) {
-    context.logger.log(
-      "warn",
-      "llm seed skipped (DATABASE_URL not set): platform LLM catalogue not seeded",
-    );
-    return;
-  }
-  // The CLI (not a seeding profile) owns the database client: the profile stays API/store-shaped
-  // and `seeding-api-only` forbids a DB client import inside `profiles/`.
-  const db = createDatabase(url);
-  let summary: Awaited<ReturnType<typeof seedLlmRecords>>;
-  try {
-    summary = await seedLlmRecords(createPostgresLlmSeedStore(db));
-  } finally {
-    const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
-    try {
-      await client?.end?.();
-    } catch (cause) {
-      // Observable pool-close failure; the seed result is already computed.
-      noteSwallowed("seeding.llm-seed#pool-close", cause);
-    }
-  }
-  context.logger.log(
-    "info",
-    `llm seed: providers created=${summary.providers.created} existing=${summary.providers.existing}, ` +
-      `models created=${summary.models.created} existing=${summary.models.existing}, policy=${summary.policy}`,
-  );
-}
-
-/**
- * The demo tenant's directory row belongs to the demo fixture.
- *
- * The API slug write goes through site-domain, whose projection deliberately skips an org with no
- * directory row. The CLI owns the DB client for seed steps (profiles stay API-only), so the fixture
- * row is written here after the platform profile has resolved the demo org and slug.
- */
-async function runDemoDirectorySeed(context: SeedContext): Promise<void> {
-  const url = process.env.DATABASE_URL?.trim();
-  if (!url) {
-    context.logger.log(
-      "warn",
-      "demo directory seed skipped (DATABASE_URL not set): platform console may not list the demo tenant",
-    );
-    return;
-  }
-
-  const row = resolveDemoDirectoryRow();
-  const db = createDatabase(url);
-  try {
-    await db
-      .insert(tenantDirectory)
-      .values(row)
-      .onConflictDoUpdate({
-        target: tenantDirectory.orgId,
-        set: {
-          slug: row.slug,
-          status: row.status,
-          isPlatform: row.isPlatform,
-          provisioningState: row.provisioningState,
-          updatedAt: new Date(),
-        },
-      });
-  } finally {
-    const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
-    try {
-      await client?.end?.();
-    } catch (cause) {
-      // Observable pool-close failure; the row write already succeeded or threw.
-      noteSwallowed("seeding.demo-directory#pool-close", cause);
-    }
-  }
-  context.logger.log("info", `demo directory row: ${row.slug} → ${row.orgId}`);
-}
-
-const steps =
-  profile === "platform"
-    ? [
-        { id: "platform", run: runPlatformSeed },
-        { id: "demo-directory", dependsOn: ["platform"], run: runDemoDirectorySeed },
-        { id: "llm", dependsOn: ["platform"], run: runLlmSeed },
-      ]
-    : profile === "commerce"
-      ? [{ id: "commerce", run: runCommerceSeed }]
-      : profile === "full"
-        ? [
-            { id: "platform", run: runPlatformSeed },
-            { id: "demo-directory", dependsOn: ["platform"], run: runDemoDirectorySeed },
-            { id: "llm", dependsOn: ["platform"], run: runLlmSeed },
-            { id: "commerce", dependsOn: ["platform"], run: runCommerceSeed },
-          ]
-        : null;
+const steps = seedStepsFor(profile);
 
 if (!steps) {
   console.error(`Unknown seed profile "${profile}". Use platform, commerce, or full.`);

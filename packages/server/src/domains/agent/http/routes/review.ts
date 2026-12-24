@@ -60,7 +60,7 @@ export interface AgentReviewRouteDeps {
   pagePublishEnabled?: boolean;
   /** Tenant settings, for resolving a content draft with no explicit locale to the tenant default. */
   tenantSettings?: {
-    get(orgId: string): Promise<{ defaultLocale?: string } | null>;
+    get(orgId: string): Promise<{ defaultLocale?: string | null } | null>;
   };
 }
 
@@ -264,7 +264,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     const starter = task.createdBy?.actorId === auth.userId;
     if (!reviewer && !starter) return c.json({ error: "Forbidden" }, 403);
     const drafts = await listRunDrafts(orgId, task.id, auth, reviewer);
-    let defaultLocale: string | undefined;
+    let defaultLocale: string | null | undefined;
     if (deps.tenantSettings && task.input.pageAddress !== undefined) {
       try {
         defaultLocale = (await deps.tenantSettings.get(orgId))?.defaultLocale;

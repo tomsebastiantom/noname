@@ -1,5 +1,6 @@
 import { storeSlugFromHost } from "@noname/shared";
 import { describe, expect, it, vi } from "vitest";
+import { forgetCached, slugCacheKey } from "./cache";
 import { resolveSite } from "./resolve-slug";
 import type { Env } from "./types";
 
@@ -22,7 +23,7 @@ describe("resolveSite", () => {
     const env = {
       API_ORIGIN: "http://localhost:3000",
       KV: {
-        get: vi.fn(async () => ({ orgId: "cached-org", slug: "yogastore" })),
+        get: vi.fn(async () => ({ orgId: "cached-org", slug: "yogastore", servable: true })),
         put: vi.fn(),
       },
     } as unknown as Env;
@@ -30,6 +31,7 @@ describe("resolveSite", () => {
     await expect(resolveSite(env, "yogastore")).resolves.toEqual({
       kind: "found",
       orgId: "cached-org",
+      servable: true,
     });
   });
 
@@ -45,13 +47,14 @@ describe("resolveSite", () => {
     } as unknown as Env;
 
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      Response.json({ data: { orgId: "org-from-api", slug: "yogastore" } }),
+      Response.json({ data: { orgId: "org-from-api", slug: "yogastore", servable: true } }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(resolveSite(env, "yogastore")).resolves.toEqual({
       kind: "found",
       orgId: "org-from-api",
+      servable: true,
     });
     expect(put).toHaveBeenCalled();
 
@@ -136,6 +139,80 @@ describe("resolveSite", () => {
 
     await expect(resolveSite(env, "no-such-store")).resolves.toEqual({ kind: "missing" });
     expect(put).toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("does not cache a non-servable tenant, so becoming ready is visible on the next request", async () => {
+    const put = vi.fn();
+    const env = {
+      API_ORIGIN: "http://localhost:3000",
+      WORKER_SERVER_SECRET: "test-secret",
+      KV: { get: vi.fn(async () => null), put },
+    } as unknown as Env;
+
+    // First request: directory is ready but the explicit default is not configured yet.
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          data: { orgId: "org-1", slug: "not-ready-yet", servable: false },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          data: { orgId: "org-1", slug: "not-ready-yet", servable: true },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(resolveSite(env, "not-ready-yet")).resolves.toEqual({
+      kind: "found",
+      orgId: "org-1",
+      servable: false,
+    });
+    // The org id is still resolved (proxy/admin keep working), but the negative readiness is not cached.
+    expect(put).not.toHaveBeenCalled();
+
+    await expect(resolveSite(env, "not-ready-yet")).resolves.toEqual({
+      kind: "found",
+      orgId: "org-1",
+      servable: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(put).toHaveBeenCalledTimes(1);
+
+    vi.unstubAllGlobals();
+  });
+
+  it("re-resolves a cached entry that cannot vouch for readiness instead of trusting it", async () => {
+    const put = vi.fn();
+    const kvGet = vi.fn();
+    const env = {
+      API_ORIGIN: "http://localhost:3000",
+      WORKER_SERVER_SECRET: "test-secret",
+      KV: { get: kvGet, put },
+    } as unknown as Env;
+    const fetchMock = vi.fn(async () =>
+      Response.json({ data: { orgId: "org-fresh", slug: "legacy-cache", servable: true } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    // A pre-readiness cache entry (no `servable`) or a negative one is not trusted.
+    for (const cached of [
+      { orgId: "org-old", slug: "legacy-cache" },
+      { orgId: "org-old", slug: "legacy-cache", servable: false },
+    ]) {
+      forgetCached(slugCacheKey("legacy-cache"));
+      fetchMock.mockClear();
+      kvGet.mockResolvedValueOnce(cached);
+      await expect(resolveSite(env, "legacy-cache")).resolves.toEqual({
+        kind: "found",
+        orgId: "org-fresh",
+        servable: true,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
 
     vi.unstubAllGlobals();
   });

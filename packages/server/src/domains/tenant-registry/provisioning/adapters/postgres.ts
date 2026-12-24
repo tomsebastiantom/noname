@@ -12,6 +12,7 @@ function mapRow(row: typeof tenantProvisioning.$inferSelect): ProvisioningRecord
   return {
     orgId: row.orgId,
     slug: row.slug,
+    defaultLocale: row.defaultLocale,
     idempotencyKey: row.idempotencyKey,
     state: row.state as ProvisioningState,
     steps: row.steps ?? {},
@@ -34,6 +35,7 @@ export function createTenantProvisioningStore(db: Database): ProvisioningStore {
         .values({
           orgId,
           slug: input.slug,
+          defaultLocale: input.defaultLocale ?? null,
           idempotencyKey: input.idempotencyKey,
           requestedBy: input.requestedBy,
           steps: { directory: { status: "pending" } },

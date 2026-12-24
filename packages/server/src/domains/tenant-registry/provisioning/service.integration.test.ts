@@ -90,6 +90,10 @@ describe.skipIf(!databaseUrl)("provisioning step writes against a real database 
           productDocs: [],
         };
       },
+      async (_orgId: string, defaultLocale: string | null) => ({
+        defaultLocale: defaultLocale ?? "en-US",
+        initialized: defaultLocale !== null,
+      }),
     );
     return { service, directory, provisioner, invitedAt: () => invitedAt };
   }
@@ -100,6 +104,7 @@ describe.skipIf(!databaseUrl)("provisioning step writes against a real database 
     await store.create({
       orgId,
       slug,
+      defaultLocale: "en-US",
       idempotencyKey: `${slug}:${orgId}`,
       requestedBy: "test",
     });
@@ -122,9 +127,13 @@ describe.skipIf(!databaseUrl)("provisioning step writes against a real database 
     // Read back from the row itself: the invite is there, with the timestamp the invite wrote — not a copy the run
     // made. The parent code erased the key here: `ready` with `directory/identity/eval_account/layouts` only.
     const stored = await storedSteps(orgId);
-    expect(stored?.invite).toEqual({ status: "done", at: provisioning.invitedAt() });
+    expect(stored?.invite).toEqual({
+      status: "done",
+      at: provisioning.invitedAt(),
+      detail: { userId: "owner-user", email: "owner@example.test" },
+    });
     expect(Object.keys(stored ?? {}).sort()).toEqual(
-      ["directory", "eval_account", "identity", "invite", "layouts"].sort(),
+      ["directory", "eval_account", "identity", "invite", "layouts", "site_locale"].sort(),
     );
   });
 
@@ -139,7 +148,11 @@ describe.skipIf(!databaseUrl)("provisioning step writes against a real database 
     expect(row?.state).toBe("failed");
     expect(row?.steps.layouts?.status).toBe("failed");
     // The failure branch wrote the map too; it must not have taken the invite with it.
-    expect(row?.steps.invite).toEqual({ status: "done", at: provisioning.invitedAt() });
+    expect(row?.steps.invite).toEqual({
+      status: "done",
+      at: provisioning.invitedAt(),
+      detail: { userId: "owner-user", email: "owner@example.test" },
+    });
     const stored = await storedSteps(orgId);
     expect(stored?.invite?.status).toBe("done");
     expect(stored?.directory?.status).toBe("done");

@@ -295,6 +295,23 @@ describe("site domain service", () => {
     expect(result.settings.slug).toBe("new-site");
   });
 
+  it("does not echo locale fields on an unrelated rename (never materializes an implicit en-US)", async () => {
+    // An unconfigured tenant: stored row has no explicit default. The old `...current` spread carried
+    // `locales`/`defaultLocale` from the read back into the write, persisting the synthesized default.
+    const h = harness({
+      stored: { slug: "old-site", locales: [], defaultLocale: null },
+      fresh: { slug: "old-site", locales: [], defaultLocale: null },
+    });
+
+    await h.service.change(tenantChange("new-site"));
+
+    expect(h.upserts).toHaveLength(1);
+    const written = h.upserts[0] as Record<string, unknown>;
+    expect(written.slug).toBe("new-site");
+    expect(written).not.toHaveProperty("locales");
+    expect(written).not.toHaveProperty("defaultLocale");
+  });
+
   it("writes the audit before purging: an audit failure leaves a committed rename and no purge", async () => {
     const h = harness({
       audit: async () => {

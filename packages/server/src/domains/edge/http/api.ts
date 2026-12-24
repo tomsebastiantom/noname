@@ -1,4 +1,4 @@
-import { PERMISSIONS } from "@noname/auth";
+import { canDraftFromPermissions, EDIT_MODE_FORBIDDEN_ERROR, PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import type { ProjectAuthorizationsPort } from "../../../kernel/auth/project-authorizations";
 import type { TenantSettingsService } from "../../../kernel/documents/ports";
@@ -36,6 +36,14 @@ export function createEdgeRoutes(
     if (requestedAudience && !permissions.has(PERMISSIONS.TENANT_MANAGE)) {
       return error(c, "Preview requires tenant admin", 403);
     }
+    // The editor lane is a higher-privilege render (it returns the stored document, not the projected
+    // visitor view) and it is exempt from the public readiness gate. Verify draft authority here, in
+    // the origin route, mirroring the worker's `canDraft` gate: a direct caller cannot become an
+    // editor just by adding `?edit=true`.
+    const requestedEdit = c.req.query("edit") === "true";
+    if (requestedEdit && !canDraftFromPermissions(permissions)) {
+      return error(c, EDIT_MODE_FORBIDDEN_ERROR, 403);
+    }
 
     // The signed view context (cookie, minted by an authenticated editor) carries the same three axes the
     // query string used to: environment, audience and locale. One precedence rule, in the preview domain,
@@ -58,7 +66,7 @@ export function createEdgeRoutes(
       contentRef: c.req.query("contentRef") ?? undefined,
       verifiedUserId: getUserId(c) || null,
       sessionId: c.req.header("x-session-id") ?? null,
-      edit: c.req.query("edit") === "true",
+      edit: requestedEdit,
       ...previewSchemaOptions(view),
       permissions,
     });

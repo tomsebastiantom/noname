@@ -159,6 +159,33 @@ describe("createIntegrationsService", () => {
         }),
       }),
     );
+    // The write owns integrations only: echoing locale fields from the read would persist an
+    // implicit/absent default through an unrelated OAuth webhook.
+    const written = upsert.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(written).not.toHaveProperty("locales");
+    expect(written).not.toHaveProperty("defaultLocale");
+  });
+
+  it("updateCommsConfig writes integrations without echoing locale fields", async () => {
+    const upsert = vi.fn(async (_orgId, patch) => patch);
+    const tenantSettings = mockTenantSettings();
+    tenantSettings.upsert = upsert;
+    const service = createIntegrationsService({
+      secrets: mockSecrets(),
+      tenantSettings,
+      oauth: mockOAuth(),
+    });
+
+    await service.updateCommsConfig("org-1", "user-1", {
+      emailProvider: "resend",
+      fromEmail: "hello@example.test",
+    } as never);
+
+    expect(upsert).toHaveBeenCalledTimes(1);
+    const written = upsert.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(written).toHaveProperty("integrations");
+    expect(written).not.toHaveProperty("locales");
+    expect(written).not.toHaveProperty("defaultLocale");
   });
 
   it("normalizes a registered provider event and publishes it", async () => {

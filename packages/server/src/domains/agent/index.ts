@@ -76,7 +76,7 @@ export interface AgentDomainDeps {
   tenantSettings?: {
     get(orgId: string): Promise<{
       agentPolicies?: AgentPolicies | null;
-      defaultLocale?: string;
+      defaultLocale?: string | null;
     } | null>;
   };
   /** Evidence audit, for spend warnings, kill-switch decisions and draft transitions. */

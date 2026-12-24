@@ -6,9 +6,17 @@ import {
 import { DEFAULT_CONTENT_LOCALE } from "./locale";
 
 export {
+  canonicalSiteLocale,
   DEFAULT_MISSING_LOCALE_POLICY,
+  isSupportedSiteLocale,
   MISSING_LOCALE_POLICIES,
   type MissingLocalePolicy,
+  SITE_LOCALES,
+  type SiteLocaleEntry,
+  type SiteLocaleTag,
+  SUPPORTED_SITE_LOCALE_TAGS,
+  siteLocaleAutonym,
+  siteLocaleTagSchema,
 } from "@noname/contracts";
 
 /** Canonical BCP 47 form, or null when the value is not a locale tag. */
@@ -129,7 +137,7 @@ export type GeneralLocaleSettingsCheck =
  * adapter and any future writer share one rule instead of re-deriving it.
  */
 export function checkGeneralLocaleSettingsWrite(
-  current: SiteLocaleConfig,
+  current: ConfiguredSiteLocaleConfig,
   requested: {
     locales?: readonly string[] | null;
     defaultLocale?: string | null;
@@ -156,7 +164,9 @@ export function checkGeneralLocaleSettingsWrite(
       return {
         ok: false,
         code: "default_locale_requires_migration",
-        message: "Changing the default locale requires the guided migration endpoint",
+        message: current.defaultLocale
+          ? "Changing the default locale requires the guided migration endpoint"
+          : "Setting the default locale requires the locale settings endpoint (PUT .../tenant_settings/locales)",
       };
     }
   }
@@ -207,10 +217,47 @@ export interface LocalizedPathInfo {
   needsCanonicalRedirect: boolean;
 }
 
-export interface SiteLocaleConfig {
+/**
+ * The **configured** view of a site's locale settings: what is actually stored, with no fallback.
+ *
+ * `defaultLocale` is `null` when no explicit default is configured, or when the stored default is
+ * invalid / not among the enabled locales. This is the authority for public readiness, the Languages
+ * admin read (initial-set state), migration preconditions and initialization — anything that must
+ * distinguish "configured" from "guessed".
+ */
+export interface ConfiguredSiteLocaleConfig {
   locales: string[];
-  defaultLocale: string;
+  defaultLocale: string | null;
   missingLocalePolicy: MissingLocalePolicy;
+}
+
+export interface SiteLocaleConfig extends ConfiguredSiteLocaleConfig {
+  defaultLocale: string;
+}
+
+/**
+ * The configured read: canonical stored locales, an explicit canonical default **present in those
+ * locales** (else null), and the stored policy (defaulting to `not_found`).
+ *
+ * Unlike `resolveSiteLocaleConfig`, this never invents a default from `locales[0]` or `en-US`. Public
+ * serving, readiness and the locale admin use this; only admin/authoring internals that must totalize
+ * keep calling `resolveSiteLocaleConfig`.
+ */
+export function resolveConfiguredSiteLocales(input: {
+  locales?: readonly string[] | null;
+  defaultLocale?: string | null;
+  missingLocalePolicy?: string | null;
+}): ConfiguredSiteLocaleConfig {
+  const { locales } = parseLocaleList(input.locales ?? []);
+  const canonicalDefault = canonicalLocaleTag(input.defaultLocale);
+  const defaultLocale =
+    canonicalDefault && locales.includes(canonicalDefault) ? canonicalDefault : null;
+  const missingLocalePolicy =
+    typeof input.missingLocalePolicy === "string" &&
+    (MISSING_LOCALE_POLICIES as readonly string[]).includes(input.missingLocalePolicy)
+      ? (input.missingLocalePolicy as MissingLocalePolicy)
+      : DEFAULT_MISSING_LOCALE_POLICY;
+  return { locales, defaultLocale, missingLocalePolicy };
 }
 
 /**

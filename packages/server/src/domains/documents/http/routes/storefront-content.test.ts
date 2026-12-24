@@ -13,7 +13,15 @@ const TEST_CURSOR_CODEC = createCursorCodec({
   keys: [{ version: "test", secret: "33".repeat(32) }],
 });
 
-function createTestApp(options: { publishableKey?: string; records?: unknown[] } = {}) {
+function createTestApp(
+  options: {
+    publishableKey?: string;
+    records?: unknown[];
+    readiness?: "ready" | "not_ready" | "no_default";
+    locales?: string[];
+    defaultLocale?: string | null;
+  } = {},
+) {
   const contentTypes = {
     get: vi.fn(async () => ({
       name: "product",
@@ -55,10 +63,19 @@ function createTestApp(options: { publishableKey?: string; records?: unknown[] }
   const tenantSettings = {
     get: vi.fn(async () => ({
       publishableKey: options.publishableKey ?? PUBLIC_KEY,
-      locales: ["en-US", "fr-CA"],
-      defaultLocale: "en-US",
+      locales: options.locales ?? ["en-US", "fr-CA"],
+      defaultLocale: options.defaultLocale === undefined ? "en-US" : options.defaultLocale,
     })),
   } as unknown as TenantSettingsService;
+  const readiness = {
+    status: vi.fn(async () =>
+      options.readiness === "not_ready"
+        ? { ready: false as const, reason: "not_ready" as const }
+        : options.readiness === "no_default"
+          ? { ready: false as const, reason: "no_default" as const }
+          : { ready: true as const },
+    ),
+  };
 
   const app = new Hono();
   app.use("*", async (c, next) => {
@@ -71,10 +88,11 @@ function createTestApp(options: { publishableKey?: string; records?: unknown[] }
       contentTypes,
       storage,
       tenantSettings,
+      readiness,
       cursorCodec: TEST_CURSOR_CODEC,
     }),
   );
-  return { app, contentTypes, storage, tenantSettings };
+  return { app, contentTypes, storage, tenantSettings, readiness };
 }
 
 const record = {
@@ -180,5 +198,39 @@ describe("keyed storefront published-content API", () => {
     );
     expect(offsetRejected.status).toBe(400);
     expect(rejected.status).toBe(400);
+  });
+
+  it("answers 404 for a tenant that is not publicly ready or has no explicit default", async () => {
+    const notReady = createTestApp({ readiness: "not_ready" });
+    const notReadyResponse = await notReady.app.request("/api/storefront/content/product", {
+      headers: { "x-publishable-key": PUBLIC_KEY },
+    });
+    expect(notReadyResponse.status).toBe(404);
+    expect(notReady.storage.listPublishedContent).not.toHaveBeenCalled();
+
+    // No configured default: no synthesized English, no content in any language.
+    const noDefault = createTestApp({ locales: ["en-US"], defaultLocale: null });
+    const noDefaultResponse = await noDefault.app.request("/api/storefront/content/product", {
+      headers: { "x-publishable-key": PUBLIC_KEY },
+    });
+    expect(noDefaultResponse.status).toBe(404);
+    expect(noDefault.storage.listPublishedContent).not.toHaveBeenCalled();
+  });
+
+  it("serves a ready tenant's non-English default unprefixed", async () => {
+    const { app, storage } = createTestApp({
+      records: [record],
+      locales: ["fr-CA", "en-US"],
+      defaultLocale: "fr-CA",
+    });
+    const response = await app.request("/api/storefront/content/product", {
+      headers: { "x-publishable-key": PUBLIC_KEY },
+    });
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as { data: { locale: string } };
+    expect(payload.data.locale).toBe("fr-CA");
+    expect(storage.listPublishedContent).toHaveBeenCalledWith(
+      expect.objectContaining({ locale: "fr-CA", defaultLocale: "fr-CA" }),
+    );
   });
 });

@@ -20,7 +20,7 @@ function route(
 function harness(
   initial: {
     locales?: string[];
-    defaultLocale?: string;
+    defaultLocale?: string | null;
     missingLocalePolicy?: "redirect" | "not_found";
     routes?: DocumentDTO[];
     contentByLocale?: Record<string, number>;
@@ -31,7 +31,7 @@ function harness(
     orgId: ORG,
     slug: null,
     locales: initial.locales ?? ["en-US", "fr-CA"],
-    defaultLocale: initial.defaultLocale ?? "en-US",
+    defaultLocale: "defaultLocale" in initial ? (initial.defaultLocale ?? null) : "en-US",
     missingLocalePolicy: initial.missingLocalePolicy ?? "not_found",
     seo: {},
     integrations: {},
@@ -70,7 +70,7 @@ function harness(
     setLocales: (locales: string[]) => {
       stored = { ...stored, locales };
     },
-    setDefaultLocale: (defaultLocale: string) => {
+    setDefaultLocale: (defaultLocale: string | null) => {
       stored = { ...stored, defaultLocale };
     },
   };
@@ -139,8 +139,10 @@ describe("site locale settings", () => {
 
     const settings = await h.locales.read(ORG);
 
-    expect(settings.locales).toEqual(["en-US", "fr-CA", "de-DE"]);
-    expect(settings.defaultLocale).toBe("de-DE");
+    // The configured read never synthesises a default: `de-DE` was stored but not enabled, so no
+    // default is configured until an explicit initial-set/migration writes one.
+    expect(settings.locales).toEqual(["en-US", "fr-CA"]);
+    expect(settings.defaultLocale).toBeNull();
     expect(settings.missingLocalePolicy).toBe("not_found");
     expect(settings.repairNotes).toEqual(
       expect.arrayContaining([
@@ -150,6 +152,156 @@ describe("site locale settings", () => {
         expect.stringContaining("default locale de-DE was not enabled"),
       ]),
     );
+  });
+
+  it("reports an unconfigured tenant as defaultLocale null without inventing a default", async () => {
+    const h = harness({ locales: ["en-US"], defaultLocale: null });
+    const settings = await h.locales.read(ORG);
+    expect(settings.locales).toEqual(["en-US"]);
+    expect(settings.defaultLocale).toBeNull();
+    expect(settings.repairNotes ?? []).not.toEqual(
+      expect.arrayContaining([expect.stringContaining("no default")]),
+    );
+  });
+
+  it("initializes only an unconfigured tenant and is idempotent for retries", async () => {
+    const h = harness({ locales: [], defaultLocale: null });
+
+    const first = await h.locales.initialize(ORG, { defaultLocale: "fr-ca" });
+    expect(first.initialized).toBe(true);
+    expect(first.settings).toMatchObject({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+    expect(h.lastUpsert()).toEqual({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+
+    // A retry (or a different choice) never overwrites a configured default.
+    const second = await h.locales.initialize(ORG, { defaultLocale: "de-DE" });
+    expect(second.initialized).toBe(false);
+    expect(second.settings.defaultLocale).toBe("fr-CA");
+  });
+
+  it("initializes through update only when no default exists, requiring defaultLocale there", async () => {
+    const h = harness({ locales: [], defaultLocale: null });
+    await expect(h.locales.update(ORG, { locales: ["fr-CA"] })).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "defaultLocale" },
+    });
+
+    const saved = await h.locales.update(ORG, {
+      locales: ["fr-CA", "en-US"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "redirect",
+    });
+    expect(saved).toMatchObject({
+      locales: ["fr-CA", "en-US"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "redirect",
+    });
+  });
+
+  it("preserves a stored missing-locale policy on initialize (initial-set writes the default, not the policy)", async () => {
+    // A tenant that stored `redirect` but has no default yet is still the tenant's policy choice: an
+    // initial-set (provisioning/seed/platform repair) must not silently flip it to the platform default.
+    const h = harness({ locales: [], defaultLocale: null, missingLocalePolicy: "redirect" });
+
+    const result = await h.locales.initialize(ORG, { defaultLocale: "fr-CA" });
+
+    expect(result.initialized).toBe(true);
+    expect(result.settings).toMatchObject({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "redirect",
+    });
+    expect(h.lastUpsert()).toEqual({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "redirect",
+    });
+  });
+
+  it("preserves a stored missing-locale policy on initial-set through update, unless explicitly supplied", async () => {
+    const redirect = harness({ locales: [], defaultLocale: null, missingLocalePolicy: "redirect" });
+    const kept = await redirect.locales.update(ORG, {
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+    });
+    expect(kept.missingLocalePolicy).toBe("redirect");
+    expect(redirect.lastUpsert()).toMatchObject({ missingLocalePolicy: "redirect" });
+
+    const explicit = harness({ locales: [], defaultLocale: null, missingLocalePolicy: "redirect" });
+    const overridden = await explicit.locales.update(ORG, {
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
+    });
+    expect(overridden.missingLocalePolicy).toBe("not_found");
+  });
+
+  it("refuses a default change through update and keeps the guided migration as the only path", async () => {
+    const h = harness();
+    await expect(
+      h.locales.update(ORG, { locales: ["en-US", "fr-CA"], defaultLocale: "fr-CA" }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "defaultLocale" } });
+    // Re-sending the current default is an idempotent update, not a change.
+    const saved = await h.locales.update(ORG, {
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "en-US",
+    });
+    expect(saved.defaultLocale).toBe("en-US");
+  });
+
+  it("validates supported site locales for new choices while keepable legacy tags remain allowed", async () => {
+    const h = harness({ locales: ["en-US", "sv-SE"], defaultLocale: "en-US" });
+
+    // Keeping the already-stored `sv-SE` while adding a supported locale is allowed (no backfill).
+    await expect(
+      h.locales.update(ORG, { locales: ["en-US", "sv-SE", "fr-CA"] }),
+    ).resolves.toMatchObject({ locales: ["en-US", "sv-SE", "fr-CA"] });
+    // A brand-new unsupported tag is refused.
+    await expect(
+      h.locales.update(ORG, { locales: ["en-US", "sv-SE", "nb-NO"] }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "locales" } });
+    await expect(h.locales.update(ORG, { locales: ["en-US", "xx-YY"] })).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "locales" },
+    });
+    // A migration target is a new choice too: a stored-but-unsupported tag cannot be promoted.
+    await expect(h.locales.previewDefaultLocale(ORG, "sv-SE")).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "defaultLocale" },
+    });
+  });
+
+  it("refuses initial-set validation for an unsupported default or bad policy", async () => {
+    const h = harness({ locales: [], defaultLocale: null });
+    await expect(h.locales.initialize(ORG, { defaultLocale: "sv-SE" })).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "defaultLocale" },
+    });
+    await expect(
+      h.locales.initialize(ORG, {
+        defaultLocale: "fr-CA",
+        locales: ["fr-CA"],
+        missingLocalePolicy: "bogus" as never,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "missingLocalePolicy" },
+    });
+  });
+
+  it("refuses a migration preview for an unconfigured tenant instead of guessing a default", async () => {
+    const h = harness({ locales: ["en-US"], defaultLocale: null });
+    await expect(h.locales.previewDefaultLocale(ORG, "en-US")).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "defaultLocale" },
+    });
   });
 
   it("refuses enabling a prefix that an existing default-locale path already uses", async () => {
