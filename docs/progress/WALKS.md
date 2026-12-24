@@ -300,3 +300,24 @@ deactivation byte cleanup (recorded residual). Full evidence: [WALK-AVATAR](../2
 | H2 | live: mount focus `BODY`, Enter opens row dialog, Escape returns to the row; tests cover Close/remove restore, one fresh soft-nav read, hung-read timeout/retry; `verify-ui` 6/6 |
 
 Evidence: [HARDENING-CLOSURE](../2026-12-10/HARDENING-CLOSURE.md).
+
+### Results — LLM RFC W1–W6 (2026-12-24, merged `main` `ec212661` + fix `cda4b571`)
+
+Rows for [WALK-LLM-PROVIDERS-KEYS-AND-LIMITS](../2026-12-23/WALK-LLM-PROVIDERS-KEYS-AND-LIMITS.md)
+(DSH sidebar browser + operator API + DB/Vault/audit; a defect found in W4 was fixed in `cda4b571` and re-walked).
+
+| Row | Result | Evidence |
+|---|---|---|
+| **W1 platform onboarding** | **PASS** (boundaries: Anthropic live, platform browser login) — platform provider `OpenRouter` + credential created, test 200 (460 models, 566 ms), refresh 460, subset `gpt-4o-mini`/`gpt-4.1-mini` + default + hard caps set; tenant UI read-only projection (no baseUrl), effective policy + composer default model; tenant `limits.monthlyTokens:999999` did not raise platform caps (stayed 50,000/20,000/30/2) | walk doc §W1; `walk-evidence/W1-tenant-ai-llm-console.png` |
+| **W2 override + expiry** | **PASS** — override active (extra `openai/gpt-4o`, caps 80,000/25,000/45/3, expiry + reason, alert 85%) shown in tenant effective policy; after expiry: state `Expired`, models back to 2, caps back to 50,000/20,000/30/2, alert 80% | walk doc §W2 |
+| **W3 BYOK + platform bypass** | **PASS** (Anthropic boundary) — key A added through the real UI form, Test 200 (460 models, 1269 ms); platform caps temporarily 100/100/10/1; agent run `0d969e91` completed with 18,064 tokens / 9 attempts all on BYOK key A; platform usage shows real BYOK credential id; audit `llm.credential.created`/`.tested` with no secret; caps restored | walk doc §W3; `W3-tenant-ai-llm-byok-key-tested.png` |
+| **W4 two keys / caps** | **PASS after fix** — picker shows both keys with localized funding, last4, remaining and default; key A cap 18,000 refused a run (`credential's monthly token limit … 18064 of 18000`); first key-B run exposed L3 tool-called generation re-resolving the default key A → fixed `cda4b571`; re-walk: run `52019aa2` spent all 8 attempts on key B and was refused at the org aggregate (26,714/25,000) while key B still showed `remaining 16350`; user cap 26,000 refused at user scope (26,714/26,000); alert 80% did not block before the hard cap | walk doc §W4; `W4-composer-two-keys-picker.png` |
+| **W5 typed Vault / revoked** | **PASS** — key C's Vault secret deleted (DELETE 204, GET 404) → Test `Connection test failed: LLM_CREDENTIAL_SECRET_MISSING: …`; Revoke → card read-only; explicit run with revoked C → 409 `LLM_CREDENTIAL_REVOKED` (`credentialState:"revoked"`), usage unchanged (26,714 / 17 runs) | walk doc §W5; `W5-typed-vault-and-revoked.png` |
+| **W6 model exclusion** | **PASS** — `allowedModels=[gpt-4.1-mini]` + no BYOK default → composer inline `defaultIssue LLM_MODEL_NOT_ALLOWED`, Start disabled until explicit model change; explicit pick completed `7e06e53d` on `openai/gpt-4.1-mini` + key B (11,118 tokens / 6 attempts); `allowedModels=[]` → blocked composer (`LLM_PLATFORM_FALLBACK_DISABLED`), empty select, Start disabled, usage unchanged (37,832 / 23 runs) | walk doc §W6; `W6-composer-default-issue.png`, `W6-composer-blocked-policy.png` |
+
+Defect from the walk: **native executor dropped the run's pinned model/credential/funding on tool-called
+generation** (a run choosing BYOK key B spent planner calls on B, then generation-tool calls on the org default
+key A) → fixed on main `cda4b571` with a regression test, re-walked (all attempts pinned). Residuals: per-key
+remaining is key-scope (not org aggregate), composer create-time errors omit the `CODE:` prefix, alert threshold
+notify-only with no delivery path exercised, BYOK 460-model picker length, platform console/browser login and
+Anthropic live not walked.
