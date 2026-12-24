@@ -402,4 +402,95 @@ describe("locale slug claims through the site-domain chain", () => {
     expect(h.audits).toEqual([]);
     expect(h.purged).toEqual([]);
   });
+
+  it("stale provisioning record after a rename: stored slug wins, directory match passes, re-purge, no audit/write", async () => {
+    const h = harness({
+      row: { slug: "renamed-site", locales: ["fr-CA"], defaultLocale: "fr-CA" },
+      directorySlug: "renamed-site",
+    });
+
+    const result = await h.locales.initialize(
+      ORG,
+      { defaultLocale: "fr-CA", slug: "old-record-slug" },
+      serviceActor,
+    );
+
+    expect(result).toMatchObject({ initialized: false, slug: "renamed-site" });
+    expect(h.stored()).toMatchObject({ slug: "renamed-site", defaultLocale: "fr-CA" });
+    expect(await h.settings.resolveStoreSlug("renamed-site")).toBe(ORG);
+    // The legitimate rename case stays ready: the stored slug is re-converged (re-purged) against the
+    // directory which already holds it; the stale record slug is ignored, never claimed.
+    expect(h.purged).toEqual(["slug:renamed-site"]);
+    expect(h.audits).toEqual([]);
+    expect(h.directoryUpserts).toEqual([]);
+    expect(await h.settings.resolveStoreSlug("old-record-slug")).toBeNull();
+  });
+
+  it("stale provisioning record with no default yet: initializes the locale while preserving the renamed slug", async () => {
+    const h = harness({
+      row: { slug: "renamed-site", locales: [], defaultLocale: null },
+      directorySlug: "renamed-site",
+    });
+
+    const result = await h.locales.initialize(
+      ORG,
+      { defaultLocale: "fr-CA", slug: "old-record-slug" },
+      serviceActor,
+    );
+
+    expect(result).toMatchObject({
+      initialized: true,
+      slug: "renamed-site",
+      settings: { locales: ["fr-CA"], defaultLocale: "fr-CA" },
+    });
+    expect(h.stored()).toMatchObject({ slug: "renamed-site", defaultLocale: "fr-CA" });
+    expect(h.purged).toEqual(["slug:renamed-site"]);
+    // The slug already existed: this is an initial-set of the default plus re-convergence (repair),
+    // not a new slug claim, so no second `tenant.slug.changed` audit is written.
+    expect(h.audits).toEqual([]);
+  });
+
+  it("refuses a stale-record retry when a failed rename left settings and directory disagreeing", async () => {
+    const h = harness({
+      row: { slug: "renamed-site", locales: ["en-US"], defaultLocale: "en-US" },
+      directorySlug: "old-site",
+    });
+
+    await expect(
+      h.locales.initialize(ORG, { defaultLocale: "en-US", slug: "old-site" }, serviceActor),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: {
+        field: "slug",
+        message: expect.stringContaining('directory holds slug "old-site"'),
+      },
+    });
+    // A failed rename sync cannot slip through as ready; the operator repairs via the domain endpoint.
+    expect(h.stored()).toMatchObject({ slug: "renamed-site" });
+    expect(h.purged).toEqual([]);
+    expect(h.audits).toEqual([]);
+    const error = await h.locales
+      .initialize(ORG, { defaultLocale: "en-US", slug: "old-site" }, serviceActor)
+      .catch((cause: Error) => cause);
+    expect((error as Error).message).toContain("/api/platform/tenants/org-1/domain");
+  });
+
+  it("refuses a stale-record retry when the tenant has no directory row", async () => {
+    const h = harness({
+      row: { slug: "renamed-site", locales: ["en-US"], defaultLocale: "en-US" },
+      directorySlug: null,
+    });
+
+    await expect(
+      h.locales.initialize(ORG, { defaultLocale: "en-US", slug: "old-site" }, serviceActor),
+    ).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: {
+        field: "slug",
+        message: expect.stringContaining("no directory row"),
+      },
+    });
+    expect(h.purged).toEqual([]);
+    expect(h.audits).toEqual([]);
+  });
 });

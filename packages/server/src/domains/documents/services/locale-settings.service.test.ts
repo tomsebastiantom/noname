@@ -313,24 +313,41 @@ describe("site locale settings", () => {
       slug: "new-slug",
     });
     expect(first).toMatchObject({ initialized: true, slug: "existing-site" });
+    // The claimer is given the stored slug (never the record's older value), so the rename is
+    // preserved while the directory/edge state is still verified/re-converged.
+    expect(h.claimCalls()).toEqual([
+      {
+        orgId: ORG,
+        slug: "existing-site",
+        actor: { actorId: "locale-settings", actorType: "service", via: "platform" },
+        patch: {
+          locales: ["fr-CA"],
+          defaultLocale: "fr-CA",
+          missingLocalePolicy: "not_found",
+        },
+      },
+    ]);
     expect(h.lastUpsert()).toEqual({
+      slug: "existing-site",
       locales: ["fr-CA"],
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
     });
-    expect(h.claimCalls()).toEqual([]);
-    expect(h.lastUpsert()).not.toHaveProperty("slug");
 
-    // Second run (provisioning retry) with another default/slug: nothing is rewritten.
+    // Second run (provisioning retry) with another default/slug: nothing is rewritten; the stored
+    // slug is re-converged through the claimer (repair/re-purge) without a second write.
     const second = await h.locales.initialize(ORG, { defaultLocale: "de-DE", slug: "other-slug" });
     expect(second).toMatchObject({ initialized: false, slug: "existing-site" });
     expect(second.settings.defaultLocale).toBe("fr-CA");
     expect(h.lastUpsert()).toEqual({
+      slug: "existing-site",
       locales: ["fr-CA"],
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
     });
-    expect(h.claimCalls()).toEqual([]);
+    expect(h.claimCalls()).toHaveLength(2);
+    expect(h.claimCalls()[1]).toMatchObject({ slug: "existing-site" });
+    expect(h.claimCalls()[1]?.patch).toBeUndefined();
   });
 
   it("heals a missing slug on a configured tenant through initialize, touching only the slug", async () => {
@@ -468,7 +485,15 @@ describe("site locale settings", () => {
     });
 
     expect(result).toMatchObject({ initialized: false, slug: "renamed-site" });
-    expect(h.claimCalls()).toEqual([]);
+    // The stored slug is still re-converged against the directory (so a failed rename sync cannot
+    // slip through as ready), but the record's older slug never replaces it.
+    expect(h.claimCalls()).toEqual([
+      {
+        orgId: ORG,
+        slug: "renamed-site",
+        actor: { actorId: "locale-settings", actorType: "service", via: "platform" },
+      },
+    ]);
     expect(h.lastUpsert()).toBeNull();
   });
 

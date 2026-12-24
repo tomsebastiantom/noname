@@ -374,6 +374,94 @@ describe("platform onboarding invitee", () => {
     });
   });
 
+  it("falls back to the record slug and logs when resolveCurrentSlug returns null (create and resend)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const inviteMail = mailer();
+      const { root } = app({
+        inviteMailer: inviteMail,
+        currentSlug: vi.fn(async () => null),
+      });
+      const created = await post(root, {
+        slug: "yogastore",
+        defaultLocale: "en-US",
+        idempotencyKey: "idem-12345678",
+        inviteeEmail: "owner@example.test",
+      });
+      expect(created.status).toBe(202);
+      expect(inviteMail.sendFirstAdminInvite).toHaveBeenLastCalledWith({
+        to: "owner@example.test",
+        slug: "yogastore",
+        loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+      });
+
+      const resent = await post(
+        root,
+        { email: "owner@example.test" },
+        "/api/platform/tenants/org-1/invite",
+      );
+      expect(resent.status).toBe(200);
+      expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledTimes(2);
+      expect(inviteMail.sendFirstAdminInvite).toHaveBeenLastCalledWith({
+        to: "owner@example.test",
+        slug: "yogastore",
+        loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+      });
+      expect(warn).toHaveBeenCalledWith(
+        "[onboarding] current slug lookup returned none; using the provisioning record slug",
+        { orgId: "org-1" },
+      );
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("falls back to the record slug and logs when resolveCurrentSlug rejects (create and resend)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const inviteMail = mailer();
+      const { root } = app({
+        inviteMailer: inviteMail,
+        currentSlug: vi.fn(async () => {
+          throw new Error("settings store unavailable");
+        }),
+      });
+      const created = await post(root, {
+        slug: "yogastore",
+        defaultLocale: "en-US",
+        idempotencyKey: "idem-12345678",
+        inviteeEmail: "owner@example.test",
+      });
+      expect(created.status).toBe(202);
+      expect(inviteMail.sendFirstAdminInvite).toHaveBeenLastCalledWith({
+        to: "owner@example.test",
+        slug: "yogastore",
+        loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+      });
+
+      const resent = await post(
+        root,
+        { email: "owner@example.test" },
+        "/api/platform/tenants/org-1/invite",
+      );
+      expect(resent.status).toBe(200);
+      expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledTimes(2);
+      expect(inviteMail.sendFirstAdminInvite).toHaveBeenLastCalledWith({
+        to: "owner@example.test",
+        slug: "yogastore",
+        loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+      });
+      expect(warn).toHaveBeenCalledWith(
+        "[onboarding] current slug lookup failed; using the provisioning record slug",
+        { orgId: "org-1", error: "Error" },
+      );
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("refuses an invitee that is the operator's own email when the operator email is resolvable", async () => {
     requirePlatformOperatorMock.mockResolvedValue({
       userId: "operator-1",

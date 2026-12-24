@@ -496,13 +496,15 @@ export function createSiteLocaleSettingsService(
       const configured = resolveConfiguredSiteLocales(current);
       const currentSlug = storedSlugOf(current);
       const requestedSlug = input.slug !== undefined ? normalizeStoreSlug(input.slug) : undefined;
-      // A slug is claimed/ensured only when the settings document has none or already holds this
-      // exact value. A different stored slug is an existing identity: initialization preserves it
-      // (never a rename — e.g. a provisioning retry after the tenant was renamed).
-      const slugClaim =
-        requestedSlug !== undefined && (currentSlug === null || currentSlug === requestedSlug)
-          ? requestedSlug
-          : undefined;
+      // When a slug is supplied (provisioning site-init/retry), always verify/re-converge the tenant's
+      // stored slug through the claimer:
+      // - absent settings slug → claim the requested value (the claimer requires the directory row to
+      //   hold it);
+      // - stored slug present → claim the **stored** slug, never the record's older value (never a
+      //   rename). The claimer re-purges `slug:<stored>` and refuses a settings/directory desync left
+      //   by a failed rename sync, while the legitimate rename case (settings == directory) passes and
+      //   stays ready. A stale record slug differing from the stored slug is simply ignored.
+      const slugClaim = requestedSlug === undefined ? undefined : (currentSlug ?? requestedSlug);
 
       // Idempotent and never overwriting: an explicit default already exists, so return it untouched.
       // A missing slug is still claimed through the site-domain chain (provisioning retry / repair).

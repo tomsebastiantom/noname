@@ -622,4 +622,31 @@ describe("site domain slug claim", () => {
     expect(h.upserts).toEqual([]);
     expect(h.purge).not.toHaveBeenCalled();
   });
+
+  it("points tenant callers at PUT /api/tenants/domain and platform callers at the operator override", async () => {
+    for (const directory of [{ slug: "directory-site" }, null] as const) {
+      const platform = harness({
+        stored: { slug: null },
+        fresh: { slug: null },
+        directory: directory ? { slug: directory.slug } : null,
+      });
+      const platformError = await platform.service
+        .claim(claimInput("requested-site"))
+        .catch((cause: Error) => cause);
+      expect((platformError as Error).message).toContain("PUT /api/platform/tenants/org-1/domain");
+
+      const tenant = harness({
+        stored: { slug: null },
+        fresh: { slug: null },
+        directory: directory ? { slug: directory.slug } : null,
+      });
+      const tenantError = await tenant.service
+        .claim(claimInput("requested-site", { via: "tenant", actorOrgId: "org-1" }))
+        .catch((cause: Error) => cause);
+      expect((tenantError as Error).message).toContain("PUT /api/tenants/domain");
+      expect((tenantError as Error).message).not.toContain("/api/platform");
+      expect(tenant.upserts).toEqual([]);
+      expect(tenant.purge).not.toHaveBeenCalled();
+    }
+  });
 });

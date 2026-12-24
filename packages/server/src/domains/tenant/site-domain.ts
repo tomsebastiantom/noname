@@ -406,13 +406,18 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
       const next = validateNextSlug(input.slug);
       const current = await readFresh(input.orgId);
       const previousSlug = current.slug;
+      // Tenant callers use their own endpoint; platform/provisioning callers get the operator override.
+      const domainEndpoint =
+        input.via === "tenant"
+          ? "PUT /api/tenants/domain"
+          : `PUT /api/platform/tenants/${input.orgId}/domain`;
 
       // A claim never changes an existing identity: the stored slug wins, and a different request is
       // an attempted rename that belongs to the site-domain endpoint.
       if (previousSlug && previousSlug !== next) {
         throw new ValidationError(
           "slug",
-          "the site slug is already set; change it through the site-domain endpoint",
+          `the site slug is already set; change it through ${domainEndpoint}`,
         );
       }
 
@@ -424,8 +429,8 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
         throw new ValidationError(
           "slug",
           entry
-            ? `the tenant directory holds slug "${entry.slug}", not "${next}"; use PUT /api/platform/tenants/${input.orgId}/domain to change the site slug`
-            : `the tenant has no directory row to claim a slug from; use PUT /api/platform/tenants/${input.orgId}/domain to set the site slug`,
+            ? `the tenant directory holds slug "${entry.slug}", not "${next}"; use ${domainEndpoint} to change the site slug`
+            : `the tenant has no directory row to claim a slug from; use ${domainEndpoint} to set the site slug`,
         );
       }
 
