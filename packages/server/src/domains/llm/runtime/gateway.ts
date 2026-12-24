@@ -299,6 +299,7 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
 
     const transportRequest: TransportInput = {
       providerKind: credential.providerKind,
+      providerScope: credential.providerScope,
       baseUrl: credential.baseUrl,
       modelId: model.modelId,
       apiKey: credential.apiKey,
