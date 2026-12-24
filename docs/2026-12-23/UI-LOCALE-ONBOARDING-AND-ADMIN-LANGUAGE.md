@@ -205,7 +205,8 @@ not exist yet; "pass" means the design is compatible, not that code has been wri
    tenant onboarding) for choosing a site default.  
    **Resolution:** Keep public signup as email + slug. For self-serve, the tenant admin onboarding
    owns the initial site-default choice. The RFC records the alternative (collect at signup) as an
-   open question.
+   open question. The signup page is a product-owned layout plus a bespoke catalog component, not a
+   tenant Forms-product definition; it is not made tenant-configurable by adding JSON fields.
 2. **Finding:** Inserting an admin-language selector into the published `admin_account` panel would
    require a structural change to already-published, operator-editable admin panels.  
    **Resolution:** Seed a new Account-section language panel (and a platform-console equivalent).

@@ -38,6 +38,13 @@ The existing tenant default-change migration remains the only way to change a co
   signupRequestSchema`). After verification it starts provisioning with a slug and idempotency key
   (`packages/server/src/domains/tenant-registry/signup/service.ts: materialize`). It has no locale
   field.
+- **Signup is a custom catalog component, not the tenant Forms product.** The `/signup` page is a
+  product-owned, platform-only layout whose body is the bespoke `SignupForm` catalog component
+  (`packages/client/src/signup/SignupForm.tsx`). It implements the request/verification/provisioning
+  state machine and currently calls `signup-api` directly. Signup labels are layout props; its
+  fields, validation and flow are code. There is no tenant form-definition record or tenant-editable
+  JSON column for signup, and tenants cannot manage it. This RFC does not migrate it to the Forms
+  product.
 - The platform-operator tenant create body accepts `orgId?`, `slug`, `idempotencyKey`, `seed?`
   (`packages/server/src/domains/tenant-registry/provisioning/http/api.ts`). The platform console
   sends only slug and an idempotency key. Provisioning's steps are directory, identity, eval
@@ -87,6 +94,11 @@ The existing tenant default-change migration remains the only way to change a co
   code base language is source copy, not a tenant default.
 - Replacing the L85 default-change migration; onboarding may initialize a default only before the
   tenant is configured, never silently rewrite a configured default.
+- Migrating public signup to the tenant Forms product or making signup fields tenant-configurable
+  JSON. Signup is a platform-owned auth/provisioning state machine; a custom catalog component is
+  the right shape. If Q1 chooses signup capture, that is a contract/table/provisioning/component
+  change (and would include moving its direct signup API calls to catalog actions), not a Forms
+  migration.
 - Seeding actual non-English admin translations in this RFC. This RFC defines the label-pack
   mechanism and the base/pilot packs; the translation JSON is the owner's follow-up data deliverable.
 
@@ -368,7 +380,7 @@ otherwise.
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | Capture the self-serve default at public signup instead of tenant onboarding? | Keep signup email/slug and capture in tenant onboarding (D2). Signup capture would require a new signup field/contract and moving the existing signup form's direct API calls into actions; it would also remove the pending state. |
+| Q1 | Capture the self-serve default at public signup instead of tenant onboarding? | Keep signup email/slug and capture in tenant onboarding (D2). Signup capture would require a new signup field/contract and moving the existing signup form's direct API calls into actions; it would also remove the pending state. It is **not** a Forms-product change or a tenant-configurable JSON field. |
 | Q2 | Is the admin-UI preference global to the user or per tenant membership? | Global profile preference in v1; if a person needs different admin languages per tenant, move/form the preference per membership later. |
 | Q3 | Must the tenant default have an admin pack (as D7), or may a site-only default use a base admin-language fallback? | Require a pack so there is one default across both surfaces. A site-only fallback is a second display default. |
 | Q4 | **Resolved by owner (2026-12-23):** platform-console admin language options. | **All seeded admin packs.** The console has no single tenant context and is not gated by the platform org's public-site locales. The console preference is not a tenant-language control. Tenant admins still get enabled site languages with packs. |
