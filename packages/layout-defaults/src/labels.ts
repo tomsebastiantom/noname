@@ -1768,6 +1768,7 @@ export const platformOnboardingLabels = {
   firstAdminEmailPlaceholder: "admin@example.com",
   firstAdminEmailHint:
     "Optional. Invites the first tenant admin; use their email, not the operator's.",
+  firstAdminEmailSelfMessage: "Use the first tenant admin's email, not your own.",
   createLabel: "Create tenant",
   creatingLabel: "Creating…",
   noPermissionMessage: "You do not have permission to create tenants.",

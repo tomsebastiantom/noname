@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
   permissions: ["releases:platform_read", "releases:platform_write"] as string[],
+  operatorEmail: "operator@example.com",
 }));
 
 vi.mock("../../../platform/admin-manifest", async (importOriginal) => {
@@ -25,6 +26,22 @@ vi.mock("../../../platform/admin-manifest", async (importOriginal) => {
         manifest: { permissions: hoisted.permissions },
         error: null,
       }) as never,
+  };
+});
+
+vi.mock("../../../auth/admin-access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../auth/admin-access")>();
+  return {
+    ...actual,
+    useAdminSession: () => ({
+      loading: false,
+      session: {
+        email: hoisted.operatorEmail,
+        displayName: "Platform Operator",
+        permissions: hoisted.permissions,
+      },
+      retry: () => undefined,
+    }),
   };
 });
 
@@ -333,6 +350,20 @@ describe("PlatformTenantOnboarding", () => {
     );
     expect(container.textContent).toContain(LABELS.inviteEmailNotDeliveredMessage);
     expect(container.querySelector('a[href="/admin/platform?tenant=org-3"]')).not.toBeNull();
+  });
+
+  it("refuses the operator's own email as the invitee without an API call", async () => {
+    const calls = installFetch(() => undefined);
+    await renderOnboarding();
+    setInput('input[placeholder="yogastore"]', "acme");
+    selectLocale("fr-CA");
+    // Case/whitespace-insensitive, matching the server's normalized comparison.
+    setInput('input[type="email"]', " Operator@Example.com ");
+    await submitForm();
+
+    expect(alertText()).toBe(LABELS.firstAdminEmailSelfMessage);
+    expect(calls.filter((call) => call.method === "POST")).toEqual([]);
+    expect(store.get(ADMIN_STATE.platformOnboarding.result)).toBeUndefined();
   });
 
   it("surfaces a server refusal with the panel's create-failed copy", async () => {

@@ -2075,6 +2075,7 @@ export const adminComponentSchemas = {
       firstAdminEmailLabel: z.string(),
       firstAdminEmailPlaceholder: z.string(),
       firstAdminEmailHint: z.string(),
+      firstAdminEmailSelfMessage: z.string(),
       createLabel: z.string(),
       creatingLabel: z.string(),
       noPermissionMessage: z.string(),

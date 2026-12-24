@@ -2,6 +2,7 @@ import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import { PERMISSIONS } from "@noname/auth";
 import { SITE_LOCALES, siteLocaleAutonym } from "@noname/documents";
 import { type FormEvent, useId, useRef, useState } from "react";
+import { useAdminSession } from "../../../auth/admin-access";
 import {
   PLATFORM_ERROR_CODES,
   type PlatformOnboardingResult,
@@ -101,6 +102,8 @@ export function PlatformTenantOnboarding({
   const storeRef = useRef(store);
   storeRef.current = store;
   const adminManifest = useAdminManifest();
+  const { session } = useAdminSession();
+  const operatorEmail = session?.email?.trim().toLowerCase() ?? "";
   const canCreate = manifestAllowsPermission(
     adminManifest.manifest,
     PERMISSIONS.RELEASES_PLATFORM_WRITE,
@@ -140,6 +143,12 @@ export function PlatformTenantOnboarding({
       return;
     }
     const email = inviteeEmail.trim();
+    // Best-effort client mirror of the server's self-invite refusal (D18): the invitee is someone
+    // else, not the operator. The server remains the authority (it resolves the operator email too).
+    if (email && operatorEmail && email.toLowerCase() === operatorEmail) {
+      setValidation(props.firstAdminEmailSelfMessage);
+      return;
+    }
     await execute({
       action: "createPlatformTenant",
       params: {
