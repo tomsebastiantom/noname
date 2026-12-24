@@ -4,7 +4,7 @@ import {
   type AdminLanguagePack,
   adminManifestSchema,
 } from "@noname/contracts";
-import { adminShellLabels } from "@noname/layout-defaults";
+import { adminShellLabels, siteLocalesLabels } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import { ValidationError } from "../../kernel/errors/domain-error";
 import {
@@ -169,6 +169,54 @@ describe("resolveAdminLanguage precedence", () => {
     expect(resolved.shell.nav).toBeUndefined();
     expect(resolved.shell.title).toBe("Administration");
     expect(Object.keys(resolved.shell).sort()).toEqual(Object.keys(adminShellLabels).sort());
+  });
+});
+
+describe("shared siteLocalesLabels resolution", () => {
+  it("resolves the shared Languages labels with first-layer-wins per-key fallback", () => {
+    const withSiteLocales = (locale: string, props: Record<string, string>) =>
+      pack(locale, { panels: { "admin_panel.admin_site_locales": { siteLocales: props } } });
+    const frSite = withSiteLocales("fr-CA", {
+      title: "Langues",
+      saveLabel: "Enregistrer les langues",
+    });
+    const deSite = withSiteLocales("de-DE", {
+      title: "Sprachen",
+      saveLabel: "Sprachen speichern",
+      loadingLabel: "Sprachen werden geladen…",
+    });
+
+    const pref = resolveAdminLanguage({
+      preference: "fr-CA",
+      fallbackLocale: "de-DE",
+      packs: [BASE, frSite, deSite],
+    });
+    // Preference wins per key; a missing key falls through the fallback pack; the rest stays base.
+    expect(pref.siteLocalesLabels.title).toBe("Langues");
+    expect(pref.siteLocalesLabels.saveLabel).toBe("Enregistrer les langues");
+    expect(pref.siteLocalesLabels.loadingLabel).toBe("Sprachen werden geladen…");
+    expect(pref.siteLocalesLabels.description).toBe(siteLocalesLabels.description);
+    expect(Object.keys(pref.siteLocalesLabels).sort()).toEqual(
+      Object.keys(siteLocalesLabels).sort(),
+    );
+
+    const fallback = resolveAdminLanguage({
+      preference: null,
+      fallbackLocale: "de-DE",
+      packs: [BASE, frSite, deSite],
+    });
+    expect(fallback.siteLocalesLabels.title).toBe("Sprachen");
+    expect(fallback.siteLocalesLabels.saveLabel).toBe("Sprachen speichern");
+    expect(fallback.siteLocalesLabels.loadingLabel).toBe("Sprachen werden geladen…");
+    expect(fallback.siteLocalesLabels.description).toBe(siteLocalesLabels.description);
+
+    // Explicit base preference → base labels, never the fallback pack's overrides.
+    const explicitBase = resolveAdminLanguage({
+      preference: "en-US",
+      fallbackLocale: "de-DE",
+      packs: [BASE, frSite, deSite],
+    });
+    expect(explicitBase.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
   });
 });
 
@@ -782,11 +830,15 @@ describe("manifest integration: labels change for admin UI only", () => {
     });
     expect(adminManifestSchema.parse(fr)).toBeTruthy();
     expect(fr.effectiveAdminLocale).toBe("fr-CA");
-    expect(fr.adminLanguage).toEqual({
+    expect(fr.adminLanguage).toMatchObject({
       preference: "fr-CA",
       fallbackLocale: null,
       baseLocale: "en-US",
     });
+    // The shared Languages labels ride in adminLanguage for both surfaces; this fixture's FR pack
+    // does not override them, so they are the base bundle (full French coverage is tested with the
+    // real seeded panel + shipped packs in the seeding suite).
+    expect(fr.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
     expect(fr.shell?.title).toBe("Administration");
     expect(fr.routes[0]?.title).toBe("Tableau de bord");
     const home = fr.panels[0]?.spec?.elements.home as { props: Record<string, unknown> };
@@ -822,11 +874,12 @@ describe("manifest integration: labels change for admin UI only", () => {
       userId: "u-nopref",
     });
     expect(fallbackUser.effectiveAdminLocale).toBe("fr-CA");
-    expect(fallbackUser.adminLanguage).toEqual({
+    expect(fallbackUser.adminLanguage).toMatchObject({
       preference: null,
       fallbackLocale: "fr-CA",
       baseLocale: "en-US",
     });
+    expect(fallbackUser.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
     expect(fallbackUser.routes[0]?.title).toBe("Tableau de bord");
 
     // Explicit base preference beats the platform fallback.
@@ -838,11 +891,13 @@ describe("manifest integration: labels change for admin UI only", () => {
     });
     expect(baseUser.effectiveAdminLocale).toBe("en-US");
     expect(baseUser.routes[0]?.title).toBe("Dashboard");
-    expect(baseUser.adminLanguage).toEqual({
+    expect(baseUser.adminLanguage).toMatchObject({
       preference: "en-US",
       fallbackLocale: "fr-CA",
       baseLocale: "en-US",
     });
+    // An explicit base preference is not overridden by the French fallback for the shared labels.
+    expect(baseUser.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
 
     // Clearing the fallback returns the no-preference caller to base source.
     await languageService.setPlatformFallback(null, ACTOR);

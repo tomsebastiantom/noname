@@ -1,8 +1,9 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AdminLanguagePack } from "@noname/contracts";
-import { adminShellLabels } from "@noname/layout-defaults";
+import { PERMISSIONS } from "@noname/auth";
+import { type AdminLanguagePack, adminManifestSchema } from "@noname/contracts";
+import { adminShellLabels, siteLocalesLabels } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import {
   type AdminLanguageVocabulary,
@@ -11,6 +12,8 @@ import {
   resolveAdminLanguage,
 } from "../../../../server/src/domains/platform-admin/admin-language";
 import { createMemoryAdminLanguageStore } from "../../../../server/src/domains/platform-admin/admin-language-memory";
+import { createPlatformAdminService } from "../../../../server/src/domains/platform-admin/service";
+import { createMemoryPlatformAdminStore } from "../../../../server/src/domains/platform-admin/test-store";
 import {
   ADMIN_LANGUAGE_PACKS_DIR,
   adminLanguageVocabularyFromSeeds,
@@ -157,6 +160,33 @@ describe("shipped admin language packs", () => {
     expect(siteLocales.addLocaleInvalid).toBeUndefined();
     expect(siteLocales.addLocaleDuplicate).toBeUndefined();
     expect(siteLocales.localeCodeHint).toBeUndefined();
+    // The pilot now covers the FULL tenant Languages form label set (all 53 `siteLocalesLabels`
+    // keys — finding 8: the platform disclosure reads these through the manifest).
+    expect(siteLocales.migrationSavedTemplate).toContain("{locale}");
+    expect(siteLocales.migrationSummaryTemplate).toContain("{defaultRoutes}");
+    expect(siteLocales.migrationReplacedTemplate).toContain("{target}");
+    expect(siteLocales.usageSummaryTemplate).toContain("{routes}");
+    expect(siteLocales.removeImpactTemplate).toContain("{contentEntries}");
+    expect(siteLocales.repairWarningTitle).toBe(
+      "Les paramètres de langue enregistrés ont dû être réparés",
+    );
+    expect(Object.keys(siteLocales).sort()).toEqual(Object.keys(siteLocalesLabels).sort());
+
+    // Full platform-console panel (finding 9): every translatable prop of `platformTenants` and
+    // `schedules` is translated; only behaviour paths (`onboardingHref`) stay excluded.
+    expect(platformTenants.statusColumnHeader).toBe("Statut");
+    expect(platformTenants.provisioningColumnHeader).toBe("Provisionnement");
+    expect(platformTenants.releaseIdPlaceholder).toBe("uuid de version");
+    expect(platformTenants.ackPrompt).toContain("verdict");
+    expect(platformTenants.purgeConfirmMessage).toContain("irréversible");
+    expect(String(platformTenants.historyFromTemplate)).toContain("{from}");
+    expect(String(platformTenants.purgeStuckErrorTemplate)).toContain("{error}");
+    const schedules = panels["admin_panel.admin_platform"]?.schedules ?? {};
+    expect(schedules.title).toBe("Planifications");
+    expect(schedules.runNowLabel).toBe("Exécuter maintenant");
+    expect(String(schedules.runDryNoticeTemplate)).toContain("{name}");
+    expect(String(schedules.runDryNoticeTemplate)).toContain("{items}");
+    expect(schedules.deleteConfirmMessage).toContain("historique");
     // L2's onboarding labels (incl. the review-round additions) are all translated, and the
     // optional behaviour-path props are never pack keys.
     const onboarding = panels["admin_panel.admin_platform_onboarding"]?.platformOnboarding ?? {};
@@ -183,11 +213,21 @@ describe("shipped admin language packs", () => {
       .sort();
     expect(onboardingTranslatable, "L2 final onboarding translatable label count").toHaveLength(50);
     expect(Object.keys(onboarding).sort()).toEqual(onboardingTranslatable);
+    // Full panels: the three language panels, L2's onboarding panel, the tenant Languages form,
+    // and the whole platform console panel (`platformTenants` + `schedules` = 105 labels).
+    const platformVocabulary = vocabulary.panels["admin_panel.admin_platform"] ?? {};
+    const platformTranslatableCount = Object.values(platformVocabulary).reduce(
+      (total, props) => total + Object.values(props).filter((kind) => kind === "string").length,
+      0,
+    );
+    expect(platformTranslatableCount, "full admin_platform panel translatable labels").toBe(105);
     for (const key of [
       ACCOUNT_LANGUAGE_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,
       PLATFORM_ONBOARDING_PANEL_KEY,
+      "admin_site_locales",
+      "admin_platform",
     ]) {
       const seedKey = `admin_panel.${key}`;
       const elementVocabulary = vocabulary.panels[seedKey] ?? {};
@@ -632,5 +672,186 @@ describe("seedAdminLanguagePacks idempotency", () => {
     expect(state.options[0]).toMatchObject({ locale: "en-US", isBase: true });
     expect(locales).toEqual(expect.arrayContaining(["en-US", "fr-CA"]));
     expect(state.effectiveLocale).toBe("en-US");
+  });
+});
+
+describe("manifest localization for the shared Languages disclosure (findings 8/9)", () => {
+  const ORG = "platform-org";
+  const TENANT = "tenant-org";
+  const ACTOR = { actorType: "service" as const, actorId: "seed:test" };
+
+  /**
+   * Real seeded `admin_site_locales` panel + `/admin/settings/languages` tenant-surface route,
+   * shipped packs seeded into the admin-language store, and a platform-admin service resolving the
+   * caller's language per request — the same shape the bootstrap wires.
+   */
+  async function fixture() {
+    const platformStore = createMemoryPlatformAdminStore();
+    const languageMemory = createMemoryAdminLanguageStore();
+    const languageService = createAdminLanguageService({ store: languageMemory.store });
+    await seedAdminLanguagePacks(languageService, shippedPacks());
+    const service = createPlatformAdminService({
+      store: platformStore.store,
+      adminLanguage: {
+        resolveForManifest: ({ userId }) => languageService.resolveForManifest(userId),
+      },
+    });
+    const seed = ADMIN_PANEL_SEEDS.find((panel) => panel.key === "admin_site_locales");
+    if (!seed?.spec) throw new Error("admin_site_locales seed spec is missing");
+    const panel = await service.createPanel(
+      ORG,
+      {
+        title: seed.title,
+        description: seed.description,
+        renderMode: "spec",
+        spec: seed.spec,
+        contentRefs: [],
+      },
+      ACTOR,
+      { key: seed.seedKey },
+    );
+    await service.publishPanel(ORG, panel.id, panel.revision, ACTOR);
+    const route = await service.createRoute(
+      ORG,
+      {
+        path: "/admin/settings/languages",
+        panelRef: panel.id,
+        title: "Languages",
+        section: "Settings",
+        order: 105,
+        surface: "tenant",
+        requiredPermissions: [PERMISSIONS.TENANT_MANAGE],
+      },
+      ACTOR,
+      { key: "admin_route.languages" },
+    );
+    await service.publishRoute(ORG, route.id, route.revision, ACTOR);
+    return { service, languageService };
+  }
+
+  it("carries French siteLocales labels on the tenant panel and on BOTH manifests; base caller gets base labels", async () => {
+    const { service, languageService } = await fixture();
+    await languageService.setUserPreference("u-fr", "fr-CA");
+    const pilot = frCA();
+    const frenchSiteLocales = pilot.panels?.["admin_panel.admin_site_locales"]?.siteLocales ?? {};
+    // The pilot covers the full SiteLocalesForm label set: every key of the base bundle, all translated.
+    expect(Object.keys(frenchSiteLocales).sort()).toEqual(Object.keys(siteLocalesLabels).sort());
+    for (const [key, baseValue] of Object.entries(siteLocalesLabels)) {
+      expect(frenchSiteLocales[key], `pilot siteLocales.${key}`).toBeTruthy();
+      expect(frenchSiteLocales[key], `pilot siteLocales.${key} must be French`).not.toBe(baseValue);
+    }
+
+    // --- Tenant French caller: route → panelRef → localized `siteLocales` props. ---
+    const tenantFr = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: [PERMISSIONS.TENANT_MANAGE],
+      userId: "u-fr",
+    });
+    expect(adminManifestSchema.parse(tenantFr)).toBeTruthy();
+    const languagesRoute = tenantFr.routes.find(
+      (route) => route.path === "/admin/settings/languages",
+    );
+    expect(languagesRoute, "tenant manifest carries /admin/settings/languages").toBeDefined();
+    const languagesPanel = tenantFr.panels.find((panel) => panel.id === languagesRoute?.panelRef);
+    expect(languagesPanel, "route panelRef resolves in the manifest").toBeDefined();
+    const tenantElements = languagesPanel?.spec?.elements as
+      | Record<string, { props?: Record<string, unknown> }>
+      | undefined;
+    const tenantProps = tenantElements?.siteLocales?.props ?? {};
+    // Every label SiteLocalesForm consumes (the full base bundle) is present and French.
+    expect(Object.keys(tenantProps).sort()).toEqual(Object.keys(siteLocalesLabels).sort());
+    for (const [key, value] of Object.entries(frenchSiteLocales)) {
+      expect(tenantProps[key], `tenant manifest panel siteLocales.${key}`).toBe(value);
+    }
+    expect(tenantProps.title).toBe("Langues");
+    expect(tenantProps.saveLabel).toBe("Enregistrer les langues");
+    // Both manifests carry the same resolved flat labels.
+    expect(tenantFr.adminLanguage?.siteLocalesLabels).toEqual(frenchSiteLocales);
+
+    // --- Platform French caller: no tenant route/panel, but the disclosure labels are present. ---
+    const platformFr = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [],
+      userId: "u-fr",
+    });
+    expect(adminManifestSchema.parse(platformFr)).toBeTruthy();
+    expect(
+      platformFr.routes.some((route) => route.path === "/admin/settings/languages"),
+      "tenant-surface Languages route stays out of the platform manifest",
+    ).toBe(false);
+    expect(
+      platformFr.panels.some((panel) => panel.id === languagesRoute?.panelRef),
+      "tenant-surface Languages panel stays out of the platform manifest",
+    ).toBe(false);
+    expect(platformFr.adminLanguage?.siteLocalesLabels).toEqual(frenchSiteLocales);
+    expect(platformFr.adminLanguage?.siteLocalesLabels?.title).toBe("Langues");
+    expect(platformFr.adminLanguage?.siteLocalesLabels?.saveLabel).toBe("Enregistrer les langues");
+    expect(Object.keys(platformFr.adminLanguage?.siteLocalesLabels ?? {}).sort()).toEqual(
+      Object.keys(siteLocalesLabels).sort(),
+    );
+    // No seed keys, behaviour paths or orgId leak through the label map or the manifest.
+    const platformLabelsJson = JSON.stringify(platformFr.adminLanguage?.siteLocalesLabels);
+    expect(platformLabelsJson).not.toContain("seedKey");
+    expect(platformLabelsJson).not.toContain("admin_panel.");
+    expect(platformLabelsJson).not.toContain('"orgId"');
+    expect(JSON.stringify(platformFr)).not.toContain("seedKey");
+    expect(JSON.stringify(tenantFr)).not.toContain("seedKey");
+
+    // --- Base caller: base English labels on both manifests and the panel. ---
+    const tenantEn = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: [PERMISSIONS.TENANT_MANAGE],
+      userId: "u-en",
+    });
+    expect(tenantEn.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
+    const enRoute = tenantEn.routes.find((route) => route.path === "/admin/settings/languages");
+    const enElements = tenantEn.panels.find((panel) => panel.id === enRoute?.panelRef)?.spec
+      ?.elements as Record<string, { props?: Record<string, unknown> }> | undefined;
+    expect(enElements?.siteLocales?.props?.title).toBe("Languages");
+    expect(enElements?.siteLocales?.props?.saveLabel).toBe("Save languages");
+    expect(enElements?.siteLocales?.props?.savedMessage).toBe("Languages saved.");
+    const platformEn = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [],
+      userId: "u-en",
+    });
+    expect(platformEn.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
+
+    // --- Platform fallback reaches preference-less callers on both surfaces; an explicit base
+    // preference still beats the French fallback on both. ---
+    await languageService.setPlatformFallback("fr-CA", ACTOR);
+    await languageService.setUserPreference("u-en", "en-US");
+    const fallbackTenant = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: [PERMISSIONS.TENANT_MANAGE],
+      userId: "u-nopref",
+    });
+    expect(fallbackTenant.adminLanguage?.siteLocalesLabels).toEqual(frenchSiteLocales);
+    const fallbackPlatform = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [],
+      userId: "u-nopref",
+    });
+    expect(fallbackPlatform.adminLanguage?.siteLocalesLabels).toEqual(frenchSiteLocales);
+    const explicitBaseTenant = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: [PERMISSIONS.TENANT_MANAGE],
+      userId: "u-en",
+    });
+    expect(explicitBaseTenant.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
+    const explicitBasePlatform = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [],
+      userId: "u-en",
+    });
+    expect(explicitBasePlatform.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
   });
 });

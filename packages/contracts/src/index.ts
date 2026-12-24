@@ -24,6 +24,7 @@ export {
   adminLanguageRouteTable,
   adminLanguageStateSchema,
   adminLanguageTextSchema,
+  adminManifestLabelMapSchema,
   adminManifestLanguageSchema,
   adminManifestShellSchema,
   adminPanelSeedKeySchema,

@@ -1,4 +1,5 @@
 import { type AdminManifest, adminManifestSchema } from "@noname/contracts";
+import { siteLocalesLabels } from "@noname/layout-defaults";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -278,11 +279,13 @@ describe("self admin language routes (/api/admin/language)", () => {
     requireAuthenticatedActorMock.mockResolvedValue(humanActor("u-fr"));
     const fr = await manifestOf(tenantRoot);
     expect(fr.effectiveAdminLocale).toBe("fr-CA");
-    expect(fr.adminLanguage).toEqual({
+    expect(fr.adminLanguage).toMatchObject({
       preference: "fr-CA",
       fallbackLocale: "de-DE",
       baseLocale: "en-US",
     });
+    // Shared Languages labels ride on every manifest; this fixture's packs do not override them.
+    expect(fr.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
     expect(fr.shell?.title).toBe("Administration");
     expect(fr.routes[0]?.title).toBe("Tableau de bord");
     expect(JSON.stringify(fr)).not.toContain("seedKey");
@@ -291,11 +294,12 @@ describe("self admin language routes (/api/admin/language)", () => {
     requireAuthenticatedActorMock.mockResolvedValue(humanActor("u-nopref"));
     const de = await manifestOf(tenantRoot);
     expect(de.effectiveAdminLocale).toBe("de-DE");
-    expect(de.adminLanguage).toEqual({
+    expect(de.adminLanguage).toMatchObject({
       preference: null,
       fallbackLocale: "de-DE",
       baseLocale: "en-US",
     });
+    expect(de.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
     expect(de.shell?.title).toBe("Verwaltung");
     expect(de.routes[0]?.title).toBe("Übersicht");
 
@@ -386,11 +390,12 @@ describe("platform admin fallback routes (/api/platform/admin/language)", () => 
     requireAuthenticatedActorMock.mockResolvedValue(humanActor("tenant-user"));
     const preferred = await manifestOf(tenantRoot);
     expect(preferred.effectiveAdminLocale).toBe("de-DE");
-    expect(preferred.adminLanguage).toEqual({
+    expect(preferred.adminLanguage).toMatchObject({
       preference: "de-DE",
       fallbackLocale: "fr-CA",
       baseLocale: "en-US",
     });
+    expect(preferred.adminLanguage?.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
 
     // The platform fallback never reads or changes a tenant's site locale settings (no tenant row exists).
     expect([...(await languageMemory.store.listPacks())].map((item) => item.locale).sort()).toEqual(

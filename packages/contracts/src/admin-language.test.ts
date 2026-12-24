@@ -7,6 +7,7 @@ import {
   adminLanguagePreferenceUpdateSchema,
   adminLanguageRouteTable,
   adminLanguageStateSchema,
+  adminManifestLabelMapSchema,
   adminManifestLanguageSchema,
   adminManifestShellSchema,
   PLATFORM_ADMIN_LANGUAGE_PATH,
@@ -197,18 +198,30 @@ describe("admin manifest language fields", () => {
     expect(adminManifestSchema.parse(baseManifest)).toEqual(baseManifest);
   });
 
-  it("accepts the new optional effectiveAdminLocale, adminLanguage and shell fields", () => {
+  it("accepts the new optional effectiveAdminLocale, adminLanguage (incl. siteLocalesLabels) and shell fields", () => {
     const manifest = {
       ...baseManifest,
       permissions: ["content:draft_write"],
       effectiveAdminLocale: "fr-CA",
-      adminLanguage: { preference: "fr-CA", fallbackLocale: "en-US", baseLocale: "en-US" },
+      adminLanguage: {
+        preference: "fr-CA",
+        fallbackLocale: "en-US",
+        baseLocale: "en-US",
+        siteLocalesLabels: { title: "Langues", saveLabel: "Enregistrer les langues" },
+      },
       shell: { title: "Administration", signOut: "Se déconnecter" },
     };
     expect(adminManifestSchema.parse(manifest)).toEqual(manifest);
+    // `siteLocalesLabels` is optional inside `adminLanguage` so older servers/fixtures parse.
+    expect(
+      adminManifestSchema.parse({
+        ...baseManifest,
+        adminLanguage: { preference: null, fallbackLocale: null, baseLocale: "en-US" },
+      }).adminLanguage,
+    ).toEqual({ preference: null, fallbackLocale: null, baseLocale: "en-US" });
   });
 
-  it("rejects malformed language fields and non-string shell values", () => {
+  it("rejects malformed language fields and non-string shell/siteLocalesLabels values", () => {
     expect(
       adminManifestSchema.safeParse({
         ...baseManifest,
@@ -219,6 +232,29 @@ describe("admin manifest language fields", () => {
       adminManifestSchema.safeParse({ ...baseManifest, adminLanguage: { ...{}, extra: 1 } })
         .success,
     ).toBe(false);
+    expect(
+      adminManifestSchema.safeParse({
+        ...baseManifest,
+        adminLanguage: {
+          preference: null,
+          fallbackLocale: null,
+          baseLocale: "en-US",
+          siteLocalesLabels: { title: 1 },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      adminManifestSchema.safeParse({
+        ...baseManifest,
+        adminLanguage: {
+          preference: null,
+          fallbackLocale: null,
+          baseLocale: "en-US",
+          siteLocalesLabels: { title: "Langues" },
+          extra: true,
+        },
+      }).success,
+    ).toBe(false);
     expect(adminManifestSchema.safeParse({ ...baseManifest, shell: { title: 1 } }).success).toBe(
       false,
     );
@@ -227,10 +263,13 @@ describe("admin manifest language fields", () => {
         preference: null,
         fallbackLocale: null,
         baseLocale: "en-US",
+        siteLocalesLabels: { title: "Langues" },
       }).success,
     ).toBe(true);
     expect(adminManifestShellSchema.safeParse({ title: "Administration" }).success).toBe(true);
     expect(adminManifestShellSchema.safeParse({ title: null }).success).toBe(false);
+    expect(adminManifestLabelMapSchema.safeParse({ saveLabel: "Enregistrer" }).success).toBe(true);
+    expect(adminManifestLabelMapSchema.safeParse({ saveLabel: null }).success).toBe(false);
   });
 });
 

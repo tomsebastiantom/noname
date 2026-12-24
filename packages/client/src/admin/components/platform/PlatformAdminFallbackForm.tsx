@@ -114,9 +114,15 @@ function PlatformAdminFallbackFields({
                 <AlertDescription>{displayError}</AlertDescription>
               </Alert>
             ) : null}
+            {/*
+              Same rule as AdminLanguageForm: the notice uses the CURRENT labels so a fallback
+              switch to/from French never leaves the previous language's "saved" sentence on screen
+              (walk finding 7). `saveCatalog.success` is only the "a save just succeeded" flag and is
+              cleared on the next edit or submit.
+            */}
             {saveCatalog.success ? (
               <Alert>
-                <AlertDescription>{saveCatalog.success}</AlertDescription>
+                <AlertDescription>{labels.savedMessage}</AlertDescription>
               </Alert>
             ) : null}
 

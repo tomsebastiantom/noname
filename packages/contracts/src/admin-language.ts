@@ -150,11 +150,29 @@ export const adminManifestLanguageSchema = z.strictObject({
   preference: adminLanguageLocaleSchema.nullable(),
   fallbackLocale: adminLanguageLocaleSchema.nullable(),
   baseLocale: adminLanguageLocaleSchema,
+  /**
+   * Resolved flat labels for the shared tenant `SiteLocalesForm` (the `siteLocalesLabels` key set:
+   * `title`, `description`, `saveLabel`, …). The platform console's per-tenant Languages disclosure
+   * renders that form outside its own route, and the platform manifest never includes the
+   * tenant-surface `admin_site_locales` route/panel — so the localized copy is carried here for
+   * **both** platform and tenant manifests. Base English labels + the
+   * `admin_panel.admin_site_locales.siteLocales` pack block for the caller's effective locale
+   * (preference → platform fallback → base, first-layer-wins per key, missing keys fall back per
+   * key). No `orgId`, behaviour paths or seed keys. Optional so older servers/fixtures parse; the
+   * L3 server always emits it when the language resolver is wired.
+   */
+  siteLocalesLabels: z.record(z.string().min(1).max(64), z.string().max(4000)).optional(),
 });
 export type AdminManifestLanguage = z.infer<typeof adminManifestLanguageSchema>;
 
+/** Resolved flat labels carried by the manifest (shell labels / shared panel labels). */
+export const adminManifestLabelMapSchema = z.record(
+  z.string().min(1).max(64),
+  z.string().max(4000),
+);
+
 /** Resolved flat shell labels carried by the manifest (base shell labels + pack overrides). */
-export const adminManifestShellSchema = z.record(z.string().min(1).max(64), z.string().max(4000));
+export const adminManifestShellSchema = adminManifestLabelMapSchema;
 
 export const ADMIN_LANGUAGE_PATH = "/api/admin/language";
 export const PLATFORM_ADMIN_LANGUAGE_PATH = "/api/platform/admin/language";

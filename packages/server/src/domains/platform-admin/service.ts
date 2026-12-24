@@ -1304,6 +1304,8 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
           preference: string | null;
           fallbackLocale: string | null;
           baseLocale: string;
+          /** Resolved `SiteLocalesForm` labels for both manifests (platform disclosure, finding 8). */
+          siteLocalesLabels: Record<string, string>;
         };
         shell?: Record<string, string>;
       } = {};
@@ -1331,6 +1333,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
             preference: resolved.preference,
             fallbackLocale: resolved.fallbackLocale,
             baseLocale: resolved.baseLocale,
+            siteLocalesLabels: resolved.siteLocalesLabels,
           },
           shell: resolved.shell,
         };

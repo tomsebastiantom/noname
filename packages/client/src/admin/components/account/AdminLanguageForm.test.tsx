@@ -6,6 +6,7 @@ import {
   JSONUIProvider,
   type SetState,
 } from "@json-render/react";
+import type { AdminComponentProps } from "@noname/catalog";
 import { adminLanguageLabels } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,11 +24,24 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../../documents/admin-language", () => mocks);
 
-const LABELS = {
+type Labels = AdminComponentProps<"AdminLanguageForm">;
+
+const LABELS: Labels = {
   ...adminLanguageLabels,
   title: "Admin language",
   description:
     "This changes only the language of your admin interface. It does not change the public site.",
+};
+
+/** The refreshed copy a French preference delivers after the manifest reload. */
+const FRENCH_LABELS: Labels = {
+  ...LABELS,
+  title: "Langue de l'administration",
+  description:
+    "Modifie uniquement la langue de votre interface d'administration. Le site public n'est pas modifié.",
+  saveLabel: "Enregistrer la langue",
+  savingLabel: "Enregistrement…",
+  savedMessage: "Langue d'administration enregistrée.",
 };
 
 const OPTIONS = [
@@ -59,7 +73,7 @@ async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function renderForm(): Promise<void> {
+async function renderForm(labels: Labels = LABELS): Promise<void> {
   const actionHandlers = handlers(
     () => store.set.bind(store) as unknown as SetState,
     () => store.getSnapshot(),
@@ -67,7 +81,7 @@ async function renderForm(): Promise<void> {
   await act(async () => {
     root.render(
       <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
-        <AdminLanguageForm props={{ ...LABELS }} emit={() => undefined} />
+        <AdminLanguageForm props={{ ...labels }} emit={() => undefined} />
       </JSONUIProvider>,
     );
     await flush();
@@ -263,5 +277,66 @@ describe("AdminLanguageForm", () => {
       preference: null,
       effectiveLocale: "en-US",
     });
+  });
+
+  it("renders the save notice from the current labels in both switch directions (walk finding 7)", async () => {
+    // English → French: the notice must not keep the English string captured at submit time; once
+    // the refreshed French labels arrive, the already-shown alert re-renders from them.
+    mocks.loadAdminLanguage.mockResolvedValue(BASE_STATE);
+    mocks.saveAdminLanguage.mockResolvedValue({
+      ...BASE_STATE,
+      preference: "fr-CA",
+      effectiveLocale: "fr-CA",
+    });
+    await renderForm(LABELS);
+    await act(async () => {
+      choose(select(), "fr-CA");
+      await flush();
+    });
+    await act(async () => {
+      button(LABELS.saveLabel).click();
+      await flush();
+    });
+    expect(mocks.saveAdminLanguage).toHaveBeenCalledWith("fr-CA");
+    // Before the refresh the current labels are still English; the alert uses them.
+    expect(container.textContent).toContain(LABELS.savedMessage);
+    expect(container.textContent).toContain(LABELS.title);
+
+    await renderForm(FRENCH_LABELS);
+    expect(container.textContent).toContain(FRENCH_LABELS.savedMessage);
+    expect(container.textContent).not.toContain(LABELS.savedMessage);
+    expect(container.textContent).toContain(FRENCH_LABELS.title);
+
+    // French → English: start with French labels/state, save a switch back to the base language.
+    act(() => root.unmount());
+    store = createStateStore({});
+    root = createRoot(container);
+    mocks.loadAdminLanguage.mockResolvedValue({
+      ...BASE_STATE,
+      preference: "fr-CA",
+      effectiveLocale: "fr-CA",
+    });
+    mocks.saveAdminLanguage.mockResolvedValue({
+      ...BASE_STATE,
+      preference: "en-US",
+      effectiveLocale: "en-US",
+    });
+    await renderForm(FRENCH_LABELS);
+    await act(async () => {
+      choose(select(), "en-US");
+      await flush();
+    });
+    await act(async () => {
+      button(FRENCH_LABELS.saveLabel).click();
+      await flush();
+    });
+    expect(mocks.saveAdminLanguage).toHaveBeenLastCalledWith("en-US");
+    // Still the French labels at this instant → French notice (not a captured English one).
+    expect(container.textContent).toContain(FRENCH_LABELS.savedMessage);
+    expect(container.textContent).not.toContain(LABELS.savedMessage);
+
+    await renderForm(LABELS);
+    expect(container.textContent).toContain(LABELS.savedMessage);
+    expect(container.textContent).not.toContain(FRENCH_LABELS.savedMessage);
   });
 });
