@@ -83,17 +83,6 @@ export type PlatformNotice =
 
 export const PLATFORM_ROLLBACK_RESULT = "rolledBack";
 
-/**
- * The invite result's `emailQueued` flag: `true` = the send was accepted/enqueued (NOT proof of
- * delivery; a relay can still fail later), `false` = not queued, absent = no mail was attempted on
- * this call (a create replay that reported an existing invite, or a failed account invite).
- * Read defensively so the UI is correct whether an older server omits it or a newer one sends it.
- */
-export function inviteEmailQueued(invite: PlatformInviteResult): boolean | undefined {
-  const value = (invite as PlatformInviteResult & { emailQueued?: unknown }).emailQueued;
-  return typeof value === "boolean" ? value : undefined;
-}
-
 /** Stable codes for failures without a server message; `PlatformTenantsAdmin` maps them to its label props. */
 export const PLATFORM_ERROR_CODES = {
   loadTenants: "platform.loadTenantsFailed",
@@ -318,7 +307,7 @@ export const platformActions = {
         },
       );
       const invited = result.email || email;
-      const emailQueued = inviteEmailQueued(result);
+      const emailQueued = result.emailQueued;
       // An invite can fail without losing the tenant: report the outcome rather than pretending it
       // succeeded (the route answers a typed invite result, `status: "failed"` included).
       setState(

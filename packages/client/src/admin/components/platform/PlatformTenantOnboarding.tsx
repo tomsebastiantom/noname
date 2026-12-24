@@ -10,7 +10,6 @@ import {
 import { type FormEvent, useId, useRef, useState } from "react";
 import { useAdminSession } from "../../../auth/admin-access";
 import {
-  inviteEmailQueued,
   PLATFORM_ERROR_CODES,
   type PlatformOnboardingResult,
 } from "../../../core/actions/platform";
@@ -223,7 +222,7 @@ export function PlatformTenantOnboarding({
         : refreshErrorState;
   // `emailQueued` is accepted/enqueued, never proof of delivery; absent = no mail was attempted on
   // this call, so make no mail claim beyond the invite status.
-  const inviteQueued = result?.invite ? inviteEmailQueued(result.invite) : undefined;
+  const inviteQueued = result?.invite?.emailQueued;
   // Behavior paths are optional props with constants so an older/partial panel can never break the
   // links (and a label pack never carries them).
   const tenantListHref = props.tenantListHref ?? PLATFORM_TENANT_LIST_PATH;
