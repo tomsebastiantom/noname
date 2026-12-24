@@ -132,6 +132,7 @@ function validateLocaleList(
 function validateInitialSet(
   input: SiteLocaleInitializeInput,
   storedCanonical: readonly string[],
+  storedPolicy: MissingLocalePolicy,
 ): { locales: string[]; defaultLocale: string; missingLocalePolicy: MissingLocalePolicy } {
   const defaultLocale = canonicalSiteLocale(input.defaultLocale);
   if (!defaultLocale) {
@@ -158,7 +159,9 @@ function validateInitialSet(
   return {
     locales,
     defaultLocale,
-    missingLocalePolicy: missingLocalePolicy ?? "not_found",
+    // A stored policy is the tenant's own choice (e.g. `redirect`): initial-set writes the missing
+    // default, not a policy reset. Only an explicit input overrides it.
+    missingLocalePolicy: missingLocalePolicy ?? storedPolicy,
   };
 }
 
@@ -458,7 +461,7 @@ export function createSiteLocaleSettingsService(
           initialized: false,
         };
       }
-      const next = validateInitialSet(input, configured.locales);
+      const next = validateInitialSet(input, configured.locales, configured.missingLocalePolicy);
       return { settings: await upsertConfiguration(orgId, next), initialized: true };
     },
 
@@ -483,6 +486,7 @@ export function createSiteLocaleSettingsService(
               : {}),
           },
           configured.locales,
+          configured.missingLocalePolicy,
         );
         const conflicts = await prefixConflicts(orgId, next.defaultLocale, next.locales);
         if (conflicts.length > 0) {

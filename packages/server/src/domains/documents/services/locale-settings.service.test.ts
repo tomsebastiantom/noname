@@ -205,6 +205,44 @@ describe("site locale settings", () => {
     });
   });
 
+  it("preserves a stored missing-locale policy on initialize (initial-set writes the default, not the policy)", async () => {
+    // A tenant that stored `redirect` but has no default yet is still the tenant's policy choice: an
+    // initial-set (provisioning/seed/platform repair) must not silently flip it to the platform default.
+    const h = harness({ locales: [], defaultLocale: null, missingLocalePolicy: "redirect" });
+
+    const result = await h.locales.initialize(ORG, { defaultLocale: "fr-CA" });
+
+    expect(result.initialized).toBe(true);
+    expect(result.settings).toMatchObject({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "redirect",
+    });
+    expect(h.lastUpsert()).toEqual({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "redirect",
+    });
+  });
+
+  it("preserves a stored missing-locale policy on initial-set through update, unless explicitly supplied", async () => {
+    const redirect = harness({ locales: [], defaultLocale: null, missingLocalePolicy: "redirect" });
+    const kept = await redirect.locales.update(ORG, {
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+    });
+    expect(kept.missingLocalePolicy).toBe("redirect");
+    expect(redirect.lastUpsert()).toMatchObject({ missingLocalePolicy: "redirect" });
+
+    const explicit = harness({ locales: [], defaultLocale: null, missingLocalePolicy: "redirect" });
+    const overridden = await explicit.locales.update(ORG, {
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
+    });
+    expect(overridden.missingLocalePolicy).toBe("not_found");
+  });
+
   it("refuses a default change through update and keeps the guided migration as the only path", async () => {
     const h = harness();
     await expect(

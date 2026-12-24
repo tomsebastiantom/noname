@@ -853,9 +853,18 @@ describe("public readiness gate", () => {
     expect(readiness.status).not.toHaveBeenCalled();
   });
 
-  it("exempts editor, preview and reserved auth/account URL namespaces", async () => {
+  it("exempts the proven editor/preview lanes and the exact product auth/account/admin URL paths", async () => {
     const readiness = notReady("not_ready");
     const { service } = createService(undefined, null, undefined, readiness);
+    // A projected permission set carrying draft authority is the editor lane.
+    await expect(
+      service.getSchema("org-1", {
+        url: "/products/sku-1",
+        edit: true,
+        permissions: new Set([PERMISSIONS.CONTENT_DRAFT_WRITE]),
+      }),
+    ).resolves.toBeTruthy();
+    // An unprojected authoring call (permissions omitted) is the editor lane's own contract.
     await expect(
       service.getSchema("org-1", { url: "/products/sku-1", edit: true }),
     ).resolves.toBeTruthy();
@@ -863,9 +872,68 @@ describe("public readiness gate", () => {
       service.getSchema("org-1", { url: "/products/sku-1", previewEnvironment: "preview" }),
     ).resolves.toBeTruthy();
     await expect(service.getSchema("org-1", { url: "/login" })).resolves.toBeTruthy();
+    await expect(service.getSchema("org-1", { url: "/signup" })).resolves.toBeTruthy();
+    await expect(service.getSchema("org-1", { url: "/auth/callback" })).resolves.toBeTruthy();
     await expect(service.getSchema("org-1", { url: "/account/security" })).resolves.toBeTruthy();
+    await expect(
+      service.getSchema("org-1", { url: "/account/notifications/settings" }),
+    ).resolves.toBeTruthy();
     await expect(service.getSchema("org-1", { url: "/admin" })).resolves.toBeTruthy();
+    await expect(service.getSchema("org-1", { url: "/admin/platform" })).resolves.toBeTruthy();
     expect(readiness.status).not.toHaveBeenCalled();
+  });
+
+  it("does not let a caller-supplied template exempt a resolved public URL", async () => {
+    const readiness = notReady("not_ready");
+    const { service } = createService(undefined, null, undefined, readiness);
+    // The URL drives resolution: `/` is a public storefront page, and `template=login` is only a
+    // fallback, never evidence that this is an auth render.
+    for (const template of ["login", "signup", "no_access", "account_security", "visual_editor"]) {
+      await expect(service.getSchema("org-1", { url: "/", template })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        httpStatus: 404,
+      });
+    }
+    expect(readiness.status).toHaveBeenCalled();
+  });
+
+  it("gates tenant routes in broader /auth and /account namespaces, and public form pages", async () => {
+    const readiness = notReady("not_ready");
+    const { service } = createService(undefined, null, undefined, readiness);
+    // Only the declared product paths are reserved; a tenant may publish these as ordinary pages.
+    for (const url of [
+      "/auth",
+      "/auth/tenant-page",
+      "/account",
+      "/account/profile",
+      "/f/contact",
+    ]) {
+      await expect(service.getSchema("org-1", { url })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        httpStatus: 404,
+      });
+    }
+    // Public form pages are public site content and are gated like any other public page.
+    await expect(service.getSchema("org-1", { template: "form_page" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      httpStatus: 404,
+    });
+  });
+
+  it("does not exempt edit mode for a caller whose projected permissions lack draft authority", async () => {
+    const readiness = notReady("not_ready");
+    const { service } = createService(undefined, null, undefined, readiness);
+    // Anonymous / non-draft callers have an empty projected set: edit is not evidence of the editor lane.
+    await expect(
+      service.getSchema("org-1", { url: "/products/sku-1", edit: true, permissions: new Set() }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND", httpStatus: 404 });
+    await expect(
+      service.getSchema("org-1", {
+        url: "/products/sku-1",
+        edit: true,
+        permissions: new Set([PERMISSIONS.STOREFRONT_VIEW]),
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND", httpStatus: 404 });
   });
 
   it("exempts the platform org from the public gate", async () => {

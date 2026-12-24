@@ -62,10 +62,12 @@ function userIdFromInviteStep(record: ProvisioningRecord): string | undefined {
 /**
  * Invite the tenant's first admin and send the best-effort invite email.
  *
- * `fresh` is whether this call created the tenant. On an idempotent replay, an invite already done
- * for the same address is reported without sending a second email; a failed or absent invite is
- * retried. Any invite failure is reported as `status: "failed"` — the tenant already exists and is
- * never lost because the invite or its mail failed.
+ * `fresh` is whether this call created the tenant. On an idempotent **create replay**, an invite
+ * already done for the same address is reported without sending a second email; a failed or absent
+ * invite is retried. The explicit `POST /:orgId/invite` route passes `fresh: true`: an operator
+ * calling invite is an explicit (re)send, so it always invites and mails. Any invite failure is
+ * reported as `status: "failed"` — the tenant already exists and is never lost because the invite or
+ * its mail failed.
  */
 async function inviteFirstAdmin(
   provisioning: ProvisioningService,
@@ -135,7 +137,9 @@ export function createTenantProvisioningRoutes(
   const routes = new Hono();
 
   routes.post("/", async (c) => {
-    const operator = await requirePlatformOperator(c);
+    // Resolve the operator's own email (best-effort) so the optional invitee cannot be the operator:
+    // D18's first-admin invitee is someone else, not a self-invite.
+    const operator = await requirePlatformOperator(c, { withEmail: true });
     if (operator instanceof Response) return operator;
     if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_WRITE)) {
       return c.json({ error: "Forbidden" }, 403);
@@ -147,6 +151,20 @@ export function createTenantProvisioningRoutes(
     }
 
     const { inviteeEmail, ...input } = parsed.data;
+    if (inviteeEmail && operator.email) {
+      if (inviteeEmail.trim().toLowerCase() === operator.email.trim().toLowerCase()) {
+        return c.json(
+          {
+            error: "Invalid tenant",
+            details: {
+              field: "inviteeEmail",
+              message: "The first-admin invitee must not be the operator's own email",
+            },
+          },
+          400,
+        );
+      }
+    }
     const { record, created: isNew } = await provisioning.start({
       ...input,
       requestedBy: operator.userId,
@@ -217,7 +235,9 @@ export function createTenantProvisioningRoutes(
   /**
    * Invite the tenant's first human admin. Separate from creation on purpose: the org must exist first, and the
    * customer chooses when their admin arrives. Answers the invite result (status/user/email delivery), never the
-   * provisioning record: the invite is one step, not the whole run.
+   * provisioning record: the invite is one step, not the whole run. This is an explicit operator action, so it
+   * always sends a fresh invite email even when the same address was already invited (a resend); only an
+   * idempotent *create* replay suppresses the mail.
    */
   routes.post("/:orgId/invite", async (c) => {
     const operator = await requirePlatformOperator(c);

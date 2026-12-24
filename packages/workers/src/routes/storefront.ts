@@ -25,16 +25,13 @@ const BOT_SCHEMA_CACHE_TTL = 300;
 /**
  * Namespaces that are not tenant public storefront content and therefore stay reachable while a
  * tenant is not publicly ready: authentication, signup (platform surface), the account pages and
- * the embedded form endpoint. `/api` and `/_assets` are handled before this point.
+ * the platform admin shell. `/api` and `/_assets` are handled before this point.
+ *
+ * Public form pages (`/f/...`) are deliberately **not** exempt: per D14 they are public site
+ * content, so a not-ready tenant answers a real 404 for them like any other public path (the edge's
+ * `form_page` template is gated the same way).
  */
-const READINESS_EXEMPT_PREFIXES = [
-  "/login",
-  "/signup",
-  "/auth",
-  "/admin",
-  "/account",
-  "/f",
-] as const;
+const READINESS_EXEMPT_PREFIXES = ["/login", "/signup", "/auth", "/admin", "/account"] as const;
 
 function isReadinessExemptPath(pathname: string): boolean {
   return READINESS_EXEMPT_PREFIXES.some(

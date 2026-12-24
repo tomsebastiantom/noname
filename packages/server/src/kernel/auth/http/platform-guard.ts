@@ -1,14 +1,43 @@
 import { type PermissionKey, permissionsForServiceRoles } from "@noname/auth";
 import type { Context } from "hono";
 import { getOrgId } from "../../../platform/org";
+import { noteSwallowed } from "../../../platform/swallowed";
 import { listProjectAuthorizations } from "../zitadel/authorizations";
+import { findZitadelUserById } from "../zitadel/users";
 import { requireAuthenticatedUser } from "./guards";
 
 export type PlatformOperator = {
   userId: string;
   roles: string[];
   permissions: PermissionKey[];
+  /**
+   * The operator's own email, resolved only when the caller asked (`withEmail`). Absent means "not
+   * resolved" — not "has no email". Used by onboarding to refuse an invitee that is the operator.
+   */
+  email?: string | null;
 };
+
+/**
+ * Best-effort operator email. The verified token's `email` claim is free; otherwise one ZITADEL user
+ * read is made (only for routes that ask for it). A lookup failure returns `null` — callers treat the
+ * value as advisory when it cannot be resolved.
+ */
+async function resolveOperatorEmail(
+  platformOrg: string,
+  userId: string,
+  payload: Record<string, unknown>,
+): Promise<string | null> {
+  const claim = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+  if (claim) return claim;
+  try {
+    const identity = await findZitadelUserById(platformOrg, userId);
+    const email = identity?.email?.trim().toLowerCase();
+    return email || null;
+  } catch (cause) {
+    noteSwallowed("auth.platform-operator-email", cause);
+    return null;
+  }
+}
 
 /**
  * Verify the caller is a ZITADEL service account in the platform org with the `platform_operator` role.
@@ -17,7 +46,10 @@ export type PlatformOperator = {
  * from the authorization list (filtered to the platform project). The token proves the identity; ZITADEL proves
  * the role.
  */
-export async function requirePlatformOperator(c: Context): Promise<PlatformOperator | Response> {
+export async function requirePlatformOperator(
+  c: Context,
+  options: { withEmail?: boolean } = {},
+): Promise<PlatformOperator | Response> {
   const platformOrg = process.env.PLATFORM_ORG_ID?.trim();
   if (!platformOrg) {
     return c.json({ error: "Platform operator is not configured" }, 503);
@@ -46,5 +78,13 @@ export async function requirePlatformOperator(c: Context): Promise<PlatformOpera
     return c.json({ error: "Forbidden" }, 403);
   }
 
-  return { userId, roles, permissions: permissionsForServiceRoles(roles) };
+  const email = options.withEmail
+    ? await resolveOperatorEmail(platformOrg, userId, auth.payload)
+    : undefined;
+  return {
+    userId,
+    roles,
+    permissions: permissionsForServiceRoles(roles),
+    ...(email !== undefined ? { email } : {}),
+  };
 }

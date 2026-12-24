@@ -279,7 +279,7 @@ describe("public HTML readiness gate", () => {
     expect(response.headers.get("Retry-After")).toBe("15");
   });
 
-  it("keeps login, admin, account, auth, signup and form-embed paths reachable while not ready", async () => {
+  it("keeps login, admin, account, auth and signup paths reachable while not ready, and gates /f", async () => {
     vi.mocked(resolveSite).mockResolvedValue({
       kind: "found",
       orgId: "org-1",
@@ -292,7 +292,6 @@ describe("public HTML readiness gate", () => {
       "/account/security",
       "/auth/callback",
       "/signup",
-      "/f/contact",
     ]) {
       const { request } = humanApp();
       const response = await request(path);
@@ -301,5 +300,12 @@ describe("public HTML readiness gate", () => {
       expect(response.status).toBe(503);
     }
     expect(resolveSite).not.toHaveBeenCalled();
+
+    // Public form pages are public site content (D14): not ready answers a real 404, never the shell.
+    vi.mocked(resolveSite).mockClear();
+    const formApp = humanApp();
+    const formResponse = await formApp.request("/f/contact");
+    expect(formResponse.status).toBe(404);
+    expect(resolveSite).toHaveBeenCalled();
   });
 });

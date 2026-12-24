@@ -145,6 +145,8 @@ export const slugCachePurgeServiceIdentity = { orgId: "internal", userId: "api" 
  *
  * - `SIGNUP_INVALID_EMAIL`, `SIGNUP_INVALID_SLUG`, `SIGNUP_SLUG_RESERVED` — the caller's own input, fixable;
  * - `SIGNUP_INVALID_LOCALE` — the chosen site default is missing or not a supported site locale (`details.field = "defaultLocale"`);
+ * - `SIGNUP_INVALID_REQUEST` — the body is not the signup shape at all (malformed JSON, missing/extra keys, an
+ *   invalid email or slug shape): a shape failure on `defaultLocale` alone answers `SIGNUP_INVALID_LOCALE` instead;
  * - `SIGNUP_SLUG_TAKEN` — a resource that is public anyway (a slug is a hostname);
  * - `SIGNUP_RATE_LIMITED` — actionable ("wait"), with `details.retryAfterSeconds` and a `Retry-After` header;
  * - `SIGNUP_INVALID_TOKEN` — an unknown, expired or already-spent verification link (one answer for all three;

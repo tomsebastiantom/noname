@@ -221,6 +221,64 @@ describe("platform onboarding invitee", () => {
     );
   });
 
+  it("refuses an invitee that is the operator's own email when the operator email is resolvable", async () => {
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: ["releases:platform_write"],
+      email: "Operator@Example.test",
+    });
+    const { root, start, invite } = app({ inviteMailer: mailer() });
+
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      // Case/whitespace-insensitive match against the normalized operator email.
+      inviteeEmail: "  operator@example.test ",
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ details: { field: "inviteeEmail" } });
+    expect(start).not.toHaveBeenCalled();
+    expect(invite).not.toHaveBeenCalled();
+  });
+
+  it("allows an invitee that differs from the operator email, and treats an unresolvable operator email as advisory", async () => {
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: ["releases:platform_write"],
+      email: "operator@example.test",
+    });
+    const resolved = app({ inviteMailer: mailer() });
+    const different = await post(resolved.root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "owner@example.test",
+    });
+    expect(different.status).toBe(202);
+    expect(resolved.invite).toHaveBeenCalledWith("org-1", "owner@example.test");
+
+    // Operator email not resolvable (no claim, IDP lookup unavailable): advisory only — create still works.
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: ["releases:platform_write"],
+      email: null,
+    });
+    const advisory = app({ inviteMailer: mailer() });
+    const unresolvable = await post(advisory.root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "operator@example.test",
+    });
+    expect(unresolvable.status).toBe(202);
+    expect(advisory.invite).toHaveBeenCalledWith("org-1", "operator@example.test");
+  });
+
   it("reports a failed invite without losing the tenant", async () => {
     const inviteMail = mailer();
     const { root, start, invite } = app({
@@ -247,7 +305,7 @@ describe("platform onboarding invitee", () => {
     expect(payload.data.invite).toEqual({ email: "owner@example.test", status: "failed" });
   });
 
-  it("does not resend the invite mail on an idempotent replay that already invited the same address", async () => {
+  it("does not resend the invite mail on an idempotent create replay that already invited the same address", async () => {
     const inviteMail = mailer();
     const { root, invite } = app({
       start: vi.fn(async () => ({
@@ -279,6 +337,31 @@ describe("platform onboarding invitee", () => {
       status: "invited",
       userId: "owner-1",
     });
+  });
+
+  it("sends a fresh invite email when the operator explicitly calls the invite route (resend), even if already invited", async () => {
+    const inviteMail = mailer();
+    const { root, invite } = app({
+      get: vi.fn(async () =>
+        record({
+          state: "ready",
+          steps: {
+            invite: { status: "done", detail: { userId: "owner-1", email: "owner@example.test" } },
+          },
+        }),
+      ),
+      inviteMailer: inviteMail,
+    });
+
+    const response = await post(
+      root,
+      { email: "owner@example.test" },
+      "/api/platform/tenants/org-1/invite",
+    );
+
+    expect(response.status).toBe(200);
+    expect(invite).toHaveBeenCalledWith("org-1", "owner@example.test");
+    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledTimes(1);
   });
 
   it("answers the invite result from the separate invite route and 404s for an unknown tenant", async () => {

@@ -124,6 +124,34 @@ describe("Edge schema preview authorization (RFC-PREVIEW-001)", () => {
   });
 });
 
+describe("Edge schema editor authorization", () => {
+  it("rejects ?edit=true from anonymous and non-draft callers without reaching the service", async () => {
+    // Edit mode is a higher-privilege lane (stored document, not the projected visitor view) and is
+    // exempt from the public readiness gate. The origin route must prove draft authority itself, like
+    // the worker's canDraft gate: a direct API caller cannot opt into the editor lane with a query flag.
+    const anonymous = createTestApp("");
+    const anonRes = await anonymous.app.request("/api/edge/schema/org-1?url=/&edit=true");
+    expect(anonRes.status).toBe(403);
+    expect(anonymous.service.getSchema).not.toHaveBeenCalled();
+
+    const analyst = createTestApp("user-1", ["analyst"]);
+    const analystRes = await analyst.app.request("/api/edge/schema/org-1?url=/&edit=true");
+    expect(analystRes.status).toBe(403);
+    expect(analyst.service.getSchema).not.toHaveBeenCalled();
+  });
+
+  it("passes edit=true to the service for a draft-capable caller", async () => {
+    const editor = createTestApp("editor-1", ["editor"]);
+    const res = await editor.app.request("/api/edge/schema/org-1?url=/&edit=true");
+
+    expect(res.status).toBe(200);
+    expect(editor.service.getSchema).toHaveBeenCalledWith(
+      "org-1",
+      expect.objectContaining({ edit: true }),
+    );
+  });
+});
+
 describe("Edge schema reads the signed view context (D1)", () => {
   const SNAPSHOT = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
 

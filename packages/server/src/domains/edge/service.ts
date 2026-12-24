@@ -1,9 +1,10 @@
+import { canDraftFromPermissions } from "@noname/auth";
 import { isTransparent } from "@noname/catalog/capabilities";
 import type { EdgeRedirect } from "@noname/contracts";
 import type { LoginBrandingPatch } from "@noname/documents";
 import { overlayLoginBranding } from "@noname/documents";
 import { extensionAdminNavIdsNotInstalled } from "@noname/extensions/admin-panels";
-import { layoutEntry } from "@noname/layout-defaults";
+import { LAYOUT_CATALOGUE, layoutEntry } from "@noname/layout-defaults";
 import type {
   ContentDocumentService,
   LayoutDocumentService,
@@ -60,8 +61,19 @@ const READINESS_EXEMPT_TEMPLATES: ReadonlySet<string> = new Set([
   "account_communication_preferences",
 ]);
 
-/** Reserved platform/auth URL namespaces: never tenant public content, so readiness does not gate them. */
-const READINESS_EXEMPT_URL_PREFIXES = ["/login", "/signup", "/auth", "/admin", "/account"] as const;
+/**
+ * Product URL namespaces that stay reachable while a tenant is not publicly ready.
+ *
+ * Derived from the catalogue entries whose templates are exempt (`login` → `/login` and
+ * `/auth/callback`; `signup` → `/signup`; `account_*` → their declared path prefixes), plus the
+ * reserved `/admin` prefix below. Deliberately **not** broader prefixes such as `/auth` or
+ * `/account`: only the declared product paths are reserved, so a tenant can publish a route at
+ * `/auth` or `/account/foo` and that content must be gated like any other public page. `/f` (form
+ * pages) is public site content and is gated too.
+ */
+const READINESS_EXEMPT_PATHS = LAYOUT_CATALOGUE.filter((entry) =>
+  READINESS_EXEMPT_TEMPLATES.has(entry.key),
+).flatMap((entry) => entry.paths ?? []);
 
 function pathnameOf(url: string): string {
   const raw = url.split("?")[0]?.split("#")[0] ?? "/";
@@ -71,24 +83,35 @@ function pathnameOf(url: string): string {
 /**
  * Whether this schema request is outside the public-storefront readiness gate.
  *
- * Exempt: the platform org (caller checks that before asking), preview/edit lanes (editor, signed
- * preview environment, admin QA override, signed page draft), and the product auth/account templates
- * or their reserved URL namespaces. Everything else (a `url` storefront request, `home`, `form_page`
- * or any tenant-owned page template) is gated on the readiness authority.
+ * Exempt only when proven: the platform org (caller checks that before asking); the editor lane for
+ * a caller carrying draft authority; signed preview lanes (the route derives environment/page-draft
+ * from the signed, org-scoped preview cookie and the QA audience override from `tenant:manage`); and
+ * the product auth/account templates or their declared URL paths (plus the reserved `/admin`
+ * prefix). Everything else — a `url` storefront request, `home`, `form_page`/`/f/...`, or any
+ * tenant-owned page template — is gated on the readiness authority.
  */
 function isReadinessExempt(options: GetSchemaOptions): boolean {
-  if (options.edit || options.previewEnvironment || options.preview || options.previewPageDraft) {
+  if (options.edit) {
+    // The route requires draft authority (worker-style `canDraft`) and answers 403 otherwise. A
+    // projected permission set — what the route always passes — must also carry a draft capability;
+    // only an unprojected authoring call (`permissions` omitted) is trusted as the editor lane.
+    return options.permissions === undefined || canDraftFromPermissions(options.permissions);
+  }
+  // Signed preview lanes: environment/pageDraft/audience only ever come from the signed, org-scoped
+  // preview session or the tenant-manage QA override the route enforces.
+  if (options.previewEnvironment || options.preview || options.previewPageDraft) {
     return true;
   }
   if (options.url) {
+    // A URL drives resolution: a caller-supplied `template` is not evidence (it may be a fallback
+    // only), so exemption comes from the URL namespace alone.
     const path = pathnameOf(options.url);
-    if (
-      READINESS_EXEMPT_URL_PREFIXES.some(
-        (prefix) => path === prefix || path.startsWith(`${prefix}/`),
-      )
-    ) {
-      return true;
-    }
+    if (path === "/admin" || path.startsWith("/admin/")) return true;
+    return READINESS_EXEMPT_PATHS.some((declared) =>
+      declared.prefix
+        ? path === declared.path || path.startsWith(`${declared.path}/`)
+        : path === declared.path,
+    );
   }
   return Boolean(options.template && READINESS_EXEMPT_TEMPLATES.has(options.template));
 }
