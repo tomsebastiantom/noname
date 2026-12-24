@@ -1,8 +1,10 @@
 import "dotenv/config";
 import { createPostgresLlmSeedStore } from "../../server/src/domains/llm";
 import { createSeedRunLedger, describePreviousRun } from "../../server/src/domains/seed/run-ledger";
+import { tenantDirectory } from "../../server/src/domains/tenant-registry/schema";
 import { createDatabase } from "../../server/src/drizzle";
 import { noteSwallowed } from "../../server/src/platform/swallowed";
+import { resolveDemoDirectoryRow } from "./demo-directory";
 import { resolveSeedIdentity } from "./identity";
 import { createSeedContext, runSeedProfile, type SeedContext } from "./index";
 import { runCommerceSeed } from "./profiles/commerce/index";
@@ -50,10 +52,56 @@ async function runLlmSeed(context: SeedContext): Promise<void> {
   );
 }
 
+/**
+ * The demo tenant's directory row belongs to the demo fixture.
+ *
+ * The API slug write goes through site-domain, whose projection deliberately skips an org with no
+ * directory row. The CLI owns the DB client for seed steps (profiles stay API-only), so the fixture
+ * row is written here after the platform profile has resolved the demo org and slug.
+ */
+async function runDemoDirectorySeed(context: SeedContext): Promise<void> {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) {
+    context.logger.log(
+      "warn",
+      "demo directory seed skipped (DATABASE_URL not set): platform console may not list the demo tenant",
+    );
+    return;
+  }
+
+  const row = resolveDemoDirectoryRow();
+  const db = createDatabase(url);
+  try {
+    await db
+      .insert(tenantDirectory)
+      .values(row)
+      .onConflictDoUpdate({
+        target: tenantDirectory.orgId,
+        set: {
+          slug: row.slug,
+          status: row.status,
+          isPlatform: row.isPlatform,
+          provisioningState: row.provisioningState,
+          updatedAt: new Date(),
+        },
+      });
+  } finally {
+    const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
+    try {
+      await client?.end?.();
+    } catch (cause) {
+      // Observable pool-close failure; the row write already succeeded or threw.
+      noteSwallowed("seeding.demo-directory#pool-close", cause);
+    }
+  }
+  context.logger.log("info", `demo directory row: ${row.slug} → ${row.orgId}`);
+}
+
 const steps =
   profile === "platform"
     ? [
         { id: "platform", run: runPlatformSeed },
+        { id: "demo-directory", dependsOn: ["platform"], run: runDemoDirectorySeed },
         { id: "llm", dependsOn: ["platform"], run: runLlmSeed },
       ]
     : profile === "commerce"
@@ -61,6 +109,7 @@ const steps =
       : profile === "full"
         ? [
             { id: "platform", run: runPlatformSeed },
+            { id: "demo-directory", dependsOn: ["platform"], run: runDemoDirectorySeed },
             { id: "llm", dependsOn: ["platform"], run: runLlmSeed },
             { id: "commerce", dependsOn: ["platform"], run: runCommerceSeed },
           ]

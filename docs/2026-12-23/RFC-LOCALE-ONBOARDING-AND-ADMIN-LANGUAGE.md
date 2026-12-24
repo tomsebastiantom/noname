@@ -1,7 +1,8 @@
 # RFC — explicit site defaults, locale onboarding, and admin-UI language
 
-**Status:** Proposal. **No code, contract, seed/layout data, migration or translation JSON is
-implemented by this document.** Implementation starts only after owner approval.
+**Status:** Proposal. The separate `seed:demo` demo-directory step (Q11) is implemented; no other
+feature code, contract, seed/layout data, migration or translation JSON is implemented. The
+remaining implementation starts only after owner approval.
 **Date:** 2026-12-23 (America/New_York)
 **Area:** signup/tenant-registry provisioning, tenant locale settings, auth profile preferences,
 admin registry/layout labels, platform and tenant admin UI
@@ -59,8 +60,8 @@ The existing tenant default-change migration remains the only way to change a co
   site-domain service, but `syncDirectory` deliberately returns when the org has no directory row, so
   it never creates one. Only `scripts/init/platform-accounts.ts` ensures the platform org's row. A
   fresh reset + seed therefore leaves `yogastore` out of the platform console. `Backfill existing`
-  cannot add it — it only provisions directory rows that already exist. The demo fixture owner should
-  own this row; Q11 compares `seed:demo` ownership with the larger platform-provisioning path.
+  cannot add it — it only provisions directory rows that already exist. The demo fixture owner
+  (`seed:demo`) now writes this row in its `demo-directory` CLI step (separate seed fix).
 - Admin panels are platform-owned `admin_panel` documents with flat label props; the account panel
   has an `AccountAdminForm`, and the admin shell has its own product-owned labels. There is no
   admin-UI locale preference and no label-pack mechanism.
@@ -281,7 +282,8 @@ adapters.
   copy.
 - The platform tenant panel's existing create form is removed or redirected to onboarding; no
   duplicate create path without a default.
-- Add the demo tenant's `tenant_directory` row to `seed:demo` ownership (org id + demo slug, active,
+- **Implemented (separate seed fix):** add the demo tenant's `tenant_directory` row to `seed:demo`
+  ownership (org id + demo slug, active,
   provisioning-ready). Because seeding profiles are API-only, the contained route is a DB-backed
   step in the seeding CLI after the API profile; the CLI already owns DB clients for other seed
   steps. Alternatively, making `site-domain.syncDirectory` create a missing row would make the
@@ -335,7 +337,7 @@ RFC. It does **not** address the new admin-language UI seed; that is a separate 
    - the demo tenant's explicit default/locales and site-ready state (or a deliberately pending
      tenant for the onboarding test);
    - the admin panels/routes, base labels and any label packs.
-2. **The current seed does not do the first item.** `init:zitadel` creates the ZITADEL demo org and
+2. **Before the separate seed fix, the seed did not do the first item.** `init:zitadel` creates the ZITADEL demo org and
    `seed:demo` seeds the tenant's documents and sets its settings slug; the site-domain
    `syncDirectory` deliberately returns when the org has no directory row, so the slug write does not
    create one. Only `scripts/init/platform-accounts.ts` ensures the platform org's directory row. A
@@ -419,7 +421,7 @@ otherwise.
   onboarding; public URL language; adding a later language; admin language switch and its lack of
   public effect; legacy tenant behavior.
 
-## 12. Questions for owner approval (Q4 resolved)
+## 12. Questions for owner approval (Q4 and Q11 resolved)
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -433,7 +435,7 @@ otherwise.
 | Q8 | Do we accept base-source fallback for missing translation keys, or make missing keys a seed failure? | Runtime base-source fallback plus seed validation; not a tenant default. |
 | Q9 | Should the platform operator onboarding collect the first admin invite in the same flow? | Yes, optional email in the onboarding flow; it improves first-login handoff. |
 | Q10 | Should platform operators retain the existing L85 per-tenant Languages edit (add/remove site languages, policy, default), or should only tenant admins edit tenant site languages? | Retain it: L85 grants a privileged, tenant-scoped Languages form; it is not the console language preference. If the intent is that platform operators must not edit tenant languages at all, remove that access as a separate permission change. The console language selector never enables/disables a tenant language either way. |
-| Q11 | Should the demo tenant keep `init:zitadel` plus a `seed:demo`-owned directory row, or be created through the platform tenant-creation/provisioning path so the directory row is automatic? | Reordering the current seed steps does not invoke provisioning and will not create the row. For the minimal fixture, have `seed:demo` own it (a CLI-owned DB step after the API profile, one command; no Backfill); the slug write's site-domain projection intentionally skips a missing row, so the seed needs an explicit upsert. The platform provisioning path is the larger authority-correct alternative. Do not put the demo row in platform-accounts; that mixes platform identity bootstrap with the demo fixture. |
+| Q11 | **Resolved by owner (2026-12-23):** should the demo tenant keep `init:zitadel` plus a `seed:demo`-owned directory row, or be created through the platform tenant-creation/provisioning path? | **`seed:demo` owns the row.** Implemented as a `demo-directory` step in the seeding CLI after the platform profile; it upserts the active/ready non-platform row from `ZITADEL_DEMO_ORG_ID` and the demo slug in one `pnpm seed:demo` run. The slug write's site-domain projection intentionally skips a missing row, so the seed needs this explicit upsert. Platform provisioning remains an alternative but is not used. Do not put the demo row in platform-accounts; that mixes platform identity bootstrap with the demo fixture. |
 
 ## 13. Risks and mitigations
 
@@ -459,6 +461,6 @@ otherwise.
 
 ## 14. Approval
 
-**No implementation starts until the owner approves this RFC and answers Q1–Q3 and Q5–Q11 (Q4 is
-resolved).** On approval, the work proceeds in phases M0–M4, each with its focused tests and live
-gate.
+**No implementation starts until the owner approves this RFC and answers Q1–Q3 and Q5–Q10 (Q4 and
+Q11 are resolved).** On approval, the work proceeds in phases M0–M4, each with its focused tests and
+live gate.
