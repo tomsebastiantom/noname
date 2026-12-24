@@ -853,7 +853,7 @@ describe("public readiness gate", () => {
     expect(readiness.status).not.toHaveBeenCalled();
   });
 
-  it("exempts the proven editor/preview lanes and the exact product auth/account/admin URL paths", async () => {
+  it("exempts the proven editor/preview lanes and renders genuine product templates through exempt URLs", async () => {
     const readiness = notReady("not_ready");
     const { service } = createService(undefined, null, undefined, readiness);
     // A projected permission set carrying draft authority is the editor lane.
@@ -871,15 +871,34 @@ describe("public readiness gate", () => {
     await expect(
       service.getSchema("org-1", { url: "/products/sku-1", previewEnvironment: "preview" }),
     ).resolves.toBeTruthy();
-    await expect(service.getSchema("org-1", { url: "/login" })).resolves.toBeTruthy();
-    await expect(service.getSchema("org-1", { url: "/signup" })).resolves.toBeTruthy();
-    await expect(service.getSchema("org-1", { url: "/auth/callback" })).resolves.toBeTruthy();
-    await expect(service.getSchema("org-1", { url: "/account/security" })).resolves.toBeTruthy();
+
+    // Genuine product renders: the URL names the product namespace and the matching product template
+    // renders through the route-miss fallback (no tenant route exists at a reserved product path).
+    const missingRoute: RouteResolution = {
+      kind: "not_found",
+      locale: "en-US",
+      path: "/login",
+      reason: "missing_route",
+    };
+    const product = createService(undefined, null, missingRoute, readiness).service;
     await expect(
-      service.getSchema("org-1", { url: "/account/notifications/settings" }),
+      product.getSchema("org-1", { url: "/login", template: "login" }),
     ).resolves.toBeTruthy();
-    await expect(service.getSchema("org-1", { url: "/admin" })).resolves.toBeTruthy();
-    await expect(service.getSchema("org-1", { url: "/admin/platform" })).resolves.toBeTruthy();
+    await expect(
+      product.getSchema("org-1", { url: "/signup", template: "signup" }),
+    ).resolves.toBeTruthy();
+    await expect(
+      product.getSchema("org-1", { url: "/auth/callback", template: "login" }),
+    ).resolves.toBeTruthy();
+    await expect(
+      product.getSchema("org-1", { url: "/account/security", template: "account_security" }),
+    ).resolves.toBeTruthy();
+    await expect(
+      product.getSchema("org-1", {
+        url: "/account/notifications/settings",
+        template: "account_notifications",
+      }),
+    ).resolves.toBeTruthy();
     expect(readiness.status).not.toHaveBeenCalled();
   });
 
@@ -934,6 +953,117 @@ describe("public readiness gate", () => {
         permissions: new Set([PERMISSIONS.STOREFRONT_VIEW]),
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND", httpStatus: 404 });
+  });
+
+  describe("exempt URL with route-miss fallback", () => {
+    const missingRoute: RouteResolution = {
+      kind: "not_found",
+      locale: "en-US",
+      path: "/login",
+      reason: "missing_route",
+    };
+
+    it("does not render a caller-supplied non-product template through an exempt URL for a not-ready tenant", async () => {
+      const readiness = notReady("not_ready");
+      const { service } = createService(undefined, null, missingRoute, readiness);
+
+      // The URL exemption proves a product namespace; it does not let the caller render `home`
+      // (tenant content) by passing both the exempt URL and a template.
+      for (const url of [
+        "/login",
+        "/signup",
+        "/auth/callback",
+        "/account/security",
+        "/account/notifications/settings",
+        "/admin",
+        "/admin/tenants",
+      ]) {
+        await expect(service.getSchema("org-1", { url, template: "home" })).rejects.toMatchObject({
+          code: "NOT_FOUND",
+          httpStatus: 404,
+        });
+      }
+      // A contentRef does not rescue the bypass, and the gate answers 404 before any content merge.
+      await expect(
+        service.getSchema("org-1", {
+          url: "/admin",
+          template: "home",
+          contentRef: "product:p1",
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND", httpStatus: 404 });
+    });
+
+    it("does not let a no-default tenant use the fallback with a contentRef either", async () => {
+      const readiness = notReady("no_default");
+      const { service } = createService(undefined, null, missingRoute, readiness);
+
+      await expect(
+        service.getSchema("org-1", {
+          url: "/login",
+          template: "home",
+          contentRef: "product:p1",
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND", httpStatus: 404 });
+    });
+
+    it("keeps genuine product template fallbacks working for a not-ready tenant", async () => {
+      const readiness = notReady("not_ready");
+      const { service } = createService(undefined, null, missingRoute, readiness);
+      const genuine: Array<[string, string]> = [
+        ["/login", "login"],
+        ["/auth/callback", "login"],
+        ["/signup", "signup"],
+        ["/account/security", "account_security"],
+        ["/account/notifications", "account_notifications"],
+        ["/account/communication-preferences", "account_communication_preferences"],
+      ];
+      for (const [url, template] of genuine) {
+        await expect(service.getSchema("org-1", { url, template })).resolves.toBeTruthy();
+      }
+    });
+
+    it("gates a legacy tenant route or redirect resolved under an exempt URL", async () => {
+      const readiness = notReady("not_ready");
+      const legacyRoute: RouteResolution = {
+        kind: "route",
+        route: {
+          routeId: "legacy-login-route",
+          path: "/login",
+          layoutRef: "home",
+          contentRef: "product:p1",
+          locale: "en-US",
+        },
+        locale: "en-US",
+        path: "/login",
+        canonicalUrl: "/login",
+      };
+      const legacy = createService(undefined, null, legacyRoute, readiness);
+      await expect(legacy.service.getSchema("org-1", { url: "/login" })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        httpStatus: 404,
+      });
+
+      const redirect: RouteResolution = {
+        kind: "redirect",
+        to: "/",
+        status: 301,
+        reason: "canonical",
+        locale: "en-US",
+        path: "/login",
+      };
+      const redirected = createService(undefined, null, redirect, readiness);
+      await expect(redirected.service.getSchema("org-1", { url: "/login" })).rejects.toMatchObject({
+        code: "NOT_FOUND",
+        httpStatus: 404,
+      });
+    });
+
+    it("keeps the old fallback behaviour for a ready tenant", async () => {
+      const { service } = createService(undefined, null, missingRoute);
+      await expect(
+        service.getSchema("org-1", { url: "/login", template: "home" }),
+      ).resolves.toBeTruthy();
+    });
   });
 
   it("exempts the platform org from the public gate", async () => {

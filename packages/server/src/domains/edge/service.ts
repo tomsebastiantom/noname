@@ -71,13 +71,48 @@ const READINESS_EXEMPT_TEMPLATES: ReadonlySet<string> = new Set([
  * `/auth` or `/account/foo` and that content must be gated like any other public page. `/f` (form
  * pages) is public site content and is gated too.
  */
-const READINESS_EXEMPT_PATHS = LAYOUT_CATALOGUE.filter((entry) =>
-  READINESS_EXEMPT_TEMPLATES.has(entry.key),
-).flatMap((entry) => entry.paths ?? []);
+const READINESS_EXEMPT_PATH_DECLARATIONS: ReadonlyArray<{
+  template: string;
+  path: string;
+  prefix?: boolean;
+}> = LAYOUT_CATALOGUE.filter((entry) => READINESS_EXEMPT_TEMPLATES.has(entry.key)).flatMap(
+  (entry) => (entry.paths ?? []).map((declared) => ({ template: entry.key, ...declared })),
+);
 
 function pathnameOf(url: string): string {
   const raw = url.split("?")[0]?.split("#")[0] ?? "/";
   return raw.startsWith("/") ? raw : `/${raw}`;
+}
+
+function pathMatchesDeclaration(
+  path: string,
+  declared: { path: string; prefix?: boolean },
+): boolean {
+  return declared.prefix
+    ? path === declared.path || path.startsWith(`${declared.path}/`)
+    : path === declared.path;
+}
+
+/**
+ * The product template a URL names, or null when the URL is not a declared product path.
+ *
+ * Used to tell a genuine product render (`/login` → `login`, `/auth/callback` → `login`,
+ * `/account/security` → `account_security`) from a caller-supplied template riding on an exempt URL.
+ * `/admin` is a reserved platform prefix, not an edge template (`admin_*` resolve from the manifest).
+ */
+function exemptProductTemplateForUrl(url: string): string | null {
+  const path = pathnameOf(url);
+  if (path === "/admin" || path.startsWith("/admin/")) return null;
+  return (
+    READINESS_EXEMPT_PATH_DECLARATIONS.find((declared) => pathMatchesDeclaration(path, declared))
+      ?.template ?? null
+  );
+}
+
+function urlIsReadinessExempt(url: string): boolean {
+  const path = pathnameOf(url);
+  if (path === "/admin" || path.startsWith("/admin/")) return true;
+  return exemptProductTemplateForUrl(url) !== null;
 }
 
 /**
@@ -105,15 +140,24 @@ function isReadinessExempt(options: GetSchemaOptions): boolean {
   if (options.url) {
     // A URL drives resolution: a caller-supplied `template` is not evidence (it may be a fallback
     // only), so exemption comes from the URL namespace alone.
-    const path = pathnameOf(options.url);
-    if (path === "/admin" || path.startsWith("/admin/")) return true;
-    return READINESS_EXEMPT_PATHS.some((declared) =>
-      declared.prefix
-        ? path === declared.path || path.startsWith(`${declared.path}/`)
-        : path === declared.path,
-    );
+    return urlIsReadinessExempt(options.url);
   }
   return Boolean(options.template && READINESS_EXEMPT_TEMPLATES.has(options.template));
+}
+
+/**
+ * Whether the readiness gate was skipped solely because the URL names an exempt product namespace.
+ *
+ * Distinct from the platform org, the editor lane and signed previews: those exemptions authorize the
+ * caller; a URL exemption only proves the URL is a product namespace. When such a request resolves a
+ * legacy tenant route, redirects, or falls through to a caller-supplied template (e.g.
+ * `?url=/login&template=home`), that fallback must not serve tenant content for a not-ready tenant.
+ */
+function readinessBypassedByExemptUrl(options: GetSchemaOptions): boolean {
+  if (options.edit || options.previewEnvironment || options.preview || options.previewPageDraft) {
+    return false;
+  }
+  return Boolean(options.url && urlIsReadinessExempt(options.url));
 }
 
 /**
@@ -261,6 +305,26 @@ export function createEdgeService(
       };
 
       const pageRequest = await resolvePageRequest(routes, settings, siteId, options);
+      // A URL exemption only proves the URL is a product namespace (`/login`, `/signup`,
+      // `/auth/callback`, `/account/security|notifications|communication-preferences`, `/admin`). If
+      // resolution does not produce that namespace's declared product template — a caller-template
+      // fallback (`?url=/login&template=home`), a legacy tenant route, or a redirect — the request is
+      // ordinary tenant content and must prove readiness. Genuine product templates still render for a
+      // not-ready tenant; a ready tenant keeps the old fallback behaviour.
+      if (readinessBypassedByExemptUrl(options)) {
+        const expectedTemplate = exemptProductTemplateForUrl(options.url ?? "");
+        const servesOnlyProductTemplate =
+          pageRequest.kind === "render" && pageRequest.template === expectedTemplate;
+        if (!servesOnlyProductTemplate) {
+          const readiness = await publicReadiness.status(siteId);
+          if (!readiness.ready) {
+            throw new NotFoundError(
+              "Page",
+              options.url ?? (pageRequest.kind === "render" ? pageRequest.template : "page"),
+            );
+          }
+        }
+      }
       if (pageRequest.kind === "redirect") {
         return buildSchemaResponse({
           siteId,
