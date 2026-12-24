@@ -11,7 +11,7 @@ import {
   type PlatformAdminLanguageDto,
   siteLocaleAutonym,
 } from "@noname/contracts";
-import { adminShellLabels } from "@noname/layout-defaults";
+import { adminShellLabels, siteLocalesLabels } from "@noname/layout-defaults";
 import { ValidationError } from "../../kernel/errors/domain-error";
 
 /**
@@ -29,6 +29,17 @@ import { ValidationError } from "../../kernel/errors/domain-error";
  */
 
 const BASE_SHELL_LABELS: Readonly<Record<string, string>> = adminShellLabels;
+
+/**
+ * Base labels for the shared tenant Languages form (`SiteLocalesForm`). The platform console's
+ * per-tenant Languages disclosure renders that same form outside its own route, and the platform
+ * manifest never includes the tenant-surface `admin_site_locales` route/panel (surface projection),
+ * so the resolved labels are carried in `adminLanguage.siteLocalesLabels` for BOTH manifests.
+ */
+const BASE_SITE_LOCALES_LABELS: Readonly<Record<string, string>> = siteLocalesLabels;
+/** Stored seed identity of the Languages panel + the element whose props `SiteLocalesForm` reads. */
+const SITE_LOCALES_PANEL_KEY = "admin_panel.admin_site_locales";
+const SITE_LOCALES_ELEMENT_ID = "siteLocales";
 
 /**
  * The locale's autonym from the shared supported-site-locale registry (`@noname/contracts`
@@ -109,6 +120,39 @@ export interface ResolvedAdminLanguage {
   layers: readonly ResolvedAdminLanguageLayer[];
   /** Resolved flat shell labels: base shell labels with the layers applied (known keys only). */
   shell: Record<string, string>;
+  /**
+   * Resolved flat labels for the shared tenant `SiteLocalesForm` (`siteLocalesLabels` key set):
+   * base English labels + the `admin_panel.admin_site_locales.siteLocales` pack block, applied with
+   * the same first-layer-wins per-key chain as routes/panels. Carried by both platform and tenant
+   * manifests so the platform console's per-tenant Languages disclosure localizes even though the
+   * tenant-surface Languages route/panel is not part of the platform manifest.
+   */
+  siteLocalesLabels: Record<string, string>;
+}
+
+/**
+ * Resolve the flat `SiteLocalesForm` label props from the ordered layers: start from the base
+ * `siteLocalesLabels` bundle, then apply each layer's `admin_panel.admin_site_locales.siteLocales`
+ * overrides first-layer-wins per key (preference pack → fallback pack). Only base label keys can be
+ * overridden; the base source is the final value for any key no pack names. No `orgId`, behaviour
+ * paths or seed keys can enter this map.
+ */
+export function resolveAdminSiteLocalesLabels(
+  layers: readonly ResolvedAdminLanguageLayer[],
+  baseLabels: Readonly<Record<string, string>> = BASE_SITE_LOCALES_LABELS,
+): Record<string, string> {
+  const labels: Record<string, string> = { ...baseLabels };
+  const overridden = new Set<string>();
+  for (const layer of layers) {
+    const props = layer.pack.panels?.[SITE_LOCALES_PANEL_KEY]?.[SITE_LOCALES_ELEMENT_ID];
+    if (!props) continue;
+    for (const [key, value] of Object.entries(props)) {
+      if (overridden.has(key) || !Object.hasOwn(baseLabels, key)) continue;
+      labels[key] = value;
+      overridden.add(key);
+    }
+  }
+  return labels;
 }
 
 /**
@@ -165,7 +209,15 @@ export function resolveAdminLanguage(input: AdminLanguageResolutionInput): Resol
     }
   }
 
-  return { preference, fallbackLocale, baseLocale, effectiveLocale, layers, shell };
+  return {
+    preference,
+    fallbackLocale,
+    baseLocale,
+    effectiveLocale,
+    layers,
+    shell,
+    siteLocalesLabels: resolveAdminSiteLocalesLabels(layers),
+  };
 }
 
 /** Build the selectable options: every seeded pack, base first, then by locale. Never site locales. */

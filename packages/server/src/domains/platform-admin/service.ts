@@ -9,6 +9,7 @@ import {
   ADMIN_PANEL_DOCUMENT_TYPE,
   ADMIN_ROUTE_DOCUMENT_TYPE,
   type AdminDocumentVersionDto,
+  type AdminManifestLanguage,
   type AdminManifestPanel,
   type AdminManifestRoute,
   type AdminPanelData,
@@ -1300,11 +1301,8 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       // (never resurrected); the internal seed keys above are not copied into the manifest.
       let languageFields: {
         effectiveAdminLocale?: string;
-        adminLanguage?: {
-          preference: string | null;
-          fallbackLocale: string | null;
-          baseLocale: string;
-        };
+        /** Contract DTO: preference/fallback/base + resolved `siteLocalesLabels` (finding 8). */
+        adminLanguage?: AdminManifestLanguage;
         shell?: Record<string, string>;
       } = {};
       if (deps.adminLanguage) {
@@ -1331,6 +1329,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
             preference: resolved.preference,
             fallbackLocale: resolved.fallbackLocale,
             baseLocale: resolved.baseLocale,
+            siteLocalesLabels: resolved.siteLocalesLabels,
           },
           shell: resolved.shell,
         };

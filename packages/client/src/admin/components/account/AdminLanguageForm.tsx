@@ -130,9 +130,16 @@ function AdminLanguageFields({
                 <AlertDescription>{displayError}</AlertDescription>
               </Alert>
             ) : null}
+            {/*
+              Render the notice from the CURRENT labels, never from the string captured when the
+              save was submitted: a preference switch re-renders this form with the new language's
+              copy, so a captured pre-switch string would show yesterday's language (walk finding 7).
+              `saveCatalog.success` is only the "a save just succeeded" flag; it is cleared by the
+              next edit (`saveCatalog.reset`) and by the next submit (`useCatalogSubmit.run`).
+            */}
             {saveCatalog.success ? (
               <Alert>
-                <AlertDescription>{saveCatalog.success}</AlertDescription>
+                <AlertDescription>{labels.savedMessage}</AlertDescription>
               </Alert>
             ) : null}
 

@@ -6,6 +6,7 @@ import {
   JSONUIProvider,
   type SetState,
 } from "@json-render/react";
+import type { AdminComponentProps } from "@noname/catalog";
 import { platformAdminFallbackLabels } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,11 +24,24 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../../documents/admin-language", () => mocks);
 
-const LABELS = {
+type Labels = AdminComponentProps<"PlatformAdminFallbackForm">;
+
+const LABELS: Labels = {
   ...platformAdminFallbackLabels,
   title: "Admin fallback language",
   description:
     "The fallback language for admin UI labels on both admin surfaces. It never changes site content, site defaults or tenant languages.",
+};
+
+/** The refreshed copy a French fallback delivers after the manifest reload. */
+const FRENCH_LABELS: Labels = {
+  ...LABELS,
+  title: "Langue de secours de l'administration",
+  description:
+    "Langue de secours des libellés de l'interface d'administration sur les deux surfaces d'administration. Elle ne modifie jamais le contenu du site, les langues par défaut ni les langues des locataires.",
+  saveLabel: "Enregistrer la langue de secours",
+  savingLabel: "Enregistrement…",
+  savedMessage: "Langue de secours de la plateforme enregistrée.",
 };
 
 const OPTIONS = [
@@ -57,7 +71,7 @@ async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function renderForm(): Promise<void> {
+async function renderForm(labels: Labels = LABELS): Promise<void> {
   const actionHandlers = handlers(
     () => store.set.bind(store) as unknown as SetState,
     () => store.getSnapshot(),
@@ -65,7 +79,7 @@ async function renderForm(): Promise<void> {
   await act(async () => {
     root.render(
       <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
-        <PlatformAdminFallbackForm props={{ ...LABELS }} emit={() => undefined} />
+        <PlatformAdminFallbackForm props={{ ...labels }} emit={() => undefined} />
       </JSONUIProvider>,
     );
     await flush();
@@ -211,5 +225,66 @@ describe("PlatformAdminFallbackForm", () => {
     expect(container.textContent).toContain("Select a seeded admin language pack.");
     expect(container.textContent).not.toContain(LABELS.savedMessage);
     expect(store.get(ADMIN_STATE.platformLanguage.loaded)).toMatchObject({ fallbackLocale: null });
+  });
+
+  it("renders the fallback save notice from the current labels in both switch directions (walk finding 7)", async () => {
+    // English → French: set the fallback while labels are still English, then the refreshed French
+    // labels arrive; the shown alert must re-render in French instead of keeping the English string.
+    mocks.loadPlatformAdminLanguage.mockResolvedValue(NO_FALLBACK);
+    mocks.savePlatformAdminLanguage.mockResolvedValue({
+      ...NO_FALLBACK,
+      fallbackLocale: "fr-CA",
+    });
+    await renderForm(LABELS);
+    await act(async () => {
+      choose(select(), "fr-CA");
+      await flush();
+    });
+    await act(async () => {
+      button(LABELS.saveLabel).click();
+      await flush();
+    });
+    expect(mocks.savePlatformAdminLanguage).toHaveBeenCalledWith("fr-CA");
+    expect(container.textContent).toContain(LABELS.savedMessage);
+    expect(container.textContent).toContain(LABELS.title);
+
+    await renderForm(FRENCH_LABELS);
+    expect(container.textContent).toContain(FRENCH_LABELS.savedMessage);
+    expect(container.textContent).not.toContain(LABELS.savedMessage);
+    expect(container.textContent).toContain(FRENCH_LABELS.title);
+
+    // A subsequent edit clears the saved notice (useCatalogSubmit.reset on change).
+    await act(async () => {
+      choose(select(), "");
+      await flush();
+    });
+    expect(container.textContent).not.toContain(FRENCH_LABELS.savedMessage);
+
+    // French → English: start with the French fallback + labels, clear the fallback, then the
+    // refreshed English labels arrive; the alert must switch to the English copy.
+    act(() => root.unmount());
+    store = createStateStore({});
+    root = createRoot(container);
+    mocks.loadPlatformAdminLanguage.mockResolvedValue({
+      ...NO_FALLBACK,
+      fallbackLocale: "fr-CA",
+    });
+    mocks.savePlatformAdminLanguage.mockResolvedValue(NO_FALLBACK);
+    await renderForm(FRENCH_LABELS);
+    await act(async () => {
+      choose(select(), "");
+      await flush();
+    });
+    await act(async () => {
+      button(FRENCH_LABELS.saveLabel).click();
+      await flush();
+    });
+    expect(mocks.savePlatformAdminLanguage).toHaveBeenLastCalledWith(null);
+    expect(container.textContent).toContain(FRENCH_LABELS.savedMessage);
+    expect(container.textContent).not.toContain(LABELS.savedMessage);
+
+    await renderForm(LABELS);
+    expect(container.textContent).toContain(LABELS.savedMessage);
+    expect(container.textContent).not.toContain(FRENCH_LABELS.savedMessage);
   });
 });

@@ -18,6 +18,7 @@ export {
   type ResolvedAdminLanguage,
   type ResolvedAdminLanguageLayer,
   resolveAdminLanguage,
+  resolveAdminSiteLocalesLabels,
   validateAdminLanguagePack,
 } from "./admin-language";
 export { createPostgresAdminLanguageStore } from "./admin-language-store";
