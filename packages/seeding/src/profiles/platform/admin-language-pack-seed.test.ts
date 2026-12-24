@@ -140,12 +140,39 @@ describe("shipped admin language packs", () => {
     // L2's unconfigured/initial-set Languages labels are translated; removed picker labels are not.
     const siteLocales = panels["admin_panel.admin_site_locales"]?.siteLocales ?? {};
     expect(siteLocales.unconfiguredTitle).toBe("Aucune langue par défaut");
+    expect(siteLocales.addLocaleNoneAvailable).toBe(
+      "Toutes les langues de site prises en charge sont déjà activées.",
+    );
     expect(siteLocales.initialSaveLabel).toBe("Définir la langue par défaut");
     expect(siteLocales.addLocaleInvalid).toBeUndefined();
     expect(siteLocales.addLocaleDuplicate).toBeUndefined();
+    expect(siteLocales.localeCodeHint).toBeUndefined();
+    // L2's onboarding labels (incl. the review-round additions) are all translated, and the
+    // optional behaviour-path props are never pack keys.
+    const onboarding = panels["admin_panel.admin_platform_onboarding"]?.platformOnboarding ?? {};
+    expect(onboarding.firstAdminEmailSelfMessage).toBe(
+      "Utilisez le courriel du premier administrateur du locataire, pas le vôtre.",
+    );
+    expect(onboarding.firstAdminEmailInvalidMessage).toBe(
+      "Saisissez une adresse courriel valide pour le premier administrateur.",
+    );
+    expect(onboarding.provisioningReadFailedMessage).toContain("n'a pas pu être lu");
+    expect(onboarding.defaultLocaleUnconfirmedMessage).toContain("n'a pas encore confirmé");
+    expect(onboarding.onboardingPath).toBeUndefined();
+    expect(onboarding.tenantListHref).toBeUndefined();
+    expect(onboarding.tenantLanguagesHrefTemplate).toBeUndefined();
+    expect(platformTenants.onboardingHref).toBeUndefined();
     // The new language/onboarding panels are fully translated: every string label prop of the
-    // seeded spec (structural props such as hrefs/paths are excluded from the vocabulary).
+    // seeded spec (structural/behaviour props such as hrefs/paths are excluded from the vocabulary).
     const vocabulary = adminLanguageVocabularyFromSeeds();
+    const onboardingVocabulary =
+      vocabulary.panels["admin_panel.admin_platform_onboarding"]?.platformOnboarding ?? {};
+    const onboardingTranslatable = Object.entries(onboardingVocabulary)
+      .filter(([, kind]) => kind === "string")
+      .map(([propName]) => propName)
+      .sort();
+    expect(onboardingTranslatable, "L2 final onboarding translatable label count").toHaveLength(50);
+    expect(Object.keys(onboarding).sort()).toEqual(onboardingTranslatable);
     for (const key of [
       ACCOUNT_LANGUAGE_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
