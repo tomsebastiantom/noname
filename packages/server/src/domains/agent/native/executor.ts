@@ -410,6 +410,14 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           runId: taskId,
           taskId,
           runTokensUsed: loopChargedTokens + tokens.total(),
+          // A tool-called generation is part of the same run, so it must spend on the run's pinned
+          // selection (model/credential/funding resolved at task creation) rather than re-resolving
+          // the org default. Without this, an explicit BYOK key choice silently fell back to the
+          // default key for tool calls: a run could spend across two keys or fail on an exhausted
+          // default even though the chosen key had room.
+          ...(resolvedModel ? { model: resolvedModel } : {}),
+          ...(resolvedCredentialId ? { credentialId: resolvedCredentialId } : {}),
+          ...(resolvedFunding ? { funding: resolvedFunding } : {}),
         })),
       };
       const toolset = createNativeTools({

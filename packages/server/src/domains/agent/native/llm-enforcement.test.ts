@@ -554,6 +554,82 @@ describe("tool-called generation inherits the run actor (LLM RFC §6.3)", () => 
       },
     });
   });
+
+  it("pins the run's explicit model/credential/funding on a generation tool (W4 walk)", async () => {
+    const captures: Array<{ options: unknown }> = [];
+    const aiPipeline = {
+      generateDraft: async (_orgId: string, _target: string, _input: unknown, options: unknown) => {
+        captures.push({ options });
+        return {
+          generationId: "gen-pin",
+          model: "gpt-a",
+          tokens: 4,
+          attempts: 1,
+          mode: "live" as const,
+          proposal: { name: "receipt" },
+        };
+      },
+    };
+    const transport = scriptedTransport((_request, index) =>
+      index === 0
+        ? {
+            message: {
+              role: "assistant",
+              content: [
+                {
+                  type: "tool_call",
+                  toolCallId: "call-1",
+                  toolName: "generateStateMachineDraft",
+                  args: { stateMachineType: "receipt", description: "a receipt flow" },
+                },
+              ],
+            },
+            finishReason: "tool-calls",
+            usage: { prompt_tokens: 18, completion_tokens: 0, total_tokens: 18 },
+          }
+        : reply("done", { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }),
+    );
+    const { executor } = await harness({
+      seed: {
+        platformPolicy: platformPolicy({ defaultModel: GPT_A }),
+        orgPolicy: orgPolicy({ defaultModel: GPT_A, defaultCredentialId: "cred-p1" }),
+        credentials: [
+          credential({ id: "cred-p1", providerId: "prov-openai", limits: {} }),
+          byokCredential({ id: "cred-byok", providerId: "prov-openai", limits: {} }),
+        ],
+      },
+      transport,
+      aiPipeline,
+    });
+    await executor.execute(
+      "org-1",
+      "orchestrate",
+      "build it",
+      {
+        ...RUN_INPUT,
+        agentType: null,
+        model: GPT_A,
+        credentialId: "cred-byok",
+        allowedTools: ["generateStateMachineDraft"],
+        actorGrant: { permissions: [PERMISSIONS.RUNTIME_DEFINE] },
+      },
+      { onDraft: async () => ({ id: "draft-1" }) },
+    );
+    expect(captures).toHaveLength(1);
+    // The run's explicit key/default pin travels to the tool; it does not re-resolve the org default
+    // (`cred-p1` platform key).
+    expect(captures[0]).toMatchObject({
+      options: {
+        actor: {
+          model: GPT_A,
+          credentialId: "cred-byok",
+          funding: "tenant",
+          userId: "user-1",
+          runId: "task-1",
+        },
+      },
+    });
+  });
 });
 
 describe("tool-called generation failures fail the run closed (review round 1 P1-3)", () => {
