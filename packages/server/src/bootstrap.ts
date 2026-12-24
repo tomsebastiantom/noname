@@ -132,6 +132,7 @@ import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
 import { mountIntegrationRoutes } from "./routes/integrations";
+import { mountLlmRoutes } from "./routes/llm";
 import {
   registerQueueDepthCollector,
   startAggregateTransitionDefinitionRelay,
@@ -636,6 +637,9 @@ export async function createApp(): Promise<Hono> {
   const tenantDirectoryStore = createTenantDirectoryPostgresStore(db, {
     listTenantSlugs: () => listTenantSettingsSlugs(db),
   });
+  // LLM HTTP: org routes resolve store slugs; platform per-org routes check orgs in the tenant directory.
+  const orgSlugResolver = docs.service.tenantSettings;
+  mountLlmRoutes(app, llmComposition.llm, evidence.service, tenantDirectoryStore, orgSlugResolver);
   siteDomains = createSiteDomainService({
     settings: docs.service.tenantSettings,
     audit: evidence.service,

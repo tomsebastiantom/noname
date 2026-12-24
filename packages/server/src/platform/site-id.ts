@@ -1,5 +1,12 @@
 import { normalizeStoreSlug } from "@noname/shared";
-import type { TenantSettingsService } from "../kernel/documents/ports";
+
+/**
+ * The one method the route org helpers need from the tenant settings service. Structural on
+ * purpose: routes (e.g. the LLM org API) depend on the slug lookup, not on the full documents port.
+ */
+export type StoreSlugResolver = {
+  resolveStoreSlug(slug: string): Promise<string | null>;
+};
 
 /**
  * Reserved slug for the platform operator surface (`platform.localhost`).
@@ -14,16 +21,18 @@ export const PLATFORM_HOST_SLUG = "platform";
 
 /** Resolve route param (store slug or raw org id when tenant settings unavailable). */
 export async function resolveRouteOrgId(
-  tenantSettings: TenantSettingsService | undefined,
+  resolver: StoreSlugResolver | undefined,
   siteId: string,
 ): Promise<string | null> {
-  if (!tenantSettings) return siteId.trim() || null;
-  return resolveSiteIdToOrgId(tenantSettings, siteId);
+  // Without a resolver (tests only) the segment is used as-is; production always wires the
+  // tenant settings service, so `:orgId` is a store slug (`platform` → the platform org).
+  if (!resolver) return siteId.trim() || null;
+  return resolveSiteIdToOrgId(resolver, siteId);
 }
 
 /** Resolve API path segment (store slug) to org id. */
 export async function resolveSiteIdToOrgId(
-  tenantSettings: TenantSettingsService,
+  resolver: StoreSlugResolver,
   siteId: string,
 ): Promise<string | null> {
   const trimmed = siteId.trim();
@@ -34,7 +43,7 @@ export async function resolveSiteIdToOrgId(
     return process.env.PLATFORM_ORG_ID?.trim() || null;
   }
 
-  return tenantSettings.resolveStoreSlug(slug);
+  return resolver.resolveStoreSlug(slug);
 }
 
 /**

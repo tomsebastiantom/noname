@@ -16,11 +16,12 @@ import type {
   LlmModelUpsertInput,
   LlmProviderFilter,
   LlmProviderPatch,
-  LlmSecretValue,
   LlmUsageBucketRow,
   LlmUsageFilter,
   LlmUsageGroupBy,
   LlmUsageInsert,
+  LlmUsagePageQuery,
+  LlmUsagePageRow,
   LlmUsageSum,
   OrgMemberPolicyWrite,
   OrgPolicyWrite,
@@ -51,8 +52,11 @@ export type {
   LlmUsageFilter,
   LlmUsageGroupBy,
   LlmUsageInsert,
+  LlmUsagePageQuery,
+  LlmUsagePageRow,
   LlmUsageSum,
   LlmVaultConfig,
+  LlmVaultPort,
   OrgMemberPolicyWrite,
   OrgPolicyWrite,
   PlatformOrgPolicyWrite,
@@ -95,24 +99,16 @@ export interface LlmStoragePort {
     write: PlatformOrgPolicyWrite,
     at: Date,
   ): Promise<PlatformOrgPolicyRecord>;
+  deletePlatformOrgPolicy(orgId: string): Promise<void>;
   getOrgPolicy(orgId: string): Promise<OrgPolicyRecord | null>;
   upsertOrgPolicy(write: OrgPolicyWrite, at: Date): Promise<OrgPolicyRecord>;
   getOrgMemberPolicy(orgId: string, userId: string): Promise<OrgMemberPolicyRecord | null>;
   upsertOrgMemberPolicy(write: OrgMemberPolicyWrite, at: Date): Promise<OrgMemberPolicyRecord>;
   listOrgMemberPolicies(orgId: string): Promise<OrgMemberPolicyRecord[]>;
   listUsage(filter: LlmUsageFilter): Promise<LlmUsageRecord[]>;
+  /** Keyset page (`createdAt DESC, id DESC`) returning at most `limit + 1` rows. */
+  listUsagePage(filter: LlmUsageFilter, page: LlmUsagePageQuery): Promise<LlmUsagePageRow[]>;
   sumUsage(filter: LlmUsageFilter): Promise<LlmUsageSum>;
   aggregateUsage(filter: LlmUsageFilter, groupBy: LlmUsageGroupBy): Promise<LlmUsageBucketRow[]>;
   insertUsage(record: LlmUsageInsert): Promise<LlmUsageRecord>;
-}
-
-/**
- * Raw KV secret store for LLM credentials: paths are owned by `vault.ts`; `get` returns null only
- * for an absent path (404) and every other failure is a typed `LLM_VAULT_*` error.
- */
-export interface LlmVaultPort {
-  get(path: string): Promise<LlmSecretValue | null>;
-  put(path: string, value: LlmSecretValue): Promise<void>;
-  /** Retire (soft-delete) the latest secret version. Idempotent when the path is already absent. */
-  retire(path: string): Promise<void>;
 }

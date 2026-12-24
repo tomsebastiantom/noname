@@ -21,7 +21,7 @@ const ANONYMOUS_ENTRY_POINTS = new Set([
 ]);
 
 const AUTHENTICATED_MARKERS =
-  /requirePermission|requireAuthManage|requireScopeOrAuthManage|requireHumanPermission|requireActorPermission|denyUnless/;
+  /requirePermission|requireAuthManage|requireScopeOrAuthManage|requireHumanPermission|requireActorPermission|denyUnless|requireOrgLlmActor|requireOrgHuman/;
 
 function routeFiles(dir: string): string[] {
   const out: string[] = [];
@@ -31,7 +31,14 @@ function routeFiles(dir: string): string[] {
       out.push(...routeFiles(path));
       continue;
     }
-    if (path.endsWith(".ts") && !path.endsWith(".test.ts") && path.includes("/routes/")) {
+    // Most domains keep route modules under a `routes/` directory; the LLM domain's two routers
+    // live directly under `domains/llm/http/` (`routes.ts`, `platform-routes.ts`), so both shapes
+    // are scanned (review round 1 finding 7).
+    if (
+      path.endsWith(".ts") &&
+      !path.endsWith(".test.ts") &&
+      (path.includes("/routes/") || path.includes("/http/"))
+    ) {
       out.push(path);
     }
   }
@@ -66,5 +73,11 @@ describe("acting-org coverage", () => {
       const source = readFileSync(join("packages/server/src", relative), "utf8");
       expect(AUTHENTICATED_MARKERS.test(source)).toBe(false);
     }
+  });
+
+  it("scans the LLM org router that lives under domains/llm/http (not a routes/ directory)", () => {
+    const scanned = routeFiles("packages/server/src/domains");
+    expect(scanned).toContain("packages/server/src/domains/llm/http/routes.ts");
+    expect(scanned).toContain("packages/server/src/domains/llm/http/platform-routes.ts");
   });
 });

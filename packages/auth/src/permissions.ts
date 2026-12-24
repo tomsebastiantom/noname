@@ -70,6 +70,13 @@ export const PERMISSIONS = {
   PLATFORM_ADMIN_ROUTES_MANAGE: "platform:admin_routes_manage",
   /** Platform-only: manage platform-owned content referenced by admin panels (never tenant content). */
   PLATFORM_ADMIN_CONTENT_MANAGE: "platform:admin_content_manage",
+  /**
+   * Platform-only: manage the platform LLM surface — providers, platform credentials and their
+   * governance, platform policy/hard caps, per-org overrides and usage (RFC-LLM §4/§10/§11).
+   * Tenant LLM administration uses `integrations:manage` and the agent-policy permissions; this key
+   * is never tenant-grantable and is never implied by agent approval/reviewer permissions.
+   */
+  PLATFORM_LLM_MANAGE: "platform:llm_manage",
   /** Read release records. Admin-only until a dedicated release role exists. */
   RELEASES_READ: "releases:read",
   /** Create release records and move them to ready. Admin-only until a dedicated release role exists. */
@@ -236,6 +243,9 @@ export const SERVICE_ROLE_PERMISSIONS: Record<string, readonly PermissionKey[]> 
     // additive tenant grant list above; an existing platform_operator gets them without a new role.
     PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
     PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE,
+    // Platform LLM control (providers, platform credentials/governance, hard caps, per-org
+    // overrides). Platform-only by the additive tenant grant list; no tenant role can hold it.
+    PERMISSIONS.PLATFORM_LLM_MANAGE,
   ],
   eval_operator: [
     PERMISSIONS.RUNTIME_READ,

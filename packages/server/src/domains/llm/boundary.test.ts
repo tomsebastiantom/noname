@@ -19,12 +19,33 @@ import { describe, expect, it } from "vitest";
  * `documents` and any other sibling domain — is a violation. The scan covers static `from` imports
  * and re-exports, side-effect imports, `import()` (a non-literal specifier is itself a violation)
  * and `require()`.
+ *
+ * The HTTP adapter layer (`domains/llm/http/**`, L2) is the one documented exception: like every
+ * other domain's HTTP module it imports the framework (`hono`), the permission vocabulary
+ * (`@noname/auth`), the repository HTTP helpers (`platform/acting-org`, `platform/parse-body`,
+ * `platform/org`, `platform/site-id`) and the shared auth guard entry point
+ * (`domains/auth/http/middleware`). It still may not import `agent`, `ai-generation`, `run-tree`,
+ * `secrets`, `integrations`, `documents`, `evidence` or any other sibling's files — the audit sink
+ * is injected structurally by the composition root instead.
  */
 
 const REPO_ROOT = process.cwd();
 const SERVER_SRC = resolve(REPO_ROOT, "packages/server/src");
 const LLM_ROOT = resolve(SERVER_SRC, "domains/llm");
+const HTTP_ROOT = resolve(LLM_ROOT, "http");
 const AI_SDK_FILE = resolve(LLM_ROOT, "runtime/adapters/ai-sdk.ts");
+
+/** Repository HTTP helpers the LLM HTTP adapter layer may use (never the core domain modules). */
+const HTTP_ALLOWED_FILES = new Set([
+  resolve(SERVER_SRC, "platform/acting-org.ts"),
+  resolve(SERVER_SRC, "platform/parse-body.ts"),
+  resolve(SERVER_SRC, "platform/org.ts"),
+  resolve(SERVER_SRC, "platform/site-id.ts"),
+  resolve(SERVER_SRC, "domains/auth/http/middleware.ts"),
+]);
+
+/** Framework/auth packages the LLM HTTP adapter layer may use. */
+const HTTP_ALLOWED_PACKAGES = new Set(["hono", "@noname/auth"]);
 
 function toPosix(path: string): string {
   return path.split(sep).join("/");
@@ -99,21 +120,24 @@ function violationFor(file: string, entry: FoundImport): Violation | null {
   if (specifier.startsWith(".")) {
     const target = resolve(dirname(file), specifier);
     const candidates = [target, `${target}.ts`, join(target, "index.ts")];
+    const isHttp = isUnder(file, HTTP_ROOT);
     const allowed = candidates.some(
       (candidate) =>
         isUnder(candidate, LLM_ROOT) ||
         isUnder(candidate, resolve(SERVER_SRC, "kernel")) ||
         candidate === resolve(SERVER_SRC, "platform/swallowed.ts") ||
-        (candidate === resolve(SERVER_SRC, "drizzle.ts") && isAdapterOwnedFile(file)),
+        (candidate === resolve(SERVER_SRC, "drizzle.ts") && isAdapterOwnedFile(file)) ||
+        (isHttp && HTTP_ALLOWED_FILES.has(candidate)),
     );
     if (allowed) return null;
     return {
       ...base,
       reason:
-        "relative import leaves the llm domain (allowed: own modules, kernel/*, platform/swallowed)",
+        "relative import leaves the llm domain (allowed: own modules, kernel/*, platform/swallowed, and for http/** the repository HTTP/auth helpers)",
     };
   }
   if (specifier === "@noname/contracts") return null;
+  if (isUnder(file, HTTP_ROOT) && HTTP_ALLOWED_PACKAGES.has(specifier)) return null;
   if (specifier === "drizzle-orm" || specifier === "drizzle-orm/pg-core") {
     if (isAdapterOwnedFile(file)) return null;
     return {
@@ -164,11 +188,17 @@ describe("llm domain boundary (leaf domain, allowlist)", () => {
   it("does not import any other domain's adapters/ or files (explicit sibling check)", () => {
     const files = sourceFiles(LLM_ROOT);
     const offenders: string[] = [];
+    const authGuard = resolve(SERVER_SRC, "domains/auth/http/middleware.ts");
     for (const file of files) {
       for (const entry of collectImports(readFileSync(file, "utf8"))) {
         if (!entry.specifier.startsWith(".")) continue;
         const target = resolve(dirname(file), entry.specifier);
         if (isUnder(target, resolve(SERVER_SRC, "domains")) && !isUnder(target, LLM_ROOT)) {
+          // HTTP adapter files may import only the shared auth guard entry point; any other
+          // sibling-domain file is a violation even for them.
+          if (isUnder(file, HTTP_ROOT) && [target, `${target}.ts`].includes(authGuard)) {
+            continue;
+          }
           const domain = relative(resolve(SERVER_SRC, "domains"), target).split(sep)[0];
           offenders.push(`${toPosix(relative(REPO_ROOT, file))} -> ${domain}`);
         }
@@ -207,6 +237,33 @@ describe("llm domain boundary (leaf domain, allowlist)", () => {
       'export { x } from "./selection";',
     ];
     expect(violationsIn(file, allowed.join("\n"))).toEqual([]);
+    // The L2 HTTP adapter layer may use the framework, the permission vocabulary, the repository
+    // HTTP helpers and the shared auth guard entry point — nothing else from a sibling domain.
+    // These synthetic specifiers are single-quoted: the boundary scanner resolves them against the
+    // HTTP file, while `test-imports-resolve` only scans double-quoted `from "..."` specifiers.
+    const httpFile = resolve(HTTP_ROOT, "routes.ts");
+    for (const source of [
+      'import { Hono } from "hono";',
+      'import { PERMISSIONS } from "@noname/auth";',
+      "import { assertActingOrg } from '../../../platform/acting-org';",
+      "import { parseBody } from '../../../platform/parse-body';",
+      "import { requireAuthenticatedActor } from '../../auth/http/middleware';",
+    ]) {
+      expect(violationsIn(httpFile, source), source).toEqual([]);
+    }
+    for (const source of [
+      'import { Hono } from "hono";',
+      'import { PERMISSIONS } from "@noname/auth";',
+      "import { assertActingOrg } from '../../../platform/acting-org';",
+      "import { requireAuthenticatedActor } from '../../auth/http/middleware';",
+      "import { evidenceAudit } from '../../evidence/ports';",
+    ]) {
+      expect(violationsIn(file, source), source).not.toEqual([]);
+    }
+    // Even the HTTP layer may not reach into evidence (audit is injected by the composition root).
+    expect(
+      violationsIn(httpFile, "import { evidenceAudit } from '../../evidence/ports';"),
+    ).not.toEqual([]);
     // Adapter-only libraries are allowed only in their designated files.
     expect(
       violationsIn(resolve(LLM_ROOT, "adapters/postgres.ts"), 'import { and } from "drizzle-orm";'),

@@ -74,6 +74,15 @@ export interface LlmUsageBucketRow {
 
 export type LlmUsageInsert = Omit<LlmUsageRecord, "id"> & { id?: string };
 
+/** One usage row plus the store's exact sort timestamp literal for the keyset cursor. */
+export type LlmUsagePageRow = LlmUsageRecord & { cursorCreatedAt: string };
+
+/** Keyset window for the usage ledger (`createdAt DESC, id DESC`); `after` is the decoded cursor. */
+export interface LlmUsagePageQuery {
+  limit: number;
+  after: { at: string; id: string } | null;
+}
+
 export interface LlmProviderPatch {
   name?: string;
   kind?: LlmProviderKind;
@@ -161,4 +170,15 @@ export interface LlmProviderEndpointPort {
     baseUrl: string | null;
     apiKey: string;
   }): Promise<ProviderModelListing>;
+}
+
+/**
+ * Raw KV secret store for LLM credentials: paths are owned by `vault-paths.ts`; `get` returns null
+ * only for an absent path (404) and every other failure is a typed `LLM_VAULT_*` error.
+ */
+export interface LlmVaultPort {
+  get(path: string): Promise<LlmSecretValue | null>;
+  put(path: string, value: LlmSecretValue): Promise<void>;
+  /** Retire (soft-delete) the latest secret version. Idempotent when the path is already absent. */
+  retire(path: string): Promise<void>;
 }

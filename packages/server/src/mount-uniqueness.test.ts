@@ -17,8 +17,11 @@ const MOUNT = /app\.route\(\s*"([^"]+)"/g;
  * composition: `/api/platform/tenants` is the provisioning routes plus the directory routes, which are two surfaces on one prefix and are mounted from the
  * same module on purpose. `/api/releases` is the release control plane (create/list/prune/rollout/gate) plus the attestation record route
  * (`GET /:id/record`), two routers from two modules on one prefix by design; only the attestation half existed before D-006.
+ * `/api/integrations` is the integrations domain's surface (comms/OAuth/webhook sessions) plus the `llm` domain's tenant
+ * surface (`/:orgId/llm/...`, mounted from `routes/llm.ts`); the LLM routes deliberately share the integrations prefix
+ * (RFC-LLM §11), and their paths do not shadow the legacy `/llm` integration route being removed by L4.
  */
-const COMPOSED_PATHS = new Set(["/api/platform/tenants", "/api/releases"]);
+const COMPOSED_PATHS = new Set(["/api/platform/tenants", "/api/releases", "/api/integrations"]);
 
 function files(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

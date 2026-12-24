@@ -196,11 +196,21 @@ export {
 } from "./selection";
 export { createLlmService, type LlmService, type LlmServiceDeps, type ScopeRef } from "./service";
 export {
+  assertLlmUsageCursorPosition,
+  LLM_USAGE_CURSOR_KIND,
+  LLM_USAGE_SORT,
+  type LlmUsageCursorPosition,
+  type LlmUsageListInput,
+  type LlmUsagePageFingerprintInput,
   listUsage,
+  listUsagePage,
+  llmUsageFingerprint,
   monthlyUsageByScope,
   recordUsage,
+  resolveUsagePeriod,
   summarizeUsage,
   tokensFromProviderUsage,
+  usageCursorLiteral,
   usagePeriodOf,
 } from "./usage";
 export { validateDefaultModelForPolicy } from "./validation";
