@@ -14,7 +14,7 @@ describe("createEnvFallbackSecretStore", () => {
 
   it("returns null for org secrets", async () => {
     const store = createEnvFallbackSecretStore();
-    const secret = await store.getOrgSecret({ orgId: "o1", kind: "llm", provider: "openai" });
+    const secret = await store.getOrgSecret({ orgId: "o1", kind: "comms", provider: "resend" });
     expect(secret).toBeNull();
   });
 
@@ -37,8 +37,8 @@ describe("createEnvFallbackSecretStore", () => {
     await expect(
       store.putOrgSecret({
         orgId: "o1",
-        kind: "llm",
-        provider: "openai",
+        kind: "comms",
+        provider: "resend",
         payload: { apiKey: "x" },
         updatedBy: "u1",
       }),

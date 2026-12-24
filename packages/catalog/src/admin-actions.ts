@@ -14,6 +14,19 @@ import {
   FORM_PASSWORD_MAX_LENGTH,
   FORM_PASSWORD_MIN_LENGTH,
   formDefinitionSchema,
+  llmCredentialCreateInputSchema,
+  llmCredentialUpdateInputSchema,
+  llmModelAvailabilityPatchSchema,
+  llmModelCreateInputSchema,
+  llmModelRefSchema,
+  llmOrgCredentialCreateInputSchema,
+  llmOrgMemberPolicyInputSchema,
+  llmOrgPolicyInputSchema,
+  llmPlatformCredentialGovernanceInputSchema,
+  llmPlatformOrgPolicyInputSchema,
+  llmPlatformPolicyInputSchema,
+  llmProviderCreateInputSchema,
+  llmProviderUpdateInputSchema,
   missingLocalePolicySchema,
   SUBMISSION_TAG_MAX_LENGTH,
   SUBMISSION_TAGS_MAX,
@@ -99,6 +112,157 @@ export const adminActionSchemas = {
   loadPlatformTenantHistory: {
     params: z.object({ orgId: z.string().min(1) }),
     description: "Load a tenant's release history from its audit stream",
+  },
+
+  // Platform-only `Platform LLM` console (`/admin/platform/llm`, LLM RFC §10/§11)
+  loadPlatformLlm: {
+    description:
+      "Load platform providers, platform credentials, models, policy and the selectable organizations",
+  },
+  createPlatformLlmProvider: {
+    params: llmProviderCreateInputSchema,
+    description: "Create a platform-funded LLM provider",
+  },
+  updatePlatformLlmProvider: {
+    params: z.object({
+      providerId: z.string().min(1),
+      patch: llmProviderUpdateInputSchema,
+      clear: z.array(z.enum(["baseUrl"])).optional(),
+    }),
+    description: "Update a platform LLM provider (name, kind, base URL, status)",
+  },
+  setPlatformLlmProviderStatus: {
+    params: z.object({
+      providerId: z.string().min(1),
+      status: z.enum(["active", "disabled"]),
+    }),
+    description: "Retire (disable) or reactivate a platform LLM provider",
+  },
+  createPlatformLlmCredential: {
+    params: llmCredentialCreateInputSchema,
+    description: "Create a platform-funded LLM credential (key stored in Vault)",
+  },
+  updatePlatformLlmCredential: {
+    params: z.object({
+      credentialId: z.string().min(1),
+      patch: llmCredentialUpdateInputSchema,
+      clear: z.array(z.enum(["defaultModel", "modelAllowlist"])).optional(),
+    }),
+    description: "Update a platform credential's label, allowlist, default model and limits",
+  },
+  governPlatformLlmCredential: {
+    params: z.object({
+      credentialId: z.string().min(1),
+      patch: llmPlatformCredentialGovernanceInputSchema,
+      clear: z.array(z.enum(["expiresAt", "disabledReason"])).optional(),
+    }),
+    description:
+      "Update platform credential governance (funding, trial, expiry, disabled reason; no status)",
+  },
+  setPlatformLlmCredentialStatus: {
+    params: z.object({
+      credentialId: z.string().min(1),
+      status: z.enum(["active", "disabled"]),
+      reason: z.string().optional(),
+    }),
+    description: "Enable or disable a platform credential",
+  },
+  rotatePlatformLlmCredential: {
+    params: z.object({
+      credentialId: z.string().min(1),
+      apiKey: z.string().trim().min(8),
+    }),
+    description: "Rotate a platform credential's key in Vault",
+  },
+  revokePlatformLlmCredential: {
+    params: z.object({
+      credentialId: z.string().min(1),
+      reason: z.string().optional(),
+    }),
+    description: "Revoke a platform credential (irreversible)",
+  },
+  testPlatformLlmCredential: {
+    params: z.object({
+      credentialId: z.string().min(1),
+      apiKey: z.string().optional(),
+    }),
+    description: "Test a stored platform credential against its provider endpoint",
+  },
+  refreshPlatformLlmCredentialModels: {
+    params: z.object({ credentialId: z.string().min(1) }),
+    description: "Fetch the provider's model list through a platform credential",
+  },
+  addPlatformLlmModel: {
+    params: llmModelCreateInputSchema,
+    description: "Add a manual model to a platform provider's catalogue",
+  },
+  setPlatformLlmModelAvailability: {
+    params: llmModelAvailabilityPatchSchema,
+    description: "Toggle a platform model's availability",
+  },
+  setPlatformLlmDefaultCredential: {
+    params: z.object({ credentialId: z.string().min(1) }),
+    description: "Set the platform policy's default platform credential",
+  },
+  savePlatformLlmPolicy: {
+    params: z.object({
+      patch: llmPlatformPolicyInputSchema,
+      clear: z
+        .array(
+          z.enum([
+            "defaultModel",
+            "defaultCredentialId",
+            "allowedModels",
+            "allowedProviders",
+            "alertThresholds",
+          ]),
+        )
+        .optional(),
+    }),
+    description: "Update the platform LLM policy (defaults, allowlists, limit defaults, hard caps)",
+  },
+  loadPlatformOrgLlm: {
+    params: z.object({ orgId: z.string().min(1) }),
+    description: "Load one selectable organization's override, effective preview and usage",
+  },
+  savePlatformOrgLlmPolicy: {
+    params: z.object({
+      orgId: z.string().min(1),
+      patch: llmPlatformOrgPolicyInputSchema,
+      clear: z
+        .array(
+          z.enum([
+            "fundingOverride",
+            "defaultModel",
+            "allowedModels",
+            "allowedProviders",
+            "credentialIds",
+            "trialEnd",
+            "expiresAt",
+            "reason",
+            "alertThresholds",
+          ]),
+        )
+        .optional(),
+    }),
+    description: "Create or update a selectable organization's LLM override",
+  },
+  deletePlatformOrgLlmPolicy: {
+    params: z.object({ orgId: z.string().min(1) }),
+    description: "Delete a selectable organization's LLM override",
+  },
+  reloadPlatformOrgUsage: {
+    params: z.object({
+      orgId: z.string().min(1),
+      credentialId: z.string().min(1).optional(),
+    }),
+    description: "Reload a selectable organization's first usage page",
+  },
+  nextPlatformOrgUsagePage: {
+    description: "Load the next usage page for the selected organization",
+  },
+  previousPlatformOrgUsagePage: {
+    description: "Return to the previous usage page for the selected organization",
   },
   loadAuthSettings: {
     description: "Load auth configuration and provider state for admin settings",
@@ -537,16 +701,113 @@ export const adminActionSchemas = {
     params: z.object({ audienceKey: z.string().min(1) }),
     description: "Load optional aggregate-only audience outcome metrics",
   },
-  loadIntegrationsLlm: {
-    description: "Load LLM integration settings (flags only, no secrets)",
+  // Tenant `AI & LLM` console (`/admin/settings/integrations`, LLM RFC §6.4/§8/§10).
+  // `clear` names top-level nullable fields that must be sent as explicit `null` (json-render maps a
+  // top-level `null` action param to `undefined`, which JSON.stringify drops); nested `null`s inside
+  // `patch` — limits dimensions, per-provider/scoped entries — pass through and clear as usual.
+  loadLlmSettings: {
+    description:
+      "Load providers, BYOK credentials, models, org policy, effective policy, members and usage",
   },
-  saveIntegrationsLlm: {
+  createLlmProvider: {
+    params: llmProviderCreateInputSchema,
+    description: "Create an organization-owned LLM provider",
+  },
+  updateLlmProvider: {
     params: z.object({
-      provider: z.enum(["openai", "anthropic"]),
-      apiKey: z.string().optional(),
-      allowPlatformFallback: z.boolean(),
+      providerId: z.string().min(1),
+      patch: llmProviderUpdateInputSchema,
+      clear: z.array(z.enum(["baseUrl"])).optional(),
     }),
-    description: "Save LLM provider choice and optional BYOK API key to Vault",
+    description: "Update an organization-owned LLM provider",
+  },
+  createLlmCredential: {
+    params: llmOrgCredentialCreateInputSchema,
+    description: "Create a BYOK API key (key stored in Vault; strict org wire)",
+  },
+  updateLlmCredential: {
+    params: z.object({
+      credentialId: z.string().min(1),
+      patch: llmCredentialUpdateInputSchema,
+      clear: z.array(z.enum(["defaultModel", "modelAllowlist"])).optional(),
+    }),
+    description:
+      "Update a BYOK key's label, allowlist, default model and limits (no governance fields)",
+  },
+  rotateLlmCredential: {
+    params: z.object({
+      credentialId: z.string().min(1),
+      apiKey: z.string().trim().min(8),
+    }),
+    description: "Rotate a BYOK key in Vault",
+  },
+  disableLlmCredential: {
+    params: z.object({ credentialId: z.string().min(1), reason: z.string().optional() }),
+    description: "Disable a BYOK key",
+  },
+  enableLlmCredential: {
+    params: z.object({ credentialId: z.string().min(1) }),
+    description: "Enable a disabled BYOK key",
+  },
+  revokeLlmCredential: {
+    params: z.object({ credentialId: z.string().min(1), reason: z.string().optional() }),
+    description: "Revoke a BYOK key (irreversible; the Vault secret is retired)",
+  },
+  testLlmCredential: {
+    params: z.object({
+      credentialId: z.string().min(1),
+      apiKey: z.string().optional(),
+    }),
+    description: "Test a stored BYOK key against its provider endpoint",
+  },
+  refreshLlmCredentialModels: {
+    params: z.object({ credentialId: z.string().min(1) }),
+    description: "Fetch the provider's model list through a BYOK key",
+  },
+  addLlmModel: {
+    params: llmModelCreateInputSchema,
+    description: "Add a manual model to an organization-owned provider's catalogue",
+  },
+  setLlmModelAvailability: {
+    params: llmModelAvailabilityPatchSchema,
+    description: "Toggle an organization-owned model's availability",
+  },
+  saveLlmOrgPolicy: {
+    params: z.object({
+      patch: llmOrgPolicyInputSchema,
+      clear: z
+        .array(z.enum(["defaultModel", "allowedModels", "defaultCredentialId", "alertThresholds"]))
+        .optional(),
+    }),
+    description:
+      "Update the organization LLM policy (field-wise nested merge; null clears; all-or-nothing validation)",
+  },
+  loadLlmMemberPolicy: {
+    params: z.object({ userId: z.string().min(1) }),
+    description: "Load one team member's LLM policy (null = organization defaults apply)",
+  },
+  saveLlmMemberPolicy: {
+    params: z.object({
+      userId: z.string().min(1),
+      patch: llmOrgMemberPolicyInputSchema,
+      clear: z.array(z.enum(["allowedModels", "defaultModel", "defaultCredentialId"])).optional(),
+    }),
+    description: "Create or update one team member's LLM policy",
+  },
+  loadLlmUsage: {
+    params: z
+      .object({
+        scope: z.enum(["org", "own"]).optional(),
+        credentialId: z.string().min(1).optional(),
+      })
+      .optional(),
+    description: "Load the first page of LLM usage (own or org scope; optional BYOK key filter)",
+  },
+  nextLlmUsagePage: {
+    description: "Load the next LLM usage page (explicit period binding on the cursor)",
+  },
+  previousLlmUsagePage: {
+    description: "Return to the previous LLM usage page",
   },
   loadIntegrationsComms: {
     description: "Load comms integration settings (flags only, no secrets)",
@@ -734,6 +995,10 @@ export const adminActionSchemas = {
       prompt: z.string().trim().min(1),
       mode: z.enum(["drafts", "review"]).optional(),
       pageAddress: agentPageAddressSchema.optional(),
+      /** Structured per-run model choice (LLM RFC §6.4): top-level `{ providerId, modelId }`. */
+      model: llmModelRefSchema.optional(),
+      /** Explicit BYOK credential choice; platform credentials are routed, never named. */
+      credentialId: z.string().min(1).optional(),
     }),
     description: "Start an orchestrate run as the current human actor",
   },

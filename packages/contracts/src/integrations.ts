@@ -6,13 +6,8 @@ import { cursorPageSchema, pageQueryFields } from "./pagination";
  * What the integrations surface answers (CON-01).
  *
  * Each schema mirrors a server-side public DTO: a field added there and forgotten here is caught the first time a client reads it, instead of the client inventing the shape.
+ * LLM provider/credential/model/policy settings live in the `llm` contracts (`llm.ts`), not here.
  */
-export const llmIntegrationSchema = z.object({
-  provider: z.enum(["openai", "anthropic"]),
-  hasOrgKey: z.boolean(),
-  allowPlatformFallback: z.boolean(),
-});
-
 export const commsIntegrationSchema = z.object({
   emailProvider: commsProviderSchema,
   hasOrgKey: z.boolean(),
@@ -46,8 +41,6 @@ export const oauthConnectSessionSchema = z.object({
 });
 
 export const integrationsRouteTable = {
-  llm: { method: "GET", path: "/api/integrations/:orgId/llm" },
-  updateLlm: { method: "PUT", path: "/api/integrations/:orgId/llm" },
   comms: { method: "GET", path: "/api/integrations/:orgId/comms" },
   updateComms: { method: "PUT", path: "/api/integrations/:orgId/comms" },
   oauthConnections: {

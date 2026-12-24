@@ -239,11 +239,6 @@
     "responders": 2,
     "parsed": 0
   },
-  "packages/server/src/domains/integrations/http/routes/llm.ts": {
-    "routes": 2,
-    "responders": 2,
-    "parsed": 0
-  },
   "packages/server/src/domains/integrations/http/routes/nango.ts": {
     "routes": 4,
     "responders": 4,

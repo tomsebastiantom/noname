@@ -61,22 +61,6 @@ function mockOAuth(overrides: Partial<IntegrationOAuthPort> = {}): IntegrationOA
 }
 
 describe("createIntegrationsService", () => {
-  it("getLlmConfig derives hasOrgKey from secrets", async () => {
-    const service = createIntegrationsService({
-      secrets: mockSecrets({
-        hasOrgSecret: vi.fn(async (_orgId, _kind, provider) => provider === "openai"),
-      }),
-      tenantSettings: mockTenantSettings({ llm: { provider: "openai" } }),
-    });
-
-    const config = await service.getLlmConfig("org-1");
-    expect(config).toEqual({
-      provider: "openai",
-      hasOrgKey: true,
-      allowPlatformFallback: true,
-    });
-  });
-
   it("getOAuthConnections merges Nango catalog with stored pointers", async () => {
     const service = createIntegrationsService({
       secrets: mockSecrets(),

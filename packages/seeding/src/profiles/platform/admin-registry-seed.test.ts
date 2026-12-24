@@ -21,6 +21,7 @@ import {
   ADMIN_PANEL_SEEDS,
   ADMIN_ROUTE_SEEDS,
   PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
+  PLATFORM_LLM_PATH,
 } from "./admin-registry-seed-data";
 
 const ORG = "platform-org";
@@ -155,6 +156,7 @@ describe("admin registry seed", () => {
     for (const path of [
       "/admin",
       "/admin/platform",
+      "/admin/platform/llm",
       "/admin/routes",
       "/admin/content/:contentType",
       "/admin/forms",
@@ -224,6 +226,15 @@ describe("admin registry seed", () => {
     expect(operator.routes.some((route) => route.path === "/admin/platform/admin-routes")).toBe(
       true,
     );
+    const llmRoute = operator.routes.find((route) => route.path === PLATFORM_LLM_PATH);
+    expect(llmRoute).toBeDefined();
+    expect(llmRoute?.requiredPermissions).toEqual([PERMISSIONS.PLATFORM_LLM_MANAGE]);
+    expect(llmRoute?.section).toBe("Platform");
+    expect(llmRoute?.surface).toBe("platform");
+    const llmPanel = operator.panels.find((panel) => panel.id === llmRoute?.panelRef);
+    expect(llmPanel?.title).toBe("Platform LLM");
+    expect(llmPanel?.renderMode).toBe("spec");
+    expect(llmPanel?.spec).toBeDefined();
     const manager = operator.routes.find((route) => route.path === "/admin/platform/admin-routes");
     expect(operator.panels.find((panel) => panel.id === manager?.panelRef)?.panelKey).toBe(
       PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY,
@@ -241,9 +252,11 @@ describe("admin registry seed", () => {
       false,
     );
     expect(tenant.routes.some((route) => route.path === "/admin/platform")).toBe(false);
+    expect(tenant.routes.some((route) => route.path === PLATFORM_LLM_PATH)).toBe(false);
     expect(
       tenant.panels.some((panel) => panel.panelKey === PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY),
     ).toBe(false);
+    expect(tenant.panels.some((panel) => panel.id === llmPanel?.id)).toBe(false);
     expect(tenant.routes.some((route) => route.path === "/admin")).toBe(true);
     expect(tenant.routes.some((route) => route.path === "/admin/workflows/:workflowId")).toBe(true);
     expect(tenant.routes.some((route) => route.path === "/admin/agents/create")).toBe(true);

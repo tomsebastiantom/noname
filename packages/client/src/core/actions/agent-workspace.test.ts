@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   applyAgentDraft: vi.fn(),
   rejectAgentDraft: vi.fn(),
   readSessionSnapshot: vi.fn(),
+  fetchLlmComposerEligibility: vi.fn(),
 }));
 
 vi.mock("../../auth/agents", async (importOriginal) => {
@@ -50,6 +51,11 @@ vi.mock("../../auth/agents", async (importOriginal) => {
 vi.mock("../../auth/session-snapshot", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../auth/session-snapshot")>();
   return { ...actual, readSessionSnapshot: mocks.readSessionSnapshot };
+});
+
+vi.mock("../../auth/llm-settings", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../auth/llm-settings")>();
+  return { ...actual, fetchLlmComposerEligibility: mocks.fetchLlmComposerEligibility };
 });
 
 import { agentWorkspaceActions } from "./agent-workspace";
@@ -98,6 +104,29 @@ const TASK: AgentTaskDto = {
   rejectedBy: null,
   createdAt: "2026-12-21T10:00:00.000Z",
   updatedAt: "2026-12-21T10:01:00.000Z",
+};
+
+const ELIGIBILITY = {
+  orgId: "org-1",
+  userId: "user-1",
+  agentType: "site_builder",
+  channel: "worker",
+  models: [
+    {
+      model: { providerId: "prov-openai", modelId: "gpt-a" },
+      displayName: "GPT A",
+      providerName: "OpenAI",
+      providerKind: "openai_compatible" as const,
+      funding: ["platform" as const],
+      isDefault: true,
+      credentialChoices: [],
+    },
+  ],
+  defaultModel: { providerId: "prov-openai", modelId: "gpt-a" },
+  defaultCredentialId: null,
+  fundingPreference: "platform" as const,
+  blocked: null,
+  defaultIssue: null,
 };
 
 function draft(overrides: Record<string, unknown> = {}) {
@@ -234,6 +263,7 @@ function useDefaultWires(): void {
   mocks.applyAgentDraft.mockResolvedValue({});
   mocks.rejectAgentDraft.mockResolvedValue({});
   mocks.readSessionSnapshot.mockRejectedValue(new Error("no session"));
+  mocks.fetchLlmComposerEligibility.mockResolvedValue(ELIGIBILITY);
 }
 
 beforeEach(() => {
@@ -351,6 +381,7 @@ describe("Create with AI launcher", () => {
 
 describe("agent composer and start", () => {
   it("loads one catalogue type's authority and runnable agent", async () => {
+    mocks.fetchLlmComposerEligibility.mockResolvedValue(ELIGIBILITY);
     const { state, setState } = harness();
     await agentWorkspaceActions.loadAgentCreate({ agentType: "site_builder" }, setState);
 
@@ -358,6 +389,22 @@ describe("agent composer and start", () => {
     expect(state[ADMIN_STATE.agentCreate.authority]).toEqual(AUTHORITY);
     expect(state[ADMIN_STATE.agentCreate.agent]).toEqual(AGENT);
     expect(state[ADMIN_STATE.agentCreate.blockCode]).toBe("none");
+    expect(mocks.fetchLlmComposerEligibility).toHaveBeenCalledWith({
+      agentType: "site_builder",
+      channel: "worker",
+    });
+    expect(state[ADMIN_STATE.agentCreate.eligibility]).toEqual(ELIGIBILITY);
+    expect(state[ADMIN_STATE.agentCreate.eligibilityError]).toBeNull();
+  });
+
+  it("reports an eligibility read failure without hiding the authority answer", async () => {
+    mocks.fetchLlmComposerEligibility.mockRejectedValue(new Error("llm unavailable"));
+    const { state, setState } = harness();
+    await agentWorkspaceActions.loadAgentCreate({ agentType: "site_builder" }, setState);
+
+    expect(state[ADMIN_STATE.agentCreate.agent]).toEqual(AGENT);
+    expect(state[ADMIN_STATE.agentCreate.eligibility]).toBeNull();
+    expect(state[ADMIN_STATE.agentCreate.eligibilityError]).toBe("llm unavailable");
   });
 
   it("starts the agent run as the human and hands the run workspace its mode", async () => {
@@ -368,6 +415,7 @@ describe("agent composer and start", () => {
         registeredAgentId: "agent-1",
         prompt: "Build a landing page for a yoga studio.",
         mode: "review",
+        model: { providerId: "prov-openai", modelId: "gpt-a" },
       },
       setState,
     );
@@ -376,6 +424,7 @@ describe("agent composer and start", () => {
       type: "orchestrate",
       prompt: "Build a landing page for a yoga studio.",
       registeredAgentId: "agent-1",
+      model: { providerId: "prov-openai", modelId: "gpt-a" },
     });
     expect(state[ADMIN_STATE.agentCreate.startedRunId]).toBe("run-1");
     expect(state[ADMIN_STATE.agentCreate.startedRequestReview]).toBe(true);
@@ -390,6 +439,7 @@ describe("agent composer and start", () => {
         prompt: "Build a landing page for a community pottery studio.",
         mode: "drafts",
         pageAddress: { path: "/community-pottery-studio", locale: "en-US" },
+        model: { providerId: "prov-openai", modelId: "gpt-a" },
       },
       setState,
     );
@@ -398,7 +448,29 @@ describe("agent composer and start", () => {
       type: "orchestrate",
       prompt: "Build a landing page for a community pottery studio.",
       registeredAgentId: "agent-1",
+      model: { providerId: "prov-openai", modelId: "gpt-a" },
       input: { pageAddress: { path: "/community-pottery-studio", locale: "en-US" } },
+    });
+  });
+
+  it("sends an explicit BYOK credential id top-level alongside the model", async () => {
+    const { setState } = harness();
+    await agentWorkspaceActions.startAgentRun(
+      {
+        registeredAgentId: "agent-1",
+        prompt: "Build a landing page.",
+        model: { providerId: "prov-openai", modelId: "gpt-a" },
+        credentialId: "cred-byok-1",
+      },
+      setState,
+    );
+
+    expect(mocks.createAgentTask).toHaveBeenCalledWith({
+      type: "orchestrate",
+      prompt: "Build a landing page.",
+      registeredAgentId: "agent-1",
+      model: { providerId: "prov-openai", modelId: "gpt-a" },
+      credentialId: "cred-byok-1",
     });
   });
 
@@ -413,6 +485,12 @@ describe("agent composer and start", () => {
         setState,
       ),
     ).rejects.toThrow(/prompt is required/);
+    await expect(
+      agentWorkspaceActions.startAgentRun(
+        { registeredAgentId: "agent-1", prompt: "Build it" },
+        setState,
+      ),
+    ).rejects.toThrow(/Choose a model/);
     expect(mocks.createAgentTask).not.toHaveBeenCalled();
   });
 });

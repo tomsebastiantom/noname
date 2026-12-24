@@ -66,7 +66,7 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       defaultLocale?: string;
       missingLocalePolicy?: string;
       seo?: Record<string, unknown>;
-      integrations?: Record<string, string | null>;
+      integrations?: Record<string, unknown>;
       branding?: {
         displayName?: string | null;
         brandSubtitle?: string | null;
@@ -126,6 +126,17 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
           code: "extensions_moved",
         },
         400,
+      );
+    }
+
+    // The old `integrations.llm` block was deleted with the legacy LLM surface: provider/key
+    // settings live in the `llm` domain and its own API, never in this document (no shim).
+    if (body.integrations !== undefined && "llm" in body.integrations) {
+      return error(
+        c,
+        "integrations.llm was removed; manage LLM providers and keys through /api/integrations/:orgId/llm",
+        400,
+        "llm_settings_moved",
       );
     }
 

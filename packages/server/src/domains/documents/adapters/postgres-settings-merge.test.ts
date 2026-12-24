@@ -166,4 +166,20 @@ describe("tenant settings merge (single slug writer)", () => {
     expect(merged.integrations).toEqual({});
     expect(merged.auth).toMatchObject({ providers: [], allowPassword: true });
   });
+
+  it("ignores a stored legacy integrations.llm block (LLM settings live in the llm domain)", () => {
+    const stored = {
+      integrations: {
+        llm: { provider: "openai", allowPlatformFallback: true },
+        comms: { emailProvider: "resend" },
+      },
+    };
+    const untouched = mergeTenantSettingsData(stored, { branding: { displayName: "New" } });
+    expect(untouched.integrations).toEqual({ comms: { emailProvider: "resend" } });
+
+    const replaced = mergeTenantSettingsData(stored, {
+      integrations: { llm: { provider: "anthropic" }, nango: {} },
+    });
+    expect(replaced.integrations).toEqual({ nango: {} });
+  });
 });

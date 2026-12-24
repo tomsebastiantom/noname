@@ -21,6 +21,7 @@ import {
   publishAgentPage as requestAgentPagePublish,
   requestAgentRunReview,
 } from "../../auth/agents";
+import { fetchLlmComposerEligibility } from "../../auth/llm-settings";
 import { readSessionSnapshot } from "../../auth/session-snapshot";
 import type { AgentStartBlockCode } from "../../components/agents/agent-start-block";
 import { ADMIN_STATE } from "../admin-state";
@@ -327,13 +328,28 @@ export const agentWorkspaceActions = {
     setState(ADMIN_STATE.agentCreate.error, null);
     setState(ADMIN_STATE.agentCreate.agentType, resolvedType);
     setState(ADMIN_STATE.agentCreate.startedRunId, null);
+    setState(ADMIN_STATE.agentCreate.eligibility, null);
+    setState(ADMIN_STATE.agentCreate.eligibilityError, null);
     try {
-      const start = await resolveAgentStart(resolvedType);
+      // Composer eligibility is actor-scoped and narrowed to the caller's own run scope: the same
+      // `worker` channel and resolved agent type the run creation will use, never a wider view.
+      const [start, eligibilityResult] = await Promise.all([
+        resolveAgentStart(resolvedType),
+        fetchLlmComposerEligibility({ agentType: resolvedType, channel: "worker" }).then(
+          (eligibility) => ({ ok: true as const, eligibility }),
+          (error: unknown) => ({ ok: false as const, error }),
+        ),
+      ]);
       setState(ADMIN_STATE.agentCreate.authority, start.authority);
       setState(ADMIN_STATE.agentCreate.agent, start.agent);
       setState(ADMIN_STATE.agentCreate.blockCode, start.blockCode);
       setState(ADMIN_STATE.agentCreate.serverReason, start.serverReason);
       if (start.error) setState(ADMIN_STATE.agentCreate.error, start.error);
+      if (eligibilityResult.ok) {
+        setState(ADMIN_STATE.agentCreate.eligibility, eligibilityResult.eligibility);
+      } else {
+        setState(ADMIN_STATE.agentCreate.eligibilityError, message(eligibilityResult.error));
+      }
     } catch (error) {
       setState(ADMIN_STATE.agentCreate.error, message(error));
     } finally {
@@ -342,13 +358,16 @@ export const agentWorkspaceActions = {
   }) satisfies CatalogActionHandler,
 
   startAgentRun: (async (params, setState) => {
-    const { agentType, registeredAgentId, prompt, mode, pageAddress } = (params ?? {}) as {
-      agentType?: string;
-      registeredAgentId?: string;
-      prompt?: string;
-      mode?: "drafts" | "review";
-      pageAddress?: { path?: string; locale?: string };
-    };
+    const { agentType, registeredAgentId, prompt, mode, pageAddress, model, credentialId } =
+      (params ?? {}) as {
+        agentType?: string;
+        registeredAgentId?: string;
+        prompt?: string;
+        mode?: "drafts" | "review";
+        pageAddress?: { path?: string; locale?: string };
+        model?: { providerId?: string; modelId?: string };
+        credentialId?: string;
+      };
     if (!registeredAgentId) throw new Error("No runnable agent was selected.");
     if (!prompt?.trim()) throw new Error("A prompt is required.");
     void agentType;
@@ -359,10 +378,26 @@ export const agentWorkspaceActions = {
       pageAddress.locale.trim().length > 0
         ? { path: pageAddress.path.trim(), locale: pageAddress.locale.trim() }
         : undefined;
+    // Structured selection (LLM RFC §6.4): the model is top-level; an explicit credential id is
+    // sent only when the composer's BYOK picker chose one (platform keys are routed, never named).
+    const selectedModel =
+      typeof model?.providerId === "string" &&
+      model.providerId.trim().length > 0 &&
+      typeof model?.modelId === "string" &&
+      model.modelId.trim().length > 0
+        ? { providerId: model.providerId.trim(), modelId: model.modelId.trim() }
+        : undefined;
+    if (!selectedModel) throw new Error("Choose a model before starting the run.");
+    const selectedCredentialId =
+      typeof credentialId === "string" && credentialId.trim().length > 0
+        ? credentialId.trim()
+        : undefined;
     const task = await createAgentTask({
       type: "orchestrate",
       prompt: prompt.trim(),
       registeredAgentId,
+      model: selectedModel,
+      ...(selectedCredentialId ? { credentialId: selectedCredentialId } : {}),
       ...(confirmedPageAddress ? { input: { pageAddress: confirmedPageAddress } } : {}),
     });
     setState(ADMIN_STATE.agentCreate.startedRunId, task.id);

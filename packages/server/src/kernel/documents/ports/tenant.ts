@@ -10,11 +10,6 @@ export interface TenantSeoConfig {
   canonicalDomain?: string;
 }
 
-export interface TenantLlmIntegration {
-  provider?: "openai" | "anthropic";
-  allowPlatformFallback?: boolean;
-}
-
 /** Comms gate rollout mode (RFC-COMMS-001 §6.5): observe records what would be blocked, enforce blocks. */
 export type CommsGateMode = "observe" | "enforce";
 
@@ -40,7 +35,6 @@ export interface TenantIntegrations {
   facebookPixelId?: string | null;
   hotjarId?: string | null;
   tiktokPixelId?: string | null;
-  llm?: TenantLlmIntegration;
   comms?: TenantCommsIntegration;
   /** Nango OAuth pointers keyed by integration unique_key — tokens stay in Nango. */
   nango?: Record<string, TenantOAuthConnection>;

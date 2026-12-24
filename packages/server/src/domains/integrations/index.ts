@@ -15,7 +15,6 @@ export { registerExtensionDispatcher, startExtensionDeliveryWorker } from "./ext
 export type {
   IntegrationId,
   IntegrationsService,
-  LlmIntegrationPublic,
   OAuthConnectionsPublic,
 } from "./ports";
 export type { ProviderEventReceiptStore, ProviderReceiptClaim } from "./provider-event-receipts";

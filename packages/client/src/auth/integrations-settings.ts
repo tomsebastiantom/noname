@@ -3,15 +3,12 @@ import {
   commsIntegrationSchema,
   integrationsPath,
   integrationsRouteTable,
-  llmIntegrationSchema,
   oauthConnectionsSchema,
   oauthConnectSessionSchema,
 } from "@noname/contracts";
 import { apiFetchDataParsed } from "../lib/api";
 import { buildPageUrl } from "../lib/pagination";
 import { requireStoreSlug } from "./org";
-
-export type LlmProviderName = "openai" | "anthropic";
 
 export interface OAuthConnectionState {
   integrationId: string;
@@ -33,27 +30,12 @@ export interface OAuthConnectSession {
   expiresAt: string;
 }
 
-export interface LlmIntegrationState {
-  provider: LlmProviderName;
-  hasOrgKey: boolean;
-  allowPlatformFallback: boolean;
-}
-
 export interface CommsIntegrationState {
   emailProvider: CommsProviderName;
   hasOrgKey: boolean;
   fromEmail?: string;
   fromName?: string;
   mailgunDomain?: string;
-}
-
-export async function loadLlmIntegration(): Promise<LlmIntegrationState> {
-  const storeSlug = requireStoreSlug();
-  // Parsed through the contract: the payload is guaranteed, so there is no default to fall back to (CON-01).
-  return apiFetchDataParsed(
-    integrationsPath(integrationsRouteTable.llm, storeSlug),
-    llmIntegrationSchema,
-  );
 }
 
 export async function loadCommsIntegration(): Promise<CommsIntegrationState> {
@@ -84,27 +66,6 @@ export async function saveCommsIntegration(input: {
         fromEmail: input.fromEmail?.trim() || undefined,
         fromName: input.fromName?.trim() || undefined,
         mailgunDomain: input.mailgunDomain?.trim() || undefined,
-      }),
-    },
-  );
-}
-
-export async function saveLlmIntegration(input: {
-  provider: LlmProviderName;
-  apiKey?: string;
-  allowPlatformFallback: boolean;
-}): Promise<LlmIntegrationState> {
-  const storeSlug = requireStoreSlug();
-  return apiFetchDataParsed(
-    integrationsPath(integrationsRouteTable.updateLlm, storeSlug),
-    llmIntegrationSchema,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        provider: input.provider,
-        apiKey: input.apiKey?.trim() || undefined,
-        allowPlatformFallback: input.allowPlatformFallback,
       }),
     },
   );

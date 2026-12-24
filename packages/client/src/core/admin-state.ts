@@ -248,6 +248,16 @@ export const ADMIN_STATE = {
       loaded: "/admin/integrations/llm/loaded",
       loading: "/admin/integrations/llm/loading",
       error: "/admin/integrations/llm/error",
+      /** Structured notice for the last successful mutation (the component maps the kind to its copy). */
+      notice: "/admin/integrations/llm/notice",
+      /** Last server-side credential test outcome, keyed by the credential it tested. */
+      testResult: "/admin/integrations/llm/testResult",
+      usage: "/admin/integrations/llm/usage",
+      usageLoading: "/admin/integrations/llm/usageLoading",
+      usageError: "/admin/integrations/llm/usageError",
+      memberPolicy: "/admin/integrations/llm/memberPolicy",
+      memberPolicyLoading: "/admin/integrations/llm/memberPolicy-loading",
+      memberPolicyError: "/admin/integrations/llm/memberPolicy-error",
     },
     comms: {
       loaded: "/admin/integrations/comms/loaded",
@@ -295,6 +305,21 @@ export const ADMIN_STATE = {
       nextCursor: "/admin/integrations/webhook-deliveries/nextCursor",
       cursors: "/admin/integrations/webhook-deliveries/cursors",
     },
+  },
+  /** The platform-only LLM console (`/admin/platform/llm`): providers, credentials, policy, org overrides, usage. */
+  platformLlm: {
+    loaded: "/admin/platform-llm/loaded",
+    loading: "/admin/platform-llm/loading",
+    error: "/admin/platform-llm/error",
+    notice: "/admin/platform-llm/notice",
+    testResult: "/admin/platform-llm/testResult",
+    /** The selected org's override, effective preview and usage (all loaded together by `loadPlatformOrgLlm`). */
+    org: "/admin/platform-llm/org",
+    orgLoading: "/admin/platform-llm/orgLoading",
+    orgError: "/admin/platform-llm/orgError",
+    orgUsage: "/admin/platform-llm/orgUsage",
+    orgUsageLoading: "/admin/platform-llm/orgUsageLoading",
+    orgUsageError: "/admin/platform-llm/orgUsageError",
   },
   agents: {
     registry: "/admin/agents/registry",
@@ -348,6 +373,9 @@ export const ADMIN_STATE = {
     error: "/admin/agent-create/error",
     startedRunId: "/admin/agent-create/startedRunId",
     startedRequestReview: "/admin/agent-create/startedRequestReview",
+    /** Composer eligibility: effective models, BYOK credential choices, default path, blocked/defaultIssue. */
+    eligibility: "/admin/agent-create/eligibility",
+    eligibilityError: "/admin/agent-create/eligibilityError",
   },
   /** The `/admin/agents/runs/:runId` workspace: task timeline, effect approvals and grouped draft review. */
   agentRun: {

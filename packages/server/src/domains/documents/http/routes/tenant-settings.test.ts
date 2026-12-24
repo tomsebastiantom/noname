@@ -127,6 +127,18 @@ describe("tenant settings extensions (EXT-04)", () => {
     expect(tenantSettings.upsert).not.toHaveBeenCalled();
   });
 
+  it("refuses the removed integrations.llm block instead of storing it as a second authority", async () => {
+    const tenantSettings = settings();
+
+    const response = await put(app(tenantSettings), {
+      integrations: { llm: { provider: "openai", allowPlatformFallback: true } },
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "llm_settings_moved" });
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
+  });
+
   it("leaves the stored list alone while updating other settings", async () => {
     const tenantSettings = realTenantSettings({ extensions: ["commerce"] });
 

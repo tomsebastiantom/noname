@@ -37,6 +37,16 @@ export type AgentCreateComposerLabels = AuthorityLineLabels &
     agentLabel: string;
     startBlockedPromptLabel: string;
     startBlockedAgentMissingLabel: string;
+    /** LLM picker (LLM RFC §6.4): model always; labelled BYOK credential select only when >1 eligible. */
+    modelLabel: string;
+    modelOptionTemplate: string;
+    modelDefaultSuffixLabel: string;
+    credentialLabel: string;
+    credentialOptionTemplate: string;
+    credentialRemainingUnlimitedLabel: string;
+    eligibilityErrorLabel: string;
+    eligibilityBlockedTemplate: string;
+    eligibilityDefaultIssueTemplate: string;
     createHref: string;
     reviewQueueHref: string;
     agentsSettingsHref: string;

@@ -10,11 +10,13 @@ import { formsActions } from "./forms";
 import { formsAdminActions } from "./forms-admin";
 import { integrationsActions } from "./integrations";
 import { layoutActions } from "./layout";
+import { llmActions } from "./llm";
 import { navigationActions } from "./navigation";
 import { notificationActions } from "./notifications";
 import { overviewActions } from "./overview";
 import { platformActions } from "./platform";
 import { platformAdminActions } from "./platform-admin";
+import { platformLlmActions } from "./platform-llm";
 import { replayActions } from "./replay";
 import { routingActions } from "./routing";
 import { scheduleActions, scheduleCreateActions } from "./schedules";
@@ -47,6 +49,8 @@ export const coreActionHandlers = {
   ...scheduleCreateActions,
   ...flagActions,
   ...integrationsActions,
+  ...llmActions,
+  ...platformLlmActions,
   ...notificationActions,
   ...overviewActions,
   ...formsActions,

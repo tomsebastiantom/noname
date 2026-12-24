@@ -14,8 +14,7 @@ import type {
  *
  * The LLM key/provider resolution path (`resolveLlmApiKey`/`resolveLLMProvider`, its cache and the
  * `openai_api_key`/`anthropic_api_key` env entries) was removed in the LLM RFC: provider credentials
- * are Vault-only and owned by `domains/llm`. The generic org-secret store methods and the `"llm"`
- * `OrgSecretKind` stay only for the legacy tenant integrations route until the new UI replaces it.
+ * are Vault-only and owned by `domains/llm`; the org-secret store carries only non-LLM secrets.
  */
 
 /** Comms credentials cache: repeated resolves of the same org do one round trip. */
@@ -181,8 +180,7 @@ export function createSecretsService(deps: {
 
     async putOrgSecret(input: PutOrgSecretInput): Promise<void> {
       await store.putOrgSecret(input);
-      // The legacy integrations route may still write a comms secret through this path; invalidate
-      // the comms cache for any org-secret write (LLM writes no longer go through this service).
+      // Invalidate the comms cache for any org-secret write (LLM writes never go through this service).
       invalidateCommsCache(input.orgId);
     },
 
