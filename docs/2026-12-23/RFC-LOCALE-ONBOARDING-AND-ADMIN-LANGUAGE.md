@@ -58,7 +58,8 @@ The existing tenant default-change migration remains the only way to change a co
   demo tenant's documents, but neither writes `tenant_directory`; only
   `scripts/init/platform-accounts.ts` ensures the platform org's row. A fresh reset + seed
   therefore leaves `yogastore` out of the platform console. `Backfill existing` cannot add it — it
-  only provisions directory rows that already exist. The demo/init seed must own this row.
+  only provisions directory rows that already exist. The demo fixture bootstrap must own this row
+  (via its seed, or via the platform provisioning path in Q11).
 - Admin panels are platform-owned `admin_panel` documents with flat label props; the account panel
   has an `AccountAdminForm`, and the admin shell has its own product-owned labels. There is no
   admin-UI locale preference and no label-pack mechanism.
@@ -116,7 +117,7 @@ The existing tenant default-change migration remains the only way to change a co
 | D8 | **Admin labels are localized by platform-owned, seeded label packs** keyed by panel/route/shell location + flat prop name. The pack is applied when the admin manifest/shell is resolved; components still receive flat strings. | Translation data is not TSX. It does not overwrite operator-edited base panel specs, and it keeps components catalogue-driven. |
 | D9 | **Admin-UI language options are surface-specific.** A tenant admin sees that tenant's enabled site languages that have a pack. A platform operator sees **all seeded admin packs**, independent of any tenant's enabled site languages and of the platform org's public-site locales. The selector is shown when more than one eligible language exists. | Matches "once they enable more languages"; the platform console has no single tenant context and should not be gated by tenant data. |
 | D10 | **Default changes after onboarding go through the existing preview/confirm migration.** The onboarding action may initialize only when the site is pending; on an already-configured tenant it cannot replace the default outside Languages. | One authority for changes; no bypass through onboarding. |
-| D11 | **Pre-production reset/seed policy: no backfill.** The developer database is disposable; the init/seed path must write explicit site defaults and the demo tenant's directory row. No legacy-tenant backfill script is added. | The owner rejected backfill at this stage; a complete seed is the source of truth. A production data migration would be a separate future decision. |
+| D11 | **Pre-production reset/seed policy: no backfill.** The developer database is disposable; the fixture bootstrap must write explicit site defaults and ensure the demo tenant's directory row (seed upsert or Q11's platform provisioning path). No legacy-tenant backfill script is added. | The owner rejected backfill at this stage; a complete seed is the source of truth. A production data migration would be a separate future decision. |
 | D12 | **No global platform-wide default language setting is added.** The platform operator selects each tenant's initial default in onboarding and can edit it in Languages. | A global default would be a second tenant default and would pull the feature back toward the implicit assumption. |
 | D13 | **The admin label packs are platform data, seeded from JSON.** The owner can seed additional translation JSON after the mechanism lands. Unknown pack keys are rejected at seed time; missing translations fall back to the base source text at render time. | Enables the owner's planned language JSON while catching drift and preserving a usable UI. Base-text fallback is a message-level safety net, not a tenant default. |
 | D14 | **No public site is served without a chosen default.** The public edge returns a setup/unavailable response rather than an English fallback. The exact status/copy is an implementation detail; the invariant is no language fallback. | Enforces the owner's no-fallback requirement. |
@@ -293,10 +294,12 @@ adapters.
 This repository is pre-production and the developer database is disposable. The adoption path for
 this RFC is **recreate + init/seed**, not a data migration. No backfill script is added.
 
-**Expected fresh sequence:** migrate/recreate the DB → `init:zitadel` (creates the demo org) → the
-demo/init seed upserts the demo tenant's `tenant_directory` row using the same demo org id and slug
-→ `seed:demo` seeds the tenant's documents/settings → the admin-registry seed adds platform admin
-panels/routes. The platform console then lists `yogastore`; there is no Backfill step.
+**Expected fresh sequence (minimal fixture path):** migrate/recreate the DB → `init:zitadel` (creates
+the demo org) → the demo/init seed upserts the demo tenant's `tenant_directory` row using the same
+demo org id and slug → `seed:demo` seeds the tenant's documents/settings → the admin-registry seed
+adds platform admin panels/routes. The platform console then lists `yogastore`; there is no Backfill
+step. If Q11 instead chooses the platform provisioning path, the tenant creation's directory step
+writes the row automatically and this explicit upsert is removed.
 
 **Why not rely on the platform tenant-creation step alone?** The platform provisioning pipeline is
 the only current code path that creates a tenant *and* writes its directory row automatically.
@@ -308,7 +311,7 @@ pre-production fix), or (b) change the demo bootstrap to create the demo tenant 
 provisioning path so the row is automatic. Option (b) is cleaner authority-wise but is a larger
 change to the demo identity/admin setup; Q11 asks the owner to choose.
 
-1. The init/seed path that creates the demo identity must write:
+1. The fixture bootstrap that creates the demo identity must ensure:
    - the demo tenant's `tenant_directory` row (org id + demo slug, active, provisioning-ready);
    - the demo tenant's explicit default/locales and site-ready state (or a deliberately pending
      tenant for the onboarding test);
@@ -317,7 +320,8 @@ change to the demo identity/admin setup; Q11 asks the owner to choose.
    `seed:demo` seeds the tenant's documents; only `scripts/init/platform-accounts.ts` ensures the
    platform org's directory row. A fresh reset + seed therefore still leaves `yogastore` out of the
    platform console. `Backfill existing` cannot fix that: it only provisions directory rows that
-   already exist. The demo/init seed must create the row.
+   already exist. The demo/init seed must create the row, or Q11's platform provisioning path must
+   create the tenant through its directory step.
    The historical live-walk gap happened because the demo org predated the directory inventory and
    the seed had never been updated for it; the fix is to add the row to the seed sequence, not to
    backfill existing orgs.
@@ -357,7 +361,7 @@ choice.
 
 | Phase | Scope | Acceptance / gate |
 |---|---|---|
-| M0 | Explicit site-default readiness state + `defaultLocale` initialization service; **seed completeness**: demo directory row + explicit demo default/ready, no backfill; platform create input gains `defaultLocale`; contracts/tests. | Fresh reset + init/seed shows `yogastore` in the platform console and an explicit default; new pending state distinguishable; no public serving with missing default; focused service/contract/seed tests. |
+| M0 | Explicit site-default readiness state + `defaultLocale` initialization service; **seed completeness**: demo fixture path per Q11 (platform provisioning auto-creates the directory row, or the init/seed writes it) + explicit demo default/ready, no backfill; platform create input gains `defaultLocale`; contracts/tests. | Fresh reset + init/seed shows `yogastore` in the platform console via the chosen path and an explicit default; new pending state distinguishable; no public serving with missing default; focused service/contract/seed tests. |
 | M1 | Platform onboarding UI/panel/route, label seed, create/invite sequence, remove/bypass the unqualified inline create path. | Platform operator can create a tenant only with a default; invite/login leads to tenant onboarding; label/seed tests; focused UI tests. |
 | M2 | Tenant admin onboarding UI/panel/route, site-default initialization, first-login link, public gate; admin-UI preference usable there. | Self-serve tenant is not served before onboarding; after save the chosen default serves unprefixed URLs; platform-created default is confirmed not overwritten; focused tests/live gate. |
 | M3 | Admin label-pack schema/seed + manifest/shell resolver + profile preference endpoint + admin language panels (tenant/platform). | Alternating packs change admin labels only; nonexistent/disabled preferences fall back correctly; manifest cache/per-user behavior tested; no TSX label lookups; no hand-written routes. |
