@@ -100,7 +100,15 @@ async function inviteFirstAdmin(
       let currentSlug = invited.slug;
       if (resolveCurrentSlug) {
         try {
-          currentSlug = (await resolveCurrentSlug(invited.orgId)) || invited.slug;
+          const resolved = await resolveCurrentSlug(invited.orgId);
+          if (resolved) {
+            currentSlug = resolved;
+          } else {
+            console.warn(
+              "[onboarding] current slug lookup returned none; using the provisioning record slug",
+              { orgId: invited.orgId },
+            );
+          }
         } catch (cause) {
           console.warn(
             "[onboarding] current slug lookup failed; using the provisioning record slug",
