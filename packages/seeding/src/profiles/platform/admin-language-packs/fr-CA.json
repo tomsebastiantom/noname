@@ -414,6 +414,7 @@
         "firstAdminEmailLabel": "Courriel du premier administrateur",
         "firstAdminEmailPlaceholder": "admin@example.com",
         "firstAdminEmailHint": "Facultatif. Invite le premier administrateur du locataire ; utilisez son courriel, pas celui de l'opérateur.",
+        "firstAdminEmailSelfMessage": "Utilisez le courriel du premier administrateur du locataire, pas le vôtre.",
         "createLabel": "Créer le locataire",
         "creatingLabel": "Création…",
         "noPermissionMessage": "Vous n'avez pas la permission de créer des locataires.",
