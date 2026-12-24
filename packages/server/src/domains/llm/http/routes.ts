@@ -33,12 +33,14 @@ import { assertActingOrg } from "../../../platform/acting-org";
 import { parseBody, parseQuery } from "../../../platform/parse-body";
 import type { StoreSlugResolver } from "../../../platform/site-id";
 import { resolveRouteOrgId } from "../../../platform/site-id";
+import { isUuidText } from "../ids";
 import type { LlmService } from "../service";
 import {
   assertLlmUsageCursorPosition,
   LLM_USAGE_CURSOR_KIND,
   type LlmUsageCursorPosition,
   llmUsageFingerprint,
+  resolveUsagePeriod,
 } from "../usage";
 import { type LlmAuditSink, writeLlmAudit } from "./audit";
 import { readOptionalJson } from "./body";
@@ -50,10 +52,10 @@ export interface LlmOrgRouteDeps {
   audit: LlmAuditSink;
   /**
    * Resolves the `:orgId` **store slug** to the org id. Production wires the tenant settings
-   * service (the same resolver the legacy integrations routes use); tests may omit it, in which
-   * case the segment is used as the org id.
+   * service (the same resolver the legacy integrations routes use); **required** so a mount that
+   * forgets it fails to compile rather than silently accepting raw org ids. Tests wire a slug map.
    */
-  orgResolver?: StoreSlugResolver;
+  orgResolver: StoreSlugResolver;
   /** Shared cursor codec; absent resolves the env-configured codec lazily (only when a cursor is sent). */
   cursorCodec?: CursorCodec;
 }
@@ -714,8 +716,16 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
     // filter, or keep in the summary. Every platform credential id is opaque here.
     const credentials = await service.listCredentials({ scope: "org", orgId: target.orgId });
     const byokCredentialIds = new Set(credentials.map((credential) => credential.id));
-    if (query.credentialId && !byokCredentialIds.has(query.credentialId)) {
-      // Never echo the supplied value: a platform credential id must not be confirmable here.
+    // `credentialId`/`providerId` name Postgres uuid columns: a non-UUID filter is a 400, never a
+    // 22P02 → 500 (and the BYOK set contains real ids only). Never echo the supplied value: a
+    // platform credential id must not be confirmable here.
+    if (query.providerId && !isUuidText(query.providerId)) {
+      throw new ValidationError("providerId", "providerId must be a UUID");
+    }
+    if (
+      query.credentialId &&
+      (!isUuidText(query.credentialId) || !byokCredentialIds.has(query.credentialId))
+    ) {
       throw new ValidationError(
         "credentialId",
         "credentialId must name one of this organization's own BYOK credentials",
@@ -724,9 +734,15 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
 
     const from = query.from ? new Date(query.from) : undefined;
     const to = query.to ? new Date(query.to) : undefined;
+    // Resolve ONE clock instant and ONE effective month for this request. The period is then part
+    // of the filters, the cursor fingerprint, the page read and the summary — a cursor minted in
+    // month M is refused in M+1 (`INVALID_CURSOR`) instead of silently re-scoping to the new month,
+    // and page + summary always describe the same month.
+    const current = service.now();
+    const effectivePeriod = resolveUsagePeriod({ period: query.period, from, to }, current);
     const filters = {
       orgId: target.orgId,
-      ...(query.period ? { period: query.period } : {}),
+      ...(effectivePeriod ? { period: effectivePeriod } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
       ...(userId ? { userId } : {}),
@@ -738,7 +754,7 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
     const fingerprint = llmUsageFingerprint({
       orgId: target.orgId,
       scope,
-      ...(query.period ? { period: query.period } : {}),
+      ...(effectivePeriod ? { period: effectivePeriod } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
       ...(userId ? { userId } : {}),
@@ -763,8 +779,12 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
       position = request.position === null ? null : assertLlmUsageCursorPosition(request.position);
     }
     const [page, summary] = await Promise.all([
-      service.listUsagePage(filters, { limit, position }, { codec: codec(), fingerprint }),
-      service.getUsageSummary(filters),
+      service.listUsagePage(
+        { ...filters, now: current },
+        { limit, position },
+        { codec: codec(), fingerprint },
+      ),
+      service.getUsageSummary({ ...filters, now: current }),
     ]);
     const projected = projectOrgUsagePage(
       { items: page.items, nextCursor: page.nextCursor, summary },

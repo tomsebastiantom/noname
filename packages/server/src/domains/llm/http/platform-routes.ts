@@ -31,12 +31,14 @@ import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { parseBody, parseQuery } from "../../../platform/parse-body";
+import { isUuidText } from "../ids";
 import type { LlmService } from "../service";
 import {
   assertLlmUsageCursorPosition,
   LLM_USAGE_CURSOR_KIND,
   type LlmUsageCursorPosition,
   llmUsageFingerprint,
+  resolveUsagePeriod,
 } from "../usage";
 import { type LlmAuditEvent, type LlmAuditSink, writeLlmAudit } from "./audit";
 import { readOptionalJson } from "./body";
@@ -47,8 +49,10 @@ export interface LlmPlatformRouteDeps {
   audit: LlmAuditSink;
   /**
    * Tenant-directory existence check for `:orgId` segments and the usage `orgId`: true only for a
-   * known, non-deleted, non-platform org. Unknown/deleted orgs answer 404 with no write and no audit
-   * row. Required: a wiring that forgets it fails to compile instead of accepting any id.
+   * **selectable** org — known, `status:"active"`, `provisioningState:"ready"`, not excluded, not
+   * the platform org (the directory's selectability rule). Unknown/deleted/suspended/offboarding/
+   * not-ready/excluded/platform-org ids answer 404 with no write and no audit row. Required: a
+   * wiring that forgets it fails to compile instead of accepting any id.
    */
   orgExists: (orgId: string) => Promise<boolean>;
   /** Shared cursor codec; absent resolves the env-configured codec lazily (only when a cursor is sent). */
@@ -66,8 +70,9 @@ export interface LlmPlatformRouteDeps {
  * the wire.
  *
  * Every per-org route validates the org against the tenant directory (`orgExists`) before reading
- * or writing: unknown/deleted/platform-org ids are a 404 with no write and no audit row. Platform
- * usage keeps full fidelity (real credential ids, including BYOK) — that is also the platform's
+ * or writing: unknown/deleted/suspended/offboarding/not-ready/excluded/platform-org ids are a 404
+ * with no write and no audit row (the directory's selectability rule). Platform usage keeps full
+ * fidelity (real credential ids, including BYOK) — that is also the platform's
  * audited visibility into a tenant's BYOK spend (RFC §4/§8). A direct platform-side BYOK
  * list/rotate/disable support surface is deferred for phase 1 (see docs/progress/L2.md).
  */
@@ -76,7 +81,7 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
   const routes = new Hono();
   const codec = (): CursorCodec => deps.cursorCodec ?? lazyCursorCodecFromEnv();
 
-  /** 404 unless the target org exists in the tenant directory (not deleted, not the platform org). */
+  /** 404 unless the target org is selectable in the tenant directory. */
   async function requireKnownOrg(c: Context, orgId: string): Promise<Response | null> {
     if (await deps.orgExists(orgId)) return null;
     return notFound(c);
@@ -631,14 +636,27 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
       );
     }
     const query = parsed.data;
+    // Usage filters name Postgres uuid columns: a non-UUID filter is a 400 (never a 22P02 → 500).
+    // The value is not echoed. (The adapter enforces the same rule for direct service callers.)
+    for (const field of ["credentialId", "providerId"] as const) {
+      const value = query[field];
+      if (value !== undefined && !isUuidText(value)) {
+        throw new ValidationError(field, `${field} must be a UUID`);
+      }
+    }
     const unknown = await requireKnownOrg(c, query.orgId);
     if (unknown) return unknown;
 
     const from = query.from ? new Date(query.from) : undefined;
     const to = query.to ? new Date(query.to) : undefined;
+    // ONE clock instant + ONE effective month per request, part of the filters and the cursor
+    // binding: a cursor minted in month M is refused in M+1 instead of re-scoping, and page +
+    // summary always describe the same month.
+    const current = service.now();
+    const effectivePeriod = resolveUsagePeriod({ period: query.period, from, to }, current);
     const filters = {
       orgId: query.orgId,
-      ...(query.period ? { period: query.period } : {}),
+      ...(effectivePeriod ? { period: effectivePeriod } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
       ...(query.userId ? { userId: query.userId } : {}),
@@ -649,7 +667,7 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
     };
     const fingerprint = llmUsageFingerprint({
       orgId: query.orgId,
-      ...(query.period ? { period: query.period } : {}),
+      ...(effectivePeriod ? { period: effectivePeriod } : {}),
       ...(from ? { from } : {}),
       ...(to ? { to } : {}),
       ...(query.userId ? { userId: query.userId } : {}),
@@ -672,8 +690,12 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
       position = request.position === null ? null : assertLlmUsageCursorPosition(request.position);
     }
     const [page, summary] = await Promise.all([
-      service.listUsagePage(filters, { limit, position }, { codec: codec(), fingerprint }),
-      service.getUsageSummary(filters),
+      service.listUsagePage(
+        { ...filters, now: current },
+        { limit, position },
+        { codec: codec(), fingerprint },
+      ),
+      service.getUsageSummary({ ...filters, now: current }),
     ]);
     return ok(
       c,

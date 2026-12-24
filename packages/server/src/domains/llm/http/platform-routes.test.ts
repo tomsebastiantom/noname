@@ -18,7 +18,8 @@ import {
 const OPERATOR = "operator-1";
 const SECRET = "sk-platform-super-secret-9876";
 const ROTATED_SECRET = "sk-platform-rotated-0000";
-const BYOK_CREDENTIAL_ID = "cred-byok-1";
+/** Real credential ids are UUIDs (Postgres `uuid` columns); scope-isolation tests seed this one. */
+const BYOK_CREDENTIAL_ID = "33333333-3333-4333-8333-333333333333";
 
 const authState = vi.hoisted(() => ({
   operator: null as null | {
@@ -934,7 +935,7 @@ describe("platform LLM routes — policy and per-org overrides", () => {
 });
 
 describe("platform LLM routes — usage", () => {
-  const PLATFORM_CREDENTIAL = "cred-plat-SECRET";
+  const PLATFORM_CREDENTIAL = "44444444-4444-4444-8444-444444444444";
   const usageSeed = {
     credentials: [
       credential({
@@ -1073,12 +1074,112 @@ describe("platform LLM routes — usage", () => {
       ["?orgId=org-1&offset=1", "VALIDATION_ERROR"],
       ["?orgId=org-1&period=bad", "VALIDATION_ERROR"],
       ["?orgId=org-1&notAFilter=x", "VALIDATION_ERROR"],
+      ["?orgId=org-1&credentialId=not-a-uuid", "VALIDATION_ERROR"],
+      ["?orgId=org-1&providerId=prov-platform", "VALIDATION_ERROR"],
     ] as const) {
       const res = await call(h, "GET", `/usage${suffix}`);
       expect(res.status, suffix).toBe(400);
       expect((await readJson(res)).code, suffix).toBe(expectedCode);
     }
     expect(h.auditEvents).toEqual([]);
+  });
+
+  it("resolves ONE effective month per request and refuses a previous-month cursor", async () => {
+    const december = createPlatformHarness({
+      seed: usageSeed,
+      now: new Date("2026-12-15T12:00:00.000Z"),
+    });
+    const decAll = (await readJson(await call(december, "GET", `/usage?orgId=${ORG_ONE}`))).data;
+    expect(decAll.summary.period).toBe("2026-12");
+    expect(decAll.items.map((row: { id: string }) => row.id)).toEqual([
+      "usage-byok",
+      "usage-platform",
+    ]);
+    const decFirst = (
+      await readJson(await call(december, "GET", `/usage?orgId=${ORG_ONE}&limit=1`))
+    ).data;
+    expect(decFirst.items.map((row: { id: string }) => row.id)).toEqual(["usage-byok"]);
+    const decemberCursor = decFirst.nextCursor as string;
+
+    const january = createPlatformHarness({
+      seed: usageSeed,
+      now: new Date("2027-01-15T12:00:00.000Z"),
+    });
+    const janDefault = (await readJson(await call(january, "GET", `/usage?orgId=${ORG_ONE}`))).data;
+    expect(janDefault.summary.period).toBe("2027-01");
+    expect(janDefault.items).toEqual([]);
+
+    const replayed = await call(
+      january,
+      "GET",
+      `/usage?orgId=${ORG_ONE}&limit=1&cursor=${encodeURIComponent(decemberCursor)}`,
+    );
+    expect(replayed.status).toBe(400);
+    const replayedBody = await readJson(replayed);
+    expect(replayedBody.code).toBe("INVALID_CURSOR");
+    expect(replayedBody.details).toMatchObject({ reason: "wrong_query" });
+
+    // Explicit January period for December rows is empty; explicit December period accepts the cursor.
+    const explicitJan = (
+      await readJson(await call(january, "GET", `/usage?orgId=${ORG_ONE}&period=2027-01`))
+    ).data;
+    expect(explicitJan.items).toEqual([]);
+    expect(explicitJan.summary.period).toBe("2027-01");
+    const continued = await call(
+      january,
+      "GET",
+      `/usage?orgId=${ORG_ONE}&period=2026-12&limit=1&cursor=${encodeURIComponent(decemberCursor)}`,
+    );
+    expect(continued.status).toBe(200);
+    const continuedBody = await readJson(continued);
+    expect(continuedBody.data.items.map((row: { id: string }) => row.id)).toEqual([
+      "usage-platform",
+    ]);
+    expect(continuedBody.data.summary.period).toBe("2026-12");
+  });
+
+  it("validates UUID filter shapes and accepts real-id credentialId/providerId filters", async () => {
+    const PROVIDER_UUID = "55555555-5555-4555-8555-555555555555";
+    const h = createPlatformHarness({
+      seed: {
+        credentials: [credential({ id: PLATFORM_CREDENTIAL, providerId: "prov-platform" })],
+        usage: [
+          usageRow({
+            id: "usage-filter",
+            orgId: ORG_ONE,
+            userId: "user-1",
+            model: "gpt-a",
+            providerId: PROVIDER_UUID,
+            credentialId: PLATFORM_CREDENTIAL,
+            funding: "platform",
+            createdAt: new Date("2026-12-11T00:00:00.000Z"),
+          }),
+        ],
+      },
+    });
+    const byCredential = await call(
+      h,
+      "GET",
+      `/usage?orgId=${ORG_ONE}&credentialId=${PLATFORM_CREDENTIAL}`,
+    );
+    expect(byCredential.status).toBe(200);
+    expect((await readJson(byCredential)).data.items.map((row: { id: string }) => row.id)).toEqual([
+      "usage-filter",
+    ]);
+    const byProvider = await call(h, "GET", `/usage?orgId=${ORG_ONE}&providerId=${PROVIDER_UUID}`);
+    expect(byProvider.status).toBe(200);
+    expect((await readJson(byProvider)).data.items.map((row: { id: string }) => row.id)).toEqual([
+      "usage-filter",
+    ]);
+    for (const query of [
+      "credentialId=cred-plat-SECRET",
+      "credentialId=not-a-uuid",
+      "providerId=prov-platform",
+    ]) {
+      const res = await call(h, "GET", `/usage?orgId=${ORG_ONE}&${query}`);
+      expect(res.status, query).toBe(400);
+      expect((await readJson(res)).code, query).toBe("VALIDATION_ERROR");
+    }
   });
 });
 

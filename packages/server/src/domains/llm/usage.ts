@@ -89,6 +89,32 @@ export function usagePeriodOf(date: Date): string {
   return `${year}-${month}`;
 }
 
+/**
+ * The effective month filter of a usage query at one instant: an explicit `period` wins; a
+ * `from`/`to` range is an instant range with **no** month filter; otherwise the current UTC month
+ * at `now`. The HTTP layer resolves this **once** per request (from the service clock) and passes
+ * the resulting period into the filters, the cursor fingerprint, the page read and the summary, so
+ * a cursor from month M cannot be replayed in M+1 and page/summary always describe the same month.
+ */
+export function resolveUsagePeriod(
+  input: { period?: string; from?: Date; to?: Date },
+  now: Date,
+): string | undefined {
+  if (input.period !== undefined) return input.period;
+  if (input.from !== undefined || input.to !== undefined) return undefined;
+  return usagePeriodOf(now);
+}
+
+/**
+ * UTC microsecond cursor literal for a `Date`, matching the Postgres cursor projection
+ * `to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`. The in-memory store
+ * emits the same shape and compares by parsed instant, so both adapters round-trip one cursor form.
+ */
+export function usageCursorLiteral(at: Date): string {
+  // Date carries millisecond precision; pad the remaining three microsecond digits with zeros.
+  return `${at.toISOString().slice(0, -1)}000Z`;
+}
+
 export function isValidPeriod(period: string): boolean {
   if (!PERIOD_PATTERN.test(period)) return false;
   const month = Number(period.slice(5, 7));
@@ -364,10 +390,10 @@ export interface LlmUsageListInput {
  */
 function listFilterFor(input: LlmUsageListInput): LlmUsageFilter {
   const now = input.now ?? new Date();
-  if (input.period !== undefined && !isValidPeriod(input.period)) {
+  const periodFilter = resolveUsagePeriod(input, now);
+  if (periodFilter !== undefined && !isValidPeriod(periodFilter)) {
     throw llmError("LLM_INVALID_SELECTION", "usage period must be YYYY-MM", { field: "period" });
   }
-  const periodFilter = input.period ?? (input.from || input.to ? undefined : usagePeriodOf(now));
   return filterFor({
     orgId: input.orgId,
     ...(periodFilter ? { period: periodFilter } : {}),

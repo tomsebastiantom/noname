@@ -1000,6 +1000,7 @@ describe("policy setters validate against the catalogue and the effective set", 
       credentials: [
         credential({ id: "cred-plat", providerId: "prov-openai" }),
         byokCredential({ id: "cred-byok-openai", providerId: "prov-openai" }),
+        byokCredential({ id: "cred-byok-openai-2", providerId: "prov-openai" }),
         byokCredential({ id: "cred-byok-org", providerId: "prov-org" }),
       ],
     });
@@ -1077,7 +1078,7 @@ describe("policy setters validate against the catalogue and the effective set", 
       body: {
         limits: { monthlyTokens: 2500 },
         userDefaults: { monthlyTokens: 600 },
-        defaultCredentialPerProvider: { "prov-openai": "cred-byok-org" },
+        defaultCredentialPerProvider: { "prov-openai": "cred-byok-openai-2" },
         agentTypeOverrides: { site_builder: { limits: { monthlyTokens: 900 } } },
         channelOverrides: { worker: { limits: { runTokens: 25 } } },
       },
@@ -1086,7 +1087,7 @@ describe("policy setters validate against the catalogue and the effective set", 
     expect(orgMerged.limits).toEqual({ monthlyTokens: 2500, runTokens: 400 });
     expect(orgMerged.userDefaults).toEqual({ monthlyTokens: 600, concurrency: 3 });
     expect(orgMerged.defaultCredentialPerProvider).toEqual({
-      "prov-openai": "cred-byok-org",
+      "prov-openai": "cred-byok-openai-2",
       "prov-org": "cred-byok-org",
     });
     expect(orgMerged.agentTypeOverrides.site_builder).toEqual({
@@ -1094,6 +1095,18 @@ describe("policy setters validate against the catalogue and the effective set", 
     });
     expect(orgMerged.agentTypeOverrides.reviewer).toEqual({ limits: { runTokens: 50 } });
     expect(orgMerged.channelOverrides.worker).toEqual({ limits: { runTokens: 25 } });
+
+    // Per-provider ownership: cred-byok-org belongs to prov-org, so mapping it as prov-openai's
+    // default is a typed 400 (the credential exists and is org-owned, but for another provider).
+    expect(
+      await codeOf(
+        service.setOrgPolicy({
+          orgId: "org-1",
+          body: { defaultCredentialPerProvider: { "prov-openai": "cred-byok-org" } },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_INVALID");
 
     const orgTrimmed = await service.setOrgPolicy({
       orgId: "org-1",
@@ -1105,7 +1118,9 @@ describe("policy setters validate against the catalogue and the effective set", 
       actorId: "user-1",
     });
     expect(orgTrimmed.limits).toEqual({ monthlyTokens: 2500 });
-    expect(orgTrimmed.defaultCredentialPerProvider).toEqual({ "prov-openai": "cred-byok-org" });
+    expect(orgTrimmed.defaultCredentialPerProvider).toEqual({
+      "prov-openai": "cred-byok-openai-2",
+    });
     expect(orgTrimmed.agentTypeOverrides.reviewer).toBeUndefined();
     expect(orgTrimmed.agentTypeOverrides.site_builder).toEqual({
       limits: { monthlyTokens: 900, runTokens: 100 },

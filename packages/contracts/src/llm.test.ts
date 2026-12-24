@@ -2,9 +2,19 @@ import { describe, expect, it } from "vitest";
 import { apiDeletedSchema } from "./envelope";
 import {
   LLM_ERROR_CODES,
+  llmAlertThresholdsSchema,
+  llmCredentialCreateInputSchema,
+  llmCredentialGovernanceInputSchema,
+  llmCredentialReasonInputSchema,
+  llmCredentialRotateInputSchema,
+  llmCredentialStatusActionSchema,
+  llmCredentialTestInputSchema,
   llmCredentialUpdateInputSchema,
   llmErrorCodeSchema,
+  llmModelAvailabilityInputSchema,
   llmModelAvailabilityPatchSchema,
+  llmModelCreateInputSchema,
+  llmModelRefSchema,
   llmOrgCredentialCreateInputSchema,
   llmOrgMemberPolicyInputSchema,
   llmOrgPolicyInputSchema,
@@ -16,6 +26,8 @@ import {
   llmPlatformPolicyInputSchema,
   llmPlatformRouteTable,
   llmPlatformUsageQuerySchema,
+  llmProviderCreateInputSchema,
+  llmProviderUpdateInputSchema,
   llmUsagePageSchema,
 } from "./llm";
 
@@ -211,6 +223,55 @@ describe("LLM HTTP contracts", () => {
         available: false,
       }).success,
     ).toBe(true);
+  });
+
+  it("rejects unknown keys on every remaining create/action input schema", () => {
+    const cases = {
+      providerCreate: {
+        schema: llmProviderCreateInputSchema,
+        valid: { name: "P", kind: "anthropic", baseUrl: null },
+      },
+      providerUpdate: { schema: llmProviderUpdateInputSchema, valid: { name: "P" } },
+      modelCreate: {
+        schema: llmModelCreateInputSchema,
+        valid: { providerId: "prov-1", modelId: "m" },
+      },
+      modelAvailability: { schema: llmModelAvailabilityInputSchema, valid: { available: true } },
+      modelAvailabilityPatch: {
+        schema: llmModelAvailabilityPatchSchema,
+        valid: { providerId: "prov-1", modelId: "m", available: true },
+      },
+      credentialCreate: {
+        schema: llmCredentialCreateInputSchema,
+        valid: { providerId: "prov-1", label: "k", apiKey: "sk-12345678" },
+      },
+      credentialRotate: {
+        schema: llmCredentialRotateInputSchema,
+        valid: { apiKey: "sk-12345678" },
+      },
+      credentialTest: { schema: llmCredentialTestInputSchema, valid: {} },
+      credentialReason: { schema: llmCredentialReasonInputSchema, valid: { reason: "why" } },
+      credentialStatus: {
+        schema: llmCredentialStatusActionSchema,
+        valid: { status: "disabled", reason: null },
+      },
+      credentialGovernance: {
+        schema: llmCredentialGovernanceInputSchema,
+        valid: { status: "disabled", funding: "platform", trial: false },
+      },
+      modelRef: { schema: llmModelRefSchema, valid: { providerId: "prov-1", modelId: "m" } },
+      alertThresholds: {
+        schema: llmAlertThresholdsSchema,
+        valid: { monthlyTokensPercent: 80 },
+      },
+    } as const;
+    for (const [name, entry] of Object.entries(cases)) {
+      expect(entry.schema.safeParse(entry.valid).success, `${name} valid`).toBe(true);
+      expect(
+        entry.schema.safeParse({ ...entry.valid, unknownField: true }).success,
+        `${name} rejects unknown key`,
+      ).toBe(false);
+    }
   });
 
   it("bounds the usage cursor queries and page envelope", () => {

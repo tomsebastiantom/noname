@@ -83,11 +83,13 @@ export const LLM_ERROR_CODES = [
 export const llmErrorCodeSchema = z.enum(LLM_ERROR_CODES);
 export type LlmErrorCode = z.infer<typeof llmErrorCodeSchema>;
 
-/** Structured model reference: a provider row id plus the provider's own model id. */
-export const llmModelRefSchema = z.object({
-  providerId: z.string().trim().min(1),
-  modelId: z.string().trim().min(1),
-});
+/** Structured model reference: a provider row id plus the provider's own model id. Strict. */
+export const llmModelRefSchema = z
+  .object({
+    providerId: z.string().trim().min(1),
+    modelId: z.string().trim().min(1),
+  })
+  .strict();
 export type LlmModelRef = z.infer<typeof llmModelRefSchema>;
 
 /** The per-run model choice (RFC §6.4): a model plus an optional explicit credential choice. */
@@ -123,10 +125,12 @@ export const llmEffectiveLimitsSchema = z.object({
 });
 export type LlmEffectiveLimits = z.infer<typeof llmEffectiveLimitsSchema>;
 
-/** Notify-only thresholds (never enforcement). `monthlyTokensPercent` is 1..100 of the monthly cap. */
-export const llmAlertThresholdsSchema = z.object({
-  monthlyTokensPercent: z.number().int().min(1).max(100).nullable().optional(),
-});
+/** Notify-only thresholds (never enforcement). `monthlyTokensPercent` is 1..100 of the monthly cap. Strict. */
+export const llmAlertThresholdsSchema = z
+  .object({
+    monthlyTokensPercent: z.number().int().min(1).max(100).nullable().optional(),
+  })
+  .strict();
 export type LlmAlertThresholds = z.infer<typeof llmAlertThresholdsSchema>;
 
 export const llmEffectiveAlertThresholdsSchema = z.object({
@@ -160,6 +164,13 @@ export const llmScopedPolicyPatchMapSchema = z.record(z.string(), llmScopedPolic
 // Providers
 // ---------------------------------------------------------------------------
 
+/**
+ * Provider row as returned on the wire. **Org-facing views project platform-owned rows**
+ * (`scope:"platform"`): `baseUrl` becomes `null`, `capabilities` becomes `{}` and `createdBy`
+ * becomes `null` (a platform base URL may be a private http proxy; capabilities/creator are
+ * platform internals). Owned (`scope:"org"`) rows and every platform-view response keep the full
+ * configuration.
+ */
 export const llmProviderDtoSchema = z.object({
   id: z.string(),
   scope: llmScopeSchema,
@@ -175,24 +186,33 @@ export const llmProviderDtoSchema = z.object({
 });
 export type LlmProviderDto = z.infer<typeof llmProviderDtoSchema>;
 
-export const llmProviderCreateInputSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  kind: llmProviderKindSchema,
-  baseUrl: z.string().trim().url().nullable().optional(),
-  capabilities: z.record(z.string(), z.unknown()).optional(),
-});
+export const llmProviderCreateInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    kind: llmProviderKindSchema,
+    baseUrl: z.string().trim().url().nullable().optional(),
+    capabilities: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
 export type LlmProviderCreateInput = z.infer<typeof llmProviderCreateInputSchema>;
 
-export const llmProviderUpdateInputSchema = z.object({
-  name: z.string().trim().min(1).max(80).optional(),
-  kind: llmProviderKindSchema.optional(),
-  baseUrl: z.string().trim().url().nullable().optional(),
-  status: llmProviderStatusSchema.optional(),
-  capabilities: z.record(z.string(), z.unknown()).optional(),
-});
+export const llmProviderUpdateInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    kind: llmProviderKindSchema.optional(),
+    baseUrl: z.string().trim().url().nullable().optional(),
+    status: llmProviderStatusSchema.optional(),
+    capabilities: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
 export type LlmProviderUpdateInput = z.infer<typeof llmProviderUpdateInputSchema>;
 
-/** What a server-side endpoint test returns: the models the provider listed (never the key). */
+/**
+ * What a server-side endpoint test returns: the models the provider listed (never the key).
+ * **Org-facing responses redact `baseUrl` to `null` when the provider is platform-owned**
+ * (the endpoint may be a private/http proxy); platform responses keep the base URL. Org-owned
+ * provider tests keep their base URL.
+ */
 export const llmProviderTestResultSchema = z.object({
   ok: z.literal(true),
   providerId: z.string(),
@@ -249,17 +269,19 @@ export const llmCredentialDtoSchema = z.object({
 });
 export type LlmCredentialDto = z.infer<typeof llmCredentialDtoSchema>;
 
-export const llmCredentialCreateInputSchema = z.object({
-  providerId: z.string().trim().min(1),
-  label: z.string().trim().min(1).max(80),
-  apiKey: z.string().trim().min(8).max(4096),
-  funding: llmFundingSchema.optional(),
-  trial: z.boolean().optional(),
-  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
-  modelAllowlist: z.array(llmModelRefSchema).nullable().optional(),
-  defaultModel: llmModelRefSchema.nullable().optional(),
-  limits: llmLimitsSchema.optional(),
-});
+export const llmCredentialCreateInputSchema = z
+  .object({
+    providerId: z.string().trim().min(1),
+    label: z.string().trim().min(1).max(80),
+    apiKey: z.string().trim().min(8).max(4096),
+    funding: llmFundingSchema.optional(),
+    trial: z.boolean().optional(),
+    expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+    modelAllowlist: z.array(llmModelRefSchema).nullable().optional(),
+    defaultModel: llmModelRefSchema.nullable().optional(),
+    limits: llmLimitsSchema.optional(),
+  })
+  .strict();
 export type LlmCredentialCreateInput = z.infer<typeof llmCredentialCreateInputSchema>;
 
 /**
@@ -303,24 +325,30 @@ export type LlmCredentialUpdateInput = z.infer<typeof llmCredentialUpdateInputSc
  * its own action. This is the L1/service-level shape; the HTTP governance route omits `status`
  * (see `llmPlatformCredentialGovernanceInputSchema`) because status has its own action route.
  */
-export const llmCredentialGovernanceInputSchema = z.object({
-  status: z.enum(["active", "disabled"]).optional(),
-  funding: llmFundingSchema.optional(),
-  trial: z.boolean().optional(),
-  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
-  disabledReason: z.string().trim().max(400).nullable().optional(),
-});
+export const llmCredentialGovernanceInputSchema = z
+  .object({
+    status: z.enum(["active", "disabled"]).optional(),
+    funding: llmFundingSchema.optional(),
+    trial: z.boolean().optional(),
+    expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+    disabledReason: z.string().trim().max(400).nullable().optional(),
+  })
+  .strict();
 export type LlmCredentialGovernanceInput = z.infer<typeof llmCredentialGovernanceInputSchema>;
 
-export const llmCredentialRotateInputSchema = z.object({
-  apiKey: z.string().trim().min(8).max(4096),
-});
+export const llmCredentialRotateInputSchema = z
+  .object({
+    apiKey: z.string().trim().min(8).max(4096),
+  })
+  .strict();
 export type LlmCredentialRotateInput = z.infer<typeof llmCredentialRotateInputSchema>;
 
 /** Test either a stored credential (no body) or a draft key before saving (`apiKey` present). */
-export const llmCredentialTestInputSchema = z.object({
-  apiKey: z.string().trim().min(8).max(4096).optional(),
-});
+export const llmCredentialTestInputSchema = z
+  .object({
+    apiKey: z.string().trim().min(8).max(4096).optional(),
+  })
+  .strict();
 export type LlmCredentialTestInput = z.infer<typeof llmCredentialTestInputSchema>;
 
 // ---------------------------------------------------------------------------
@@ -341,16 +369,20 @@ export const llmModelDtoSchema = z.object({
 });
 export type LlmModelDto = z.infer<typeof llmModelDtoSchema>;
 
-export const llmModelCreateInputSchema = z.object({
-  providerId: z.string().trim().min(1),
-  modelId: z.string().trim().min(1).max(200),
-  displayName: z.string().trim().min(1).max(200).nullable().optional(),
-});
+export const llmModelCreateInputSchema = z
+  .object({
+    providerId: z.string().trim().min(1),
+    modelId: z.string().trim().min(1).max(200),
+    displayName: z.string().trim().min(1).max(200).nullable().optional(),
+  })
+  .strict();
 export type LlmModelCreateInput = z.infer<typeof llmModelCreateInputSchema>;
 
-export const llmModelAvailabilityInputSchema = z.object({
-  available: z.boolean(),
-});
+export const llmModelAvailabilityInputSchema = z
+  .object({
+    available: z.boolean(),
+  })
+  .strict();
 export type LlmModelAvailabilityInput = z.infer<typeof llmModelAvailabilityInputSchema>;
 
 export const llmModelRefreshResultSchema = z.object({
@@ -778,16 +810,20 @@ export const llmPlatformOrgPolicyEnvelopeSchema = z.object({
 export type LlmPlatformOrgPolicyEnvelope = z.infer<typeof llmPlatformOrgPolicyEnvelopeSchema>;
 
 /** Lifecycle action body: an optional human reason recorded on the audit row and governance block. */
-export const llmCredentialReasonInputSchema = z.object({
-  reason: z.string().trim().max(400).nullable().optional(),
-});
+export const llmCredentialReasonInputSchema = z
+  .object({
+    reason: z.string().trim().max(400).nullable().optional(),
+  })
+  .strict();
 export type LlmCredentialReasonInput = z.infer<typeof llmCredentialReasonInputSchema>;
 
 /** Platform enable/disable action (revoke is its own irreversible route). */
-export const llmCredentialStatusActionSchema = z.object({
-  status: z.enum(["active", "disabled"]),
-  reason: z.string().trim().max(400).nullable().optional(),
-});
+export const llmCredentialStatusActionSchema = z
+  .object({
+    status: z.enum(["active", "disabled"]),
+    reason: z.string().trim().max(400).nullable().optional(),
+  })
+  .strict();
 export type LlmCredentialStatusAction = z.infer<typeof llmCredentialStatusActionSchema>;
 
 /**
@@ -806,11 +842,13 @@ export type LlmPlatformCredentialGovernanceInput = z.infer<
  * Model availability toggle by body, not path: a model id may contain slashes (OpenRouter
  * `openai/gpt-4o`), so it cannot be a URL segment.
  */
-export const llmModelAvailabilityPatchSchema = z.object({
-  providerId: z.string().trim().min(1),
-  modelId: z.string().trim().min(1).max(200),
-  available: z.boolean(),
-});
+export const llmModelAvailabilityPatchSchema = z
+  .object({
+    providerId: z.string().trim().min(1),
+    modelId: z.string().trim().min(1).max(200),
+    available: z.boolean(),
+  })
+  .strict();
 export type LlmModelAvailabilityPatch = z.infer<typeof llmModelAvailabilityPatchSchema>;
 
 export const llmModelListQuerySchema = z.object({
@@ -881,7 +919,9 @@ type LlmRouteDescriptor = {
  * no raw-org-id fallback in production. Every handler joins the resolved org with `assertActingOrg`.
  * Credentials/providers/models require `integrations:manage`; policy/limits require an agent-policy
  * permission; usage has an `own` scope any authenticated member may read for themselves, and org
- * usage redacts platform credential ids.
+ * usage redacts platform credential ids. Org-facing responses also project platform internals:
+ * platform provider rows report `baseUrl:null`, `capabilities:{}` and `createdBy:null`, and the
+ * endpoint-test result reports `baseUrl:null` for a platform provider (see the DTO comments above).
  */
 export const llmOrgRouteTable = {
   providers: {
@@ -1011,9 +1051,11 @@ export const llmOrgRouteTable = {
  * Every route is guarded by `requirePlatformOperator` + `platform:llm_manage` (platform-only; no
  * org role may hold it). Provider CRUD is list/create/update — a provider is retired by disabling
  * it (`status: "disabled"`), never deleted, so credential/model history stays attributable.
- * `:orgId` segments and the usage `orgId` are **org ids** (not slugs) and must resolve to a known,
- * non-deleted, non-platform org in the tenant directory; unknown/deleted orgs are a 404 with no
- * write and no audit row. Usage rows keep full fidelity (real credential ids) here.
+ * `:orgId` segments and the usage `orgId` are **org ids** (not slugs) and must resolve to a
+ * selectable org in the tenant directory — known, `status:"active"`, `provisioningState:"ready"`,
+ * not excluded, not the platform org; anything else (unknown/deleted/suspended/offboarding/
+ * not-ready/excluded/platform) is a 404 with no write and no audit row. Usage rows keep full
+ * fidelity (real credential ids) here.
  */
 export const llmPlatformRouteTable = {
   providers: {

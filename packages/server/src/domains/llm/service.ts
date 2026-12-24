@@ -322,7 +322,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     credentialId: string,
     orgId: string,
     field: string,
-  ): Promise<void> {
+  ): Promise<LlmCredentialRecord> {
     const credential = await storage.getCredential(credentialId);
     if (
       credential?.scope !== "org" ||
@@ -338,6 +338,7 @@ export function createLlmService(deps: LlmServiceDeps) {
         },
       );
     }
+    return credential;
   }
 
   function validateScopedPolicies(
@@ -1185,11 +1186,24 @@ export function createLlmService(deps: LlmServiceDeps) {
           providerId,
         });
       }
-      await assertOrgCredentialForOrg(
+      const credential = await assertOrgCredentialForOrg(
         credentialId,
         input.orgId,
         `defaultCredentialPerProvider.${providerId}`,
       );
+      // A per-provider default must belong to that provider: an org credential for provider B
+      // cannot be configured as provider A's default (L1 review round 2 finding 6).
+      if (credential.providerId !== providerId) {
+        throw llmError(
+          "LLM_CREDENTIAL_INVALID",
+          "The default credential does not belong to the provider it is configured for",
+          {
+            field: `defaultCredentialPerProvider.${providerId}`,
+            providerId,
+            credentialId,
+          },
+        );
+      }
     }
     for (const [scopeKey, scopes] of [
       ["agentTypeOverrides", write.agentTypeOverrides],
@@ -1223,6 +1237,12 @@ export function createLlmService(deps: LlmServiceDeps) {
     // Scoped overrides are validated against the effective set for **that scope** (not only the
     // catalogue/own allowlist): an agent-type or channel default must be selectable under the
     // funding path, org allowlist and scope layers that will evaluate it.
+    //
+    // NOTE: this re-validates **every merged** scope on every PATCH, not only the scopes supplied in
+    // the body — a patch that narrows the org allowlist/defaults can therefore be rejected because
+    // an existing agent-type/channel override would become invalid. That all-or-nothing rule keeps
+    // the stored policy runnable; the UI must send a coherent full form (or first adjust/remove the
+    // affected scopes). Recorded for L4 in docs/progress/L2.md.
     for (const [key, scope] of Object.entries(write.agentTypeOverrides)) {
       if (!scope.defaultModel) continue;
       await assertDefaultInEffectiveSet(
@@ -1378,8 +1398,9 @@ export function createLlmService(deps: LlmServiceDeps) {
     model?: string;
     from?: Date;
     to?: Date;
+    now?: Date;
   }): Promise<LlmUsageSummaryDto> {
-    return summarizeUsage(storage, { ...input, now: now() });
+    return summarizeUsage(storage, { ...input, now: input.now ?? now() });
   }
 
   async function listUsage(input: {
@@ -1407,10 +1428,12 @@ export function createLlmService(deps: LlmServiceDeps) {
     page: { limit: number; position: LlmUsageCursorPosition | null },
     options: { codec: CursorCodec; fingerprint: string },
   ): Promise<CursorPage<LlmUsageRowDto>> {
-    return listUsagePageRows(storage, { ...input, now: now() }, page, options);
+    return listUsagePageRows(storage, { ...input, now: input.now ?? now() }, page, options);
   }
 
   return {
+    /** The service clock (injected in tests); the HTTP usage handler resolves its period once from it. */
+    now: () => now(),
     // providers
     listProviders,
     createProvider,

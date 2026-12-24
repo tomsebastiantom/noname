@@ -12,6 +12,8 @@ import {
   type LlmUsageCursorPosition,
   listUsagePage,
   llmUsageFingerprint,
+  resolveUsagePeriod,
+  usageCursorLiteral,
 } from "./usage";
 
 /**
@@ -337,10 +339,79 @@ describe("usage keyset pagination (domain layer)", () => {
       "2026-12-12T00:00:00.123456",
       "usage-1",
     ]);
+    expect(assertLlmUsageCursorPosition(["2026-12-12T00:00:00.123000Z", "usage-1"])).toEqual([
+      "2026-12-12T00:00:00.123000Z",
+      "usage-1",
+    ]);
     expect(assertLlmUsageCursorPosition(["2026-12-12T00:00:00.000Z", "usage-1"])).toEqual([
       "2026-12-12T00:00:00.000Z",
       "usage-1",
     ]);
+  });
+
+  it("resolves ONE effective period per query: explicit period, none for a range, else now's UTC month", () => {
+    const now = new Date("2026-12-15T12:00:00.000Z");
+    expect(resolveUsagePeriod({}, now)).toBe("2026-12");
+    expect(resolveUsagePeriod({ period: "2026-11" }, now)).toBe("2026-11");
+    expect(resolveUsagePeriod({ from: new Date("2026-11-01T00:00:00.000Z") }, now)).toBeUndefined();
+    expect(resolveUsagePeriod({ to: new Date("2026-11-30T00:00:00.000Z") }, now)).toBeUndefined();
+    expect(
+      resolveUsagePeriod(
+        { from: new Date("2026-11-01T00:00:00.000Z"), to: new Date("2026-12-01T00:00:00.000Z") },
+        now,
+      ),
+    ).toBeUndefined();
+    // A month boundary changes the default period (the HTTP layer passes this into filters + cursor).
+    expect(resolveUsagePeriod({}, new Date("2027-01-01T00:00:00.000Z"))).toBe("2027-01");
+    // The cursor literal is a UTC microsecond literal regardless of the instant's ms precision.
+    expect(usageCursorLiteral(new Date("2026-12-12T00:00:00.000Z"))).toBe(
+      "2026-12-12T00:00:00.000000Z",
+    );
+  });
+
+  it("listUsagePage reads the month from the supplied now when no period is given", async () => {
+    const storage = createMemoryLlmStorage({
+      usage: [
+        usageRow({
+          id: "usage-dec",
+          orgId: "org-1",
+          model: "gpt-a",
+          period: "2026-12",
+          createdAt: new Date("2026-12-12T00:00:00.000Z"),
+        }),
+        usageRow({
+          id: "usage-jan",
+          orgId: "org-1",
+          model: "gpt-a",
+          period: "2027-01",
+          createdAt: new Date("2027-01-02T00:00:00.000Z"),
+        }),
+      ],
+    });
+    const january = await listUsagePage(
+      storage,
+      { orgId: "org-1", now: new Date("2027-01-15T00:00:00.000Z") },
+      { limit: 10, position: null },
+      {
+        codec: CODEC,
+        fingerprint: llmUsageFingerprint({ orgId: "org-1", period: "2027-01" }),
+      },
+    );
+    expect(january.items.map((row) => row.id)).toEqual(["usage-jan"]);
+    const december = await listUsagePage(
+      storage,
+      {
+        orgId: "org-1",
+        period: "2026-12",
+        now: new Date("2027-01-15T00:00:00.000Z"),
+      },
+      { limit: 10, position: null },
+      {
+        codec: CODEC,
+        fingerprint: llmUsageFingerprint({ orgId: "org-1", period: "2026-12" }),
+      },
+    );
+    expect(december.items.map((row) => row.id)).toEqual(["usage-dec"]);
   });
 
   it("memory store returns at most limit+1 rows and respects the keyset", async () => {
@@ -350,6 +421,10 @@ describe("usage keyset pagination (domain layer)", () => {
       { limit: 2, after: { at: "2026-12-12T00:00:00.000Z", id: "usage-3" } },
     );
     expect(rows.map((row) => row.id)).toEqual(["usage-2", "usage-1"]);
-    expect(rows.every((row) => typeof row.cursorCreatedAt === "string")).toBe(true);
+    expect(
+      rows.every((row) =>
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(row.cursorCreatedAt),
+      ),
+    ).toBe(true);
   });
 });

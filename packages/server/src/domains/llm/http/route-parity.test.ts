@@ -1,6 +1,8 @@
+import type { PermissionKey } from "@noname/auth";
 import { llmOrgRouteTable, llmPath, llmPlatformRouteTable } from "@noname/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  ADMIN_USER,
   createOrgHarness,
   createPlatformHarness,
   ORG_ONE,
@@ -8,17 +10,42 @@ import {
 } from "./test-harness.test-helper";
 
 /**
- * Route-table ↔ router parity guard (review round 1 finding 7).
+ * Route-table ↔ router parity guard (review round 1 finding 7; round 2 finding 3).
  *
  * The contract tables are the client's single source of truth, so the mounted Hono routers must be
  * exactly the table — no table entry without a handler, no handler missing from the table. Both
- * directions are asserted, and each table entry is called to prove it reaches a JSON responder
- * (a route absent from the router answers Hono's plain-text `404 Not Found`; a matched route that
- * fails authorization/validation answers a JSON error envelope).
- *
- * These harnesses do not mock auth: an unauthenticated org request answers 401 JSON, and a
- * platform request without a configured operator answers 503/403 JSON — both prove the route exists.
+ * directions are asserted, and each table entry is called as an **authorised operator/admin** to
+ * prove it reaches its handler: a matched route answers a JSON envelope (success or a
+ * validation/not-found error), while a missing path/method answers Hono's plain-text `404 Not Found`.
  */
+
+const authState = vi.hoisted(() => ({
+  actor: {
+    type: "human" as const,
+    userId: "admin-1",
+    permissions: [
+      "integrations:manage",
+      "agent:manage",
+      "auth:manage",
+      "content:draft_write",
+    ] as PermissionKey[],
+    verticalPermissions: [] as string[],
+    userToken: "user-token",
+  },
+  operator: {
+    userId: "operator-1",
+    roles: ["platform_operator"],
+    // Literal strings: `vi.hoisted` runs before imported bindings are initialised.
+    permissions: ["platform:llm_manage", "platform:audit_read"] as PermissionKey[],
+  },
+}));
+
+vi.mock("../../auth/http/middleware", () => ({
+  requireAuthenticatedActor: vi.fn(async () => authState.actor),
+  requirePlatformOperator: vi.fn(async () => authState.operator),
+  requireHumanPermission: vi.fn(async () => authState.actor),
+  requirePermission: vi.fn(async () => authState.actor),
+}));
 
 type TableCall = { key: string; method: string; path: string; body?: string };
 
@@ -65,25 +92,23 @@ function platformCalls(): TableCall[] {
   }));
 }
 
-async function assertNotPlainText404(response: Response, label: string): Promise<void> {
-  // An unmounted method/path answers Hono's plain-text 404; a matched route always answers JSON
-  // (success envelope or a JSON error envelope from auth/validation/not-found helpers).
+/** A matched route always answers a JSON envelope; an absent route/method answers plain-text 404. */
+async function assertReachedHandler(response: Response, label: string): Promise<void> {
   const contentType = response.headers.get("content-type") ?? "";
+  expect(contentType, `${label}: expected a JSON response from a matched handler`).toContain(
+    "application/json",
+  );
   if (response.status === 404) {
-    expect(
-      contentType,
-      `${label}: 404 must be the JSON notFound helper, not an absent route`,
-    ).toContain("application/json");
     const body = await readJson(response);
-    expect(body, label).toHaveProperty("code");
-  } else {
-    // Auth/guard refusals (401/403/503) are still JSON from a matched handler.
-    expect(contentType, label).toContain("application/json");
+    expect(
+      body,
+      `${label}: 404 must be the JSON notFound helper, not an absent route`,
+    ).toHaveProperty("code");
   }
 }
 
 describe("LLM route tables ↔ mounted routers", () => {
-  it("mounts exactly the 23 org-table routes (AND no extra route) under /api/integrations", async () => {
+  it("mounts exactly the 23 org-table routes (and no extra route) under /api/integrations", async () => {
     const expected = Object.values(llmOrgRouteTable)
       .map((route) => `${route.method} ${route.path}`)
       .sort();
@@ -99,11 +124,11 @@ describe("LLM route tables ↔ mounted routers", () => {
           ? { headers: { "content-type": "application/json" }, body: call.body }
           : {}),
       });
-      await assertNotPlainText404(res, `org ${call.key} ${call.method} ${call.path}`);
+      await assertReachedHandler(res, `org ${call.key} ${call.method} ${call.path}`);
     }
   });
 
-  it("mounts exactly the 23 platform-table routes (AND no extra route) under /api/platform/llm", async () => {
+  it("mounts exactly the 23 platform-table routes (and no extra route) under /api/platform/llm", async () => {
     const expected = Object.values(llmPlatformRouteTable)
       .map((route) => `${route.method} ${route.path}`)
       .sort();
@@ -119,7 +144,7 @@ describe("LLM route tables ↔ mounted routers", () => {
           ? { headers: { "content-type": "application/json" }, body: call.body }
           : {}),
       });
-      await assertNotPlainText404(res, `platform ${call.key} ${call.method} ${call.path}`);
+      await assertReachedHandler(res, `platform ${call.key} ${call.method} ${call.path}`);
     }
   });
 
@@ -135,14 +160,40 @@ describe("LLM route tables ↔ mounted routers", () => {
     });
     expect(wrongMethod.status).toBe(404);
     expect(wrongMethod.headers.get("content-type") ?? "").not.toContain("application/json");
+    expect(ADMIN_USER).toBe("admin-1");
   });
 
-  it("returns a JSON 404 (not the absent-route text) for an unknown platform org id", async () => {
-    // A known operator reaches the org-existence check, which answers through `notFound(c)`.
+  it("reaches the org-existence check as an authorised platform operator: unknown org → 404 NOT_FOUND, no write/audit", async () => {
+    // The operator guard passes; the directory answers "unknown" for every org, so every per-org
+    // route must answer the JSON notFound helper before touching the service or the audit sink.
     const h = createPlatformHarness({ orgExists: async () => false });
-    // Without auth the platform guard answers first (JSON 503/403); either way the route exists.
-    const res = await h.app.request("/api/platform/llm/orgs/org-unknown/policy");
-    expect(res.status).not.toBe(200);
-    expect(res.headers.get("content-type") ?? "").toContain("application/json");
+    for (const [method, path, body] of [
+      ["GET", "/api/platform/llm/orgs/org-unknown/policy", undefined],
+      ["PUT", "/api/platform/llm/orgs/org-unknown/policy", { enabled: true }],
+      ["DELETE", "/api/platform/llm/orgs/org-unknown/policy", undefined],
+      ["GET", "/api/platform/llm/orgs/org-unknown/effective-policy", undefined],
+      ["GET", "/api/platform/llm/usage?orgId=org-unknown", undefined],
+    ] as const) {
+      const res = await h.app.request(path, {
+        method,
+        ...(body !== undefined
+          ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }
+          : {}),
+      });
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(res.headers.get("content-type") ?? "").toContain("application/json");
+      const payload = await readJson(res);
+      expect(payload.code, `${method} ${path}`).toBe("NOT_FOUND");
+      expect(payload, `${method} ${path}`).not.toHaveProperty("data");
+      expect(payload, `${method} ${path}`).not.toHaveProperty("deleted");
+    }
+    expect(h.storage.state.platformOrgPolicies.size).toBe(0);
+    expect(h.auditEvents).toEqual([]);
+
+    // Control: the same operator + a selectable org reaches the handler (empty override, 200).
+    const allowed = createPlatformHarness();
+    const ok = await allowed.app.request(`/api/platform/llm/orgs/${ORG_ONE}/policy`);
+    expect(ok.status).toBe(200);
+    expect((await readJson(ok)).data).toEqual({ policy: null });
   });
 });

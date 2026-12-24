@@ -27,6 +27,7 @@ import type {
   LlmUsagePageRow,
   LlmUsageSum,
 } from "../ports";
+import { usageCursorLiteral } from "../usage";
 
 /**
  * In-memory `LlmStoragePort` + record builders for the `llm` domain tests.
@@ -526,7 +527,7 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
       });
       return ordered
         .slice(0, page.limit + 1)
-        .map((entry) => ({ ...entry, cursorCreatedAt: entry.createdAt.toISOString() }));
+        .map((entry) => ({ ...entry, cursorCreatedAt: usageCursorLiteral(entry.createdAt) }));
     },
     async sumUsage(filter): Promise<LlmUsageSum> {
       const rows = usageMatches(filter);

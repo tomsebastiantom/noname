@@ -20,11 +20,16 @@ import type { LlmEffectivePolicy } from "./policy";
  * - `validateDefaultModelForPolicy`: a saved default is validated against the path(s) that will
  *   actually evaluate it (BYOK when the org has BYOK, platform otherwise; platform is also accepted
  *   when `allowPlatformFallback` lets an invalid BYOK default fall back, or when platform is forced).
- * - `mergeField`/`mergeNullable`/`mergeLimits`/`mergeLimitsMap`/`mergeScopedMap`/`mergeStringRecord`:
- *   PATCH-like merge — an omitted input field keeps the stored value; explicit `null` clears;
- *   supplied arrays/scalars replace. Nested limits objects, per-user limit maps, scoped-policy maps
- *   (agent type / channel) and per-provider default maps merge **field/entry-wise**, so a patch
- *   never drops sibling caps/defaults that it did not mention (review round 1 finding 8).
+ * - `mergeNullable`/`mergeLimits`/`mergeLimitsMap`/`mergeScopedMap`/`mergeStringRecord`: PATCH-like
+ *   merge of **stored policy input** — an omitted field keeps the stored value; explicit `null`
+ *   clears/removes; supplied arrays/scalars replace. Nested limits objects, per-user limit maps,
+ *   scoped-policy maps (agent type / channel) and per-provider default maps merge
+ *   **field/entry-wise**, so a patch never drops sibling caps/defaults it did not mention.
+ *
+ * Note: `policy.ts` keeps its own `mergeLimits(base, overlay)` for **effective-cap resolution** —
+ * there an override's `null` falls back to the base (non-null overlay wins), whereas these PATCH
+ * helpers treat an explicit `null` as "clear this stored value". The two semantics are deliberately
+ * different; do not share one helper between them without deciding null behaviour at the call site.
  */
 
 const LIMIT_DIMENSIONS = ["monthlyTokens", "runTokens", "ratePerMinute", "concurrency"] as const;
@@ -36,16 +41,6 @@ export function normalizeLimitsInput(input: LlmLimits | undefined | null): LlmLi
     const value = input[dimension];
     if (value !== null && value !== undefined) result[dimension] = value;
   }
-  return result;
-}
-
-export function normalizeLimitsMap(
-  input: Record<string, LlmLimits> | undefined,
-): Record<string, LlmLimits> {
-  if (!input) return {};
-  const result: Record<string, LlmLimits> = {};
-  for (const [userId, limits] of Object.entries(input))
-    result[userId] = normalizeLimitsInput(limits);
   return result;
 }
 
@@ -72,11 +67,6 @@ function normalizeScopedPolicy(scope: LlmScopedPolicy): LlmScopedPolicy {
 /** Omitted → keep the stored value; `null` → clear; supplied → replace. */
 export function mergeNullable<T>(incoming: T | null | undefined, existing: T | null): T | null {
   return incoming === undefined ? existing : incoming;
-}
-
-/** Omitted → keep the stored value; supplied → replace; no stored value → fallback. */
-export function mergeField<T>(incoming: T | undefined, existing: T | undefined, fallback: T): T {
-  return incoming === undefined ? (existing ?? fallback) : incoming;
 }
 
 /**

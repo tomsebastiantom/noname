@@ -207,8 +207,10 @@ export {
   llmUsageFingerprint,
   monthlyUsageByScope,
   recordUsage,
+  resolveUsagePeriod,
   summarizeUsage,
   tokensFromProviderUsage,
+  usageCursorLiteral,
   usagePeriodOf,
 } from "./usage";
 export { validateDefaultModelForPolicy } from "./validation";

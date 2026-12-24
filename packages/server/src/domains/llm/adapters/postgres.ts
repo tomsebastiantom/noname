@@ -24,6 +24,8 @@ import type {
   PlatformPolicyRecord,
 } from "../entity";
 import { PLATFORM_POLICY_ID } from "../entity";
+import { llmError } from "../errors";
+import { isUuidText } from "../ids";
 import type {
   FetchedModelInput,
   LlmCredentialFilter,
@@ -271,6 +273,7 @@ function usageOf(row: typeof llmUsage.$inferSelect): LlmUsageRecord {
 }
 
 function usageConditions(filter: LlmUsageFilter) {
+  assertUsageUuidFilters(filter);
   const conditions = [eq(llmUsage.orgId, filter.orgId)];
   if (filter.period) conditions.push(eq(llmUsage.period, filter.period));
   if (filter.from) conditions.push(gte(llmUsage.createdAt, filter.from));
@@ -281,6 +284,27 @@ function usageConditions(filter: LlmUsageFilter) {
   if (filter.funding) conditions.push(eq(llmUsage.funding, filter.funding));
   if (filter.model) conditions.push(eq(llmUsage.model, filter.model));
   return conditions;
+}
+
+/**
+ * Usage filters name Postgres `uuid` columns (`credential_id`, `provider_id`). A non-UUID filter
+ * value cannot match a row and would raise SQLSTATE 22P02 on the wire; answer a typed 400
+ * (`LLM_INVALID_SELECTION`) at the adapter boundary instead of a 500. The HTTP layer also
+ * shape-checks these filters, so both edges agree.
+ */
+export function assertUsageUuidFilters(
+  filter: Pick<LlmUsageFilter, "credentialId" | "providerId">,
+): void {
+  if (filter.credentialId !== undefined && !isUuidText(filter.credentialId)) {
+    throw llmError("LLM_INVALID_SELECTION", "usage credentialId filter must be a UUID", {
+      field: "credentialId",
+    });
+  }
+  if (filter.providerId !== undefined && !isUuidText(filter.providerId)) {
+    throw llmError("LLM_INVALID_SELECTION", "usage providerId filter must be a UUID", {
+      field: "providerId",
+    });
+  }
 }
 
 function groupColumn(groupBy: LlmUsageGroupBy) {
@@ -317,6 +341,9 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
     },
 
     async getProvider(id) {
+      // `llm_providers.id` is a uuid column: a non-UUID path id cannot match a row and is a typed
+      // not-found (404 at the service), never a Postgres 22P02 → 500.
+      if (!isUuidText(id)) return null;
       const [row] = await db.select().from(llmProviders).where(eq(llmProviders.id, id)).limit(1);
       return row ? providerOf(row) : null;
     },
@@ -375,6 +402,9 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
     },
 
     async getCredential(id) {
+      // Same guard as `getProvider`: a non-UUID id (path, policy default, curated credential id)
+      // is "not found", not a 22P02 cast failure.
+      if (!isUuidText(id)) return null;
       const [row] = await db
         .select()
         .from(llmCredentials)
@@ -762,15 +792,16 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
       const conditions = usageConditions(filter);
       if (page.after) {
         // Keyset boundary: strictly after the last returned row in `(created_at DESC, id DESC)`.
-        // The position's timestamp literal is produced by the same `to_char` format below.
+        // The position's UTC microsecond literal is produced by the same `to_char` expression below
+        // (`...Z`), parsed back as `timestamptz` — the schedules/documents cursor precedent.
         conditions.push(
-          sql`(${llmUsage.createdAt}, ${llmUsage.id}) < (${page.after.at}::timestamp, ${page.after.id}::uuid)`,
+          sql`(${llmUsage.createdAt}, ${llmUsage.id}) < (${page.after.at}::timestamptz, ${page.after.id}::uuid)`,
         );
       }
       const rows = await db
         .select({
           ...getTableColumns(llmUsage),
-          cursorCreatedAt: sql<string>`to_char(${llmUsage.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+          cursorCreatedAt: sql<string>`to_char(${llmUsage.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
         })
         .from(llmUsage)
         .where(and(...conditions))

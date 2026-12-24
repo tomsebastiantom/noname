@@ -111,10 +111,15 @@ function orgTableCalls(): TableCall[] {
 const SECRET = "sk-byok-super-secret-1234";
 const DRAFT_SECRET = "sk-draft-super-secret-5678";
 const PRIVATE_PLATFORM_URL = "http://10.0.0.5:8080/v1";
+/** Platform-internal fields that must never appear on the org surface. */
+const PRIVATE_CAPABILITY_MARKER = "eu-private-region";
+const PRIVATE_CREATOR = "platform-operator-private";
 const PRIVATE_PLATFORM_PROVIDER = provider({
   id: "prov-platform",
   name: "Platform OpenAI",
   baseUrl: PRIVATE_PLATFORM_URL,
+  capabilities: { region: PRIVATE_CAPABILITY_MARKER, privateProxy: true },
+  createdBy: PRIVATE_CREATOR,
 });
 
 /** Harness whose platform provider base URL is a private http endpoint (must never reach an org). */
@@ -403,6 +408,10 @@ describe("org LLM routes — providers and platform internals", () => {
     });
     expect(raw).not.toContain(PRIVATE_PLATFORM_URL);
     expect(raw).not.toContain("10.0.0.5");
+    // Capabilities and creator are platform internals too: the org body must not carry them.
+    expect(raw).not.toContain(PRIVATE_CAPABILITY_MARKER);
+    expect(raw).not.toContain("privateProxy");
+    expect(raw).not.toContain(PRIVATE_CREATOR);
   });
 
   it("lists the visible providers (platform + own) and validates base URLs and names", async () => {
@@ -815,10 +824,13 @@ describe("org LLM routes — credentials", () => {
     const body = JSON.parse(raw).data;
     expect(body).toMatchObject({ ok: true, providerId: "prov-platform", baseUrl: null });
     expect(body.models).toEqual([{ modelId: "gpt-a", displayName: null }]);
-    // Neither the private base URL nor the draft/stored secret appears.
+    // Neither the private base URL, platform capabilities/creator, nor the stored secret appears.
     expect(raw).not.toContain(PRIVATE_PLATFORM_URL);
     expect(raw).not.toContain("10.0.0.5");
     expect(raw).not.toContain(SECRET);
+    expect(raw).not.toContain(PRIVATE_CAPABILITY_MARKER);
+    expect(raw).not.toContain("privateProxy");
+    expect(raw).not.toContain(PRIVATE_CREATOR);
     expect(scripted.calls[0]?.url).toBe(`${PRIVATE_PLATFORM_URL}/models`);
   });
 
@@ -941,6 +953,7 @@ describe("org LLM routes — policy, effective policy and composer eligibility",
         credentials: [
           credential({ id: "cred-plat-1", providerId: "prov-platform" }),
           byokCredential({ id: "cred-byok", providerId: "prov-org" }),
+          byokCredential({ id: "cred-byok-2", providerId: "prov-org" }),
           byokCredential({ id: "cred-on-platform", providerId: "prov-platform" }),
         ],
       },
@@ -1012,7 +1025,7 @@ describe("org LLM routes — policy, effective policy and composer eligibility",
       body: JSON.stringify({
         limits: { monthlyTokens: 1500 },
         userDefaults: { monthlyTokens: 600 },
-        defaultCredentialPerProvider: { "prov-org": "cred-on-platform" },
+        defaultCredentialPerProvider: { "prov-org": "cred-byok-2" },
         agentTypeOverrides: {
           "site-builder": { limits: { monthlyTokens: 900 } },
           reviewer: { limits: { runTokens: 50 } },
@@ -1030,7 +1043,7 @@ describe("org LLM routes — policy, effective policy and composer eligibility",
       limits: { monthlyTokens: 1500, runTokens: 400 },
       userDefaults: { monthlyTokens: 600, concurrency: 3 },
       defaultCredentialPerProvider: {
-        "prov-org": "cred-on-platform",
+        "prov-org": "cred-byok-2",
         "prov-platform": "cred-on-platform",
       },
       allowPlatformFallback: true,
@@ -1042,6 +1055,16 @@ describe("org LLM routes — policy, effective policy and composer eligibility",
     });
     expect(mergedPolicy.agentTypeOverrides.reviewer).toEqual({ limits: { runTokens: 50 } });
     expect(mergedPolicy.channelOverrides.worker.limits).toEqual({ runTokens: 150 });
+
+    // A per-provider default credential must belong to that provider: cred-on-platform is an org
+    // credential for prov-platform, so mapping it under prov-org is a 400, not a silent mismatch.
+    const wrongProvider = await h.app.request(url("/policy"), {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ defaultCredentialPerProvider: { "prov-org": "cred-on-platform" } }),
+    });
+    expect(wrongProvider.status).toBe(400);
+    expect((await readJson(wrongProvider)).code).toBe("LLM_CREDENTIAL_INVALID");
 
     // Explicit null clears a nested cap dimension / removes a scope override / removes a provider
     // default; everything else stays.
@@ -1063,7 +1086,7 @@ describe("org LLM routes — policy, effective policy and composer eligibility",
       runTokens: 100,
     });
     expect(clearedPolicy.defaultCredentialPerProvider).toEqual({
-      "prov-org": "cred-on-platform",
+      "prov-org": "cred-byok-2",
     });
 
     // A default outside the configured allowlist is a validation error, never a silent fallback.
@@ -1374,11 +1397,83 @@ describe("org LLM routes — policy, effective policy and composer eligibility",
     expect(managerPreview.status).toBe(200);
     expect((await readJson(managerPreview)).data.userId).toBe("user-2");
   });
+
+  it("re-validates every merged scope on each org-policy PATCH (all-or-nothing)", async () => {
+    const h = createOrgHarness({
+      seed: {
+        platformPolicy: platformPolicy({
+          defaultModel: ref("prov-platform", "gpt-a"),
+          defaultCredentialId: "cred-plat-1",
+          allowedModels: [ref("prov-platform", "gpt-a")],
+        }),
+        credentials: [
+          credential({ id: "cred-plat-1", providerId: "prov-platform" }),
+          byokCredential({ id: "cred-byok", providerId: "prov-org" }),
+        ],
+      },
+    });
+    // A valid baseline: BYOK org-m default + an agent-type override defaulting to org-m.
+    const baseline = await h.app.request(url("/policy"), {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        allowedModels: [
+          { providerId: "prov-platform", modelId: "gpt-a" },
+          { providerId: "prov-org", modelId: "org-m" },
+        ],
+        defaultModel: { providerId: "prov-platform", modelId: "gpt-a" },
+        allowPlatformFallback: true,
+        agentTypeOverrides: {
+          "site-builder": { defaultModel: { providerId: "prov-org", modelId: "org-m" } },
+        },
+      }),
+    });
+    expect(baseline.status).toBe(200);
+
+    // Narrowing the org allowlist to platform-only models does not mention the scoped override,
+    // but that override's stored default (org-m) is now outside its effective set → the WHOLE
+    // PATCH is rejected (all-or-nothing) and the stored policy is unchanged.
+    const narrowed = await h.app.request(url("/policy"), {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ allowedModels: [{ providerId: "prov-platform", modelId: "gpt-a" }] }),
+    });
+    expect(narrowed.status).toBe(400);
+    expect((await readJson(narrowed)).code).toBe("LLM_MODEL_NOT_ALLOWED");
+    const reread = (await readJson(await h.app.request(url("/policy")))).data;
+    expect(reread.allowedModels).toEqual([
+      { providerId: "prov-platform", modelId: "gpt-a" },
+      { providerId: "prov-org", modelId: "org-m" },
+    ]);
+    expect(reread.agentTypeOverrides["site-builder"].defaultModel).toEqual({
+      providerId: "prov-org",
+      modelId: "org-m",
+    });
+    expect(h.auditEvents.map((event) => event.action)).toEqual(["llm.policy.updated"]);
+
+    // A coherent full-form PATCH (moving the scope default into the new allowlist) succeeds.
+    const coherent = await h.app.request(url("/policy"), {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        allowedModels: [{ providerId: "prov-platform", modelId: "gpt-a" }],
+        agentTypeOverrides: {
+          "site-builder": { defaultModel: { providerId: "prov-platform", modelId: "gpt-a" } },
+        },
+      }),
+    });
+    expect(coherent.status).toBe(200);
+    expect(h.auditEvents.map((event) => event.action)).toEqual([
+      "llm.policy.updated",
+      "llm.policy.updated",
+    ]);
+  });
 });
 
 describe("org LLM routes — usage redaction and cursor pagination", () => {
   const PLATFORM_CREDENTIAL = "cred-plat-SECRET";
-  const BYOK_CREDENTIAL = "cred-byok-1";
+  // Real credential ids are UUIDs; the BYOK filter is UUID-shape checked at the HTTP edge.
+  const BYOK_CREDENTIAL = "11111111-1111-4111-8111-111111111111";
   const usageSeed = {
     credentials: [
       credential({
@@ -1704,6 +1799,141 @@ describe("org LLM routes — usage redaction and cursor pagination", () => {
     expect(range.items.map((row: { id: string }) => row.id)).toEqual(["usage-b"]);
     expect(range.summary.total.tokensTotal).toBe(300);
   });
+
+  it("resolves ONE effective month per request and binds the cursor to it (month rollover refuses the cursor)", async () => {
+    // Harness A: December. No explicit period → the effective month is derived from the service
+    // clock, passed into filters + fingerprint + page + summary.
+    signIn();
+    const december = createOrgHarness({
+      seed: usageSeed,
+      now: new Date("2026-12-15T12:00:00.000Z"),
+    });
+    const decPage = (await readJson(await december.app.request(url("/usage?scope=org")))).data;
+    expect(decPage.summary.period).toBe("2026-12");
+    expect(decPage.items.map((row: { id: string }) => row.id)).toEqual([
+      "usage-c",
+      "usage-b",
+      "usage-a",
+    ]);
+
+    // Explicit period and range queries describe the same month on page + summary.
+    const explicit = (
+      await readJson(await december.app.request(url("/usage?scope=org&period=2026-12")))
+    ).data;
+    expect(explicit.summary.period).toBe("2026-12");
+    expect(explicit.items.map((row: { id: string }) => row.id)).toEqual([
+      "usage-c",
+      "usage-b",
+      "usage-a",
+    ]);
+    const range = (
+      await readJson(
+        await december.app.request(url("/usage?scope=org&from=2026-12-11T00:00:00.000Z")),
+      )
+    ).data;
+    expect(range.summary.period).toBe("2026-12");
+    expect(range.items.map((row: { id: string }) => row.id)).toEqual(["usage-c", "usage-b"]);
+
+    // Cursor minted in December (implicit month).
+    const decFirst = (await readJson(await december.app.request(url("/usage?scope=org&limit=1"))))
+      .data;
+    expect(decFirst.items.map((row: { id: string }) => row.id)).toEqual(["usage-c"]);
+    const decemberCursor = decFirst.nextCursor as string;
+
+    // Harness B: January, same ledger. The implicit month is January, so a January request without
+    // an explicit period sees no December rows and the December cursor is NOT accepted.
+    const january = createOrgHarness({
+      seed: usageSeed,
+      now: new Date("2027-01-15T12:00:00.000Z"),
+    });
+    const janDefault = (await readJson(await january.app.request(url("/usage?scope=org")))).data;
+    expect(janDefault.summary.period).toBe("2027-01");
+    expect(janDefault.items).toEqual([]);
+    expect(janDefault.summary.total.runs).toBe(0);
+
+    const replayed = await january.app.request(
+      url(`/usage?scope=org&limit=1&cursor=${encodeURIComponent(decemberCursor)}`),
+    );
+    expect(replayed.status).toBe(400);
+    const replayedBody = await readJson(replayed);
+    expect(replayedBody.code).toBe("INVALID_CURSOR");
+    expect(replayedBody.details).toMatchObject({ reason: "wrong_query" });
+
+    // Naming the original month explicitly makes the same cursor valid again in January: the
+    // binding is the effective period, not the wall-clock month.
+    const continued = await january.app.request(
+      url(`/usage?scope=org&period=2026-12&limit=1&cursor=${encodeURIComponent(decemberCursor)}`),
+    );
+    expect(continued.status).toBe(200);
+    const continuedBody = await readJson(continued);
+    expect(continuedBody.data.items.map((row: { id: string }) => row.id)).toEqual(["usage-b"]);
+    expect(continuedBody.data.summary.period).toBe("2026-12");
+  });
+
+  it("validates usage filter id shapes (UUID) and accepts real-id providerId/credentialId filters", async () => {
+    const PROVIDER_UUID = "22222222-2222-4222-8222-222222222222";
+    const OTHER_UUID = "99999999-9999-4999-8999-999999999999";
+    const h = createOrgHarness({
+      seed: {
+        credentials: [byokCredential({ id: BYOK_CREDENTIAL, providerId: "prov-org" })],
+        usage: [
+          usageRow({
+            id: "usage-byok",
+            orgId: ORG_ONE,
+            userId: "user-1",
+            model: "org-m",
+            providerId: PROVIDER_UUID,
+            credentialId: BYOK_CREDENTIAL,
+            funding: "tenant",
+            createdAt: new Date("2026-12-11T00:00:00.000Z"),
+          }),
+          usageRow({
+            id: "usage-platform",
+            orgId: ORG_ONE,
+            userId: "user-1",
+            model: "gpt-a",
+            providerId: "prov-platform",
+            credentialId: PLATFORM_CREDENTIAL,
+            funding: "platform",
+            createdAt: new Date("2026-12-12T00:00:00.000Z"),
+          }),
+        ],
+      },
+    });
+    signIn();
+    const byProvider = await h.app.request(url(`/usage?scope=org&providerId=${PROVIDER_UUID}`));
+    expect(byProvider.status).toBe(200);
+    expect((await readJson(byProvider)).data.items.map((row: { id: string }) => row.id)).toEqual([
+      "usage-byok",
+    ]);
+    const byCredential = await h.app.request(
+      url(`/usage?scope=org&credentialId=${BYOK_CREDENTIAL}`),
+    );
+    expect(byCredential.status).toBe(200);
+    expect((await readJson(byCredential)).data.items.map((row: { id: string }) => row.id)).toEqual([
+      "usage-byok",
+    ]);
+
+    // Non-UUID filter values and UUID-shaped non-BYOK credential ids are 400 validation errors on
+    // both scopes (a real Postgres uuid column would otherwise raise 22P02 → 500).
+    for (const query of [
+      "providerId=prov-platform",
+      "providerId=not-a-uuid",
+      "credentialId=not-a-uuid",
+      `credentialId=${OTHER_UUID}`,
+    ]) {
+      const res = await h.app.request(url(`/usage?scope=org&${query}`));
+      expect(res.status, query).toBe(400);
+      const body = await readJson(res);
+      expect(body.code, query).toBe("VALIDATION_ERROR");
+      expect(JSON.stringify(body), query).not.toContain(OTHER_UUID);
+      expect(JSON.stringify(body), query).not.toContain("prov-platform");
+    }
+    signIn([PERMISSIONS.CONTENT_DRAFT_WRITE], "user-2");
+    const ownBad = await h.app.request(url("/usage?providerId=prov-org"));
+    expect(ownBad.status).toBe(400);
+    expect((await readJson(ownBad)).code).toBe("VALIDATION_ERROR");
+  });
 });
 
 describe("org LLM routes — LlmError → HTTP mapping", () => {
@@ -1723,7 +1953,11 @@ describe("org LLM routes — LlmError → HTTP mapping", () => {
       });
       harnessApp.route(
         "/api/integrations",
-        createLlmOrgRoutes({ service: stub, audit: async () => undefined }),
+        createLlmOrgRoutes({
+          service: stub,
+          audit: async () => undefined,
+          orgResolver: slugTenantSettings({ [ORG_ONE]: ORG_ONE }),
+        }),
       );
       harnessApp.onError((err, c) => {
         const handled = handleDomainError(err, c);
