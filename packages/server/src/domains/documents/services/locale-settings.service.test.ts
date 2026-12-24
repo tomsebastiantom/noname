@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { DocumentDTO, TenantSettingsService } from "../../../kernel/documents/ports";
+import type {
+  DocumentDTO,
+  SiteSlugClaimer,
+  SiteSlugClaimInput,
+  TenantSettingsService,
+  TenantSettingsView,
+} from "../../../kernel/documents/ports";
 import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
 import { documentRow, ORG } from "../test-helpers";
 import { createSiteLocaleSettingsService } from "./locale-settings.service";
@@ -26,6 +32,7 @@ function harness(
     routes?: DocumentDTO[];
     contentByLocale?: Record<string, number>;
   } = {},
+  options: { claimSlug?: SiteSlugClaimer; wireClaimer?: boolean } = {},
 ) {
   let stored = {
     id: "settings-1",
@@ -43,6 +50,7 @@ function harness(
   };
   const rows = new Map((initial.routes ?? []).map((entry) => [entry.id, entry]));
   let lastUpsert: Record<string, unknown> | null = null;
+  const claimCalls: SiteSlugClaimInput[] = [];
   const settings = {
     get: async () => stored,
     getFresh: async () => stored,
@@ -52,6 +60,24 @@ function harness(
       return stored;
     },
   } as unknown as TenantSettingsService;
+  /**
+   * The locale service never writes a slug itself: it calls the site-domain claimer (audit + edge
+   * purge + directory check/sync). This fake applies the claimer's single upsert so the existing
+   * assertions on the written payload still hold; the real chain is exercised by
+   * `locale-slug-claim.test.ts`.
+   */
+  const claimSlug: SiteSlugClaimer =
+    options.claimSlug ??
+    (async (input) => {
+      claimCalls.push(input);
+      const patch = input.patch ?? {};
+      if (Object.keys(patch).length > 0 || stored.slug === null) {
+        const data = { ...patch, slug: input.slug };
+        lastUpsert = data;
+        stored = { ...stored, ...data } as typeof stored;
+      }
+      return { settings: stored as unknown as TenantSettingsView };
+    });
   const storage = {
     async listRouteRows() {
       return [...rows.values()].map((entry) => ({
@@ -60,12 +86,15 @@ function harness(
       }));
     },
   };
+  const wireClaimer = options.wireClaimer !== false;
   return {
     locales: createSiteLocaleSettingsService(storage, settings, {
       countPublishedContentByLocale: async (_orgId, locale) =>
         initial.contentByLocale?.[locale] ?? 0,
+      ...(wireClaimer ? { claimSlug } : {}),
     }),
     settings,
+    claimCalls: () => claimCalls,
     lastUpsert: () => lastUpsert,
     rows,
     setLocales: (locales: string[]) => {
@@ -261,6 +290,19 @@ describe("site locale settings", () => {
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
     });
+    // The slug is claimed through the site-domain chain (audit/purge/directory), not written directly.
+    expect(h.claimCalls()).toEqual([
+      {
+        orgId: ORG,
+        slug: "yogastore",
+        actor: { actorId: "locale-settings", actorType: "service", via: "platform" },
+        patch: {
+          locales: ["fr-CA"],
+          defaultLocale: "fr-CA",
+          missingLocalePolicy: "not_found",
+        },
+      },
+    ]);
   });
 
   it("never overwrites an existing slug or configured default on initialize (idempotent retry)", async () => {
@@ -276,6 +318,7 @@ describe("site locale settings", () => {
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
     });
+    expect(h.claimCalls()).toEqual([]);
     expect(h.lastUpsert()).not.toHaveProperty("slug");
 
     // Second run (provisioning retry) with another default/slug: nothing is rewritten.
@@ -287,6 +330,7 @@ describe("site locale settings", () => {
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
     });
+    expect(h.claimCalls()).toEqual([]);
   });
 
   it("heals a missing slug on a configured tenant through initialize, touching only the slug", async () => {
@@ -307,6 +351,13 @@ describe("site locale settings", () => {
     });
     // The configured default/locales/policy are not echoed or changed; only the missing slug is written.
     expect(h.lastUpsert()).toEqual({ slug: "yogastore" });
+    expect(h.claimCalls()).toEqual([
+      {
+        orgId: ORG,
+        slug: "yogastore",
+        actor: { actorId: "locale-settings", actorType: "service", via: "platform" },
+      },
+    ]);
   });
 
   it("writes a missing slug during initial-set through update, and never overwrites an existing one", async () => {
@@ -345,8 +396,8 @@ describe("site locale settings", () => {
       locales: ["en-US"],
       defaultLocale: "en-US",
       missingLocalePolicy: "not_found",
+      slug: "existing-site",
     });
-    expect(existing.lastUpsert()).not.toHaveProperty("slug");
   });
 
   it("refuses a slug change through update when a slug is already stored, and accepts re-sending it", async () => {
@@ -366,6 +417,7 @@ describe("site locale settings", () => {
       locales: ["en-US", "fr-CA"],
       defaultLocale: "en-US",
       missingLocalePolicy: "not_found",
+      slug: "existing-site",
     });
   });
 
@@ -382,14 +434,51 @@ describe("site locale settings", () => {
     });
   });
 
-  it("validates the slug like the settings write (shape, reserved labels, operator-console slug)", async () => {
-    for (const bad of ["Bad Slug", "", "admin", "www", "platform"]) {
-      const h = harness({ slug: null, locales: [], defaultLocale: null });
-      await expect(
-        h.locales.initialize(ORG, { defaultLocale: "en-US", slug: bad }),
-      ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "slug" } });
-      expect(h.lastUpsert()).toBeNull();
-    }
+  it("re-converges a stored slug equal to the input through the claimer (retry re-purges the edge key)", async () => {
+    const h = harness({
+      slug: "yogastore",
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+    });
+
+    const result = await h.locales.initialize(ORG, { defaultLocale: "fr-CA", slug: "yogastore" });
+
+    expect(result).toMatchObject({ initialized: false, slug: "yogastore" });
+    expect(h.claimCalls()).toHaveLength(1);
+    expect(h.claimCalls()[0]).toMatchObject({
+      orgId: ORG,
+      slug: "yogastore",
+      actor: { actorId: "locale-settings", actorType: "service", via: "platform" },
+    });
+    expect(h.claimCalls()[0]?.patch).toBeUndefined();
+    // No second write: the repair branch purges/syncs through the claimer only.
+    expect(h.lastUpsert()).toBeNull();
+  });
+
+  it("preserves a stored slug that differs from the provisioning record's slug on initialize", async () => {
+    const h = harness({
+      slug: "renamed-site",
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+    });
+
+    const result = await h.locales.initialize(ORG, {
+      defaultLocale: "fr-CA",
+      slug: "old-record-slug",
+    });
+
+    expect(result).toMatchObject({ initialized: false, slug: "renamed-site" });
+    expect(h.claimCalls()).toEqual([]);
+    expect(h.lastUpsert()).toBeNull();
+  });
+
+  it("refuses a slug write when no site-domain claimer is wired (never a second slug writer)", async () => {
+    const h = harness({ slug: null, locales: [], defaultLocale: null }, { wireClaimer: false });
+
+    await expect(
+      h.locales.initialize(ORG, { defaultLocale: "en-US", slug: "yogastore" }),
+    ).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+    expect(h.lastUpsert()).toBeNull();
   });
 
   it("refuses a default change through update and keeps the guided migration as the only path", async () => {

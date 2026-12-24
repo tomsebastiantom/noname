@@ -33,10 +33,16 @@ export function createSiteLocaleInitializer(
       requestedDefault = current.defaultLocale;
     }
 
-    const result = await siteLocales.initialize(orgId, {
-      defaultLocale: requestedDefault,
-      ...(slug ? { slug } : {}),
-    });
+    const result = await siteLocales.initialize(
+      orgId,
+      {
+        defaultLocale: requestedDefault,
+        ...(slug ? { slug } : {}),
+      },
+      // The run claims the absent slug through the site-domain chain; the audit row records the
+      // provisioning service as the actor and `via: "platform"`.
+      { actorId: "tenant-provisioning", actorType: "service", via: "platform" },
+    );
     const settled = result.settings.defaultLocale;
     if (!settled) {
       throw new ContractError("site default initialization", [

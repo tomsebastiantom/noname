@@ -5,7 +5,7 @@ import {
   platformTenantCreateRequestSchema,
   platformTenantCreateResultSchema,
 } from "@noname/contracts";
-import { isReservedStoreSlug, isValidStoreSlug } from "@noname/shared";
+import { isReservedStoreSlug, isValidStoreSlug, normalizeStoreSlug } from "@noname/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ok } from "../../../../kernel/http/respond";
@@ -21,31 +21,37 @@ import type { ProvisioningInviteMailer, ProvisioningRecord, ProvisioningService 
  * tenant admin route and the resolver use), applied before `start` so an invalid locale, email or
  * slug never creates an IdP org or a routing record.
  */
-const createSchema = platformTenantCreateRequestSchema.superRefine((value, ctx) => {
-  if (!isValidStoreSlug(value.slug)) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["slug"],
-      message: "lowercase, digits and single dashes; 1–63 characters",
-    });
-    return;
-  }
-  if (isReservedStoreSlug(value.slug)) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["slug"],
-      message: "reserved for platform infrastructure",
-    });
-    return;
-  }
-  if (value.slug === PLATFORM_HOST_SLUG) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["slug"],
-      message: `\`${PLATFORM_HOST_SLUG}\` is reserved for the operator console`,
-    });
-  }
-});
+const createSchema = platformTenantCreateRequestSchema
+  .superRefine((value, ctx) => {
+    // Normalize before every rule: `"Platform"`, `" platform "` and `"  YogaStore  "` must be judged
+    // (and stored) as their canonical slug — the settings write, directory row, IdP org and invite
+    // link all carry one value.
+    const slug = normalizeStoreSlug(value.slug);
+    if (!isValidStoreSlug(slug)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["slug"],
+        message: "lowercase, digits and single dashes; 1–63 characters",
+      });
+      return;
+    }
+    if (isReservedStoreSlug(slug)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["slug"],
+        message: "reserved for platform infrastructure",
+      });
+      return;
+    }
+    if (slug === PLATFORM_HOST_SLUG) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["slug"],
+        message: `\`${PLATFORM_HOST_SLUG}\` is reserved for the operator console`,
+      });
+    }
+  })
+  .transform((value) => ({ ...value, slug: normalizeStoreSlug(value.slug) }));
 
 type InviteAudit = (input: {
   action: string;
@@ -75,6 +81,7 @@ async function inviteFirstAdmin(
   record: ProvisioningRecord,
   email: string,
   fresh: boolean,
+  resolveCurrentSlug?: (orgId: string) => Promise<string | null>,
 ): Promise<PlatformInviteResult> {
   const prior = record.steps.invite;
   const priorDetail = prior?.detail as { userId?: unknown; email?: unknown } | undefined;
@@ -87,11 +94,28 @@ async function inviteFirstAdmin(
     const userId = userIdFromInviteStep(invited);
     let emailQueued: boolean | undefined;
     if (mailer) {
+      // The invite link must name the **current** host: a rename through the site-domain service
+      // updates settings/directory but not the provisioning record's carried slug. Resolve at invite
+      // time (settings → fallback record).
+      let currentSlug = invited.slug;
+      if (resolveCurrentSlug) {
+        try {
+          currentSlug = (await resolveCurrentSlug(invited.orgId)) || invited.slug;
+        } catch (cause) {
+          console.warn(
+            "[onboarding] current slug lookup failed; using the provisioning record slug",
+            {
+              orgId: invited.orgId,
+              error: cause instanceof Error ? cause.name : "unknown",
+            },
+          );
+        }
+      }
       try {
         const sent = await mailer.sendFirstAdminInvite({
           to: email,
-          slug: invited.slug,
-          loginUrl: mailer.loginUrl(invited.slug),
+          slug: currentSlug,
+          loginUrl: mailer.loginUrl(currentSlug),
         });
         // `queued` is the transport's acceptance, not proof of delivery: the relay can still fail
         // (e.g. no comms credentials for the sender org in dev).
@@ -104,6 +128,10 @@ async function inviteFirstAdmin(
         });
         emailQueued = false;
       }
+    } else {
+      // An invite was attempted but no mail transport is wired: report not-queued explicitly rather
+      // than leaving `emailQueued` absent (which means "no mail attempted" on a failed/replayed invite).
+      emailQueued = false;
     }
     return {
       email,
@@ -135,6 +163,7 @@ export function createTenantProvisioningRoutes(
   provisioning: ProvisioningService,
   audit?: InviteAudit,
   inviteMailer?: ProvisioningInviteMailer,
+  resolveCurrentSlug?: (orgId: string) => Promise<string | null>,
 ) {
   const routes = new Hono();
 
@@ -173,7 +202,14 @@ export function createTenantProvisioningRoutes(
     });
     let invite: PlatformInviteResult | undefined;
     if (inviteeEmail) {
-      invite = await inviteFirstAdmin(provisioning, inviteMailer, record, inviteeEmail, isNew);
+      invite = await inviteFirstAdmin(
+        provisioning,
+        inviteMailer,
+        record,
+        inviteeEmail,
+        isNew,
+        resolveCurrentSlug,
+      );
       await audit?.({
         action: "platform.tenant.invited",
         actorId: operator.userId,
@@ -262,6 +298,7 @@ export function createTenantProvisioningRoutes(
       record,
       parsed.data.email,
       true,
+      resolveCurrentSlug,
     );
     await audit?.({
       action: "platform.tenant.invited",

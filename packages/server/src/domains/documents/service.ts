@@ -1,5 +1,9 @@
 import { DEFAULT_CONTENT_LOCALE } from "@noname/documents";
-import type { DocumentService, DocumentStorage } from "../../kernel/documents/ports";
+import type {
+  DocumentService,
+  DocumentStorage,
+  SiteSlugClaimer,
+} from "../../kernel/documents/ports";
 import { findInboundRefs as collectInboundRefs } from "../../kernel/documents/refs/inbound";
 import { resolveDocumentRefs } from "../../kernel/documents/refs/resolve";
 import type { CursorCodec } from "../../kernel/http/pagination";
@@ -32,6 +36,8 @@ export interface DocumentsServiceOptions {
   assetBinary?: AssetBinaryStorage;
   /** Test/deployment cursor codec shared by the paged document collections. */
   cursorCodec?: CursorCodec;
+  /** Claims/repairs an absent tenant slug through the site-domain chain (locale initial-set/repair). */
+  claimSlug?: SiteSlugClaimer;
 }
 
 export function createDocumentsService(
@@ -57,6 +63,7 @@ export function createDocumentsService(
   const siteLocales = createSiteLocaleSettingsService(storage, tenantSettings, {
     countPublishedContentByLocale: async (orgId, locale) =>
       storage.countPublishedContentByLocale?.(orgId, locale) ?? 0,
+    ...(options.claimSlug ? { claimSlug: options.claimSlug } : {}),
   });
 
   return {

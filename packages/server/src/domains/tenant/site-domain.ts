@@ -17,11 +17,14 @@ import type { EvidenceAuditEvent, EvidenceAuditInput } from "../evidence/ports";
  * The tenant's public identity: `tenant_settings.slug`, the label that becomes the storefront host
  * and that the edge resolves to an org through KV.
  *
- * **One writer.** The slug has always been a field on the settings document, but a slug change is not
- * an ordinary settings edit: it frees a hostname and claims another, so it must be audited and
- * reflected at the edge. Before this service, `PUT /tenant_settings/default` wrote it inline — a
- * second path that could rename a site with no audit row and no cache invalidation. Both routes now
- * call this service; the settings document is the only *store*, and this is the only *writer*.
+ * **One owner of renames.** The slug has always been a field on the settings document, but a slug
+ * change is not an ordinary settings edit: it frees a hostname and claims another, so it must be
+ * audited and reflected at the edge. Before this service, `PUT /tenant_settings/default` wrote it
+ * inline — a second path that could rename a site with no audit row and no cache invalidation. The
+ * settings routes call `change`; locale initialization/repair calls `claim`, which only fills an
+ * **absent** settings slug with the value the tenant's directory row already holds. Both run the
+ * same write → audit → purge → directory chain; the settings document is the only *store*, and a
+ * rename (changing an existing slug) is owned here alone.
  *
  * Validation and the uniqueness claim are **not** repeated here: they live in
  * `TenantSettingsService.upsert`, which is the single write path for the document, so a change cannot
@@ -61,11 +64,32 @@ export type SiteDomainChangeInput = {
   patch?: SiteDomainSettingsPatch;
 };
 
+/**
+ * Claim the tenant's **absent** public slug (locale initial-set / missing-slug repair).
+ *
+ * Unlike `change`, a claim is never a rename: it only fills a settings document that has no slug,
+ * and only with the slug the tenant's directory row already holds (the surviving projection of the
+ * tenant's identity). A directory mismatch or absent directory row is refused — the operator must
+ * use the site-domain endpoint to set/rename a host. `actorOrgId` is required on the tenant path and
+ * ignored on the platform path (already authorized by the caller).
+ */
+export type SiteDomainClaimInput = {
+  orgId: string;
+  actorOrgId?: string;
+  slug: string;
+  actorId: string;
+  actorType: "user" | "service";
+  via: "tenant" | "platform";
+  /** Other settings fields written in the same upsert (locale initial-set). */
+  patch?: SiteDomainSettingsPatch;
+};
+
 export type SiteDomainChangeResult = { domain: SiteDomain; settings: TenantSettingsView };
 
 export interface SiteDomainService {
   read(orgId: string): Promise<SiteDomain>;
   change(input: SiteDomainChangeInput): Promise<SiteDomainChangeResult>;
+  claim(input: SiteDomainClaimInput): Promise<SiteDomainChangeResult>;
 }
 
 /** The audit action a slug change writes to the tenant's own stream, before the edge is touched. */
@@ -132,7 +156,7 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
   }
 
   async function auditChange(
-    input: SiteDomainChangeInput,
+    input: SiteDomainClaimInput,
     previousSlug: string | null,
     slug: string,
   ): Promise<void> {
@@ -161,7 +185,7 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
    * never completed, so the directory was deliberately not attempted.
    */
   async function auditIncomplete(
-    input: SiteDomainChangeInput,
+    input: SiteDomainClaimInput,
     previousSlug: string | null,
     slug: string,
     later: LaterStep,
@@ -206,7 +230,7 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
 
   /** The no-op/retry branch: nothing to write, but the previous attempt must be able to converge. */
   async function repair(
-    input: SiteDomainChangeInput,
+    input: SiteDomainClaimInput,
     current: TenantSettingsView,
     slug: string,
   ): Promise<SiteDomainChangeResult> {
@@ -262,96 +286,153 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
     return { domain: { orgId: input.orgId, slug }, settings: saved };
   }
 
+  /** Authorization shared by rename and claim: a cross-tenant attempt is 403 regardless of configuration. */
+  function authorize(input: { via: "tenant" | "platform"; actorOrgId?: string; orgId: string }) {
+    if (input.via !== "platform" && input.actorOrgId !== input.orgId) {
+      throw new DomainError("Cross-tenant site domain change refused", "FORBIDDEN", 403, {
+        actorOrgId: input.actorOrgId,
+        targetOrgId: input.orgId,
+      });
+    }
+  }
+
+  /** The commit point shared by rename and claim: write, audit, purge, directory sync. */
+  async function commit(
+    input: SiteDomainClaimInput,
+    previousSlug: string | null,
+    next: string,
+  ): Promise<SiteDomainChangeResult> {
+    // The write is the commit point, and it is also where reserved/duplicate slugs are refused.
+    // Only the slug and the caller's patch are written: echoing the whole read document here spread
+    // locale fields (`locales`/`defaultLocale`) back through an unrelated rename, letting a
+    // synthesized/absent default materialize in storage.
+    const saved = await deps.settings.upsert(input.orgId, {
+      ...(input.patch ?? {}),
+      slug: next,
+    });
+
+    await auditChange(input, previousSlug, next);
+
+    const slugs = [previousSlug, next].filter(
+      (slug): slug is string => typeof slug === "string" && slug.length > 0,
+    );
+    try {
+      await deps.cache.purge(slugs);
+    } catch (cause) {
+      // The rename committed; the old host may still resolve. Record it and say so — the retry path
+      // finds `previousSlug` in this row and purges both keys.
+      const reason = messageOf(cause);
+      await auditIncomplete(
+        input,
+        previousSlug,
+        next,
+        { edgeInvalidation: "failed", directorySync: "pending" },
+        reason,
+      );
+      throw new ServiceUnavailableError(
+        "Site slug changed, but the edge slug cache could not be invalidated",
+        {
+          orgId: input.orgId,
+          previousSlug,
+          slug: next,
+          keys: slugs.map((key) => `slug:${key}`),
+          reason,
+        },
+      );
+    }
+
+    try {
+      await syncDirectory(input.orgId, next);
+    } catch (cause) {
+      const reason = messageOf(cause);
+      await auditIncomplete(
+        input,
+        previousSlug,
+        next,
+        { edgeInvalidation: "purged", directorySync: "failed" },
+        reason,
+      );
+      throw new ServiceUnavailableError(
+        "Site slug changed, but the tenant directory projection could not be updated",
+        { orgId: input.orgId, previousSlug, slug: next, reason },
+      );
+    }
+
+    return { domain: { orgId: input.orgId, slug: saved.slug ?? next }, settings: saved };
+  }
+
+  /** Normalize and refuse the operator-console host; shared by rename and claim. */
+  function validateNextSlug(raw: string): string {
+    const next = normalizeStoreSlug(raw);
+    // `platform` is the operator console's host, not a tenant. The shared reserved set cannot carry
+    // it (the edge's `storeSlugFromHost` uses the same set and must keep resolving `platform` to
+    // the platform org), so the creation-side check lives here. Validation of the rest — pattern,
+    // length, other reserved names — is the settings service's, once.
+    if (next === PLATFORM_HOST_SLUG) {
+      throw new ValidationError(
+        "slug",
+        `Store slug "${next}" is reserved for the operator console`,
+      );
+    }
+    return next;
+  }
+
   return {
     read,
 
     async change(input) {
-      // Authorization first: a cross-tenant attempt is 403 regardless of the deployment's configuration.
-      if (input.via !== "platform" && input.actorOrgId !== input.orgId) {
-        throw new DomainError("Cross-tenant site domain change refused", "FORBIDDEN", 403, {
-          actorOrgId: input.actorOrgId,
-          targetOrgId: input.orgId,
-        });
-      }
+      authorize(input);
 
       // Fail closed before any state change. A deployment without the edge origin would otherwise
       // discover it after the write, when the only answer left is a stale host.
       deps.cache.assertReady();
 
-      const next = normalizeStoreSlug(input.slug);
-      // `platform` is the operator console's host, not a tenant. The shared reserved set cannot carry
-      // it (the edge's `storeSlugFromHost` uses the same set and must keep resolving `platform` to
-      // the platform org), so the creation-side check lives here. Validation of the rest — pattern,
-      // length, other reserved names — is the settings service's, once.
-      if (next === PLATFORM_HOST_SLUG) {
-        throw new ValidationError(
-          "slug",
-          `Store slug "${next}" is reserved for the operator console`,
-        );
-      }
-
+      const next = validateNextSlug(input.slug);
       const current = await readFresh(input.orgId);
       const previousSlug = current.slug;
 
       if (previousSlug === next) return repair(input, current, next);
 
-      // The write is the commit point, and it is also where reserved/duplicate slugs are refused.
-      // Only the slug and the caller's patch are written: echoing the whole read document here spread
-      // locale fields (`locales`/`defaultLocale`) back through an unrelated rename, letting a
-      // synthesized/absent default materialize in storage.
-      const saved = await deps.settings.upsert(input.orgId, {
-        ...(input.patch ?? {}),
-        slug: next,
-      });
+      return commit(input, previousSlug, next);
+    },
 
-      await auditChange(input, previousSlug, next);
+    async claim(input) {
+      authorize(input);
 
-      const slugs = [previousSlug, next].filter(
-        (slug): slug is string => typeof slug === "string" && slug.length > 0,
-      );
-      try {
-        await deps.cache.purge(slugs);
-      } catch (cause) {
-        // The rename committed; the old host may still resolve. Record it and say so — the retry path
-        // finds `previousSlug` in this row and purges both keys.
-        const reason = messageOf(cause);
-        await auditIncomplete(
-          input,
-          previousSlug,
-          next,
-          { edgeInvalidation: "failed", directorySync: "pending" },
-          reason,
-        );
-        throw new ServiceUnavailableError(
-          "Site slug changed, but the edge slug cache could not be invalidated",
-          {
-            orgId: input.orgId,
-            previousSlug,
-            slug: next,
-            keys: slugs.map((key) => `slug:${key}`),
-            reason,
-          },
+      // Same fail-closed/edge ordering as a rename: a claim is what makes the slug serve, so the
+      // worker's negative `slug:<new>` cache must be purged before the tenant can become ready.
+      deps.cache.assertReady();
+
+      const next = validateNextSlug(input.slug);
+      const current = await readFresh(input.orgId);
+      const previousSlug = current.slug;
+
+      // A claim never changes an existing identity: the stored slug wins, and a different request is
+      // an attempted rename that belongs to the site-domain endpoint.
+      if (previousSlug && previousSlug !== next) {
+        throw new ValidationError(
+          "slug",
+          "the site slug is already set; change it through the site-domain endpoint",
         );
       }
 
-      try {
-        await syncDirectory(input.orgId, next);
-      } catch (cause) {
-        const reason = messageOf(cause);
-        await auditIncomplete(
-          input,
-          previousSlug,
-          next,
-          { edgeInvalidation: "purged", directorySync: "failed" },
-          reason,
-        );
-        throw new ServiceUnavailableError(
-          "Site slug changed, but the tenant directory projection could not be updated",
-          { orgId: input.orgId, previousSlug, slug: next, reason },
+      // The directory row is the surviving projection of the tenant's identity. A claim must fill the
+      // settings document with the value the directory already holds — never a second value — and a
+      // tenant without a directory row has no identity to claim (use the domain endpoint).
+      const entry = await deps.directory.get(input.orgId);
+      if (!entry || entry?.slug !== next) {
+        throw new ValidationError(
+          "slug",
+          entry
+            ? `the tenant directory holds slug "${entry.slug}", not "${next}"; use PUT /api/platform/tenants/${input.orgId}/domain to change the site slug`
+            : `the tenant has no directory row to claim a slug from; use PUT /api/platform/tenants/${input.orgId}/domain to set the site slug`,
         );
       }
 
-      return { domain: { orgId: input.orgId, slug: saved.slug ?? next }, settings: saved };
+      // Already claimed: converge (re-purge `slug:<next>`, sync the directory, write any locale patch)
+      // through the no-op/retry branch. Missing: commit the claim (audit `previousSlug: null`).
+      if (previousSlug === next) return repair(input, current, next);
+      return commit(input, null, next);
     },
   };
 }

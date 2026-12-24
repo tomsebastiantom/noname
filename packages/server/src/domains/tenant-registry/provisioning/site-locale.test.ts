@@ -45,10 +45,11 @@ describe("createSiteLocaleInitializer", () => {
     await expect(
       initializer("org-1", { defaultLocale: "fr-CA", slug: "yogastore" }),
     ).resolves.toEqual({ defaultLocale: "fr-CA", initialized: true, slug: "yogastore" });
-    expect(h.initialize).toHaveBeenCalledWith("org-1", {
-      defaultLocale: "fr-CA",
-      slug: "yogastore",
-    });
+    expect(h.initialize).toHaveBeenCalledWith(
+      "org-1",
+      { defaultLocale: "fr-CA", slug: "yogastore" },
+      { actorId: "tenant-provisioning", actorType: "service", via: "platform" },
+    );
     expect(h.read).not.toHaveBeenCalled();
   });
 
@@ -67,10 +68,11 @@ describe("createSiteLocaleInitializer", () => {
       initializer("org-legacy", { defaultLocale: null, slug: "legacy-site" }),
     ).resolves.toEqual({ defaultLocale: "en-US", initialized: false, slug: "legacy-site" });
     expect(h.read).toHaveBeenCalledWith("org-legacy");
-    expect(h.initialize).toHaveBeenCalledWith("org-legacy", {
-      defaultLocale: "en-US",
-      slug: "legacy-site",
-    });
+    expect(h.initialize).toHaveBeenCalledWith(
+      "org-legacy",
+      { defaultLocale: "en-US", slug: "legacy-site" },
+      { actorId: "tenant-provisioning", actorType: "service", via: "platform" },
+    );
   });
 
   it("fails closed for a legacy record with no configured default", async () => {

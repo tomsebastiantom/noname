@@ -3,13 +3,14 @@ import type { TenantAuthConfig, TenantSettingsUpsert } from "../../../kernel/doc
 import { mergeTenantSettingsData, readAgentPolicies } from "./postgres";
 
 /**
- * The "one writer" invariant, at the store boundary.
+ * The "one owner of renames" invariant, at the store boundary (locale initial-set claims an absent
+ * slug through the same site-domain service; all other writers omit it).
  *
  * Every settings writer used to carry `slug` forward from the row it had read. A rename between that
  * read and the write therefore put the old slug back — with no audit and no edge purge, so the old
  * host resolved again. The fix is that `slug` is omitted by every writer except the site-domain
- * service, and an omitted slug preserves what is stored. This test is the interleaving that used to
- * break: read → rename → branding write.
+ * service (renames and absent-slug claims), and an omitted slug preserves what is stored. This test
+ * is the interleaving that used to break: read → rename → branding write.
  */
 
 const AUTH: TenantAuthConfig = {

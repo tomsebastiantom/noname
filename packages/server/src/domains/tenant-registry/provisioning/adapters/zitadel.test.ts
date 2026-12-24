@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createZitadelProvisioner, isAlreadyExists } from "./zitadel";
 
@@ -128,5 +130,80 @@ describe("createZitadelProvisioner.ensureOrg", () => {
       created: false,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Loopback stub ZITADEL (a real HTTP server on 127.0.0.1, no external IdP): the adapter's retry path
+ * is exercised through the real `fetch` → `call` → status/code classification, not a mocked fetch.
+ * The stub's search index lags its create exactly like the live walk: the first search misses the
+ * org the request thread already created, the create answers gRPC Already-Exists (code 6), and the
+ * re-search then finds it.
+ */
+describe("createZitadelProvisioner.ensureOrg against a local stub ZITADEL over HTTP", () => {
+  beforeEach(() => {
+    process.env.ZITADEL_ADMIN_PAT = "test-pat";
+    process.env.ZITADEL_PROJECT_ID = "test-project";
+  });
+  afterEach(() => {
+    delete process.env.ZITADEL_ISSUER;
+    delete process.env.ZITADEL_ADMIN_PAT;
+    delete process.env.ZITADEL_PROJECT_ID;
+  });
+
+  it("re-searches after a real HTTP 409 and returns the existing org as created:false", async () => {
+    let searches = 0;
+    let creates = 0;
+    const server = createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        response.setHeader("content-type", "application/json");
+        if (request.url === "/v2/organizations/_search") {
+          searches += 1;
+          // Search index catches up only after the create attempt.
+          response.statusCode = 200;
+          response.end(
+            JSON.stringify({
+              result: creates > 0 ? [{ id: "org-stub", name: "stub-tenant" }] : [],
+            }),
+          );
+          return;
+        }
+        if (request.url === "/v2/organizations" && request.method === "POST") {
+          creates += 1;
+          response.statusCode = 409;
+          response.end(JSON.stringify({ code: 6, message: "Organisation already exists" }));
+          return;
+        }
+        response.statusCode = 500;
+        response.end(
+          JSON.stringify({
+            message: `unexpected request ${request.method} ${request.url} ${body}`,
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    process.env.ZITADEL_ISSUER = `http://127.0.0.1:${port}`;
+    try {
+      const provisioner = createZitadelProvisioner({
+        orgConflictRetries: 5,
+        orgConflictRetryMs: 10,
+      });
+      await expect(provisioner.ensureOrg("stub-tenant")).resolves.toEqual({
+        orgId: "org-stub",
+        created: false,
+      });
+      expect(searches).toBe(2);
+      expect(creates).toBe(1);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
   });
 });
