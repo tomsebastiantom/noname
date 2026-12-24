@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDatabase, type Database } from "../../../drizzle";
+import type { SiteSlugClaimer } from "../../../kernel/documents/ports";
 import { createPostgresDocumentStorage } from "../../documents/adapters/postgres";
 import { createSiteLocaleSettingsService } from "../../documents/services/locale-settings.service";
 import { createTenantSettingsService } from "../../documents/services/tenant-settings.service";
+import { createSiteDomainService } from "../../tenant/site-domain";
 import { createTenantDirectoryPostgresStore } from "../../tenant-registry/adapters/postgres";
 import { createTenantProvisioningStore } from "../provisioning/adapters/postgres";
 import { createTenantProvisioningService } from "../provisioning/service";
@@ -74,7 +76,58 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
   function provisioningStack() {
     const documentStorage = createPostgresDocumentStorage(db);
     const tenantSettings = createTenantSettingsService(documentStorage);
-    const siteLocales = createSiteLocaleSettingsService(documentStorage, tenantSettings);
+    // Real site-domain claim chain over the real settings store + directory row: a slug claim must
+    // match the directory, audit `tenant.slug.changed`, purge `slug:<new>` and sync the projection.
+    const purged: string[] = [];
+    const audits: Array<{ action: string; metadata?: Record<string, unknown> }> = [];
+    const siteDirectory = {
+      get: async (orgId: string) => {
+        const entry = await directory.get(orgId);
+        return entry ? { orgId: entry.orgId, slug: entry.slug } : null;
+      },
+      upsert: async (input: { orgId: string; slug: string }) => {
+        await directory.upsert({ orgId: input.orgId, slug: input.slug });
+        return input;
+      },
+    };
+    const siteDomain = createSiteDomainService({
+      settings: tenantSettings,
+      audit: {
+        async audit(input) {
+          audits.push({
+            action: input.action,
+            ...(input.metadata ? { metadata: input.metadata as Record<string, unknown> } : {}),
+          });
+          return input;
+        },
+        async listAudit() {
+          return [];
+        },
+      },
+      cache: {
+        assertReady: () => undefined,
+        purge: async (slugs) => {
+          purged.push(...slugs.map((slug) => `slug:${slug}`));
+          return slugs.map((slug) => `slug:${slug}`);
+        },
+      },
+      directory: siteDirectory,
+    });
+    const claimSlug: SiteSlugClaimer = async (input) => {
+      const changed = await siteDomain.claim({
+        orgId: input.orgId,
+        actorOrgId: input.orgId,
+        slug: input.slug,
+        actorId: input.actor.actorId,
+        actorType: input.actor.actorType,
+        via: input.actor.via,
+        ...(input.patch ? { patch: input.patch } : {}),
+      });
+      return { settings: changed.settings };
+    };
+    const siteLocales = createSiteLocaleSettingsService(documentStorage, tenantSettings, {
+      claimSlug,
+    });
     const provisioner = {
       ensureOrg: vi.fn(async (name: string) => {
         const orgId = `org-${name}`;
@@ -113,7 +166,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       // one settings upsert (or fails the run), so the final org is resolvable and servable.
       createSiteLocaleInitializer(siteLocales),
     );
-    return { provisioning: service, provisioner, enqueued, tenantSettings };
+    return { provisioning: service, provisioner, enqueued, tenantSettings, purged, audits };
   }
 
   function signupService(stack: ReturnType<typeof provisioningStack>, now: () => Date) {
@@ -358,6 +411,12 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
     });
+    // The slug was claimed through the site-domain chain, so a pre-claim negative cache is purged and
+    // the claim is audited with previousSlug:null; the directory row already held the slug (matched).
+    expect(stack.purged).toContain(`slug:${slug}`);
+    const slugAudits = stack.audits.filter((entry) => entry.action === "tenant.slug.changed");
+    expect(slugAudits).toHaveLength(1);
+    expect(slugAudits[0]?.metadata).toMatchObject({ previousSlug: null, slug });
 
     const status = await service.status({ statusToken: verified.statusToken });
     expect(status.status).toBe("ready");
@@ -409,5 +468,8 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       slug,
       defaultLocale: "fr-CA",
     });
+    // Retry re-converges (re-purges `slug:<new>`) without inventing a second slug-change audit.
+    expect(stack.purged.filter((key) => key === `slug:${slug}`).length).toBeGreaterThanOrEqual(2);
+    expect(stack.audits.filter((entry) => entry.action === "tenant.slug.changed")).toHaveLength(1);
   });
 });

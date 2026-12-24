@@ -92,7 +92,14 @@ export function createTenantDirectoryRoutes(
   async function localeTarget(
     c: Context,
     permission: PermissionKey,
-  ): Promise<{ orgId: string; locales: OrgLocaleSettingsPort } | Response> {
+  ): Promise<
+    | {
+        orgId: string;
+        locales: OrgLocaleSettingsPort;
+        actor: { actorId: string; actorType: "user"; via: "platform" };
+      }
+    | Response
+  > {
     const operator = await requirePlatformOperator(c);
     if (operator instanceof Response) return operator;
     if (!operator.permissions.includes(permission)) {
@@ -103,7 +110,13 @@ export function createTenantDirectoryRoutes(
     if (!orgId) return c.json({ error: "Unknown tenant" }, 404);
     const entry = await directory.get(orgId);
     if (!entry || entry.status === "deleted") return c.json({ error: "Unknown tenant" }, 404);
-    return { orgId, locales: deps.locales };
+    return {
+      orgId,
+      locales: deps.locales,
+      // The operator's locale override runs through the same site-domain claim/purge/audit chain as
+      // the tenant route; the audit row names the operator and `via: "platform"`.
+      actor: { actorId: operator.userId, actorType: "user", via: "platform" },
+    };
   }
 
   routes.get("/", async (c) => {
@@ -354,7 +367,7 @@ export function createTenantDirectoryRoutes(
       c,
       parseWire(
         siteLocaleSettingsDtoSchema,
-        await target.locales.update(target.orgId, parsed.data),
+        await target.locales.update(target.orgId, parsed.data, target.actor),
         "site locales",
       ),
     );

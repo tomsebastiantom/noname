@@ -159,8 +159,9 @@ export function createTenantSettingsService(storage: TenantSettingsStore): Tenan
     },
     async upsert(orgId, data, audit) {
       /**
-       * `slug` is the tenant's public identity and has exactly one writer (the site-domain service).
-       * This method owns the *validation* of a change but never the decision to make one, and the
+       * `slug` is the tenant's public identity: renames have one owner (the site-domain service) and
+       * locale initial-set claims an absent slug through that same chain. This method owns the
+       * *validation* of a change but never the decision to make one, and the
        * difference between "not mine" and "clear it" is the whole integrity of the field:
        *
        * - **omitted** (`undefined`): not this writer's field. It must stay absent from the payload so

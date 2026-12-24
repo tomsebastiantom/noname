@@ -57,6 +57,7 @@ function app(
     get?: ReturnType<typeof vi.fn>;
     audit?: ReturnType<typeof vi.fn>;
     inviteMailer?: ProvisioningInviteMailer;
+    currentSlug?: (orgId: string) => Promise<string | null>;
   } = {},
 ) {
   const start = options.start ?? vi.fn(async () => ({ record: record(), created: true }));
@@ -77,7 +78,7 @@ function app(
   const root = new Hono();
   root.route(
     "/api/platform/tenants",
-    createTenantProvisioningRoutes(provisioning, audit, options.inviteMailer),
+    createTenantProvisioningRoutes(provisioning, audit, options.inviteMailer, options.currentSlug),
   );
   return { root, start, invite, get, audit };
 }
@@ -105,6 +106,9 @@ describe("tenant provisioning slug rules", () => {
     ["www", "a reserved infrastructure label"],
     ["a--b", "not the shared shape rule"],
     ["platform", "the operator console"],
+    ["Platform", "the operator console after normalization"],
+    [" platform ", "the operator console after normalization"],
+    ["  admin  ", "a reserved label after normalization"],
   ])("refuses %s (%s) instead of creating a tenant that cannot save", async (slug) => {
     const { root, start } = app();
 
@@ -116,6 +120,24 @@ describe("tenant provisioning slug rules", () => {
 
     expect(response.status).toBe(400);
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("normalizes a mixed-case/whitespace slug once before start, record, directory and invite link", async () => {
+    const { root, start } = app();
+
+    const response = await post(root, {
+      slug: "  YogaStore  ",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+    });
+
+    expect(response.status).toBe(202);
+    expect(start).toHaveBeenCalledWith({
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      requestedBy: "operator-1",
+    });
   });
 
   it("requires a supported site default before creating anything", async () => {
@@ -265,6 +287,90 @@ describe("platform onboarding invitee", () => {
       status: "invited",
       userId: "owner-1",
       emailQueued: false,
+    });
+  });
+
+  it("reports emailQueued:false when the invite is attempted with no mail transport wired", async () => {
+    const { root, invite, audit } = app();
+
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "owner@example.test",
+    });
+
+    expect(response.status).toBe(202);
+    expect(invite).toHaveBeenCalledTimes(1);
+    const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
+    expect(payload.data.invite).toEqual({
+      email: "owner@example.test",
+      status: "invited",
+      userId: "owner-1",
+      emailQueued: false,
+    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ emailQueued: false }),
+      }),
+    );
+  });
+
+  it("uses the tenant's current slug for the invite link after a rename (record slug is stale)", async () => {
+    const inviteMail = mailer();
+    const { root } = app({
+      inviteMailer: inviteMail,
+      // A site-domain rename updated tenant_settings/directory but not the provisioning record.
+      currentSlug: vi.fn(async () => "renamed-site"),
+    });
+
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "owner@example.test",
+    });
+
+    expect(response.status).toBe(202);
+    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledWith({
+      to: "owner@example.test",
+      slug: "renamed-site",
+      loginUrl: "https://renamed-site.example.test/login?redirect=%2Fadmin",
+    });
+  });
+
+  it("uses the current slug for a per-row invite resend and reports emailQueued:false with no mailer", async () => {
+    const inviteMail = mailer();
+    const { root } = app({
+      inviteMailer: inviteMail,
+      currentSlug: vi.fn(async () => "renamed-site"),
+    });
+    const renamed = await post(
+      root,
+      { email: "owner@example.test" },
+      "/api/platform/tenants/org-1/invite",
+    );
+    expect(renamed.status).toBe(200);
+    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledWith({
+      to: "owner@example.test",
+      slug: "renamed-site",
+      loginUrl: "https://renamed-site.example.test/login?redirect=%2Fadmin",
+    });
+
+    const noMailer = app();
+    const notQueued = await post(
+      noMailer.root,
+      { email: "owner@example.test" },
+      "/api/platform/tenants/org-1/invite",
+    );
+    expect(notQueued.status).toBe(200);
+    expect(await notQueued.json()).toMatchObject({
+      data: {
+        email: "owner@example.test",
+        status: "invited",
+        userId: "owner-1",
+        emailQueued: false,
+      },
     });
   });
 

@@ -46,6 +46,8 @@ export function createTenantProvisioning(options: {
   siteLocales: SiteLocaleSettingsService;
   /** The comms transport the optional first-admin invite email rides; absent means "record it, deliver nothing". */
   notifications?: NotificationsService;
+  /** Current site slug at invite time (settings), so a renamed tenant's invite mail uses the live host. */
+  currentSlug?: (orgId: string) => Promise<string | null>;
 }): ReturnType<typeof createTenantProvisioningDomain> {
   const mailer = createSignupMailer(options.notifications, (event, details) => {
     console.info(`[onboarding] ${event}`, details ?? {});
@@ -65,6 +67,7 @@ export function createTenantProvisioning(options: {
     ensureLayouts: (orgId) => options.ensureLayouts(orgId),
     initializeSiteLocale: createSiteLocaleInitializer(options.siteLocales),
     inviteMailer,
+    ...(options.currentSlug ? { resolveCurrentSlug: options.currentSlug } : {}),
     audit: async (input) => {
       const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
       if (!platformOrgId) return;

@@ -444,3 +444,182 @@ describe("site domain service", () => {
     await expect(h.service.read("org-1")).resolves.toEqual({ orgId: "org-1", slug: null });
   });
 });
+
+/**
+ * Claiming an absent slug (locale initial-set/repair, provisioning site-init) is not a rename, but it
+ * still has to go through the same chain: the directory row must already hold the claimed slug, the
+ * write is audited (`previousSlug: null`), `slug:<new>` is purged from the edge (a slug probed before
+ * the claim can be negative-cached by the worker), and the directory projection is verified/synced.
+ * A mismatch/desync or an absent directory row is refused and points at the site-domain endpoint.
+ */
+describe("site domain slug claim", () => {
+  const claimInput = (slug: string, overrides: Record<string, unknown> = {}) => ({
+    orgId: "org-1",
+    actorOrgId: "org-1",
+    slug,
+    actorId: "tenant-provisioning",
+    actorType: "service" as const,
+    via: "platform" as const,
+    ...overrides,
+  });
+
+  it("claims the directory's slug: one upsert with the locale patch, audit, purge slug:<new>, directory matches", async () => {
+    const h = harness({
+      stored: { slug: null },
+      fresh: { slug: null },
+      directory: { slug: "new-site" },
+    });
+
+    const result = await h.service.claim(
+      claimInput("new-site", {
+        patch: { locales: ["fr-CA"], defaultLocale: "fr-CA", missingLocalePolicy: "not_found" },
+      }),
+    );
+
+    expect(result.domain).toEqual({ orgId: "org-1", slug: "new-site" });
+    expect(h.upserts).toHaveLength(1);
+    expect(h.upserts[0]).toEqual({
+      slug: "new-site",
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+    expect(h.audits).toHaveLength(1);
+    expect(h.audits[0]).toMatchObject({
+      action: "tenant.slug.changed",
+      actorType: "service",
+      actorId: "tenant-provisioning",
+      metadata: {
+        previousSlug: null,
+        slug: "new-site",
+        via: "platform",
+        edgeInvalidation: "requested",
+        directorySync: "pending",
+      },
+    });
+    expect(h.purge).toHaveBeenCalledTimes(1);
+    expect(h.purge).toHaveBeenCalledWith(["new-site"]);
+    // The directory already holds the claimed slug: no second value is projected.
+    expect(h.directoryUpserts).toEqual([]);
+    // Write → audit → purge (before the directory read of the sync check).
+    const auditAt = h.events.indexOf("audit:tenant.slug.changed");
+    const purgeAt = h.events.indexOf("cache.purge");
+    expect(h.events.indexOf("settings.upsert")).toBeLessThan(auditAt);
+    expect(auditAt).toBeLessThan(purgeAt);
+  });
+
+  it("refuses a claim whose slug differs from the tenant's directory slug, and writes nothing", async () => {
+    const h = harness({
+      stored: { slug: null },
+      fresh: { slug: null },
+      directory: { slug: "directory-site" },
+    });
+
+    await expect(h.service.claim(claimInput("requested-site"))).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: {
+        field: "slug",
+        message: expect.stringContaining('directory holds slug "directory-site"'),
+      },
+    });
+    expect(h.upserts).toEqual([]);
+    expect(h.audits).toEqual([]);
+    expect(h.purge).not.toHaveBeenCalled();
+    expect(h.directoryUpserts).toEqual([]);
+  });
+
+  it("refuses a claim when the tenant has no directory row, pointing at the domain endpoint", async () => {
+    const h = harness({ stored: { slug: null }, fresh: { slug: null }, directory: null });
+
+    await expect(h.service.claim(claimInput("new-site"))).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: {
+        field: "slug",
+        message: expect.stringContaining("/api/platform/tenants/org-1/domain"),
+      },
+    });
+    expect(h.upserts).toEqual([]);
+    expect(h.audits).toEqual([]);
+    expect(h.purge).not.toHaveBeenCalled();
+  });
+
+  it("refuses a claim that would rename an existing settings slug", async () => {
+    const h = harness({
+      stored: { slug: "old-site" },
+      fresh: { slug: "old-site" },
+      directory: { slug: "old-site" },
+    });
+
+    await expect(h.service.claim(claimInput("other-site"))).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "slug", message: expect.stringContaining("already set") },
+    });
+    expect(h.upserts).toEqual([]);
+    expect(h.audits).toEqual([]);
+    expect(h.purge).not.toHaveBeenCalled();
+  });
+
+  it("refuses a claim when the directory disagrees with an already-stored slug (desync surfaced)", async () => {
+    const h = harness({
+      stored: { slug: "old-site" },
+      fresh: { slug: "old-site" },
+      directory: { slug: "other-site" },
+    });
+
+    await expect(h.service.claim(claimInput("old-site"))).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: {
+        field: "slug",
+        message: expect.stringContaining('directory holds slug "other-site"'),
+      },
+    });
+    expect(h.upserts).toEqual([]);
+    expect(h.purge).not.toHaveBeenCalled();
+  });
+
+  it("converges an already-claimed slug on retry: re-purges slug:<current>, writes the patch once, no duplicate audit", async () => {
+    const h = harness({
+      stored: { slug: "old-site" },
+      fresh: { slug: "old-site" },
+      directory: { slug: "old-site" },
+    });
+
+    const result = await h.service.claim(
+      claimInput("old-site", { patch: { locales: ["fr-CA"], defaultLocale: "fr-CA" } }),
+    );
+
+    expect(result.domain).toEqual({ orgId: "org-1", slug: "old-site" });
+    expect(h.upserts).toEqual([{ slug: "old-site", locales: ["fr-CA"], defaultLocale: "fr-CA" }]);
+    expect(h.audits).toEqual([]);
+    expect(h.purge).toHaveBeenCalledWith(["old-site"]);
+    expect(h.directoryUpserts).toEqual([]);
+  });
+
+  it("refuses a cross-tenant claim on the tenant path before reading or writing", async () => {
+    const h = harness({
+      stored: { slug: null },
+      fresh: { slug: null },
+      directory: { slug: "new-site" },
+    });
+
+    await expect(
+      h.service.claim(claimInput("new-site", { via: "tenant", actorOrgId: "org-2" })),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(h.events).toEqual([]);
+  });
+
+  it("refuses `platform` — the operator console is not a tenant", async () => {
+    const h = harness({
+      stored: { slug: null },
+      fresh: { slug: null },
+      directory: { slug: "platform" },
+    });
+
+    await expect(h.service.claim(claimInput("platform"))).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "slug" },
+    });
+    expect(h.upserts).toEqual([]);
+    expect(h.purge).not.toHaveBeenCalled();
+  });
+});

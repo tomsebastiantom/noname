@@ -342,10 +342,13 @@ export type SiteLocaleSettingsDto = z.infer<typeof siteLocaleSettingsDtoSchema>;
  * below. `defaultLocale` is accepted **only** for initial set (a tenant with no configured default
  * yet); with a configured default, a different value is refused and the migration is the path.
  *
- * `slug` repairs a tenant whose settings document never received its public identity (the provisioning
- * site-init step writes it with the explicit default). It is accepted **only** during initial set and
- * only written when the stored slug is absent: an existing slug is never overwritten here (renames and
- * their audit/purge belong to the site-domain endpoint).
+ * `slug` claims a tenant's public identity when its settings document has none (the provisioning
+ * site-init step writes it with the explicit default). It is accepted **whenever the stored slug is
+ * absent** — independent of whether a default is already configured — and is only written in that
+ * case. The value must equal the tenant's existing directory slug; a mismatch or absent directory row
+ * is refused (use the site-domain endpoint to set/rename a host). An existing slug is never
+ * overwritten here, and re-sending the stored slug is an idempotent repair (audit/purge/directory
+ * stay with the site-domain chain).
  */
 export const siteLocaleSettingsUpdateSchema = z
   .object({

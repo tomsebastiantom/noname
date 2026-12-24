@@ -22,15 +22,22 @@ import {
   resolveConfiguredSiteLocales,
   type SiteLocaleConfig,
 } from "@noname/documents";
-import { assertValidStoreSlug, InvalidStoreSlugError, normalizeStoreSlug } from "@noname/shared";
+import { normalizeStoreSlug } from "@noname/shared";
 import type {
   RouteDocumentStore,
+  SiteLocaleActor,
   SiteLocaleInitializeInput,
   SiteLocaleSettingsService,
+  SiteSlugClaimer,
+  SiteSlugClaimPatch,
   TenantSettingsService,
+  TenantSettingsView,
 } from "../../../kernel/documents/ports";
-import { ConflictError, ValidationError } from "../../../kernel/errors/domain-error";
-import { PLATFORM_HOST_SLUG } from "../../../platform/site-id";
+import {
+  ConflictError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../../kernel/errors/domain-error";
 
 const ROUTE_PAGE_SIZE = 500;
 const MAX_PREVIEW_CHANGES = 100;
@@ -49,34 +56,17 @@ function isLivePublicCandidate(row: RouteRow): boolean {
   return row.status !== "archived" && row.environment === "live";
 }
 
-/**
- * Validate and canonicalize a slug written through site initialization.
- *
- * The settings write (`TenantSettingsService.upsert`) re-checks shape, reservation and uniqueness;
- * this adds the same operator-console slug rule the site-domain service applies, so an initial-set
- * repair can never claim `platform` even though it does not route through the site-domain rename.
- */
-function normalizeInitialSlug(raw: string): string {
-  const slug = normalizeStoreSlug(raw);
-  try {
-    assertValidStoreSlug(slug);
-  } catch (cause) {
-    if (cause instanceof InvalidStoreSlugError) {
-      throw new ValidationError("slug", cause.message);
-    }
-    throw cause;
-  }
-  if (slug === PLATFORM_HOST_SLUG) {
-    throw new ValidationError("slug", `Store slug "${slug}" is reserved for the operator console`);
-  }
-  return slug;
-}
-
 /** A stored slug, trimmed; absent/blank means "the settings document never received its identity". */
 function storedSlugOf(current: { slug?: string | null }): string | null {
   const slug = typeof current.slug === "string" ? current.slug.trim() : "";
   return slug === "" ? null : slug;
 }
+
+const DEFAULT_ACTOR: SiteLocaleActor = {
+  actorId: "locale-settings",
+  actorType: "service",
+  via: "platform",
+};
 
 /** Describe every normalization the configured function performed on a stored row. */
 function localeConfigRepairNotes(raw: Awaited<ReturnType<TenantSettingsService["get"]>>): string[] {
@@ -247,8 +237,27 @@ export function createSiteLocaleSettingsService(
   settings: TenantSettingsService,
   options: {
     countPublishedContentByLocale?: (orgId: string, locale: string) => Promise<number>;
+    /**
+     * Claims/repairs an absent slug through the site-domain chain (audit + edge purge + directory
+     * match/sync). Without it any slug write through this service is refused (503): the locale path
+     * must not become a second, unaudited slug writer.
+     */
+    claimSlug?: SiteSlugClaimer;
   } = {},
 ): SiteLocaleSettingsService {
+  function requireSlugClaimer(): SiteSlugClaimer {
+    if (!options.claimSlug) {
+      throw new ServiceUnavailableError(
+        "site slug claims are not configured; the site-domain service is required to claim a slug",
+      );
+    }
+    return options.claimSlug;
+  }
+
+  async function dtoFromSaved(orgId: string, saved: TenantSettingsView) {
+    return toDto(orgId, resolveConfiguredSiteLocales(saved), localeConfigRepairNotes(saved));
+  }
+
   async function readFresh(orgId: string) {
     const read = settings.getFresh ?? settings.get;
     return read(orgId);
@@ -326,18 +335,14 @@ export function createSiteLocaleSettingsService(
       defaultLocale: string;
       missingLocalePolicy: SiteLocaleSettingsDto["missingLocalePolicy"];
     },
-    slug?: string,
-  ): Promise<{ settings: SiteLocaleSettingsDto; slug: string | null }> {
+  ): Promise<SiteLocaleSettingsDto> {
     const saved = await settings.upsert(orgId, {
-      // The slug appears in the payload only when initialization is claiming an absent identity; an
-      // existing slug is never overwritten here (renames go through the site-domain service).
-      ...(slug !== undefined ? { slug } : {}),
       locales: next.locales,
       defaultLocale: next.defaultLocale,
       missingLocalePolicy: next.missingLocalePolicy,
     });
     const config = resolveConfiguredSiteLocales(saved);
-    return { settings: await toDto(orgId, config), slug: storedSlugOf(saved) };
+    return toDto(orgId, config);
   }
 
   /** The shared prefix-conflict check: default-locale route paths may not collide with an enabled locale prefix. */
@@ -486,62 +491,89 @@ export function createSiteLocaleSettingsService(
       return readCurrent(orgId);
     },
 
-    async initialize(orgId, input) {
+    async initialize(orgId, input, actor = DEFAULT_ACTOR) {
       const current = await readFresh(orgId);
       const configured = resolveConfiguredSiteLocales(current);
       const currentSlug = storedSlugOf(current);
-      // A slug is written only when the settings document never received one. A retry may heal a
-      // missing slug (e.g. a previous site-init wrote the default but not the slug), but an existing
-      // identity is never overwritten here.
-      const slugToWrite =
-        currentSlug === null && input.slug !== undefined
-          ? normalizeInitialSlug(input.slug)
+      const requestedSlug = input.slug !== undefined ? normalizeStoreSlug(input.slug) : undefined;
+      // A slug is claimed/ensured only when the settings document has none or already holds this
+      // exact value. A different stored slug is an existing identity: initialization preserves it
+      // (never a rename — e.g. a provisioning retry after the tenant was renamed).
+      const slugClaim =
+        requestedSlug !== undefined && (currentSlug === null || currentSlug === requestedSlug)
+          ? requestedSlug
           : undefined;
 
       // Idempotent and never overwriting: an explicit default already exists, so return it untouched.
-      // A missing slug is still healed by the same single upsert (provisioning retry / platform repair).
+      // A missing slug is still claimed through the site-domain chain (provisioning retry / repair).
       if (configured.defaultLocale) {
-        if (slugToWrite === undefined) {
+        if (slugClaim === undefined) {
           return {
             settings: await toDto(orgId, configured, localeConfigRepairNotes(current)),
             initialized: false,
             slug: currentSlug,
           };
         }
-        const saved = await settings.upsert(orgId, { slug: slugToWrite });
+        const saved = await requireSlugClaimer()({ orgId, slug: slugClaim, actor });
         return {
-          settings: await toDto(
-            orgId,
-            resolveConfiguredSiteLocales(saved),
-            localeConfigRepairNotes(saved),
-          ),
+          settings: await dtoFromSaved(orgId, saved.settings),
           initialized: false,
-          slug: storedSlugOf(saved) ?? slugToWrite,
+          slug: storedSlugOf(saved.settings) ?? slugClaim,
         };
       }
+
       const next = validateInitialSet(input, configured.locales, configured.missingLocalePolicy);
-      const saved = await upsertConfiguration(orgId, next, slugToWrite);
-      return { settings: saved.settings, initialized: true, slug: saved.slug };
+      if (slugClaim === undefined) {
+        return {
+          settings: await upsertConfiguration(orgId, next),
+          initialized: true,
+          slug: currentSlug,
+        };
+      }
+      // One site-domain claim writes the slug + locale fields in a single settings upsert, then
+      // audits, purges `slug:<new>` and verifies/syncs the directory projection.
+      const saved = await requireSlugClaimer()({
+        orgId,
+        slug: slugClaim,
+        actor,
+        patch: {
+          locales: next.locales,
+          defaultLocale: next.defaultLocale,
+          missingLocalePolicy: next.missingLocalePolicy,
+        },
+      });
+      return {
+        settings: await dtoFromSaved(orgId, saved.settings),
+        initialized: true,
+        slug: storedSlugOf(saved.settings) ?? slugClaim,
+      };
     },
 
-    async update(orgId, input) {
+    async update(orgId, input, actor = DEFAULT_ACTOR) {
       const current = await readFresh(orgId);
       const configured = resolveConfiguredSiteLocales(current);
       const currentSlug = storedSlugOf(current);
-      // Initial-set (and missing-slug repair) may carry the tenant's slug in the same write; a stored
-      // slug is never overwritten by the locale endpoint.
-      let slugToWrite: string | undefined;
+      // A slug supplied to the locale endpoint is a claim/repair, never a rename: a different value
+      // than the stored slug is refused; an absent slug is claimed only if the directory holds it.
+      let requestedSlug: string | undefined;
       if (input.slug !== undefined) {
-        const requested = normalizeInitialSlug(input.slug);
-        if (currentSlug === null) {
-          slugToWrite = requested;
-        } else if (requested !== currentSlug) {
+        requestedSlug = normalizeStoreSlug(input.slug);
+        if (currentSlug !== null && requestedSlug !== currentSlug) {
           throw new ValidationError(
             "slug",
             "the site slug is already set; change it through the site-domain endpoint",
           );
         }
       }
+      const claim = async (patch: SiteSlugClaimPatch): Promise<SiteLocaleSettingsDto> => {
+        const saved = await requireSlugClaimer()({
+          orgId,
+          slug: requestedSlug as string,
+          actor,
+          patch,
+        });
+        return dtoFromSaved(orgId, saved.settings);
+      };
 
       if (!configured.defaultLocale) {
         // Initial set through the locale endpoint: unset-only, exactly like `initialize`.
@@ -569,7 +601,14 @@ export function createSiteLocaleSettingsService(
             { conflicts },
           );
         }
-        return (await upsertConfiguration(orgId, next, slugToWrite)).settings;
+        if (requestedSlug !== undefined) {
+          return claim({
+            locales: next.locales,
+            defaultLocale: next.defaultLocale,
+            missingLocalePolicy: next.missingLocalePolicy,
+          });
+        }
+        return upsertConfiguration(orgId, next);
       }
 
       // A configured default only moves through preview/confirm migration. Re-sending the current
@@ -599,17 +638,13 @@ export function createSiteLocaleSettingsService(
           { conflicts },
         );
       }
-      return (
-        await upsertConfiguration(
-          orgId,
-          {
-            locales: next.locales,
-            defaultLocale: configured.defaultLocale,
-            missingLocalePolicy: next.missingLocalePolicy ?? configured.missingLocalePolicy,
-          },
-          slugToWrite,
-        )
-      ).settings;
+      const patch = {
+        locales: next.locales,
+        defaultLocale: configured.defaultLocale,
+        missingLocalePolicy: next.missingLocalePolicy ?? configured.missingLocalePolicy,
+      };
+      if (requestedSlug !== undefined) return claim(patch);
+      return upsertConfiguration(orgId, patch);
     },
 
     async previewDefaultLocale(orgId, targetDefaultLocale) {
@@ -638,13 +673,11 @@ export function createSiteLocaleSettingsService(
           "no default locale is configured yet; initialize the site default before changing it",
         );
       }
-      return (
-        await upsertConfiguration(orgId, {
-          locales: configured.locales,
-          defaultLocale: preview.targetDefaultLocale,
-          missingLocalePolicy: configured.missingLocalePolicy,
-        })
-      ).settings;
+      return upsertConfiguration(orgId, {
+        locales: configured.locales,
+        defaultLocale: preview.targetDefaultLocale,
+        missingLocalePolicy: configured.missingLocalePolicy,
+      });
     },
   };
 }

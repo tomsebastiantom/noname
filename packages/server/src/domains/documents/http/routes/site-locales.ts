@@ -9,7 +9,7 @@ import {
 import type { Hono } from "hono";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { error, ok } from "../../../../kernel/http/respond";
-import { getOrgId } from "../../../../platform/org";
+import { getOrgId, getUserId } from "../../../../platform/org";
 import { denyUnless } from "../../../auth/http/middleware";
 import type { DocumentsRouteDeps } from "../../deps";
 
@@ -49,7 +49,11 @@ export function registerOrgLocaleRoutes(routes: Hono, deps: DocumentsRouteDeps):
       c,
       parseWire(
         siteLocaleSettingsDtoSchema,
-        await locales.update(orgId, parsed.data),
+        await locales.update(orgId, parsed.data, {
+          actorId: getUserId(c),
+          actorType: "user",
+          via: "tenant",
+        }),
         "site locales",
       ),
     );

@@ -116,10 +116,11 @@ function settleIntegrations(value: unknown): Record<string, unknown> {
 /**
  * The one merge rule for a tenant-settings write, extracted so it is testable without a database.
  *
- * `slug` is the field with a **single writer** (the site-domain service): every other writer omits it,
- * and an omitted field preserves what is stored. Before that, `data.slug ?? null` let a branding write
- * that had read the document before a rename land `slug:old` after the rename and its purge — the old
- * host resolved again with no audit row and no cache invalidation.
+ * `slug` renames have a **single writer** (the site-domain service): locale initial-set/repair claims
+ * an absent slug through that same service, and every other writer omits it; an omitted field
+ * preserves what is stored. Before that, `data.slug ?? null` let a branding write that had read the
+ * document before a rename land `slug:old` after the rename and its purge — the old host resolved
+ * again with no audit row and no cache invalidation.
  */
 export function mergeTenantSettingsData(
   existingData: Record<string, unknown>,

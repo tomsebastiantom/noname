@@ -25,6 +25,11 @@ export function createTenantProvisioningDomain(deps: {
   initializeSiteLocale?: SiteLocaleInitializerPort;
   /** Sends the optional first-admin invite email when a platform create names an invitee. */
   inviteMailer?: ProvisioningInviteMailer;
+  /**
+   * Resolves the tenant's current public slug at invite time (settings slug), so a rename after
+   * creation does not leave invite links pointing at the old host. Falls back to the record's slug.
+   */
+  resolveCurrentSlug?: (orgId: string) => Promise<string | null>;
   audit?: (input: {
     action: string;
     actorId: string;
@@ -55,7 +60,12 @@ export function createTenantProvisioningDomain(deps: {
   return {
     store,
     service,
-    routes: createTenantProvisioningRoutes(service, deps.audit, deps.inviteMailer),
+    routes: createTenantProvisioningRoutes(
+      service,
+      deps.audit,
+      deps.inviteMailer,
+      deps.resolveCurrentSlug,
+    ),
     operatorRoutes: createPlatformOperatorRoutes({
       invite: async ({ email }) => {
         const orgId = process.env.PLATFORM_ORG_ID?.trim();

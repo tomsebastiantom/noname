@@ -17,6 +17,7 @@ import { createRuntimeComposition } from "./composition/runtime";
 import { createRuntimeLimits } from "./composition/runtime-limits";
 import { createSecretStore } from "./composition/secrets";
 import { mountSignupSurface } from "./composition/signup";
+import { createCurrentSlugResolver, createSiteDomainRouteDeps } from "./composition/site-domain";
 import { createTraceStoreForServer } from "./composition/trace-store";
 import { deleteZitadelOrg } from "./composition/zitadel-org";
 import type { DomainEventName } from "./domain-events";
@@ -286,14 +287,7 @@ export async function createApp(): Promise<Hono> {
     // Only a store that can take a secret is wired as a writer; the env fallback cannot, and wiring it would fail every auth-provider write.
     secretStore: secretStoreWritable ? secretStore : undefined,
     // Late-bound: the site-domain service needs the settings service this mount creates (G1).
-    siteDomain: {
-      async change(input) {
-        if (!siteDomains) {
-          throw new ServiceUnavailableError("site domain was used before composition wired it");
-        }
-        return siteDomains.change(input);
-      },
-    },
+    siteDomain: createSiteDomainRouteDeps(() => siteDomains),
     // The review guard: promotion is refused unless the trace has no blocker (or the one ack flag accepts it).
     preview: {
       trace: (orgId, snapshotId) => previewTrace.trace(orgId, snapshotId),
@@ -724,6 +718,9 @@ export async function createApp(): Promise<Hono> {
     ensureLayouts: (orgId) => ensureLayoutDefaults(docs.service.layout, orgId, "tenant"),
     directoryStore: tenantDirectoryStore,
     siteLocales: docs.service.siteLocales,
+    // Renames update settings/directory, not the provisioning record's slug: resolve the live host at
+    // invite time (site-domain read is settings-authoritative).
+    currentSlug: createCurrentSlugResolver(() => siteDomains),
     notifications: notifications.service,
   });
   // G3/L32 — self-serve signup: the public acquisition path drives the *same* provisioning pipeline above.

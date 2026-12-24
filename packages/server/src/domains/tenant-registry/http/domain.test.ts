@@ -47,7 +47,7 @@ function localePort(): OrgLocaleSettingsPort {
   };
   return {
     read: vi.fn(async () => settings),
-    initialize: vi.fn(async () => ({ settings, initialized: false })),
+    initialize: vi.fn(async () => ({ settings, initialized: false, slug: "tenant-site" })),
     update: vi.fn(async () => settings),
     previewDefaultLocale: vi.fn(async () => ({
       currentDefaultLocale: "en-US",
@@ -245,10 +245,11 @@ describe("platform locale settings override", () => {
       body: JSON.stringify({ locales: ["en-US", "de-DE"], missingLocalePolicy: "not_found" }),
     });
     expect(update.status).toBe(200);
-    expect(locales.update).toHaveBeenCalledWith("org-2", {
-      locales: ["en-US", "de-DE"],
-      missingLocalePolicy: "not_found",
-    });
+    expect(locales.update).toHaveBeenCalledWith(
+      "org-2",
+      { locales: ["en-US", "de-DE"], missingLocalePolicy: "not_found" },
+      { actorId: "operator-1", actorType: "user", via: "platform" },
+    );
   });
 
   it("previews and migrates the default through the same locale service", async () => {
@@ -292,12 +293,16 @@ describe("platform locale settings override", () => {
     });
 
     expect(update.status).toBe(200);
-    expect(locales.update).toHaveBeenCalledWith("org-2", {
-      locales: ["fr-CA"],
-      defaultLocale: "fr-CA",
-      missingLocalePolicy: "not_found",
-      slug: "yogastore",
-    });
+    expect(locales.update).toHaveBeenCalledWith(
+      "org-2",
+      {
+        locales: ["fr-CA"],
+        defaultLocale: "fr-CA",
+        missingLocalePolicy: "not_found",
+        slug: "yogastore",
+      },
+      { actorId: "operator-1", actorType: "user", via: "platform" },
+    );
   });
 
   it("requires the platform write permission and refuses an unwired service", async () => {

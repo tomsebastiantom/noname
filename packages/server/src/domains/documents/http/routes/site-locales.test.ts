@@ -69,10 +69,11 @@ describe("tenant locale routes", () => {
       body: JSON.stringify({ locales: ["en-US", "de-DE"], missingLocalePolicy: "not_found" }),
     });
     expect(update.status).toBe(200);
-    expect(locales.update).toHaveBeenCalledWith("org-1", {
-      locales: ["en-US", "de-DE"],
-      missingLocalePolicy: "not_found",
-    });
+    expect(locales.update).toHaveBeenCalledWith(
+      "org-1",
+      { locales: ["en-US", "de-DE"], missingLocalePolicy: "not_found" },
+      { actorId: "user-1", actorType: "user", via: "tenant" },
+    );
   });
 
   it("rejects an unknown field such as a smuggled orgId", async () => {
@@ -101,12 +102,16 @@ describe("tenant locale routes", () => {
       }),
     });
     expect(response.status).toBe(200);
-    expect(locales.update).toHaveBeenCalledWith("org-1", {
-      locales: ["fr-CA"],
-      defaultLocale: "fr-CA",
-      missingLocalePolicy: "not_found",
-      slug: "yogastore",
-    });
+    expect(locales.update).toHaveBeenCalledWith(
+      "org-1",
+      {
+        locales: ["fr-CA"],
+        defaultLocale: "fr-CA",
+        missingLocalePolicy: "not_found",
+        slug: "yogastore",
+      },
+      { actorId: "user-1", actorType: "user", via: "tenant" },
+    );
   });
 
   it("previews and applies the guided default-locale migration", async () => {

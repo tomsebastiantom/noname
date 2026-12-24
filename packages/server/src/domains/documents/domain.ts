@@ -53,6 +53,9 @@ export function createDocumentsDomain(deps: DocumentsDomainDeps) {
     onContentPublished: deps.onContentPublished,
     // The asset port mints every asset URL; the service must hold the same instance the routes use (`EXT-02`).
     assetBinary: deps.assetBinary,
+    // Locale initial-set/repair claims an absent slug through the same site-domain chain as a rename
+    // (directory check, audit, edge purge, directory sync); absent means a slug write is refused 503.
+    ...(deps.siteDomain?.claim ? { claimSlug: (input) => deps.siteDomain!.claim!(input) } : {}),
     // One hook for every content write; only the auth-provider type moves anything (SRV-ID-04).
     beforePersist: deps.secretStore
       ? async (orgId: string, type: string, data: Record<string, unknown>, actorId: string) =>

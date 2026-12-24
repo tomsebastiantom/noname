@@ -3,6 +3,7 @@ import type { AuthorizationPort } from "../../kernel/auth/ports";
 import type {
   DocumentService,
   DocumentStorage,
+  SiteSlugClaimInput,
   TenantSettingsUpsert,
   TenantSettingsView,
 } from "../../kernel/documents/ports";
@@ -52,5 +53,11 @@ export interface DocumentsRouteDeps {
       via: "tenant";
       patch: Omit<TenantSettingsUpsert, "slug">;
     }): Promise<{ domain: { orgId: string; slug: string | null }; settings: TenantSettingsView }>;
+    /**
+     * Claims/repairs an absent slug through the site-domain chain (directory match, audit,
+     * `slug:<new>` purge, directory sync) for locale initial-set/repair. Absent means a locale write
+     * that carries a slug is refused (503) rather than becoming a second, unaudited slug writer.
+     */
+    claim?(input: SiteSlugClaimInput): Promise<{ settings: TenantSettingsView }>;
   };
 }
