@@ -126,15 +126,33 @@ export const llmEffectiveLimitsSchema = z.object({
 export type LlmEffectiveLimits = z.infer<typeof llmEffectiveLimitsSchema>;
 
 /** Notify-only thresholds (never enforcement). `monthlyTokensPercent` is 1..100 of the monthly cap. Strict. */
+export const LLM_ALERT_THRESHOLD_PERCENT_MIN = 1;
+export const LLM_ALERT_THRESHOLD_PERCENT_MAX = 100;
+/** Bounds shared by every credential key input (create/rotate/test) and the console inputs. */
+export const LLM_API_KEY_MIN_LENGTH = 8;
+export const LLM_API_KEY_MAX_LENGTH = 4096;
+export const LLM_CREDENTIAL_LABEL_MAX_LENGTH = 80;
+
 export const llmAlertThresholdsSchema = z
   .object({
-    monthlyTokensPercent: z.number().int().min(1).max(100).nullable().optional(),
+    monthlyTokensPercent: z
+      .number()
+      .int()
+      .min(LLM_ALERT_THRESHOLD_PERCENT_MIN)
+      .max(LLM_ALERT_THRESHOLD_PERCENT_MAX)
+      .nullable()
+      .optional(),
   })
   .strict();
 export type LlmAlertThresholds = z.infer<typeof llmAlertThresholdsSchema>;
 
 export const llmEffectiveAlertThresholdsSchema = z.object({
-  monthlyTokensPercent: z.number().int().min(1).max(100).nullable(),
+  monthlyTokensPercent: z
+    .number()
+    .int()
+    .min(LLM_ALERT_THRESHOLD_PERCENT_MIN)
+    .max(LLM_ALERT_THRESHOLD_PERCENT_MAX)
+    .nullable(),
 });
 export type LlmEffectiveAlertThresholds = z.infer<typeof llmEffectiveAlertThresholdsSchema>;
 
@@ -272,8 +290,8 @@ export type LlmCredentialDto = z.infer<typeof llmCredentialDtoSchema>;
 export const llmCredentialCreateInputSchema = z
   .object({
     providerId: z.string().trim().min(1),
-    label: z.string().trim().min(1).max(80),
-    apiKey: z.string().trim().min(8).max(4096),
+    label: z.string().trim().min(1).max(LLM_CREDENTIAL_LABEL_MAX_LENGTH),
+    apiKey: z.string().trim().min(LLM_API_KEY_MIN_LENGTH).max(LLM_API_KEY_MAX_LENGTH),
     funding: llmFundingSchema.optional(),
     trial: z.boolean().optional(),
     expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
@@ -295,8 +313,8 @@ export type LlmCredentialCreateInput = z.infer<typeof llmCredentialCreateInputSc
 export const llmOrgCredentialCreateInputSchema = z
   .object({
     providerId: z.string().trim().min(1),
-    label: z.string().trim().min(1).max(80),
-    apiKey: z.string().trim().min(8).max(4096),
+    label: z.string().trim().min(1).max(LLM_CREDENTIAL_LABEL_MAX_LENGTH),
+    apiKey: z.string().trim().min(LLM_API_KEY_MIN_LENGTH).max(LLM_API_KEY_MAX_LENGTH),
     modelAllowlist: z.array(llmModelRefSchema).nullable().optional(),
     defaultModel: llmModelRefSchema.nullable().optional(),
     limits: llmLimitsSchema.optional(),
@@ -312,7 +330,7 @@ export type LlmOrgCredentialCreateInput = z.infer<typeof llmOrgCredentialCreateI
  */
 export const llmCredentialUpdateInputSchema = z
   .object({
-    label: z.string().trim().min(1).max(80).optional(),
+    label: z.string().trim().min(1).max(LLM_CREDENTIAL_LABEL_MAX_LENGTH).optional(),
     modelAllowlist: z.array(llmModelRefSchema).nullable().optional(),
     defaultModel: llmModelRefSchema.nullable().optional(),
     limits: llmLimitsSchema.optional(),
@@ -338,7 +356,7 @@ export type LlmCredentialGovernanceInput = z.infer<typeof llmCredentialGovernanc
 
 export const llmCredentialRotateInputSchema = z
   .object({
-    apiKey: z.string().trim().min(8).max(4096),
+    apiKey: z.string().trim().min(LLM_API_KEY_MIN_LENGTH).max(LLM_API_KEY_MAX_LENGTH),
   })
   .strict();
 export type LlmCredentialRotateInput = z.infer<typeof llmCredentialRotateInputSchema>;
@@ -346,7 +364,7 @@ export type LlmCredentialRotateInput = z.infer<typeof llmCredentialRotateInputSc
 /** Test either a stored credential (no body) or a draft key before saving (`apiKey` present). */
 export const llmCredentialTestInputSchema = z
   .object({
-    apiKey: z.string().trim().min(8).max(4096).optional(),
+    apiKey: z.string().trim().min(LLM_API_KEY_MIN_LENGTH).max(LLM_API_KEY_MAX_LENGTH).optional(),
   })
   .strict();
 export type LlmCredentialTestInput = z.infer<typeof llmCredentialTestInputSchema>;

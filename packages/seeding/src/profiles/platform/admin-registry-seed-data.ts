@@ -22,6 +22,7 @@ import {
   adminHomeSpec,
   adminIntegrationsSpec,
   adminLayoutSpec,
+  adminPlatformLlmSpec,
   adminPlatformSpec,
   adminReplaySpec,
   adminRoutesSpec,
@@ -75,6 +76,8 @@ export type AdminRouteSeed = {
 export const PLATFORM_ADMIN_ROUTES_MANAGER_PANEL_KEY = "platform_admin_routes_manager";
 export const PLATFORM_ADMIN_ROUTES_MANAGER_PATH = "/admin/platform/admin-routes";
 export const PLATFORM_ADMIN_ROUTES_MANAGER_PERMISSION = "platform:admin_routes_manage";
+export const PLATFORM_LLM_PANEL_KEY = "admin_platform_llm";
+export const PLATFORM_LLM_PATH = "/admin/platform/llm";
 
 type SpecElement = {
   type?: unknown;
@@ -140,6 +143,7 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
   admin_agents_policy: adminAgentPolicySpec,
   admin_agents_run: adminAgentRunSpec,
   admin_platform: adminPlatformSpec,
+  admin_platform_llm: adminPlatformLlmSpec,
 };
 
 const extensionPanels = extensionAdminPanelEntries();
@@ -190,6 +194,7 @@ const PANEL_KEYS = [
   "admin_agents_policy",
   "admin_agents_run",
   "admin_platform",
+  "admin_platform_llm",
   "admin_orders",
 ] as const;
 
@@ -629,6 +634,17 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     order: 20,
     surface: "platform",
     permissions: [PLATFORM_ADMIN_ROUTES_MANAGER_PERMISSION],
+    system: true,
+  }),
+  routeFrom({
+    key: "platform.llm",
+    path: PLATFORM_LLM_PATH,
+    panelKey: PLATFORM_LLM_PANEL_KEY,
+    title: "Platform LLM",
+    section: "Platform",
+    order: 30,
+    surface: "platform",
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform_llm,
     system: true,
   }),
 ];

@@ -104,6 +104,17 @@ export function readAgentPolicies(value: unknown): TenantSettingsDTO["agentPolic
 }
 
 /**
+ * Stored tenant settings documents written before the LLM RFC may still carry the removed
+ * `integrations.llm` block. LLM provider/key settings are owned by the `llm` domain now, so the
+ * legacy key is dropped on read and on merge instead of being exposed as a second authority.
+ */
+function settleIntegrations(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const { llm: _legacyLlm, ...rest } = value as Record<string, unknown>;
+  return rest;
+}
+
+/**
  * The one merge rule for a tenant-settings write, extracted so it is testable without a database.
  *
  * `slug` is the field with a **single writer** (the site-domain service): every other writer omits it,
@@ -136,10 +147,11 @@ export function mergeTenantSettingsData(
       (existingData.missingLocalePolicy as MissingLocalePolicy | undefined) ??
       DEFAULT_MISSING_LOCALE_POLICY,
     seo: data.seo ?? (existingData.seo as TenantSettingsDTO["seo"] | undefined) ?? {},
-    integrations:
+    integrations: settleIntegrations(
       data.integrations ??
-      (existingData.integrations as TenantSettingsDTO["integrations"] | undefined) ??
-      {},
+        (existingData.integrations as TenantSettingsDTO["integrations"] | undefined) ??
+        {},
+    ),
     auth: data.auth ??
       (existingData.auth as TenantSettingsDTO["auth"] | undefined) ?? { ...DEFAULT_TENANT_AUTH },
     branding: data.branding ?? existingData.branding ?? {},
@@ -1629,7 +1641,7 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
       twitterCard: seo.twitterCard as string | undefined,
       canonicalDomain: seo.canonicalDomain as string | undefined,
     },
-    integrations: integrations as TenantSettingsDTO["integrations"],
+    integrations: settleIntegrations(integrations) as TenantSettingsDTO["integrations"],
     auth: normalizeAuthConfig(data.auth),
     branding:
       data.branding && typeof data.branding === "object" && !Array.isArray(data.branding)

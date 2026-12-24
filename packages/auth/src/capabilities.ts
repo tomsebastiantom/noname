@@ -54,6 +54,9 @@ const MANAGE_PLATFORM_ADMIN_REGISTRY: PermissionRule = {
 const MANAGE_SCOPE_OR_AUTH: PermissionRule = {
   any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE],
 };
+const MANAGE_PLATFORM_LLM: PermissionRule = {
+  all: [PERMISSIONS.PLATFORM_LLM_MANAGE],
+};
 
 /**
  * Admin catalog components → the capability a session needs to receive them in a spec.
@@ -97,7 +100,15 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   CommsContactsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   CommsInboxAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   WebhookSubscriptionsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
-  IntegrationsLlmForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  /**
+   * Tenant `AI & LLM` console (LLM RFC §6.4/§8/§10). One coherent gate with its route/nav
+   * (`integrations:manage`): the only tenant role holding it is admin, which also holds the L2
+   * policy-write permissions (`agent:manage`/`auth:manage`), so every write the panel shows is
+   * allowed. Policy reads/writes remain wider on the API for direct clients; the panel gates the
+   * policy forms on `agent:manage`/`auth:manage` (`policyReadOnlyLabel`) if a future route ever
+   * admits a non-admin reader.
+   */
+  LlmSettingsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   IntegrationsOAuthForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
 
   // agents
@@ -147,6 +158,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   SchedulesAdmin: READ_PLATFORM,
   /** Platform-only admin panel/route definitions. Tenant orgs never receive the platform surface manifest. */
   AdminRoutesManager: MANAGE_PLATFORM_ADMIN_REGISTRY,
+  /** Platform-only `Platform LLM` console (`/admin/platform/llm`). */
+  PlatformLlmAdmin: MANAGE_PLATFORM_LLM,
 };
 
 /**
@@ -176,6 +189,8 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   replay: { all: [PERMISSIONS.SESSION_REPLAY] },
   traces: { all: [PERMISSIONS.TRACES_VIEW] },
   platform: READ_PLATFORM,
+  /** Platform-only LLM console nav/route (`/admin/platform/llm`); never tenant-grantable. */
+  platform_llm: MANAGE_PLATFORM_LLM,
   /**
    * The dashboard shortcut to identity-provider entries. Letting a storefront-only customer see it was one of the
    * "unlisted = public" holes (AUTH nav completeness): the entry is content an editor may author, and auth-sensitive,
@@ -252,6 +267,42 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   updateTeamUserProfile: MANAGE_SCOPE_OR_AUTH,
   /** Self-service: the account page's own display-name edit, like Account security. */
   updateOwnProfile: {},
+
+  // tenant AI & LLM console (LLM RFC §6.4/§8/§10): keys/providers/models need integrations:manage;
+  // policy/member policy writes need an agent-policy permission.
+  createLlmProvider: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  updateLlmProvider: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  createLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  updateLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  rotateLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  disableLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  enableLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  revokeLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  testLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  refreshLlmCredentialModels: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  addLlmModel: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  setLlmModelAvailability: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  saveLlmOrgPolicy: { any: [PERMISSIONS.AGENT_MANAGE, PERMISSIONS.AUTH_MANAGE] },
+  saveLlmMemberPolicy: { any: [PERMISSIONS.AGENT_MANAGE, PERMISSIONS.AUTH_MANAGE] },
+
+  // platform-only Platform LLM console (platform:llm_manage, never tenant-grantable)
+  createPlatformLlmProvider: MANAGE_PLATFORM_LLM,
+  updatePlatformLlmProvider: MANAGE_PLATFORM_LLM,
+  setPlatformLlmProviderStatus: MANAGE_PLATFORM_LLM,
+  createPlatformLlmCredential: MANAGE_PLATFORM_LLM,
+  updatePlatformLlmCredential: MANAGE_PLATFORM_LLM,
+  governPlatformLlmCredential: MANAGE_PLATFORM_LLM,
+  setPlatformLlmCredentialStatus: MANAGE_PLATFORM_LLM,
+  rotatePlatformLlmCredential: MANAGE_PLATFORM_LLM,
+  revokePlatformLlmCredential: MANAGE_PLATFORM_LLM,
+  testPlatformLlmCredential: MANAGE_PLATFORM_LLM,
+  refreshPlatformLlmCredentialModels: MANAGE_PLATFORM_LLM,
+  addPlatformLlmModel: MANAGE_PLATFORM_LLM,
+  setPlatformLlmModelAvailability: MANAGE_PLATFORM_LLM,
+  setPlatformLlmDefaultCredential: MANAGE_PLATFORM_LLM,
+  savePlatformLlmPolicy: MANAGE_PLATFORM_LLM,
+  savePlatformOrgLlmPolicy: MANAGE_PLATFORM_LLM,
+  deletePlatformOrgLlmPolicy: MANAGE_PLATFORM_LLM,
 };
 
 /**

@@ -1,5 +1,5 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
-import type { AgentAuthoritySummaryDto } from "@noname/contracts";
+import type { AgentAuthoritySummaryDto, LlmComposerEligibilityDto } from "@noname/contracts";
 import { DEFAULT_CONTENT_LOCALE } from "@noname/documents";
 import { useEffect, useMemo, useState } from "react";
 import type { RegisteredAgent } from "../../../auth/agents";
@@ -23,6 +23,7 @@ import { formatRouteLocaleOption, normalizeRoutePathInput } from "../../../data/
 import { listEnabledContentLocales } from "../../../documents/content-entries";
 import { useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
+import { fillTemplate, modelKey } from "../integrations/llm-admin-model";
 import type { AgentCreateComposerLabels } from "./agent-create-labels";
 import { authorityLine, draftKindLabelFor, startBlockReason } from "./agent-workspace-model";
 import { suggestPageAddress } from "./page-address-suggestion";
@@ -31,6 +32,9 @@ function queryValue(search: string, key: string): string | null {
   const value = new URLSearchParams(search).get(key);
   return value?.trim() ? value : null;
 }
+
+const SELECT_CLASS =
+  "flex h-9 w-full max-w-md rounded-md border border-input bg-transparent px-3 py-1 text-sm";
 
 /**
  * The dedicated agent composer (`/admin/agents/create`, RFC §9.1).
@@ -73,9 +77,63 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
   const startedRequestReview = useStateValue(ADMIN_STATE.agentCreate.startedRequestReview) as
     | boolean
     | undefined;
+  const eligibility =
+    (useStateValue(ADMIN_STATE.agentCreate.eligibility) as
+      | LlmComposerEligibilityDto
+      | null
+      | undefined) ?? null;
+  const eligibilityError = useStateValue(ADMIN_STATE.agentCreate.eligibilityError) as
+    | string
+    | null
+    | undefined;
 
   const [prompt, setPrompt] = useState(initialPrompt);
   const [mode, setMode] = useState<"drafts" | "review">("drafts");
+  const [modelKeyChoice, setModelKeyChoice] = useState<string | null>(null);
+  const [credentialChoice, setCredentialChoice] = useState<string | null>(null);
+  const models = eligibility?.models ?? [];
+  const selectedModel = useMemo(() => {
+    if (models.length === 0) return null;
+    if (modelKeyChoice) {
+      const chosen = models.find((entry) => modelKey(entry.model) === modelKeyChoice);
+      if (chosen) return chosen;
+    }
+    const defaultRef = eligibility?.defaultModel ?? null;
+    const preferred = defaultRef
+      ? models.find(
+          (entry) =>
+            entry.model.providerId === defaultRef.providerId &&
+            entry.model.modelId === defaultRef.modelId,
+        )
+      : undefined;
+    return preferred ?? models[0] ?? null;
+  }, [models, modelKeyChoice, eligibility]);
+  const credentialChoices = selectedModel?.credentialChoices ?? [];
+  const selectedCredentialId = useMemo(() => {
+    if (credentialChoices.length <= 1) return null;
+    const chosen = credentialChoice
+      ? credentialChoices.find((entry) => entry.credentialId === credentialChoice)
+      : undefined;
+    if (chosen) return chosen.credentialId;
+    const defaultCredentialId = eligibility?.defaultCredentialId ?? null;
+    const fallback =
+      defaultCredentialId &&
+      credentialChoices.some((entry) => entry.credentialId === defaultCredentialId)
+        ? defaultCredentialId
+        : (credentialChoices[0]?.credentialId ?? null);
+    return fallback;
+  }, [credentialChoices, credentialChoice, eligibility]);
+  const eligibilityBlocked = eligibility?.blocked ?? null;
+  const defaultIssueActive = Boolean(eligibility?.defaultIssue && !eligibilityBlocked);
+  // `defaultIssue` means the implicit default path is broken: require an explicit model choice
+  // before starting (the inline message tells the person to choose one).
+  const explicitModelChosen = modelKeyChoice !== null;
+  const eligibilityReady =
+    Boolean(eligibility) &&
+    !eligibilityError &&
+    !eligibilityBlocked &&
+    selectedModel !== null &&
+    (!defaultIssueActive || explicitModelChosen);
   const asksForPageAddress = agentType === "site_builder";
   const initialSuggestion = useMemo(
     () =>
@@ -204,7 +262,8 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
   const startReason = startBlockReason(loading ? "loading" : blockCode, serverReason, props);
   const agentMissing = !loading && blockCode === "none" && !agent;
   const promptMissing = prompt.trim().length === 0;
-  const canStart = !loading && Boolean(authority) && Boolean(agent) && blockCode === "none";
+  const canStart =
+    !loading && Boolean(authority) && Boolean(agent) && blockCode === "none" && eligibilityReady;
 
   const routes = manifest.manifest?.routes ?? null;
   const reviewRouteAvailable =
@@ -216,7 +275,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
 
   const cannot = (authority?.cannot ?? []).filter((entry) => entry.kind !== "start");
   const start = () => {
-    if (!agent) return;
+    if (!agent || !selectedModel) return;
     if (
       asksForPageAddress &&
       (normalizedPageAddress === null ||
@@ -233,6 +292,10 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
         registeredAgentId: agent.id,
         prompt: prompt.trim(),
         mode,
+        model: selectedModel.model,
+        ...(credentialChoices.length > 1 && selectedCredentialId
+          ? { credentialId: selectedCredentialId }
+          : {}),
         ...(asksForPageAddress && normalizedPageAddress
           ? { pageAddress: { path: normalizedPageAddress, locale: defaultLocale } }
           : {}),
@@ -341,6 +404,83 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
               </Button>
             ) : null}
           </div>
+
+          {eligibilityError ? (
+            <Alert variant="destructive">
+              <AlertDescription>
+                {props.eligibilityErrorLabel} {eligibilityError}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {eligibility && models.length > 0 ? (
+            <div className="space-y-3 rounded-lg border p-3">
+              <div className="space-y-2">
+                <Label htmlFor="agent-create-model">{props.modelLabel}</Label>
+                <select
+                  id="agent-create-model"
+                  className={SELECT_CLASS}
+                  value={selectedModel ? modelKey(selectedModel.model) : ""}
+                  onChange={(event) => setModelKeyChoice(event.target.value)}
+                >
+                  {models.map((entry) => (
+                    <option key={modelKey(entry.model)} value={modelKey(entry.model)}>
+                      {fillTemplate(props.modelOptionTemplate, {
+                        model: entry.displayName ?? entry.model.modelId,
+                        provider: entry.providerName,
+                      })}
+                      {entry.isDefault ? props.modelDefaultSuffixLabel : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {credentialChoices.length > 1 ? (
+                <div className="space-y-2">
+                  <Label htmlFor="agent-create-credential">{props.credentialLabel}</Label>
+                  <select
+                    id="agent-create-credential"
+                    className={SELECT_CLASS}
+                    value={selectedCredentialId ?? ""}
+                    onChange={(event) => setCredentialChoice(event.target.value)}
+                  >
+                    {credentialChoices.map((choice) => (
+                      <option key={choice.credentialId} value={choice.credentialId}>
+                        {fillTemplate(props.credentialOptionTemplate, {
+                          provider: choice.providerName,
+                          label: choice.label,
+                          funding: props.fundingLabels[choice.funding] ?? choice.funding,
+                          last4: choice.last4 ?? "",
+                          remaining:
+                            choice.remainingMonthlyTokens == null
+                              ? props.credentialRemainingUnlimitedLabel
+                              : String(choice.remainingMonthlyTokens),
+                        })}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {eligibilityBlocked ? (
+            <Alert variant="destructive">
+              <AlertDescription>
+                {fillTemplate(props.eligibilityBlockedTemplate, {
+                  code: eligibilityBlocked.code,
+                  message: eligibilityBlocked.message,
+                })}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {eligibility?.defaultIssue && !eligibilityBlocked ? (
+            <Alert>
+              <AlertDescription>
+                {fillTemplate(props.eligibilityDefaultIssueTemplate, {
+                  code: eligibility.defaultIssue.code,
+                  message: eligibility.defaultIssue.message,
+                })}
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
           {asksForPageAddress ? (
             <div className="space-y-2">

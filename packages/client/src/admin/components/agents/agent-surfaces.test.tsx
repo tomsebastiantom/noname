@@ -108,6 +108,57 @@ const AGENT = {
   createdAt: "2026-12-21T00:00:00.000Z",
 };
 
+const ELIGIBILITY = {
+  orgId: "org-1",
+  userId: "user-1",
+  agentType: "site_builder",
+  channel: "worker",
+  models: [
+    {
+      model: { providerId: "prov-openai", modelId: "gpt-a" },
+      displayName: "GPT A",
+      providerName: "OpenAI",
+      providerKind: "openai_compatible" as const,
+      funding: ["platform" as const],
+      isDefault: true,
+      credentialChoices: [],
+    },
+    {
+      model: { providerId: "prov-openai", modelId: "gpt-b" },
+      displayName: "GPT B",
+      providerName: "OpenAI",
+      providerKind: "openai_compatible" as const,
+      funding: ["tenant" as const],
+      isDefault: false,
+      credentialChoices: [
+        {
+          credentialId: "cred-byok-1",
+          providerId: "prov-openai",
+          providerName: "OpenAI",
+          label: "Key one",
+          funding: "tenant" as const,
+          last4: "1111",
+          remainingMonthlyTokens: 900,
+        },
+        {
+          credentialId: "cred-byok-2",
+          providerId: "prov-openai",
+          providerName: "OpenAI",
+          label: "Key two",
+          funding: "tenant" as const,
+          last4: "2222",
+          remainingMonthlyTokens: null,
+        },
+      ],
+    },
+  ],
+  defaultModel: { providerId: "prov-openai", modelId: "gpt-a" },
+  defaultCredentialId: null,
+  fundingPreference: "platform" as const,
+  blocked: null,
+  defaultIssue: null,
+};
+
 const TASK: AgentTaskDto = {
   id: "run-1",
   orgId: "org-1",
@@ -245,13 +296,24 @@ async function setInputValue(input: HTMLInputElement, value: string): Promise<vo
   });
 }
 
+async function setSelectValue(select: HTMLSelectElement, value: string): Promise<void> {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+    setter?.call(select, value);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
 async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
-    if (Date.now() >= deadline) throw new Error("timed out waiting for the composer");
+  for (;;) {
+    // Flush one act tick first: composer effects (locale read, address suggestion/check) settle
+    // inside act even when the predicate is already true on the first check.
     await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 20));
+      await new Promise((resolve) => window.setTimeout(resolve, 10));
     });
+    if (predicate()) return;
+    if (Date.now() >= deadline) throw new Error("timed out waiting for the composer");
   }
 }
 
@@ -384,6 +446,8 @@ describe("deep-link agent composer", () => {
       [ADMIN_STATE.agentCreate.error]: null,
       [ADMIN_STATE.agentCreate.startedRunId]: null,
       [ADMIN_STATE.agentCreate.startedRequestReview]: false,
+      [ADMIN_STATE.agentCreate.eligibility]: ELIGIBILITY,
+      [ADMIN_STATE.agentCreate.eligibilityError]: null,
       ...overrides,
     };
   }
@@ -460,6 +524,7 @@ describe("deep-link agent composer", () => {
         prompt: "Build a landing page for a yoga studio.",
         mode: "review",
         pageAddress: { path: "/yoga-studio", locale: "en-US" },
+        model: { providerId: "prov-openai", modelId: "gpt-a" },
       },
     });
   });
@@ -508,7 +573,127 @@ describe("deep-link agent composer", () => {
         prompt: "Build a landing page for a community pottery studio.",
         mode: "drafts",
         pageAddress: { path: "/pottery-studio", locale: "en-US" },
+        model: { providerId: "prov-openai", modelId: "gpt-a" },
       },
+    });
+  });
+
+  it("shows the model select and hides the credential select for a single eligible choice", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+yoga+studio.",
+    );
+    composerState();
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+    await waitFor(() => !button("Start run").disabled);
+
+    const model = container.querySelector("#agent-create-model") as HTMLSelectElement;
+    expect(model).not.toBeNull();
+    expect(model.value).toBe(JSON.stringify(["prov-openai", "gpt-a"]));
+    expect(container.querySelector("#agent-create-credential")).toBeNull();
+    expect(container.textContent).toContain("GPT A · OpenAI");
+    expect(container.textContent).toContain("(default)");
+    expect(container.textContent).not.toContain("cred-byok");
+    expect(container.textContent).not.toContain("cred-plat");
+  });
+
+  it("shows labelled credential choices when more than one key is eligible and sends the chosen credentialId", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+yoga+studio.",
+    );
+    composerState({
+      [ADMIN_STATE.agentCreate.eligibility]: {
+        ...ELIGIBILITY,
+        defaultModel: { providerId: "prov-openai", modelId: "gpt-b" },
+        fundingPreference: "tenant" as const,
+        defaultCredentialId: "cred-byok-1",
+      },
+    });
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+    await waitFor(() => !button("Start run").disabled);
+
+    const credential = container.querySelector("#agent-create-credential") as HTMLSelectElement;
+    expect(credential).not.toBeNull();
+    expect(credential.value).toBe("cred-byok-1");
+    expect(credential.textContent).toContain(
+      "OpenAI · Key one · Organization-funded (BYOK) · ••••1111 · remaining 900",
+    );
+    expect(credential.textContent).toContain("remaining unlimited");
+    await setSelectValue(credential, "cred-byok-2");
+    await click("Start run");
+
+    expect(hoisted.execute).toHaveBeenLastCalledWith({
+      action: "startAgentRun",
+      params: expect.objectContaining({
+        model: { providerId: "prov-openai", modelId: "gpt-b" },
+        credentialId: "cred-byok-2",
+      }),
+    });
+  });
+
+  it("blocks start with the typed reason when no model is eligible", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+yoga+studio.",
+    );
+    composerState({
+      [ADMIN_STATE.agentCreate.eligibility]: {
+        ...ELIGIBILITY,
+        models: [],
+        defaultModel: null,
+        fundingPreference: null,
+        blocked: {
+          code: "LLM_NO_ELIGIBLE_CREDENTIAL",
+          message: "No eligible credential is configured",
+        },
+      },
+    });
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+
+    await waitFor(() => container.textContent?.includes("LLM_NO_ELIGIBLE_CREDENTIAL") ?? false);
+    expect(button("Start run").disabled).toBe(true);
+    expect(container.textContent).toContain(
+      "Start is unavailable — LLM_NO_ELIGIBLE_CREDENTIAL: No eligible credential is configured",
+    );
+  });
+
+  it("shows defaultIssue inline and starts only after an explicit model choice", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/admin/agents/create?agentType=site_builder&prompt=Build+a+landing+page+for+a+yoga+studio.",
+    );
+    composerState({
+      [ADMIN_STATE.agentCreate.eligibility]: {
+        ...ELIGIBILITY,
+        defaultIssue: {
+          code: "LLM_PLATFORM_FALLBACK_DISABLED",
+          message: "Platform fallback is disabled; pick a key explicitly",
+        },
+      },
+    });
+    render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
+    await waitFor(() => container.textContent?.includes("LLM_PLATFORM_FALLBACK_DISABLED") ?? false);
+
+    expect(container.textContent).toContain(
+      "Default model problem — LLM_PLATFORM_FALLBACK_DISABLED: Platform fallback is disabled; pick a key explicitly. Choose a model explicitly to continue.",
+    );
+    // The implicit default is broken: Start stays disabled until a model is chosen explicitly.
+    expect(button("Start run").disabled).toBe(true);
+    const model = container.querySelector("#agent-create-model") as HTMLSelectElement;
+    await setSelectValue(model, JSON.stringify(["prov-openai", "gpt-b"]));
+    await waitFor(() => !button("Start run").disabled);
+    await click("Start run");
+    expect(hoisted.execute).toHaveBeenLastCalledWith({
+      action: "startAgentRun",
+      params: expect.objectContaining({
+        model: { providerId: "prov-openai", modelId: "gpt-b" },
+        credentialId: "cred-byok-1",
+      }),
     });
   });
 

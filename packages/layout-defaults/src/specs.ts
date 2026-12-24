@@ -23,13 +23,14 @@ import {
   integrationsCommsDeliveriesLabels,
   integrationsCommsInboxLabels,
   integrationsCommsLabels,
-  integrationsLlmLabels,
   integrationsOAuthLabels,
   integrationsWebhooksLabels,
   layoutAdminLabels,
+  llmSettingsLabels,
   loginBrandingLabels,
   loginViewLabels,
   pageEntryAdminLabels,
+  platformLlmAdminLabels,
   platformTenantsAdminLabels,
   schedulesAdminLabels,
   scopeAdminLabels,
@@ -255,10 +256,11 @@ export const adminIntegrationsSpec = adminPanelSpec(
         { defaultOpen: true },
         {
           title: "AI & LLM",
-          description: "Provider choice and org BYOK keys stored in Vault.",
+          description:
+            "Providers, API keys, models, limits and usage. Keys are stored in Vault and never returned to the browser.",
         },
       ),
-      children: ["loadIntegrationsLlm", "integrationsLlm"],
+      children: ["loadLlmSettings", "llmSettings"],
     },
     sectionComms: {
       type: "AdminCollapsibleSection",
@@ -313,17 +315,17 @@ export const adminIntegrationsSpec = adminPanelSpec(
       ),
       children: ["loadIntegrationsOAuth", "integrationsOAuth"],
     },
-    loadIntegrationsLlm: {
+    loadLlmSettings: {
       type: "MountAction",
-      props: specProps({ action: "loadIntegrationsLlm" }, {}),
+      props: specProps({ action: "loadLlmSettings" }, {}),
     },
-    integrationsLlm: {
-      type: "IntegrationsLlmForm",
+    llmSettings: {
+      type: "LlmSettingsAdmin",
       props: panelProps(
         {},
-        "LLM integration",
-        "Choose OpenAI or Anthropic and optionally bring your own API key. Keys are stored in Vault — never returned to the browser.",
-        integrationsLlmLabels,
+        llmSettingsLabels.title,
+        llmSettingsLabels.description,
+        llmSettingsLabels,
       ),
     },
     loadIntegrationsComms: {
@@ -812,6 +814,28 @@ export const adminPlatformSpec = adminPanelSpec(
     },
   },
 );
+
+/**
+ * Platform-only `Platform LLM` console (`/admin/platform/llm`, LLM RFC §10).
+ *
+ * A separate panel from the tenants/schedules console so the `platform:llm_manage` capability gates
+ * exactly this surface; the route is seeded in `admin-registry-seed-data.ts` with the same permission.
+ */
+export const adminPlatformLlmSpec = adminPanelSpec(["loadPlatformLlm", "platformLlm"], {
+  loadPlatformLlm: {
+    type: "MountAction",
+    props: specProps({ action: "loadPlatformLlm" }, {}),
+  },
+  platformLlm: {
+    type: "PlatformLlmAdmin",
+    props: panelProps(
+      {},
+      platformLlmAdminLabels.title,
+      platformLlmAdminLabels.description,
+      platformLlmAdminLabels,
+    ),
+  },
+});
 
 /**
  * Fallback layout for the permission projection (RFC decision 19).

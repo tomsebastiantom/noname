@@ -1,13 +1,10 @@
 import type { CommsProviderName } from "@noname/contracts";
 import {
   type CommsIntegrationState,
-  type LlmIntegrationState,
   loadCommsIntegration,
-  loadLlmIntegration,
   loadOAuthConnections,
   type OAuthConnectionsState,
   saveCommsIntegration,
-  saveLlmIntegration,
   startOAuthConnect,
 } from "../../auth/integrations-settings";
 import {
@@ -44,7 +41,6 @@ import {
 } from "./action-pager";
 import type { CatalogActionHandler } from "./types";
 
-export type IntegrationsLlmLoaded = LlmIntegrationState & { loadedAt: number };
 export type IntegrationsCommsLoaded = CommsIntegrationState & { loadedAt: number };
 export type IntegrationsOAuthLoaded = OAuthConnectionsState & { loadedAt: number };
 
@@ -185,33 +181,6 @@ export function resetIntegrationsPagersForTests(): void {
 }
 
 export const integrationsActions = {
-  loadIntegrationsLlm: (async (_params, setState) => {
-    setState(ADMIN_STATE.integrations.llm.loading, true);
-    setState(ADMIN_STATE.integrations.llm.error, null);
-    try {
-      const loaded = await loadLlmIntegration();
-      setState(ADMIN_STATE.integrations.llm.loaded, { ...loaded, loadedAt: Date.now() });
-    } catch (err) {
-      setState(
-        ADMIN_STATE.integrations.llm.error,
-        err instanceof Error ? err.message : String(err),
-      );
-      setState(ADMIN_STATE.integrations.llm.loaded, null);
-    } finally {
-      setState(ADMIN_STATE.integrations.llm.loading, false);
-    }
-  }) satisfies CatalogActionHandler,
-
-  saveIntegrationsLlm: (async (params, setState) => {
-    const { provider, apiKey, allowPlatformFallback } = params as {
-      provider: "openai" | "anthropic";
-      apiKey?: string;
-      allowPlatformFallback: boolean;
-    };
-    const loaded = await saveLlmIntegration({ provider, apiKey, allowPlatformFallback });
-    setState(ADMIN_STATE.integrations.llm.loaded, { ...loaded, loadedAt: Date.now() });
-  }) satisfies CatalogActionHandler,
-
   loadIntegrationsComms: (async (_params, setState) => {
     setState(ADMIN_STATE.integrations.comms.loading, true);
     setState(ADMIN_STATE.integrations.comms.error, null);

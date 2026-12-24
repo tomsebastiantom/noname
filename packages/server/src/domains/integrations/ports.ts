@@ -1,5 +1,3 @@
-export type LlmProviderName = "openai" | "anthropic";
-
 import type { CommsProviderName } from "@noname/contracts";
 
 /** External integration unique key — any id enabled in the platform OAuth catalog. */
@@ -71,18 +69,6 @@ export interface CommsIntegrationUpdate {
   mailgunDomain?: string;
 }
 
-export interface LlmIntegrationPublic {
-  provider: LlmProviderName;
-  hasOrgKey: boolean;
-  allowPlatformFallback: boolean;
-}
-
-export interface LlmIntegrationUpdate {
-  provider: LlmProviderName;
-  apiKey?: string;
-  allowPlatformFallback?: boolean;
-}
-
 import type { CursorPage } from "@noname/contracts";
 import type { OAuthConnectionsCursorPosition } from "./pagination";
 
@@ -91,12 +77,6 @@ export interface OAuthConnectionsPublic extends CursorPage<OAuthConnectionPublic
 }
 
 export interface IntegrationsService {
-  getLlmConfig(orgId: string): Promise<LlmIntegrationPublic>;
-  updateLlmConfig(
-    orgId: string,
-    actorId: string,
-    patch: LlmIntegrationUpdate,
-  ): Promise<LlmIntegrationPublic>;
   getCommsConfig(orgId: string): Promise<CommsIntegrationPublic>;
   updateCommsConfig(
     orgId: string,

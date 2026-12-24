@@ -58,7 +58,7 @@ describe("createSecretsService (non-LLM secrets)", () => {
     });
   });
 
-  it("delegates org-secret store methods for every kind, including the legacy llm kind", async () => {
+  it("delegates org-secret store methods for the non-LLM secret kinds", async () => {
     const putOrgSecret = vi.fn();
     const hasOrgSecret = vi.fn(async () => true);
     const getOrgSecret = vi.fn(async () => ({ apiKey: "legacy" }));
@@ -68,19 +68,19 @@ describe("createSecretsService (non-LLM secrets)", () => {
 
     await service.putOrgSecret({
       orgId: "org-1",
-      kind: "llm",
+      kind: "comms",
       provider: "openai",
       payload: { apiKey: "sk-test", updatedBy: "user-1" },
       updatedBy: "user-1",
     });
     expect(putOrgSecret).toHaveBeenCalledWith({
       orgId: "org-1",
-      kind: "llm",
+      kind: "comms",
       provider: "openai",
       payload: { apiKey: "sk-test", updatedBy: "user-1" },
       updatedBy: "user-1",
     });
-    expect(await service.hasOrgSecret("org-1", "llm", "openai")).toBe(true);
-    expect(await service.getOrgSecret("org-1", "llm", "openai")).toEqual({ apiKey: "legacy" });
+    expect(await service.hasOrgSecret("org-1", "comms", "openai")).toBe(true);
+    expect(await service.getOrgSecret("org-1", "comms", "openai")).toEqual({ apiKey: "legacy" });
   });
 });

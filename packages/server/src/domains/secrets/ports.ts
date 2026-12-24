@@ -4,10 +4,10 @@ import type { CommsProviderName } from "@noname/contracts";
  * What a tenant-level secret is for.
  *
  * `auth_provider` is SRV-ID-04's move: an OAuth client secret belongs in the store, not in a content document's data column, and this kind is what lets it live there under the
- * same rules as the comms keys. `"llm"` is tolerated for the legacy integrations route only until the
- * LLM RFC's new surface deletes it (L4); new LLM credentials live in `domains/llm` + Vault.
+ * same rules as the comms keys. LLM credentials are Vault-only and owned by `domains/llm`; there is no
+ * `"llm"` org-secret kind.
  */
-export type OrgSecretKind = "llm" | "comms" | "webhooks" | "auth_provider";
+export type OrgSecretKind = "comms" | "webhooks" | "auth_provider";
 
 export interface CommsCredentials {
   provider: CommsProviderName;

@@ -15,13 +15,14 @@ import { CommsContactsAdmin } from "./components/integrations/CommsContactsAdmin
 import { CommsDeliveriesAdmin } from "./components/integrations/CommsDeliveriesAdmin";
 import { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
 import { IntegrationsCommsForm } from "./components/integrations/IntegrationsCommsForm";
-import { IntegrationsLlmForm } from "./components/integrations/IntegrationsLlmForm";
 import { IntegrationsOAuthForm } from "./components/integrations/IntegrationsOAuthForm";
+import { LlmSettingsAdmin } from "./components/integrations/LlmSettingsAdmin";
 import { WebhookSubscriptionsAdmin } from "./components/integrations/WebhookSubscriptionsAdmin";
 import { LayoutEntryAdmin } from "./components/layout/LayoutEntryAdmin";
 import { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
 import { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
 import { AdminRoutesManager } from "./components/platform/AdminRoutesManager";
+import { PlatformLlmAdmin } from "./components/platform/PlatformLlmAdmin";
 import { PlatformTenantsAdmin } from "./components/platform/PlatformTenantsAdmin";
 import { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 import { SchedulesAdmin } from "./components/schedules/SchedulesAdmin";
@@ -55,8 +56,8 @@ export { CommsContactsAdmin } from "./components/integrations/CommsContactsAdmin
 export { CommsDeliveriesAdmin } from "./components/integrations/CommsDeliveriesAdmin";
 export { CommsInboxAdmin } from "./components/integrations/CommsInboxAdmin";
 export { IntegrationsCommsForm } from "./components/integrations/IntegrationsCommsForm";
-export { IntegrationsLlmForm } from "./components/integrations/IntegrationsLlmForm";
 export { IntegrationsOAuthForm } from "./components/integrations/IntegrationsOAuthForm";
+export { LlmSettingsAdmin } from "./components/integrations/LlmSettingsAdmin";
 export { WebhookSubscriptionsAdmin } from "./components/integrations/WebhookSubscriptionsAdmin";
 export { LayoutEntryAdmin } from "./components/layout/LayoutEntryAdmin";
 export { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
@@ -88,7 +89,7 @@ export const adminComponents = {
   CommsContactsAdmin,
   CommsInboxAdmin,
   WebhookSubscriptionsAdmin,
-  IntegrationsLlmForm,
+  LlmSettingsAdmin,
   IntegrationsOAuthForm,
   LoginBrandingForm,
   AccountAdminForm,
@@ -112,6 +113,7 @@ export const adminComponents = {
   AnalyticsEventsAdmin,
   TracesAdmin,
   PlatformTenantsAdmin,
+  PlatformLlmAdmin,
   SchedulesAdmin,
   FormsAdmin,
   SiteDomainForm,
