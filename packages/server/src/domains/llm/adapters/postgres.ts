@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type {
   LlmCredentialGovernanceRecord,
@@ -25,6 +37,8 @@ import type {
   LlmUsageFilter,
   LlmUsageGroupBy,
   LlmUsageInsert,
+  LlmUsagePageQuery,
+  LlmUsagePageRow,
   LlmUsageSum,
   OrgMemberPolicyWrite,
   OrgPolicyWrite,
@@ -739,6 +753,30 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
         .orderBy(desc(llmUsage.createdAt), desc(llmUsage.id))
         .limit(Math.min(2000, Math.max(1, filter.limit ?? 500)));
       return rows.map(usageOf);
+    },
+
+    async listUsagePage(
+      filter: LlmUsageFilter,
+      page: LlmUsagePageQuery,
+    ): Promise<LlmUsagePageRow[]> {
+      const conditions = usageConditions(filter);
+      if (page.after) {
+        // Keyset boundary: strictly after the last returned row in `(created_at DESC, id DESC)`.
+        // The position's timestamp literal is produced by the same `to_char` format below.
+        conditions.push(
+          sql`(${llmUsage.createdAt}, ${llmUsage.id}) < (${page.after.at}::timestamp, ${page.after.id}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select({
+          ...getTableColumns(llmUsage),
+          cursorCreatedAt: sql<string>`to_char(${llmUsage.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        })
+        .from(llmUsage)
+        .where(and(...conditions))
+        .orderBy(desc(llmUsage.createdAt), desc(llmUsage.id))
+        .limit(page.limit + 1);
+      return rows.map((row) => ({ ...usageOf(row), cursorCreatedAt: row.cursorCreatedAt }));
     },
 
     async sumUsage(filter: LlmUsageFilter): Promise<LlmUsageSum> {

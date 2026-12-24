@@ -792,7 +792,11 @@ describe("endpoint test + list-models client (injected fetch)", () => {
 
 describe("policy setters validate against the catalogue and the effective set", () => {
   it("prefills the platform policy and validates default/allowed/provider/credential references", async () => {
-    const { service } = makeService();
+    // Seed a real org BYOK credential so the default-credential check below proves platform scope
+    // isolation (a known org credential is rejected), not an unknown-id lookup.
+    const { service } = makeService({
+      credentials: [byokCredential({ id: "cred-byok", providerId: "prov-openai" })],
+    });
     const initial = await service.getPlatformPolicy();
     expect(initial).toMatchObject({
       defaultModel: null,
@@ -940,6 +944,194 @@ describe("policy setters validate against the catalogue and the effective set", 
         }),
       ),
     ).toBe("LLM_MODEL_NOT_FOUND");
+    // A scoped default must be in the effective set for THAT scope: gpt-b is in the catalogue but
+    // not in the BYOK-effective allowlist here (platform path allows only gpt-a; BYOK offers
+    // gpt-a/org-m), so it is rejected — catalogue availability alone is not enough.
+    expect(
+      await codeOf(
+        service.setOrgPolicy({
+          orgId: "org-1",
+          body: {
+            agentTypeOverrides: { site_builder: { defaultModel: ref("prov-openai", "gpt-b") } },
+          },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+    expect(
+      await codeOf(
+        service.setOrgPolicy({
+          orgId: "org-1",
+          body: {
+            channelOverrides: { worker: { defaultModel: ref("prov-openai", "gpt-b") } },
+          },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+    // A scoped default that IS in that scope's effective set is accepted and merges with the
+    // stored scope entry (limits/defaults/allowlists field-wise).
+    const scoped = await service.setOrgPolicy({
+      orgId: "org-1",
+      body: {
+        agentTypeOverrides: {
+          site_builder: { defaultModel: ref("prov-org", "org-m"), limits: { runTokens: 50 } },
+        },
+        channelOverrides: { worker: { limits: { runTokens: 20 } } },
+      },
+      actorId: "user-1",
+    });
+    expect(scoped.agentTypeOverrides.site_builder).toMatchObject({
+      defaultModel: ref("prov-org", "org-m"),
+      limits: { monthlyTokens: 1500, runTokens: 50 },
+    });
+    expect(scoped.channelOverrides.worker).toMatchObject({
+      allowedModels: [ref("prov-org", "org-m")],
+      limits: { runTokens: 20 },
+    });
+  });
+
+  it("merges nested policy maps field-wise and keeps explicit null clearing", async () => {
+    const { service } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+      }),
+      credentials: [
+        credential({ id: "cred-plat", providerId: "prov-openai" }),
+        byokCredential({ id: "cred-byok-openai", providerId: "prov-openai" }),
+        byokCredential({ id: "cred-byok-org", providerId: "prov-org" }),
+      ],
+    });
+
+    // Platform policy: limitDefaults/hardCaps/userDefaults merge dimension-by-dimension.
+    await service.setPlatformPolicy({
+      body: {
+        limitDefaults: { monthlyTokens: 1000, runTokens: 200 },
+        hardCaps: { monthlyTokens: 50_000, runTokens: 20_000 },
+        userDefaults: { monthlyTokens: 800, concurrency: 2 },
+      },
+      actorId: "op-1",
+    });
+    const platformMerged = await service.setPlatformPolicy({
+      body: { limitDefaults: { monthlyTokens: 1500 }, hardCaps: { runTokens: null } },
+      actorId: "op-1",
+    });
+    expect(platformMerged.limitDefaults).toEqual({ monthlyTokens: 1500, runTokens: 200 });
+    expect(platformMerged.hardCaps).toEqual({ monthlyTokens: 50_000 });
+    expect(platformMerged.userDefaults).toEqual({ monthlyTokens: 800, concurrency: 2 });
+
+    // Platform-org override: limits and userLimits merge per key/dimension; null removes a user entry.
+    await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      body: {
+        limits: { monthlyTokens: 9000, runTokens: 300 },
+        userLimits: { "user-1": { monthlyTokens: 500, runTokens: 100 } },
+      },
+      actorId: "op-1",
+    });
+    const overrideMerged = await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      body: {
+        limits: { monthlyTokens: 12_000 },
+        userLimits: { "user-1": { monthlyTokens: 600 }, "user-2": { monthlyTokens: 50 } },
+      },
+      actorId: "op-1",
+    });
+    expect(overrideMerged.limits).toEqual({ monthlyTokens: 12_000, runTokens: 300 });
+    expect(overrideMerged.userLimits).toEqual({
+      "user-1": { monthlyTokens: 600, runTokens: 100 },
+      "user-2": { monthlyTokens: 50 },
+    });
+    const overrideTrimmed = await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      body: { limits: { runTokens: null }, userLimits: { "user-2": null } },
+      actorId: "op-1",
+    });
+    expect(overrideTrimmed.limits).toEqual({ monthlyTokens: 12_000 });
+    expect(overrideTrimmed.userLimits).toEqual({
+      "user-1": { monthlyTokens: 600, runTokens: 100 },
+    });
+
+    // Org policy: limits, userDefaults, defaultCredentialPerProvider and the scoped maps all merge
+    // entry/field-wise; explicit null clears a cap dimension, a provider default or a scope entry.
+    await service.setOrgPolicy({
+      orgId: "org-1",
+      body: {
+        limits: { monthlyTokens: 2000, runTokens: 400 },
+        userDefaults: { monthlyTokens: 500, concurrency: 3 },
+        defaultCredentialPerProvider: {
+          "prov-openai": "cred-byok-openai",
+          "prov-org": "cred-byok-org",
+        },
+        agentTypeOverrides: {
+          site_builder: { limits: { monthlyTokens: 800, runTokens: 100 } },
+          reviewer: { limits: { runTokens: 50 } },
+        },
+        channelOverrides: { worker: { limits: { runTokens: 150 } } },
+      },
+      actorId: "user-1",
+    });
+    const orgMerged = await service.setOrgPolicy({
+      orgId: "org-1",
+      body: {
+        limits: { monthlyTokens: 2500 },
+        userDefaults: { monthlyTokens: 600 },
+        defaultCredentialPerProvider: { "prov-openai": "cred-byok-org" },
+        agentTypeOverrides: { site_builder: { limits: { monthlyTokens: 900 } } },
+        channelOverrides: { worker: { limits: { runTokens: 25 } } },
+      },
+      actorId: "user-1",
+    });
+    expect(orgMerged.limits).toEqual({ monthlyTokens: 2500, runTokens: 400 });
+    expect(orgMerged.userDefaults).toEqual({ monthlyTokens: 600, concurrency: 3 });
+    expect(orgMerged.defaultCredentialPerProvider).toEqual({
+      "prov-openai": "cred-byok-org",
+      "prov-org": "cred-byok-org",
+    });
+    expect(orgMerged.agentTypeOverrides.site_builder).toEqual({
+      limits: { monthlyTokens: 900, runTokens: 100 },
+    });
+    expect(orgMerged.agentTypeOverrides.reviewer).toEqual({ limits: { runTokens: 50 } });
+    expect(orgMerged.channelOverrides.worker).toEqual({ limits: { runTokens: 25 } });
+
+    const orgTrimmed = await service.setOrgPolicy({
+      orgId: "org-1",
+      body: {
+        limits: { runTokens: null },
+        defaultCredentialPerProvider: { "prov-org": null },
+        agentTypeOverrides: { reviewer: null },
+      },
+      actorId: "user-1",
+    });
+    expect(orgTrimmed.limits).toEqual({ monthlyTokens: 2500 });
+    expect(orgTrimmed.defaultCredentialPerProvider).toEqual({ "prov-openai": "cred-byok-org" });
+    expect(orgTrimmed.agentTypeOverrides.reviewer).toBeUndefined();
+    expect(orgTrimmed.agentTypeOverrides.site_builder).toEqual({
+      limits: { monthlyTokens: 900, runTokens: 100 },
+    });
+
+    // Member policy limits merge field-wise as well.
+    await service.setOrgMemberPolicy({
+      orgId: "org-1",
+      userId: "user-2",
+      body: { limits: { monthlyTokens: 300, runTokens: 100 } },
+      actorId: "user-1",
+    });
+    const memberMerged = await service.setOrgMemberPolicy({
+      orgId: "org-1",
+      userId: "user-2",
+      body: { limits: { monthlyTokens: 200 } },
+      actorId: "user-1",
+    });
+    expect(memberMerged.limits).toEqual({ monthlyTokens: 200, runTokens: 100 });
+    const memberCleared = await service.setOrgMemberPolicy({
+      orgId: "org-1",
+      userId: "user-2",
+      body: { limits: { runTokens: null } },
+      actorId: "user-1",
+    });
+    expect(memberCleared.limits).toEqual({ monthlyTokens: 200 });
   });
 
   it("validates member policy models/defaults and cannot widen past the org/effective set", async () => {

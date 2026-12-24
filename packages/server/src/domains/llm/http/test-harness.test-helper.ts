@@ -1,7 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
-import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import { handleDomainError } from "../../../kernel/errors/error-handler";
+import { type CursorCodec, createCursorCodec } from "../../../kernel/http/pagination";
+import type { StoreSlugResolver } from "../../../platform/site-id";
 import { createMemoryVault } from "../adapters/vault";
 import { createLlmDomain, type LlmDomain } from "../index";
 import type { LlmVaultPort } from "../ports";
@@ -14,16 +15,19 @@ import {
 } from "../testing/fixtures";
 import type { LlmAuditEvent, LlmAuditSink } from "./audit";
 import { createLlmPlatformRoutes } from "./platform-routes";
-import { createLlmTenantRoutes } from "./routes";
+import { createLlmOrgRoutes } from "./routes";
 
-/** Shared HTTP test harness for the LLM tenant and platform route suites. */
+/** Shared HTTP test harness for the LLM org and platform route suites. */
 
-export const TENANT_ORG = "org-1";
-export const OTHER_ORG = "org-2";
+export const ORG_ONE = "org-1";
+export const ORG_TWO = "org-2";
 export const PLATFORM_ORG = "platform-org";
 export const ADMIN_USER = "admin-1";
 
-export const ALL_TENANT_PERMISSIONS = [
+/** The orgs the harness's fake tenant directory knows about (non-deleted, non-platform). */
+export const KNOWN_ORGS: ReadonlySet<string> = new Set([ORG_ONE, ORG_TWO]);
+
+export const ALL_ORG_PERMISSIONS = [
   PERMISSIONS.INTEGRATIONS_MANAGE,
   PERMISSIONS.AGENT_MANAGE,
   PERMISSIONS.AUTH_MANAGE,
@@ -35,6 +39,10 @@ export const PLATFORM_OPERATOR_PERMISSIONS = [
   PERMISSIONS.PLATFORM_AUDIT_READ,
 ] as const;
 
+export const TEST_CURSOR_CODEC: CursorCodec = createCursorCodec({
+  keys: [{ version: "test", secret: "llm-usage-pagination-test-secret-32" }],
+});
+
 export const PLATFORM_PROVIDER = provider({
   id: "prov-platform",
   name: "Platform OpenAI",
@@ -43,14 +51,14 @@ export const PLATFORM_PROVIDER = provider({
 export const ORG_PROVIDER = provider({
   id: "prov-org",
   scope: "org",
-  orgId: TENANT_ORG,
+  orgId: ORG_ONE,
   name: "Org gateway",
   baseUrl: "https://org.example/v1",
 });
 export const OTHER_ORG_PROVIDER = provider({
   id: "prov-org-two",
   scope: "org",
-  orgId: OTHER_ORG,
+  orgId: ORG_TWO,
   name: "Other org gateway",
   baseUrl: "https://other.example/v1",
 });
@@ -69,8 +77,19 @@ export interface LlmHarnessOptions {
   vault?: LlmVaultPort;
   vaultEntries?: Record<string, { apiKey: string }>;
   now?: Date;
+  /** Acting-org header the app middleware sets (default: the harness's primary org). */
   callerOrgId?: string;
-  tenantSettings?: TenantSettingsService;
+  /**
+   * Store-slug → org-id resolver for the org routes. Defaults to the production-shaped mapping
+   * `{ "org-1": "org-1", "org-2": "org-2" }` so every org test exercises slug resolution.
+   */
+  orgResolver?: StoreSlugResolver;
+  /** Tenant-directory existence check for platform per-org routes (default: ORG_ONE + ORG_TWO). */
+  orgExists?: (orgId: string) => Promise<boolean>;
+  /** Shared cursor codec; defaults to a fixed test key so cursor tests need no env. */
+  cursorCodec?: CursorCodec;
+  /** When set, the audit sink records the attempt and then rejects (audit-outage behaviour test). */
+  auditFailure?: Error;
 }
 
 export interface LlmHarness {
@@ -83,7 +102,15 @@ export interface LlmHarness {
   auditEvents: LlmAuditEvent[];
 }
 
-function buildHarness(options: LlmHarnessOptions, kind: "tenant" | "platform"): LlmHarness {
+function defaultOrgResolver(): StoreSlugResolver {
+  return slugTenantSettings({ [ORG_ONE]: ORG_ONE, [ORG_TWO]: ORG_TWO });
+}
+
+function defaultOrgExists(): (orgId: string) => Promise<boolean> {
+  return async (orgId: string) => KNOWN_ORGS.has(orgId);
+}
+
+function buildHarness(options: LlmHarnessOptions, kind: "org" | "platform"): LlmHarness {
   const storage = createMemoryLlmStorage({
     providers: DEFAULT_PROVIDERS,
     models: DEFAULT_MODELS,
@@ -105,26 +132,37 @@ function buildHarness(options: LlmHarnessOptions, kind: "tenant" | "platform"): 
   const auditEvents: LlmAuditEvent[] = [];
   const audit: LlmAuditSink = async (event) => {
     auditEvents.push(event);
+    if (options.auditFailure) throw options.auditFailure;
     return { id: `audit-${auditEvents.length}` };
   };
+  const cursorCodec = options.cursorCodec ?? TEST_CURSOR_CODEC;
   const app = new Hono();
   app.use("*", async (c, next) => {
-    c.set("orgId", options.callerOrgId ?? (kind === "tenant" ? TENANT_ORG : PLATFORM_ORG));
+    c.set("orgId", options.callerOrgId ?? (kind === "org" ? ORG_ONE : PLATFORM_ORG));
     c.set("userId", ADMIN_USER);
     c.set("role", "admin");
     await next();
   });
-  if (kind === "tenant") {
+  if (kind === "org") {
     app.route(
       "/api/integrations",
-      createLlmTenantRoutes({
+      createLlmOrgRoutes({
         service: domain.service,
         audit,
-        ...(options.tenantSettings ? { tenantSettings: options.tenantSettings } : {}),
+        orgResolver: options.orgResolver ?? defaultOrgResolver(),
+        cursorCodec,
       }),
     );
   } else {
-    app.route("/api/platform/llm", createLlmPlatformRoutes({ service: domain.service, audit }));
+    app.route(
+      "/api/platform/llm",
+      createLlmPlatformRoutes({
+        service: domain.service,
+        audit,
+        orgExists: options.orgExists ?? defaultOrgExists(),
+        cursorCodec,
+      }),
+    );
   }
   // Mirrors bootstrap.ts's error handler so LlmError -> typed HTTP status is what tests observe.
   app.onError((err, c) => {
@@ -136,8 +174,8 @@ function buildHarness(options: LlmHarnessOptions, kind: "tenant" | "platform"): 
   return { domain, app, storage, vault, entries, auditEvents };
 }
 
-export function createTenantHarness(options: LlmHarnessOptions = {}): LlmHarness {
-  return buildHarness(options, "tenant");
+export function createOrgHarness(options: LlmHarnessOptions = {}): LlmHarness {
+  return buildHarness(options, "org");
 }
 
 export function createPlatformHarness(options: LlmHarnessOptions = {}): LlmHarness {
@@ -176,9 +214,9 @@ export async function readJson(response: Response): Promise<any> {
   }
 }
 
-/** A minimal fake TenantSettingsService that resolves one store slug to an org id. */
-export function slugTenantSettings(slugToOrg: Record<string, string>): TenantSettingsService {
+/** A minimal store-slug resolver: `resolveStoreSlug` maps the slugs it knows to org ids. */
+export function slugTenantSettings(slugToOrg: Record<string, string>): StoreSlugResolver {
   return {
     resolveStoreSlug: async (slug: string) => slugToOrg[slug] ?? null,
-  } as unknown as TenantSettingsService;
+  };
 }

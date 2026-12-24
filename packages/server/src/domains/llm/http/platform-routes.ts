@@ -1,4 +1,6 @@
 import {
+  LLM_USAGE_DEFAULT_LIMIT,
+  LLM_USAGE_MAX_LIMIT,
   llmCredentialCreateInputSchema,
   llmCredentialReasonInputSchema,
   llmCredentialRotateInputSchema,
@@ -18,11 +20,24 @@ import {
   llmProviderUpdateInputSchema,
 } from "@noname/contracts";
 import { type Context, Hono } from "hono";
+import { ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  lazyCursorCodecFromEnv,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../kernel/http/pagination";
 import { parseWire } from "../../../kernel/http/parsed-response";
-import { created, ok } from "../../../kernel/http/respond";
+import { created, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { parseBody, parseQuery } from "../../../platform/parse-body";
 import type { LlmService } from "../service";
+import {
+  assertLlmUsageCursorPosition,
+  LLM_USAGE_CURSOR_KIND,
+  type LlmUsageCursorPosition,
+  llmUsageFingerprint,
+} from "../usage";
 import { type LlmAuditEvent, type LlmAuditSink, writeLlmAudit } from "./audit";
 import { readOptionalJson } from "./body";
 import { requireLlmOperator } from "./guards";
@@ -30,6 +45,14 @@ import { requireLlmOperator } from "./guards";
 export interface LlmPlatformRouteDeps {
   service: LlmService;
   audit: LlmAuditSink;
+  /**
+   * Tenant-directory existence check for `:orgId` segments and the usage `orgId`: true only for a
+   * known, non-deleted, non-platform org. Unknown/deleted orgs answer 404 with no write and no audit
+   * row. Required: a wiring that forgets it fails to compile instead of accepting any id.
+   */
+  orgExists: (orgId: string) => Promise<boolean>;
+  /** Shared cursor codec; absent resolves the env-configured codec lazily (only when a cursor is sent). */
+  cursorCodec?: CursorCodec;
 }
 
 /**
@@ -41,10 +64,23 @@ export interface LlmPlatformRouteDeps {
  * actor; tenant orgs are addressed by opaque `:orgId` segments for per-org overrides and usage.
  * Responses are the redacted DTOs from `@noname/contracts`; secrets and Vault paths never cross
  * the wire.
+ *
+ * Every per-org route validates the org against the tenant directory (`orgExists`) before reading
+ * or writing: unknown/deleted/platform-org ids are a 404 with no write and no audit row. Platform
+ * usage keeps full fidelity (real credential ids, including BYOK) — that is also the platform's
+ * audited visibility into a tenant's BYOK spend (RFC §4/§8). A direct platform-side BYOK
+ * list/rotate/disable support surface is deferred for phase 1 (see docs/progress/L2.md).
  */
 export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
   const { service, audit } = deps;
   const routes = new Hono();
+  const codec = (): CursorCodec => deps.cursorCodec ?? lazyCursorCodecFromEnv();
+
+  /** 404 unless the target org exists in the tenant directory (not deleted, not the platform org). */
+  async function requireKnownOrg(c: Context, orgId: string): Promise<Response | null> {
+    if (await deps.orgExists(orgId)) return null;
+    return notFound(c);
+  }
 
   /** Audit one committed platform mutation in the platform org (where the operator acts). */
   async function auditOperator(
@@ -483,7 +519,10 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
   routes.get("/orgs/:orgId/policy", async (c) => {
     const operator = await requireLlmOperator(c);
     if (operator instanceof Response) return operator;
-    const policy = await service.getPlatformOrgPolicy(c.req.param("orgId"));
+    const orgId = c.req.param("orgId");
+    const unknown = await requireKnownOrg(c, orgId);
+    if (unknown) return unknown;
+    const policy = await service.getPlatformOrgPolicy(orgId);
     return ok(
       c,
       parseWire(llmPlatformRouteTable.orgPolicy.response, { policy }, "llm org override"),
@@ -494,6 +533,8 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
     const operator = await requireLlmOperator(c);
     if (operator instanceof Response) return operator;
     const orgId = c.req.param("orgId");
+    const unknown = await requireKnownOrg(c, orgId);
+    if (unknown) return unknown;
     const body = parseBody(
       llmPlatformOrgPolicyInputSchema.safeParse(await c.req.json()),
       "llm org override",
@@ -521,6 +562,8 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
     const operator = await requireLlmOperator(c);
     if (operator instanceof Response) return operator;
     const orgId = c.req.param("orgId");
+    const unknown = await requireKnownOrg(c, orgId);
+    if (unknown) return unknown;
     await service.deletePlatformOrgPolicy(orgId);
     await auditOperator(c, operator, {
       action: "platform.llm.org_policy.deleted",
@@ -541,6 +584,9 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
   routes.get("/orgs/:orgId/effective-policy", async (c) => {
     const operator = await requireLlmOperator(c);
     if (operator instanceof Response) return operator;
+    const orgId = c.req.param("orgId");
+    const unknown = await requireKnownOrg(c, orgId);
+    if (unknown) return unknown;
     const query = parseQuery(
       llmPolicyScopeQuerySchema.safeParse(c.req.query()),
       "llm effective policy query",
@@ -548,7 +594,7 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
     // Effective-limit preview for a tenant: platform routing stays internal (`defaultCredentialId`
     // is always null on the platform path in the DTO), so this never reveals a platform credential.
     const policy = await service.getEffectivePolicy({
-      orgId: c.req.param("orgId"),
+      orgId,
       userId: query.userId ?? null,
       agentType: query.agentType ?? null,
       channel: query.channel ?? null,
@@ -560,35 +606,82 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
   });
 
   // -------------------------------------------------------------------------
-  // Usage (per tenant; the platform console names the org)
+  // Usage (per org; the platform console names the org; full fidelity — real credential ids)
   // -------------------------------------------------------------------------
 
   routes.get("/usage", async (c) => {
     const operator = await requireLlmOperator(c);
     if (operator instanceof Response) return operator;
-    const query = parseQuery(
-      llmPlatformUsageQuerySchema.safeParse(c.req.query()),
-      "llm usage query",
-    );
-    const limit = query.limit ?? 500;
+    const parsed = llmPlatformUsageQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      // Limit/cursor shape failures keep the shared named errors (`INVALID_PAGE_LIMIT` /
+      // `INVALID_CURSOR`); filter failures are ordinary validation errors.
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, {
+          defaultLimit: LLM_USAGE_DEFAULT_LIMIT,
+          maxLimit: LLM_USAGE_MAX_LIMIT,
+        });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "llm usage query",
+        issue?.message ?? "Invalid llm usage query",
+      );
+    }
+    const query = parsed.data;
+    const unknown = await requireKnownOrg(c, query.orgId);
+    if (unknown) return unknown;
+
+    const from = query.from ? new Date(query.from) : undefined;
+    const to = query.to ? new Date(query.to) : undefined;
     const filters = {
       orgId: query.orgId,
       ...(query.period ? { period: query.period } : {}),
-      ...(query.from ? { from: new Date(query.from) } : {}),
-      ...(query.to ? { to: new Date(query.to) } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
       ...(query.userId ? { userId: query.userId } : {}),
       ...(query.credentialId ? { credentialId: query.credentialId } : {}),
       ...(query.providerId ? { providerId: query.providerId } : {}),
       ...(query.funding ? { funding: query.funding } : {}),
       ...(query.model ? { model: query.model } : {}),
     };
-    const [summary, rows] = await Promise.all([
+    const fingerprint = llmUsageFingerprint({
+      orgId: query.orgId,
+      ...(query.period ? { period: query.period } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(query.userId ? { userId: query.userId } : {}),
+      ...(query.credentialId ? { credentialId: query.credentialId } : {}),
+      ...(query.providerId ? { providerId: query.providerId } : {}),
+      ...(query.funding ? { funding: query.funding } : {}),
+      ...(query.model ? { model: query.model } : {}),
+    });
+    let limit = query.limit;
+    let position: LlmUsageCursorPosition | null = null;
+    if (query.cursor !== undefined) {
+      const request = parsePageRequest<LlmUsageCursorPosition>(c, {
+        codec: codec(),
+        kind: LLM_USAGE_CURSOR_KIND,
+        fingerprint,
+        defaultLimit: LLM_USAGE_DEFAULT_LIMIT,
+        maxLimit: LLM_USAGE_MAX_LIMIT,
+      });
+      limit = request.limit;
+      position = request.position === null ? null : assertLlmUsageCursorPosition(request.position);
+    }
+    const [page, summary] = await Promise.all([
+      service.listUsagePage(filters, { limit, position }, { codec: codec(), fingerprint }),
       service.getUsageSummary(filters),
-      service.listUsage({ ...filters, limit }),
     ]);
     return ok(
       c,
-      parseWire(llmPlatformRouteTable.usage.response, { summary, rows, limit }, "llm usage"),
+      parseWire(
+        llmPlatformRouteTable.usage.response,
+        { items: page.items, nextCursor: page.nextCursor, summary },
+        "llm usage",
+      ),
     );
   });
 

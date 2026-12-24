@@ -1,4 +1,8 @@
 import {
+  LLM_USAGE_DEFAULT_LIMIT,
+  LLM_USAGE_MAX_LIMIT,
+  type LlmProviderDto,
+  type LlmProviderTestResult,
   llmCredentialReasonInputSchema,
   llmCredentialRotateInputSchema,
   llmCredentialTestInputSchema,
@@ -9,75 +13,109 @@ import {
   llmOrgCredentialCreateInputSchema,
   llmOrgMemberPolicyInputSchema,
   llmOrgPolicyInputSchema,
+  llmOrgRouteTable,
+  llmOrgUsageQuerySchema,
   llmPolicyScopeQuerySchema,
   llmProviderCreateInputSchema,
   llmProviderUpdateInputSchema,
-  llmTenantRouteTable,
-  llmTenantUsageQuerySchema,
 } from "@noname/contracts";
 import { type Context, Hono } from "hono";
-import type { TenantSettingsService } from "../../../kernel/documents/ports";
 import { ValidationError } from "../../../kernel/errors/domain-error";
+import {
+  type CursorCodec,
+  lazyCursorCodecFromEnv,
+  parsePageQuery,
+  parsePageRequest,
+} from "../../../kernel/http/pagination";
 import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../kernel/http/respond";
 import { assertActingOrg } from "../../../platform/acting-org";
 import { parseBody, parseQuery } from "../../../platform/parse-body";
+import type { StoreSlugResolver } from "../../../platform/site-id";
 import { resolveRouteOrgId } from "../../../platform/site-id";
 import type { LlmService } from "../service";
+import {
+  assertLlmUsageCursorPosition,
+  LLM_USAGE_CURSOR_KIND,
+  type LlmUsageCursorPosition,
+  llmUsageFingerprint,
+} from "../usage";
 import { type LlmAuditSink, writeLlmAudit } from "./audit";
 import { readOptionalJson } from "./body";
-import { requireTenantHuman, requireTenantLlmActor, TENANT_LLM_PERMISSIONS } from "./guards";
+import { ORG_LLM_PERMISSIONS, requireOrgHuman, requireOrgLlmActor } from "./guards";
+import { projectOrgUsagePage } from "./usage-projection";
 
-export interface LlmTenantRouteDeps {
+export interface LlmOrgRouteDeps {
   service: LlmService;
   audit: LlmAuditSink;
-  /** Resolves `:orgId` (store slug or raw org id); absent in tests means the segment is the org id. */
-  tenantSettings?: TenantSettingsService;
+  /**
+   * Resolves the `:orgId` **store slug** to the org id. Production wires the tenant settings
+   * service (the same resolver the legacy integrations routes use); tests may omit it, in which
+   * case the segment is used as the org id.
+   */
+  orgResolver?: StoreSlugResolver;
+  /** Shared cursor codec; absent resolves the env-configured codec lazily (only when a cursor is sent). */
+  cursorCodec?: CursorCodec;
 }
 
-const TENANT_PREFIX = "/:orgId/llm";
+const ORG_PREFIX = "/:orgId/llm";
 
 /**
- * Tenant LLM API (`/api/integrations/:orgId/llm/...`, RFC-LLM §10/§11).
+ * Org-facing LLM API (`/api/integrations/:orgId/llm/...`, RFC-LLM §10/§11).
  *
- * Every handler resolves the org, joins it with `assertActingOrg` (cross-tenant → 404, never a
- * hint), then checks a human permission before touching the service. Credentials/providers/models
- * need `integrations:manage`; policy writes need an agent-policy permission; usage has an `own`
- * scope any member may read for themselves. Mutations are audited with the human actor; responses
- * are the redacted DTOs from `@noname/contracts` (no secret, no Vault path, no platform credential
- * id). Service errors are `LlmError`s and map to their typed HTTP status in the app error handler.
+ * `:orgId` is the org's **public store slug** (resolved through the tenant settings service in
+ * production; `platform` maps to the platform org). Every handler resolves the org, joins it with
+ * `assertActingOrg` (cross-org → 404, never a hint), then checks a human permission before touching
+ * the service. Credentials/providers/models need `integrations:manage`; policy writes need an
+ * agent-policy permission; usage has an `own` scope any member may read for themselves. Mutations
+ * are audited with the human actor; responses are the redacted DTOs from `@noname/contracts`.
+ *
+ * Two projections keep platform internals off this surface (RFC §6.4/§10):
+ * - platform provider rows are visible (BYOK may target them) but report `baseUrl: null`,
+ *   `capabilities: {}` and `createdBy: null`; the endpoint test result redacts `baseUrl` too;
+ * - usage redacts platform credential ids (rows → `credentialId: null`; summary buckets collapse
+ *   under `"platform"`) and refuses a `credentialId` filter that is not an org BYOK credential.
  */
-export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
+export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
   const { service, audit } = deps;
   const routes = new Hono();
+  const codec = (): CursorCodec => deps.cursorCodec ?? lazyCursorCodecFromEnv();
 
-  /** Resolve the target org from the segment (slug or id) and refuse a cross-tenant caller. */
+  /** Resolve the target org from the segment (store slug) and refuse a cross-org caller. */
   async function routeOrg(c: Context): Promise<{ orgId: string } | Response> {
     const segment = c.req.param("orgId");
-    const orgId = segment ? await resolveRouteOrgId(deps.tenantSettings, segment) : null;
+    const orgId = segment ? await resolveRouteOrgId(deps.orgResolver, segment) : null;
     if (!orgId) return notFound(c);
     const crossTenant = assertActingOrg(c, orgId);
     if (crossTenant) return crossTenant;
     return { orgId };
   }
 
+  /** Platform provider internals stay internal: no base URL, capabilities or creator id. */
+  function projectOrgProvider(provider: LlmProviderDto): LlmProviderDto {
+    if (provider.scope !== "platform") return provider;
+    return { ...provider, baseUrl: null, capabilities: {}, createdBy: null };
+  }
+
   // -------------------------------------------------------------------------
   // Providers (org-scoped writes; platform providers are visible read-only)
   // -------------------------------------------------------------------------
 
-  routes.get(`${TENANT_PREFIX}/providers`, async (c) => {
+  routes.get(`${ORG_PREFIX}/providers`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
-    const providers = await service.listProviders({ scope: "org", orgId: target.orgId });
-    return ok(c, parseWire(llmTenantRouteTable.providers.response, { providers }, "llm providers"));
+    const providers = (await service.listProviders({ scope: "org", orgId: target.orgId })).map(
+      projectOrgProvider,
+    );
+    return ok(c, parseWire(llmOrgRouteTable.providers.response, { providers }, "llm providers"));
   });
 
-  routes.post(`${TENANT_PREFIX}/providers`, async (c) => {
+  routes.post(`${ORG_PREFIX}/providers`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const body = parseBody(
       llmProviderCreateInputSchema.safeParse(await c.req.json()),
@@ -100,14 +138,14 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     });
     return created(
       c,
-      parseWire(llmTenantRouteTable.createProvider.response, provider, "llm provider"),
+      parseWire(llmOrgRouteTable.createProvider.response, provider, "llm provider"),
     );
   });
 
-  routes.patch(`${TENANT_PREFIX}/providers/:providerId`, async (c) => {
+  routes.patch(`${ORG_PREFIX}/providers/:providerId`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const body = parseBody(
       llmProviderUpdateInputSchema.safeParse(await c.req.json()),
@@ -129,42 +167,42 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
       subjectId: provider.id,
       metadata: { providerId: provider.id, changed: Object.keys(body).sort() },
     });
-    return ok(c, parseWire(llmTenantRouteTable.updateProvider.response, provider, "llm provider"));
+    return ok(c, parseWire(llmOrgRouteTable.updateProvider.response, provider, "llm provider"));
   });
 
   // -------------------------------------------------------------------------
   // Credentials (BYOK only; platform governance fields are rejected at the wire)
   // -------------------------------------------------------------------------
 
-  routes.get(`${TENANT_PREFIX}/credentials`, async (c) => {
+  routes.get(`${ORG_PREFIX}/credentials`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const credentials = await service.listCredentials({ scope: "org", orgId: target.orgId });
     return ok(
       c,
-      parseWire(llmTenantRouteTable.credentials.response, { credentials }, "llm credentials"),
+      parseWire(llmOrgRouteTable.credentials.response, { credentials }, "llm credentials"),
     );
   });
 
-  routes.get(`${TENANT_PREFIX}/credentials/:credentialId`, async (c) => {
+  routes.get(`${ORG_PREFIX}/credentials/:credentialId`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const credential = await service.getCredential({
       scope: "org",
       orgId: target.orgId,
       credentialId: c.req.param("credentialId"),
     });
-    return ok(c, parseWire(llmTenantRouteTable.credential.response, credential, "llm credential"));
+    return ok(c, parseWire(llmOrgRouteTable.credential.response, credential, "llm credential"));
   });
 
-  routes.post(`${TENANT_PREFIX}/credentials`, async (c) => {
+  routes.post(`${ORG_PREFIX}/credentials`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     // Strict BYOK wire schema (L1 review finding 2): funding/trial/expiresAt cannot be self-declared.
     const body = parseBody(
@@ -194,15 +232,16 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     });
     return created(
       c,
-      parseWire(llmTenantRouteTable.createCredential.response, credential, "llm credential"),
+      parseWire(llmOrgRouteTable.createCredential.response, credential, "llm credential"),
     );
   });
 
-  routes.patch(`${TENANT_PREFIX}/credentials/:credentialId`, async (c) => {
+  routes.patch(`${ORG_PREFIX}/credentials/:credentialId`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
+    // Strict update schema: funding/trial/expiresAt/status (platform governance) are a 400 here.
     const body = parseBody(
       llmCredentialUpdateInputSchema.safeParse(await c.req.json()),
       "llm credential",
@@ -225,14 +264,14 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     });
     return ok(
       c,
-      parseWire(llmTenantRouteTable.updateCredential.response, credential, "llm credential"),
+      parseWire(llmOrgRouteTable.updateCredential.response, credential, "llm credential"),
     );
   });
 
-  routes.post(`${TENANT_PREFIX}/credentials/:credentialId/rotate`, async (c) => {
+  routes.post(`${ORG_PREFIX}/credentials/:credentialId/rotate`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const body = parseBody(
       llmCredentialRotateInputSchema.safeParse(await c.req.json()),
@@ -256,14 +295,14 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     });
     return ok(
       c,
-      parseWire(llmTenantRouteTable.rotateCredential.response, credential, "llm credential"),
+      parseWire(llmOrgRouteTable.rotateCredential.response, credential, "llm credential"),
     );
   });
 
-  routes.post(`${TENANT_PREFIX}/credentials/:credentialId/disable`, async (c) => {
+  routes.post(`${ORG_PREFIX}/credentials/:credentialId/disable`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const body = parseBody(
       llmCredentialReasonInputSchema.safeParse(await readOptionalJson(c)),
@@ -289,14 +328,14 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     });
     return ok(
       c,
-      parseWire(llmTenantRouteTable.disableCredential.response, credential, "llm credential"),
+      parseWire(llmOrgRouteTable.disableCredential.response, credential, "llm credential"),
     );
   });
 
-  routes.post(`${TENANT_PREFIX}/credentials/:credentialId/enable`, async (c) => {
+  routes.post(`${ORG_PREFIX}/credentials/:credentialId/enable`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const credential = await service.setCredentialStatus({
       scope: "org",
@@ -316,14 +355,14 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     });
     return ok(
       c,
-      parseWire(llmTenantRouteTable.enableCredential.response, credential, "llm credential"),
+      parseWire(llmOrgRouteTable.enableCredential.response, credential, "llm credential"),
     );
   });
 
-  routes.post(`${TENANT_PREFIX}/credentials/:credentialId/revoke`, async (c) => {
+  routes.post(`${ORG_PREFIX}/credentials/:credentialId/revoke`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const body = parseBody(
       llmCredentialReasonInputSchema.safeParse(await readOptionalJson(c)),
@@ -348,14 +387,14 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     });
     return ok(
       c,
-      parseWire(llmTenantRouteTable.revokeCredential.response, credential, "llm credential"),
+      parseWire(llmOrgRouteTable.revokeCredential.response, credential, "llm credential"),
     );
   });
 
-  routes.post(`${TENANT_PREFIX}/credentials/:credentialId/test`, async (c) => {
+  routes.post(`${ORG_PREFIX}/credentials/:credentialId/test`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const parsed = llmCredentialTestInputSchema.safeParse(await readOptionalJson(c));
     const body = parseBody(parsed, "llm credential test");
@@ -366,6 +405,12 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
       credentialId,
       body,
     });
+    // A platform provider's base URL is a platform internal (it may be an http/private proxy):
+    // the org sees the test outcome and models, never the endpoint.
+    const providers = await service.listProviders({ scope: "org", orgId: target.orgId });
+    const provider = providers.find((entry) => entry.id === result.providerId);
+    const projected: LlmProviderTestResult =
+      provider?.scope === "platform" ? { ...result, baseUrl: null } : result;
     await writeLlmAudit(audit, {
       orgId: target.orgId,
       action: "llm.credential.tested",
@@ -375,21 +420,21 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
       subjectId: credentialId,
       metadata: {
         credentialId,
-        providerId: result.providerId,
-        modelCount: result.models.length,
+        providerId: projected.providerId,
+        modelCount: projected.models.length,
         draftKey: body.apiKey !== undefined,
       },
     });
     return ok(
       c,
-      parseWire(llmTenantRouteTable.testCredential.response, result, "llm credential test"),
+      parseWire(llmOrgRouteTable.testCredential.response, projected, "llm credential test"),
     );
   });
 
-  routes.post(`${TENANT_PREFIX}/credentials/:credentialId/models:refresh`, async (c) => {
+  routes.post(`${ORG_PREFIX}/credentials/:credentialId/models:refresh`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const credentialId = c.req.param("credentialId");
     const result = await service.refreshModels({
@@ -413,7 +458,7 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     });
     return ok(
       c,
-      parseWire(llmTenantRouteTable.refreshCredentialModels.response, result, "llm model refresh"),
+      parseWire(llmOrgRouteTable.refreshCredentialModels.response, result, "llm model refresh"),
     );
   });
 
@@ -421,10 +466,10 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
   // Models (catalogue writes require an org-owned provider; L1 enforces ownership)
   // -------------------------------------------------------------------------
 
-  routes.get(`${TENANT_PREFIX}/models`, async (c) => {
+  routes.get(`${ORG_PREFIX}/models`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const query = parseQuery(llmModelListQuerySchema.safeParse(c.req.query()), "llm models query");
     const models = await service.listModels({
@@ -432,13 +477,13 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
       orgId: target.orgId,
       ...(query.providerId ? { providerId: query.providerId } : {}),
     });
-    return ok(c, parseWire(llmTenantRouteTable.models.response, { models }, "llm models"));
+    return ok(c, parseWire(llmOrgRouteTable.models.response, { models }, "llm models"));
   });
 
-  routes.post(`${TENANT_PREFIX}/models`, async (c) => {
+  routes.post(`${ORG_PREFIX}/models`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const body = parseBody(llmModelCreateInputSchema.safeParse(await c.req.json()), "llm model");
     const model = await service.addManualModel({ scope: "org", orgId: target.orgId, body });
@@ -451,13 +496,13 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
       subjectId: model.id,
       metadata: { providerId: model.providerId, modelId: model.modelId, source: model.source },
     });
-    return created(c, parseWire(llmTenantRouteTable.addModel.response, model, "llm model"));
+    return created(c, parseWire(llmOrgRouteTable.addModel.response, model, "llm model"));
   });
 
-  routes.patch(`${TENANT_PREFIX}/models/availability`, async (c) => {
+  routes.patch(`${ORG_PREFIX}/models/availability`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.credentials);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const body = parseBody(
       llmModelAvailabilityPatchSchema.safeParse(await c.req.json()),
@@ -483,27 +528,29 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
         available: model.available,
       },
     });
-    return ok(c, parseWire(llmTenantRouteTable.setModelAvailability.response, model, "llm model"));
+    return ok(c, parseWire(llmOrgRouteTable.setModelAvailability.response, model, "llm model"));
   });
 
   // -------------------------------------------------------------------------
   // Policy: org defaults/limits/overrides, per-member policy, effective policy
   // -------------------------------------------------------------------------
 
-  routes.get(`${TENANT_PREFIX}/policy`, async (c) => {
+  routes.get(`${ORG_PREFIX}/policy`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.readPolicy);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.readPolicy);
     if (auth instanceof Response) return auth;
     const policy = await service.getOrgPolicy(target.orgId);
-    return ok(c, parseWire(llmTenantRouteTable.policy.response, policy, "llm org policy"));
+    return ok(c, parseWire(llmOrgRouteTable.policy.response, policy, "llm org policy"));
   });
 
-  routes.patch(`${TENANT_PREFIX}/policy`, async (c) => {
+  routes.patch(`${ORG_PREFIX}/policy`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.writePolicy);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.writePolicy);
     if (auth instanceof Response) return auth;
+    // Strict org schema: platform governance fields (hardCaps/fundingOverride/trialEnd/
+    // credentialIds/...) are a 400 here, never silently stripped.
     const body = parseBody(llmOrgPolicyInputSchema.safeParse(await c.req.json()), "llm org policy");
     const policy = await service.setOrgPolicy({
       orgId: target.orgId,
@@ -519,32 +566,33 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
       subjectId: target.orgId,
       metadata: { changed: Object.keys(body).sort() },
     });
-    return ok(c, parseWire(llmTenantRouteTable.updatePolicy.response, policy, "llm org policy"));
+    return ok(c, parseWire(llmOrgRouteTable.updatePolicy.response, policy, "llm org policy"));
   });
 
-  routes.get(`${TENANT_PREFIX}/members/:userId/policy`, async (c) => {
+  routes.get(`${ORG_PREFIX}/members/:userId/policy`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.readPolicy);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.readPolicy);
     if (auth instanceof Response) return auth;
     const policy = await service.getOrgMemberPolicy(target.orgId, c.req.param("userId"));
     return ok(
       c,
-      parseWire(llmTenantRouteTable.memberPolicy.response, { policy }, "llm member policy"),
+      parseWire(llmOrgRouteTable.memberPolicy.response, { policy }, "llm member policy"),
     );
   });
 
-  routes.put(`${TENANT_PREFIX}/members/:userId/policy`, async (c) => {
+  routes.put(`${ORG_PREFIX}/members/:userId/policy`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.writePolicy);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.writePolicy);
     if (auth instanceof Response) return auth;
     const userId = c.req.param("userId");
     const body = parseBody(
       llmOrgMemberPolicyInputSchema.safeParse(await c.req.json()),
       "llm member policy",
     );
-    // Merge semantics (L1): omitted fields keep the stored value, `null` clears, supplied replaces.
+    // Merge semantics (L1): omitted fields keep the stored value, `null` clears, supplied arrays
+    // replace, and `limits` merges field-by-field.
     const policy = await service.setOrgMemberPolicy({
       orgId: target.orgId,
       userId,
@@ -560,16 +608,13 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
       subjectId: `${target.orgId}:${userId}`,
       metadata: { userId, changed: Object.keys(body).sort() },
     });
-    return ok(
-      c,
-      parseWire(llmTenantRouteTable.setMemberPolicy.response, policy, "llm member policy"),
-    );
+    return ok(c, parseWire(llmOrgRouteTable.setMemberPolicy.response, policy, "llm member policy"));
   });
 
-  routes.get(`${TENANT_PREFIX}/effective-policy`, async (c) => {
+  routes.get(`${ORG_PREFIX}/effective-policy`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.readPolicy);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.readPolicy);
     if (auth instanceof Response) return auth;
     const query = parseQuery(
       llmPolicyScopeQuerySchema.safeParse(c.req.query()),
@@ -584,7 +629,7 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     });
     return ok(
       c,
-      parseWire(llmTenantRouteTable.effectivePolicy.response, policy, "llm effective policy"),
+      parseWire(llmOrgRouteTable.effectivePolicy.response, policy, "llm effective policy"),
     );
   });
 
@@ -592,10 +637,10 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
   // Composer eligibility (actor-scoped) and usage (own / org)
   // -------------------------------------------------------------------------
 
-  routes.get(`${TENANT_PREFIX}/composer-eligibility`, async (c) => {
+  routes.get(`${ORG_PREFIX}/composer-eligibility`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.composer);
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.composer);
     if (auth instanceof Response) return auth;
     const query = parseQuery(
       llmPolicyScopeQuerySchema.safeParse(c.req.query()),
@@ -605,7 +650,7 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     // something a plain agent creator may do.
     let userId = auth.userId;
     if (query.userId && query.userId !== auth.userId) {
-      if (!auth.hasAny(TENANT_LLM_PERMISSIONS.readPolicy)) {
+      if (!auth.hasAny(ORG_LLM_PERMISSIONS.readPolicy)) {
         return c.json({ error: "Forbidden" }, 403);
       }
       userId = query.userId;
@@ -619,21 +664,39 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
     return ok(
       c,
       parseWire(
-        llmTenantRouteTable.composerEligibility.response,
+        llmOrgRouteTable.composerEligibility.response,
         eligibility,
         "llm composer eligibility",
       ),
     );
   });
 
-  routes.get(`${TENANT_PREFIX}/usage`, async (c) => {
+  routes.get(`${ORG_PREFIX}/usage`, async (c) => {
     const target = await routeOrg(c);
     if (target instanceof Response) return target;
-    const query = parseQuery(llmTenantUsageQuerySchema.safeParse(c.req.query()), "llm usage query");
+    const parsed = llmOrgUsageQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      // Limit/cursor shape failures keep the shared named errors (`INVALID_PAGE_LIMIT` /
+      // `INVALID_CURSOR`); filter failures are ordinary validation errors.
+      if (
+        parsed.error.issues.some((issue) => issue.path[0] === "limit" || issue.path[0] === "cursor")
+      ) {
+        parsePageQuery(c, {
+          defaultLimit: LLM_USAGE_DEFAULT_LIMIT,
+          maxLimit: LLM_USAGE_MAX_LIMIT,
+        });
+      }
+      const issue = parsed.error.issues[0];
+      throw new ValidationError(
+        issue?.path.join(".") || "llm usage query",
+        issue?.message ?? "Invalid llm usage query",
+      );
+    }
+    const query = parsed.data;
     const scope = query.scope ?? "own";
     let userId: string | undefined;
     if (scope === "own") {
-      const auth = await requireTenantHuman(c);
+      const auth = await requireOrgHuman(c);
       if (auth instanceof Response) return auth;
       // Own scope is the acting user only; asking for another member is a refusal, not a silent
       // narrowing (the caller should use scope=org, which needs a management permission).
@@ -642,30 +705,72 @@ export function createLlmTenantRoutes(deps: LlmTenantRouteDeps): Hono {
       }
       userId = auth.userId;
     } else {
-      const auth = await requireTenantLlmActor(c, TENANT_LLM_PERMISSIONS.readPolicy);
+      const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.readPolicy);
       if (auth instanceof Response) return auth;
       userId = query.userId;
     }
-    const limit = query.limit ?? 500;
+
+    // The org's own BYOK credential ids: the only credential ids this surface may show, name in a
+    // filter, or keep in the summary. Every platform credential id is opaque here.
+    const credentials = await service.listCredentials({ scope: "org", orgId: target.orgId });
+    const byokCredentialIds = new Set(credentials.map((credential) => credential.id));
+    if (query.credentialId && !byokCredentialIds.has(query.credentialId)) {
+      // Never echo the supplied value: a platform credential id must not be confirmable here.
+      throw new ValidationError(
+        "credentialId",
+        "credentialId must name one of this organization's own BYOK credentials",
+      );
+    }
+
+    const from = query.from ? new Date(query.from) : undefined;
+    const to = query.to ? new Date(query.to) : undefined;
     const filters = {
       orgId: target.orgId,
       ...(query.period ? { period: query.period } : {}),
-      ...(query.from ? { from: new Date(query.from) } : {}),
-      ...(query.to ? { to: new Date(query.to) } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
       ...(userId ? { userId } : {}),
       ...(query.credentialId ? { credentialId: query.credentialId } : {}),
       ...(query.providerId ? { providerId: query.providerId } : {}),
       ...(query.funding ? { funding: query.funding } : {}),
       ...(query.model ? { model: query.model } : {}),
     };
-    const [summary, rows] = await Promise.all([
+    const fingerprint = llmUsageFingerprint({
+      orgId: target.orgId,
+      scope,
+      ...(query.period ? { period: query.period } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(userId ? { userId } : {}),
+      ...(query.credentialId ? { credentialId: query.credentialId } : {}),
+      ...(query.providerId ? { providerId: query.providerId } : {}),
+      ...(query.funding ? { funding: query.funding } : {}),
+      ...(query.model ? { model: query.model } : {}),
+    });
+
+    let limit = query.limit;
+    let position: LlmUsageCursorPosition | null = null;
+    if (query.cursor !== undefined) {
+      // Decode only when a cursor is sent: first/final pages need no cursor key material.
+      const request = parsePageRequest<LlmUsageCursorPosition>(c, {
+        codec: codec(),
+        kind: LLM_USAGE_CURSOR_KIND,
+        fingerprint,
+        defaultLimit: LLM_USAGE_DEFAULT_LIMIT,
+        maxLimit: LLM_USAGE_MAX_LIMIT,
+      });
+      limit = request.limit;
+      position = request.position === null ? null : assertLlmUsageCursorPosition(request.position);
+    }
+    const [page, summary] = await Promise.all([
+      service.listUsagePage(filters, { limit, position }, { codec: codec(), fingerprint }),
       service.getUsageSummary(filters),
-      service.listUsage({ ...filters, limit }),
     ]);
-    return ok(
-      c,
-      parseWire(llmTenantRouteTable.usage.response, { summary, rows, limit }, "llm usage"),
+    const projected = projectOrgUsagePage(
+      { items: page.items, nextCursor: page.nextCursor, summary },
+      byokCredentialIds,
     );
+    return ok(c, parseWire(llmOrgRouteTable.usage.response, projected, "llm usage"));
   });
 
   return routes;

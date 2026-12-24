@@ -9,15 +9,19 @@ import {
 /**
  * Authorisation for the LLM HTTP surfaces (RFC-LLM §4).
  *
+ * Naming follows `CONTEXT.md`: the org-facing surface is the **org** surface (the URL prefix
+ * `/api/integrations/:orgId/llm/...` is the RFC's legacy path spelling; `tenant_settings` is the
+ * legacy document name only).
+ *
  * - Platform routes: `requirePlatformOperator` (platform org + `platform_operator` role) AND the
- *   platform-only `platform:llm_manage` permission — never tenant-grantable, never implied by an
+ *   platform-only `platform:llm_manage` permission — never org-grantable, never implied by an
  *   agent approval/reviewer permission.
- * - Tenant routes: `assertActingOrg` (in the route, before any read/write) plus the existing
- *   human permissions:
+ * - Org routes: `assertActingOrg` (in the route, before any read/write) plus the existing human
+ *   permissions:
  *   - credentials/providers/models: `integrations:manage` (RFC §4);
  *   - policy/limits (write): the existing agent-policy administration permissions, which the old
- *     `AgentPolicyForm` capability granted as `any: [AUTH_MANAGE, AGENT_MANAGE]`; the old tenant
- *     settings write route required `AUTH_MANAGE` and the budget surface is `AGENT_MANAGE`;
+ *     `AgentPolicyForm` capability granted as `any: [AUTH_MANAGE, AGENT_MANAGE]`; the old settings
+ *     write route required `AUTH_MANAGE` and the budget surface is `AGENT_MANAGE`;
  *   - policy/effective/org-usage reads: any of those three management keys (the AI & LLM panel is
  *     an integrations-manage surface and shows effective policy/usage);
  *   - composer eligibility: anyone who may create/run an agent (`content:draft_write`, the agent
@@ -28,8 +32,8 @@ import {
  * Nothing here reads approvals, reviewer roles or draft-review grants as authority for keys or
  * limits.
  */
-export const TENANT_LLM_PERMISSIONS = {
-  /** RFC §4: tenant admin uses `integrations:manage` for providers, models and credentials. */
+export const ORG_LLM_PERMISSIONS = {
+  /** RFC §4: the org admin uses `integrations:manage` for providers, models and credentials. */
   credentials: [PERMISSIONS.INTEGRATIONS_MANAGE] as const,
   /** Policy/effective-policy/org-usage reads: any management key for the org. */
   readPolicy: [
@@ -47,17 +51,17 @@ export const TENANT_LLM_PERMISSIONS = {
   ] as const,
 } as const;
 
-export type TenantLlmActor = {
+export type OrgLlmActor = {
   userId: string;
   /** Does this actor hold at least one of the given permissions? */
   hasAny: (allowed: readonly PermissionKey[]) => boolean;
 };
 
 /** Require an authenticated human holding at least one of `allowed`. Agents are refused. */
-export async function requireTenantLlmActor(
+export async function requireOrgLlmActor(
   c: Context,
   allowed: readonly PermissionKey[],
-): Promise<TenantLlmActor | Response> {
+): Promise<OrgLlmActor | Response> {
   const actor = await requireAuthenticatedActor(c);
   if (actor instanceof Response) return actor;
   if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
@@ -68,7 +72,7 @@ export async function requireTenantLlmActor(
 }
 
 /** Require any authenticated human in the acting org (no permission beyond membership). */
-export async function requireTenantHuman(c: Context): Promise<{ userId: string } | Response> {
+export async function requireOrgHuman(c: Context): Promise<{ userId: string } | Response> {
   const actor = await requireAuthenticatedActor(c);
   if (actor instanceof Response) return actor;
   if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);

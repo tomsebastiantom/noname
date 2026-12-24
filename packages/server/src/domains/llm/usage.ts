@@ -1,10 +1,17 @@
 import type {
+  CursorPage,
   LlmFunding,
   LlmUsageBucket,
   LlmUsageRecordInput,
   LlmUsageRowDto,
   LlmUsageSummaryDto,
 } from "@noname/contracts";
+import {
+  type CursorCodec,
+  InvalidCursorError,
+  pageCursorFingerprint,
+  pageFromRows,
+} from "../../kernel/http/pagination";
 import { type LlmUsageRecord, toUsageRowDto } from "./entity";
 import { llmError } from "./errors";
 import type { LlmStoragePort, LlmUsageFilter, LlmUsageGroupBy, LlmUsageSum } from "./ports";
@@ -18,6 +25,62 @@ import type { LlmStoragePort, LlmUsageFilter, LlmUsageGroupBy, LlmUsageSum } fro
  */
 
 const PERIOD_PATTERN = /^\d{4}-\d{2}$/;
+/** Usage rows page newest first; the position is `[sort timestamp literal, row id]`. */
+export const LLM_USAGE_CURSOR_KIND = "llm.usage";
+export const LLM_USAGE_SORT = "createdAt:desc,id:desc";
+export type LlmUsageCursorPosition = readonly [at: string, id: string];
+const CURSOR_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?$/;
+const CURSOR_ID_MAX_LENGTH = 200;
+
+/** The filter fields that bind a usage cursor to its query (never `limit`/`cursor`). */
+export interface LlmUsagePageFingerprintInput {
+  orgId: string;
+  /** `own` / `org` for the org-facing view; omitted on the platform view. */
+  scope?: string;
+  period?: string;
+  from?: Date;
+  to?: Date;
+  userId?: string;
+  credentialId?: string;
+  providerId?: string;
+  funding?: LlmFunding;
+  model?: string;
+}
+
+/** SHA-256 binding of the normalized usage filters + viewer scope; a cursor from another query is refused. */
+export function llmUsageFingerprint(input: LlmUsagePageFingerprintInput): string {
+  return pageCursorFingerprint({
+    filters: {
+      orgId: input.orgId,
+      scope: input.scope ?? null,
+      period: input.period ?? null,
+      from: input.from?.toISOString() ?? null,
+      to: input.to?.toISOString() ?? null,
+      userId: input.userId ?? null,
+      credentialId: input.credentialId ?? null,
+      providerId: input.providerId ?? null,
+      funding: input.funding ?? null,
+      model: input.model ?? null,
+    },
+    sort: LLM_USAGE_SORT,
+  });
+}
+
+/** Validate a decoded `[timestamp, id]` usage cursor position (malformed → `INVALID_CURSOR` 400). */
+export function assertLlmUsageCursorPosition(raw: readonly unknown[]): LlmUsageCursorPosition {
+  if (
+    raw.length !== 2 ||
+    typeof raw[0] !== "string" ||
+    !CURSOR_TIMESTAMP_RE.test(raw[0]) ||
+    typeof raw[1] !== "string" ||
+    raw[1].length === 0 ||
+    raw[1].length > CURSOR_ID_MAX_LENGTH
+  ) {
+    throw new InvalidCursorError("malformed");
+  }
+  return [raw[0], raw[1]] as const;
+}
 
 /** The UTC month key (`YYYY-MM`) used for monthly caps and aggregation. */
 export function usagePeriodOf(date: Date): string {
@@ -281,30 +344,31 @@ export async function summarizeUsage(
   };
 }
 
-export async function listUsage(
-  storage: LlmStoragePort,
-  input: {
-    orgId: string;
-    period?: string;
-    from?: Date;
-    to?: Date;
-    userId?: string;
-    credentialId?: string;
-    providerId?: string;
-    funding?: LlmFunding;
-    model?: string;
-    limit?: number;
-    now?: Date;
-  },
-): Promise<LlmUsageRowDto[]> {
+export interface LlmUsageListInput {
+  orgId: string;
+  period?: string;
+  from?: Date;
+  to?: Date;
+  userId?: string;
+  credentialId?: string;
+  providerId?: string;
+  funding?: LlmFunding;
+  model?: string;
+  now?: Date;
+}
+
+/**
+ * Normalize the period/range rule shared by the row reads:
+ * explicit period → that month; from/to only → instant range across months (no month filter);
+ * neither → current UTC month.
+ */
+function listFilterFor(input: LlmUsageListInput): LlmUsageFilter {
   const now = input.now ?? new Date();
   if (input.period !== undefined && !isValidPeriod(input.period)) {
     throw llmError("LLM_INVALID_SELECTION", "usage period must be YYYY-MM", { field: "period" });
   }
-  // Precedence: explicit period → that month; from/to only → instant range across months (no month
-  // filter); neither → current UTC month.
   const periodFilter = input.period ?? (input.from || input.to ? undefined : usagePeriodOf(now));
-  const filter = filterFor({
+  return filterFor({
     orgId: input.orgId,
     ...(periodFilter ? { period: periodFilter } : {}),
     ...(input.userId ? { userId: input.userId } : {}),
@@ -314,10 +378,45 @@ export async function listUsage(
     ...(input.model ? { model: input.model } : {}),
     ...(input.from ? { from: input.from } : {}),
     ...(input.to ? { to: input.to } : {}),
+  });
+}
+
+export async function listUsage(
+  storage: LlmStoragePort,
+  input: LlmUsageListInput & { limit?: number },
+): Promise<LlmUsageRowDto[]> {
+  const filter = listFilterFor(input);
+  const rows = await storage.listUsage({
+    ...filter,
     ...(input.limit ? { limit: input.limit } : {}),
   });
-  const rows = await storage.listUsage(filter);
   return rows.map(toUsageRowDto);
+}
+
+/**
+ * Keyset page of usage rows: `(createdAt DESC, id DESC)`, at most `limit + 1` fetched from storage
+ * so `nextCursor` is produced only from the last returned row when a continuation exists. The
+ * caller passes the decoded position (`null` for the first page) and the codec plus the query
+ * fingerprint (`llmUsageFingerprint`); a cursor from a different filter/view is refused by the
+ * codec, never silently re-scoped. The summary is read separately and is always complete.
+ */
+export async function listUsagePage(
+  storage: LlmStoragePort,
+  input: LlmUsageListInput,
+  page: { limit: number; position: LlmUsageCursorPosition | null },
+  options: { codec: CursorCodec; fingerprint: string },
+): Promise<CursorPage<LlmUsageRowDto>> {
+  const filter = listFilterFor(input);
+  const rows = await storage.listUsagePage(filter, {
+    limit: page.limit,
+    after: page.position ? { at: page.position[0], id: page.position[1] } : null,
+  });
+  const built = pageFromRows(rows, page.limit, (row) => [row.cursorCreatedAt, row.id] as const, {
+    codec: options.codec,
+    kind: LLM_USAGE_CURSOR_KIND,
+    fingerprint: options.fingerprint,
+  });
+  return { items: built.items.map(toUsageRowDto), nextCursor: built.nextCursor };
 }
 
 export type { LlmUsageGroupBy, LlmUsageRecord };

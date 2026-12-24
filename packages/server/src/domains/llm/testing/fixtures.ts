@@ -23,6 +23,8 @@ import type {
   LlmUsageFilter,
   LlmUsageGroupBy,
   LlmUsageInsert,
+  LlmUsagePageQuery,
+  LlmUsagePageRow,
   LlmUsageSum,
 } from "../ports";
 
@@ -512,6 +514,19 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
       return usageMatches(filter)
         .slice(0, Math.min(2000, Math.max(1, filter.limit ?? 500)))
         .map((entry) => ({ ...entry }));
+    },
+    async listUsagePage(filter, page: LlmUsagePageQuery): Promise<LlmUsagePageRow[]> {
+      const ordered = usageMatches(filter).filter((entry) => {
+        if (!page.after) return true;
+        // Same order as SQL: `created_at DESC, id DESC`; keep rows strictly after the cursor row.
+        const at = new Date(page.after.at).getTime();
+        const rowAt = entry.createdAt.getTime();
+        if (Number.isNaN(at)) return true;
+        return rowAt < at || (rowAt === at && entry.id < page.after.id);
+      });
+      return ordered
+        .slice(0, page.limit + 1)
+        .map((entry) => ({ ...entry, cursorCreatedAt: entry.createdAt.toISOString() }));
     },
     async sumUsage(filter): Promise<LlmUsageSum> {
       const rows = usageMatches(filter);

@@ -20,9 +20,14 @@ import type { LlmEffectivePolicy } from "./policy";
  * - `validateDefaultModelForPolicy`: a saved default is validated against the path(s) that will
  *   actually evaluate it (BYOK when the org has BYOK, platform otherwise; platform is also accepted
  *   when `allowPlatformFallback` lets an invalid BYOK default fall back, or when platform is forced).
- * - `mergeField`/`mergeNullable`/`mergeLimits`/`mergeLimitsMap`/`mergeScopedMap`: PATCH-like merge —
- *   an omitted input field keeps the stored value; explicit `null` clears; supplied value replaces.
+ * - `mergeField`/`mergeNullable`/`mergeLimits`/`mergeLimitsMap`/`mergeScopedMap`/`mergeStringRecord`:
+ *   PATCH-like merge — an omitted input field keeps the stored value; explicit `null` clears;
+ *   supplied arrays/scalars replace. Nested limits objects, per-user limit maps, scoped-policy maps
+ *   (agent type / channel) and per-provider default maps merge **field/entry-wise**, so a patch
+ *   never drops sibling caps/defaults that it did not mention (review round 1 finding 8).
  */
+
+const LIMIT_DIMENSIONS = ["monthlyTokens", "runTokens", "ratePerMinute", "concurrency"] as const;
 
 export function normalizeLimitsInput(input: LlmLimits | undefined | null): LlmLimits {
   if (!input) return {};
@@ -49,17 +54,19 @@ export function normalizeScopedMap(
 ): Record<string, LlmScopedPolicy> {
   if (!input) return {};
   const result: Record<string, LlmScopedPolicy> = {};
-  for (const [key, scope] of Object.entries(input)) {
-    result[key] = {
-      ...(scope.limits !== undefined ? { limits: normalizeLimitsInput(scope.limits) } : {}),
-      ...(scope.allowedModels !== undefined ? { allowedModels: scope.allowedModels } : {}),
-      ...(scope.defaultModel !== undefined ? { defaultModel: scope.defaultModel } : {}),
-      ...(scope.defaultCredentialId !== undefined
-        ? { defaultCredentialId: scope.defaultCredentialId }
-        : {}),
-    };
-  }
+  for (const [key, scope] of Object.entries(input)) result[key] = normalizeScopedPolicy(scope);
   return result;
+}
+
+function normalizeScopedPolicy(scope: LlmScopedPolicy): LlmScopedPolicy {
+  return {
+    ...(scope.limits !== undefined ? { limits: normalizeLimitsInput(scope.limits) } : {}),
+    ...(scope.allowedModels !== undefined ? { allowedModels: scope.allowedModels } : {}),
+    ...(scope.defaultModel !== undefined ? { defaultModel: scope.defaultModel } : {}),
+    ...(scope.defaultCredentialId !== undefined
+      ? { defaultCredentialId: scope.defaultCredentialId }
+      : {}),
+  };
 }
 
 /** Omitted → keep the stored value; `null` → clear; supplied → replace. */
@@ -72,25 +79,104 @@ export function mergeField<T>(incoming: T | undefined, existing: T | undefined, 
   return incoming === undefined ? (existing ?? fallback) : incoming;
 }
 
+/**
+ * Field-wise limits merge: an omitted cap dimension keeps the stored value, an explicit `null`
+ * clears it, a supplied number replaces it. `{ monthlyTokens: 5 }` keeps the stored `runTokens`.
+ */
 export function mergeLimits(
   incoming: LlmLimits | undefined,
   existing: LlmLimits | undefined,
 ): LlmLimits {
-  return incoming === undefined ? (existing ?? {}) : normalizeLimitsInput(incoming);
+  const result: LlmLimits = { ...(existing ?? {}) };
+  if (incoming === undefined) return result;
+  for (const dimension of LIMIT_DIMENSIONS) {
+    if (!(dimension in incoming)) continue;
+    const value = incoming[dimension];
+    if (value === null || value === undefined) delete result[dimension];
+    else result[dimension] = value;
+  }
+  return result;
 }
 
+/**
+ * Per-key limits map merge: omitted keys keep their entry, a supplied key merges field-wise with
+ * the stored entry, and `null` removes that key's entry.
+ */
 export function mergeLimitsMap(
-  incoming: Record<string, LlmLimits> | undefined,
+  incoming: Record<string, LlmLimits | null> | undefined,
   existing: Record<string, LlmLimits> | undefined,
 ): Record<string, LlmLimits> {
-  return incoming === undefined ? (existing ?? {}) : normalizeLimitsMap(incoming);
+  const result: Record<string, LlmLimits> = { ...(existing ?? {}) };
+  if (incoming === undefined) return result;
+  for (const [key, limits] of Object.entries(incoming)) {
+    if (limits === null) {
+      delete result[key];
+      continue;
+    }
+    const merged = mergeLimits(limits, result[key]);
+    if (Object.keys(merged).length === 0) delete result[key];
+    else result[key] = merged;
+  }
+  return result;
 }
 
+/**
+ * Scoped-policy map merge (agent type / channel overrides): omitted keys keep their entry; a
+ * supplied key merges field-wise into the stored entry (`limits` field-wise, arrays/scalars
+ * replace, `null` clears); a `null` entry removes that scope override.
+ */
 export function mergeScopedMap(
-  incoming: Record<string, LlmScopedPolicy> | undefined,
+  incoming: Record<string, LlmScopedPolicy | null> | undefined,
   existing: Record<string, LlmScopedPolicy> | undefined,
 ): Record<string, LlmScopedPolicy> {
-  return incoming === undefined ? (existing ?? {}) : normalizeScopedMap(incoming);
+  const result: Record<string, LlmScopedPolicy> = { ...(existing ?? {}) };
+  if (incoming === undefined) return result;
+  for (const [key, scope] of Object.entries(incoming)) {
+    if (scope === null) {
+      delete result[key];
+      continue;
+    }
+    const prior = result[key];
+    if (!prior) {
+      result[key] = normalizeScopedPolicy(scope);
+      continue;
+    }
+    result[key] = normalizeScopedPolicy({
+      ...(scope.limits !== undefined || prior.limits !== undefined
+        ? { limits: mergeLimits(scope.limits, prior.limits) }
+        : {}),
+      ...(scope.allowedModels !== undefined
+        ? { allowedModels: scope.allowedModels }
+        : prior.allowedModels !== undefined
+          ? { allowedModels: prior.allowedModels }
+          : {}),
+      ...(scope.defaultModel !== undefined
+        ? { defaultModel: scope.defaultModel }
+        : prior.defaultModel !== undefined
+          ? { defaultModel: prior.defaultModel }
+          : {}),
+      ...(scope.defaultCredentialId !== undefined
+        ? { defaultCredentialId: scope.defaultCredentialId }
+        : prior.defaultCredentialId !== undefined
+          ? { defaultCredentialId: prior.defaultCredentialId }
+          : {}),
+    });
+  }
+  return result;
+}
+
+/** Per-key string map merge; a `null` value removes that key, an omitted key keeps its value. */
+export function mergeStringRecord(
+  incoming: Record<string, string | null> | undefined,
+  existing: Record<string, string> | undefined,
+): Record<string, string> {
+  const result: Record<string, string> = { ...(existing ?? {}) };
+  if (incoming === undefined) return result;
+  for (const [key, value] of Object.entries(incoming)) {
+    if (value === null) delete result[key];
+    else result[key] = value;
+  }
+  return result;
 }
 
 /** Merge an already-parsed optional date: undefined keeps, null clears, Date replaces. */

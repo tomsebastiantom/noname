@@ -237,8 +237,8 @@ export const CONTRACTED_DOMAINS = [
   // External connections (AR-B3, 2026-12-20): the four own-connection responders (create, list,
   // revoke, grant replace) parse their payloads through the externalConnection* response descriptors.
   "packages/server/src/domains/external-connections",
-  // LLM HTTP (L2, 2026-12-23): every tenant and platform JSON responder parses through its
-  // `llmTenantRouteTable`/`llmPlatformRouteTable` descriptor; a route added without a descriptor
+  // LLM HTTP (L2, 2026-12-23): every org and platform JSON responder parses through its
+  // `llmOrgRouteTable`/`llmPlatformRouteTable` descriptor; a route added without a descriptor
   // now fails this list before it reaches a client.
   "packages/server/src/domains/llm/http",
 ] as const;

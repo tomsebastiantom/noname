@@ -1,4 +1,5 @@
 import type {
+  CursorPage,
   LlmCredentialCreateInput,
   LlmCredentialDto,
   LlmCredentialGovernanceInput,
@@ -28,6 +29,7 @@ import type {
   LlmUsageRowDto,
   LlmUsageSummaryDto,
 } from "@noname/contracts";
+import type { CursorCodec } from "../../kernel/http/pagination";
 import { noteSwallowed } from "../../platform/swallowed";
 import {
   applyCredentialGovernance,
@@ -81,6 +83,9 @@ import {
   loadPolicyContext,
 } from "./selection";
 import {
+  type LlmUsageCursorPosition,
+  type LlmUsageListInput,
+  listUsagePage as listUsagePageRows,
   listUsage as listUsageRows,
   monthlyUsageByScope,
   recordUsage as recordUsageRow,
@@ -89,11 +94,12 @@ import {
 } from "./usage";
 import {
   assertOrgCredentialCreateGovernance,
-  mergeField,
   mergeLimits,
   mergeLimitsMap,
   mergeNullable,
   mergeParsedDate,
+  mergeScopedMap,
+  mergeStringRecord,
   normalizeLimitsInput,
   normalizeScopedMap,
   validateDefaultModelForPolicy,
@@ -689,7 +695,7 @@ export function createLlmService(deps: LlmServiceDeps) {
         ...(input.body.modelAllowlist !== undefined ? { modelAllowlist: nextAllowlist } : {}),
         ...(input.body.defaultModel !== undefined ? { defaultModel: nextDefault } : {}),
         ...(input.body.limits !== undefined
-          ? { limits: normalizeLimitsInput(input.body.limits) }
+          ? { limits: mergeLimits(input.body.limits, record.limits) }
           : {}),
         updatedBy: input.actorId,
       },
@@ -1126,7 +1132,10 @@ export function createLlmService(deps: LlmServiceDeps) {
     const catalog = await loadCatalog(ref);
     const existing = await storage.getOrgPolicy(input.orgId);
     const body = input.body;
-    // PATCH-like merge: omitted fields keep the stored value; explicit null clears; supplied replaces.
+    // PATCH-like merge: omitted fields keep the stored value; explicit null clears; supplied arrays/
+    // scalars replace. Nested maps merge entry/field-wise (see validation.ts): limits caps,
+    // userDefaults caps, defaultCredentialPerProvider entries and scoped overrides never drop
+    // siblings the patch did not mention.
     const write: OrgPolicyWrite = {
       orgId: input.orgId,
       defaultModel: mergeNullable(body.defaultModel, existing?.defaultModel ?? null),
@@ -1136,20 +1145,21 @@ export function createLlmService(deps: LlmServiceDeps) {
         body.defaultCredentialId,
         existing?.defaultCredentialId ?? null,
       ),
-      defaultCredentialPerProvider: mergeField(
+      defaultCredentialPerProvider: mergeStringRecord(
         body.defaultCredentialPerProvider,
         existing?.defaultCredentialPerProvider,
-        {},
       ),
       userDefaults: mergeLimits(body.userDefaults, existing?.userDefaults),
-      agentTypeOverrides:
-        body.agentTypeOverrides !== undefined
-          ? validateScopedPolicies(body.agentTypeOverrides, catalog, "agentTypeOverrides")
-          : (existing?.agentTypeOverrides ?? {}),
-      channelOverrides:
-        body.channelOverrides !== undefined
-          ? validateScopedPolicies(body.channelOverrides, catalog, "channelOverrides")
-          : (existing?.channelOverrides ?? {}),
+      agentTypeOverrides: validateScopedPolicies(
+        mergeScopedMap(body.agentTypeOverrides, existing?.agentTypeOverrides),
+        catalog,
+        "agentTypeOverrides",
+      ),
+      channelOverrides: validateScopedPolicies(
+        mergeScopedMap(body.channelOverrides, existing?.channelOverrides),
+        catalog,
+        "channelOverrides",
+      ),
       allowPlatformFallback: body.allowPlatformFallback ?? existing?.allowPlatformFallback ?? false,
       alertThresholds: mergeNullable(body.alertThresholds, existing?.alertThresholds ?? null),
       updatedBy: input.actorId,
@@ -1196,16 +1206,38 @@ export function createLlmService(deps: LlmServiceDeps) {
       }
     }
     const at = now();
+    const proposed: OrgPolicyRecord = {
+      ...write,
+      id: existing?.id ?? "",
+      createdAt: existing?.createdAt ?? null,
+      updatedAt: at,
+    };
+    const ctx = await contextWith(input.orgId, null, { orgPolicy: proposed });
     if (write.defaultModel) {
-      const proposed: OrgPolicyRecord = {
-        ...write,
-        id: existing?.id ?? "",
-        createdAt: existing?.createdAt ?? null,
-        updatedAt: at,
-      };
-      const ctx = await contextWith(input.orgId, null, { orgPolicy: proposed });
-      const policy = resolveEffectivePolicy(ctx);
-      await assertDefaultInEffectiveSet(policy, write.defaultModel, "org policy");
+      await assertDefaultInEffectiveSet(
+        resolveEffectivePolicy(ctx),
+        write.defaultModel,
+        "org policy",
+      );
+    }
+    // Scoped overrides are validated against the effective set for **that scope** (not only the
+    // catalogue/own allowlist): an agent-type or channel default must be selectable under the
+    // funding path, org allowlist and scope layers that will evaluate it.
+    for (const [key, scope] of Object.entries(write.agentTypeOverrides)) {
+      if (!scope.defaultModel) continue;
+      await assertDefaultInEffectiveSet(
+        resolveEffectivePolicy({ ...ctx, agentType: key }),
+        scope.defaultModel,
+        `org policy agentTypeOverrides.${key}`,
+      );
+    }
+    for (const [key, scope] of Object.entries(write.channelOverrides)) {
+      if (!scope.defaultModel) continue;
+      await assertDefaultInEffectiveSet(
+        resolveEffectivePolicy({ ...ctx, channel: key }),
+        scope.defaultModel,
+        `org policy channelOverrides.${key}`,
+      );
     }
     const saved = await storage.upsertOrgPolicy(write, at);
     return toOrgPolicyDto(saved);
@@ -1365,6 +1397,19 @@ export function createLlmService(deps: LlmServiceDeps) {
     return listUsageRows(storage, { ...input, now: now() });
   }
 
+  /**
+   * One keyset page of usage rows (`createdAt DESC, id DESC`) with a query-bound opaque cursor.
+   * The caller (HTTP) decodes/validates the cursor with the shared page codec against
+   * `llmUsageFingerprint(...)`; the service encodes `nextCursor` from the last returned row.
+   */
+  async function listUsagePage(
+    input: LlmUsageListInput,
+    page: { limit: number; position: LlmUsageCursorPosition | null },
+    options: { codec: CursorCodec; fingerprint: string },
+  ): Promise<CursorPage<LlmUsageRowDto>> {
+    return listUsagePageRows(storage, { ...input, now: now() }, page, options);
+  }
+
   return {
     // providers
     listProviders,
@@ -1410,6 +1455,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     recordUsage,
     getUsageSummary,
     listUsage,
+    listUsagePage,
     isLlmError,
   };
 }

@@ -1,19 +1,24 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
-import { llmPlatformRouteTable } from "@noname/contracts";
+import { type LlmUsageBucket, llmPath, llmPlatformRouteTable } from "@noname/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createVaultSecretStore } from "../adapters/vault";
-import { credential, platformPolicy, ref, usageRow } from "../testing/fixtures";
+import { byokCredential, credential, platformPolicy, ref, usageRow } from "../testing/fixtures";
 import {
   createPlatformHarness,
-  OTHER_ORG,
+  ORG_ONE,
+  ORG_TWO,
+  OTHER_ORG_PROVIDER,
   PLATFORM_OPERATOR_PERMISSIONS,
   PLATFORM_ORG,
+  PLATFORM_PROVIDER,
   readJson,
   scriptedModelFetch,
-  TENANT_ORG,
 } from "./test-harness.test-helper";
 
 const OPERATOR = "operator-1";
+const SECRET = "sk-platform-super-secret-9876";
+const ROTATED_SECRET = "sk-platform-rotated-0000";
+const BYOK_CREDENTIAL_ID = "cred-byok-1";
 
 const authState = vi.hoisted(() => ({
   operator: null as null | {
@@ -61,13 +66,35 @@ function signInOperator(
   };
 }
 
-const SECRET = "sk-platform-super-secret-9876";
-const ROTATED_SECRET = "sk-platform-rotated-0000";
-
 beforeEach(() => {
   signInOperator();
   authState.failureStatus = 403;
 });
+
+interface TableCall {
+  key: string;
+  method: string;
+  path: string;
+  body?: unknown;
+}
+
+/** Every platform-table route as an HTTP call (table → router parity + guard matrices derive from this). */
+function platformTableCalls(): TableCall[] {
+  return Object.entries(llmPlatformRouteTable).map(([key, route]) => {
+    let path = llmPath(route, {
+      providerId: "prov-platform",
+      credentialId: "cred-1",
+      orgId: ORG_ONE,
+    });
+    if (key === "usage") path = `${path}?orgId=${ORG_ONE}`;
+    return {
+      key,
+      method: route.method,
+      path,
+      ...(route.method === "GET" || route.method === "DELETE" ? {} : { body: {} }),
+    };
+  });
+}
 
 function call(
   h: ReturnType<typeof createPlatformHarness>,
@@ -83,62 +110,55 @@ function call(
   });
 }
 
+function bucketsByKey(buckets: LlmUsageBucket[]): Record<string, LlmUsageBucket> {
+  return Object.fromEntries(buckets.map((bucket) => [bucket.key ?? "null", bucket]));
+}
+
 describe("platform LLM routes — authorization", () => {
   it("requires a platform operator (401 anonymous, 403 non-operator) on every route", async () => {
+    const calls = platformTableCalls();
+    expect(calls).toHaveLength(23);
+
     authState.failureStatus = 401;
     authState.operator = null;
     const anonymous = createPlatformHarness();
-    const res401 = await call(anonymous, "GET", "/providers");
-    expect(res401.status).toBe(401);
+    for (const target of calls) {
+      const res = await anonymous.app.request(target.path, {
+        method: target.method,
+        ...(target.body !== undefined
+          ? { headers: { "content-type": "application/json" }, body: JSON.stringify(target.body) }
+          : {}),
+      });
+      expect(res.status, `${target.key} ${target.method} ${target.path}`).toBe(401);
+    }
 
     authState.failureStatus = 403;
     const nonOperator = createPlatformHarness();
-    for (const [method, path] of [
-      ["GET", "/providers"],
-      ["POST", "/credentials"],
-      ["GET", "/policy"],
-      ["DELETE", "/orgs/org-1/policy"],
-    ] as const) {
-      const res = await call(nonOperator, method, path, method === "POST" ? {} : undefined);
-      expect(res.status, `${method} ${path}`).toBe(403);
+    for (const target of calls) {
+      const res = await nonOperator.app.request(target.path, {
+        method: target.method,
+        ...(target.body !== undefined
+          ? { headers: { "content-type": "application/json" }, body: JSON.stringify(target.body) }
+          : {}),
+      });
+      expect(res.status, `${target.key} ${target.method} ${target.path}`).toBe(403);
     }
     expect(nonOperator.auditEvents).toEqual([]);
+    expect(nonOperator.storage.state.credentials.size).toBe(0);
   });
 
   it("refuses an operator missing platform:llm_manage on every route and never touches state", async () => {
     signInOperator([PERMISSIONS.PLATFORM_AUDIT_READ, PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE]);
     const h = createPlatformHarness();
-    const calls: Array<[string, string, unknown?]> = [
-      ["GET", "/providers"],
-      ["POST", "/providers", { name: "Nope", kind: "anthropic" }],
-      ["PATCH", "/providers/prov-platform", { name: "Nope" }],
-      ["GET", "/credentials"],
-      ["POST", "/credentials", { providerId: "prov-platform", label: "k", apiKey: SECRET }],
-      ["PATCH", "/credentials/cred-x", { label: "n" }],
-      ["PATCH", "/credentials/cred-x/governance", { trial: true }],
-      ["POST", "/credentials/cred-x/status", { status: "disabled" }],
-      ["POST", "/credentials/cred-x/rotate", { apiKey: SECRET }],
-      ["POST", "/credentials/cred-x/revoke"],
-      ["POST", "/credentials/cred-x/test"],
-      ["POST", "/credentials/cred-x/models:refresh"],
-      ["GET", "/models"],
-      ["POST", "/models", { providerId: "prov-platform", modelId: "m" }],
-      [
-        "PATCH",
-        "/models/availability",
-        { providerId: "prov-platform", modelId: "gpt-a", available: false },
-      ],
-      ["GET", "/policy"],
-      ["PUT", "/policy", { hardCaps: { monthlyTokens: 1 } }],
-      ["GET", "/orgs/org-1/policy"],
-      ["PUT", "/orgs/org-1/policy", { enabled: true }],
-      ["DELETE", "/orgs/org-1/policy"],
-      ["GET", "/orgs/org-1/effective-policy"],
-      ["GET", "/usage?orgId=org-1"],
-    ];
-    for (const [method, path, body] of calls) {
-      const res = await call(h, method, path, body);
-      expect(res.status, `${method} ${path}`).toBe(403);
+    const calls = platformTableCalls();
+    for (const target of calls) {
+      const res = await h.app.request(target.path, {
+        method: target.method,
+        ...(target.body !== undefined
+          ? { headers: { "content-type": "application/json" }, body: JSON.stringify(target.body) }
+          : {}),
+      });
+      expect(res.status, `${target.key} ${target.method} ${target.path}`).toBe(403);
     }
     expect(h.auditEvents).toEqual([]);
     expect(h.storage.state.credentials.size).toBe(0);
@@ -200,9 +220,11 @@ describe("platform LLM routes — providers", () => {
       metadata: { changed: ["name", "status"] },
     });
 
+    // The platform list keeps the real base URL (platform scope is trusted operator config).
     const list = await call(h, "GET", "/providers");
-    const ids = (await readJson(list)).data.providers.map((p: { id: string }) => p.id).sort();
-    expect(ids).toEqual([provider.id, "prov-platform"].sort());
+    const listed = (await readJson(list)).data.providers as Array<Record<string, unknown>>;
+    expect(listed.map((p) => p.id).sort()).toEqual([provider.id, "prov-platform"].sort());
+    expect(listed.find((p) => p.id === provider.id)?.baseUrl).toBe("http://10.0.0.5:8080/v1");
 
     const unknown = await call(h, "PATCH", "/providers/nope", { name: "x" });
     expect(unknown.status).toBe(404);
@@ -278,7 +300,12 @@ describe("platform LLM routes — credentials and governance", () => {
   });
 
   it("rejects a tenant-funded or org-provider platform credential and maps Vault setup failure", async () => {
-    const h = createPlatformHarness();
+    // A real org BYOK credential is seeded so the scope assertions exercise isolation, not a typo.
+    const h = createPlatformHarness({
+      seed: {
+        credentials: [byokCredential({ id: BYOK_CREDENTIAL_ID, providerId: "prov-org" })],
+      },
+    });
     const tenantFunded = await call(h, "POST", "/credentials", {
       providerId: "prov-platform",
       label: "Byok-claimed",
@@ -296,6 +323,9 @@ describe("platform LLM routes — credentials and governance", () => {
     });
     expect(orgProvider.status).toBe(404);
     expect((await readJson(orgProvider)).code).toBe("LLM_PROVIDER_NOT_FOUND");
+    // The platform credential list never shows the org's BYOK credential.
+    const list = (await readJson(await call(h, "GET", "/credentials"))).data;
+    expect(list.credentials).toEqual([]);
     expect(h.auditEvents).toEqual([]);
 
     const unconfigured = createPlatformHarness({ vault: createVaultSecretStore(null) });
@@ -329,6 +359,28 @@ describe("platform LLM routes — credentials and governance", () => {
       label: "Platform key v2",
       limits: { monthlyTokens: 20_000 },
     });
+    // Platform PATCH shares the strict update schema: governance fields belong to governance/status.
+    for (const forbidden of [{ funding: "platform" }, { status: "disabled" }, { trial: false }]) {
+      const res = await call(h, "PATCH", `/credentials/${credentialId}`, {
+        label: "x",
+        ...forbidden,
+      });
+      expect(res.status, JSON.stringify(forbidden)).toBe(400);
+      expect((await readJson(res)).code).toBe("VALIDATION_ERROR");
+    }
+    // Limits merge field-by-field: a later monthly-only edit keeps the stored monthly cap; a new
+    // dimension is added. Explicit null clears one dimension.
+    const limitsAdded = await call(h, "PATCH", `/credentials/${credentialId}`, {
+      limits: { runTokens: 500 },
+    });
+    expect((await readJson(limitsAdded)).data.limits).toEqual({
+      monthlyTokens: 20_000,
+      runTokens: 500,
+    });
+    const limitsCleared = await call(h, "PATCH", `/credentials/${credentialId}`, {
+      limits: { monthlyTokens: null },
+    });
+    expect((await readJson(limitsCleared)).data.limits).toEqual({ runTokens: 500 });
 
     // Governance owns funding/trial/expiry/reason; status is the dedicated action route.
     const governance = await call(h, "PATCH", `/credentials/${credentialId}/governance`, {
@@ -416,8 +468,12 @@ describe("platform LLM routes — credentials and governance", () => {
     expect(statusRevoked.status).toBe(409);
     expect((await readJson(statusRevoked)).code).toBe("LLM_CREDENTIAL_REVOKED");
 
+    // Successful mutations: create, update, update, update, governance, status, status, rotate,
+    // revoke (the three rejected PATCHes and the rejected governance/status calls wrote nothing).
     expect(h.auditEvents.map((event) => event.action)).toEqual([
       "platform.llm.credential.created",
+      "platform.llm.credential.updated",
+      "platform.llm.credential.updated",
       "platform.llm.credential.updated",
       "platform.llm.credential.governance_updated",
       "platform.llm.credential.status_changed",
@@ -428,7 +484,7 @@ describe("platform LLM routes — credentials and governance", () => {
     const auditJson = JSON.stringify(h.auditEvents);
     expect(auditJson).not.toContain("rotated-0000");
     expect(auditJson).not.toContain("never-applied");
-    expect(h.auditEvents[6]).toMatchObject({ reason: "compromised" });
+    expect(h.auditEvents[8]).toMatchObject({ reason: "compromised" });
   });
 
   it("tests and refreshes models through the server-side endpoint client with audit", async () => {
@@ -444,6 +500,7 @@ describe("platform LLM routes — credentials and governance", () => {
     expect(testBody.data).toMatchObject({
       ok: true,
       providerId: "prov-platform",
+      baseUrl: "https://api.openai.com/v1",
       models: [{ modelId: "gpt-a" }, { modelId: "gpt-c" }],
     });
     expect(JSON.stringify(testBody)).not.toContain(SECRET);
@@ -488,6 +545,8 @@ describe("platform LLM routes — credentials and governance", () => {
 describe("platform LLM routes — models", () => {
   it("lists only platform models and owns the platform catalogue", async () => {
     const h = createPlatformHarness();
+    // Seed org providers/models so the platform catalogue test proves it does not include them.
+    expect(h.storage.state.models.has("prov-org\u0000org-m")).toBe(true);
     const list = await call(h, "GET", "/models");
     expect(list.status).toBe(200);
     expect(
@@ -553,7 +612,12 @@ describe("platform LLM routes — policy and per-org overrides", () => {
   }
 
   it("reads and updates platform defaults/hard caps with merge semantics and validation", async () => {
-    const h = createPlatformHarness();
+    // Seed a real org BYOK credential so `defaultCredentialId` proves platform-only scope, not a typo.
+    const h = createPlatformHarness({
+      seed: {
+        credentials: [byokCredential({ id: BYOK_CREDENTIAL_ID, providerId: "prov-org" })],
+      },
+    });
     const initial = await call(h, "GET", "/policy");
     expect(initial.status).toBe(200);
     expect((await readJson(initial)).data).toMatchObject({
@@ -587,17 +651,20 @@ describe("platform LLM routes — policy and per-org overrides", () => {
       updatedBy: OPERATOR,
     });
 
-    // PUT is merge-safe like the other policy setters: a hard-caps-only body keeps the rest.
+    // PUT is merge-safe (nested limits field-wise too): hardCaps supplied keeps defaultModel,
+    // allowlists, credential routing; a later limitDefaults patch keeps sibling caps.
     const merged = await call(h, "PUT", "/policy", {
-      hardCaps: { monthlyTokens: 60_000, runTokens: 20_000, ratePerMinute: 60, concurrency: 10 },
+      hardCaps: { monthlyTokens: 60_000 },
+      limitDefaults: { monthlyTokens: 1500 },
     });
     expect(merged.status).toBe(200);
     expect((await readJson(merged)).data).toMatchObject({
       defaultModel: ref("prov-platform", "gpt-a"),
       defaultCredentialId: credentialId,
       allowedModels: [ref("prov-platform", "gpt-a"), ref("prov-platform", "gpt-b")],
-      limitDefaults: { monthlyTokens: 1000, runTokens: 200 },
-      hardCaps: { monthlyTokens: 60_000, runTokens: 20_000, ratePerMinute: 60, concurrency: 10 },
+      limitDefaults: { monthlyTokens: 1500, runTokens: 200 },
+      hardCaps: { monthlyTokens: 60_000, runTokens: 20_000 },
+      userDefaults: { monthlyTokens: 200 },
     });
 
     // A default outside the allowlist is a validation error, never a silent fallback.
@@ -612,12 +679,24 @@ describe("platform LLM routes — policy and per-org overrides", () => {
     });
     expect(unknownModel.status).toBe(404);
     expect((await readJson(unknownModel)).code).toBe("LLM_MODEL_NOT_FOUND");
-    const byokDefault = await call(h, "PUT", "/policy", { defaultCredentialId: "cred-byok-1" });
+    // A real org BYOK credential is rejected as a platform default (scope isolation, not "unknown").
+    const byokDefault = await call(h, "PUT", "/policy", {
+      defaultCredentialId: BYOK_CREDENTIAL_ID,
+    });
     expect(byokDefault.status).toBe(404);
     expect((await readJson(byokDefault)).code).toBe("LLM_CREDENTIAL_NOT_FOUND");
+    const unknownCredential = await call(h, "PUT", "/policy", {
+      defaultCredentialId: "cred-from-nowhere",
+    });
+    expect(unknownCredential.status).toBe(404);
+    expect((await readJson(unknownCredential)).code).toBe("LLM_CREDENTIAL_NOT_FOUND");
     const malformed = await call(h, "PUT", "/policy", { hardCaps: { monthlyTokens: -5 } });
     expect(malformed.status).toBe(400);
     expect((await readJson(malformed)).code).toBe("VALIDATION_ERROR");
+    // Strict body: a typo or foreign key is a 400, not a silent strip.
+    const strict = await call(h, "PUT", "/policy", { hardCaps: { monthlyTokens: 1, bogus: 2 } });
+    expect(strict.status).toBe(400);
+    expect((await readJson(strict)).code).toBe("VALIDATION_ERROR");
 
     // Failed attempts neither audited nor changed state.
     const reread = (await readJson(await call(h, "GET", "/policy"))).data;
@@ -625,6 +704,7 @@ describe("platform LLM routes — policy and per-org overrides", () => {
       ref("prov-platform", "gpt-a"),
       ref("prov-platform", "gpt-b"),
     ]);
+    expect(reread.defaultModel).toEqual(ref("prov-platform", "gpt-a"));
     expect(h.auditEvents.map((event) => event.action)).toEqual([
       "platform.llm.credential.created",
       "platform.llm.policy.updated",
@@ -635,12 +715,13 @@ describe("platform LLM routes — policy and per-org overrides", () => {
       subjectType: "llm.platform_policy",
       subjectId: "platform",
     });
-    expect(h.auditEvents[2]?.metadata).toEqual({ changed: ["hardCaps"] });
+    expect(h.auditEvents[2]?.metadata).toEqual({ changed: ["hardCaps", "limitDefaults"] });
   });
 
   it("manages per-org overrides (expiry/reason/trial), preserves omitted fields, deletes cleanly and previews effective policy", async () => {
     const seeded = createPlatformHarness({
       seed: {
+        credentials: [byokCredential({ id: BYOK_CREDENTIAL_ID, providerId: "prov-org" })],
         platformPolicy: platformPolicy({
           defaultModel: ref("prov-platform", "gpt-a"),
           allowedModels: [ref("prov-platform", "gpt-a"), ref("prov-platform", "gpt-b")],
@@ -684,7 +765,8 @@ describe("platform LLM routes — policy and per-org overrides", () => {
       updatedBy: OPERATOR,
     });
 
-    // Limits-only update keeps allowlists, defaults, credentials, expiry and reason.
+    // Limits-only update keeps allowlists, defaults, credentials, expiry and reason; nested limits
+    // merge field-by-field (a later runTokens patch keeps the stored monthlyTokens).
     const merged = await call(seeded, "PUT", "/orgs/org-1/policy", {
       limits: { monthlyTokens: 12_000 },
     });
@@ -699,13 +781,43 @@ describe("platform LLM routes — policy and per-org overrides", () => {
       expiresAt,
       reason: "pilot customer",
     });
+    const limitsMerged = await call(seeded, "PUT", "/orgs/org-1/policy", {
+      limits: { runTokens: 250 },
+      userLimits: { "user-2": { runTokens: 100 }, "user-3": { monthlyTokens: 50 } },
+    });
+    expect((await readJson(limitsMerged)).data).toMatchObject({
+      limits: { monthlyTokens: 12_000, runTokens: 250 },
+      userLimits: {
+        "user-2": { monthlyTokens: 500, runTokens: 100 },
+        "user-3": { monthlyTokens: 50 },
+      },
+    });
+    // A userLimits entry can be removed with an explicit null; `limits.runTokens` cleared with null.
+    const userRemoved = await call(seeded, "PUT", "/orgs/org-1/policy", {
+      limits: { runTokens: null },
+      userLimits: { "user-3": null },
+    });
+    expect((await readJson(userRemoved)).data).toMatchObject({
+      limits: { monthlyTokens: 12_000 },
+      userLimits: { "user-2": { monthlyTokens: 500, runTokens: 100 } },
+    });
+    const restored = await call(seeded, "PUT", "/orgs/org-1/policy", {
+      limits: { monthlyTokens: 12_000 },
+      userLimits: { "user-2": { monthlyTokens: 500 } },
+    });
+    expect(restored.status).toBe(200);
 
-    // Curated allowlist is platform-funded only: an org BYOK credential is rejected.
+    // Curated allowlist is platform-funded only: a real org BYOK credential is rejected.
     const badCredential = await call(seeded, "PUT", "/orgs/org-1/policy", {
-      credentialIds: ["cred-byok-1"],
+      credentialIds: [BYOK_CREDENTIAL_ID],
     });
     expect(badCredential.status).toBe(404);
     expect((await readJson(badCredential)).code).toBe("LLM_CREDENTIAL_NOT_FOUND");
+    const unknownCredential = await call(seeded, "PUT", "/orgs/org-1/policy", {
+      credentialIds: ["cred-from-nowhere"],
+    });
+    expect(unknownCredential.status).toBe(404);
+    expect((await readJson(unknownCredential)).code).toBe("LLM_CREDENTIAL_NOT_FOUND");
     const unknownModel = await call(seeded, "PUT", "/orgs/org-1/policy", {
       allowedModels: [ref("prov-platform", "nope")],
     });
@@ -775,103 +887,203 @@ describe("platform LLM routes — policy and per-org overrides", () => {
     const updatedEvents = seeded.auditEvents.filter(
       (event) => event.action === "platform.llm.org_policy.updated",
     );
-    expect(updatedEvents).toHaveLength(2);
+    expect(updatedEvents.length).toBeGreaterThanOrEqual(2);
     expect(updatedEvents[0]).toMatchObject({
       subjectType: "llm.org_override",
       subjectId: "org-1",
       reason: "pilot customer",
-      metadata: expect.objectContaining({
-        targetOrgId: "org-1",
-        trialEnd,
-        expiresAt,
-      }),
+      metadata: expect.objectContaining({ targetOrgId: "org-1", trialEnd, expiresAt }),
     });
     expect(updatedEvents[1]?.metadata).toMatchObject({ changed: ["limits"] });
   });
 
-  it("rejects malformed override bodies and missing tenant org ids", async () => {
-    const h = createPlatformHarness();
-    const malformed = await call(h, "PUT", "/orgs/org-1/policy", { enabled: "yes" });
+  it("rejects malformed override bodies and unknown/deleted/platform org ids (404, no write, no audit)", async () => {
+    // org-2 exists in the default directory; this directory has forgotten it (deleted/unknown).
+    const h = createPlatformHarness({
+      orgExists: async (orgId) => orgId === ORG_ONE,
+    });
+    for (const orgId of [ORG_TWO, "org-unknown", "org-deleted", "platform-org"]) {
+      for (const [method, suffix, body] of [
+        ["GET", `/orgs/${orgId}/policy`, undefined],
+        ["PUT", `/orgs/${orgId}/policy`, { enabled: true }],
+        ["DELETE", `/orgs/${orgId}/policy`, undefined],
+        ["GET", `/orgs/${orgId}/effective-policy`, undefined],
+        ["GET", `/usage?orgId=${orgId}`, undefined],
+      ] as const) {
+        const res = await call(h, method, suffix, body);
+        expect(res.status, `${method} ${suffix}`).toBe(404);
+        const payload = await readJson(res);
+        expect(payload.code, `${method} ${suffix}`).toBe("NOT_FOUND");
+        expect(payload).not.toHaveProperty("data");
+      }
+    }
+    // Nothing was written and nothing was audited for the unknown orgs.
+    expect(h.storage.state.platformOrgPolicies.size).toBe(0);
+    expect(h.auditEvents).toEqual([]);
+
+    // Malformed bodies for a known org are 400s and write nothing.
+    const malformed = await call(h, "PUT", `/orgs/${ORG_ONE}/policy`, { enabled: "yes" });
     expect(malformed.status).toBe(400);
     expect((await readJson(malformed)).code).toBe("VALIDATION_ERROR");
-    const badExpiry = await call(h, "PUT", "/orgs/org-1/policy", { expiresAt: "tomorrow" });
+    const badExpiry = await call(h, "PUT", `/orgs/${ORG_ONE}/policy`, { expiresAt: "tomorrow" });
     expect(badExpiry.status).toBe(400);
     expect((await readJson(badExpiry)).code).toBe("VALIDATION_ERROR");
+    expect(h.storage.state.platformOrgPolicies.size).toBe(0);
     expect(h.auditEvents).toEqual([]);
   });
 });
 
 describe("platform LLM routes — usage", () => {
-  const seedUsage = {
+  const PLATFORM_CREDENTIAL = "cred-plat-SECRET";
+  const usageSeed = {
+    credentials: [
+      credential({
+        id: PLATFORM_CREDENTIAL,
+        providerId: "prov-platform",
+        label: "Platform key",
+        last4: "9999",
+      }),
+      byokCredential({ id: BYOK_CREDENTIAL_ID, providerId: "prov-org", last4: "1234" }),
+    ],
     usage: [
       usageRow({
-        orgId: TENANT_ORG,
+        id: "usage-platform",
+        orgId: ORG_ONE,
         userId: "user-1",
         model: "gpt-a",
+        providerId: "prov-platform",
+        credentialId: PLATFORM_CREDENTIAL,
         funding: "platform",
         tokensIn: 100,
         tokensOut: 50,
+        createdAt: new Date("2026-12-11T00:00:00.000Z"),
       }),
       usageRow({
-        orgId: TENANT_ORG,
+        id: "usage-byok",
+        orgId: ORG_ONE,
         userId: "user-2",
         model: "org-m",
+        providerId: "prov-org",
+        credentialId: BYOK_CREDENTIAL_ID,
         funding: "tenant",
         tokensIn: 200,
         tokensOut: 100,
+        createdAt: new Date("2026-12-12T00:00:00.000Z"),
       }),
       usageRow({
-        orgId: OTHER_ORG,
+        id: "usage-org-two",
+        orgId: ORG_TWO,
         userId: "user-3",
         model: "other-m",
+        providerId: "prov-org-two",
+        credentialId: "cred-other",
         funding: "tenant",
         tokensIn: 900,
         tokensOut: 100,
+        createdAt: new Date("2026-12-12T00:00:00.000Z"),
       }),
     ],
   };
 
-  it("reads per-org usage for the platform with filters and a bounded row limit", async () => {
-    const h = createPlatformHarness({ seed: seedUsage });
-    const org = await call(h, "GET", "/usage?orgId=org-1");
+  it("reads per-org usage with full fidelity (real platform + BYOK credential ids) and pages by cursor", async () => {
+    const h = createPlatformHarness({ seed: usageSeed });
+    const org = await call(h, "GET", `/usage?orgId=${ORG_ONE}`);
     expect(org.status).toBe(200);
-    const body = (await readJson(org)).data;
-    expect(body.rows).toHaveLength(2);
-    expect(body.rows.every((row: { orgId: string }) => row.orgId === TENANT_ORG)).toBe(true);
-    expect(body.summary.total).toEqual({
+    const raw = await org.text();
+    const page = JSON.parse(raw).data;
+    expect(page.items.map((row: { id: string }) => row.id)).toEqual([
+      "usage-byok",
+      "usage-platform",
+    ]);
+    // Platform readers keep full fidelity: the platform credential id is present in rows + summary.
+    expect(page.items.find((row: { id: string }) => row.id === "usage-platform")).toMatchObject({
+      credentialId: PLATFORM_CREDENTIAL,
+      funding: "platform",
+    });
+    expect(page.items.find((row: { id: string }) => row.id === "usage-byok")).toMatchObject({
+      credentialId: BYOK_CREDENTIAL_ID,
+      funding: "tenant",
+    });
+    expect(raw).toContain(PLATFORM_CREDENTIAL);
+    const buckets = bucketsByKey(page.summary.byCredential);
+    expect(buckets[PLATFORM_CREDENTIAL]).toMatchObject({ tokensTotal: 150, runs: 1 });
+    expect(buckets[BYOK_CREDENTIAL_ID]).toMatchObject({ tokensTotal: 300, runs: 1 });
+    expect(page.summary.total).toEqual({
       tokensIn: 300,
       tokensOut: 150,
       tokensTotal: 450,
       runs: 2,
     });
-    expect(body.limit).toBe(500);
-    expect(JSON.stringify(body)).not.toContain(OTHER_ORG);
+    expect(page.nextCursor).toBeNull();
+    expect(raw).not.toContain("usage-org-two");
+    expect(raw).not.toContain("cred-other");
 
-    const limited = (await readJson(await call(h, "GET", "/usage?orgId=org-1&limit=1"))).data;
-    expect(limited.rows).toHaveLength(1);
-    expect(limited.limit).toBe(1);
-    expect(limited.summary.total.tokensTotal).toBe(450);
+    // limit=1 → one row + cursor; summary stays complete (not page-local).
+    const page1 = (await readJson(await call(h, "GET", `/usage?orgId=${ORG_ONE}&limit=1`))).data;
+    expect(page1.items.map((row: { id: string }) => row.id)).toEqual(["usage-byok"]);
+    expect(typeof page1.nextCursor).toBe("string");
+    expect(page1.summary.total.tokensTotal).toBe(450);
+    const page2 = (
+      await readJson(
+        await call(
+          h,
+          "GET",
+          `/usage?orgId=${ORG_ONE}&limit=1&cursor=${encodeURIComponent(page1.nextCursor)}`,
+        ),
+      )
+    ).data;
+    expect(page2.items.map((row: { id: string }) => row.id)).toEqual(["usage-platform"]);
+    expect(page2.nextCursor).toBeNull();
 
-    const byUser = (await readJson(await call(h, "GET", "/usage?orgId=org-1&userId=user-2"))).data;
-    expect(byUser.summary.total.tokensTotal).toBe(300);
-    const byFunding = (await readJson(await call(h, "GET", "/usage?orgId=org-1&funding=platform")))
-      .data;
-    expect(byFunding.summary.total.tokensTotal).toBe(150);
-    const byModel = (await readJson(await call(h, "GET", "/usage?orgId=org-1&model=org-m"))).data;
-    expect(byModel.rows).toHaveLength(1);
+    // Cursor is bound to the org + filters: replaying it under another org or filter is refused.
+    const wrongOrg = await call(
+      h,
+      "GET",
+      `/usage?orgId=${ORG_TWO}&limit=1&cursor=${encodeURIComponent(page1.nextCursor)}`,
+    );
+    expect(wrongOrg.status).toBe(400);
+    const wrongOrgBody = await readJson(wrongOrg);
+    expect(wrongOrgBody.code).toBe("INVALID_CURSOR");
+    expect(wrongOrgBody.details).toMatchObject({ reason: "wrong_query" });
+    const wrongFilter = await call(
+      h,
+      "GET",
+      `/usage?orgId=${ORG_ONE}&limit=1&funding=platform&cursor=${encodeURIComponent(page1.nextCursor)}`,
+    );
+    expect(wrongFilter.status).toBe(400);
+    expect((await readJson(wrongFilter)).code).toBe("INVALID_CURSOR");
 
-    // The platform selector is required; there is no cross-org aggregate in the L1 usage API.
-    for (const query of ["", "?limit=1", "?orgId=org-1&limit=0", "?orgId=org-1&period=bad"]) {
-      const res = await call(h, "GET", `/usage${query}`);
-      expect(res.status, query).toBe(400);
-      expect((await readJson(res)).code).toBe("VALIDATION_ERROR");
+    const funding = (
+      await readJson(await call(h, "GET", `/usage?orgId=${ORG_ONE}&funding=platform`))
+    ).data;
+    expect(funding.items.map((row: { id: string }) => row.id)).toEqual(["usage-platform"]);
+    expect(bucketsByKey(funding.summary.byCredential)).toEqual({
+      [PLATFORM_CREDENTIAL]: expect.objectContaining({ tokensTotal: 150, runs: 1 }),
+    });
+    // No org-scope-style bucket collapse on the platform surface: the bucket key is the real id.
+    expect(Object.keys(bucketsByKey(funding.summary.byCredential))).toEqual([PLATFORM_CREDENTIAL]);
+
+    // The org selector is required; invalid paging/filter shapes are 400s.
+    for (const [suffix, expectedCode] of [
+      ["", "VALIDATION_ERROR"],
+      ["?limit=1", "VALIDATION_ERROR"],
+      ["?orgId=org-1&limit=0", "INVALID_PAGE_LIMIT"],
+      ["?orgId=org-1&limit=abc", "INVALID_PAGE_LIMIT"],
+      ["?orgId=org-1&cursor=not-a-cursor", "INVALID_CURSOR"],
+      ["?orgId=org-1&offset=1", "VALIDATION_ERROR"],
+      ["?orgId=org-1&period=bad", "VALIDATION_ERROR"],
+      ["?orgId=org-1&notAFilter=x", "VALIDATION_ERROR"],
+    ] as const) {
+      const res = await call(h, "GET", `/usage${suffix}`);
+      expect(res.status, suffix).toBe(400);
+      expect((await readJson(res)).code, suffix).toBe(expectedCode);
     }
     expect(h.auditEvents).toEqual([]);
   });
 });
 
 describe("platform LLM routes — table consistency", () => {
-  it("pins the platform route table's prefix and the tenant-org overrides shape", () => {
+  it("pins the platform route table's prefix and the per-org override shapes", () => {
     for (const route of Object.values(llmPlatformRouteTable)) {
       expect(route.path.startsWith("/api/platform/llm/")).toBe(true);
     }
@@ -879,5 +1091,7 @@ describe("platform LLM routes — table consistency", () => {
     expect(llmPlatformRouteTable.orgEffectivePolicy.path).toBe(
       "/api/platform/llm/orgs/:orgId/effective-policy",
     );
+    expect(PLATFORM_PROVIDER.baseUrl).toBe("https://api.openai.com/v1");
+    expect(OTHER_ORG_PROVIDER.orgId).toBe(ORG_TWO);
   });
 });

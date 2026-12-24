@@ -484,7 +484,6 @@ export async function createApp(): Promise<Hono> {
 
   // LLM domain + gateways (composition/llm.ts); no env key/base URL/model fallback.
   const llmComposition = createLlmComposition({ db });
-  mountLlmRoutes(app, llmComposition.llm, evidence.service, docs.service.tenantSettings);
   const aiPipeline = createAIPipelineDomain({
     storage: createAIGenerationStorage(db),
     resolveProvider: llmComposition.generationProviderResolver,
@@ -638,6 +637,9 @@ export async function createApp(): Promise<Hono> {
   const tenantDirectoryStore = createTenantDirectoryPostgresStore(db, {
     listTenantSlugs: () => listTenantSettingsSlugs(db),
   });
+  // LLM HTTP: org routes resolve store slugs; platform per-org routes check orgs in the tenant directory.
+  const orgSlugResolver = docs.service.tenantSettings;
+  mountLlmRoutes(app, llmComposition.llm, evidence.service, tenantDirectoryStore, orgSlugResolver);
   siteDomains = createSiteDomainService({
     settings: docs.service.tenantSettings,
     audit: evidence.service,
