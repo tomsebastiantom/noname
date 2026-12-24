@@ -947,3 +947,24 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
 - **Next:** L4 returns → review round (Standards+Spec+DDD) → fix/recheck → merge L4 → wave-3 gate (erify, build,
   surface, migration, integration) → dev reset/seed (new admin panels/LLM UI) → browser walks W1–W6 on merged head
   → closure doc, WALKS index, snapshot, scratch cleanup, goal complete.
+## Update 2026-12-24 02:50 — L4 review round 1; fix round in flight
+
+- **L4 delivered** (822415f1, code 1a5f9610, base 0a83edc; 47 files, +10090/−689): tenant AI & LLM console
+  (LlmSettingsAdmin + llm-admin-model + ctions/llm.ts + uth/llm-settings.ts), composer picker
+  (eligibility, model select, labelled BYOK credential select, blocked/defaultIssue, top-level {model,credentialId?}),
+  platform Platform LLM panel (/admin/platform/llm, dmin_platform_llm, platform:llm_manage) + ctions/platform-llm.ts,
+  wiring (registry/catalog/layout labels/specs/capabilities/seed/admin-state), and legacy tenant LLM deletion (server
+  route/service/ports/contracts/tenant_settings.integrations.llm/"llm" OrgSecretKind; client form/actions/auth
+  types/layout section/registry entries; snapshot 432/408/333/75). L4 gates: typecheck 0, biome 2887, contracts
+  432/408/333/75, surface 1749, guards 14/43, client 179/1157, batch 1269 tests.
+- **L4 reviews round 1:** Standards PASS WITH FIXES (P1 platform org selector stale after Refresh; P2 usage selectors,
+  raw 	enant enum in composer, dead exports, console duplication, label parity guard, docs counts); DDD/UI PASS WITH
+  FIXES (same org-selector P1 + **P1 per-key remaining computed from filtered usage**; P2 typed codes dropped, revoked
+  controls, duplicate DOM ids, capability/route mismatch, member picker, stale org preview, userLimits normalizer,
+  baseUrl/copy, 200+ hand-typed label keys, test gaps, reset note); Spec PASS WITH FIXES (**P1 invalid userLimits
+  silently dropped + success**; P2 typed codes, defaultIssue implicit models[0], tenant-settings null 500, own-usage
+  surface, override-replace copy, expiry/allowed names, per-provider badge, no period selector, test gaps).
+  Consolidated fix round sent to llm-l4 (~02:50): 3 P1s + 14 P2 groups; worktree lane/L4 @ 822415f1.
+- origin/main = 1cb0118d (2 docs commits ahead of L4 base; disjoint — merge directly after fixes). Next: L4 fix
+  recheck → merge L4 → wave-3 gate (erify, build, surface, integration) → reset/republish dev data + seed →
+  browser walks W1–W6 on merged head → closure/snapshot/WALKS index/goal complete.
