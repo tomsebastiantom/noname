@@ -1,11 +1,13 @@
 import "dotenv/config";
+import { createPostgresLlmSeedStore } from "../../server/src/domains/llm";
 import { createSeedRunLedger, describePreviousRun } from "../../server/src/domains/seed/run-ledger";
 import { createDatabase } from "../../server/src/drizzle";
+import { noteSwallowed } from "../../server/src/platform/swallowed";
 import { resolveSeedIdentity } from "./identity";
 import { createSeedContext, runSeedProfile, type SeedContext } from "./index";
 import { runCommerceSeed } from "./profiles/commerce/index";
 import { runPlatformSeed } from "./profiles/platform/index";
-import { seedLlmRecordsFromEnv } from "./profiles/platform/llm-seed";
+import { seedLlmRecords } from "./profiles/platform/llm-seed";
 
 const profile = process.argv[2] ?? "platform";
 const identity = resolveSeedIdentity();
@@ -18,13 +20,28 @@ const storeSlug = identity.storeSlug;
  * it with a warning instead of failing the whole run.
  */
 async function runLlmSeed(context: SeedContext): Promise<void> {
-  const summary = await seedLlmRecordsFromEnv();
-  if (!summary) {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) {
     context.logger.log(
       "warn",
       "llm seed skipped (DATABASE_URL not set): platform LLM catalogue not seeded",
     );
     return;
+  }
+  // The CLI (not a seeding profile) owns the database client: the profile stays API/store-shaped
+  // and `seeding-api-only` forbids a DB client import inside `profiles/`.
+  const db = createDatabase(url);
+  let summary: Awaited<ReturnType<typeof seedLlmRecords>>;
+  try {
+    summary = await seedLlmRecords(createPostgresLlmSeedStore(db));
+  } finally {
+    const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
+    try {
+      await client?.end?.();
+    } catch (cause) {
+      // Observable pool-close failure; the seed result is already computed.
+      noteSwallowed("seeding.llm-seed#pool-close", cause);
+    }
   }
   context.logger.log(
     "info",

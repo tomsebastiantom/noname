@@ -96,7 +96,11 @@ const PARTITION = {
   ],
   ContentDocumentStore: ["listPublishedContent", "findDocumentsBySearchText"],
   ContentEntryListStore: ["listContentEntryRows"],
-  ContentPublicationStore: ["listContentPublications", "publishContentLocales"],
+  ContentPublicationStore: [
+    "listContentPublications",
+    "countPublishedContentByLocale",
+    "publishContentLocales",
+  ],
   ContentCollectionStore: ["findCollectionSlug", "findCollectionIdBySlug"],
   AssetDocumentStore: ["findAssetByHash", "listAssetPage"],
   ContentSnapshotStore: [
@@ -223,7 +227,7 @@ describe("DocumentStorage partition", () => {
       DocumentRowStore: 11,
       ContentDocumentStore: 2,
       ContentEntryListStore: 1,
-      ContentPublicationStore: 2,
+      ContentPublicationStore: 3,
       ContentCollectionStore: 2,
       AssetDocumentStore: 2,
       ContentSnapshotStore: 8,

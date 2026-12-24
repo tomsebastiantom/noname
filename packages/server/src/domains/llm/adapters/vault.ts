@@ -1,3 +1,4 @@
+import { noteSwallowed } from "../../../platform/swallowed";
 import { llmError } from "../errors";
 import type { LlmFetch, LlmSecretValue, LlmVaultConfig, LlmVaultPort } from "../ports";
 import { DEFAULT_VAULT_MOUNT, DEFAULT_VAULT_PATH_PREFIX, encodeVaultPath } from "../vault-paths";
@@ -99,7 +100,9 @@ export function createVaultSecretStore(
       let body: unknown;
       try {
         body = await response.json();
-      } catch {
+      } catch (cause) {
+        // Observable parse failure: the read failed and the caller gets a typed unavailable error.
+        noteSwallowed("llm.vault#response-json", cause);
         return unavailable(path, response.status);
       }
       const data = (body as { data?: { data?: unknown } } | null)?.data?.data;

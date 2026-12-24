@@ -155,12 +155,10 @@ function invalidBaseUrl(message: string, details: Record<string, unknown> = {}):
 }
 
 function parseProviderUrl(raw: string): URL {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
+  if (!URL.canParse(raw)) {
     return invalidBaseUrl("provider baseUrl must be an absolute http(s) URL");
   }
+  const url = new URL(raw);
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     return invalidBaseUrl("provider baseUrl must use http or https");
   }

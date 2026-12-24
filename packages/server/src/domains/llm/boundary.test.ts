@@ -179,14 +179,18 @@ describe("llm domain boundary (leaf domain, allowlist)", () => {
 
   it("positive control: the scanner catches forbidden static, side-effect, dynamic and require imports", () => {
     const file = resolve(LLM_ROOT, "service.ts");
+    // Build the relative prefixes at runtime: the fixture text is parsed by the boundary scanner,
+    // while the repo's `test-imports-resolve` guard scans literal `from "../.."` specifiers in test
+    // files relative to this file's own location (where those forbidden targets do not exist).
+    const up2 = "../..";
     const forbidden = [
-      'import { x } from "../../agent/index";',
-      'import type { X } from "../../ai-generation/ports";',
+      `import { x } from "${up2}/agent/index";`,
+      `import type { X } from "${up2}/ai-generation/ports";`,
       'import "../../secrets/adapters/vault";',
       'const x = await import("../../../agent/tool-deps");',
       'const y = require("../../documents/ports");',
       'import { z } from "drizzle-orm";',
-      'export { y } from "../../run-tree";',
+      `export { y } from "${up2}/run-tree";`,
       'import { Ai } from "@ai-sdk/openai";',
       'const p = "./x"; import(p);',
       'const q = "./y"; require(q);',

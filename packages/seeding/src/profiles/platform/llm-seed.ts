@@ -1,11 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  createPostgresLlmSeedStore,
-  type LlmSeedPolicyWrite,
-  type LlmSeedStore,
-} from "../../../../server/src/domains/llm";
-import { createDatabase } from "../../../../server/src/drizzle";
-import { noteSwallowed } from "../../../../server/src/platform/swallowed";
+import type { LlmSeedPolicyWrite, LlmSeedStore } from "../../../../server/src/domains/llm";
 
 /**
  * LLM seed records (LLM RFC plan v3 §L1; owner decision (a): no env fallback).
@@ -139,24 +133,4 @@ export async function seedLlmRecords(store: LlmSeedStore): Promise<LlmSeedSummar
   );
   summary.policy = "created";
   return summary;
-}
-
-/** Convenience for the seed CLI: connect with DATABASE_URL and seed the catalogue. */
-export async function seedLlmRecordsFromEnv(
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<LlmSeedSummary | null> {
-  const url = env.DATABASE_URL?.trim();
-  if (!url) return null;
-  const db = createDatabase(url);
-  try {
-    return await seedLlmRecords(createPostgresLlmSeedStore(db));
-  } finally {
-    const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
-    try {
-      await client?.end?.();
-    } catch (cause) {
-      // Observable pool-close failure; the seed result is already computed.
-      noteSwallowed("seeding.llm-seed#pool-close", cause);
-    }
-  }
 }
