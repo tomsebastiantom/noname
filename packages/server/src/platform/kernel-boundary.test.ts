@@ -24,7 +24,6 @@ const KNOWN_EDGES: readonly string[] = [
   "logger.ts → kernel/http/request-context",
   "parse-body.ts → kernel/errors/domain-error",
   "production-secrets.ts → kernel/errors/domain-error",
-  "site-id.ts → kernel/documents/ports",
   "stream-ticket.ts → kernel/errors/domain-error",
   "worker-runtime.ts → kernel/errors/domain-error",
   // 2026-12-12 — the env contract's production refusal carries a code (SRV-C-05), so it throws the taxonomy's
