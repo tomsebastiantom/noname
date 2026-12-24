@@ -133,14 +133,23 @@ have an admin translation pack.
 [ Save language ]
 ```
 
+- That sample is the tenant-admin version. The platform-console version has no `Site default` row
+  and no "Use site default" option; its selector uses all seeded admin packs and clearing the
+  preference returns the platform base pack.
 - "Use site default" means no per-user override; the effective language is the tenant default.
 - The options are the tenant-enabled languages that have an admin label pack. The selector is shown
   only when there is more than one eligible option; with one option the panel can show a concise
   read-only state.
 - Saving changes only the user's profile preference. It refreshes the admin labels/manifest for that
   user. Other users and the public site are unchanged.
-- The platform-console version uses the platform surface's eligible admin packs; it does not choose a
-  tenant's site default.
+- The platform console's eligible packs are all seeded admin packs, independent of any tenant's
+  enabled site languages and of the platform org's public-site locales. The platform console has
+  no tenant context; its user preference does not enable/disable any tenant site language or have a
+  site-default row.
+- The existing per-tenant **Languages** form is a separate control: a platform operator can edit a
+  selected tenant's locales/default there, and a tenant admin can edit only their own tenant. There
+  is no global language enable/disable or default. The RFC's Q10 asks whether platform operators
+  should retain that per-tenant edit access; the console language preference never changes it.
 
 ### D. How a user reaches onboarding
 
@@ -211,12 +220,19 @@ not exist yet; "pass" means the design is compatible, not that code has been wri
    one alternate pack exists.
 5. **Finding:** A user-facing "admin language" could be mistaken for a change to the public site's
    language.  
-   **Resolution:** Label the form as admin-interface-only and show the site default read-only. Do not
-   use a tenant-wide default field in this panel.
+   **Resolution:** Label the form as admin-interface-only; on a tenant surface show the site default
+   read-only; the platform console has no site-default row. Do not use a tenant-wide default field
+   in this panel.
 6. **Finding:** Onboarding can disappear if the invite/login redirect is missed.  
    **Resolution:** The invite/login link targets onboarding; the persisted site-default gate keeps
    the public site unserved until setup. A discoverable dashboard reminder remains an owner decision
    for the first UI milestone.
+7. **Finding:** The platform console serves many tenants, so its own admin-UI language could be
+   confused with a tenant's site languages or the platform org's public-site locales.
+   **Resolution:** The platform console selector uses all seeded admin packs and has no tenant
+   context. The per-tenant Languages form remains a separate control (platform operator: any
+   selected tenant; tenant admin: own tenant only). There is no global language toggle/default, and
+   the console language preference never enables/disables a tenant language.
 
 **Review result: conditional pass.** The proposed UIs fit the spec pipeline. The conditions are
 seeding the new panels/routes/labels and label packs, keeping the public signup untouched, and
@@ -234,3 +250,9 @@ written for this review.
    onboarding links there (recommended).
 5. The onboarding copy uses the base admin label pack until the tenant has an admin pack/default;
    translation JSON seeding is a follow-up data deliverable.
+
+**Owner resolution (2026-12-23):** the platform console's own admin-UI language uses **all seeded
+admin packs**; it is not gated by any tenant's enabled site languages or by the platform org's
+public-site locales. The existing per-tenant Languages form is a separate control, not the console
+language preference. Q10 remains open on whether platform operators retain that per-tenant edit
+access.

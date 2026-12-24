@@ -99,15 +99,16 @@ The existing tenant default-change migration remains the only way to change a co
 | D3 | **A self-serve tenant is created in a `site-default pending` state.** Its public site is not served until onboarding selects a default. Platform-created tenants get their explicit default at creation. | No implicit `en-US` is ever served as a new tenant's default. |
 | D4 | **Platform onboarding requires the default at tenant creation.** The platform-operator onboarding path is the canonical create path; the platform create contract accepts/requires `defaultLocale`. The inline create path cannot bypass this. | A platform-created tenant must not begin with an unconfigured default. |
 | D5 | **The tenant-admin onboarding UI is a seeded admin panel/route, not a hand-written client page.** It is reachable from the signup/invite login redirect and is gated by the site's pending state. | Follows the spec-driven UI pipeline and the skill's no-hand-written-routes rule. |
-| D6 | **Admin-UI language is a per-user profile preference.** A user's effective admin language is their preference when valid, otherwise the tenant default; the platform base pack is the source/bootstrap language. | One tenant default plus an explicit per-user override. The user's preference does not affect the public site. |
+| D6 | **Admin-UI language is a per-user profile preference, resolved per surface.** Tenant admin surface: preference → tenant default → base pack. Platform console: preference → platform base pack. The platform org's public-site locale list is not the console language gate. | One tenant default plus an explicit per-user override; the console preference does not create a second tenant default or alter a public site. |
 | D7 | **The tenant default must have an admin label pack.** The onboarding/default-change language list is the supported site locales that also have an admin pack. Additional site-only locales can be enabled for content later but are not eligible to be the default until they have a pack. | Keeps "one default" true across the public site and admin UI rather than falling the admin UI back to another language. |
 | D8 | **Admin labels are localized by platform-owned, seeded label packs** keyed by panel/route/shell location + flat prop name. The pack is applied when the admin manifest/shell is resolved; components still receive flat strings. | Translation data is not TSX. It does not overwrite operator-edited base panel specs, and it keeps components catalogue-driven. |
-| D9 | **The admin language selector lists only eligible packs** — for a tenant admin, languages enabled for that tenant that have a pack; for the platform console, packs available to the platform surface. It is shown when more than one eligible language exists. | Matches "once they enable more languages"; avoids offering a language with no admin translations. |
+| D9 | **Admin-UI language options are surface-specific.** A tenant admin sees that tenant's enabled site languages that have a pack. A platform operator sees **all seeded admin packs**, independent of any tenant's enabled site languages and of the platform org's public-site locales. The selector is shown when more than one eligible language exists. | Matches "once they enable more languages"; the platform console has no single tenant context and should not be gated by tenant data. |
 | D10 | **Default changes after onboarding go through the existing preview/confirm migration.** The onboarding action may initialize only when the site is pending; on an already-configured tenant it cannot replace the default outside Languages. | One authority for changes; no bypass through onboarding. |
 | D11 | **Pre-production reset/seed policy: no backfill.** The developer database is disposable; the init/seed path must write explicit site defaults and the demo tenant's directory row. No legacy-tenant backfill script is added. | The owner rejected backfill at this stage; a complete seed is the source of truth. A production data migration would be a separate future decision. |
 | D12 | **No global platform-wide default language setting is added.** The platform operator selects each tenant's initial default in onboarding and can edit it in Languages. | A global default would be a second tenant default and would pull the feature back toward the implicit assumption. |
 | D13 | **The admin label packs are platform data, seeded from JSON.** The owner can seed additional translation JSON after the mechanism lands. Unknown pack keys are rejected at seed time; missing translations fall back to the base source text at render time. | Enables the owner's planned language JSON while catching drift and preserving a usable UI. Base-text fallback is a message-level safety net, not a tenant default. |
 | D14 | **No public site is served without a chosen default.** The public edge returns a setup/unavailable response rather than an English fallback. The exact status/copy is an implementation detail; the invariant is no language fallback. | Enforces the owner's no-fallback requirement. |
+| D15 | **Platform console language preference is not a tenant-locale control.** It changes only that operator's admin labels. L85's per-tenant Languages form remains a separate, tenant-scoped capability; Q10 asks whether platform operators should retain its edit access. There is no platform-wide language enable/disable or default. | The console serves many tenants and has no single tenant context; its language preference must not be confused with the per-tenant Languages data it can manage. |
 
 ## 6. Flows
 
@@ -151,12 +152,28 @@ has legacy/no explicit default, the onboarding can initialize it.
 
 1. A staff member opens the new Account-section **Admin language** panel (tenant) or its platform
    console equivalent.
-2. The panel shows the effective site default read-only, the current user preference, and the
-   eligible admin languages. "Use site default" clears the preference.
+2. The panel shows the current user preference and the eligible admin languages. On a tenant
+   surface it also shows the effective site default read-only; "Use site default" clears the
+   preference. On the platform console there is no tenant default: clearing the preference returns
+   to the platform base pack.
 3. The action writes only the user's profile preference. Changing it refreshes that user's admin
    labels; it does not change the tenant default, public URLs, content, or another user's UI.
 4. The tenant-admin onboarding can set the same preference initially. The admin language panel is
    the later change point.
+
+### 6.4 Scope of language controls
+
+| Control | Who can set it | What it affects | What it does not affect |
+|---|---|---|---|
+| Platform console admin language | each platform console user | that user's platform/admin labels; options are all seeded admin packs | no tenant's enabled site languages, default or public site |
+| Tenant admin language | each staff member of that tenant | that user's tenant-admin labels; options are the tenant's enabled site languages with packs | the tenant default, public URLs/content or another user's UI |
+| Tenant Languages | tenant admin for their own tenant; platform operator through the per-tenant Languages form | that one tenant's enabled site languages, missing-locale policy and default (default through preview/confirm) | the platform console's UI language, any other tenant, or any global setting |
+| Platform-wide language toggle/default | nobody; not in scope | — | — |
+
+The platform operator therefore has two independent language controls: their own console
+preference (all seeded packs) and the per-tenant Languages form (that tenant's data). The console
+preference never enables/disables any tenant's site language. Tenant admins can manage only their
+own tenant.
 
 ## 7. Architecture and data
 
@@ -203,10 +220,12 @@ adapters.
 - Extend the profile/preferences API or add a dedicated self endpoint to read the effective admin
   language/options and save a preference. Validate the locale against the admin label packs and the
   surface's eligibility.
-- Effective admin locale resolution:
-  1. the user's preference, if it is eligible for the current surface/tenant;
-  2. otherwise the tenant default (which by D7 has a pack);
-  3. otherwise the base/source admin pack for bootstrap/pending tenants.
+- Effective admin locale resolution is surface-specific:
+  1. tenant admin surface: the user's preference if eligible → that tenant's default (which by D7
+     has a pack) → the base/source admin pack for pending/bootstrap;
+  2. platform console: the user's preference if it has a seeded pack → the platform base admin
+     pack. The platform org's public-site default is not the console fallback, and no tenant's
+     locale list is consulted.
   The L85 tenant default remains the only tenant default. The per-user preference is an override,
   not another default.
 - The preference is global to the user in v1 (one person, one admin UI language). If per-tenant
@@ -292,6 +311,10 @@ choice.
 
 - Platform onboarding requires the platform operator's write permission; tenant onboarding requires
   tenant-manage (the first owner has it). The admin-UI preference is self-only for staff.
+- The L85 per-tenant Languages permission remains separate: a platform operator with platform write
+  can edit the selected tenant's Languages; a tenant admin can edit only their own tenant's
+  Languages. The platform console's own language preference grants no tenant-locale control and no
+  global enable/disable/default.
 - Locale inputs are validated through the shared locale registry and canonicalized; the initial
   default must be in the supported site+admin-pack set.
 - Label packs are platform-owned; no tenant-supplied label content is rendered as trusted admin copy.
@@ -318,11 +341,17 @@ otherwise.
 
 - A new self-serve tenant has no served public default until the tenant admin completes onboarding.
 - A platform-created tenant cannot exist without an explicit default (UI and API).
-- The tenant default is the single authority for the public site and the admin UI fallback.
-- A staff member's admin language is stored in their profile, does not change the public site, and
-  resolves through the stated preference → tenant default → base-source order.
-- The admin language selector only contains eligible languages with admin packs and enabled site
-  languages (tenant surface).
+- The tenant default is the single authority for the public site and the tenant-admin fallback; the
+  platform console uses its own preference/base-pack resolution and has no tenant default.
+- A staff member's admin language is stored in their profile and does not change the public site.
+  Tenant admins resolve preference → tenant default → base; platform operators resolve preference →
+  platform base.
+- The tenant admin language selector only contains enabled tenant site languages with admin packs;
+  the platform console selector contains all seeded admin packs and is not gated by any tenant's
+  sites.
+- The platform console's own language preference never enables/disables a tenant's site languages.
+  The L85 per-tenant Languages form remains a separate permission (platform operator for a selected
+  tenant; tenant admin for their own tenant); there is no global toggle/default.
 - Admin labels remain flat props; translated labels come from seeded data; no `fetch` in new catalog
   components; no hand-written admin route pages; no `as never` at registry boundaries.
 - Existing published panels are not structurally rewritten; the new panels/routes/labels are seeded
@@ -335,19 +364,20 @@ otherwise.
   onboarding; public URL language; adding a later language; admin language switch and its lack of
   public effect; legacy tenant behavior.
 
-## 12. Open questions for owner approval
+## 12. Questions for owner approval (Q4 resolved)
 
 | # | Question | Recommendation |
 |---|---|---|
 | Q1 | Capture the self-serve default at public signup instead of tenant onboarding? | Keep signup email/slug and capture in tenant onboarding (D2). Signup capture would require a new signup field/contract and moving the existing signup form's direct API calls into actions; it would also remove the pending state. |
 | Q2 | Is the admin-UI preference global to the user or per tenant membership? | Global profile preference in v1; if a person needs different admin languages per tenant, move/form the preference per membership later. |
 | Q3 | Must the tenant default have an admin pack (as D7), or may a site-only default use a base admin-language fallback? | Require a pack so there is one default across both surfaces. A site-only fallback is a second display default. |
-| Q4 | Platform-console admin language options: all seeded admin packs or only platform-org enabled locales? | All seeded admin packs for the platform console; it is a per-user preference and not a public site default. |
+| Q4 | **Resolved by owner (2026-12-23):** platform-console admin language options. | **All seeded admin packs.** The console has no single tenant context and is not gated by the platform org's public-site locales. The console preference is not a tenant-language control. Tenant admins still get enabled site languages with packs. |
 | Q5 | Onboarding site-default options: all supported site locales with an admin pack, or only a smaller initial pilot set? | Start with the site+admin-pack set; seed a pilot pack first, then add packs. |
 | Q6 | What exact HTTP status/copy should a pending self-serve public site return? | 404 or a dedicated setup response; must not render a language. Decide in M0. |
 | Q7 | Should a tenant admin also be able to add additional languages inside onboarding, or only through Languages? | Only a link to Languages in v1; keep onboarding focused. |
 | Q8 | Do we accept base-source fallback for missing translation keys, or make missing keys a seed failure? | Runtime base-source fallback plus seed validation; not a tenant default. |
 | Q9 | Should the platform operator onboarding collect the first admin invite in the same flow? | Yes, optional email in the onboarding flow; it improves first-login handoff. |
+| Q10 | Should platform operators retain the existing L85 per-tenant Languages edit (add/remove site languages, policy, default), or should only tenant admins edit tenant site languages? | Retain it: L85 grants a privileged, tenant-scoped Languages form; it is not the console language preference. If the intent is that platform operators must not edit tenant languages at all, remove that access as a separate permission change. The console language selector never enables/disables a tenant language either way. |
 
 ## 13. Risks and mitigations
 
@@ -373,5 +403,6 @@ otherwise.
 
 ## 14. Approval
 
-**No implementation starts until the owner approves this RFC and answers Q1–Q9.** On approval, the
-work proceeds in phases M0–M4, each with its focused tests and live gate.
+**No implementation starts until the owner approves this RFC and answers Q1–Q3 and Q5–Q10 (Q4 is
+resolved).** On approval, the work proceeds in phases M0–M4, each with its focused tests and live
+gate.
