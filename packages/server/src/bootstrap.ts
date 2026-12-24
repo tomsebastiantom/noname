@@ -132,6 +132,7 @@ import { mountFlagRoutes } from "./routes/flags";
 import { mountFormRoutes } from "./routes/forms";
 import { createDatabaseProbe, mountHealthRoutes } from "./routes/health";
 import { mountIntegrationRoutes } from "./routes/integrations";
+import { mountLlmRoutes } from "./routes/llm";
 import {
   registerQueueDepthCollector,
   startAggregateTransitionDefinitionRelay,
@@ -483,6 +484,7 @@ export async function createApp(): Promise<Hono> {
 
   // LLM domain + gateways (composition/llm.ts); no env key/base URL/model fallback.
   const llmComposition = createLlmComposition({ db });
+  mountLlmRoutes(app, llmComposition.llm, evidence.service, docs.service.tenantSettings);
   const aiPipeline = createAIPipelineDomain({
     storage: createAIGenerationStorage(db),
     resolveProvider: llmComposition.generationProviderResolver,

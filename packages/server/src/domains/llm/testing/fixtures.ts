@@ -468,6 +468,9 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
       state.platformOrgPolicies.set(write.orgId, next);
       return { ...next };
     },
+    async deletePlatformOrgPolicy(orgId) {
+      state.platformOrgPolicies.delete(orgId);
+    },
     async getOrgPolicy(orgId) {
       const entry = state.orgPolicies.get(orgId);
       return entry ? { ...entry } : null;

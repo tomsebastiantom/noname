@@ -148,6 +148,27 @@ describe("permissions", () => {
     expect(operator).toContain(PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE);
   });
 
+  it("keeps platform LLM management platform-only and grants it to existing platform operators", () => {
+    // RFC-LLM §4: platform admin is a platform-org identity with a platform-only permission; tenant
+    // admin uses integrations:manage + agent-policy permissions, never this key.
+    const permission = PERMISSIONS.PLATFORM_LLM_MANAGE;
+    expect(permission).toBe("platform:llm_manage");
+    expect(PLATFORM_ONLY_PERMISSIONS.has(permission)).toBe(true);
+    expect(TENANT_GRANTABLE_PERMISSIONS.has(permission)).toBe(false);
+    expect(ROLE_PERMISSIONS.admin).not.toContain(permission);
+    for (const role of STAFF_ROLES) {
+      expect(ROLE_PERMISSIONS[role]).not.toContain(permission);
+    }
+    // No approval/reviewer or agent-policy key implies it, and other service roles do not get it.
+    expect(ROLE_PERMISSIONS.editor).not.toContain(permission);
+    expect(ROLE_PERMISSIONS.publisher).not.toContain(permission);
+    expect(ROLE_PERMISSIONS.analyst).not.toContain(permission);
+    // The service role expands on read; an existing platform_operator needs no role re-provisioning.
+    expect(SERVICE_ROLE_PERMISSIONS.platform_operator).toContain(permission);
+    expect(SERVICE_ROLE_PERMISSIONS.eval_operator).not.toContain(permission);
+    expect(SERVICE_ROLE_PERMISSIONS.eval_reader).not.toContain(permission);
+  });
+
   it("treats an unlisted permission as platform-only, so a new capability fails closed (AUTH-02)", () => {
     // The model is additive now: the grant list decides what a tenant role may hold, and anything absent from it is
     // platform-only. A permission added to the catalogue without a deliberate grant therefore cannot reach a tenant.
@@ -168,6 +189,7 @@ describe("permissions", () => {
       PERMISSIONS.PLATFORM_AUDIT_READ,
       PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
       PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE,
+      PERMISSIONS.PLATFORM_LLM_MANAGE,
     ];
 
     for (const permission of crossTenant) {

@@ -635,6 +635,10 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
       return platformOrgPolicyOf(row!);
     },
 
+    async deletePlatformOrgPolicy(orgId) {
+      await db.delete(platformOrgPolicy).where(eq(platformOrgPolicy.orgId, orgId));
+    },
+
     async getOrgPolicy(orgId) {
       const [row] = await db.select().from(orgPolicy).where(eq(orgPolicy.orgId, orgId)).limit(1);
       return row ? orgPolicyOf(row) : null;

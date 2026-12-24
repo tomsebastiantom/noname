@@ -95,6 +95,7 @@ export interface LlmStoragePort {
     write: PlatformOrgPolicyWrite,
     at: Date,
   ): Promise<PlatformOrgPolicyRecord>;
+  deletePlatformOrgPolicy(orgId: string): Promise<void>;
   getOrgPolicy(orgId: string): Promise<OrgPolicyRecord | null>;
   upsertOrgPolicy(write: OrgPolicyWrite, at: Date): Promise<OrgPolicyRecord>;
   getOrgMemberPolicy(orgId: string, userId: string): Promise<OrgMemberPolicyRecord | null>;

@@ -985,6 +985,43 @@ describe("policy setters validate against the catalogue and the effective set", 
     expect(await service.getOrgMemberPolicy("org-1", "user-2")).toBeNull();
   });
 
+  it("deletes a platform-org override so the platform defaults and allowlist apply again", async () => {
+    const { service, storage } = makeService({
+      platformPolicy: platformPolicy({
+        defaultModel: ref("prov-openai", "gpt-a"),
+        allowedModels: [ref("prov-openai", "gpt-a")],
+        limitDefaults: { monthlyTokens: 1000 },
+      }),
+      credentials: [credential({ id: "cred-plat-openai", providerId: "prov-openai" })],
+    });
+    const saved = await service.setPlatformOrgPolicy({
+      orgId: "org-1",
+      body: {
+        defaultModel: ref("prov-anthropic", "claude-a"),
+        allowedModels: [ref("prov-openai", "gpt-a"), ref("prov-anthropic", "claude-a")],
+        limits: { monthlyTokens: 9000 },
+        reason: "trial extension",
+      },
+      actorId: "op-1",
+    });
+    expect(saved.allowedModels).toHaveLength(2);
+    expect(
+      (await service.getEffectivePolicy({ orgId: "org-1" })).platform.limits.monthlyTokens,
+    ).toBe(9000);
+
+    await service.deletePlatformOrgPolicy("org-1");
+
+    expect(await service.getPlatformOrgPolicy("org-1")).toBeNull();
+    expect(storage.state.platformOrgPolicies.has("org-1")).toBe(false);
+    const effective = await service.getEffectivePolicy({ orgId: "org-1" });
+    expect(effective.override.present).toBe(false);
+    expect(effective.platform.allowedModels).toEqual([ref("prov-openai", "gpt-a")]);
+    expect(effective.platform.defaultModel).toEqual(ref("prov-openai", "gpt-a"));
+    expect(effective.platform.limits.monthlyTokens).toBe(1000);
+    // Idempotent: deleting an absent override is a no-op success.
+    await expect(service.deletePlatformOrgPolicy("org-1")).resolves.toBeUndefined();
+  });
+
   it("creates a platform-org override with expiry, reason, extra model and curated credentials", async () => {
     const { service } = makeService({
       platformPolicy: platformPolicy({

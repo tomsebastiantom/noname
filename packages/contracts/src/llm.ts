@@ -662,3 +662,396 @@ export const llmUsageSummaryDtoSchema = z.object({
   byFunding: z.array(llmUsageBucketSchema),
 });
 export type LlmUsageSummaryDto = z.infer<typeof llmUsageSummaryDtoSchema>;
+
+// ---------------------------------------------------------------------------
+// HTTP surface — request shapes, list envelopes and route tables (RFC §11)
+// ---------------------------------------------------------------------------
+
+/**
+ * Tenant list envelopes. Providers/credentials/models are bounded org catalogues (unpaginated by
+ * the domain service); usage rows are bounded by `limit` (1..500) and the summary is never truncated.
+ */
+export const llmProviderListDtoSchema = z.object({
+  providers: z.array(llmProviderDtoSchema),
+});
+export type LlmProviderListDto = z.infer<typeof llmProviderListDtoSchema>;
+
+export const llmCredentialListDtoSchema = z.object({
+  credentials: z.array(llmCredentialDtoSchema),
+});
+export type LlmCredentialListDto = z.infer<typeof llmCredentialListDtoSchema>;
+
+export const llmModelListDtoSchema = z.object({
+  models: z.array(llmModelDtoSchema),
+});
+export type LlmModelListDto = z.infer<typeof llmModelListDtoSchema>;
+
+/** A member policy read: `null` means no per-user policy row exists yet (tenant/org defaults apply). */
+export const llmOrgMemberPolicyEnvelopeSchema = z.object({
+  policy: llmOrgMemberPolicyDtoSchema.nullable(),
+});
+export type LlmOrgMemberPolicyEnvelope = z.infer<typeof llmOrgMemberPolicyEnvelopeSchema>;
+
+/** A platform per-org override read: `null` means no override exists (platform defaults apply). */
+export const llmPlatformOrgPolicyEnvelopeSchema = z.object({
+  policy: llmPlatformOrgPolicyDtoSchema.nullable(),
+});
+export type LlmPlatformOrgPolicyEnvelope = z.infer<typeof llmPlatformOrgPolicyEnvelopeSchema>;
+
+/** Lifecycle action body: an optional human reason recorded on the audit row and governance block. */
+export const llmCredentialReasonInputSchema = z.object({
+  reason: z.string().trim().max(400).nullable().optional(),
+});
+export type LlmCredentialReasonInput = z.infer<typeof llmCredentialReasonInputSchema>;
+
+/** Platform enable/disable action (revoke is its own irreversible route). */
+export const llmCredentialStatusActionSchema = z.object({
+  status: z.enum(["active", "disabled"]),
+  reason: z.string().trim().max(400).nullable().optional(),
+});
+export type LlmCredentialStatusAction = z.infer<typeof llmCredentialStatusActionSchema>;
+
+/**
+ * Platform credential governance fields (funding/trial/expiry/reason). Status enable/disable is its
+ * own action route so one route owns the status transition; the governance body is strict so a
+ * caller cannot smuggle `status` through it.
+ */
+export const llmPlatformCredentialGovernanceInputSchema = z
+  .object({
+    funding: llmFundingSchema.optional(),
+    trial: z.boolean().optional(),
+    expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+    disabledReason: z.string().trim().max(400).nullable().optional(),
+  })
+  .strict();
+export type LlmPlatformCredentialGovernanceInput = z.infer<
+  typeof llmPlatformCredentialGovernanceInputSchema
+>;
+
+/**
+ * Model availability toggle by body, not path: a model id may contain slashes (OpenRouter
+ * `openai/gpt-4o`), so it cannot be a URL segment.
+ */
+export const llmModelAvailabilityPatchSchema = z.object({
+  providerId: z.string().trim().min(1),
+  modelId: z.string().trim().min(1).max(200),
+  available: z.boolean(),
+});
+export type LlmModelAvailabilityPatch = z.infer<typeof llmModelAvailabilityPatchSchema>;
+
+export const llmModelListQuerySchema = z.object({
+  providerId: z.string().trim().min(1).optional(),
+});
+export type LlmModelListQuery = z.infer<typeof llmModelListQuerySchema>;
+
+/** Effective-policy / composer-eligibility scope query (a narrower preview scope, never a wider one). */
+export const llmPolicyScopeQuerySchema = z.object({
+  userId: z.string().trim().min(1).optional(),
+  agentType: z.string().trim().min(1).optional(),
+  channel: z.string().trim().min(1).optional(),
+});
+export type LlmPolicyScopeQuery = z.infer<typeof llmPolicyScopeQuerySchema>;
+
+/** Usage scope: `own` is the acting user's rows only; `org` is the tenant-wide view. */
+export const llmUsageScopeSchema = z.enum(["org", "own"]);
+export type LlmUsageScope = z.infer<typeof llmUsageScopeSchema>;
+
+/** Tenant usage query: `scope` defaults to `own`; `org` requires a management permission. */
+export const llmTenantUsageQuerySchema = llmUsageBillingQuerySchema.extend({
+  scope: llmUsageScopeSchema.optional(),
+});
+export type LlmTenantUsageQuery = z.infer<typeof llmTenantUsageQuerySchema>;
+
+/** Platform usage query: per-org (the platform selector names the org); `orgId` is required. */
+export const llmPlatformUsageQuerySchema = llmUsageBillingQuerySchema.extend({
+  orgId: z.string().trim().min(1),
+});
+export type LlmPlatformUsageQuery = z.infer<typeof llmPlatformUsageQuerySchema>;
+
+/** Usage read: filtered summary (complete) + the newest `limit` rows. */
+export const llmUsageResultSchema = z.object({
+  summary: llmUsageSummaryDtoSchema,
+  rows: z.array(llmUsageRowDtoSchema),
+  limit: z.number().int().min(1).max(500),
+});
+export type LlmUsageResult = z.infer<typeof llmUsageResultSchema>;
+
+export const llmDeletedSchema = z.object({ deleted: z.literal(true) });
+export type LlmDeleted = z.infer<typeof llmDeletedSchema>;
+
+type LlmRouteDescriptor = {
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  response: z.ZodTypeAny;
+  query?: z.ZodTypeAny;
+};
+
+/**
+ * Tenant LLM API, mounted under `/api/integrations` (`/:orgId/llm/...`).
+ *
+ * Paths are the single source of truth for the client; `:orgId` is resolved (store slug or raw org
+ * id) and joined by `assertActingOrg` on every handler. Credentials/providers/models require
+ * `integrations:manage`; policy/limits require an agent-policy permission; usage has an `own` scope
+ * any authenticated member may read for themselves.
+ */
+export const llmTenantRouteTable = {
+  providers: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/providers",
+    response: llmProviderListDtoSchema,
+  },
+  createProvider: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/providers",
+    response: llmProviderDtoSchema,
+  },
+  updateProvider: {
+    method: "PATCH",
+    path: "/api/integrations/:orgId/llm/providers/:providerId",
+    response: llmProviderDtoSchema,
+  },
+  credentials: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/credentials",
+    response: llmCredentialListDtoSchema,
+  },
+  credential: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/credentials/:credentialId",
+    response: llmCredentialDtoSchema,
+  },
+  createCredential: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/credentials",
+    response: llmCredentialDtoSchema,
+  },
+  updateCredential: {
+    method: "PATCH",
+    path: "/api/integrations/:orgId/llm/credentials/:credentialId",
+    response: llmCredentialDtoSchema,
+  },
+  rotateCredential: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/credentials/:credentialId/rotate",
+    response: llmCredentialDtoSchema,
+  },
+  disableCredential: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/credentials/:credentialId/disable",
+    response: llmCredentialDtoSchema,
+  },
+  enableCredential: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/credentials/:credentialId/enable",
+    response: llmCredentialDtoSchema,
+  },
+  revokeCredential: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/credentials/:credentialId/revoke",
+    response: llmCredentialDtoSchema,
+  },
+  testCredential: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/credentials/:credentialId/test",
+    response: llmProviderTestResultSchema,
+  },
+  refreshCredentialModels: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/credentials/:credentialId/models:refresh",
+    response: llmModelRefreshResultSchema,
+  },
+  models: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/models",
+    query: llmModelListQuerySchema,
+    response: llmModelListDtoSchema,
+  },
+  addModel: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/models",
+    response: llmModelDtoSchema,
+  },
+  setModelAvailability: {
+    method: "PATCH",
+    path: "/api/integrations/:orgId/llm/models/availability",
+    response: llmModelDtoSchema,
+  },
+  policy: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/policy",
+    response: llmOrgPolicyDtoSchema,
+  },
+  updatePolicy: {
+    method: "PATCH",
+    path: "/api/integrations/:orgId/llm/policy",
+    response: llmOrgPolicyDtoSchema,
+  },
+  memberPolicy: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/members/:userId/policy",
+    response: llmOrgMemberPolicyEnvelopeSchema,
+  },
+  setMemberPolicy: {
+    method: "PUT",
+    path: "/api/integrations/:orgId/llm/members/:userId/policy",
+    response: llmOrgMemberPolicyDtoSchema,
+  },
+  effectivePolicy: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/effective-policy",
+    query: llmPolicyScopeQuerySchema,
+    response: llmEffectivePolicyDtoSchema,
+  },
+  composerEligibility: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/composer-eligibility",
+    query: llmPolicyScopeQuerySchema,
+    response: llmComposerEligibilityDtoSchema,
+  },
+  usage: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/usage",
+    query: llmTenantUsageQuerySchema,
+    response: llmUsageResultSchema,
+  },
+} as const satisfies Record<string, LlmRouteDescriptor>;
+
+/**
+ * Platform LLM API, mounted under `/api/platform/llm`.
+ *
+ * Every route is guarded by `requirePlatformOperator` + `platform:llm_manage` (platform-only; no
+ * tenant role may hold it). Provider CRUD is list/create/update — a provider is retired by disabling
+ * it (`status: "disabled"`), never deleted, so credential/model history stays attributable.
+ */
+export const llmPlatformRouteTable = {
+  providers: {
+    method: "GET",
+    path: "/api/platform/llm/providers",
+    response: llmProviderListDtoSchema,
+  },
+  createProvider: {
+    method: "POST",
+    path: "/api/platform/llm/providers",
+    response: llmProviderDtoSchema,
+  },
+  updateProvider: {
+    method: "PATCH",
+    path: "/api/platform/llm/providers/:providerId",
+    response: llmProviderDtoSchema,
+  },
+  credentials: {
+    method: "GET",
+    path: "/api/platform/llm/credentials",
+    response: llmCredentialListDtoSchema,
+  },
+  credential: {
+    method: "GET",
+    path: "/api/platform/llm/credentials/:credentialId",
+    response: llmCredentialDtoSchema,
+  },
+  createCredential: {
+    method: "POST",
+    path: "/api/platform/llm/credentials",
+    response: llmCredentialDtoSchema,
+  },
+  updateCredential: {
+    method: "PATCH",
+    path: "/api/platform/llm/credentials/:credentialId",
+    response: llmCredentialDtoSchema,
+  },
+  updateCredentialGovernance: {
+    method: "PATCH",
+    path: "/api/platform/llm/credentials/:credentialId/governance",
+    response: llmCredentialDtoSchema,
+  },
+  setCredentialStatus: {
+    method: "POST",
+    path: "/api/platform/llm/credentials/:credentialId/status",
+    response: llmCredentialDtoSchema,
+  },
+  rotateCredential: {
+    method: "POST",
+    path: "/api/platform/llm/credentials/:credentialId/rotate",
+    response: llmCredentialDtoSchema,
+  },
+  revokeCredential: {
+    method: "POST",
+    path: "/api/platform/llm/credentials/:credentialId/revoke",
+    response: llmCredentialDtoSchema,
+  },
+  testCredential: {
+    method: "POST",
+    path: "/api/platform/llm/credentials/:credentialId/test",
+    response: llmProviderTestResultSchema,
+  },
+  refreshCredentialModels: {
+    method: "POST",
+    path: "/api/platform/llm/credentials/:credentialId/models:refresh",
+    response: llmModelRefreshResultSchema,
+  },
+  models: {
+    method: "GET",
+    path: "/api/platform/llm/models",
+    query: llmModelListQuerySchema,
+    response: llmModelListDtoSchema,
+  },
+  addModel: {
+    method: "POST",
+    path: "/api/platform/llm/models",
+    response: llmModelDtoSchema,
+  },
+  setModelAvailability: {
+    method: "PATCH",
+    path: "/api/platform/llm/models/availability",
+    response: llmModelDtoSchema,
+  },
+  policy: {
+    method: "GET",
+    path: "/api/platform/llm/policy",
+    response: llmPlatformPolicyDtoSchema,
+  },
+  updatePolicy: {
+    method: "PUT",
+    path: "/api/platform/llm/policy",
+    response: llmPlatformPolicyDtoSchema,
+  },
+  orgPolicy: {
+    method: "GET",
+    path: "/api/platform/llm/orgs/:orgId/policy",
+    response: llmPlatformOrgPolicyEnvelopeSchema,
+  },
+  setOrgPolicy: {
+    method: "PUT",
+    path: "/api/platform/llm/orgs/:orgId/policy",
+    response: llmPlatformOrgPolicyDtoSchema,
+  },
+  deleteOrgPolicy: {
+    method: "DELETE",
+    path: "/api/platform/llm/orgs/:orgId/policy",
+    response: llmDeletedSchema,
+  },
+  orgEffectivePolicy: {
+    method: "GET",
+    path: "/api/platform/llm/orgs/:orgId/effective-policy",
+    query: llmPolicyScopeQuerySchema,
+    response: llmEffectivePolicyDtoSchema,
+  },
+  usage: {
+    method: "GET",
+    path: "/api/platform/llm/usage",
+    query: llmPlatformUsageQuerySchema,
+    response: llmUsageResultSchema,
+  },
+} as const satisfies Record<string, LlmRouteDescriptor>;
+
+/**
+ * Fill an LLM route path's parameters, encoding each. Replaces hand-built path literals so a
+ * rename on the table cannot drift from the client (same helper shape as `schedulePath`). A path
+ * segment that is not a `:param` (e.g. `models:refresh`) is left untouched.
+ */
+export function llmPath(route: { path: string }, params: Record<string, string> = {}): string {
+  return Object.entries(params).reduce(
+    (path, [name, value]) => path.replace(`:${name}`, encodeURIComponent(value)),
+    route.path,
+  );
+}

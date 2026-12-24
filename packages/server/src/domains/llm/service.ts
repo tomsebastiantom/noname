@@ -1103,6 +1103,16 @@ export function createLlmService(deps: LlmServiceDeps) {
     return toPlatformOrgPolicyDto(saved);
   }
 
+  /**
+   * Remove a per-org override entirely (HTTP `DELETE`). The row is gone, so every layer that read
+   * the override sees "no override": defaults, platform limits and the platform allowlist apply
+   * again, exactly as if it had never been granted. Idempotent: deleting an absent override is a
+   * no-op success.
+   */
+  async function deletePlatformOrgPolicy(orgId: string): Promise<void> {
+    await storage.deletePlatformOrgPolicy(orgId);
+  }
+
   async function getOrgPolicy(orgId: string): Promise<LlmOrgPolicyDto> {
     return toOrgPolicyDto((await storage.getOrgPolicy(orgId)) ?? emptyOrgPolicy(orgId));
   }
@@ -1386,6 +1396,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     setPlatformPolicy,
     getPlatformOrgPolicy,
     setPlatformOrgPolicy,
+    deletePlatformOrgPolicy,
     getOrgPolicy,
     setOrgPolicy,
     getOrgMemberPolicy,
