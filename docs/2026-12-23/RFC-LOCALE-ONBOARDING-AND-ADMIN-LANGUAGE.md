@@ -288,6 +288,11 @@ adapters.
   pending tenant for the onboarding test. Do not let a fresh seed depend on the synthesized `en-US`.
 - Add a seed regression test that runs the fresh init/seed sequence and asserts the demo directory
   row exists; no backfill step is part of the sequence.
+- **Separate UI seed requirement:** the language-selector/onboarding UI adds new admin panels/routes,
+  new base labels and label packs. Those must be in the admin-registry/label-pack seed for a fresh
+  reset + seed to render them. The existing label-prop merge only handles *new string props on
+  already-published panels*; a new panel/route is a new seed record. This is separate from the demo
+  `tenant_directory` gap and must be covered by the M3/M4 seed tests.
 
 ## 8. Pre-production seed policy (no backfill)
 
@@ -306,10 +311,18 @@ the only current code path that creates a tenant *and* writes its directory row 
 The current demo bootstrap does not call it: `init:zitadel` creates the ZITADEL org directly and
 `seed:demo` seeds an already-existing org. Reordering those current seed steps therefore does not
 invoke platform provisioning and does not create the directory row. The choice is either (a) keep
-the fixture bootstrap and have the demo/init seed explicitly upsert the directory row (the minimal
-pre-production fix), or (b) change the demo bootstrap to create the demo tenant through the platform
-provisioning path so the row is automatic. Option (b) is cleaner authority-wise but is a larger
-change to the demo identity/admin setup; Q11 asks the owner to choose.
+the fixture bootstrap and have the demo/init seed (or the platform-accounts init helper) explicitly
+upsert the directory row (the minimal pre-production fix), or (b) change the demo bootstrap to create
+the demo tenant through the platform provisioning path so the row is automatic. Option (b) is
+cleaner authority-wise but is a larger change to the demo identity/admin setup; Q11 asks the owner to
+choose.
+
+**Separate quick-fix candidate:** if we keep `init:zitadel` creating the demo org, the smallest fix
+is an idempotent `ensureDemoDirectoryRow` in `scripts/init/platform-accounts.ts` — the script that
+already ensures the platform org's row and runs after `init:zitadel` — using
+`ZITADEL_DEMO_ORG_ID` and the demo slug. This can ship as a standalone seed/bootstrap fix, with no
+Backfill and no dependency on this RFC. It does **not** address the new admin-language UI seed; that
+is a separate requirement in §7.5/M3/M4.
 
 1. The fixture bootstrap that creates the demo identity must ensure:
    - the demo tenant's `tenant_directory` row (org id + demo slug, active, provisioning-ready);
@@ -412,7 +425,7 @@ otherwise.
 | Q8 | Do we accept base-source fallback for missing translation keys, or make missing keys a seed failure? | Runtime base-source fallback plus seed validation; not a tenant default. |
 | Q9 | Should the platform operator onboarding collect the first admin invite in the same flow? | Yes, optional email in the onboarding flow; it improves first-login handoff. |
 | Q10 | Should platform operators retain the existing L85 per-tenant Languages edit (add/remove site languages, policy, default), or should only tenant admins edit tenant site languages? | Retain it: L85 grants a privileged, tenant-scoped Languages form; it is not the console language preference. If the intent is that platform operators must not edit tenant languages at all, remove that access as a separate permission change. The console language selector never enables/disables a tenant language either way. |
-| Q11 | Should the demo tenant keep the current `init:zitadel` org + seed-written directory row, or be created through the platform tenant-creation/provisioning path so the directory row is automatic? | Reordering the current seed steps does not invoke provisioning and will not create the row. Prefer the platform provisioning path if the demo bootstrap can be adapted cleanly; otherwise keep the minimal seed upsert for the pre-production fixture. The platform provisioning pipeline is the only current path that writes both tenant and directory. |
+| Q11 | Should the demo tenant keep `init:zitadel` plus an init/seed-written directory row, or be created through the platform tenant-creation/provisioning path so the directory row is automatic? | Reordering the current seed steps does not invoke provisioning and will not create the row. For the minimal fixture, add `ensureDemoDirectoryRow` to `scripts/init/platform-accounts.ts` (it runs after `init:zitadel` and already owns the platform row); this can be a separate quick fix with no Backfill. The platform provisioning path is the larger authority-correct alternative. |
 
 ## 13. Risks and mitigations
 
