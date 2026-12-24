@@ -425,7 +425,6 @@ export async function createApp(): Promise<Hono> {
     evidence: evidence.service,
   });
   const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
-  // LLM domain + gateways (composition/llm.ts); no env key/base URL/model fallback.
   const llmComposition = createLlmComposition({ db });
   const handlerRunTree = createCapabilityHandlerRunTree({
     db,
