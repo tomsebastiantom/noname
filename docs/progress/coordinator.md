@@ -1044,3 +1044,36 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
   lane/L3 branches retained (merged; no unmerged work).
 - **Goal complete**; final report to owner: merges a1f6100→ec212661, fixes 2f7bb18e/cda4b571, waves
   1–3 + final verify/build/surface/integration green, W1–W6 walked with one real L3 defect found and fixed.
+## Update 2026-12-24 05:45 — new run 2026-12-24-locale-onboarding started (locale onboarding & admin-UI language RFC)
+
+- **Previous run closed:** 2026-12-23-llm-rfc complete (final main 1e30c650; snapshot committed; run dir/scratch
+  removed; goal complete). New goal goal-0a81907a-97d5-43bd-a604-8afb9df87801 armed for
+  docs/2026-12-23/RFC-LOCALE-ONBOARDING-AND-ADMIN-LANGUAGE.md (M0–M4).
+- **Run 2026-12-24-locale-onboarding:** base 1e30c650; state .dsh/runs/2026-12-24-locale-onboarding/state.json
+  + .dsh/current-run; scratch .dsh/scratch/2026-12-24-locale-onboarding/; plan
+  docs/2026-12-24/LOCALE-ONBOARDING-LANE-PLAN.md (unified recon + decisions P1–P12 + frozen contracts + lanes).
+- **Recon (two read-only agents, unified in the plan):** RECON-SIGNUP.md / RECON-ADMIN.md (in run scratch):
+  signup/platform create have no default; en-US synthesized in 4 places + echo writers; no readiness gate (edge/
+  worker); no supported-locale registry; no admin label packs/preference/fallback; no server manifest cache (client
+  caches + session fingerprint are the trap); admin shell labels inline in layout-defaults; PlatformTenantsAdmin
+  inline create shares toolbar with releaseId; provisioningRecordSchema.steps wrong shape; provisioning invite sends
+  no mail; new tables + migration  025/ 026; permissions platform:admin_language_manage.
+- **Decisions recorded in plan:** curated SITE_LOCALES (13 tags + autonyms) in contracts; existing stored tags kept
+  readable, new choices must be supported; no live en-US synthesis (defaultLocale: string | null, no
+  merge/insert invention, writers stop echoing); initialize/initial-set only when unset; readiness = active +
+  directory ready + not excluded + explicit default, gating edge schema/storefront content/worker public HTML (platform
+  org, login/signup templates, admin/account, resolve/bootstrap exempt); platform create requires defaultLocale +
+  optional inviteeEmail (provisioning.invite + best-effort notifications email + result); admin-language tables
+  (packs, platform_admin_settings, admin_user_preferences user-id key), packs keyed by stored seedKeys, base en-US
+  empty pack + pilot r-CA, resolution preference → fallback → base (per-key), manifest returns resolved shell +
+  effective locale, merge after projection, no tenant default influence; new panels/routes dmin_platform_onboarding
+  (/admin/platform/onboarding), dmin_account_language (/admin/settings/account/language),
+  dmin_platform_language (/admin/platform/language), dmin_platform_language_settings
+  (/admin/platform/language-fallback); permission platform:admin_language_manage (platform_operator only);
+  initial-set + supported picker in Languages; demo-locale seed step before demo-directory/commerce; fresh
+  reset+seed + six live walks in M4.
+- **Lanes dispatched** (worktrees: L62 → lane/LOC1 = M0 core backend; new L65 → lane/LOC2 = M1/M2 UI + signup
+  actions + Languages picker + onboarding seeds; L64 → lane/LOC3 = M3 admin language full stack; L61/L63 untouched).
+  Merge order L1 → L2 → L3; L2/L3 write against frozen contracts, rebase on merged main; L3's migration  026 only
+  after L1's  025 is merged. Reviews: Standards + Spec/DDD per lane; coordinator per-merge regression, final
+  erify/build/surface/integration, fresh reset/seed, live walks, closure, snapshot.
