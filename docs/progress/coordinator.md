@@ -848,3 +848,24 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
   untracked AI-NATIVE-EVALUATION.md are theirs. Wave-1 gate GREEN on  30effe0 (verify 7617 tests, build 0,
   surface 0). L2/L3 must be rebased onto latest main when merged (L2 first, then L3; regenerate route-contracts
   snapshot after both; re-run L3 DB/Redis integration tests at wave gate with DATABASE_URL/REDIS_URL).
+## Update 2026-12-23 23:10 — L2 merged; per-merge regression + live probe green
+
+- **L2 round-2 fixes** (768dd55b/66e1719, base cc75119d): usage default-period bound into cursor
+  fingerprint (INVALID_CURSOR across month rollover unless explicit period), Postgres cursor UTC literal +
+  ::timestamptz (no live DB run; residual), route-parity unknown-org authorised 404, required mount seams
+  (orgResolver+orgDirectory, selectable-org rule: suspended/offboarding/not-ready/excluded/platform → 404) +
+  mount-routes.test.ts, capabilities projection fixture, defaultCredentialPerProvider ownership check,
+  ids.ts#isUuidText non-UUID → typed 404/400, contract comments, dead exports removed, strict create/action
+  schemas, all-scopes re-validation documented. Gates: typecheck 0, biome 2869, contracts 435/411/334/77,
+  surface 1740, guards 47, llm 330, targeted 72 files/694.
+- **L2 merged** --no-ff into main: 5daf6dca (merge(L2): LLM HTTP surfaces, platform:llm_manage authz and
+  audit), pushed.
+- **L2 per-merge regression on main 5daf6dca:** contracts 0 (435/411/334/77, wire 0), biome 0 (2869), surface 0
+  (1740), pnpm -r typecheck 0, targeted 29 files/374 tests pass.
+- **L2 live probe (API-level; no UI yet):** stack reloaded from main, /health 200, edge 200;
+  GET /api/platform/llm/policy → 401, GET /api/integrations/platform/llm/effective-policy → 401 (routes mounted,
+  auth enforced). Full browser walk W1/W2 deferred until L4 UI exists (recorded; no claim of a browser walk).
+- **L3:** review round-1 fixes in flight; told to commit then rebase onto 5daf6dca (L2 merged) resolving
+  bootstrap/route-contracts snapshot/partition test/llm shared files; regenerate snapshot; rerun gates.
+  origin/main=5daf6dca. Next: L3 rebase + merge + wave-2 full gate (verify/build, DB+Redis integration tests),
+  then L4.
