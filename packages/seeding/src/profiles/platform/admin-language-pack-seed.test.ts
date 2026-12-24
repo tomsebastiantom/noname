@@ -238,6 +238,14 @@ describe("shipped admin language packs", () => {
     expect(platformTenants.purgeConfirmMessage).toContain("irréversible");
     expect(String(platformTenants.historyFromTemplate)).toContain("{from}");
     expect(String(platformTenants.purgeStuckErrorTemplate)).toContain("{error}");
+    // L2 walk-fix per-row invite copy: queued wording only (never "delivered").
+    expect(String(platformTenants.inviteEmailQueuedMessage)).toContain(
+      "mis en file pour livraison",
+    );
+    expect(String(platformTenants.inviteEmailNotQueuedMessage)).toContain(
+      "n'a pas été mis en file pour livraison",
+    );
+    expect(JSON.stringify(platformTenants)).not.toContain("delivered");
     const schedules = panels["admin_panel.admin_platform"]?.schedules ?? {};
     expect(schedules.title).toBe("Planifications");
     expect(schedules.runNowLabel).toBe("Exécuter maintenant");
@@ -255,6 +263,17 @@ describe("shipped admin language packs", () => {
     );
     expect(onboarding.provisioningReadFailedMessage).toContain("n'a pas pu être lu");
     expect(onboarding.defaultLocaleUnconfirmedMessage).toContain("n'a pas encore confirmé");
+    // L2 walk-fix: refresh status + queued/not-queued invite copy replace the delivered-era labels.
+    expect(onboarding.refreshStatusLabel).toBe("Actualiser le statut");
+    expect(onboarding.refreshingStatusLabel).toBe("Actualisation…");
+    expect(String(onboarding.refreshFailedMessage)).toContain("statut de provisionnement");
+    expect(String(onboarding.inviteEmailQueuedLabel)).toContain("mis en file pour livraison");
+    expect(String(onboarding.inviteEmailNotQueuedMessage)).toContain(
+      "n'a pas été mis en file pour livraison",
+    );
+    expect(onboarding.inviteEmailDeliveredLabel).toBeUndefined();
+    expect(onboarding.inviteEmailNotDeliveredMessage).toBeUndefined();
+    expect(JSON.stringify(onboarding)).not.toContain("delivered");
     expect(onboarding.onboardingPath).toBeUndefined();
     expect(onboarding.tenantListHref).toBeUndefined();
     expect(onboarding.tenantLanguagesHrefTemplate).toBeUndefined();
@@ -268,16 +287,20 @@ describe("shipped admin language packs", () => {
       .filter(([, kind]) => kind === "string")
       .map(([propName]) => propName)
       .sort();
-    expect(onboardingTranslatable, "L2 final onboarding translatable label count").toHaveLength(50);
+    // L2 walk-fix final: 53 translatable + 2 behaviour paths (`tenantListHref`,
+    // `tenantLanguagesHrefTemplate`) = 55 flat props.
+    expect(onboardingTranslatable, "L2 walk-fix onboarding translatable label count").toHaveLength(
+      53,
+    );
     expect(Object.keys(onboarding).sort()).toEqual(onboardingTranslatable);
     // Full panels: the three language panels, L2's onboarding panel, the tenant Languages form,
-    // and the whole platform console panel (`platformTenants` + `schedules` = 105 labels).
+    // and the whole platform console panel (`platformTenants` 55 + `schedules` 52 = 107 labels).
     const platformVocabulary = vocabulary.panels["admin_panel.admin_platform"] ?? {};
     const platformTranslatableCount = Object.values(platformVocabulary).reduce(
       (total, props) => total + Object.values(props).filter((kind) => kind === "string").length,
       0,
     );
-    expect(platformTranslatableCount, "full admin_platform panel translatable labels").toBe(105);
+    expect(platformTranslatableCount, "full admin_platform panel translatable labels").toBe(107);
     for (const key of [
       ACCOUNT_LANGUAGE_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
