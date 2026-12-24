@@ -924,3 +924,26 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
   http://platform.localhost:5173/login with human platform_operator (op2@noname.local, password from
   PLATFORM_OPERATOR_PASSWORD in .env, never printed). Migration 0024 applied; dev data reset/republish for new
   admin panels will be handled by coordinator at walk time (other writer's pre-production reset+seed policy).
+## Update 2026-12-24 01:20 — wave-2 gate GREEN (verify/build/integration)
+
+- **Wave-2 full gate on main 0a83edc (job pwsh-612373929e0940a5):**
+  - pnpm verify exit 0: contracts 0 (434/410/333/77, wire 0), biome 0 (2879), typecheck 0, check:deploy/test:deploy
+    green, full vitest **1088 files passed | 30 skipped (1118); 7769 tests passed | 131 skipped (7900)**.
+  - pnpm -r build exit 0 (client rspack + server build Done).
+  - pnpm check:surface exit 0 (surface ok 1750 files).
+- **DB/Redis integration tests (28 *.integration.test.ts) run with .env loaded into process env (never printed;
+  quoteless loader bug for PAGINATION_CURSOR_KEYS single-quoted JSON fixed):** first pass 25 passed / 1 failed
+  (platform-admin 3 tests, env-quoting artifact) / 2 skipped; after fixing loader, platform-admin 5/5 passed →
+  **26 files passed, 2 intentionally skipped** (gent/approvals-migration 2 tests, elease/migration 1 test).
+  Confirmed: un-tree/handler-wiring.integration.test.ts 7/7 (new active-path 1234 expectation),
+  kernel/runtime/redis-limiter.integration.test.ts 6/6, workflows store 12/12, tenant signup flow 6/6, run-tree
+  integration, agent integration suites. Log .dsh/scratch/2026-12-23-llm-rfc/wave2-integration.log.
+- **L3 live probe on reloaded stack:** /health 200, edge 200; /api/platform/llm/policy 401, /api/ai/generate-form
+  401, /api/agents/budget 401 (generic agents auth middleware before route match; removal proven by
+  	asks-list.test.ts 404 test, not by this unauthenticated probe). Full browser walks W1–W6 await L4 UI.
+- **L4 in flight** (llm-l4, lane/L4 @ 0a83edc, L62): deleting old tenant LLM surface in progress
+  (integrations/http/routes/llm.ts deleted, integrations service/ports, tenant-settings documents fields,
+  secrets env-fallback LLM entries) + building UI/composer/platform panel.
+- **Next:** L4 returns → review round (Standards+Spec+DDD) → fix/recheck → merge L4 → wave-3 gate (erify, build,
+  surface, migration, integration) → dev reset/seed (new admin panels/LLM UI) → browser walks W1–W6 on merged head
+  → closure doc, WALKS index, snapshot, scratch cleanup, goal complete.
