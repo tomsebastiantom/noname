@@ -44,8 +44,9 @@ function record(overrides: Partial<ProvisioningRecord> = {}): ProvisioningRecord
 
 function mailer(): ProvisioningInviteMailer & { sendFirstAdminInvite: ReturnType<typeof vi.fn> } {
   return {
-    loginUrl: (slug) => `https://${slug}.example.test/login`,
-    sendFirstAdminInvite: vi.fn(async () => ({ delivered: true })),
+    // The real composition builds `{storeOrigin}/login?redirect=%2Fadmin`; the fake mirrors that shape.
+    loginUrl: (slug) => `https://${slug}.example.test/login?redirect=%2Fadmin`,
+    sendFirstAdminInvite: vi.fn(async () => ({ queued: true })),
   };
 }
 
@@ -203,14 +204,14 @@ describe("platform onboarding invitee", () => {
     expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledWith({
       to: "Owner@Example.test",
       slug: "yogastore",
-      loginUrl: "https://yogastore.example.test/login",
+      loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
     });
     const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
     expect(payload.data.invite).toEqual({
       email: "Owner@Example.test",
       status: "invited",
       userId: "owner-1",
-      emailDelivered: true,
+      emailQueued: true,
     });
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -219,6 +220,52 @@ describe("platform onboarding invitee", () => {
         subjectId: "org-1",
       }),
     );
+  });
+
+  it("reports emailQueued:false when the transport cannot enqueue, without losing the tenant", async () => {
+    const inviteMail = mailer();
+    inviteMail.sendFirstAdminInvite.mockResolvedValueOnce({ queued: false });
+    const { root, start } = app({ inviteMailer: inviteMail });
+
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "owner@example.test",
+    });
+
+    expect(response.status).toBe(202);
+    expect(start).toHaveBeenCalledTimes(1);
+    const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
+    expect(payload.data.invite).toEqual({
+      email: "owner@example.test",
+      status: "invited",
+      userId: "owner-1",
+      emailQueued: false,
+    });
+  });
+
+  it("reports emailQueued:false when the enqueue throws, instead of failing the invite", async () => {
+    const inviteMail = mailer();
+    inviteMail.sendFirstAdminInvite.mockRejectedValueOnce(new Error("queue down"));
+    const { root, invite } = app({ inviteMailer: inviteMail });
+
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "owner@example.test",
+    });
+
+    expect(response.status).toBe(202);
+    expect(invite).toHaveBeenCalledTimes(1);
+    const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
+    expect(payload.data.invite).toEqual({
+      email: "owner@example.test",
+      status: "invited",
+      userId: "owner-1",
+      emailQueued: false,
+    });
   });
 
   it("refuses an invitee that is the operator's own email when the operator email is resolvable", async () => {
@@ -362,6 +409,11 @@ describe("platform onboarding invitee", () => {
     expect(response.status).toBe(200);
     expect(invite).toHaveBeenCalledWith("org-1", "owner@example.test");
     expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledTimes(1);
+    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledWith({
+      to: "owner@example.test",
+      slug: "yogastore",
+      loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+    });
   });
 
   it("answers the invite result from the separate invite route and 404s for an unknown tenant", async () => {
@@ -379,7 +431,7 @@ describe("platform onboarding invitee", () => {
         email: "owner@example.test",
         status: "invited",
         userId: "owner-1",
-        emailDelivered: true,
+        emailQueued: true,
       },
     });
 

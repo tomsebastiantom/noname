@@ -213,12 +213,12 @@ export function createSignupService(deps: SignupServiceDeps) {
   /** Mail the link for a row, without ever failing the request because the transport did. */
   async function deliverVerification(row: SignupRow, token: string): Promise<void> {
     try {
-      const delivered = await deps.mail.sendVerification({
+      const queued = await deps.mail.sendVerification({
         to: row.email,
         slug: row.slug,
         url: deps.urls.verifyUrl(token),
       });
-      log("signup.verification_mail", { signupId: row.id, delivered: delivered.delivered });
+      log("signup.verification_mail", { signupId: row.id, queued: queued.queued });
     } catch (cause) {
       log("signup.verification_mail_failed", {
         signupId: row.id,
@@ -489,7 +489,7 @@ export function createSignupService(deps: SignupServiceDeps) {
           await deps.store.update(existing.id, { verificationSentAt: at });
           await deps.mail
             .sendAlreadyRegistered({ to: email, loginUrl: deps.urls.loginUrl(existing.slug) })
-            .catch(() => ({ delivered: false }));
+            .catch(() => ({ queued: false }));
         }
         return { status: "pending_email" };
       }

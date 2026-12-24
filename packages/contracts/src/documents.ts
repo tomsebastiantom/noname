@@ -341,12 +341,18 @@ export type SiteLocaleSettingsDto = z.infer<typeof siteLocaleSettingsDtoSchema>;
  * Editing locales/policy never changes a configured default; that is the separate guided migration
  * below. `defaultLocale` is accepted **only** for initial set (a tenant with no configured default
  * yet); with a configured default, a different value is refused and the migration is the path.
+ *
+ * `slug` repairs a tenant whose settings document never received its public identity (the provisioning
+ * site-init step writes it with the explicit default). It is accepted **only** during initial set and
+ * only written when the stored slug is absent: an existing slug is never overwritten here (renames and
+ * their audit/purge belong to the site-domain endpoint).
  */
 export const siteLocaleSettingsUpdateSchema = z
   .object({
     locales: z.array(z.string()),
     defaultLocale: z.string().optional(),
     missingLocalePolicy: missingLocalePolicySchema.optional(),
+    slug: z.string().min(1).max(63).optional(),
   })
   .strict();
 export type SiteLocaleSettingsUpdate = z.infer<typeof siteLocaleSettingsUpdateSchema>;

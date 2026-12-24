@@ -34,16 +34,17 @@ export type CreateProvisioningInput = {
  * Sends the optional first-admin invite email for a platform-created tenant.
  *
  * Best-effort by contract: the invite (the ORG_OWNER human) is the authoritative effect; a mail
- * transport that is down reports `delivered: false` and never loses the tenant.
+ * transport that cannot enqueue reports `queued: false` and never loses the tenant. `queued: true`
+ * means the transport accepted the message for delivery — the relay can still fail afterwards.
  */
 export type ProvisioningInviteMailer = {
-  /** The tenant's own login URL; composition owns the deployment host template. */
+  /** The tenant's own admin login URL; composition owns the deployment host template. */
   loginUrl(slug: string): string;
   sendFirstAdminInvite(input: {
     to: string;
     slug: string;
     loginUrl: string;
-  }): Promise<{ delivered: boolean }>;
+  }): Promise<{ queued: boolean }>;
 };
 
 export type ProvisioningStore = {

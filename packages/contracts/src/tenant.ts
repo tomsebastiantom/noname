@@ -214,7 +214,10 @@ export const signupVerifyResultSchema = z.object({
    * happens after it. It names no email and no tenant data beyond the slug the caller already chose.
    */
   statusToken: z.string(),
-  /** Where to sign in once the site is ready — the tenant's own login URL. */
+  /**
+   * Where to sign in once the site is ready — the tenant's own admin sign-in URL
+   * (`{storeOrigin}/login?redirect=%2Fadmin`), so the first admin lands on the dashboard.
+   */
   loginUrl: z.string(),
 });
 
@@ -222,7 +225,10 @@ export const signupStatusResultSchema = z.object({
   status: signupStatusSchema,
   slug: z.string(),
   steps: z.array(signupProvisioningStepSchema),
-  /** The tenant's login URL; present from the moment the tenant org exists. */
+  /**
+   * The tenant's admin sign-in URL (`{storeOrigin}/login?redirect=%2Fadmin`); present from the moment
+   * the tenant org exists. The `redirect` target is the admin dashboard, not the storefront.
+   */
   loginUrl: z.string(),
   /**
    * An aggregate code for a failed setup, never a provider message: the IdP's text can name other tenants, keys or

@@ -124,7 +124,7 @@ describe("signup request contract", () => {
         status: "provisioning",
         slug: "acme",
         statusToken: "token",
-        loginUrl: "https://acme.example.test/login",
+        loginUrl: "https://acme.example.test/login?redirect=%2Fadmin",
       }),
     ).toBeTruthy();
     expect(
@@ -132,7 +132,7 @@ describe("signup request contract", () => {
         status: "provisioning",
         slug: "acme",
         steps: [{ name: "site_locale", status: "pending" }],
-        loginUrl: "https://acme.example.test/login",
+        loginUrl: "https://acme.example.test/login?redirect=%2Fadmin",
         failure: null,
       }).success,
     ).toBe(true);
@@ -222,10 +222,11 @@ describe("platform create and provisioning contracts", () => {
         email: "owner@example.test",
         status: "invited",
         userId: "u-1",
-        emailDelivered: true,
+        emailQueued: true,
       },
     });
     expect(result.invite?.status).toBe("invited");
+    expect(result.invite?.emailQueued).toBe(true);
     expect(
       platformTenantCreateResultSchema.safeParse({
         orgId: "org-1",
@@ -240,6 +241,14 @@ describe("platform create and provisioning contracts", () => {
       email: "a@b.test",
       status: "failed",
     });
+    // The old `emailDelivered` field is gone: a payload still carrying it does not get a delivery claim back.
+    const legacy = platformInviteResultSchema.parse({
+      email: "a@b.test",
+      status: "invited",
+      emailDelivered: true,
+    });
+    expect(legacy).not.toHaveProperty("emailDelivered");
+    expect(legacy).not.toHaveProperty("emailQueued");
   });
 });
 
@@ -284,6 +293,26 @@ describe("locale settings contracts", () => {
     expect(siteLocaleSettingsUpdateSchema.parse({ locales: ["en-US"] })).toEqual({
       locales: ["en-US"],
     });
+    expect(
+      siteLocaleSettingsUpdateSchema.safeParse({ locales: ["en-US"], orgId: "org-2" }).success,
+    ).toBe(false);
+  });
+
+  it("accepts an optional slug only as an initial-set repair field and still rejects unknown keys", () => {
+    expect(
+      siteLocaleSettingsUpdateSchema.parse({
+        locales: ["fr-CA"],
+        defaultLocale: "fr-CA",
+        slug: "yogastore",
+      }),
+    ).toEqual({ locales: ["fr-CA"], defaultLocale: "fr-CA", slug: "yogastore" });
+    expect(siteLocaleSettingsUpdateSchema.safeParse({ locales: ["en-US"], slug: "" }).success).toBe(
+      false,
+    );
+    expect(
+      siteLocaleSettingsUpdateSchema.safeParse({ locales: ["en-US"], slug: "x".repeat(64) })
+        .success,
+    ).toBe(false);
     expect(
       siteLocaleSettingsUpdateSchema.safeParse({ locales: ["en-US"], orgId: "org-2" }).success,
     ).toBe(false);

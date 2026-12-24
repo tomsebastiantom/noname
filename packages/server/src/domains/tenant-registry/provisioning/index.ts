@@ -9,8 +9,10 @@ export { PROVISIONING_STATES, type ProvisioningState } from "./schema";
 export type {
   LayoutDefaultsResult,
   SiteLocaleInitialization,
+  SiteLocaleInitializationInput,
   SiteLocaleInitializerPort,
 } from "./service";
+export { createSiteLocaleInitializer } from "./site-locale";
 
 export function createTenantProvisioningDomain(deps: {
   /** Built by the composition root (`bootstrap.ts`). */

@@ -16,6 +16,12 @@ export type SiteLocaleInitializeInput = {
    */
   locales?: readonly string[];
   missingLocalePolicy?: MissingLocalePolicy;
+  /**
+   * The tenant's public slug, written in the same settings upsert **only when the stored slug is
+   * absent** (provisioning site-init, or platform repair of an unconfigured tenant). A stored slug is
+   * never overwritten here — renames belong to the site-domain service (audit + edge purge + directory).
+   */
+  slug?: string;
 };
 
 /** Result of an initial-set attempt: the resulting configuration and whether this call wrote it. */
@@ -23,6 +29,11 @@ export type SiteLocaleInitializeResult = {
   settings: SiteLocaleSettingsDto;
   /** False when an explicit default already existed and was returned untouched (idempotent retry). */
   initialized: boolean;
+  /**
+   * The tenant's stored public slug after the call. Provisioning treats a null slug as a failed site
+   * initialization: a ready tenant whose settings have no slug is unresolvable by hostname.
+   */
+  slug: string | null;
 };
 
 /**

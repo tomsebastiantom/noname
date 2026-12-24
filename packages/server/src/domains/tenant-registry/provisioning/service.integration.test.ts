@@ -90,9 +90,10 @@ describe.skipIf(!databaseUrl)("provisioning step writes against a real database 
           productDocs: [],
         };
       },
-      async (_orgId: string, defaultLocale: string | null) => ({
-        defaultLocale: defaultLocale ?? "en-US",
-        initialized: defaultLocale !== null,
+      async (_orgId: string, input: { defaultLocale: string | null; slug: string | null }) => ({
+        defaultLocale: input.defaultLocale ?? "en-US",
+        initialized: input.defaultLocale !== null,
+        slug: input.slug,
       }),
     );
     return { service, directory, provisioner, invitedAt: () => invitedAt };

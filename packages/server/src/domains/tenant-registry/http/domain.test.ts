@@ -287,6 +287,7 @@ describe("platform locale settings override", () => {
         locales: ["fr-CA"],
         defaultLocale: "fr-CA",
         missingLocalePolicy: "not_found",
+        slug: "yogastore",
       }),
     });
 
@@ -295,6 +296,7 @@ describe("platform locale settings override", () => {
       locales: ["fr-CA"],
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
+      slug: "yogastore",
     });
   });
 

@@ -63,22 +63,32 @@ export type LayoutDefaultsResult = {
   productDocs: string[];
 };
 
-/** What the `site_locale` step wrote or found: the default and whether this run initialized it. */
+/** What the `site_locale` step wrote or found: the default, the public slug, and whether it initialized the default. */
 export type SiteLocaleInitialization = {
   defaultLocale: string;
   /** True when this call wrote the initial default; false when an explicit default already existed. */
   initialized: boolean;
+  /** The tenant's stored public slug after the step; a ready tenant without one is unresolvable. */
+  slug: string | null;
+};
+
+/** Input to the `site_locale` step: the record's carried default (null on legacy rows) and its slug. */
+export type SiteLocaleInitializationInput = {
+  defaultLocale: string | null;
+  slug: string | null;
 };
 
 /**
- * Ensures the tenant has an explicit site default before it becomes ready.
+ * Ensures the tenant has its public slug and an explicit site default before it becomes ready.
  *
  * Receives `null` for a legacy/backfilled record with no stored default: the implementation succeeds
  * only when an explicit default already exists in tenant settings, otherwise it fails the run.
+ * Writes the slug in the same settings upsert when the settings document has none (new tenants and
+ * missing-slug repair); never overwrites an existing slug or a configured default.
  */
 export type SiteLocaleInitializerPort = (
   orgId: string,
-  defaultLocale: string | null,
+  input: SiteLocaleInitializationInput,
 ) => Promise<SiteLocaleInitialization>;
 
 const now = () => new Date().toISOString();
@@ -470,9 +480,10 @@ export function createTenantProvisioningService(
       await mergeSteps(record, { layouts: { status: "unknown" } });
     }
 
-    // Step: explicit site default --------------------------------------------
-    // Before the directory/record become ready: a tenant is served only with an explicit default,
-    // and an implicit `en-US` is never synthesized. A legacy record with no stored default succeeds
+    // Step: public slug + explicit site default ------------------------------
+    // Before the directory/record become ready: a tenant is resolvable only when its settings hold
+    // the slug, and served only with an explicit default (an implicit `en-US` is never synthesized).
+    // Both are written in the same settings upsert. A legacy record with no stored default succeeds
     // only when an explicit one is already configured; otherwise the run fails closed.
     try {
       if (!initializeSiteLocale) {
@@ -480,7 +491,10 @@ export function createTenantProvisioningService(
           "no site locale initializer configured; cannot make a tenant ready without an explicit default",
         );
       }
-      const initialized = await initializeSiteLocale(orgId, record.defaultLocale);
+      const initialized = await initializeSiteLocale(orgId, {
+        defaultLocale: record.defaultLocale,
+        slug: slugFromRecord(record),
+      });
       await mergeSteps(record, {
         site_locale: {
           status: "done",
@@ -488,6 +502,7 @@ export function createTenantProvisioningService(
           detail: {
             defaultLocale: initialized.defaultLocale,
             initialized: initialized.initialized,
+            slug: initialized.slug,
           },
         },
       });

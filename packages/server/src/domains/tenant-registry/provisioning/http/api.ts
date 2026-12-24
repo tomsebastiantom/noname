@@ -85,7 +85,7 @@ async function inviteFirstAdmin(
   try {
     const invited = await provisioning.invite(record.orgId, email);
     const userId = userIdFromInviteStep(invited);
-    let emailDelivered: boolean | undefined;
+    let emailQueued: boolean | undefined;
     if (mailer) {
       try {
         const sent = await mailer.sendFirstAdminInvite({
@@ -93,21 +93,23 @@ async function inviteFirstAdmin(
           slug: invited.slug,
           loginUrl: mailer.loginUrl(invited.slug),
         });
-        emailDelivered = sent.delivered;
+        // `queued` is the transport's acceptance, not proof of delivery: the relay can still fail
+        // (e.g. no comms credentials for the sender org in dev).
+        emailQueued = sent.queued;
       } catch (cause) {
         // Mail is best-effort: the account exists, and the operator still sees the invite result.
         console.warn("[onboarding] first-admin invite email failed", {
           orgId: invited.orgId,
           error: cause instanceof Error ? cause.name : "unknown",
         });
-        emailDelivered = false;
+        emailQueued = false;
       }
     }
     return {
       email,
       status: "invited",
       ...(userId ? { userId } : {}),
-      ...(emailDelivered !== undefined ? { emailDelivered } : {}),
+      ...(emailQueued !== undefined ? { emailQueued } : {}),
     };
   } catch (cause) {
     console.warn("[onboarding] first-admin invite failed", {
@@ -181,7 +183,7 @@ export function createTenantProvisioningRoutes(
           email: invite.email,
           status: invite.status,
           ...(invite.userId ? { userId: invite.userId } : {}),
-          ...(invite.emailDelivered !== undefined ? { emailDelivered: invite.emailDelivered } : {}),
+          ...(invite.emailQueued !== undefined ? { emailQueued: invite.emailQueued } : {}),
         },
       });
     }
@@ -234,7 +236,7 @@ export function createTenantProvisioningRoutes(
 
   /**
    * Invite the tenant's first human admin. Separate from creation on purpose: the org must exist first, and the
-   * customer chooses when their admin arrives. Answers the invite result (status/user/email delivery), never the
+   * customer chooses when their admin arrives. Answers the invite result (status/user/email queued), never the
    * provisioning record: the invite is one step, not the whole run. This is an explicit operator action, so it
    * always sends a fresh invite email even when the same address was already invited (a resend); only an
    * idempotent *create* replay suppresses the mail.
@@ -270,7 +272,7 @@ export function createTenantProvisioningRoutes(
         email: invite.email,
         status: invite.status,
         ...(invite.userId ? { userId: invite.userId } : {}),
-        ...(invite.emailDelivered !== undefined ? { emailDelivered: invite.emailDelivered } : {}),
+        ...(invite.emailQueued !== undefined ? { emailQueued: invite.emailQueued } : {}),
       },
     });
     return ok(c, platformInviteResultSchema.parse(invite));

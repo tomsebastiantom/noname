@@ -97,6 +97,7 @@ describe("tenant locale routes", () => {
         locales: ["fr-CA"],
         defaultLocale: "fr-CA",
         missingLocalePolicy: "not_found",
+        slug: "yogastore",
       }),
     });
     expect(response.status).toBe(200);
@@ -104,6 +105,7 @@ describe("tenant locale routes", () => {
       locales: ["fr-CA"],
       defaultLocale: "fr-CA",
       missingLocalePolicy: "not_found",
+      slug: "yogastore",
     });
   });
 

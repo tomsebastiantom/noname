@@ -86,6 +86,24 @@ export function isAlreadyExists(cause: unknown): boolean {
 const ORG_SEARCH_PAGE = 100;
 /** Bounded: a misbehaving IdP that never reports exhaustion cannot loop forever. */
 const ORG_SEARCH_MAX_PAGES = 50;
+/**
+ * Create-conflict recovery: the request thread already ensured the org, and ZITADEL's org search can
+ * lag the create, so a run can miss it in the initial search and then get Already-Exists on create.
+ * Re-search briefly before giving up; the org exists, this run only has to find its id.
+ */
+const ORG_CONFLICT_RETRIES = 5;
+const ORG_CONFLICT_RETRY_MS = 150;
+
+export type ZitadelProvisionerOptions = {
+  /** Test seam: bounded re-search attempts after an Already-Exists create conflict. */
+  orgConflictRetries?: number;
+  orgConflictRetryMs?: number;
+};
+
+function delay(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 async function findOrgByName(
   admin: ReturnType<typeof config>,
@@ -107,7 +125,9 @@ async function findOrgByName(
   return null;
 }
 
-export function createZitadelProvisioner(): ProvisionerPort {
+export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}): ProvisionerPort {
+  const conflictRetries = options.orgConflictRetries ?? ORG_CONFLICT_RETRIES;
+  const conflictRetryMs = options.orgConflictRetryMs ?? ORG_CONFLICT_RETRY_MS;
   return {
     async ensureOrg(name) {
       const admin = config();
@@ -115,16 +135,30 @@ export function createZitadelProvisioner(): ProvisionerPort {
       // duplicate instead of finding the existing one (SRV-ID-08).
       const found = await findOrgByName(admin, name);
       if (found) return { orgId: found.id, created: false };
-      const created = await call<{ organizationId: string }>(
-        admin,
-        "POST",
-        "/v2/organizations",
-        null,
-        {
-          name,
-        },
-      );
-      return { orgId: created.organizationId, created: true };
+      try {
+        const created = await call<{ organizationId: string }>(
+          admin,
+          "POST",
+          "/v2/organizations",
+          null,
+          {
+            name,
+          },
+        );
+        return { orgId: created.organizationId, created: true };
+      } catch (cause) {
+        if (!isAlreadyExists(cause)) throw cause;
+        // Already Exists: the org was created (typically by the request thread before the run) but the
+        // first search raced ZITADEL's search index. Re-search with short bounded retries and return
+        // it as pre-existing — `created: false` is critical: compensation must not retire an org this
+        // run did not create.
+        for (let attempt = 0; attempt < conflictRetries; attempt += 1) {
+          await delay(conflictRetryMs);
+          const existing = await findOrgByName(admin, name);
+          if (existing) return { orgId: existing.id, created: false };
+        }
+        throw cause;
+      }
     },
 
     async retireOrg(orgId) {
