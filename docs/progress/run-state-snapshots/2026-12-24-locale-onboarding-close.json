@@ -1,0 +1,76 @@
+{
+  "run": "2026-12-24-locale-onboarding",
+  "closedAt": "2026-12-25T05:05:00Z",
+  "closedAtLocal": "2026-12-25T00:05:00-05:00",
+  "goalId": "goal-0a81907a-97d5-43bd-a604-8afb9df87801",
+  "rfc": "docs/2026-12-23/RFC-LOCALE-ONBOARDING-AND-ADMIN-LANGUAGE.md",
+  "plan": "docs/2026-12-24/LOCALE-ONBOARDING-LANE-PLAN.md",
+  "walk": "docs/2026-12-24/WALK-LOCALE-ONBOARDING.md",
+  "walkEvidence": "docs/2026-12-24/walk-evidence/",
+  "closure": "docs/2026-12-24/LOCALE-ONBOARDING-CLOSURE.md",
+  "finalCodeHead": "f74ef56e",
+  "closureDocsCommit": "PENDING (this commit; see git log)",
+  "originBeforeClose": "5715dc4a",
+  "branches": {
+    "L1": { "worktree": "L62", "branch": "lane/LOC1", "final": "e4ea69d5", "mergedLocal": "f74ef56e" },
+    "L2": { "worktree": "L65", "branch": "lane/LOC2", "final": "7e51566f", "mergedLocal": "43902f02" },
+    "L3": { "worktree": "L64", "branch": "lane/LOC3", "final": "649c71ad", "mergedLocal": "e03c5220" }
+  },
+  "milestones": {
+    "M0": { "lane": "L1", "status": "done", "notes": "registry, explicit default, slug+locale site-init via site-domain claim, readiness authority, signup/platform carry, seed steps" },
+    "M1": { "lane": "L2", "status": "done", "notes": "onboarding panel/route, default select, optional invitee, Refresh status, queued copy; invitee sign-in boundary B1" },
+    "M2": { "lane": "L2+L1", "status": "done", "notes": "signup default + verify resume + readiness gate + unprefixed fr-CA serving; owner-dashboard verified with ACTIVE tenant admin; B1 recorded" },
+    "M3": { "lane": "L3", "status": "done", "notes": "packs, resolver, preference, fallback, manifest siteLocalesLabels, three panels/routes, en-US+fr-CA packs" },
+    "M4": { "lane": "L3+L1", "status": "done", "notes": "pilot fr-CA full new surfaces + admin_platform 107 + admin_site_locales 53; seed idempotent; owner drop-in" }
+  },
+  "gates": {
+    "fullVerify": { "head": "e03c5220", "exit": 0, "filesPassed": 1115, "filesSkipped": 31, "testsPassed": 8168, "testsSkipped": 133, "durationSeconds": 788 },
+    "build": { "head": "e03c5220", "exit": 0 },
+    "surface": { "head": "e03c5220", "exit": 0, "files": 1766 },
+    "firstVerifyAttempt": { "head": "07d99678", "exit": 1, "note": "one load-induced 15s timeout flake (catalogue-reachability.test.ts passes alone in 1.6s); 8160 passed / 133 skipped" },
+    "finalHeadPartLevel": {
+      "head": "f74ef56e",
+      "contracts": "436 routes / 413 responders / 342 validated / 71 unvalidated / 0 wire outside contracts (exit 0)",
+      "biome": "2940 files, no fixes (exit 0)",
+      "surface": "1767 files (exit 0)",
+      "typecheck": "server exit 0; full -r typecheck green on e03c5220",
+      "build": "all packages Done",
+      "focused": "6 files / 76 tests (zitadel adapter 15, client-login 4, provisioning api 25, site-locale 4, auth session 12, identity-session 16)"
+    },
+    "fullVerifyFinalHead": { "head": "f74ef56e", "status": "not completed", "note": "stopped at owner request after ~15 min; part-level gates + green full verify on e03c5220 cover the two focused server fixes" },
+    "dbGatedScratch": { "head": "eee573a0/a4252dfa", "result": "10/10 on scratch noname_loc1 (flow 6, provisioning G3 2, demo-seed 2); dropped" },
+    "freshReset": { "head": "f74ef56e", "migrations": 27, "tables": 98, "demoSeed": "platform→demo-locale→demo-directory→demo-verify→llm", "registry": "32 panels / 39 routes", "languagePacks": "created=2 → unchanged=2" }
+  },
+  "reviews": {
+    "L1Round1": "Spec PASS / Standards PASS (P1s fixed)",
+    "L2Round1": "PASS WITH FIXES → delta PASS WITH FIXES → micro",
+    "L3Round1": "PASS WITH FIXES → delta PASS",
+    "walkFixL1": "Standards PASS WITH FIXES (2P2+1P3); Spec PASS WITH FIXES (2P1+3P2) → fixed in eee573a0/2b3db160 → round2 PASS WITH FIXES (5 P2) → fixed in 5912a5cd/2b3db160 + 90ca08a3/66cde127",
+    "walkFixL3": "Standards PASS WITH FIXES (2P2); Spec PASS WITH FIXES (1P2+2P2) → docs/tests fixed in 2f9ae210/649c71ad",
+    "walkRound2": "live defects found: grant read-back lag (fixed 90ca08a3, walk-fr3 attempts=1) and tenant-org session scoping (fixed 66cde127); first-admin INITIAL/role boundary B1 recorded as pre-existing follow-up"
+  },
+  "walk": {
+    "round1Head": "975e4b02/07748399",
+    "findings": 10,
+    "fixed": 10,
+    "round2Head": "f74ef56e",
+    "result": "W0/W1/W2/W3/W4 pass with recorded B1 boundary",
+    "b1": "invite-first first admin is passwordless ZITADEL INITIAL + ORG_OWNER only; custom login/password-reset/token exchange fail and no tenant admin role; pre-existing, outside RFC locale scope; ACTIVE provisioned admin used for dashboard/route/unprefixed checks"
+  },
+  "merges": [
+    "852425f7", "994e3f72", "71df0478", "16e3b342", "b62fe553", "6fd777e2", "975e4b02", "07748399", "5715dc4a",
+    "ea180ebb", "43902f02", "2e32b219", "fd6d11bd", "07d99678", "011ae893", "e03c5220", "f74ef56e", "PENDING_CLOSURE_DOCS"
+  ],
+  "worktrees": { "L62": "lane/LOC1 (merged)", "L64": "lane/LOC3 (merged)", "L65": "lane/LOC2 (merged)" },
+  "stack": "left running by owner from C:\\Workspace\\noname (API :3300, edge :8787, client :5173); not restarted by coordinator at close",
+  "cleanup": "run state, run scratch dir, .dsh/current-run, temp packages/server/_rw_* helpers, transient _walk_secret.json removed; concurrent-writer lead.md/AI-NATIVE-EVALUATION.md untouched",
+  "residuals": [
+    "B1 first-admin initialization + staff project roles + admin role grant (follow-up backlog)",
+    "dev comms transport unconfigured (queue accepted, relay failed; links read from delivery rows)",
+    "worker positive slug cache ≤300s on ready→not-ready (fresh states immediate)",
+    "bot HTML lang/SEO title not localized (existing renderer gap)",
+    "pilot covers new surfaces + admin_platform + admin_site_locales; other existing panels/keys = owner-data boundary",
+    "demo provisioning column unknown (no record; pre-existing)",
+    "full verify not completed on final f74ef56e (part-level + e03c5220 full verify)"
+  ]
+}

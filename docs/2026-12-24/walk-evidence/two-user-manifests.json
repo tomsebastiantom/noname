@@ -1,0 +1,76 @@
+[
+  {
+    "email": "admin@zitadel.localhost",
+    "status": 200,
+    "effectiveAdminLocale": "en-US",
+    "adminLanguage": {
+      "preference": "en-US",
+      "fallbackLocale": "fr-CA",
+      "baseLocale": "en-US"
+    },
+    "siteLocalesLabelsCount": 53,
+    "siteLocalesLabelsSample": {
+      "title": "Languages",
+      "saveLabel": "Save languages"
+    },
+    "shell": {
+      "title": "Admin",
+      "sidebarTitle": "Admin",
+      "productName": "Noname",
+      "settingsSectionLabel": "",
+      "observabilitySectionLabel": "",
+      "accountSectionLabel": "",
+      "accountSecurity": "",
+      "storefront": "← Site",
+      "signOut": "Sign out",
+      "signIn": "Sign in"
+    },
+    "routes": [
+      "/admin/settings/account:My account",
+      "/admin/settings/security:My account",
+      "/admin/settings/account/language:Admin language",
+      "/admin:Dashboard",
+      "/admin/routes:Routes",
+      "/admin/routes/:routeId:Routes"
+    ],
+    "mentionsOrgId": false,
+    "mentionsSeedKey": false
+  },
+  {
+    "email": "editor@zitadel.localhost",
+    "status": 200,
+    "effectiveAdminLocale": "fr-CA",
+    "adminLanguage": {
+      "preference": null,
+      "fallbackLocale": "fr-CA",
+      "baseLocale": "en-US"
+    },
+    "siteLocalesLabelsCount": 53,
+    "siteLocalesLabelsSample": {
+      "title": "Langues",
+      "saveLabel": "Enregistrer les langues"
+    },
+    "shell": {
+      "title": "Administration",
+      "sidebarTitle": "Administration",
+      "productName": "Noname",
+      "settingsSectionLabel": "Paramètres",
+      "observabilitySectionLabel": "Observabilité",
+      "accountSectionLabel": "Compte",
+      "accountSecurity": "Sécurité du compte",
+      "storefront": "← Site",
+      "signOut": "Se déconnecter",
+      "signIn": "Se connecter"
+    },
+    "routes": [
+      "/admin/settings/account:Mon compte",
+      "/admin/settings/security:Mon compte",
+      "/admin/settings/account/language:Langue de l'administration",
+      "/admin:Tableau de bord",
+      "/admin/routes:Routes",
+      "/admin/routes/:routeId:Routes"
+    ],
+    "mentionsOrgId": false,
+    "mentionsSeedKey": false
+  }
+]

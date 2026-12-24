@@ -1,0 +1,112 @@
+
+### NO-DEFAULT (walk-signup3 ready, default cleared; walk-fr2/yogastore ready)
+
+[walk-fr2] org=405409404603596917 resolve=200 {"data":{"orgId":"405409404603596917","slug":"walk-fr2","servable":true}}
+  worker GET / -> 200
+  worker GET /login -> 200
+  worker GET /en-us -> 200
+  worker GET /fr-ca -> 200
+  worker bot GET / -> 200
+  schema / -> 200 locale=fr-CA template=home layout=yes redirect=none
+  schema /en-us -> 404 {"error":"Page not found: /","code":"NOT_FOUND","details":{"entity":"Page","id":"/"}}
+  schema /fr-ca -> 200 locale=fr-CA template=redirect layout=null redirect={"to":"/","status":301}
+
+[walk-signup3] org=405410791022395509 resolve=200 {"data":{"orgId":"405410791022395509","slug":"walk-signup3","servable":false}}
+  worker GET / -> 200
+  worker GET /login -> 200
+  worker GET /en-us -> 200
+  worker GET /fr-ca -> 200
+  worker bot GET / -> 404 body="No storefront at this address"
+  schema / -> 404 {"error":"Page not found: /","code":"NOT_FOUND","details":{"entity":"Page","id":"/"}}
+  schema /en-us -> 404 {"error":"Page not found: /en-us","code":"NOT_FOUND","details":{"entity":"Page","id":"/en-us"}}
+  schema /fr-ca -> 404 {"error":"Page not found: /fr-ca","code":"NOT_FOUND","details":{"entity":"Page","id":"/fr-ca"}}
+
+[yogastore] org=404294781938761764 resolve=200 {"data":{"orgId":"404294781938761764","slug":"yogastore","servable":true}}
+  worker GET / -> 200
+  worker GET /login -> 200
+  worker GET /en-us -> 200
+  worker GET /fr-ca -> 200
+  worker bot GET / -> 200
+  schema / -> 200 locale=en-US template=home layout=yes redirect=none
+  schema /en-us -> 200 locale=en-US template=redirect layout=null redirect={"to":"/","status":301}
+  schema /fr-ca -> 404 {"error":"Page not found: /fr-ca","code":"NOT_FOUND","details":{"entity":"Page","id":"/fr-ca"}}
+
+
+### NOT-READY (walk-signup3 provisioning_state=in_progress, default fr-CA; walk-fr2/yogastore ready)
+
+[walk-fr2] org=405409404603596917 resolve=200 {"data":{"orgId":"405409404603596917","slug":"walk-fr2","servable":true}}
+  worker GET / -> 200
+  worker GET /login -> 200
+  worker GET /en-us -> 200
+  worker GET /fr-ca -> 200
+  worker bot GET / -> 200
+  schema / -> 200 locale=fr-CA template=home layout=yes redirect=none
+  schema /en-us -> 404 {"error":"Page not found: /","code":"NOT_FOUND","details":{"entity":"Page","id":"/"}}
+  schema /fr-ca -> 200 locale=fr-CA template=redirect layout=null redirect={"to":"/","status":301}
+
+[walk-signup3] org=405410791022395509 resolve=200 {"data":{"orgId":"405410791022395509","slug":"walk-signup3","servable":false}}
+  worker GET / -> 200
+  worker GET /login -> 200
+  worker GET /en-us -> 200
+  worker GET /fr-ca -> 200
+  worker bot GET / -> 404 body="No storefront at this address"
+  schema / -> 404 {"error":"Page not found: /","code":"NOT_FOUND","details":{"entity":"Page","id":"/"}}
+  schema /en-us -> 404 {"error":"Page not found: /en-us","code":"NOT_FOUND","details":{"entity":"Page","id":"/en-us"}}
+  schema /fr-ca -> 404 {"error":"Page not found: /fr-ca","code":"NOT_FOUND","details":{"entity":"Page","id":"/fr-ca"}}
+
+[yogastore] org=404294781938761764 resolve=200 {"data":{"orgId":"404294781938761764","slug":"yogastore","servable":true}}
+  worker GET / -> 200
+  worker GET /login -> 200
+  worker GET /en-us -> 200
+  worker GET /fr-ca -> 200
+  worker bot GET / -> 200
+  schema / -> 200 locale=en-US template=home layout=yes redirect=none
+  schema /en-us -> 200 locale=en-US template=redirect layout=null redirect={"to":"/","status":301}
+  schema /fr-ca -> 404 {"error":"Page not found: /fr-ca","code":"NOT_FOUND","details":{"entity":"Page","id":"/fr-ca"}}
+
+
+### RESTORED (walk-signup3 ready, default fr-CA; walk-fr2/yogastore ready)
+
+[walk-fr2] org=405409404603596917 resolve=200 {"data":{"orgId":"405409404603596917","slug":"walk-fr2","servable":true}}
+  worker GET / -> 200
+  worker GET /login -> 200
+  worker GET /en-us -> 200
+  worker GET /fr-ca -> 200
+  worker bot GET / -> 200
+  schema / -> 200 locale=fr-CA template=home layout=yes redirect=none
+  schema /en-us -> 404 {"error":"Page not found: /","code":"NOT_FOUND","details":{"entity":"Page","id":"/"}}
+  schema /fr-ca -> 200 locale=fr-CA template=redirect layout=null redirect={"to":"/","status":301}
+
+[walk-signup3] org=405410791022395509 resolve=200 {"data":{"orgId":"405410791022395509","slug":"walk-signup3","servable":true}}
+  worker GET / -> 200
+  worker GET /login -> 200
+  worker GET /en-us -> 200
+  worker GET /fr-ca -> 200
+  worker bot GET / -> 404 body="No storefront at this address"
+  schema / -> 404 {"error":"Page not found: /","code":"NOT_FOUND","details":{"entity":"Page","id":"/"}}
+  schema /en-us -> 404 {"error":"Page not found: /en-us","code":"NOT_FOUND","details":{"entity":"Page","id":"/en-us"}}
+  schema /fr-ca -> 404 {"error":"Page not found: /","code":"NOT_FOUND","details":{"entity":"Page","id":"/"}}
+
+[yogastore] org=404294781938761764 resolve=200 {"data":{"orgId":"404294781938761764","slug":"yogastore","servable":true}}
+  worker GET / -> 200
+  worker GET /login -> 200
+  worker GET /en-us -> 200
+  worker GET /fr-ca -> 200
+  worker bot GET / -> 200
+  schema / -> 200 locale=en-US template=home layout=yes redirect=none
+  schema /en-us -> 200 locale=en-US template=redirect layout=null redirect={"to":"/","status":301}
+  schema /fr-ca -> 404 {"error":"Page not found: /fr-ca","code":"NOT_FOUND","details":{"entity":"Page","id":"/fr-ca"}}
+
+### FRESH NOT-READY (walk-fr3 = 405413841875239029, provisioning_state=in_progress; never resolved while ready)
+  worker GET / -> 404 
+  worker GET /login -> 200 
+  worker GET /en-us -> 404 
+  worker GET /fr-ca -> 404 
+  worker GET / body: No storefront at this address
+  worker bot GET / -> 404
+  resolve: {"data":{"orgId":"405413841875239029","slug":"walk-fr3","servable":false}}
+  schema / -> 404
+  --- restored ready:
+  worker GET / -> 200
+  worker GET /login -> 200
+  resolve: {"data":{"orgId":"405413841875239029","slug":"walk-fr3","servable":true}}

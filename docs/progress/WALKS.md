@@ -321,3 +321,29 @@ key A) → fixed on main `cda4b571` with a regression test, re-walked (all attem
 remaining is key-scope (not org aggregate), composer create-time errors omit the `CODE:` prefix, alert threshold
 notify-only with no delivery path exercised, BYOK 460-model picker length, platform console/browser login and
 Anthropic live not walked.
+
+### Results — Locale onboarding & admin language M0–M4 (2026-12-24, merged main 74ef56e + closure docs; origin 5715dc4a → pushed at close)
+
+Rows for [WALK-LOCALE-ONBOARDING](../2026-12-24/WALK-LOCALE-ONBOARDING.md) (fresh reset + seed; DSH sidebar browser on
+platform.localhost:5173 / tenant hosts; worker gate on :8787 with Host; API/DB probes; evidence in
+[walk-evidence](../2026-12-24/walk-evidence/)). Round 1 on  7748399 found 10 defects (slug not written by
+provisioning, signup verify UI return, grant read-back lag, stale onboarding snapshot, login URL, "delivered" copy,
+stale save notice, unlocalized platform Languages disclosure, pilot coverage, docs/tests); fixed in L1/L2/L3 walk-fix
+rounds and re-walked.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **W0 fresh reset + seed** | **PASS** — drop schemas → 27 migrations/98 tables (new packs/prefs/platform settings tables + default_locale columns) → init:platform-accounts (OIDC app + directory/settings) → seed:demo (platform → demo-locale en-US → demo-directory → demo-verify → llm) → seed:admin-registry 32 panels/39 routes → seed:admin-language created=2/unchanged=2; reruns unchanged; stack healthy | walk-evidence/fresh-reset-seed.txt, db-tenant-states.json |
+| **W1 M1 platform onboarding** | **PASS** (B1 boundary) — negative guards (empty slug/self email/bad email, no POST); walk-fr3 created with fr-CA + invitee: ttempts:1, all steps first attempt, ready; settings {slug,defaultLocale:fr-CA,locales:["fr-CA"],policy:not_found}, slug audit, directory ready; result copy “Invite email queued for delivery.” + Refresh status + Languages deep link; per-tenant Languages add/default migration/policy; invite mail link /login?redirect=%2Fadmin; invited owner sign-in blocked by B1 | walk-evidence/db-tenant-states.json, irst-admin-boundary.txt, live-matrix.txt |
+| **W2 M2 signup + readiness** | **PASS** (B1 boundary) — /signup default select 13 autonyms, empty guard, request default_locale=fr-CA, mail link; opening /signup?token=… → provisioning steps incl. “Setting your site language” → “Your site is ready” → Go to my site = …/login?redirect=%2Fadmin; settings slug/default, ready; fresh not-ready / 404, /login 200, /f/contact 404, bot 404, schema 404, restore ready / 200; ready+no-default / 404/schema 404/bot 404; unprefixed / on walk-fr2 serves r-CA (equestContext.locale=fr-CA, home), /fr-ca 301→/, /en-us 404; ACTIVE tenant admin /login?redirect=%2Fadmin → /admin, no onboarding route | resh-reset-seed.txt, live-matrix.txt, db-tenant-states.json, irst-admin-boundary.txt |
+| **W3 M3 admin language** | **PASS** — tenant switch EN↔FR immediate labels + current-language notices (EN→FR “Langue d’administration enregistrée.”, FR→EN “Admin language saved.”, edit clears); platform fallback fr-CA: platform labels French, pref-less tenant French fallback, explicit en-US beats fallback; two-user manifest (admin en-US English vs editor fr-CA French, 53 siteLocalesLabels each, no orgId/seedKey); platform console Tenants/Schedules + Languages disclosure fully French; onboarding French; tenant 403 on platform language routes; site default/content unchanged | 	wo-user-manifests.json, WALK §W3 |
+| **W4 Languages + M4 data** | **PASS** — default migration with real route: preview 	otalRoutes:1/targetRoutesPromoted:1/conflicts:0 → migrate default fr-CA; add/remove/policy; seeds idempotent; owner drop-in directory + pilot coverage (admin_platform 107, site_locales 53, onboarding 53+2, 506 placeholder overrides); FR partial panels + other existing panels = owner-data boundary | db-tenant-states.json, resh-reset-seed.txt, WALK §W4 |
+
+Boundaries: **B1** invite-first first-admin is a passwordless ZITADEL INITIAL user with only ORG_OWNER; custom login
+(AUTH_FAILED Errors.User.NotFound), Forgot password (503 password_reset → 400 User is not yet initialized) and
+ORG_OWNER→admin permissions (/admin not available) fail for it; the tenant project grant carries only eval_reader.
+Pre-existing, outside this RFC's locale/admin-language scope; owner-dashboard/route/unprefixed checks used a
+ZITADEL-admin-provisioned ACTIVE user with project role dmin in the new tenant (dev setup). Follow-up: active/init
+first-admin + staff project roles + dmin role grant. Other residuals: dev mail transport unconfigured (queued then
+failed; links read from delivery rows), ready→not-ready worker lag ≤300 s via positive slug cache (fresh not-ready/restore
+immediate), bot HTML lang/SEO title not localized, dev :5173 bypasses worker, demo provisioning column unknown.

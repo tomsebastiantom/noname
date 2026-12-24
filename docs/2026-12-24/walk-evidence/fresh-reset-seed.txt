@@ -1,0 +1,31 @@
+== fresh reset on final head e03c5220/f74ef56e (2026-12-24 13:52-13:57) ==
+drop schemas drizzle+public -> db:migrate exit=0 (27 migrations, 98 tables; new tables admin_language_packs/admin_user_preferences/platform_admin_settings; tenant_signups.default_locale + tenant_provisioning.default_locale present)
+Platform console OIDC app: 405381532547547253 (client 405381532564324469) → oidc-platform.json
+Platform directory row: noname-platform → 404317833112059940
+Platform settings document: created for noname-platform
+Platform identities ready.
+== seed:demo ==
+[seed:info] starting platform/platform
+Demo seed complete.
+[seed:info] completed platform/platform
+[seed:info] starting platform/demo-locale
+Demo site default: en-US (locales: en-US)
+[seed:info] completed platform/demo-locale
+[seed:info] starting platform/demo-directory
+[seed:info] demo directory row: yogastore → 404294781938761764
+[seed:info] completed platform/demo-directory
+[seed:info] starting platform/demo-verify
+Edge schema renders for yogastore at "en-US" (readiness + explicit default verified).
+[seed:info] completed platform/demo-verify
+[seed:info] starting platform/llm
+[seed:info] llm seed: providers created=2 existing=0, models created=2 existing=0, policy=created
+[seed:info] completed platform/llm
+== seed:admin-registry (fresh) ==
+Admin registry seed complete for platform org 404317833112059940: panels created=32 updated=0 published=32 unchanged=0; routes created=39 updated=0 published=39 unchanged=0.
+== seed:admin-language (fresh + rerun) ==
+Admin language packs seeded from 2 file(s): created=2 updated=0 unchanged=0 (en-US, fr-CA). Panel/route records and the platform fallback setting were not modified.
+Admin language packs seeded from 2 file(s): created=0 updated=0 unchanged=2 (en-US, fr-CA). Panel/route records and the platform fallback setting were not modified.
+== idempotency reruns (walk time) ==
+seed:admin-registry rerun: panels created=0 updated=0 published=0 unchanged=32; routes created=0 updated=0 published=0 unchanged=39
+seed:admin-language rerun: packs created=0 updated=0 unchanged=2 (en-US, fr-CA)
+seed:demo rerun: Previous platform run succeeded; skipping platform, demo-locale, demo-directory, demo-verify, llm (completed by previous run)

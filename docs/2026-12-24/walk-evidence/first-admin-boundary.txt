@@ -1,0 +1,12 @@
+== invited owner (walk-admin2@example.com, org walk-fr2 = 405409404603596917) ==
+
+login(invited INITIAL owner): 400 {"error":"Sign-in failed","code":"AUTH_FAILED","details":{"providerStatus":404,"providerMessage":"Errors.User.NotFound"}}
+forgot-password(invited INITIAL owner): 503 {"error":"ZITADEL v2 /users/405409407355060341/password_reset → 400: User is not yet initialized (COMMAND-Sfe4g)","code":"SERVICE_UNAVAILABLE"}
+
+== login trace (adapter loginWithCredentials) ==
+
+{"ok":false,"error":"Sign-in failed","log":[{"step":"GET /oauth/v2/authorize","status":302,"msg":"<a href=\"/ui/v2/login/login?authRequest=V2_405414117659115637\">Found</a>.\n\n"},{"step":"POST /v2/sessions","status":201,"msg":"{\"hasToken\":true,\"hasCode\":false}"},{"step":"PATCH /v2/sessions/405414117826887797","status":200,"msg":"{\"hasToken\":true,\"hasCode\":false}"},{"step":"POST /v2/oidc/auth_requests/V2_405414117659115637","status":200,"msg":"{\"hasToken\":true,\"hasCode\":false}"},{"step":"POST /oauth/v2/token","status":404,"msg":"{\"message\":\"Errors.User.NotFound\",\"hasToken\":false,\"hasCode\":false}"}]}
+
+== walk-fr3 (created after grant read-back fix: attempts=1, ready) ==
+
+{"org":"405413841875239029","settings":{"slug":"walk-fr3","def":"fr-CA","locales":["fr-CA"],"policy":"not_found"},"dir":{"org_id":"405413841875239029","slug":"walk-fr3","status":"active","provisioning_state":"ready"},"prov":{"org_id":"405413841875239029","slug":"walk-fr3","default_locale":"fr-CA","state":"ready","attempts":1,"last_error":null},"slugAudits":[{"action":"tenant.slug.changed","actor_id":"tenant-provisioning","subject_type":"tenant.site","subject_id":"405413841875239029","reason":null,"metadata":{"via":"platform","slug":"walk-fr3","previousSlug":null,"directorySync":"pending","edgeInvalidation":"requested"},"recorded_at":"2026-12-25T00:44:43.269Z"}],"packs":[{"locale":"en-US","updated_by":"seed:admin-language"},{"locale":"fr-CA","updated_by":"seed:admin-language"}],"prefs":[{"user_id":"404317850761691172","preferred_admin_locale":null,"updated_at":"2026-12-24T19:10:57.312Z"},{"user_id":"404321864576401444","preferred_admin_locale":"en-US","updated_at":"2026-12-24T19:11:45.298Z"}],"fallback":[{"id":"default","fallback_locale":"fr-CA","updated_at":"2026-12-24T19:10:27.328Z","updated_by":"404317850761691172"}]}
