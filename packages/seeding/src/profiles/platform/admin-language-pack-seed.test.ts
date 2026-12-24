@@ -277,10 +277,10 @@ describe("pack validation against the seeded vocabulary", () => {
       }),
     ).toThrow(/unknown or non-translatable panel prop/);
 
-    // Behaviour paths added/retained by L2 are not copy: onboarding hrefs/paths/deep-link template.
+    // Behaviour paths added/retained by L2 are not copy: onboarding href, tenant-list href and the
+    // tenant-Languages deep-link template (optional-with-constants props; never pack-translated).
     for (const [panelKey, elementId, propName] of [
       ["admin_panel.admin_platform", "platformTenants", "onboardingHref"],
-      ["admin_panel.admin_platform_onboarding", "platformOnboarding", "onboardingPath"],
       ["admin_panel.admin_platform_onboarding", "platformOnboarding", "tenantListHref"],
       [
         "admin_panel.admin_platform_onboarding",
