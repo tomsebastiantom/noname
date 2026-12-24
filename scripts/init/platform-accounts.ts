@@ -233,23 +233,28 @@ async function ensurePlatformOidcApp(
   let appId = existing?.id;
   let clientId = existing?.oidcConfig?.clientId;
   if (appId && clientId) {
-    await api(
-      pat,
-      "POST",
-      "/zitadel.application.v2.ApplicationService/UpdateApplication",
-      {
-        applicationId: appId,
-        projectId,
-        oidcConfiguration: {
-          redirectUris,
-          postLogoutRedirectUris,
-          accessTokenType: "OIDC_TOKEN_TYPE_JWT",
-          accessTokenRoleAssertion: true,
-          idTokenRoleAssertion: true,
+    try {
+      await api(
+        pat,
+        "POST",
+        "/zitadel.application.v2.ApplicationService/UpdateApplication",
+        {
+          applicationId: appId,
+          projectId,
+          oidcConfiguration: {
+            redirectUris,
+            postLogoutRedirectUris,
+            accessTokenType: "OIDC_TOKEN_TYPE_JWT",
+            accessTokenRoleAssertion: true,
+            idTokenRoleAssertion: true,
+          },
         },
-      },
-      orgId,
-    );
+        orgId,
+      );
+    } catch (error) {
+      // Re-running with the same configuration answers 400 "No changes"; the desired state already holds.
+      if (!/no changes/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    }
   } else {
     const created = await api<{ appId?: string; oidcConfiguration?: { clientId?: string } }>(
       pat,
