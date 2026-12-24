@@ -3,7 +3,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import type { CanonicalMessage, TransportInput } from "../types";
+import { type CanonicalMessage, ModelTransportError, type TransportInput } from "../types";
 import { createAiSdkTransport, runAiSdkStep, toAiSdkPrompt } from "./ai-sdk";
 
 const messages: CanonicalMessage[] = [
@@ -41,8 +41,10 @@ const messages: CanonicalMessage[] = [
 
 function baseRequest(overrides: Partial<TransportInput> = {}): TransportInput {
   return {
-    provider: "openai",
-    model: "gpt-4o-mini",
+    providerKind: "openai_compatible",
+    providerScope: "org",
+    baseUrl: "https://api.openai.com/v1",
+    modelId: "gpt-4o-mini",
     apiKey: "test-key",
     system: undefined,
     messages,
@@ -199,10 +201,9 @@ describe("AR-C1 AI SDK adapter", () => {
     expect(JSON.stringify(toolMessage)).toContain("call_1");
   });
 
-  it("uses an explicit base URL override for the OpenAI-compatible transport", async () => {
+  it("uses the provider row's base URL for the OpenAI-compatible transport (no env)", async () => {
     let requestedUrl = "";
     const transport = createAiSdkTransport({
-      baseURL: "https://override.example/v1",
       fetch: async (input) => {
         requestedUrl = typeof input === "string" ? input : input.toString();
         return new Response(
@@ -220,7 +221,9 @@ describe("AR-C1 AI SDK adapter", () => {
         );
       },
     });
-    const response = await transport.generate(baseRequest());
+    const response = await transport.generate(
+      baseRequest({ baseUrl: "https://override.example/v1" }),
+    );
     expect(requestedUrl).toContain("override.example");
     expect(response.finishReason).toBe("stop");
   });
@@ -248,7 +251,11 @@ describe("AR-C1 AI SDK adapter", () => {
     );
     await runAiSdkStep({
       model,
-      request: baseRequest({ provider: "anthropic", model: "claude-sonnet-4-20250514" }),
+      request: baseRequest({
+        providerKind: "anthropic",
+        baseUrl: null,
+        modelId: "claude-sonnet-4-20250514",
+      }),
     });
     const sent = (body?.messages ?? []) as Array<{ role: string; content: unknown }>;
     const assistant = sent.find((message) => message.role === "assistant");
@@ -262,5 +269,104 @@ describe("AR-C1 AI SDK adapter", () => {
     expect(JSON.stringify(assistant)).toContain("call_1");
     expect(JSON.stringify(user)).toContain("tool_result");
     expect(JSON.stringify(user)).toContain("call_1");
+  });
+
+  it("never follows a provider redirect on the model-call path (OpenAI + Anthropic) and fails typed non-retryable", async () => {
+    for (const request of [
+      baseRequest({ baseUrl: "https://api.example.com/v1" }),
+      baseRequest({
+        providerKind: "anthropic",
+        baseUrl: "https://api.anthropic.com",
+        modelId: "claude-sonnet-4-20250514",
+      }),
+    ]) {
+      const calls: Array<{ url: string; redirect: RequestRedirect | undefined }> = [];
+      const transport = createAiSdkTransport({
+        fetch: async (input, init) => {
+          calls.push({
+            url: typeof input === "string" ? input : input.toString(),
+            redirect: init?.redirect,
+          });
+          // A provider (or a compromised endpoint) answering with a redirect to an internal target.
+          return new Response(null, {
+            status: 302,
+            headers: { location: "http://169.254.169.254/latest/meta-data" },
+          });
+        },
+      });
+      const cause = await transport.generate(request).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(cause).toBeInstanceOf(ModelTransportError);
+      if (cause instanceof ModelTransportError) {
+        expect(cause.info).toMatchObject({
+          type: "provider_redirect",
+          status: 302,
+          retryable: false,
+          reachedModel: false,
+        });
+        expect(cause.message).toContain("redirect");
+      }
+      // The guarded fetch forced `redirect: "manual"`; the 302 was returned, never followed.
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.redirect).toBe("manual");
+    }
+  });
+
+  it("rejects an org-scoped private base URL at the transport boundary before any fetch", async () => {
+    let fetched = 0;
+    const transport = createAiSdkTransport({
+      fetch: async () => {
+        fetched += 1;
+        return new Response("{}", { status: 200 });
+      },
+    });
+    const cause = await transport
+      .generate(baseRequest({ providerScope: "org", baseUrl: "https://127.0.0.1/v1" }))
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(cause).toBeInstanceOf(ModelTransportError);
+    if (cause instanceof ModelTransportError) {
+      expect(cause.info).toMatchObject({
+        type: "provider_endpoint_invalid",
+        retryable: false,
+        reachedModel: false,
+      });
+    }
+    expect(fetched).toBe(0);
+  });
+
+  it("allows a platform-scoped self-hosted http gateway on the model-call path", async () => {
+    let requestedUrl = "";
+    const transport = createAiSdkTransport({
+      fetch: async (input) => {
+        requestedUrl = typeof input === "string" ? input : input.toString();
+        return new Response(
+          JSON.stringify({
+            id: "chatcmpl-local",
+            object: "chat.completion",
+            created: 1,
+            model: "local-model",
+            choices: [
+              { index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" },
+            ],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    const response = await transport.generate(
+      baseRequest({
+        providerScope: "platform",
+        baseUrl: "http://localhost:4000/v1",
+        modelId: "local-model",
+      }),
+    );
+    expect(requestedUrl).toContain("http://localhost:4000/v1");
+    expect(response.finishReason).toBe("stop");
   });
 });

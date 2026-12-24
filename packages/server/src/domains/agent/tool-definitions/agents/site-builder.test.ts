@@ -105,7 +105,7 @@ function scriptedProvider(responses: unknown[]): LLMProvider {
 /** The real pipeline (L36's bounded retry + propose-time validation) over a scripted provider. */
 function pipelineWith(responses: unknown[]) {
   return createAIPipeline({
-    secrets: { resolveLLMProvider: async () => scriptedProvider(responses) },
+    resolveProvider: async () => scriptedProvider(responses),
   });
 }
 

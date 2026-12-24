@@ -15,15 +15,13 @@ describe("createAIPipeline", () => {
   it("persists each LLM call to storage", async () => {
     const insert = vi.fn(async () => undefined);
     const pipeline = createAIPipeline({
-      secrets: {
-        resolveLLMProvider: vi.fn(async () => ({
-          generate: vi.fn(async () => ({
-            response: { spec: { root: "main" } },
-            model: "gpt-test",
-            tokens: 42,
-          })),
+      resolveProvider: vi.fn(async () => ({
+        generate: vi.fn(async () => ({
+          response: { spec: { root: "main" } },
+          model: "gpt-test",
+          tokens: 42,
         })),
-      },
+      })),
       storage: { insert },
     });
 
@@ -41,6 +39,30 @@ describe("createAIPipeline", () => {
     );
   });
 
+  it("fails with a typed provider-unavailable error when no provider is wired (no env/mock fallback)", async () => {
+    const saved = {
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    };
+    process.env.OPENAI_API_KEY = "sk-env-should-not-be-read";
+    process.env.ANTHROPIC_API_KEY = "ak-env-should-not-be-read";
+    try {
+      const pipeline = createAIPipeline({});
+      await expect(pipeline.generateLayout("org-1", "build hero", {})).rejects.toBeInstanceOf(
+        AIProviderUnavailableError,
+      );
+      await expect(pipeline.generateLayout("org-1", "build hero", {})).rejects.toMatchObject({
+        code: "AI_PROVIDER_UNAVAILABLE",
+        httpStatus: 503,
+      });
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   describe("generateWorkflow (DECISION-WORKFLOW-AUTHORING-UX D7)", () => {
     function pipelineWith(responses: Array<() => Promise<unknown>>) {
       const generate = vi.fn(async () => {
@@ -49,7 +71,7 @@ describe("createAIPipeline", () => {
         return (await next()) as { response: unknown; model: string; tokens: number };
       });
       const pipeline = createAIPipeline({
-        secrets: { resolveLLMProvider: vi.fn(async () => ({ generate })) },
+        resolveProvider: vi.fn(async () => ({ generate })),
       });
       return { pipeline, generate };
     }
@@ -80,9 +102,7 @@ describe("createAIPipeline", () => {
         tokens: 0,
       }));
       const pipeline = createAIPipeline({
-        secrets: {
-          resolveLLMProvider: vi.fn(async () => ({ kind: "mock" as const, generate })),
-        },
+        resolveProvider: vi.fn(async () => ({ kind: "mock" as const, generate })),
       });
       const result = await pipeline.generateWorkflow("org-1", {
         prompt: "anything",
@@ -133,7 +153,7 @@ describe("createAIPipeline", () => {
         throw new AIProviderUnavailableError("down");
       });
       const failing = createAIPipeline({
-        secrets: { resolveLLMProvider: vi.fn(async () => ({ generate })) },
+        resolveProvider: vi.fn(async () => ({ generate })),
       });
       await expect(
         failing.generateWorkflow("org-1", { prompt: "x", context: WORKFLOW_CONTEXT }),

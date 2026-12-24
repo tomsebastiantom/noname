@@ -598,7 +598,6 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
 
   function createToolDeps(): AgentToolDeps {
     return {
-      secrets: { resolveLlmApiKey: async () => null },
       authorization: makeAuthorizationPort(),
       documents: makeDocumentsService(),
       analytics: makeAnalyticsService(),

@@ -2,9 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { agentToolEffect } from "@noname/contracts";
 import type { z } from "zod";
 import { noteSwallowed } from "../../../platform/swallowed";
+import {
+  chargeableTokens,
+  emptyUsage,
+  sanitizeModelErrorMessage,
+  sumUsage,
+} from "../../llm/runtime";
 import { argsHashOf, argsPreviewOf } from "../approval-call";
 import { effectPolicyForToolCall } from "../effect-policy";
-import { sanitizeModelErrorMessage } from "./gateway";
 import { executeResumedParkedBatch } from "./resume-batch";
 import {
   cloneTranscript,
@@ -25,14 +30,15 @@ import {
   type ModelAttemptLifecycle,
   type ModelAttemptOutcome,
   type ModelCallErrorInfo,
+  type ModelCallInput,
   type ModelGateway,
   ModelGatewayError,
   type ModelOutput,
+  type ModelReference,
   type ModelToolDescriptor,
   type TokenUsage,
   type ToolCall,
 } from "./types";
-import { chargeableTokens, emptyUsage, sumUsage } from "./usage";
 
 /**
  * AR-C1 native agent loop (synthesis C-1…C-7, C-11).
@@ -65,6 +71,24 @@ export const RESERVED_DEPENDENCY_ARGS = [
   "signal",
   "abortSignal",
 ] as const;
+
+/** Attempt key shared by `beforeAttempt` and `afterAttempt` (provider + model + credential + index). */
+function attemptKeyOf(entry: {
+  providerId: string;
+  modelId: string;
+  credentialId: string;
+  attempt: number;
+}): string {
+  return `${entry.providerId}:${entry.modelId}:${entry.credentialId}:${entry.attempt}`;
+}
+
+function parseModelReference(value: unknown): ModelReference | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.providerId !== "string" || !record.providerId.trim()) return null;
+  if (typeof record.modelId !== "string" || !record.modelId.trim()) return null;
+  return { providerId: record.providerId.trim(), modelId: record.modelId.trim() };
+}
 
 export const LOOP_TOOL_EFFECTS = ["read", "propose", "apply"] as const;
 export type LoopToolEffect = (typeof LOOP_TOOL_EFFECTS)[number];
@@ -270,8 +294,20 @@ export interface AgentLoopOptions {
   system?: string;
   history?: readonly CanonicalMessage[];
   prompt: string;
-  modelSpec?: string;
-  fallbackSpecs?: readonly string[];
+  /** Structured model reference resolved before the loop; required for a real gateway call. */
+  model: ModelReference;
+  /** Ordered fallback models tried by the gateway after the primary exhausts retryable attempts. */
+  fallbackModels?: readonly ModelReference[];
+  /** Explicit BYOK credential choice; absent lets the gateway use the ordered policy candidates. */
+  credentialId?: string;
+  /**
+   * Selection context pinned at run start and forwarded to the gateway's call-time credential
+   * re-resolution (review S4): the funding path, user, agent type and channel must be the SAME as
+   * the selection that produced `model`, so the call cannot silently switch payer/policy scope.
+   */
+  funding?: ModelCallInput["funding"];
+  userId?: ModelCallInput["userId"];
+  channel?: ModelCallInput["channel"];
   providerOptions?: Record<string, Record<string, unknown>>;
   maxSteps: number;
   maxToolCalls: number;
@@ -578,7 +614,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     ...(options.resumedToolCalls?.length ? {} : { prompt: options.prompt }),
     ...(options.history ? { history: options.history } : {}),
   });
-  let currentModelSpec = options.modelSpec;
+  let currentModel: ModelReference = options.model;
   let currentProviderOptions = options.providerOptions;
   let stepsUsed = 0;
   let iterations = 0;
@@ -779,8 +815,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             idempotencyKey,
             tokens: reserveTokensPerAttempt,
             costMicros: 0,
-            provider: context.provider,
-            model: context.model,
+            provider: context.providerId,
+            model: context.modelId,
             ref: `execution:${executionId}:iteration:${activeIteration}:attempt:${context.attempt}`,
           });
         } catch (cause) {
@@ -817,14 +853,14 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
                 step: activeStep,
                 attempt: context.attempt,
                 maxAttempts: context.maxAttempts,
-                provider: context.provider,
-                model: context.model,
+                provider: context.providerId,
+                model: context.modelId,
                 ...(activePromptHash ? { promptHash: activePromptHash } : {}),
               })
           : undefined,
         "agent.native.loop#model-span-start",
       );
-      pendingAttempts.set(`${context.spec}:${context.attempt}`, {
+      pendingAttempts.set(attemptKeyOf(context), {
         ...(reservationId ? { reservationId } : {}),
         ...(reservedTokens !== undefined ? { reservedTokens } : {}),
         ...(span ? { span } : {}),
@@ -833,7 +869,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
 
     async afterAttempt(outcome) {
       attempts.push(outcome);
-      const key = `${outcome.spec}:${outcome.attempt}`;
+      const key = attemptKeyOf(outcome);
       const pending = pendingAttempts.get(key);
       pendingAttempts.delete(key);
       const knownUsage = hasKnownChargeableUsage(outcome.usage);
@@ -872,8 +908,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             reservationId: pending.reservationId,
             tokens: tokensToCharge,
             costMicros: 0,
-            provider: outcome.provider,
-            model: outcome.model,
+            provider: outcome.providerId,
+            model: outcome.modelId,
             ref: `iteration:${activeIteration}:attempt:${outcome.attempt}:${outcome.status}`,
           });
           if (!settled.ok) {
@@ -932,8 +968,13 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     try {
       return await options.gateway.generate({
         orgId: options.orgId,
-        ...(currentModelSpec ? { modelSpec: currentModelSpec } : {}),
-        ...(options.fallbackSpecs ? { fallbackSpecs: options.fallbackSpecs } : {}),
+        model: currentModel,
+        ...(options.fallbackModels ? { fallbackModels: options.fallbackModels } : {}),
+        ...(options.credentialId ? { credentialId: options.credentialId } : {}),
+        ...(options.funding ? { funding: options.funding } : {}),
+        ...(options.userId ? { userId: options.userId } : {}),
+        ...(options.agentType ? { agentType: options.agentType } : {}),
+        ...(options.channel ? { channel: options.channel } : {}),
         messages: cloneTranscript(transcript),
         tools: offeredDescriptors,
         ...(options.maxOutputTokens !== undefined
@@ -1555,11 +1596,12 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
                   }
                   transcript = cloneTranscript(replacement.messages);
                 }
-                if ("modelSpec" in replacement) {
-                  if (typeof replacement.modelSpec !== "string" || !replacement.modelSpec.trim()) {
-                    throw recordHookFailure("before-model", "replacement modelSpec is malformed");
+                if ("model" in replacement) {
+                  const model = parseModelReference(replacement.model);
+                  if (!model) {
+                    throw recordHookFailure("before-model", "replacement model is malformed");
                   }
-                  currentModelSpec = replacement.modelSpec;
+                  currentModel = model;
                 }
                 if ("providerOptions" in replacement) {
                   const optionsValue = parsePlainObject(replacement.providerOptions);

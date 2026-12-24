@@ -13,6 +13,7 @@ import * as externalConnectionsSchema from "./domains/external-connections/schem
 import * as flagsSchema from "./domains/flags/schema";
 import * as formsSchema from "./domains/forms/schema";
 import * as providerEventSchema from "./domains/integrations/provider-event-schema";
+import * as llmSchema from "./domains/llm/schema";
 import * as notificationsSchema from "./domains/notifications/schema";
 import * as previewSchema from "./domains/preview/schema";
 import * as releaseSchema from "./domains/release/schema";
@@ -44,6 +45,7 @@ export function createDatabase(connectionString: string, maxConnections = 10) {
       ...flagsSchema,
       ...formsSchema,
       ...agentSchema,
+      ...llmSchema,
       ...aiPipelineSchema,
       ...audienceSchema,
       ...notificationsSchema,

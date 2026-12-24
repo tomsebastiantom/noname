@@ -102,8 +102,9 @@ function makeJob() {
 function wire(input: {
   execute?: () => Promise<{ output: Record<string, unknown>; model: string; tokens: number }>;
   runtime?: Partial<Pick<TenantRuntimeLimiter, "resolveLimits" | "acquire">>;
-  configuredModels?: { primary: string; fallbacks?: string[] };
   initial?: Partial<AgentTaskDTO>;
+  /** Legacy/unknown deps passed through: regression pins for removed env/model gating. */
+  extraDeps?: Record<string, unknown>;
 }) {
   const storage = memoryStorage(taskRow(input.initial));
   const release = vi.fn(async () => {});
@@ -144,7 +145,7 @@ function wire(input: {
       killSwitch: { check: vi.fn(async () => null), auditBlocked: vi.fn(async () => {}) },
       drafts: { create: vi.fn(async () => ({ id: "draft-1" })) } as never,
       runtime: runtime as never,
-      ...(input.configuredModels ? { configuredModels: input.configuredModels } : {}),
+      ...(input.extraDeps ?? {}),
     },
   );
   return { storage, release, acquire, runtime };
@@ -215,12 +216,16 @@ describe("AR-F1 agent worker permit / deny / release", () => {
     }
   });
 
-  it("pins the configured primary model's provider in the limiter scope", async () => {
-    const { acquire } = wire({
-      configuredModels: { primary: "openai/gpt-4o-mini", fallbacks: [] },
-    });
+  it("ignores legacy configuredModels provider pinning in the limiter scope (the env model gate is deleted; the llm gate is L3)", async () => {
+    // Regression pin against the pre-RFC worker (`origin/main`): it read `configuredModels` and pinned
+    // `provider: providerOfModelSpec(primary)` on the acquire call. The gate was already deleted by L1
+    // in `12170d04`, so this test passes on both `12170d04` and HEAD by design; it fails only on the
+    // pre-RFC worker tree and guards against reintroducing the legacy dep.
+    const { acquire } = wire({ extraDeps: { configuredModels: { primary: "openai/gpt-x" } } });
     await processor?.(makeJob(), "token-1");
-    expect(acquire).toHaveBeenCalledWith(expect.objectContaining({ provider: "openai" }));
+    const acquired = acquire.mock.calls[0]?.[0] as Record<string, unknown> | undefined;
+    expect(acquired).toBeDefined();
+    expect(acquired).not.toHaveProperty("provider");
   });
 
   it("delays a job when the limiter is unavailable (fail closed, no spin)", async () => {
@@ -234,23 +239,6 @@ describe("AR-F1 agent worker permit / deny / release", () => {
     await expect(processor?.(job, "token-1")).rejects.toBeInstanceOf(DelayedError);
     expect(job.moveToDelayed).toHaveBeenCalledTimes(1);
     expect(storage.claimPending).not.toHaveBeenCalled();
-  });
-
-  it("refuses a model the tenant policy does not allow before acquiring or claiming", async () => {
-    const resolveLimits = vi.fn(async () => ({
-      org: POLICY,
-      scope: { ...POLICY, allowedModels: ["openai/gpt-4o-mini"] },
-    }));
-    const { storage, acquire, release } = wire({
-      runtime: { resolveLimits } as never,
-      configuredModels: { primary: "anthropic/claude-3", fallbacks: [] },
-    });
-    await processor?.(makeJob(), "token-1");
-    expect(acquire).not.toHaveBeenCalled();
-    expect(release).not.toHaveBeenCalled();
-    expect(storage.claimPending).not.toHaveBeenCalled();
-    expect(storage.row.status).toBe("failed");
-    expect(storage.row.error).toMatch(/does not allow model anthropic\/claude-3/);
   });
 
   it("releases the lease when the executor fails", async () => {

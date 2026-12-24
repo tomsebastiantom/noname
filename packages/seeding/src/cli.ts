@@ -2,23 +2,49 @@ import "dotenv/config";
 import { createSeedRunLedger, describePreviousRun } from "../../server/src/domains/seed/run-ledger";
 import { createDatabase } from "../../server/src/drizzle";
 import { resolveSeedIdentity } from "./identity";
-import { createSeedContext, runSeedProfile } from "./index";
+import { createSeedContext, runSeedProfile, type SeedContext } from "./index";
 import { runCommerceSeed } from "./profiles/commerce/index";
 import { runPlatformSeed } from "./profiles/platform/index";
+import { seedLlmRecordsFromEnv } from "./profiles/platform/llm-seed";
 
 const profile = process.argv[2] ?? "platform";
 const identity = resolveSeedIdentity();
 const apiBase = identity.apiBase;
 const storeSlug = identity.storeSlug;
 
+/**
+ * LLM catalogue seed (LLM RFC plan v3 §L1): providers, manual model ids and the platform policy —
+ * no credentials/keys. It talks to Postgres directly (`DATABASE_URL`), so a remote-only seed skips
+ * it with a warning instead of failing the whole run.
+ */
+async function runLlmSeed(context: SeedContext): Promise<void> {
+  const summary = await seedLlmRecordsFromEnv();
+  if (!summary) {
+    context.logger.log(
+      "warn",
+      "llm seed skipped (DATABASE_URL not set): platform LLM catalogue not seeded",
+    );
+    return;
+  }
+  context.logger.log(
+    "info",
+    `llm seed: providers created=${summary.providers.created} existing=${summary.providers.existing}, ` +
+      `models created=${summary.models.created} existing=${summary.models.existing}, policy=${summary.policy}`,
+  );
+}
+
 const steps =
   profile === "platform"
-    ? [{ id: "platform", run: runPlatformSeed }]
+    ? [
+        { id: "platform", run: runPlatformSeed },
+        { id: "llm", dependsOn: ["platform"], run: runLlmSeed },
+      ]
     : profile === "commerce"
       ? [{ id: "commerce", run: runCommerceSeed }]
       : profile === "full"
         ? [
             { id: "platform", run: runPlatformSeed },
+            { id: "llm", dependsOn: ["platform"], run: runLlmSeed },
             { id: "commerce", dependsOn: ["platform"], run: runCommerceSeed },
           ]
         : null;

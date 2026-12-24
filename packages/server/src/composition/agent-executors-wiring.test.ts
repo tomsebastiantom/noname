@@ -29,10 +29,18 @@ describe("AR-C1/AR-C2 executor composition wiring", () => {
       })),
       spendSince: vi.fn(async () => 0),
     };
+    const llm = {
+      credentialResolver: { resolve: async () => ({ ok: true as const, credentials: [] }) },
+      resolveRunSelection: async () => ({
+        model: { providerId: "prov-1", modelId: "model-1" },
+        credentialId: null,
+        funding: "platform" as const,
+      }),
+    };
     createAgentExecutorsForServer({
       db: {} as never,
       taskStorage: {} as never,
-      secrets: {} as never,
+      llm,
       toolDeps: {} as never,
       budget,
       env: {},

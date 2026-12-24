@@ -45,6 +45,14 @@ export const agentTasks = pgTable(
     error: text("error"),
     model: text("model"),
     /**
+     * LLM attribution (RFC-LLM-PROVIDER-KEYS-MODELS-AND-LIMITS §5.4, migration 0024): which provider row,
+     * credential and funding source paid for this run. `model` stays the model id; the three columns are
+     * filled by the run path (L3) and null on rows that predate the columns or never called a model.
+     */
+    providerId: uuid("provider_id"),
+    credentialId: uuid("credential_id"),
+    funding: text("funding"),
+    /**
      * When the current run last reported progress (SRV-EX-01).
      *
      * Set when the task starts running, and refreshed by the worker; a `running` row whose heartbeat is older than the reclaim window is a run nobody is working on.
@@ -110,6 +118,11 @@ export const agentTasks = pgTable(
     check(
       "agent_tasks_kill_switch_check",
       sql`${t.killSwitch} IS NULL OR ${t.killSwitch} IN ('tenant', 'agent')`,
+    ),
+    // Funding is the LLM payer (platform or the org's own key); a typo would mis-attribute spend.
+    check(
+      "agent_tasks_funding_check",
+      sql`${t.funding} IS NULL OR ${t.funding} IN ('platform', 'tenant')`,
     ),
   ],
 );

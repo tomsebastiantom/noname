@@ -17,7 +17,7 @@ import { createAIPipeline } from "./service";
 
 function pipelineWith(provider: LLMProvider) {
   return createAIPipeline({
-    secrets: { resolveLLMProvider: async () => provider },
+    resolveProvider: async () => provider,
   });
 }
 

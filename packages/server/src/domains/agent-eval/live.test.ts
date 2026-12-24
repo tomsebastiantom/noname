@@ -4,13 +4,16 @@ import {
   type ModelGateway,
   ModelGatewayError,
   type ModelOutput,
-} from "../agent/native/types";
-import { normalizeProviderUsage } from "../agent/native/usage";
+  type ModelReference,
+  normalizeProviderUsage,
+} from "../llm";
 import { FIRST_SLICE_SUITE } from "./corpus/first-slice";
 import { createFixtureTenantRuntime } from "./fixture/runtime";
 import { createLiveEval } from "./live";
 import type { NativeEvalTelemetry } from "./native-driver";
 import { runAgentEvalSuite } from "./runner";
+
+const LIVE_MODEL: ModelReference = { providerId: "prov-openai", modelId: "live-test" };
 
 function gatewayReturningText(
   text = "done",
@@ -25,9 +28,11 @@ function gatewayReturningText(
       await request.lifecycle?.beforeAttempt?.({
         attempt: 1,
         maxAttempts: 1,
-        provider: "openai",
-        model: "live-test",
-        spec: "openai/live-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "live-test",
+        credentialId: "cred-live",
+        funding: "tenant" as const,
         startedAt,
       });
       const usage = normalizeProviderUsage(
@@ -37,9 +42,11 @@ function gatewayReturningText(
           : {},
       );
       const outcome = {
-        provider: "openai" as const,
-        model: "live-test",
-        spec: "openai/live-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "live-test",
+        credentialId: "cred-live",
+        funding: "tenant" as const,
         attempt: 1,
         status: "ok" as const,
         reachedModel: true,
@@ -53,9 +60,11 @@ function gatewayReturningText(
         attempt: index + 1,
       }));
       return {
-        provider: "openai",
-        model: "live-test",
-        spec: "openai/live-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "live-test",
+        credentialId: "cred-live",
+        funding: "tenant" as const,
         message: { role: "assistant", content: [{ type: "text", text }] },
         finishReason: "stop",
         usage,
@@ -66,52 +75,79 @@ function gatewayReturningText(
 }
 
 describe("AR-C2 live agent-eval adapter", () => {
-  it("is unavailable without a provider credential and never falls back to a fixture", () => {
-    const adapter = createLiveEval({ env: {} });
-    expect(adapter.availability()).toEqual({
-      available: false,
-      reason: "no credential is configured for openai",
-    });
+  it("is unavailable without an injected gateway + model and never falls back to env or a fixture", () => {
+    const savedOpenAi = process.env.OPENAI_API_KEY;
+    const savedPlanner = process.env.AGENT_PLANNER_MODEL;
+    process.env.OPENAI_API_KEY = "sk-env-should-not-be-read";
+    process.env.AGENT_PLANNER_MODEL = "openai/gpt-4o-mini";
+    try {
+      const adapter = createLiveEval({});
+      expect(adapter.availability()).toMatchObject({ available: false });
+      expect(adapter.availability().reason).toContain("injected model gateway");
+      expect(adapter.model).toBeUndefined();
+      expect(() => adapter.createDriver()).toThrow(
+        expect.objectContaining({ code: "AGENT_EVAL_LIVE_UNAVAILABLE" }),
+      );
+    } finally {
+      if (savedOpenAi === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = savedOpenAi;
+      if (savedPlanner === undefined) delete process.env.AGENT_PLANNER_MODEL;
+      else process.env.AGENT_PLANNER_MODEL = savedPlanner;
+    }
+  });
+
+  it("is unavailable with a gateway but no structured model reference", () => {
+    const adapter = createLiveEval({ gateway: gatewayReturningText() });
+    expect(adapter.availability()).toMatchObject({ available: false });
+    expect(adapter.availability().reason).toContain("structured model reference");
     expect(() => adapter.createDriver()).toThrow(
       expect.objectContaining({ code: "AGENT_EVAL_LIVE_UNAVAILABLE" }),
     );
   });
 
-  it("selects the configured provider/model and is available with a credential", () => {
-    const adapter = createLiveEval({
-      env: {
-        OPENAI_API_KEY: "sk-test",
-        AGENT_PLANNER_MODEL: "anthropic/claude-test",
-        ANTHROPIC_API_KEY: "ak",
-      },
-    });
-    expect(adapter.modelSpec).toBe("anthropic/claude-test");
+  it("is available with an injected gateway and structured model reference", () => {
+    const adapter = createLiveEval({ gateway: gatewayReturningText(), model: LIVE_MODEL });
+    expect(adapter.model).toEqual(LIVE_MODEL);
     expect(adapter.availability()).toEqual({ available: true, reason: null });
     expect(adapter.createDriver().mode).toBe("live");
   });
 
-  it("reads only AGENT_PLANNER_MODEL and ignores removed model env aliases", () => {
-    const removedLegacyEnv = ["MAS", "TRA_PLANNER_MODEL"].join("");
+  it("is available with an injected gateway + selection resolver and pins its context on the gateway call", async () => {
+    const gateway = gatewayReturningText();
     const adapter = createLiveEval({
-      env: {
-        OPENAI_API_KEY: "sk-test",
-        AGENT_NATIVE_MODEL: "anthropic/claude-old",
-        [removedLegacyEnv]: "anthropic/claude-older",
-      },
+      gateway,
+      resolveRunSelection: async (input) => ({
+        model: LIVE_MODEL,
+        funding: "platform",
+        userId: input.userId ?? null,
+        agentType: input.agentType,
+        channel: "agent_eval",
+      }),
     });
-    expect(adapter.modelSpec).toBe("openai/gpt-4o-mini");
-  });
-
-  it("reports an invalid model configuration instead of throwing from availability", () => {
-    const adapter = createLiveEval({
-      env: { OPENAI_API_KEY: "sk-test" },
-      modelSpec: "not-a-provider/model",
+    expect(adapter.availability()).toEqual({ available: true, reason: null });
+    expect(adapter.createDriver().mode).toBe("live");
+    const tenant = FIRST_SLICE_SUITE.tenants[0]!;
+    const caseDefinition = FIRST_SLICE_SUITE.cases.find(
+      (entry) => entry.id === "site-builder.golden",
+    )!;
+    const runtime = createFixtureTenantRuntime(tenant);
+    const observation = await adapter.createDriver().execute({
+      caseId: caseDefinition.id,
+      agentType: caseDefinition.agentType,
+      prompt: caseDefinition.prompt,
+      input: caseDefinition.input ?? {},
+      fixture: caseDefinition.fixture,
+      tenant,
+      runtime,
     });
-    expect(adapter.availability().available).toBe(false);
-    expect(adapter.availability().reason).toContain("model configuration is invalid");
-    expect(() => adapter.createDriver()).toThrow(
-      expect.objectContaining({ code: "AGENT_EVAL_LIVE_UNAVAILABLE" }),
-    );
+    expect(observation.stopReason).toBe("completed");
+    expect(gateway.requests).toHaveLength(1);
+    expect(gateway.requests[0]).toMatchObject({
+      model: LIVE_MODEL,
+      funding: "platform",
+      channel: "agent_eval",
+      agentType: caseDefinition.agentType,
+    });
   });
 
   it("drives the real native executor with the injected gateway and reports telemetry", async () => {
@@ -123,8 +159,7 @@ describe("AR-C2 live agent-eval adapter", () => {
     const telemetry: NativeEvalTelemetry[] = [];
     const gateway = gatewayReturningText();
     const adapter = createLiveEval({
-      env: {},
-      modelSpec: "openai/live-test",
+      model: LIVE_MODEL,
       gateway,
       telemetry: (entry) => telemetry.push(entry),
     });
@@ -149,9 +184,46 @@ describe("AR-C2 live agent-eval adapter", () => {
       caseId: caseDefinition.id,
       mode: "live",
       model: "live-test",
-      provider: "openai",
+      provider: "prov-openai",
       attempts: 1,
       requests: 1,
+    });
+  });
+
+  it("forwards the static-seam selection context (funding/credential/user/channel) to the gateway call", async () => {
+    const tenant = FIRST_SLICE_SUITE.tenants[0]!;
+    const caseDefinition = FIRST_SLICE_SUITE.cases.find(
+      (entry) => entry.id === "site-builder.golden",
+    )!;
+    const runtime = createFixtureTenantRuntime(tenant);
+    const gateway = gatewayReturningText();
+    const driver = createLiveEval({
+      model: LIVE_MODEL,
+      gateway,
+      funding: "platform",
+      credentialId: "cred-live",
+      userId: "user-1",
+      channel: "agent_eval",
+    }).createDriver();
+    const observation = await driver.execute({
+      caseId: caseDefinition.id,
+      agentType: caseDefinition.agentType,
+      prompt: caseDefinition.prompt,
+      input: caseDefinition.input ?? {},
+      fixture: caseDefinition.fixture,
+      tenant,
+      runtime,
+    });
+    expect(observation.stopReason).toBe("completed");
+    expect(gateway.requests).toHaveLength(1);
+    // The static `model` seam is no longer funding-agnostic: callers pass the pinned context, and the
+    // production CLI path uses the selection resolver instead (round 2 P2-J).
+    expect(gateway.requests[0]).toMatchObject({
+      model: LIVE_MODEL,
+      funding: "platform",
+      credentialId: "cred-live",
+      userId: "user-1",
+      channel: "agent_eval",
     });
   });
 
@@ -175,7 +247,7 @@ describe("AR-C2 live agent-eval adapter", () => {
       (entry) => entry.id === "site-builder.golden",
     )!;
     const runtime = createFixtureTenantRuntime(tenant);
-    const driver = createLiveEval({ env: {}, gateway }).createDriver();
+    const driver = createLiveEval({ gateway, model: LIVE_MODEL }).createDriver();
     await expect(
       driver.execute({
         caseId: caseDefinition.id,
@@ -197,7 +269,7 @@ describe("AR-C2 live agent-eval adapter", () => {
     const runtime = createFixtureTenantRuntime(tenant);
     const telemetry: NativeEvalTelemetry[] = [];
     const driver = createLiveEval({
-      env: {},
+      model: LIVE_MODEL,
       gateway: gatewayReturningText(),
       telemetry: (entry) => telemetry.push(entry),
     }).createDriver();
@@ -232,7 +304,7 @@ describe("AR-C2 live agent-eval adapter", () => {
     const runtime = createFixtureTenantRuntime(tenant);
     const telemetry: NativeEvalTelemetry[] = [];
     const driver = createLiveEval({
-      env: {},
+      model: LIVE_MODEL,
       gateway: gatewayReturningText("done", { attempts: 3, costMicros: 42 }),
       telemetry: (entry) => telemetry.push(entry),
     }).createDriver();
@@ -258,7 +330,7 @@ describe("AR-C2 live agent-eval adapter", () => {
     const runtime = createFixtureTenantRuntime(tenant);
     const telemetry: NativeEvalTelemetry[] = [];
     const driver = createLiveEval({
-      env: {},
+      model: LIVE_MODEL,
       gateway: gatewayReturningText(),
       telemetry: (entry) => telemetry.push(entry),
     }).createDriver();
@@ -300,7 +372,7 @@ describe("AR-C2 live agent-eval adapter", () => {
       },
     };
     const driver = createLiveEval({
-      env: {},
+      model: LIVE_MODEL,
       gateway,
       telemetry: (entry) => telemetry.push(entry),
     }).createDriver();

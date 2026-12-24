@@ -1,6 +1,8 @@
 import { PERMISSIONS } from "@noname/auth";
 import { describe, expect, it, vi } from "vitest";
 import { AgentGenerationInvalidError } from "../../ai-generation/errors";
+import { createModelGateway } from "../../llm";
+import { normalizeProviderUsage } from "../../llm/runtime";
 import { createTraceStore, type TraceObservation } from "../../traces";
 import { argsHashOf } from "../approval-call";
 import type { AgentApprovalItemDTO, ApprovalResumeClaim } from "../ports";
@@ -9,7 +11,6 @@ import {
   type NativeAgentExecutorDeps,
   resolveNativeRunTraceContext,
 } from "./executor";
-import { createModelGateway } from "./gateway";
 import {
   type ModelCallInput,
   type ModelGateway,
@@ -17,7 +18,6 @@ import {
   type ModelOutput,
   ModelTransportError,
 } from "./types";
-import { normalizeProviderUsage } from "./usage";
 
 function gatewayReturning(
   text: string,
@@ -34,9 +34,11 @@ function gatewayReturning(
       await request.lifecycle?.beforeAttempt?.({
         attempt: 1,
         maxAttempts: 1,
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         startedAt,
       });
       const normalized = normalizeProviderUsage({
@@ -45,9 +47,11 @@ function gatewayReturning(
         totalTokens: usage.total,
       });
       const outcome = {
-        provider: "openai" as const,
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         attempt: 1,
         status: "ok" as const,
         usage: normalized,
@@ -56,9 +60,11 @@ function gatewayReturning(
       };
       await request.lifecycle?.afterAttempt?.(outcome);
       return {
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         message: { role: "assistant", content: [{ type: "text", text }] },
         finishReason: "stop",
         usage: normalized,
@@ -86,9 +92,11 @@ function gatewayScript(
       await request.lifecycle?.beforeAttempt?.({
         attempt: 1,
         maxAttempts: 1,
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         startedAt,
       });
       const normalized = normalizeProviderUsage({
@@ -97,9 +105,11 @@ function gatewayScript(
         totalTokens: 2,
       });
       const outcome = {
-        provider: "openai" as const,
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         attempt: 1,
         status: "ok" as const,
         usage: normalized,
@@ -118,9 +128,11 @@ function gatewayScript(
         });
       }
       return {
-        provider: "openai",
-        model: "gpt-test",
-        spec: "openai/gpt-test",
+        providerId: "prov-openai",
+        providerKind: "openai_compatible" as const,
+        modelId: "gpt-test",
+        credentialId: "cred-1",
+        funding: "platform" as const,
         message: { role: "assistant", content },
         finishReason: outcome.finishReason,
         usage: normalized,
@@ -164,7 +176,6 @@ function resumeClaim(
 
 function deps(overrides: Partial<NativeAgentExecutorDeps> = {}): NativeAgentExecutorDeps {
   return {
-    secrets: {},
     authorization: {},
     documents: {},
     analytics: {},
@@ -175,7 +186,7 @@ function deps(overrides: Partial<NativeAgentExecutorDeps> = {}): NativeAgentExec
     runtime: {},
     layoutCollabRooms: {},
     gateway: gatewayReturning("done"),
-    modelSpec: "openai/gpt-test",
+    model: { providerId: "prov-openai", modelId: "gpt-test" },
     ...overrides,
   } as unknown as NativeAgentExecutorDeps;
 }
@@ -285,7 +296,7 @@ describe("AR-C1 native executor", () => {
       stopCause: "model_finished",
       steps: [],
     });
-    expect(result.model).toBe("openai/gpt-test");
+    expect(result.model).toBe("gpt-test");
     expect(result.tokens).toBe(7);
     expect(gateway.requests).toHaveLength(1);
   });
@@ -1046,9 +1057,11 @@ describe("AR-C1 native executor", () => {
         await request.lifecycle?.beforeAttempt?.({
           attempt: 1,
           maxAttempts: 1,
-          provider: "openai",
-          model: "gpt-test",
-          spec: "openai/gpt-test",
+          providerId: "prov-openai",
+          providerKind: "openai_compatible" as const,
+          modelId: "gpt-test",
+          credentialId: "cred-1",
+          funding: "platform" as const,
           startedAt: Date.now(),
         });
         throw new Error("must not reach provider");
@@ -1123,18 +1136,41 @@ describe("AR-C1 native executor", () => {
     );
   });
 
-  it("attributes a fallback model success to the successful attempt, not the primary spec", async () => {
+  it("attributes a fallback model success to the successful attempt, not the primary model", async () => {
+    const primary = { providerId: "prov-openai", modelId: "gpt-primary" };
+    const fallback = { providerId: "prov-anthropic", modelId: "claude-fallback" };
     let calls = 0;
     const gateway = createModelGateway({
-      allowedModels: ["openai/gpt-primary", "anthropic/claude-fallback"],
-      defaultModel: "openai/gpt-primary",
       retry: { maxAttempts: 1, baseDelayMs: 1 },
       sleep: async () => undefined,
-      resolveCredential: async () => ({ apiKey: "test-key" }),
+      resolveCredentials: {
+        resolve: async ({ model }) => ({
+          ok: true,
+          credentials: [
+            model.providerId === "prov-openai"
+              ? {
+                  credentialId: "cred-openai",
+                  providerId: "prov-openai",
+                  providerKind: "openai_compatible" as const,
+                  baseUrl: "https://api.openai.com/v1",
+                  funding: "platform" as const,
+                  apiKey: "key-openai",
+                }
+              : {
+                  credentialId: "cred-anthropic",
+                  providerId: "prov-anthropic",
+                  providerKind: "anthropic" as const,
+                  baseUrl: null,
+                  funding: "platform" as const,
+                  apiKey: "key-anthropic",
+                },
+          ],
+        }),
+      },
       transport: {
         async generate(request) {
           calls += 1;
-          if (request.provider === "openai") {
+          if (request.providerKind === "openai_compatible") {
             throw new ModelTransportError("primary down", {
               type: "provider_error",
               message: "500",
@@ -1152,14 +1188,108 @@ describe("AR-C1 native executor", () => {
     const executor = createNativeAgentExecutor(
       deps({
         gateway,
-        modelSpec: "openai/gpt-primary",
-        fallbackModelSpecs: ["anthropic/claude-fallback"],
+        resolveRunSelection: async () => ({
+          model: primary,
+          fallbackModels: [fallback],
+          credentialId: null,
+          funding: "platform",
+        }),
       }),
     );
     const result = await executor.execute("org-1", "orchestrate", "build it", runInput());
     expect(calls).toBe(2);
-    expect(result.model).toBe("anthropic/claude-fallback");
+    expect(result.model).toBe("claude-fallback");
     expect(result.output.summary).toBe("from fallback");
+  });
+
+  it("forwards requested model/credential and userId to selection and pins funding/context on the model call (S4)", async () => {
+    const gateway = gatewayReturning("done");
+    let captured: Record<string, unknown> | undefined;
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        resolveRunSelection: async (input) => {
+          captured = input as unknown as Record<string, unknown>;
+          return {
+            model: { providerId: "prov-openai", modelId: "gpt-a" },
+            funding: "platform",
+            userId: input.userId ?? null,
+            agentType: input.agentType,
+            channel: "worker",
+          };
+        },
+      }),
+    );
+    const result = await executor.execute(
+      "org-1",
+      "orchestrate",
+      "build it",
+      runInput({
+        model: { providerId: "prov-anthropic", modelId: "claude-x" },
+        credentialId: "cred-explicit",
+      }),
+    );
+    expect(result.output).toMatchObject({ stoppedReason: "completed" });
+    expect(captured).toMatchObject({
+      orgId: "org-1",
+      agentType: "site_builder",
+      userId: "user-1",
+      requestedModel: { providerId: "prov-anthropic", modelId: "claude-x" },
+      requestedCredentialId: "cred-explicit",
+    });
+    // Call-time re-resolution in the gateway must receive the pinned selection context, not just model.
+    expect(gateway.requests[0]).toMatchObject({
+      orgId: "org-1",
+      model: { providerId: "prov-openai", modelId: "gpt-a" },
+      funding: "platform",
+      userId: "user-1",
+      agentType: "site_builder",
+      channel: "worker",
+    });
+    expect(gateway.requests[0]?.credentialId).toBeUndefined();
+  });
+
+  it("forwards the static selection context (funding/credential/user/channel) for eval-style callers", async () => {
+    const gateway = gatewayReturning("done");
+    const executor = createNativeAgentExecutor(
+      deps({
+        gateway,
+        model: { providerId: "prov-openai", modelId: "gpt-a" },
+        funding: "platform",
+        credentialId: "cred-explicit",
+        userId: "user-9",
+        channel: "agent_eval",
+      }),
+    );
+    await executor.execute("org-1", "orchestrate", "build it", runInput());
+    expect(gateway.requests[0]).toMatchObject({
+      model: { providerId: "prov-openai", modelId: "gpt-a" },
+      funding: "platform",
+      credentialId: "cred-explicit",
+      userId: "user-9",
+      channel: "agent_eval",
+      agentType: "site_builder",
+    });
+  });
+
+  it("validates a requested model reference and fails typed when no model can be resolved", async () => {
+    const gateway = gatewayReturning("done");
+    const executor = createNativeAgentExecutor(deps({ gateway }));
+    // The legacy string form `provider/model` is rejected; only a structured reference is accepted.
+    await expect(
+      executor.execute("org-1", "orchestrate", "build it", runInput({ model: "openai/gpt-4o" })),
+    ).rejects.toThrow(/structured model reference/);
+    expect(gateway.requests).toHaveLength(0);
+
+    const noModel = createNativeAgentExecutor(
+      deps({ gateway, model: undefined } as unknown as Partial<NativeAgentExecutorDeps>),
+    );
+    await expect(
+      noModel.execute("org-1", "orchestrate", "build it", runInput()),
+    ).rejects.toMatchObject({
+      code: "LLM_NO_DEFAULT_MODEL",
+    });
+    expect(gateway.requests).toHaveLength(0);
   });
 
   it("reports a total-token run over the tenant ceiling as token_ceiling/budget_exhausted", async () => {

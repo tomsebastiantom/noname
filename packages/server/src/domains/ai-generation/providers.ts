@@ -1,8 +1,22 @@
+import {
+  chargeableTokens,
+  type LlmFunding,
+  type ModelGateway,
+  ModelGatewayError,
+  type ModelReference,
+} from "../llm";
 import { AIProviderUnavailableError, ContentParseError } from "./errors";
-import { envOpenAiApiKey, openAiCompatibleBaseUrl, openAiCompatibleModelId } from "./llm-env";
-
-import type { LLMProvider } from "./ports";
+import type { LLMInput, LLMOutput, LLMProvider } from "./ports";
 import { AI_GENERATION_TARGET_REGISTRY, type AIGenerationTarget } from "./targets";
+
+/**
+ * The `ai-generation` adapter over the `llm` domain's model-call runtime (LLM RFC, plan v3 §L1).
+ *
+ * There is no env key, no env base URL and no model constant here: the model/credential selection
+ * comes from `llm` (default chain + effective policy + Vault-backed credentials) and the provider
+ * call goes through the `llm` gateway, which owns retry/transport/attempt accounting. The
+ * `LLMProvider` port stays injectable so tests supply an explicit fake or the explicit mock double.
+ */
 
 /**
  * The provider's system prompt is `req.systemPrompt` when the call supplies one (the `form` target
@@ -13,153 +27,133 @@ function systemPromptFor(req: { systemPrompt?: string; targetType: AIGenerationT
   return req.systemPrompt ?? AI_GENERATION_TARGET_REGISTRY[req.targetType].systemPrompt;
 }
 
+/** The model-call seams the adapter needs from `llm`: a gateway and default-model resolution. */
+export interface LlmGenerationRuntime {
+  gateway: ModelGateway;
+  /**
+   * Resolve the org's default model (and the pinned selection context) through `llm` selection.
+   * The funding path/user/agent-type/channel are forwarded to the gateway so call-time credential
+   * re-resolution uses the same path as selection (review S4).
+   */
+  resolveModel(input: { orgId: string }): Promise<{
+    model: ModelReference;
+    credentialId?: string | null;
+    funding?: LlmFunding;
+    userId?: string | null;
+    agentType?: string | null;
+    channel?: string | null;
+  }>;
+}
+
+function textOf(message: Awaited<ReturnType<ModelGateway["generate"]>>["message"]): string {
+  return message.content
+    .filter(
+      (part): part is Extract<(typeof message.content)[number], { type: "text" }> =>
+        part.type === "text",
+    )
+    .map((part) => part.text)
+    .join("");
+}
+
 /**
- * Reads the HTTP envelope, distinguishing "the provider refused or failed" from "the model answered
- * with something unparseable".
+ * The one place model content becomes a value.
  *
- * Before this, both adapters parsed the body without looking at `response.ok`: a 401/429/5xx body has no
- * `choices`/`content`, so the content defaulted to `"{}"`, the validator refused it, and the pipeline
- * retried a rejected API key — reporting `FORM_GENERATION_INVALID` (422, "your description was bad")
- * after two paid calls instead of `AI_PROVIDER_UNAVAILABLE` (503). A non-JSON body (an HTML error page
- * from a gateway) threw a `SyntaxError`, which the retry logic read as unparseable output.
- *
- * The rule now: the envelope is the provider's, so a non-2xx status or a body that is not JSON is the
- * provider failing (503, no retry). Only `JSON.parse` of the *extracted content* is model output, and
- * that `SyntaxError` is the one the pipeline retries.
+ * The whole message content is parsed first (OpenAI-style JSON output); a content string wrapped in
+ * prose still parses via its first `{...}` block (Anthropic-style output). Anything else is
+ * `ContentParseError` — the only failure the pipeline retries. Provider/transport failures never
+ * reach this function as a parse error: they are classified before parsing. The tokens the provider
+ * already charged for this response travel on the error so the pipeline can charge refused attempts
+ * to the run (AG/AIG review: AIG-01/AIG-02).
  */
-async function callProvider(url: string, init: RequestInit, provider: string): Promise<Response> {
-  try {
-    return await fetch(url, init);
-  } catch (error) {
-    // A transport failure is the provider being unreachable, and it is classified *here* so the
-    // pipeline never has to guess: a blanket catch around the call would turn a storage failure or a
-    // programmer error into the same 503.
-    throw new AIProviderUnavailableError(
-      `the ${provider} LLM provider could not be reached: ${(error as Error).message}`,
-    );
+function parseContent(text: string, providerLabel: string, tokens: number): unknown {
+  const candidates = [text];
+  const match = text.match(/\{[\s\S]*\}/);
+  if (match && match[0] !== text) candidates.push(match[0]);
+  let lastError: unknown;
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch (cause) {
+      lastError = cause;
+    }
   }
+  throw new ContentParseError(
+    `the ${providerLabel} model content is not JSON: ${(lastError as Error).message}`,
+    tokens,
+  );
 }
 
-async function readEnvelope(response: Response, provider: string): Promise<any> {
-  if (!response.ok) {
-    const status = `${response.status}${response.statusText ? ` ${response.statusText}` : ""}`;
-    throw new AIProviderUnavailableError(`the ${provider} LLM provider answered ${status}`);
-  }
-  try {
-    return await response.json();
-  } catch (error) {
-    throw new AIProviderUnavailableError(
-      `the ${provider} LLM provider returned a body that is not JSON: ${(error as Error).message}`,
-    );
-  }
-}
-
-export function createLLMProvider(): LLMProvider {
-  const openaiKey = envOpenAiApiKey();
-  const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim();
-
-  if (openaiKey) return createOpenAIProvider(openaiKey);
-  if (anthropicKey) return createAnthropicProvider(anthropicKey);
-
-  return createMockProvider();
-}
-
-export function createLLMProviderForApiKey(
-  provider: "openai" | "anthropic",
-  apiKey: string,
-): LLMProvider {
-  if (provider === "openai") return createOpenAIProvider(apiKey);
-  return createAnthropicProvider(apiKey);
-}
-
-function createOpenAIProvider(apiKey: string): LLMProvider {
-  const chatUrl = `${openAiCompatibleBaseUrl() ?? "https://api.openai.com/v1"}/chat/completions`;
-  const model = openAiCompatibleModelId();
-
+/**
+ * One `LLMProvider` bound to an org, calling the `llm` gateway. Typed `LlmError`s from selection or
+ * Vault (no default model, model not allowed, credential revoked/expired, Vault unconfigured/
+ * unavailable) propagate as-is so the HTTP layer maps their code; a provider/transport failure is
+ * `AIProviderUnavailableError` (503, never retried); unparseable model content is
+ * `ContentParseError` (the one retryable failure, carrying the tokens already spent).
+ */
+export function createLlmProvider(orgId: string, runtime: LlmGenerationRuntime): LLMProvider {
   return {
     kind: "live",
-    async generate(req) {
-      const response = await callProvider(
-        chatUrl,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: "system", content: systemPromptFor(req) },
-              { role: "user", content: req.prompt },
-            ],
-            max_tokens: req.maxTokens ?? 2000,
-            response_format: { type: "json_object" },
-          }),
-        },
-        "OpenAI",
-      );
-
-      const data = await readEnvelope(response, "OpenAI");
-      const content = data.choices?.[0]?.message?.content ?? "{}";
-      const tokens = data.usage?.total_tokens ?? 0;
-
+    async generate(req: LLMInput): Promise<LLMOutput> {
+      // Typed LLM errors from selection/Vault propagate untouched (the HTTP layer maps their code).
+      const selection = await runtime.resolveModel({ orgId });
+      let output: Awaited<ReturnType<ModelGateway["generate"]>>;
+      try {
+        output = await runtime.gateway.generate({
+          orgId,
+          model: selection.model,
+          ...(selection.credentialId ? { credentialId: selection.credentialId } : {}),
+          ...(selection.funding ? { funding: selection.funding } : {}),
+          ...(selection.userId ? { userId: selection.userId } : {}),
+          ...(selection.agentType ? { agentType: selection.agentType } : {}),
+          ...(selection.channel ? { channel: selection.channel } : {}),
+          messages: [
+            {
+              role: "system",
+              content: [{ type: "text", text: systemPromptFor(req) }],
+            },
+            { role: "user", content: [{ type: "text", text: req.prompt }] },
+          ],
+          tools: [],
+          // Preserve the legacy 2000-token default; the AI SDK would otherwise pick the provider's
+          // own default, which differs between OpenAI and Anthropic.
+          maxOutputTokens: req.maxTokens ?? 2000,
+        });
+      } catch (cause) {
+        if (cause instanceof ModelGatewayError) {
+          throw new AIProviderUnavailableError(
+            `the LLM provider request failed: ${cause.info.message}`,
+          );
+        }
+        // Typed LLM errors (and anything else classified) propagate untouched.
+        throw cause;
+      }
+      const text = textOf(output.message);
+      const tokens = chargeableTokens(output.usage);
       return {
-        // The only retryable failure: malformed *content* is model output; the envelope above is not.
-        response: parseContent(content, "OpenAI", tokens),
-        model: data.model ?? model,
+        response: parseContent(text, output.providerKind, tokens),
+        model: output.modelId,
         tokens,
       };
     },
   };
 }
 
-function createAnthropicProvider(apiKey: string): LLMProvider {
-  return {
-    kind: "live",
-    async generate(req) {
-      const response = await callProvider(
-        "https://api.anthropic.com/v1/messages",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-api-key": apiKey,
-            "anthropic-version": "2023-06-01",
-          },
-          body: JSON.stringify({
-            model: "claude-sonnet-4-20250514",
-            max_tokens: req.maxTokens ?? 2000,
-            system: systemPromptFor(req),
-            messages: [{ role: "user", content: `${req.prompt}\n\nRespond with valid JSON only.` }],
-          }),
-        },
-        "Anthropic",
-      );
-
-      const data = await readEnvelope(response, "Anthropic");
-      const content = data.content?.[0]?.text ?? "{}";
-      const tokens = (data.usage?.input_tokens ?? 0) + (data.usage?.output_tokens ?? 0);
-
-      return {
-        response: parseContent(extractJson(content), "Anthropic", tokens),
-        model: data.model ?? "claude-sonnet-4-20250514",
-        tokens,
-      };
-    },
-  };
+/** Per-org provider resolver over the same `llm` runtime. */
+export function createLlmGenerationResolver(
+  runtime: LlmGenerationRuntime,
+): (orgId: string) => Promise<LLMProvider> {
+  return async (orgId) => createLlmProvider(orgId, runtime);
 }
 
 /**
  * The no-credentials double: a deterministic sample per target, named as the mock in every result it produces.
  *
- * Exported for tests that need the pipeline to run on the double regardless of the host's credentials — the
- * alternative is a copy of this generator, which is exactly the drift `targets.ts` exists to prevent.
+ * An explicit test/fixture double only — runtime never selects it (the LLM RFC removed the env/mock
+ * fallback; a missing credential is a typed LLM error). Exported for tests that need the pipeline to
+ * run on the double regardless of configured credentials.
  */
 export function createMockProvider(): LLMProvider {
   return {
-    // The one provider that may claim the degraded mode: no credentials are configured, so the answer
-    // is a sample and the result says so (`mode: "mock"`).
     kind: "mock",
     async generate(req) {
       return {
@@ -169,27 +163,4 @@ export function createMockProvider(): LLMProvider {
       };
     },
   };
-}
-
-/**
- * The one place model content becomes a value.
- *
- * Every other JSON parse in this module reads the HTTP envelope (after `response.ok`), and every other
- * throw is a typed provider failure — so a captured `ContentParseError` in the pipeline can only mean
- * "the model answered with something that is not JSON", which is the one thing worth retrying.
- */
-function parseContent<T>(text: string, provider: string, tokens = 0): T {
-  try {
-    return JSON.parse(text) as T;
-  } catch (error) {
-    throw new ContentParseError(
-      `the ${provider} model content is not JSON: ${(error as Error).message}`,
-      tokens,
-    );
-  }
-}
-
-function extractJson(text: string): string {
-  const match = text.match(/\{[\s\S]*\}/);
-  return match ? match[0] : "{}";
 }

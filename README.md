@@ -113,8 +113,12 @@ Copy `.env.example` to `.env` at the project root:
 | `CLICKHOUSE_URL` | `http://localhost:8123` | ClickHouse |
 | `ZITADEL_ISSUER` | `http://localhost:8080` | ZITADEL auth (OIDC issuer) |
 | `WORKER_SERVER_SECRET` | (shared secret) | HMAC trust between edge worker and API server |
-| `OPENAI_API_KEY` | (optional) | Real LLM generation |
-| `ANTHROPIC_API_KEY` | (optional) | Real LLM generation |
+| `VAULT_ADDR` / `VAULT_TOKEN` | dev defaults in `.env.example` | HashiCorp Vault: LLM credentials and org secrets |
+
+LLM provider keys are **not** environment variables: providers, models and defaults are seeded
+records, and keys are added as platform or org credentials in the LLM admin surface (stored in Vault
+at `noname/platform/llm/<credential-id>` / `noname/orgs/<org-id>/llm/<credential-id>`). There is no
+env key, base URL or model fallback in the runtime; a missing key fails with a typed LLM error.
 
 Copy `packages/server/.env.example` to `packages/server/.env` for R2/S3 asset storage config.
 

@@ -2,11 +2,7 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
-import {
-  agentExecutorBudget,
-  agentModelSpecs,
-  createAgentExecutorsForServer,
-} from "./composition/agent-executors";
+import { agentExecutorBudget, createAgentExecutorsForServer } from "./composition/agent-executors";
 import { createAgentHooks } from "./composition/agent-hooks";
 import { createWorkflowAgentStep } from "./composition/agent-step";
 import { warmBootCaches } from "./composition/boot-warm";
@@ -14,6 +10,7 @@ import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
 import { mountExternalConnections } from "./composition/external-connections";
 import { createFormContactPort } from "./composition/form-contact";
+import { createLlmComposition } from "./composition/llm";
 import { mountPreviewRoutes } from "./composition/preview";
 import { createCapabilityHandlerRunTree } from "./composition/run-tree";
 import { createRuntimeComposition } from "./composition/runtime";
@@ -484,9 +481,11 @@ export async function createApp(): Promise<Hono> {
 
   app.route("/api/runtime", runtime.routes);
 
+  // LLM domain + gateways (composition/llm.ts); no env key/base URL/model fallback.
+  const llmComposition = createLlmComposition({ db });
   const aiPipeline = createAIPipelineDomain({
     storage: createAIGenerationStorage(db),
-    secrets: secrets.service,
+    resolveProvider: llmComposition.generationProviderResolver,
     // The generator may propose a payment field only when this tenant can take money (the request's claim is not trusted).
     capabilities: {
       checkoutAvailable: async (orgId: string) => {
@@ -528,11 +527,10 @@ export async function createApp(): Promise<Hono> {
   const agentExecutor = createAgentExecutorsForServer({
     db,
     taskStorage: agentTaskStorage,
-    secrets: secrets.service,
+    llm: llmComposition.agentLlm,
     budget: agentExecutorBudget(docs.service.tenantSettings, agentTaskStorage),
     ...(traceStore ? { trace: traceStore } : {}),
     toolDeps: {
-      secrets: secrets.service,
       authorization,
       documents: storage,
       analytics: analytics.service,
@@ -579,7 +577,6 @@ export async function createApp(): Promise<Hono> {
     documentAccess: storage,
     runTree: handlerRunTree,
     runtimeLimits: runtimeLimits.limiter,
-    configuredModels: agentModelSpecs(),
     ...(traceStore ? { traces: traceStore } : {}),
     ...createAgentHooks({
       notify: notifications.service.notify,

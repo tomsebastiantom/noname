@@ -3,7 +3,6 @@ import { type FormPatchDto, formPatchSchema } from "@noname/contracts/ai";
 import type { FormFieldError } from "@noname/documents";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { ValidationError } from "../../kernel/errors/domain-error";
-import type { SecretsService } from "../secrets/ports";
 import type { AIGenerationStorage } from "./adapters/postgres";
 import {
   AgentGenerationInvalidError,
@@ -26,6 +25,7 @@ import type {
   AISpecDTO,
   FormGenerationInput,
   FormGenerationResult,
+  LLMProvider,
   WorkflowDraftContext,
   WorkflowGenerationResult,
 } from "./ports";
@@ -36,7 +36,6 @@ import {
   formGenerationSystemPrompt,
   type ResolvedFormGenerationContext,
 } from "./prompts/form-system";
-import { createLLMProvider } from "./providers";
 import type { AIGenerationTarget } from "./targets";
 
 const tracer = trace.getTracer("ai-generation");
@@ -165,14 +164,25 @@ function contractErrors(error: { issues: Array<{ path: PropertyKey[]; message: s
 
 export function createAIPipeline(
   deps: {
-    secrets?: Pick<SecretsService, "resolveLLMProvider">;
     storage?: AIGenerationStorage;
+    /**
+     * The provider that answers generation calls. Composition builds it over the `llm` domain (or a
+     * per-org resolver); tests inject an explicit fake or the mock double. There is no env/mock
+     * fallback: with neither wired, generation fails with `AI_PROVIDER_UNAVAILABLE` (503).
+     */
+    provider?: LLMProvider;
+    resolveProvider?: (orgId: string) => Promise<LLMProvider>;
     /** The deployment's truth for availability predicates; see `AIGenerationCapabilities`. */
     capabilities?: AIGenerationCapabilities;
   } = {},
 ): AIPipeline {
-  const resolveProvider = deps.secrets?.resolveLLMProvider ?? (async () => createLLMProvider());
   const storage = deps.storage;
+
+  async function providerFor(orgId: string): Promise<LLMProvider> {
+    if (deps.resolveProvider) return deps.resolveProvider(orgId);
+    if (deps.provider) return deps.provider;
+    throw new AIProviderUnavailableError("No LLM provider is configured for generation");
+  }
 
   async function callLLM(
     orgId: string,
@@ -188,7 +198,7 @@ export function createAIPipeline(
         span.setAttribute("ai.prompt_length", prompt.length);
 
         const id = crypto.randomUUID();
-        const provider = await resolveProvider(orgId);
+        const provider = await providerFor(orgId);
         const mode: "live" | "mock" = provider.kind === "mock" ? "mock" : "live";
         const result = await provider.generate({
           prompt,

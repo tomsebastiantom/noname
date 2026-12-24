@@ -5,9 +5,16 @@ import {
 } from "../agent/capabilities/first-slice";
 import { createNativeAgentExecutor } from "../agent/native/executor";
 import type { AgentLoopHooks, LoopBudget } from "../agent/native/loop";
-import { type ModelGateway, ModelGatewayError, type TokenUsage } from "../agent/native/types";
 import { parseOrchestrateOutput } from "../agent/orchestrate-output";
 import { resolveActiveTools } from "../agent/tool-definitions/active-tools";
+import {
+  type LlmAgentRunSelectionResolver,
+  type LlmFunding,
+  type ModelGateway,
+  ModelGatewayError,
+  type ModelReference,
+  type TokenUsage,
+} from "../llm";
 import "../agent/tool-definitions/modules";
 import { toolIdsForAgentType } from "../agent/tool-definitions/registry";
 import type { AgentEvalDriver, AgentEvalDriverInput } from "./driver";
@@ -53,6 +60,15 @@ export interface NativeEvalDriverOptions {
   mode: "fixture" | "live";
   /** Required for live mode; a fixture driver always uses the deterministic replay gateway. */
   gateway?: ModelGateway;
+  /** Structured model reference the gateway is asked for (fixture replay uses its own label). */
+  model?: ModelReference;
+  /** Live mode: resolve the model + pinned selection context per run through `llm` selection. */
+  resolveRunSelection?: LlmAgentRunSelectionResolver;
+  /** Static-seam selection context (when `resolveRunSelection` is absent): funding/credential/user/channel. */
+  funding?: LlmFunding;
+  credentialId?: string;
+  userId?: string | null;
+  channel?: string | null;
   telemetry?: (entry: NativeEvalTelemetry) => void;
   maxSteps?: number;
   maxOutputTokens?: number;
@@ -276,8 +292,8 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
           try {
             const response = await baseGateway.generate(request);
             attempts += response.attempts.length;
-            lastModel = response.model;
-            lastProvider = response.provider;
+            lastModel = response.modelId;
+            lastProvider = response.providerId;
             for (const part of response.message.content) {
               if (part.type === "tool_call") {
                 modelCalls.push({
@@ -363,6 +379,18 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
           },
         },
         gateway: wrappedGateway,
+        ...(options.resolveRunSelection
+          ? { resolveRunSelection: options.resolveRunSelection }
+          : {
+              model: options.model ?? {
+                providerId: "eval-replay",
+                modelId: input.fixture.transcript?.model ?? "fixture-replay",
+              },
+            }),
+        ...(options.funding ? { funding: options.funding } : {}),
+        ...(options.credentialId ? { credentialId: options.credentialId } : {}),
+        ...(options.userId !== undefined ? { userId: options.userId } : {}),
+        ...(options.channel !== undefined ? { channel: options.channel } : {}),
         budget: { policy: async () => policy },
         budgetLedger: ledger,
         resolveGrantedCapabilities: async () => environment.effectiveCaps,

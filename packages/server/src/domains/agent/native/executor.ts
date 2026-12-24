@@ -9,6 +9,12 @@ import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import { resolveTenantVocabulary } from "../../ai-generation/prompts/tenant-vocabulary";
 import {
+  LLM_CHANNELS,
+  type LlmAgentRunSelectionResolver,
+  type LlmFunding,
+  llmError,
+} from "../../llm";
+import {
   createTraceContext,
   normalizeTraceContext,
   type TraceContext,
@@ -37,7 +43,13 @@ import {
 import { createNativeTools } from "./tools";
 import { createNativeLoopTracer } from "./trace";
 import { toolCallsOf } from "./transcript";
-import type { AgentLoopTracer, CanonicalMessage, ModelGateway, ToolCall } from "./types";
+import type {
+  AgentLoopTracer,
+  CanonicalMessage,
+  ModelGateway,
+  ModelReference,
+  ToolCall,
+} from "./types";
 
 /**
  * AR-C1 native executor behind the existing `AgentExecutor`.
@@ -138,6 +150,24 @@ function lastAssistantToolCalls(transcript: readonly CanonicalMessage[]): ToolCa
   return [];
 }
 
+/** Read the structured model reference from a run input (L3 validates the request boundary). */
+function readModelRef(value: unknown, field: string): ModelReference | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new ValidationError(field, "must be a structured model reference {providerId, modelId}");
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.providerId !== "string" ||
+    !record.providerId.trim() ||
+    typeof record.modelId !== "string" ||
+    !record.modelId.trim()
+  ) {
+    throw new ValidationError(field, "must be a structured model reference {providerId, modelId}");
+  }
+  return { providerId: record.providerId.trim(), modelId: record.modelId.trim() };
+}
+
 export interface NativeAgentExecutorDeps extends AgentExecutorLifecycleDeps {
   gateway: ModelGateway;
   /** A1 budget ledger; absent in unit tests/some compositions, where usage is still reported. */
@@ -163,8 +193,22 @@ export interface NativeAgentExecutorDeps extends AgentExecutorLifecycleDeps {
     runId: string;
   }) => Promise<readonly string[] | null>;
   trace?: TraceStore;
-  modelSpec?: string;
-  fallbackModelSpecs?: readonly string[];
+  /**
+   * Static structured model reference for tests/unit callers; production resolves the run's model
+   * (and explicit BYOK credential choice) through `resolveRunSelection` over the `llm` domain.
+   * `funding`/`credentialId`/`userId`/`channel` pin the selection context for those static callers
+   * (e.g. agent-eval live) so the gateway's call-time re-resolution uses the same path.
+   */
+  model?: ModelReference;
+  funding?: LlmFunding;
+  credentialId?: string;
+  userId?: string | null;
+  channel?: string | null;
+  /**
+   * Resolve the run's model/credential through `llm` selection (effective allowlist + defaults).
+   * A missing default / out-of-allowlist choice throws the typed `LlmError` before any model call.
+   */
+  resolveRunSelection?: LlmAgentRunSelectionResolver;
   /** Hooks are injectable for tests/composition; production has no default hook stack. */
   hooks?: AgentLoopHooks;
   reserveTokensPerAttempt?: number;
@@ -279,6 +323,46 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
       }
       if (options?.isCancelled && (await options.isCancelled())) {
         throw new DomainError("Agent run was cancelled", "AGENT_CANCELLED", 409);
+      }
+
+      // The run's structured model reference is resolved once, before any model call: from the
+      // `llm` selection port in production (honoring an explicit run choice), or the static
+      // test reference. A missing default is a typed LLM error, never an env/mock fallback.
+      const requestedModel = readModelRef(input.model, "model");
+      const requestedCredentialId =
+        typeof input.credentialId === "string" && input.credentialId.trim()
+          ? input.credentialId.trim()
+          : null;
+      let resolvedModel: ModelReference | undefined;
+      let resolvedFallbackModels: readonly ModelReference[] | undefined;
+      let resolvedCredentialId: string | undefined;
+      let resolvedFunding: LlmFunding | undefined;
+      let resolvedUserId: string | null | undefined;
+      let resolvedChannel: string | null | undefined;
+      const actorUserId = runContext?.onBehalfOf ?? null;
+      if (deps.resolveRunSelection) {
+        const selected = await deps.resolveRunSelection({
+          orgId,
+          agentType,
+          userId: actorUserId,
+          ...(requestedModel ? { requestedModel } : {}),
+          ...(requestedCredentialId ? { requestedCredentialId } : {}),
+        });
+        resolvedModel = selected.model;
+        resolvedFallbackModels = selected.fallbackModels;
+        resolvedCredentialId = selected.credentialId ?? undefined;
+        resolvedFunding = selected.funding;
+        resolvedUserId = selected.userId;
+        resolvedChannel = selected.channel;
+      } else if (deps.model) {
+        resolvedModel = deps.model;
+        resolvedFunding = deps.funding;
+        resolvedCredentialId = deps.credentialId;
+        resolvedUserId = deps.userId ?? actorUserId;
+        resolvedChannel = deps.channel ?? LLM_CHANNELS.worker;
+      }
+      if (!resolvedModel) {
+        throw llmError("LLM_NO_DEFAULT_MODEL", "No model reference was resolved for this run");
       }
 
       const artifacts = createArtifactCollector();
@@ -440,7 +524,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
 
         await options?.onProgress?.(
           assertOrchestrateOutput({
-            summary: `Planning with ${deps.modelSpec ?? "the model"}…`,
+            summary: `Planning with ${resolvedModel.modelId}…`,
             steps: [],
             artifacts: [],
             stoppedReason: "completed",
@@ -465,8 +549,17 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           prompt: resumeClaim
             ? "The human has decided the pending guarded tool calls; their results are above. Continue the task and finish."
             : buildOrchestrateUserPrompt(prompt, parseConversationHistory(input)),
-          ...(deps.modelSpec ? { modelSpec: deps.modelSpec } : {}),
-          ...(deps.fallbackModelSpecs ? { fallbackSpecs: deps.fallbackModelSpecs } : {}),
+          model: resolvedModel,
+          ...(resolvedFallbackModels && resolvedFallbackModels.length > 0
+            ? { fallbackModels: resolvedFallbackModels }
+            : {}),
+          ...(resolvedCredentialId ? { credentialId: resolvedCredentialId } : {}),
+          // Pin the selected funding path and policy scope for the gateway's call-time credential
+          // re-resolution (review S4): the re-check still re-validates credential state and
+          // allowlists, but it must not switch BYOK <-> platform or drop agentType/channel/userId.
+          ...(resolvedFunding ? { funding: resolvedFunding } : {}),
+          ...(resolvedUserId ? { userId: resolvedUserId } : {}),
+          ...(resolvedChannel ? { channel: resolvedChannel } : {}),
           ...(deps.maxOutputTokens !== undefined ? { maxOutputTokens: deps.maxOutputTokens } : {}),
           maxSteps,
           maxToolCalls,
@@ -602,9 +695,9 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         const attributionAttempt =
           [...result.attempts].reverse().find((attempt) => attempt.status === "ok") ??
           result.attempts[result.attempts.length - 1];
-        const model = attributionAttempt
-          ? `${attributionAttempt.provider}/${attributionAttempt.model}`
-          : (deps.modelSpec ?? "native");
+        // `agent_tasks.model` carries the model id; `provider_id`/`credential_id`/`funding` are
+        // persisted separately by the run path (L3).
+        const model = attributionAttempt ? attributionAttempt.modelId : resolvedModel.modelId;
         const overCeiling = budgetPolicy ? totalTokens > budgetPolicy.runCeiling : false;
         const stoppedReason: "completed" | "max_steps" | "action_ceiling" | "token_ceiling" =
           overCeiling

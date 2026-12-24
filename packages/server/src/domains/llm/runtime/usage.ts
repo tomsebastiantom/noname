@@ -1,7 +1,7 @@
 import { TOKEN_USAGE_FIELDS, type TokenUsage, type TokenUsageField } from "./types";
 
 /**
- * AR-C1 usage normalisation.
+ * Usage normalisation (moved from `agent/native/usage.ts`).
  *
  * The AI SDK already normalises provider token shapes into `inputTokens`/`outputTokens`/
  * `inputTokenDetails`/`outputTokenDetails` (`LanguageModelUsage`). We still read the provider raw
@@ -187,7 +187,7 @@ export function sumUsage(usages: readonly TokenUsage[]): TokenUsage {
 }
 
 /**
- * Tokens to charge against the A1 envelope for one attempt: the provider's total when reported,
+ * Tokens to charge against a run envelope for one attempt: the provider's total when reported,
  * otherwise input+output when both are known, otherwise 0 — with the unknown fields kept on the
  * usage and trace so an under-count is visible rather than presented as exact.
  */

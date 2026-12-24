@@ -101,8 +101,6 @@ export interface AgentDomainDeps {
   runTree?: HandlerRunTree;
   /** AR-F1: the tenant runtime limiter shared by enqueue admission, worker, sweep and MCP. */
   runtimeLimits?: TenantRuntimeLimiter;
-  /** AR-F1: the deployment's configured model specs, for the tenant allowed-model gate. */
-  configuredModels?: { primary: string; fallbacks?: readonly string[] };
   /** AR-T1: optional E1 trace store for approval spans on the human decision route. */
   traces?: TraceStore;
   /** AR-AA-NOTIFY: reviewer notification after a committed request-review (composition wires it). */
@@ -392,7 +390,6 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     killSwitch,
     drafts: draftService,
     ...(deps.runtimeLimits ? { runtime: deps.runtimeLimits } : {}),
-    ...(deps.configuredModels ? { configuredModels: deps.configuredModels } : {}),
     ...deps.workerHooks,
   });
 

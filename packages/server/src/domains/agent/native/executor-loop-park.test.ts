@@ -15,7 +15,6 @@ import { runAgentLoop } from "./loop";
 
 function deps(overrides: Partial<NativeAgentExecutorDeps> = {}): NativeAgentExecutorDeps {
   return {
-    secrets: {},
     authorization: {},
     documents: {},
     analytics: {},
@@ -26,7 +25,7 @@ function deps(overrides: Partial<NativeAgentExecutorDeps> = {}): NativeAgentExec
     runtime: {},
     layoutCollabRooms: {},
     gateway: { generate: vi.fn() },
-    modelSpec: "openai/gpt-test",
+    model: { providerId: "prov-openai", modelId: "gpt-test" },
     ...overrides,
   } as unknown as NativeAgentExecutorDeps;
 }

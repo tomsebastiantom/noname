@@ -12,11 +12,7 @@ import {
   type RuntimeLease,
   type TenantRuntimeLimiter,
 } from "../../kernel/runtime/redis-limiter";
-import {
-  isModelAllowedByPolicy,
-  providerOfModelSpec,
-  type ResolvedRuntimeLimits,
-} from "../../kernel/runtime/runtime-policy";
+import type { ResolvedRuntimeLimits } from "../../kernel/runtime/runtime-policy";
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
@@ -59,13 +55,12 @@ export interface AgentWorkerDeps extends AgentWorkerHooks {
   /** F1: required for the same reason — without it the generation tools refuse to propose anything. */
   drafts: Pick<AgentDraftService, "create">;
   /**
-   * AR-F1: the shared tenant runtime limiter. The worker resolves the policy once, checks the
-   * deployment's configured models against it, then acquires the org concurrency lease + rate
-   * token before claiming the task; the lease is released in `finally` on every exit.
+   * AR-F1: the shared tenant runtime limiter. The worker resolves the policy once, then acquires
+   * the org concurrency lease + rate token before claiming the task; the lease is released in
+   * `finally` on every exit. (The env/`configuredModels` static model gate was removed in the LLM
+   * RFC; the `llm`-based per-run model/limit gate is wired by L3.)
    */
   runtime?: Pick<TenantRuntimeLimiter, "resolveLimits" | "acquire">;
-  /** The model specs the executor can select; every one must be allowed by the tenant policy. */
-  configuredModels?: { primary: string; fallbacks?: readonly string[] };
 }
 
 const LIMITER_MIN_BACKOFF_MS = 500;
@@ -408,36 +403,10 @@ export function startAgentWorker(
                 }
                 throw new ServiceUnavailableError("Runtime limiter unavailable");
               }
-              const configured = deps.configuredModels;
-              if (configured) {
-                const specs = [configured.primary, ...(configured.fallbacks ?? [])].filter(
-                  (spec) => spec.trim() !== "",
-                );
-                const blocked = specs.find((spec) => !isModelAllowedByPolicy(limits.scope, spec));
-                if (blocked) {
-                  const reason = `The tenant's runtime policy does not allow model ${blocked}; the run was refused before it started`;
-                  const written = Boolean(
-                    await storage.failActive(orgId, taskId, { status: "failed", error: reason }),
-                  );
-                  span.setAttribute("agent.policy_blocked", "model");
-                  if (written) {
-                    await notifyTaskTerminal(deps, {
-                      orgId,
-                      taskId,
-                      status: "failed",
-                      error: reason,
-                    });
-                  }
-                  return;
-                }
-              }
               const acquired = await deps.runtime.acquire({
                 orgId,
                 agentType,
                 channel: "worker",
-                // The primary configured model's provider; the deployment gateway can still fall back
-                // to another configured provider, so this is the pinned scope for the run's quota key.
-                ...(configured ? { provider: providerOfModelSpec(configured.primary) } : {}),
                 scope: "agent_worker",
                 limits,
               });

@@ -1,13 +1,15 @@
-import type { SecretsService } from "../secrets/ports";
 import type { AIGenerationStorage } from "./adapters/postgres";
-import type { AIGenerationCapabilities, AIPipeline } from "./ports";
+import type { AIGenerationCapabilities, AIPipeline, LLMProvider } from "./ports";
 import { createAIPipeline } from "./service";
 
 export interface AIPipelineDomainDeps {
   /** Built by the composition root (`bootstrap.ts`). */
   storage?: AIGenerationStorage;
   service?: AIPipeline;
-  secrets?: Pick<SecretsService, "resolveLLMProvider">;
+  /** Explicit provider double for tests; runtime uses the `llm`-backed resolver below. */
+  provider?: LLMProvider;
+  /** The `llm`-backed per-org provider resolver built by the composition root. */
+  resolveProvider?: (orgId: string) => Promise<LLMProvider>;
   /**
    * What this deployment can actually do. Optional: without it the form target trusts the request's
    * `checkoutAvailable` claim (fails closed when absent), and with it the deployment's answer wins.
@@ -21,8 +23,9 @@ export function createAIPipelineDomain(deps: AIPipelineDomainDeps = {}) {
   const service =
     deps.service ??
     createAIPipeline({
-      secrets: deps.secrets,
       storage,
+      ...(deps.provider ? { provider: deps.provider } : {}),
+      ...(deps.resolveProvider ? { resolveProvider: deps.resolveProvider } : {}),
       ...(deps.capabilities ? { capabilities: deps.capabilities } : {}),
     });
   return { service };
@@ -53,7 +56,12 @@ export {
   layoutGenerationSystemPrompt,
 } from "./prompts/layout-system";
 export { dataEnvelope, UNTRUSTED_CLOSE, UNTRUSTED_OPEN } from "./prompts/untrusted";
-export { createLLMProvider, createLLMProviderForApiKey } from "./providers";
+export {
+  createLlmGenerationResolver,
+  createLlmProvider,
+  createMockProvider,
+  type LlmGenerationRuntime,
+} from "./providers";
 export {
   AI_GENERATION_TARGET_REGISTRY,
   AI_GENERATION_TARGETS,

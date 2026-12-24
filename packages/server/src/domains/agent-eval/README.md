@@ -10,9 +10,10 @@ shared report/kernel with release eval. Full contract:
 pnpm agent:eval                         # built-in first-slice corpus, exit 0/1
 pnpm agent:eval --suite=my-suite.json   # external suite with the same schema
 pnpm agent:eval --report=run.json       # also write the JSON run
-pnpm agent:eval --mode=live             # native ModelGateway live run; exit 2 without credentials
-pnpm agent:eval --mode=live --case=site-builder.golden --model=openai/openai/gpt-4o-mini \
-  --max-output-tokens=256 --max-steps=6 # bounded live smoke (--case/--model/--max-* flags)
+pnpm agent:eval --mode=live             # native llm gateway live run (needs DATABASE_URL + Vault env; exit 2 otherwise)
+pnpm agent:eval --mode=live --case=site-builder.golden \
+  --model-provider=<providerId> --model=<modelId> \
+  --max-output-tokens=256 --max-steps=6 # bounded live smoke with an explicit (selection-validated) model
 pnpm agent:eval --store=clickhouse      # opt-in append to agent_eval_results
 ```
 
@@ -56,7 +57,16 @@ label); `1.3.0` is the AR-AA1 proposal-auto/effect-approval recast.
 - `metrics.ts` — `noname_agent_eval_*` Prometheus counters/histogram with bounded labels;
   registered for `/metrics` via `routes/health.ts` (the CLI's own process is short-lived; CI
   uploads `agent-eval-report.json`).
-- `live.ts` — `AgentEvalLiveAdapter` over the C1 ModelGateway + native executor; unavailable
-  without a provider credential (CLI exit 2), never a fixture result.
-- `cli.ts` — fixture and bounded live entry point; `migration.test.ts` pins
-  `0004_agent_eval_results.sql`.
+- `live.ts` — `AgentEvalLiveAdapter` over the `llm` runtime gateway + native executor; available
+  only when the caller injects a gateway and a selection resolver (or a structured
+  `{ providerId, modelId }`). `composition/agent-eval-live.ts` composes the gateway over Postgres + Vault
+  (`DATABASE_URL`, `VAULT_ADDR`/`VAULT_TOKEN`); its selection resolver runs `llm` selection per
+  case (model + pinned funding/credential/policy context, honoring `--model-provider`/`--model` when
+  both are given). No env key, no env model, no mock fallback. Missing/invalid args or missing
+  DB/Vault configuration exits 2 before any case runs; an ineligible credential or model/runtime
+  failure during a case is recorded as that case's error and exits 1, never a fixture result.
+  The static `model` seam accepts explicit `funding`/`credentialId`/`userId`/`channel`; the
+  production CLI path uses the selection resolver.
+- `cli.ts` - fixture + bounded-live CLI logic with the live runtime factory injected; entry point is
+  `composition/agent-eval-cli.ts` (`pnpm agent:eval`), which loads env and injects
+  `composition/agent-eval-live.ts`. `migration.test.ts` pins `0004_agent_eval_results.sql`.

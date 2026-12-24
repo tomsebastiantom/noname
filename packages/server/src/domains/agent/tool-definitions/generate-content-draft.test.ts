@@ -54,7 +54,7 @@ function contentDraftTool(storage = fakeStorage()) {
     {
       // The no-credential double, injected so the test does not depend on this host's provider credentials.
       aiPipeline: createAIPipeline({
-        secrets: { resolveLLMProvider: async () => createMockProvider() },
+        provider: createMockProvider(),
       }),
       documents: storage as DocumentStorage,
       artifacts: createArtifactCollector(),
@@ -183,7 +183,7 @@ describe("generateContentDraft under the mock provider (OBS-WE-1)", () => {
         },
       };
       const aiPipeline = createAIPipeline({
-        secrets: { resolveLLMProvider: async () => provider },
+        resolveProvider: async () => provider,
       });
       const storage = {
         findContentTypeByName: vi.fn(async () => ({ schema: { fields: entry.fields } })),

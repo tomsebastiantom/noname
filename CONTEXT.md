@@ -163,25 +163,29 @@ New code says **`org`**, never `tenant`.
   `packages/server/src/domains/integrations/provider-events.ts`, which normalises provider payloads to
   `NormalizedProviderEvent` (`packages/server/src/domains/integrations/index.ts:25-29`).
 - Do not introduce `tenantId`. There is none in the codebase today; keep it that way.
+- The one new `tenant` spelling is the **value** `funding = "tenant"` (who pays: the org's own BYOK key, as
+  opposed to `"platform"`), used in `llm_credentials`, `llm_usage`, `agent_tasks.funding` and the LLM
+  contracts/DTOs. It is a payer value, not a column/table/field name; every id and scope field added with
+  it is still `org_id` / `orgId` (`org_policy`, `platform_org_policy`, `org_member_policy`).
 - Legacy names are tolerated where they already exist: the `tenant_settings` document type, the
   `tenant_directory` table and the `domains/tenant` directory. Tolerated means *not renamed in a
   drive-by*; the directory rename is tracked below.
 
 ## Domain classification
 
-One row per directory under `packages/server/src/domains` — the same 26 the plan counts, verified by
-`Get-ChildItem packages/server/src/domains -Directory | Measure-Object` → **26**. `packages/server/src/shared`
-is a sibling of `domains/`, not a 27th domain.
+One row per directory under `packages/server/src/domains` — the same 27 the plan counts, verified by
+`Get-ChildItem packages/server/src/domains -Directory | Measure-Object` → **27**. `packages/server/src/shared`
+is a sibling of `domains/`, not a 28th domain.
 
 Kind is about the business, not the code size: **Core** is what a customer would notice missing,
 **Supporting** is necessary but not differentiating, **Generic** is infrastructure any product needs.
-"Transaction script" is a legal and expected answer; 23 of these 26 are scripts today and are meant to
+"Transaction script" is a legal and expected answer; 24 of these 27 are scripts today and are meant to
 stay that way.
 
 | domain | kind | why | aggregate? | note |
 |---|---|---|---|---|
 | `agent` | Supporting | queues LLM agent tasks and holds the agent registry | no | Has `entity.ts` (`AgentTask`), but transitions are unguarded — `complete()` runs from any status (`agent/entity.ts:74-85`), so the entity is an event recorder, not a boundary. |
-| `ai-generation` | Generic | LLM provider pipeline, no routes of its own | no | Injected as an `AIPipeline` port into `agent` (`ai-generation/index.ts:13-22`). |
+| `ai-generation` | Generic | generation pipelines and targets, no routes of its own | no | Injected as an `AIPipeline` port into `agent` (`ai-generation/index.ts:13-22`). Its provider adapter calls the `llm` runtime (`providers.ts`: no env key, no env base URL, no model constant; the mock is an explicit test double). |
 | `analytics` | Generic | event sink and query surface over ClickHouse | no | ClickHouse is a sink on purpose; boot proceeds without it (`analytics/index.ts:13-15`). |
 | `attestation` | Supporting | append-only hash-chained release attestations | no | The chain (`payloadDigest`/`previousDigest`, `attestation/ports.ts:12-13`) is the only rule; appends only, no state to guard. |
 | `audiences` | **Core** | decides who a visitor is and which experience they get | **yes** | Invariant: one active definition version per audience key — activation only from `draft` (`audiences/service.ts:83`), and each decision pins the version it used (`audiences/service.ts:155`). |
@@ -194,21 +198,22 @@ stay that way.
 | `evidence` | Supporting | append-only audit log: records, links, activities | no | Append-only by construction — nothing to guard, nothing to transition. |
 | `flags` | Supporting | flag definitions and evaluation | no | Has `flags/entity.ts`, but the aggregate is not enforced; the plan's four do not include it. |
 | `forms` | Supporting | form definitions plus submissions with a published version pin | no | A publish already freezes a snapshot (`FormSnapshot`, `forms/index.ts:17`), so the freeze is a script rule today; the plan does not argue it as an aggregate. |
-| `integrations` | Generic | provider adapters (OAuth, LLM, comms) and their event receipts | no | Normalises provider payloads at the edge of the domain (`integrations/provider-events.ts`); no domain rules. |
+| `integrations` | Generic | provider adapters (OAuth, comms) and their event receipts | no | Normalises provider payloads at the edge of the domain (`integrations/provider-events.ts`); no domain rules. LLM moved to `domains/llm`; the legacy tenant `/api/integrations/:orgId/llm` route/settings remain only until the new LLM UI replaces them (L4). |
+| `llm` | Supporting | the model-access layer: providers/credentials/models, Vault paths, policy → effective limits/allowlists/defaults, usage ledger and the model-call runtime (gateway/transport) shared by `agent` and `ai-generation` | no | Leaf domain: no import of `agent`/`ai-generation`/`run-tree`/`secrets`/`integrations`/`documents` (`domains/llm/boundary.test.ts`). Secrets are Vault-only in `llm/adapters/vault.ts` (no env key/base URL); policy is pure (`policy.ts`/`selection.ts`/`limits.ts`) and the gateway takes a structured `{providerId, modelId}` plus an ordered credential-resolver port. `llm` is the single authority for limits/defaults/allowlists; `run-tree`/`redis-limiter` stay enforcement mechanisms. Not an aggregate: rows + policy resolution, no life-cycle invariant beyond credential status transitions. |
 | `runtime` | Supporting | the instance store (rows + CAS) and the orchestrator around commerce's transitions | no | **No transition computer lives here since L31**: composition injects `createDocumentTransitionComputer`, so a transition executes the instance's pinned published workflow document; the guard a transition evaluates is a condition in that document (the old `registerGuard` registry is deleted), and state lives in rows, not in a root. |
 | `notifications` | Supporting | message, delivery, consent, digest and broadcast plumbing | no | Kept a script here per the plan's four. The code audit argues a `Delivery` aggregate is needed (`SRV-CM-02`); that is a disagreement recorded, not a decision taken. |
 | `preview` | Generic | mints and reads the signed preview cookie | no | Three modules, one concern (`preview/token.ts`, `preview/http/routes.ts`); no persistence. |
 | `release` | Supporting | release artifacts, channels, environments, pointers, retention | no | State is a closed union and promotion goes through the pointer service; the plan does not argue an aggregate for it. |
 | `reports` | Generic | dataset registry and export to object storage | no | A dataset is a query plus a writer (`reports/datasets.ts`, `reports/storage.ts`). |
 | `schedules` | Generic | cron definitions in code, run state in the database | no | Explicitly allowed to stay a script; handlers are injected so it need not import the domains it runs (`schedules/index.ts:15-29`). |
-| `secrets` | Generic | Vault/env secret store and per-org key lookup | no | Explicitly allowed to stay a script; a store with a policy, no lifecycle of its own. |
+| `secrets` | Generic | Vault/env secret store for non-LLM secrets (comms, webhooks, auth-provider clients) | no | Explicitly allowed to stay a script; a store with a policy, no lifecycle of its own. The LLM key slice (`resolveLlmApiKey`/`resolveLLMProvider`, LLM cache, `openai_api_key`/`anthropic_api_key` env entries) was removed in the LLM RFC; LLM credentials are Vault-only in `domains/llm`. |
 | `tenant` | Supporting | builds and serves the catalog manifest and client bundle | no | This is **publishing**; the directory name is historical. Rename pending — see below. |
 | `tenant-registry` | Supporting | the org directory: slug, lifecycle status, provisioning state, selectability | no | Today's script. `tenant-registry/schema.ts:19-39` records that `status` needs one owner; the audit (`SRV-ID-06`) argues for a `Tenant` aggregate — not in the plan's four, so not claimed here. |
 | `webhooks` | Generic | inbound receipts, outbound subscriptions, delivery retries | no | Transport with retries; no invariant beyond "deliver once, eventually". |
 | `workflows` | **Core** | user-authored automations: definition → run → step advance | **yes** | Invariant: a run pins its definition version and only advances while it owns the claim; only `waiting` runs are scanned (`workflows/ports.ts:3`, `workflows/runner.ts:21-32`). |
 
-**26 of 26 domains classified** — 3 Core (`audiences`, `documents`, `workflows`), 12 Supporting
-(`agent`, `attestation`, `auth`, `eval`, `evidence`, `flags`, `forms`, `runtime`, `notifications`,
+**27 of 27 domains classified** — 3 Core (`audiences`, `documents`, `workflows`), 13 Supporting
+(`agent`, `attestation`, `auth`, `eval`, `evidence`, `flags`, `forms`, `llm`, `runtime`, `notifications`,
 `release`, `tenant`, `tenant-registry`), 11 Generic (`ai-generation`, `analytics`, `capabilities`,
 `collab`, `edge`, `integrations`, `preview`, `reports`, `schedules`, `secrets`, `webhooks`).
 

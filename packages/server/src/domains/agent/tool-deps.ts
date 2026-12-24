@@ -14,7 +14,6 @@ import type { IntegrationsService } from "../integrations/ports";
 import type { DeliveryRowSource } from "../notifications/read-delivery-rows";
 import type { DatasetRegistry } from "../reports/ports";
 import type { StateMachineRuntime } from "../runtime/ports";
-import type { SecretsService } from "../secrets/ports";
 import type { ArtifactCollector } from "./artifacts";
 import type { AgentCapabilityRuntime } from "./capabilities/runtime";
 import type { AgentCollabRuntime } from "./collab/agent-collab-runtime";
@@ -26,7 +25,6 @@ import type { AgentDraftSink } from "./tools";
  * tool definitions and the native loop. It no longer lives beside an adapter registration.
  */
 export interface AgentToolDeps {
-  secrets: Pick<SecretsService, "resolveLlmApiKey">;
   authorization: AuthorizationPort;
   /** The full storage: reads and the content write validator both go through it (org-scoped in SQL). */
   documents: DocumentStorage;

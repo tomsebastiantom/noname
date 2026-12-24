@@ -15,7 +15,6 @@ vi.mock("../domains/run-tree", () => mocks);
 
 import {
   createAgentExecutorsForServer,
-  createLlmCredentialResolver,
   createRunGrantCheck,
   createRunTreeBudgetLedger,
 } from "./agent-executors";
@@ -157,55 +156,34 @@ describe("AR-C1 composition budget ledger", () => {
 });
 
 describe("AR-C1 composition credentials and native configuration", () => {
-  it("refuses a credential whose provider does not match the requested provider", async () => {
-    const mismatched = createLlmCredentialResolver({
-      secrets: {
-        resolveLlmApiKey: async () => ({ provider: "openai", apiKey: "wrong-key", source: "org" }),
-      },
-      env: {},
-    });
-    expect(await mismatched({ orgId: "org-1", provider: "anthropic" })).toBeNull();
+  const llm = {
+    credentialResolver: { resolve: async () => ({ ok: true as const, credentials: [] }) },
+    resolveRunSelection: async () => ({
+      model: { providerId: "prov-1", modelId: "model-1" },
+      credentialId: null,
+      funding: "platform" as const,
+    }),
+  };
 
-    const matching = createLlmCredentialResolver({
-      secrets: {
-        resolveLlmApiKey: async () => ({
-          provider: "anthropic",
-          apiKey: "right-key",
-          source: "org",
-        }),
-      },
-      env: {},
-    });
-    expect(await matching({ orgId: "org-1", provider: "anthropic" })).toEqual({
-      apiKey: "right-key",
-      source: "org",
-    });
-
-    const envFallback = createLlmCredentialResolver({
-      secrets: { resolveLlmApiKey: async () => null },
-      env: { OPENAI_API_KEY: "env-key" },
-    });
-    expect(await envFallback({ orgId: "org-1", provider: "openai" })).toEqual({
-      apiKey: "env-key",
-      source: "env",
-    });
-  });
-
-  it("always wires the native executor and fails fast on invalid model configuration", () => {
+  it("always wires the native executor over the llm resolver", () => {
     expect(() =>
       createAgentExecutorsForServer({
         db: {} as never,
         taskStorage: {} as never,
-        secrets: {} as never,
+        llm,
         toolDeps: {} as never,
-        env: { AGENT_PLANNER_MODEL: "bogus/invalid-config" },
+        env: {},
       }),
-    ).toThrow(/Model configuration is invalid/);
+    ).not.toThrow();
   });
 
-  it("reads only AGENT_PLANNER_MODEL and ignores the removed model env names", () => {
+  it("reads no model/credential/allowlist from env (env model config is deleted)", () => {
     const removedLegacyEnv = ["MAS", "TRA_PLANNER_MODEL"].join("");
     for (const env of [
+      { AGENT_PLANNER_MODEL: "bogus/invalid-config" },
+      { AGENT_ALLOWED_MODELS: "openai/whatever" },
+      { AGENT_NATIVE_FALLBACK_MODELS: "openai/whatever" },
+      { OPENAI_API_KEY: "env-key" },
       { AGENT_NATIVE_MODEL: "bogus/invalid-config" },
       { [removedLegacyEnv]: "bogus/invalid-config" },
     ]) {
@@ -213,7 +191,7 @@ describe("AR-C1 composition credentials and native configuration", () => {
         createAgentExecutorsForServer({
           db: {} as never,
           taskStorage: {} as never,
-          secrets: {} as never,
+          llm,
           toolDeps: {} as never,
           env,
         }),

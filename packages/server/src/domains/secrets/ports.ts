@@ -1,11 +1,11 @@
 import type { CommsProviderName } from "@noname/contracts";
-import type { LLMProvider } from "../ai-generation/ports";
 
 /**
  * What a tenant-level secret is for.
  *
  * `auth_provider` is SRV-ID-04's move: an OAuth client secret belongs in the store, not in a content document's data column, and this kind is what lets it live there under the
- * same rules as the LLM and comms keys.
+ * same rules as the comms keys. `"llm"` is tolerated for the legacy integrations route only until the
+ * LLM RFC's new surface deletes it (L4); new LLM credentials live in `domains/llm` + Vault.
  */
 export type OrgSecretKind = "llm" | "comms" | "webhooks" | "auth_provider";
 
@@ -41,21 +41,7 @@ export interface SecretStorePort {
   getPlatformSecret(name: string): Promise<string | null>;
 }
 
-export type LlmCredentialSource = "org" | "platform";
-
-export interface ResolvedLlmApiKey {
-  provider: "openai" | "anthropic";
-  apiKey: string;
-  source: LlmCredentialSource;
-}
-
 export interface SecretsService {
-  resolveLLMProvider(orgId: string): Promise<LLMProvider>;
-  /** Org Vault BYOK → platform Vault — never env (callers add dev env fallback if needed). */
-  resolveLlmApiKey(
-    orgId: string,
-    requestedProvider?: "openai" | "anthropic",
-  ): Promise<ResolvedLlmApiKey | null>;
   resolveCommsCredentials(
     orgId: string,
     requestedProvider?: CommsProviderName,

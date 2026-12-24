@@ -228,7 +228,6 @@ export function fixtureToolDeps(overrides: Partial<AgentToolDeps> = {}): AgentTo
   } as unknown as DocumentStorage;
 
   return {
-    secrets: { resolveLlmApiKey: async () => null },
     authorization: {
       check: async () => true,
       grant: async () => undefined,

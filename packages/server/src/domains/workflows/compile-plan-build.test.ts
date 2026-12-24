@@ -1,4 +1,4 @@
-﻿import { commerceStateMachines } from "@noname/verticals/commerce/aggregate-types";
+import { commerceStateMachines } from "@noname/verticals/commerce/aggregate-types";
 import { describe, expect, it } from "vitest";
 import { compileStateMachineDefinition } from "./compile";
 import {

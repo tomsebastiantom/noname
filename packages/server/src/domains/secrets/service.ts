@@ -1,63 +1,24 @@
 import { type CommsProviderName, isCommsProviderName } from "@noname/contracts";
 import type { TenantSettingsService } from "../../kernel/documents/ports";
-import type { LLMProvider } from "../ai-generation/ports";
 import type {
   CommsCredentials,
   GetOrgSecretInput,
   OrgSecretKind,
   PutOrgSecretInput,
-  ResolvedLlmApiKey,
   SecretStorePort,
   SecretsService,
 } from "./ports";
 
-const LLM_PROVIDERS = ["openai", "anthropic"] as const;
-type LlmProviderName = (typeof LLM_PROVIDERS)[number];
+/**
+ * Secrets service for non-LLM secrets (comms credentials, webhooks, auth-provider clients).
+ *
+ * The LLM key/provider resolution path (`resolveLlmApiKey`/`resolveLLMProvider`, its cache and the
+ * `openai_api_key`/`anthropic_api_key` env entries) was removed in the LLM RFC: provider credentials
+ * are Vault-only and owned by `domains/llm`. The generic org-secret store methods and the `"llm"`
+ * `OrgSecretKind` stay only for the legacy tenant integrations route until the new UI replaces it.
+ */
 
-type LlmKeyCacheEntry = {
-  value: ResolvedLlmApiKey | null;
-  expiresAt: number;
-};
-
-const llmKeyCache = new Map<string, LlmKeyCacheEntry>();
-
-function llmCacheTtlMs(): number {
-  const sec = Number(process.env.SECRETS_LLM_CACHE_TTL_SEC ?? 0);
-  if (!Number.isFinite(sec) || sec <= 0) return 0;
-  return Math.floor(sec * 1000);
-}
-
-function llmCacheKey(orgId: string, requestedProvider?: LlmProviderName): string {
-  return `${orgId}:${requestedProvider ?? "_auto"}`;
-}
-
-function readLlmCache(key: string): ResolvedLlmApiKey | null | undefined {
-  const ttlMs = llmCacheTtlMs();
-  if (ttlMs <= 0) return undefined;
-  const entry = llmKeyCache.get(key);
-  if (!entry) return undefined;
-  if (Date.now() >= entry.expiresAt) {
-    llmKeyCache.delete(key);
-    return undefined;
-  }
-  return entry.value;
-}
-
-function writeLlmCache(key: string, value: ResolvedLlmApiKey | null): void {
-  const ttlMs = llmCacheTtlMs();
-  if (ttlMs <= 0) return;
-  llmKeyCache.set(key, { value, expiresAt: Date.now() + ttlMs });
-}
-
-function invalidateLlmCache(orgId: string): void {
-  for (const key of llmKeyCache.keys()) {
-    if (key.startsWith(`${orgId}:`)) {
-      llmKeyCache.delete(key);
-    }
-  }
-}
-
-/** Comms credentials cache: the same shape as the LLM key cache, one way to cache a secret in this service. */
+/** Comms credentials cache: repeated resolves of the same org do one round trip. */
 const commsCache = new Map<string, { value: CommsCredentials | null; expiresAt: number }>();
 
 function commsCacheTtlMs(): number {
@@ -92,17 +53,6 @@ function invalidateCommsCache(orgId: string): void {
   for (const key of commsCache.keys()) {
     if (key.startsWith(`${orgId}:`)) commsCache.delete(key);
   }
-}
-
-function isLlmProviderName(value: string): value is LlmProviderName {
-  return (LLM_PROVIDERS as readonly string[]).includes(value);
-}
-
-function readPreferredLlmProvider(integrations: Record<string, unknown>): LlmProviderName | null {
-  const llm = integrations.llm;
-  if (!llm || typeof llm !== "object") return null;
-  const provider = (llm as { provider?: unknown }).provider;
-  return typeof provider === "string" && isLlmProviderName(provider) ? provider : null;
 }
 
 function isCommsProviderNameLocal(value: string): value is CommsProviderName {
@@ -151,61 +101,8 @@ function readCommsConfig(integrations: Record<string, unknown>): {
 export function createSecretsService(deps: {
   store: SecretStorePort;
   tenantSettings?: TenantSettingsService;
-  createProvider: () => LLMProvider;
-  createProviderForApiKey: (provider: "openai" | "anthropic", apiKey: string) => LLMProvider;
 }): SecretsService {
-  const { store, tenantSettings, createProvider, createProviderForApiKey } = deps;
-
-  async function orgLlmKey(orgId: string, provider: LlmProviderName): Promise<string | null> {
-    const secret = await store.getOrgSecret({ orgId, kind: "llm", provider });
-    return secret?.apiKey ?? null;
-  }
-
-  async function resolveLlmApiKey(
-    orgId: string,
-    requestedProvider?: LlmProviderName,
-  ): Promise<ResolvedLlmApiKey | null> {
-    const cacheKey = llmCacheKey(orgId, requestedProvider);
-    const cached = readLlmCache(cacheKey);
-    if (cached !== undefined) return cached;
-
-    let preferred: LlmProviderName | null = requestedProvider ?? null;
-    if (!preferred && tenantSettings) {
-      const settings = await tenantSettings.get(orgId);
-      preferred = readPreferredLlmProvider(settings.integrations as Record<string, unknown>);
-    }
-
-    const order: LlmProviderName[] = preferred
-      ? [preferred, ...LLM_PROVIDERS.filter((p) => p !== preferred)]
-      : [...LLM_PROVIDERS];
-
-    for (const provider of order) {
-      const apiKey = await orgLlmKey(orgId, provider);
-      if (apiKey) {
-        const resolved = { provider, apiKey, source: "org" as const };
-        writeLlmCache(cacheKey, resolved);
-        return resolved;
-      }
-    }
-
-    for (const provider of LLM_PROVIDERS) {
-      const platformKey = await store.getPlatformSecret(`${provider}_api_key`);
-      if (platformKey) {
-        const resolved = { provider, apiKey: platformKey, source: "platform" as const };
-        writeLlmCache(cacheKey, resolved);
-        return resolved;
-      }
-    }
-
-    writeLlmCache(cacheKey, null);
-    return null;
-  }
-
-  async function resolveLLMProvider(orgId: string): Promise<LLMProvider> {
-    const resolved = await resolveLlmApiKey(orgId);
-    if (resolved) return createProviderForApiKey(resolved.provider, resolved.apiKey);
-    return createProvider();
-  }
+  const { store, tenantSettings } = deps;
 
   async function resolveCommsCredentials(
     orgId: string,
@@ -279,17 +176,14 @@ export function createSecretsService(deps: {
   }
 
   return {
-    resolveLLMProvider,
-    resolveLlmApiKey,
     resolveCommsCredentials,
     resolveCommsProviderChain,
 
     async putOrgSecret(input: PutOrgSecretInput): Promise<void> {
       await store.putOrgSecret(input);
-      if (input.kind === "llm") {
-        invalidateLlmCache(input.orgId);
-        invalidateCommsCache(input.orgId);
-      }
+      // The legacy integrations route may still write a comms secret through this path; invalidate
+      // the comms cache for any org-secret write (LLM writes no longer go through this service).
+      invalidateCommsCache(input.orgId);
     },
 
     async hasOrgSecret(orgId: string, kind: OrgSecretKind, provider: string): Promise<boolean> {
