@@ -93,11 +93,22 @@ const ORG_SEARCH_MAX_PAGES = 50;
  */
 const ORG_CONFLICT_RETRIES = 5;
 const ORG_CONFLICT_RETRY_MS = 150;
+/**
+ * Grant read-back lag: after `POST /grants` the grant search index can lag, so an immediate read-back
+ * sees the grant absent or with no `grantedRoleKeys` yet. That used to fail `identity` with
+ * "active but carries no role" on every fresh onboarding and only succeed on the BullMQ retry.
+ * Poll briefly for the roles the create asked for; the grant already exists, so never create again.
+ */
+const GRANT_READBACK_RETRIES = 6;
+const GRANT_READBACK_RETRY_MS = 250;
 
 export type ZitadelProvisionerOptions = {
   /** Test seam: bounded re-search attempts after an Already-Exists create conflict. */
   orgConflictRetries?: number;
   orgConflictRetryMs?: number;
+  /** Test seam: bounded read-back retries after a grant create while the grant search index lags. */
+  grantReadbackRetries?: number;
+  grantReadbackRetryMs?: number;
 };
 
 function delay(ms: number): Promise<void> {
@@ -128,6 +139,8 @@ async function findOrgByName(
 export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}): ProvisionerPort {
   const conflictRetries = options.orgConflictRetries ?? ORG_CONFLICT_RETRIES;
   const conflictRetryMs = options.orgConflictRetryMs ?? ORG_CONFLICT_RETRY_MS;
+  const grantReadbackRetries = options.grantReadbackRetries ?? GRANT_READBACK_RETRIES;
+  const grantReadbackRetryMs = options.grantReadbackRetryMs ?? GRANT_READBACK_RETRY_MS;
   return {
     async ensureOrg(name) {
       const admin = config();
@@ -198,13 +211,26 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
       }
 
       // Read it back. A grant with no roles is a bridge with no lanes: the tenant org can see the project but none of
-      // its users can ever hold a role. The live run produced exactly that, so the step must not report `done`.
-      const grants = await call<{
-        result?: Array<{ grantedOrgId?: string; grantedRoleKeys?: string[] }>;
-      }>(admin, "POST", `/management/v1/projects/${admin.projectId}/grants/_search`, null, {});
-      const mine = grants.result?.find((grant) => grant.grantedOrgId === orgId);
-      const present = mine?.grantedRoleKeys ?? [];
-      const missing = roleKeys.filter((key) => !present.includes(key));
+      // its users can ever hold a role. The read-back is **eventually consistent** (ZITADEL's grant search lags the
+      // create), so an immediate read after `POST /grants` can see the grant absent or without its roles even though
+      // the write committed — that was the real first-attempt `identity` failure ("active but carries no role"),
+      // retried successfully by the queue. Poll the read-back boundedly for the requested roles; the grant is already
+      // created (one POST above), this only waits for the index. A thrown read error is not a consistency lag and
+      // propagates immediately.
+      const missingRoles = async (): Promise<string[]> => {
+        const grants = await call<{
+          result?: Array<{ grantedOrgId?: string; grantedRoleKeys?: string[] }>;
+        }>(admin, "POST", `/management/v1/projects/${admin.projectId}/grants/_search`, null, {});
+        const mine = grants.result?.find((grant) => grant.grantedOrgId === orgId);
+        const present = mine?.grantedRoleKeys ?? [];
+        return roleKeys.filter((key) => !present.includes(key));
+      };
+
+      let missing = await missingRoles();
+      for (let attempt = 0; attempt < grantReadbackRetries && missing.length > 0; attempt += 1) {
+        await delay(grantReadbackRetryMs);
+        missing = await missingRoles();
+      }
       if (missing.length > 0) {
         throw new ContractError(`project grant for ${orgId}`, [
           `active but carries no role: ${missing.join(", ")}`,
