@@ -24,6 +24,7 @@ import {
   ADMIN_ROUTE_SEEDS,
   PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
   PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,
+  PLATFORM_ONBOARDING_PANEL_KEY,
 } from "./admin-registry-seed-data";
 
 const MOJIBAKE = [/\u00c3/, /\u00e2\u20ac/, /\u00c2/, /\ufffd/];
@@ -109,6 +110,7 @@ describe("shipped admin language packs", () => {
       ACCOUNT_LANGUAGE_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,
+      PLATFORM_ONBOARDING_PANEL_KEY,
       "admin_home",
       "admin_account",
       "admin_platform",
@@ -124,12 +126,31 @@ describe("shipped admin language packs", () => {
         `panel ${key} is not translated by the pilot`,
       ).toBeDefined();
     }
-    // The new language panels are fully translated: every string label prop of the seeded spec.
+    // The onboarding route (L2) is translated and keeps the Platform section consistent.
+    expect(pilot.routes?.["admin_route.platform.onboarding"]).toEqual({
+      title: "Intégrer un locataire",
+      section: "Plateforme",
+    });
+    // L2's new admin_platform labels are translated; its removed inline-create labels are not.
+    const platformTenants = panels["admin_panel.admin_platform"]?.platformTenants ?? {};
+    expect(platformTenants.onboardingLinkLabel).toBe("Intégrer un locataire");
+    expect(String(platformTenants.inviteFailedNoticeTemplate)).toContain("{email}");
+    expect(platformTenants.newTenantSlugLabel).toBeUndefined();
+    expect(platformTenants.createLabel).toBeUndefined();
+    // L2's unconfigured/initial-set Languages labels are translated; removed picker labels are not.
+    const siteLocales = panels["admin_panel.admin_site_locales"]?.siteLocales ?? {};
+    expect(siteLocales.unconfiguredTitle).toBe("Aucune langue par défaut");
+    expect(siteLocales.initialSaveLabel).toBe("Définir la langue par défaut");
+    expect(siteLocales.addLocaleInvalid).toBeUndefined();
+    expect(siteLocales.addLocaleDuplicate).toBeUndefined();
+    // The new language/onboarding panels are fully translated: every string label prop of the
+    // seeded spec (structural props such as hrefs/paths are excluded from the vocabulary).
     const vocabulary = adminLanguageVocabularyFromSeeds();
     for (const key of [
       ACCOUNT_LANGUAGE_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,
+      PLATFORM_ONBOARDING_PANEL_KEY,
     ]) {
       const seedKey = `admin_panel.${key}`;
       const elementVocabulary = vocabulary.panels[seedKey] ?? {};
@@ -255,6 +276,43 @@ describe("pack validation against the seeded vocabulary", () => {
         panels: { "admin_panel.admin_account": { securityAdmin: { variant: "x" } } },
       }),
     ).toThrow(/unknown or non-translatable panel prop/);
+
+    // Behaviour paths added/retained by L2 are not copy: onboarding hrefs/paths/deep-link template.
+    for (const [panelKey, elementId, propName] of [
+      ["admin_panel.admin_platform", "platformTenants", "onboardingHref"],
+      ["admin_panel.admin_platform_onboarding", "platformOnboarding", "onboardingPath"],
+      ["admin_panel.admin_platform_onboarding", "platformOnboarding", "tenantListHref"],
+      [
+        "admin_panel.admin_platform_onboarding",
+        "platformOnboarding",
+        "tenantLanguagesHrefTemplate",
+      ],
+    ] as const) {
+      expect(() =>
+        validateAdminLanguagePackFile("path.json", {
+          ...pilot,
+          panels: { [panelKey]: { [elementId]: { [propName]: "/admin/other" } } },
+        }),
+      ).toThrow(/unknown or non-translatable panel prop/);
+    }
+
+    // Labels L2 removed from the seed (inline create form, old Languages picker) cannot be targeted.
+    expect(() =>
+      validateAdminLanguagePackFile("removed-create.json", {
+        ...pilot,
+        panels: {
+          "admin_panel.admin_platform": { platformTenants: { newTenantSlugLabel: "Nouveau" } },
+        },
+      }),
+    ).toThrow(/unknown or non-translatable panel prop/);
+    for (const removed of ["addLocaleInvalid", "addLocaleDuplicate", "localeCodeHint"]) {
+      expect(() =>
+        validateAdminLanguagePackFile(`removed-${removed}.json`, {
+          ...pilot,
+          panels: { "admin_panel.admin_site_locales": { siteLocales: { [removed]: "x" } } },
+        }),
+      ).toThrow(/unknown or non-translatable panel prop/);
+    }
 
     // Route structure fields are rejected by the strict contract schema.
     for (const routeOverride of [

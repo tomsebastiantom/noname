@@ -13,49 +13,154 @@
     "signIn": "Se connecter"
   },
   "routes": {
-    "admin_route.home": { "title": "Tableau de bord", "section": "Navigation" },
-    "admin_route.routes": { "title": "Routes", "section": "Navigation" },
-    "admin_route.routes.detail": { "title": "Routes", "section": "Navigation" },
-    "admin_route.content": { "title": "Contenu", "section": "Navigation" },
-    "admin_route.content.detail": { "title": "Contenu", "section": "Navigation" },
-    "admin_route.forms": { "title": "Formulaires", "section": "Navigation" },
-    "admin_route.workflows": { "title": "Flux de travail", "section": "Navigation" },
-    "admin_route.workflows.editor": { "title": "Flux de travail", "section": "Navigation" },
-    "admin_route.layout": { "title": "Mises en page", "section": "Navigation" },
-    "admin_route.layout.detail": { "title": "Mises en page", "section": "Navigation" },
-    "admin_route.orders": { "title": "Commandes", "section": "Navigation" },
-    "admin_route.orders.detail": { "title": "Commandes", "section": "Navigation" },
-
-    "admin_route.auth": { "title": "Paramètres d'authentification", "section": "Paramètres" },
-    "admin_route.auth.login": { "title": "Paramètres d'authentification", "section": "Paramètres" },
-    "admin_route.domain": { "title": "Domaine du site", "section": "Paramètres" },
-    "admin_route.languages": { "title": "Langues", "section": "Paramètres" },
-    "admin_route.integrations": { "title": "Intégrations", "section": "Paramètres" },
-    "admin_route.users": { "title": "Membres de l'équipe", "section": "Paramètres" },
-    "admin_route.scope": { "title": "Accès au contenu", "section": "Paramètres" },
-    "admin_route.agents": { "title": "Agents", "section": "Paramètres" },
-    "admin_route.agents.review": { "title": "Agents", "section": "Paramètres" },
-    "admin_route.agents.policy": { "title": "Agents", "section": "Paramètres" },
-    "admin_route.agents.create": { "title": "Créer avec l'IA", "section": "Paramètres" },
-    "admin_route.agents.run": { "title": "Exécution d'agent", "section": "Paramètres" },
-    "admin_route.audiences": { "title": "Audiences", "section": "Paramètres" },
-
-    "admin_route.analytics": { "title": "Analytique", "section": "Observabilité" },
-    "admin_route.flags": { "title": "Indicateurs de fonctionnalité", "section": "Observabilité" },
-    "admin_route.replay": { "title": "Relecture de session", "section": "Observabilité" },
-    "admin_route.traces": { "title": "Traces", "section": "Observabilité" },
-
-    "admin_route.account": { "title": "Mon compte", "section": "Compte" },
-    "admin_route.account.security": { "title": "Mon compte", "section": "Compte" },
-    "admin_route.account.language": { "title": "Langue de l'administration", "section": "Compte" },
-
-    "admin_route.platform.home": { "title": "Console de la plateforme", "section": "Plateforme" },
-    "admin_route.platform.legacy": { "title": "Locataires", "section": "Plateforme" },
+    "admin_route.home": {
+      "title": "Tableau de bord",
+      "section": "Navigation"
+    },
+    "admin_route.routes": {
+      "title": "Routes",
+      "section": "Navigation"
+    },
+    "admin_route.routes.detail": {
+      "title": "Routes",
+      "section": "Navigation"
+    },
+    "admin_route.content": {
+      "title": "Contenu",
+      "section": "Navigation"
+    },
+    "admin_route.content.detail": {
+      "title": "Contenu",
+      "section": "Navigation"
+    },
+    "admin_route.forms": {
+      "title": "Formulaires",
+      "section": "Navigation"
+    },
+    "admin_route.workflows": {
+      "title": "Flux de travail",
+      "section": "Navigation"
+    },
+    "admin_route.workflows.editor": {
+      "title": "Flux de travail",
+      "section": "Navigation"
+    },
+    "admin_route.layout": {
+      "title": "Mises en page",
+      "section": "Navigation"
+    },
+    "admin_route.layout.detail": {
+      "title": "Mises en page",
+      "section": "Navigation"
+    },
+    "admin_route.orders": {
+      "title": "Commandes",
+      "section": "Navigation"
+    },
+    "admin_route.orders.detail": {
+      "title": "Commandes",
+      "section": "Navigation"
+    },
+    "admin_route.auth": {
+      "title": "Paramètres d'authentification",
+      "section": "Paramètres"
+    },
+    "admin_route.auth.login": {
+      "title": "Paramètres d'authentification",
+      "section": "Paramètres"
+    },
+    "admin_route.domain": {
+      "title": "Domaine du site",
+      "section": "Paramètres"
+    },
+    "admin_route.languages": {
+      "title": "Langues",
+      "section": "Paramètres"
+    },
+    "admin_route.integrations": {
+      "title": "Intégrations",
+      "section": "Paramètres"
+    },
+    "admin_route.users": {
+      "title": "Membres de l'équipe",
+      "section": "Paramètres"
+    },
+    "admin_route.scope": {
+      "title": "Accès au contenu",
+      "section": "Paramètres"
+    },
+    "admin_route.agents": {
+      "title": "Agents",
+      "section": "Paramètres"
+    },
+    "admin_route.agents.review": {
+      "title": "Agents",
+      "section": "Paramètres"
+    },
+    "admin_route.agents.policy": {
+      "title": "Agents",
+      "section": "Paramètres"
+    },
+    "admin_route.agents.create": {
+      "title": "Créer avec l'IA",
+      "section": "Paramètres"
+    },
+    "admin_route.agents.run": {
+      "title": "Exécution d'agent",
+      "section": "Paramètres"
+    },
+    "admin_route.audiences": {
+      "title": "Audiences",
+      "section": "Paramètres"
+    },
+    "admin_route.analytics": {
+      "title": "Analytique",
+      "section": "Observabilité"
+    },
+    "admin_route.flags": {
+      "title": "Indicateurs de fonctionnalité",
+      "section": "Observabilité"
+    },
+    "admin_route.replay": {
+      "title": "Relecture de session",
+      "section": "Observabilité"
+    },
+    "admin_route.traces": {
+      "title": "Traces",
+      "section": "Observabilité"
+    },
+    "admin_route.account": {
+      "title": "Mon compte",
+      "section": "Compte"
+    },
+    "admin_route.account.security": {
+      "title": "Mon compte",
+      "section": "Compte"
+    },
+    "admin_route.account.language": {
+      "title": "Langue de l'administration",
+      "section": "Compte"
+    },
+    "admin_route.platform.home": {
+      "title": "Console de la plateforme",
+      "section": "Plateforme"
+    },
+    "admin_route.platform.legacy": {
+      "title": "Locataires",
+      "section": "Plateforme"
+    },
+    "admin_route.platform.onboarding": {
+      "title": "Intégrer un locataire",
+      "section": "Plateforme"
+    },
     "admin_route.platform.admin-routes": {
       "title": "Panneaux et routes d'administration",
       "section": "Plateforme"
     },
-    "admin_route.platform.llm": { "title": "Plateforme LLM", "section": "Plateforme" },
+    "admin_route.platform.llm": {
+      "title": "Plateforme LLM",
+      "section": "Plateforme"
+    },
     "admin_route.platform.language": {
       "title": "Langue de l'administration",
       "section": "Plateforme"
@@ -289,7 +394,59 @@
         "promoteFailedMessage": "Échec de la promotion",
         "deleteFailedMessage": "Échec de la suppression",
         "purgeFailedMessage": "Échec de la purge",
-        "rollbackFailedMessage": "Échec du retour à la version précédente"
+        "rollbackFailedMessage": "Échec du retour à la version précédente",
+        "onboardingLinkLabel": "Intégrer un locataire",
+        "inviteFailedNoticeTemplate": "Échec de l'invitation pour {email}. Le locataire n'a pas été modifié."
+      }
+    },
+    "admin_panel.admin_platform_onboarding": {
+      "platformOnboarding": {
+        "title": "Intégrer un locataire",
+        "description": "Créez un locataire avec une langue de site par défaut explicite et, si vous le souhaitez, invitez son premier administrateur.",
+        "slugLabel": "Identifiant du locataire",
+        "slugPlaceholder": "yogastore",
+        "slugHint": "Lettres minuscules, chiffres et tirets simples.",
+        "slugRequired": "Saisissez un identifiant de locataire.",
+        "defaultLocaleLabel": "Langue par défaut du site",
+        "defaultLocalePlaceholder": "Choisir une langue",
+        "defaultLocaleHint": "Toutes les langues de site prises en charge sont admissibles. Vous pourrez ajouter d'autres langues plus tard dans Langues.",
+        "defaultLocaleRequired": "Choisissez une langue par défaut du site.",
+        "firstAdminEmailLabel": "Courriel du premier administrateur",
+        "firstAdminEmailPlaceholder": "admin@example.com",
+        "firstAdminEmailHint": "Facultatif. Invite le premier administrateur du locataire ; utilisez son courriel, pas celui de l'opérateur.",
+        "createLabel": "Créer le locataire",
+        "creatingLabel": "Création…",
+        "noPermissionMessage": "Vous n'avez pas la permission de créer des locataires.",
+        "createFailedMessage": "Impossible de créer le locataire.",
+        "requiredFieldsMessage": "Saisissez un identifiant de locataire et choisissez une langue par défaut du site.",
+        "resultTitle": "Résultat de l'intégration du locataire",
+        "resultDescription": "Le locataire a été accepté. Le provisionnement se poursuit en arrière-plan.",
+        "resultSlugLabel": "Identifiant du locataire",
+        "resultOrgIdLabel": "Identifiant de l'organisation",
+        "resultDefaultLocaleLabel": "Langue par défaut du site",
+        "resultStateLabel": "État du provisionnement",
+        "resultStepsLabel": "Étapes du provisionnement",
+        "statePendingLabel": "En attente",
+        "stateInProgressLabel": "En cours",
+        "stateReadyLabel": "Prêt",
+        "stateFailedLabel": "Échoué",
+        "stepPendingLabel": "En attente",
+        "stepDoneLabel": "Terminé",
+        "stepFailedLabel": "Échoué",
+        "stepUnknownLabel": "Non applicable",
+        "stepDirectoryLabel": "Enregistrement du locataire",
+        "stepIdentityLabel": "Création de l'identité",
+        "stepEvalAccountLabel": "Préparation de l'espace de travail",
+        "stepLayoutsLabel": "Création des premières pages",
+        "stepSiteLocaleLabel": "Définition de la langue par défaut",
+        "stepInviteLabel": "Invitation du premier administrateur",
+        "inviteResultTitle": "Invitation du premier administrateur",
+        "inviteInvitedTemplate": "{email} a été invité.",
+        "inviteFailedTemplate": "Échec de l'invitation pour {email}. Le locataire a tout de même été créé.",
+        "inviteEmailDeliveredLabel": "Courriel d'invitation livré.",
+        "inviteEmailNotDeliveredMessage": "Le courriel d'invitation n'a pas été livré.",
+        "tenantListLinkLabel": "Retour aux locataires",
+        "tenantLanguagesLinkLabel": "Ouvrir Langues pour ce locataire"
       }
     },
     "admin_panel.admin_platform_llm": {
@@ -339,9 +496,6 @@
         "savedMessage": "Langues enregistrées.",
         "addLocaleLabel": "Ajouter une langue",
         "addLocaleButtonLabel": "Ajouter",
-        "addLocaleInvalid": "Saisissez une balise de langue BCP 47 valide, par exemple fr-CA ou de-DE.",
-        "addLocaleDuplicate": "Cette langue est déjà activée.",
-        "localeCodeHint": "Utilisez uniquement le code de langue, par exemple fr-CA. Le préfixe d'URL est ajouté automatiquement.",
         "enabledLocalesLabel": "Langues activées",
         "defaultBadgeLabel": "Par défaut",
         "removeLabel": "Retirer",
@@ -366,7 +520,15 @@
         "policyRedirectLabel": "Rediriger vers la page en langue par défaut",
         "policyRedirectHint": "Un visiteur d'une traduction manquante est envoyé vers l'URL correspondante dans la langue par défaut. S'il n'existe aucune page correspondante, il reçoit une 404.",
         "policyNotFoundLabel": "Afficher introuvable (404)",
-        "policyNotFoundHint": "Une traduction manquante répond 404 ; la langue par défaut n'est jamais servie à l'URL localisée. C'est le comportement par défaut, et un administrateur peut le remplacer par une redirection."
+        "policyNotFoundHint": "Une traduction manquante répond 404 ; la langue par défaut n'est jamais servie à l'URL localisée. C'est le comportement par défaut, et un administrateur peut le remplacer par une redirection.",
+        "addLocalePlaceholder": "Choisir une langue",
+        "addLocaleNoneAvailable": "Toutes les langues de site prises en charge sont déjà activées.",
+        "unconfiguredTitle": "Aucune langue par défaut",
+        "unconfiguredHelp": "Ce site n'a pas de langue par défaut ; ses pages publiques ne sont donc pas encore servies. Choisissez une langue par défaut et enregistrez pour commencer à servir le site. Vous pourrez ajouter d'autres langues plus tard.",
+        "initialDefaultLabel": "Langue par défaut du site",
+        "initialDefaultPlaceholder": "Choisir une langue",
+        "initialDefaultRequired": "Choisissez une langue par défaut du site.",
+        "initialSaveLabel": "Définir la langue par défaut"
       }
     },
     "admin_panel.admin_account_language": {
