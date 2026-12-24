@@ -84,10 +84,18 @@ async function startAuthRequest(input: {
   return match[1];
 }
 
-async function createSession(loginName: string, pat: string) {
+async function createSession(loginName: string, pat: string, orgId: string) {
   const res = await fetch(`${zitadelIssuer()}/v2/sessions`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${pat}`, "Content-Type": "application/json" },
+    headers: {
+      Authorization: `Bearer ${pat}`,
+      "Content-Type": "application/json",
+      // Creating a session resolves the user by `loginName` in the PAT's **default** org unless the
+      // org context is supplied. The PAT's default org is the demo tenant, so every other tenant's
+      // owner failed with 404 `Errors.User.NotFound` on `POST /api/auth/:orgId/login`. Scope the
+      // user lookup to the org the login route already resolved.
+      "x-zitadel-orgid": orgId,
+    },
     body: JSON.stringify({ checks: { user: { loginName } } }),
   });
   const body = (await res.json()) as {
@@ -322,7 +330,11 @@ export async function loginWithCredentials(input: {
     codeChallenge,
   });
 
-  const session = await createSession(input.email, pat);
+  // The session create is the only PAT call that searches a user by loginName; verify/finalize act on
+  // the session/auth-request ids already scoped to this org (the auth request was started with
+  // `urn:zitadel:iam:org:id:<orgId>`), and token exchange/userinfo use the user's own tokens. Demo
+  // login is unchanged: its org is the PAT default, and it now simply receives the same header.
+  const session = await createSession(input.email, pat, input.orgId);
   const verified = await verifyPassword(
     session.sessionId,
     session.sessionToken,
