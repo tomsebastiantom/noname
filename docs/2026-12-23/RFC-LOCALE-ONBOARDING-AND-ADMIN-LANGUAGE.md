@@ -273,88 +273,27 @@ adapters.
 
 ### 7.5 Seed changes
 
-- Add the new admin panels/routes for platform onboarding, tenant onboarding, tenant admin language
-  and the platform admin language panel. Keep onboarding off the normal nav; link it from the
-  invite/login path. The admin language panels belong in the Account/platform sections.
-- Add their English base labels to the layout/admin seed.
-- Add a platform label-pack seed command/schema. The base pack is the source; alternate packs are
-  seeded later from the owner's JSON. No pack is required for the onboarding UI to render its base
-  copy.
-- The platform tenant panel's existing create form is removed or redirected to onboarding; no
-  duplicate create path without a default.
-- **Implemented (separate seed fix):** add the demo tenant's `tenant_directory` row to `seed:demo`
-  ownership (org id + demo slug, active,
-  provisioning-ready). Because seeding profiles are API-only, the contained route is a DB-backed
-  step in the seeding CLI after the API profile; the CLI already owns DB clients for other seed
-  steps. Alternatively, making `site-domain.syncDirectory` create a missing row would make the
-  existing slug write create it, but that changes behavior for every pre-directory org. Do not put
-  this in `scripts/init/platform-accounts.ts`; that mixes platform identity bootstrap with the demo
-  fixture. `Backfill existing` must not be used for this.
-- Seed the demo tenant with an explicit default/locales and site-ready state, or deliberately seed a
-  pending tenant for the onboarding test. Do not let a fresh seed depend on the synthesized `en-US`.
-- Add a seed regression test that runs the fresh init/seed sequence and asserts the demo directory
-  row exists; no backfill step is part of the sequence.
-- **Separate UI seed requirement:** the language-selector/onboarding UI adds new admin panels/routes,
-  new base labels and label packs. Those must be in the admin-registry/label-pack seed for a fresh
-  reset + seed to render them. The existing label-prop merge only handles *new string props on
-  already-published panels*; a new panel/route is a new seed record. This is separate from the demo
-  `tenant_directory` gap and must be covered by the M3/M4 seed tests.
+- Add the new admin panels/routes and English base labels for platform onboarding, tenant onboarding,
+  tenant admin language and platform admin language. Keep onboarding off the normal nav and link it
+  from the invite/login path; the language panels belong in the Account/platform sections.
+- Add the label-pack seed command/schema: the base pack is the source and alternate packs come from
+  the owner's JSON. Onboarding renders base copy without a pack.
+- Remove or redirect the platform tenant panel's existing create form to onboarding; no create path
+  may bypass the default.
+- Seed the demo tenant with an explicit default/locales/site-ready state, or a deliberately pending
+  tenant for onboarding tests.
+- Add a fresh reset + seed test covering the new panels/routes, labels, packs and explicit default.
+  New panels/routes are new seed records; the existing label-prop merge only covers new string props
+  on already-published panels.
+- **Done:** the demo `tenant_directory` row is written by `seed:demo`'s `demo-directory` CLI step.
+  No demo-directory seed work remains; no Backfill.
 
 ## 8. Pre-production seed policy (no backfill)
 
-This repository is pre-production and the developer database is disposable. The adoption path for
-this RFC is **recreate + init/seed**, not a data migration. No backfill script is added.
-
-**Expected fresh sequence (minimal fixture path):** migrate/recreate the DB → `init:zitadel` (creates
-the demo org) → `seed:demo` seeds the tenant's documents/settings and its CLI-owned DB step upserts
-the demo tenant's `tenant_directory` row using the same org id and slug → the admin-registry seed
-adds platform admin panels/routes. The platform console then lists `yogastore`; there is no Backfill
-step. If Q11 instead chooses the platform provisioning path, the tenant creation's directory step
-writes the row automatically and the seed step is removed.
-
-**Why not rely on the platform tenant-creation step alone?** The platform provisioning pipeline is
-the only current code path that creates a tenant *and* writes its directory row automatically.
-The current demo bootstrap does not call it: `init:zitadel` creates the ZITADEL org directly and
-`seed:demo` seeds an already-existing org. Reordering those current seed steps therefore does not
-invoke platform provisioning and does not create the directory row. The choice is either (a) keep
-the fixture bootstrap and have `seed:demo` explicitly upsert the directory row (the minimal
-pre-production fix), or (b) change the demo bootstrap to create the demo tenant through the platform
-provisioning path so the row is automatic. Option (b) is cleaner authority-wise but is a larger
-change to the demo identity/admin setup; Q11 asks the owner to choose.
-
-**Separate quick-fix candidate:** if we keep `init:zitadel` creating the demo org, have `seed:demo`
-own the row. Seeding profiles are API-only, so the contained implementation is a DB-backed step in
-the seeding CLI after the API profile — the CLI already owns DB clients for other seed steps — using
-`ZITADEL_DEMO_ORG_ID` and the demo slug. It stays one `pnpm seed:demo` command and does not mix
-platform identity bootstrap with demo fixture state. Changing `site-domain.syncDirectory` to create a
-missing row would also make the existing slug write do it, but that broadens behavior for every
-pre-directory org. This can ship as a standalone seed fix, with no Backfill and no dependency on this
-RFC. It does **not** address the new admin-language UI seed; that is a separate requirement in
-§7.5/M3/M4.
-
-1. The `seed:demo` path that owns the demo fixture must ensure:
-   - the demo tenant's `tenant_directory` row (org id + demo slug, active, provisioning-ready);
-   - the demo tenant's explicit default/locales and site-ready state (or a deliberately pending
-     tenant for the onboarding test);
-   - the admin panels/routes, base labels and any label packs.
-2. **Before the separate seed fix, the seed did not do the first item.** `init:zitadel` creates the ZITADEL demo org and
-   `seed:demo` seeds the tenant's documents and sets its settings slug; the site-domain
-   `syncDirectory` deliberately returns when the org has no directory row, so the slug write does not
-   create one. Only `scripts/init/platform-accounts.ts` ensures the platform org's directory row. A
-   fresh reset + seed therefore still leaves `yogastore` out of the platform console. `Backfill
-   existing` cannot fix that: it only provisions directory rows that already exist. `seed:demo` must
-   create the row, or Q11's platform provisioning path must create the tenant through its directory
-   step.
-   The historical live-walk gap happened because the demo org predated the directory inventory and
-   the seed had never been updated for it; the fix is to add the row to the seed sequence, not to
-   backfill existing orgs.
-3. The `en-US` tenant fallback is removed from live serving; no old data is preserved to need a
-   backfill. The platform base/source admin labels remain for admin-UI bootstrap and untranslated
-   keys.
-4. The L85 default-change preview/confirm migration remains the product operation for changing a
-   configured tenant's default later; it is not a data backfill.
-5. If this code later runs in production, a real data migration/backfill must be designed then. It is
-   explicitly not part of this pre-production RFC.
+Pre-production uses **recreate + seed**, never backfill. Run `init:zitadel`, then `seed:demo`
+(documents/settings plus the `demo-directory` step that writes the demo tenant row), then the
+admin-registry seed. The platform console lists `yogastore`; no Backfill step. The remaining seed
+work is in §7.5.
 
 **No fallback boundary.** The tenant default has no implicit live fallback. Two different safeguards
 remain and are not second defaults: (a) the platform base/source admin labels are used to render
