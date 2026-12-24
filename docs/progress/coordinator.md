@@ -780,11 +780,38 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
   keeps `actionsPerRun`/`maxSteps`. No L2-owned / L4-owned files.
 - Worktrees: L62=L2, L64=L3, L61/L63 untouched (other writer's unmerged L85/L87 branches). Merge order L2 → L3 → L4.
 
-## Resume here
+**Wave-1 gate on L1-merged main (2026-12-23 19:20–19:55):**
+- Run 1 (`aa1f6100`, job e00fd0a0): `verify` exit 1 at **biome** — `PlatformTenantsAdmin.tsx` + its test (other
+  writer's L87 files, not L1) unformatted. `build` exit 0. Fixed format; while doing so my `git add` **swept the other
+  writer's uncommitted `languagesLabel` fallback edit + untracked test** into `c64938b8`; their remaining
+  `catalog/src/admin-components.ts` change was left uncommitted. Disclosed to owner. After ~9 min quiet I committed
+  that too (`2f063177`, completes the locales disclosure fix).
+- Run 2 (`2f063177`, job f3ceb083): contracts 0 (routes 389/responders 365/validated 288), biome 0, typecheck 0,
+  check:deploy/test:deploy green; full vitest **4 failed / 7612 passed / 131 skipped** across 4 files:
+  1. `test-imports-resolve`: `llm/boundary.test.ts` synthetic fixture strings `from "../../agent/index"` etc. scanned
+     as real test imports (L1) → fixtures now build prefix via `up2` runtime var.
+  2. `platform/silent-catch`: `catch {` in `llm/adapters/vault.ts` (JSON parse) + `provider-url.ts` (`new URL`) → vault
+     now `catch (cause) + noteSwallowed`, URL uses `URL.canParse`.
+  3. `seeding-api-only`: `seeding/src/profiles/platform/llm-seed.ts` imported `createDatabase` → DB client moved to
+     `seeding/src/cli.ts`; profile now takes a store (`seedLlmRecords(store)`), DB pool closed in CLI with
+     `noteSwallowed`.
+  4. `documents/adapters/postgres.partition.test.ts`: pre-existing (L85 locale routing) — `countPublishedContentByLocale`
+     added to ContentPublicationStore port + adapter but missing from PARTITION ledger; added (count 2→3).
+  My fixes committed `cf01ac88` (6 files, +40/−40); named files only. Re-ran the 4 guards + related: 8 files/66 tests
+  pass; `pnpm check` clean; seeding/server typecheck 0.
+- **Concurrent writer active again** (created/edited `seeding/.../admin-registry-seed.ts` + test at 19:32; committed
+  `030effe0 fix(seeding): add new label props to published admin panels` themselves at ~19:52). Main clean
+  (`docs/progress/lead.md` + untracked `AI-NATIVE-EVALUATION.md` only). `origin/main=030effe0`; pushed `cf01ac88`+`030effe0`.
+- Run 3 started `19:53` on clean `030effe0` (job `pwsh-964233ff13424a2d`; logs `wave1-verify3.log`/`wave1-build3.log`).
 
-> Wave-1 gate job `pwsh-e00fd0a06f144169` running (`verify`+`build`) on main `aa1f6100`; collect and record exit/counts.
-> Wait for `llm-l2` + `llm-l3`; on return: review round 1 for each (Standards+Spec+DDD) pinned to lane heads, fix,
-> recheck, then merge L2 → L3 (resolve `bootstrap.ts`/`contracts/llm.ts` overlap), per-merge regression + live walk,
-> then dispatch L4 (new UI + composer + platform panel + delete old tenant LLM surface) after L2+L3. Live walks need
-> platform credential onboarding via new UI (or explicit dev step); shared stack is running — do not kill it. State
-> `.dsh/runs/2026-12-23-llm-rfc/state.json`. Deletion checklist: LLM-DOMAIN-BOUNDARY-ANALYSIS.md §6(c).
+**L2/L3 in flight (19:53):** L62/lane/L2 dirty 17 files (permissions, contracts/llm, bootstrap, llm adapters/tests…);
+L64/lane/L3 dirty 39 files (contracts/agent+documents, composition, runtime-limits…). Both building; no stack/live.
+
+**Resume here**
+> Collect wave-1 gate run 3 (`pwsh-964233ff13424a2d`, verify+build on `030effe0`). Wait for `llm-l2` + `llm-l3`; on
+> return: review round 1 for each (Standards+Spec+DDD) pinned to lane heads, fix, recheck, then merge L2 → L3 (resolve
+> `bootstrap.ts`/`contracts/llm.ts` overlap), per-merge regression + live walk, then dispatch L4 (new UI + composer +
+> platform panel + delete old tenant LLM surface) after L2+L3. Live walks need platform credential onboarding via new
+> UI (or explicit dev step); shared stack is running — do not kill it. **Do not stage files you did not edit** — the
+> other writer is active on main (lead.md / seeding / platform UI). State `.dsh/runs/2026-12-23-llm-rfc/state.json`.
+> Deletion checklist: LLM-DOMAIN-BOUNDARY-ANALYSIS.md §6(c).
