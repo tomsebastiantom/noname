@@ -51,8 +51,22 @@ function noticeText(props: PlatformTenantsAdminProps, notice: PlatformNotice): s
         examined: notice.examined,
         created: notice.created,
       });
-    case "invited":
-      return filled(props.invitedNoticeTemplate, { email: notice.email });
+    case "invited": {
+      const invited = filled(props.invitedNoticeTemplate, { email: notice.email });
+      // `emailQueued` is accepted/enqueued, never proof of delivery; absent = no mail was attempted
+      // on this call (so the plain invited sentence is the whole claim).
+      if (notice.emailQueued === true) {
+        return `${invited} ${
+          props.inviteEmailQueuedMessage ?? platformOnboardingLabels.inviteEmailQueuedLabel
+        }`;
+      }
+      if (notice.emailQueued === false) {
+        return `${invited} ${
+          props.inviteEmailNotQueuedMessage ?? platformOnboardingLabels.inviteEmailNotQueuedMessage
+        }`;
+      }
+      return invited;
+    }
     case "inviteFailed":
       // A console-specific fallback: this is an existing tenant, so the onboarding "still created"
       // sentence would be wrong (and the seed's full sentence is used whenever the panel has it).
@@ -121,6 +135,28 @@ function tenantFromLocation(): string | null {
   return tenant?.trim() ? tenant.trim() : null;
 }
 
+type ManifestWithSiteLocalesLabels = {
+  adminLanguage?: { siteLocalesLabels?: Record<string, string> };
+};
+
+/**
+ * The resolved `admin_site_locales` label props from the signed-in manifest's optional
+ * `adminLanguage.siteLocalesLabels` field (both surfaces; merged over the shipped `siteLocalesLabels`
+ * constants). Constants remain the fallback for an older server/manifest or a missing field, so the
+ * platform Languages disclosure is localized by the same pack as the tenant Languages panel.
+ */
+export function siteLocalesLabelsFromManifest(manifest: unknown): typeof siteLocalesLabels {
+  const raw = (manifest as ManifestWithSiteLocalesLabels | null | undefined)?.adminLanguage
+    ?.siteLocalesLabels;
+  if (!raw || typeof raw !== "object") return siteLocalesLabels;
+  const localized: Record<string, string> = {};
+  for (const key of Object.keys(siteLocalesLabels)) {
+    const value = raw[key];
+    if (typeof value === "string" && value.trim()) localized[key] = value;
+  }
+  return { ...siteLocalesLabels, ...localized };
+}
+
 export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTenantsAdminProps>>) {
   const { execute } = useActions();
   const adminManifest = useAdminManifest();
@@ -128,6 +164,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
     adminManifest.manifest,
     PERMISSIONS.RELEASES_PLATFORM_WRITE,
   );
+  const siteLocales = siteLocalesLabelsFromManifest(adminManifest.manifest);
   const tenants = useStateValue(ADMIN_STATE.platform.tenants) as TenantRow[] | null;
   const rows = (useStateValue(ADMIN_STATE.platform.rows) as Record<string, RowState> | null) ?? {};
   const loading = useStateValue(ADMIN_STATE.platform.loading) as boolean | null;
@@ -296,7 +333,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                                 setLocalesOrgId(localesOrgId === tenant.orgId ? null : tenant.orgId)
                               }
                             >
-                              {props.languagesLabel ?? siteLocalesLabels.title}
+                              {props.languagesLabel ?? siteLocales.title}
                             </button>
                             {tenant.status === "deleted" ? (
                               <button
@@ -371,7 +408,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                       <tr id={`tenant-locales-${tenant.orgId}`} className="border-t border-border">
                         <td colSpan={7} className="py-2">
                           <SiteLocalesForm
-                            props={{ ...siteLocalesLabels, orgId: tenant.orgId }}
+                            props={{ ...siteLocales, orgId: tenant.orgId }}
                             emit={() => undefined}
                           />
                         </td>

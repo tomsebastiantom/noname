@@ -7,10 +7,18 @@ import {
   JSONUIProvider,
   type SetState,
 } from "@json-render/react";
+import { siteLocalesLabels } from "@noname/layout-defaults";
 import { adminPlatformSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const hoisted = vi.hoisted(() => ({
+  manifest: { permissions: ["releases:platform_read", "releases:platform_write"] } as Record<
+    string,
+    unknown
+  >,
+}));
 
 vi.mock("../../../platform/admin-manifest", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../platform/admin-manifest")>();
@@ -19,7 +27,7 @@ vi.mock("../../../platform/admin-manifest", async (importOriginal) => {
     useAdminManifest: () =>
       ({
         status: "ready",
-        manifest: { permissions: ["releases:platform_read", "releases:platform_write"] },
+        manifest: hoisted.manifest,
         error: null,
       }) as never,
   };
@@ -48,6 +56,8 @@ const {
   languagesLabel: _languagesLabel,
   onboardingHref: _onboardingHref,
   onboardingLinkLabel: _onboardingLinkLabel,
+  inviteEmailQueuedMessage: _inviteEmailQueuedMessage,
+  inviteEmailNotQueuedMessage: _inviteEmailNotQueuedMessage,
   inviteFailedNoticeTemplate: _inviteFailedNoticeTemplate,
   ...LEGACY_LABELS
 } = LABELS;
@@ -89,6 +99,7 @@ function seedRows(): void {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   window.history.replaceState({}, "", "/admin/platform");
+  hoisted.manifest = { permissions: ["releases:platform_read", "releases:platform_write"] };
   localeMocks.loadSiteLocales.mockReset();
   localeMocks.saveSiteLocales.mockReset();
   localeMocks.previewDefaultLocale.mockReset();
@@ -165,6 +176,53 @@ describe("PlatformTenantsAdmin", () => {
     // The disclosure mounts the real form, which loads through the platform per-tenant locale route.
     expect(localeMocks.loadSiteLocales).toHaveBeenCalledWith("org-1");
     expect(container.textContent).toContain("Français (Canada)");
+    // No `adminLanguage.siteLocalesLabels` on this manifest: the disclosure uses the shipped constants.
+    expect(container.textContent).toContain(siteLocalesLabels.title);
+    expect(container.textContent).toContain(siteLocalesLabels.saveLabel);
+  });
+
+  it("localizes the platform Languages disclosure from manifest.adminLanguage.siteLocalesLabels", async () => {
+    const FRENCH = {
+      title: "Langues",
+      description: "Choisissez les langues publiées par ce site.",
+      loadingLabel: "Chargement des langues…",
+      saveLabel: "Enregistrer les langues",
+      savingLabel: "Enregistrement…",
+      enabledLocalesLabel: "Langues activées",
+    };
+    hoisted.manifest = {
+      permissions: ["releases:platform_read", "releases:platform_write"],
+      adminLanguage: { siteLocalesLabels: FRENCH },
+    };
+    window.history.replaceState({}, "", "/admin/platform?tenant=org-1");
+    seedRows();
+    // LEGACY_LABELS has no `languagesLabel`, so the disclosure button itself also falls back to the
+    // localized title from the manifest.
+    await renderAdmin(LEGACY_LABELS);
+
+    expect(container.querySelector("#tenant-locales-org-1")).not.toBeNull();
+    expect(container.textContent).toContain("Langues");
+    expect(container.textContent).toContain("Choisissez les langues publiées par ce site.");
+    expect(container.textContent).toContain("Enregistrer les langues");
+    expect(container.textContent).not.toContain("Save languages");
+    expect(localeMocks.loadSiteLocales).toHaveBeenCalledWith("org-1");
+  });
+
+  it("merges partial manifest labels over the base copy and ignores blank/unknown keys", async () => {
+    hoisted.manifest = {
+      permissions: ["releases:platform_read", "releases:platform_write"],
+      adminLanguage: {
+        siteLocalesLabels: { title: "Langues", saveLabel: "", unknownKey: "x" },
+      },
+    };
+    window.history.replaceState({}, "", "/admin/platform?tenant=org-1");
+    seedRows();
+    await renderAdmin();
+
+    expect(container.textContent).toContain("Langues");
+    // Missing/blank keys keep the shipped English fallback for that key.
+    expect(container.textContent).toContain(siteLocalesLabels.saveLabel);
+    expect(container.textContent).not.toContain("unknownKey");
   });
 
   it("reports a failed per-row invite with the console sentence, and a console-specific fallback for older panels", async () => {
@@ -181,6 +239,33 @@ describe("PlatformTenantsAdmin", () => {
     // The console fallback is about an existing tenant — never the onboarding "still created" sentence.
     expect(container.textContent).toContain("Invite failed for owner@example.com.");
     expect(container.textContent).not.toContain("still created");
+  });
+
+  it("reports queued vs not-queued invite email copy without ever claiming delivery", async () => {
+    seedRows();
+    store.set(ADMIN_STATE.platform.notice, {
+      kind: "invited",
+      email: "owner@example.com",
+      emailQueued: true,
+    });
+    await renderAdmin();
+    expect(container.textContent).toContain(
+      "Invited owner@example.com. Invite email queued for delivery.",
+    );
+    expect(container.textContent).not.toContain("delivered");
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    store.set(ADMIN_STATE.platform.notice, {
+      kind: "invited",
+      email: "owner@example.com",
+      emailQueued: false,
+    });
+    await renderAdmin(LEGACY_LABELS);
+    expect(container.textContent).toContain(
+      "Invited owner@example.com. The invite email was not queued for delivery.",
+    );
+    expect(container.textContent).not.toContain("delivered");
   });
 
   it("never creates a tenant inline (source guard for the single create path)", () => {

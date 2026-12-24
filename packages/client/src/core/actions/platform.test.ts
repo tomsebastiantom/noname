@@ -21,7 +21,7 @@ const CREATE_RESULT = {
     email: "admin@example.com",
     status: "invited" as const,
     userId: "user-1",
-    emailDelivered: true,
+    emailQueued: true,
   },
 };
 
@@ -260,9 +260,14 @@ describe("platform onboarding actions", () => {
         email: "owner@example.com",
         status: "invited",
         userId: "user-1",
-        emailDelivered: true,
+        emailQueued: true,
       })
-      .mockResolvedValueOnce({ email: "owner@example.com", status: "failed" });
+      .mockResolvedValueOnce({ email: "owner@example.com", status: "failed" })
+      .mockResolvedValueOnce({
+        email: "owner@example.com",
+        status: "invited",
+        emailQueued: false,
+      });
     const { writes, setState } = harness();
 
     await platformActions.invitePlatformTenant(
@@ -272,6 +277,7 @@ describe("platform onboarding actions", () => {
     expect(writes.get(ADMIN_STATE.platform.notice)).toEqual({
       kind: "invited",
       email: "owner@example.com",
+      emailQueued: true,
     });
     expect(apiMocks.apiFetchDataParsed.mock.calls[0]?.[0]).toBe(
       "/api/platform/tenants/org-1/invite",
@@ -285,12 +291,81 @@ describe("platform onboarding actions", () => {
       kind: "inviteFailed",
       email: "owner@example.com",
     });
+
+    await platformActions.invitePlatformTenant(
+      { orgId: "org-1", email: "owner@example.com" },
+      setState,
+    );
+    expect(writes.get(ADMIN_STATE.platform.notice)).toEqual({
+      kind: "invited",
+      email: "owner@example.com",
+      emailQueued: false,
+    });
+  });
+
+  it("refreshes the onboarding result from the provisioning record", async () => {
+    apiMocks.apiFetchDataParsed.mockResolvedValue({
+      ...PROVISIONING_RECORD,
+      state: "ready",
+      steps: {
+        ...PROVISIONING_RECORD.steps,
+        identity: { status: "done" },
+        eval_account: { status: "done" },
+        layouts: { status: "done" },
+        site_locale: { status: "done" },
+        invite: { status: "done" },
+      },
+      defaultLocale: "fr-CA",
+    });
+    const { writes, setState } = harness();
+
+    await platformActions.refreshPlatformOnboarding({ orgId: "org-1" }, setState);
+
+    expect(apiMocks.apiFetchDataParsed).toHaveBeenCalledWith(
+      "/api/platform/tenants/org-1/provisioning",
+      expect.anything(),
+    );
+    expect(writes.get(ADMIN_STATE.platformOnboarding.refreshed)).toMatchObject({
+      orgId: "org-1",
+      state: "ready",
+      defaultLocale: "fr-CA",
+    });
+    expect(writes.get(ADMIN_STATE.platformOnboarding.refreshing)).toBe(false);
+    expect(writes.get(ADMIN_STATE.platformOnboarding.refreshError)).toBeNull();
+  });
+
+  it("keeps the existing result on a refresh failure and refuses a blank org id", async () => {
+    apiMocks.apiFetchDataParsed.mockRejectedValue(new Error("provisioning read failed"));
+    const failed = harness();
+
+    await platformActions.refreshPlatformOnboarding({ orgId: "org-1" }, failed.setState);
+
+    expect(failed.writes.get(ADMIN_STATE.platformOnboarding.refreshError)).toBe(
+      "provisioning read failed",
+    );
+    expect(failed.writes.get(ADMIN_STATE.platformOnboarding.refreshed)).toBeUndefined();
+    expect(failed.writes.get(ADMIN_STATE.platformOnboarding.refreshing)).toBe(false);
+
+    apiMocks.apiFetchDataParsed.mockClear();
+    const blank = harness();
+    await platformActions.refreshPlatformOnboarding({ orgId: "  " }, blank.setState);
+    expect(apiMocks.apiFetchDataParsed).not.toHaveBeenCalled();
+    expect(blank.writes.get(ADMIN_STATE.platformOnboarding.refreshError)).toBe(
+      PLATFORM_ERROR_CODES.refresh,
+    );
   });
 
   it("declares the extended create action in the catalog and keeps its platform-write capability", async () => {
     const { coreActionHandlers } = await import("./index");
     const { ACTION_PERMISSIONS } = await import("@noname/auth");
     expect(coreActionHandlers).toHaveProperty("createPlatformTenant");
+    expect(coreActionHandlers).toHaveProperty("refreshPlatformOnboarding");
+    expect(
+      adminActionSchemas.refreshPlatformOnboarding.params.safeParse({ orgId: "org-1" }).success,
+    ).toBe(true);
+    expect(
+      adminActionSchemas.refreshPlatformOnboarding.params.safeParse({ orgId: "" }).success,
+    ).toBe(false);
     expect(ACTION_PERMISSIONS.createPlatformTenant).toEqual({
       all: [PERMISSIONS.RELEASES_PLATFORM_WRITE],
     });

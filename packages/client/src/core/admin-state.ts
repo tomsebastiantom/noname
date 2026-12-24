@@ -88,6 +88,10 @@ export const ADMIN_STATE = {
   platformOnboarding: {
     /** The typed `{orgId, state, steps, invite?}` result of the last successful create, plus its inputs. */
     result: "/admin/platform/onboarding/result",
+    /** The latest provisioning record fetched by "Refresh status" (overlaid on the create result). */
+    refreshed: "/admin/platform/onboarding/refreshed",
+    refreshing: "/admin/platform/onboarding/refreshing",
+    refreshError: "/admin/platform/onboarding/refreshError",
     loading: "/admin/platform/onboarding/loading",
     error: "/admin/platform/onboarding/error",
   },

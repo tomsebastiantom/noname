@@ -7,7 +7,7 @@ import {
 } from "@json-render/react";
 import { DEFAULT_SIGNUP_FORM_VIEWS } from "@noname/catalog";
 import { SITE_LOCALES } from "@noname/documents";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_STATE } from "../core/admin-state";
@@ -25,6 +25,7 @@ import { SignupForm, type SignupFormProps } from "./SignupForm";
 
 type ApiCall = { url: string; method: string; body: unknown };
 type StubResponse = { status?: number; body: unknown };
+type StubResult = StubResponse | Promise<StubResponse>;
 
 function ok(body: unknown): StubResponse {
   return { status: 200, body: { data: body } };
@@ -34,7 +35,7 @@ function failure(status: number, code: string, body: Record<string, unknown> = {
   return { status, body: { error: code, code, ...body } };
 }
 
-function installFetch(route: (call: ApiCall) => StubResponse | undefined): ApiCall[] {
+function installFetch(route: (call: ApiCall) => StubResult | undefined): ApiCall[] {
   const calls: ApiCall[] = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
@@ -50,7 +51,7 @@ function installFetch(route: (call: ApiCall) => StubResponse | undefined): ApiCa
     }
     const call = { url, method, body };
     calls.push(call);
-    const stub = route(call) ?? failure(404, "NOT_FOUND");
+    const stub = (await route(call)) ?? failure(404, "NOT_FOUND");
     const status = stub.status ?? 200;
     return {
       ok: status >= 200 && status < 300,
@@ -86,16 +87,17 @@ async function wait(ms: number): Promise<void> {
   });
 }
 
-async function renderForm(): Promise<void> {
+async function renderForm(strict = false): Promise<void> {
   store = createStateStore({});
   const actionHandlers = handlers(
     () => store.set.bind(store) as unknown as SetState,
     () => store.getSnapshot(),
   );
+  const form = <SignupForm props={BASE_PROPS} emit={() => undefined} />;
   await act(async () => {
     root.render(
       <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
-        <SignupForm props={BASE_PROPS} emit={() => undefined} />
+        {strict ? <StrictMode>{form}</StrictMode> : form}
       </JSONUIProvider>,
     );
     await flush();
@@ -336,7 +338,7 @@ describe("SignupForm", () => {
   });
 
   it("retries a failed run through the retry action and resumes polling", async () => {
-    window.history.replaceState({}, "", "/signup?token=verify-token");
+    window.history.replaceState({}, "", "/signup?token=verify-retry-token");
     let statusCalls = 0;
     const calls = installFetch((call) => {
       if (call.method === "POST" && call.url === "/api/signup/verify") {
@@ -416,5 +418,98 @@ describe("SignupForm", () => {
     expect(sessionStorage.getItem("noname_signup_status_token")).toBeNull();
     expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.request.title);
     expect(container.querySelector("#signup-default-locale")).not.toBeNull();
+  });
+
+  it("resumes a pending verification after a remount during the in-flight verify and starts polling", async () => {
+    window.history.replaceState({}, "", "/signup?token=verify-remount-token");
+    let finishVerify: (response: StubResponse) => void = () => undefined;
+    let statusCalls = 0;
+    const calls = installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/signup/verify") {
+        return new Promise<StubResponse>((resolve) => {
+          finishVerify = resolve;
+        });
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/signup/status")) {
+        statusCalls += 1;
+        return ok({
+          status: statusCalls === 1 ? "provisioning" : "ready",
+          slug: "acme",
+          steps: [
+            { name: "directory", status: "done" },
+            { name: "site_locale", status: statusCalls === 1 ? "pending" : "done" },
+          ],
+          loginUrl: "/login?redirect=%2Fadmin",
+          failure: null,
+        });
+      }
+      return undefined;
+    });
+
+    await renderForm();
+    // Verify is in flight: the token was stripped from the address bar and persisted for resume.
+    expect(calls.filter((call) => call.url === "/api/signup/verify")).toHaveLength(1);
+    expect(window.location.search).toBe("");
+    expect(sessionStorage.getItem("noname_signup_verification_token")).toBe("verify-remount-token");
+
+    // Simulate the page loader/session settling and remounting the form mid-verify (new provider/store).
+    act(() => root.unmount());
+    container.remove();
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await renderForm();
+    // The remount resumed the persisted token — still one POST, not a second consumption attempt.
+    expect(calls.filter((call) => call.url === "/api/signup/verify")).toHaveLength(1);
+
+    await act(async () => {
+      finishVerify(
+        ok({
+          status: "provisioning",
+          slug: "acme",
+          statusToken: "remount-status-token",
+          loginUrl: "/login?redirect=%2Fadmin",
+        }),
+      );
+      await flush();
+    });
+
+    // The verify outcome was handled by the remount: pending token cleared, status token remembered.
+    await wait(5);
+    expect(sessionStorage.getItem("noname_signup_verification_token")).toBeNull();
+    expect(sessionStorage.getItem("noname_signup_status_token")).toBe("remount-status-token");
+    expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.provisioning.title);
+
+    // Polling starts from the remembered status token and reaches ready with the login URL.
+    await wait(80);
+    expect(
+      calls.some((call) => call.method === "GET" && call.url.includes("remount-status-token")),
+    ).toBe(true);
+    expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.ready.title);
+    expect(container.querySelector('a[href="/login?redirect=%2Fadmin"]')).not.toBeNull();
+  });
+
+  it("survives StrictMode's double mount without re-spending the one-shot verify token", async () => {
+    window.history.replaceState({}, "", "/signup?token=verify-strict-token");
+    const calls = installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/signup/verify") {
+        return ok({
+          status: "ready",
+          slug: "acme",
+          statusToken: "strict-status-token",
+          loginUrl: "/login?redirect=%2Fadmin",
+        });
+      }
+      return undefined;
+    });
+
+    await renderForm(true);
+    await wait(20);
+
+    expect(calls.filter((call) => call.url === "/api/signup/verify")).toHaveLength(1);
+    expect(sessionStorage.getItem("noname_signup_verification_token")).toBeNull();
+    expect(sessionStorage.getItem("noname_signup_status_token")).toBe("strict-status-token");
+    expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.ready.title);
+    expect(container.querySelector('a[href="/login?redirect=%2Fadmin"]')).not.toBeNull();
   });
 });

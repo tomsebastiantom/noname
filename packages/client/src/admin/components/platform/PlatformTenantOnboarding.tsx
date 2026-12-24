@@ -1,5 +1,6 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import { PERMISSIONS } from "@noname/auth";
+import type { ProvisioningRecordDto } from "@noname/contracts";
 import { SITE_LOCALES, siteLocaleAutonym } from "@noname/documents";
 import {
   PLATFORM_TENANT_LANGUAGES_HREF_TEMPLATE,
@@ -9,6 +10,7 @@ import {
 import { type FormEvent, useId, useRef, useState } from "react";
 import { useAdminSession } from "../../../auth/admin-access";
 import {
+  inviteEmailQueued,
   PLATFORM_ERROR_CODES,
   type PlatformOnboardingResult,
 } from "../../../core/actions/platform";
@@ -161,8 +163,18 @@ export function PlatformTenantOnboarding({
   );
   const idPrefix = useId();
 
-  const result = useStateValue(ADMIN_STATE.platformOnboarding.result) as
+  const createResult = useStateValue(ADMIN_STATE.platformOnboarding.result) as
     | PlatformOnboardingResult
+    | null
+    | undefined;
+  const refreshed = useStateValue(ADMIN_STATE.platformOnboarding.refreshed) as
+    | ProvisioningRecordDto
+    | null
+    | undefined;
+  const refreshing =
+    (useStateValue(ADMIN_STATE.platformOnboarding.refreshing) as boolean | undefined) ?? false;
+  const refreshErrorState = useStateValue(ADMIN_STATE.platformOnboarding.refreshError) as
+    | string
     | null
     | undefined;
   const loading =
@@ -179,6 +191,39 @@ export function PlatformTenantOnboarding({
   const attemptRef = useRef<{ signature: string; key: string } | null>(null);
 
   const displayError = validation ?? errorText(props, errorState ?? null);
+  /**
+   * The result shown is the create result overlaid with the latest "Refresh status" provisioning
+   * read (when there is one): state/steps/slug/confirmed default come from the refresh, while the
+   * create's invite result and submitted-default fallback are preserved. A refresh failure keeps the
+   * previous overlay and is reported separately.
+   */
+  const result: PlatformOnboardingResult | null = createResult
+    ? refreshed
+      ? {
+          ...createResult,
+          orgId: refreshed.orgId || createResult.orgId,
+          state: refreshed.state,
+          steps: refreshed.steps,
+          slug: refreshed.slug || createResult.slug,
+          defaultLocale:
+            typeof refreshed.defaultLocale === "string" && refreshed.defaultLocale.trim()
+              ? refreshed.defaultLocale
+              : createResult.defaultLocale,
+          defaultLocaleConfirmed:
+            typeof refreshed.defaultLocale === "string" && refreshed.defaultLocale.trim() !== "",
+          provisioningReadFailed: false,
+        }
+      : createResult
+    : null;
+  const refreshErrorText =
+    refreshErrorState === null || refreshErrorState === undefined
+      ? null
+      : refreshErrorState === PLATFORM_ERROR_CODES.refresh
+        ? props.refreshFailedMessage
+        : refreshErrorState;
+  // `emailQueued` is accepted/enqueued, never proof of delivery; absent = no mail was attempted on
+  // this call, so make no mail claim beyond the invite status.
+  const inviteQueued = result?.invite ? inviteEmailQueued(result.invite) : undefined;
   // Behavior paths are optional props with constants so an older/partial panel can never break the
   // links (and a label pack never carries them).
   const tenantListHref = props.tenantListHref ?? PLATFORM_TENANT_LIST_PATH;
@@ -412,17 +457,28 @@ export function PlatformTenantOnboarding({
                   ? filled(props.inviteFailedTemplate, { email: result.invite.email })
                   : filled(props.inviteInvitedTemplate, { email: result.invite.email })}
               </p>
-              {result.invite.emailDelivered === true ? (
-                <p className="text-xs text-muted-foreground">{props.inviteEmailDeliveredLabel}</p>
+              {inviteQueued === true ? (
+                <p className="text-xs text-muted-foreground">{props.inviteEmailQueuedLabel}</p>
               ) : null}
-              {result.invite.emailDelivered === false ? (
-                <p className="text-xs text-muted-foreground">
-                  {props.inviteEmailNotDeliveredMessage}
-                </p>
+              {inviteQueued === false ? (
+                <p className="text-xs text-muted-foreground">{props.inviteEmailNotQueuedMessage}</p>
               ) : null}
             </div>
           ) : null}
           <div className="flex flex-wrap gap-3 text-sm">
+            <button
+              type="button"
+              className="underline disabled:opacity-50"
+              disabled={refreshing || loading || !canCreate}
+              onClick={() => {
+                void execute({
+                  action: "refreshPlatformOnboarding",
+                  params: { orgId: result.orgId },
+                });
+              }}
+            >
+              {refreshing ? props.refreshingStatusLabel : props.refreshStatusLabel}
+            </button>
             <a
               className="underline"
               href={filled(tenantLanguagesHrefTemplate, {
@@ -435,6 +491,11 @@ export function PlatformTenantOnboarding({
               {tenantListLinkLabel}
             </a>
           </div>
+          {refreshErrorText ? (
+            <p role="alert" className="text-sm text-destructive">
+              {refreshErrorText}
+            </p>
+          ) : null}
         </section>
       ) : null}
     </section>

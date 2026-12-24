@@ -12,9 +12,12 @@ import { ADMIN_STATE } from "../core/admin-state";
 import type { ComponentCtx } from "../core/components/types";
 import type { SignupErrorCode } from "./signup-errors";
 import {
+  forgetVerificationToken,
   forgotSignup,
+  pendingVerificationToken,
   rememberedSignup,
   rememberSignup,
+  rememberVerificationToken,
   takeVerificationTokenFromUrl,
 } from "./signup-session";
 
@@ -122,63 +125,86 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
   /** Bumped when a retry resumes a failed run so the polling effect restarts with the same phase and token. */
   const [pollEpoch, setPollEpoch] = useState(0);
   /**
-   * The mount effect below may only run once — it consumes the URL's token and reads sessionStorage, both of which
-   * are "the state of arrival". The guard (rather than an empty dependency list) is what lets it name `email` and
-   * `views`, which it reads: silently capturing them would be the bug the lint rule exists to prevent.
+   * The arrival values the resume effect reads. Refs (not effect deps) keep "state of arrival" logic
+   * out of re-render loops and let the effect stay idempotent under StrictMode's mount → cleanup →
+   * mount double run and under page-loader remounts: the first run may be cancelled, the second must
+   * still resume the persisted attempt.
    */
-  const arrived = useRef(false);
+  const viewsRef = useRef(views);
+  viewsRef.current = views;
+  const emailRef = useRef(email);
+  emailRef.current = email;
 
-  /** Resume: a verification token in the URL wins, otherwise a remembered status token polls. */
+  /**
+   * Resume: a remembered status token polls; otherwise a verification token (from the URL, or the
+   * one persisted while a previous mount's verify was in flight) is spent through the verify action.
+   *
+   * The effect is deliberately idempotent rather than "run once": `takeVerificationTokenFromUrl`
+   * strips the credential from the address bar, so it is persisted to sessionStorage first and the
+   * action layer deduplicates the one-shot POST. A cancelled run therefore never loses the attempt —
+   * the remount's run picks the persisted token up and handles the same outcome.
+   */
   useEffect(() => {
-    if (arrived.current) return;
-    arrived.current = true;
-    let cancelled = false;
-    const token = takeVerificationTokenFromUrl();
-    if (token) {
-      void (async () => {
+    let active = true;
+    void (async () => {
+      const urlToken = takeVerificationTokenFromUrl();
+      if (urlToken) rememberVerificationToken(urlToken);
+      const stored = rememberedSignup();
+      if (stored.statusToken) {
+        // The verify outcome was already handled (or a previous attempt is resumable): polling wins.
+        forgetVerificationToken();
+        if (!active) return;
+        setStatusToken(stored.statusToken);
+        setPhase("provisioning");
+        return;
+      }
+      const token = pendingVerificationToken();
+      if (!token) return;
+      try {
         await executeRef.current({ action: "verifySignup", params: { token } });
-        if (cancelled) return;
-        const outcome = readOutcome<SignupVerifyResultDto>(
-          storeRef.current,
-          ADMIN_STATE.signup.verify,
-        );
-        if (outcome?.kind === "ok") {
-          rememberSignup({ email, statusToken: outcome.value.statusToken });
-          setStatusToken(outcome.value.statusToken);
-          setLoginUrl(outcome.value.loginUrl);
-          setPhase(outcome.value.status === "ready" ? "ready" : "provisioning");
-          return;
-        }
-        const failure = outcome?.kind === "error" ? outcome.error : null;
-        // A 503 after the mailbox was proven carries the status token: the row is already `failed` and resumable,
-        // so the caller continues to the progress screen (with its retry button) instead of starting over.
-        if (failure?.statusToken) {
-          rememberSignup({ email, statusToken: failure.statusToken });
-          setStatusToken(failure.statusToken);
-          setPhase("provisioning");
-          return;
-        }
-        setError(
-          errorLabelFor((failure?.code ?? "SIGNUP_REQUEST_FAILED") as SignupErrorCode, views),
-        );
+      } catch {
+        if (!active) return;
+        setError(errorLabelFor("SIGNUP_REQUEST_FAILED", viewsRef.current));
         setPhase("request");
-        // A spent or expired link is a dead end: forget the status token so a reload starts over cleanly.
+        return;
+      }
+      if (!active) return;
+      const outcome = readOutcome<SignupVerifyResultDto>(
+        storeRef.current,
+        ADMIN_STATE.signup.verify,
+      );
+      if (outcome?.kind === "ok") {
+        rememberSignup({ email: emailRef.current, statusToken: outcome.value.statusToken });
+        setStatusToken(outcome.value.statusToken);
+        setLoginUrl(outcome.value.loginUrl);
+        setPhase(outcome.value.status === "ready" ? "ready" : "provisioning");
+        return;
+      }
+      const failure = outcome?.kind === "error" ? outcome.error : null;
+      // A 503 after the mailbox was proven carries the status token: the row is already `failed` and resumable,
+      // so the caller continues to the progress screen (with its retry button) instead of starting over.
+      if (failure?.statusToken) {
+        rememberSignup({ email: emailRef.current, statusToken: failure.statusToken });
+        setStatusToken(failure.statusToken);
+        setPhase("provisioning");
+        return;
+      }
+      const code = (failure?.code ?? "SIGNUP_REQUEST_FAILED") as
+        | SignupErrorCode
+        | "SIGNUP_REQUEST_FAILED";
+      setError(errorLabelFor(code, viewsRef.current));
+      setPhase("request");
+      // Keep the pending token only for refusals that a retry can still overcome (rate limit or a
+      // transport failure where the token was never consumed). A spent/invalid token or a shape
+      // refusal is forgotten so a reload starts over cleanly instead of re-spending it.
+      if (code !== "SIGNUP_RATE_LIMITED" && code !== "SIGNUP_REQUEST_FAILED") {
         forgotSignup();
-      })();
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    const stored = rememberedSignup();
-    if (stored.statusToken) {
-      setStatusToken(stored.statusToken);
-      setPhase("provisioning");
-    }
+      }
+    })();
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [email, views]);
+  }, []);
 
   /** Poll while the tenant is being built. `ready` and `failed` are terminal, so polling stops. */
   /** `pollEpoch` forces a fresh poll loop after a retry even though phase and token are unchanged. */

@@ -83,6 +83,42 @@ function text(value: unknown): string {
 /** Only the newest slug check may write, so a slow "ab" response cannot overwrite "abc". */
 let slugGeneration = 0;
 
+type VerifyOutcome = SignupOutcome<SignupVerifyResultDto>;
+
+/**
+ * A verification token is one-shot: the server consumes it on the first call, so a remount of the
+ * signup page (page-loader/session settling, StrictMode's double effect) must not POST it a second
+ * time and turn a successful verification into `SIGNUP_INVALID_TOKEN`. This module-level flight keeps
+ * the in-flight promise shared by every caller and replays a settled success/resumable outcome for the
+ * same token. A dead/spent token or a transport error is not cached, so a genuine retry can run.
+ */
+let verifyFlight: { token: string; promise: Promise<VerifyOutcome> } | null = null;
+let verifySettled: { token: string; outcome: VerifyOutcome } | null = null;
+
+async function runVerify(token: string): Promise<VerifyOutcome> {
+  if (verifySettled?.token === token) return verifySettled.outcome;
+  if (verifyFlight?.token === token) return verifyFlight.promise;
+  const promise = (async (): Promise<VerifyOutcome> => {
+    try {
+      const value = await verifySignupWire(token);
+      const outcome = { kind: "ok", value, at: Date.now() } satisfies VerifyOutcome;
+      verifySettled = { token, outcome };
+      return outcome;
+    } catch (cause) {
+      const error = outcomeError(cause, "SIGNUP_REQUEST_FAILED");
+      const outcome = { kind: "error", error, at: Date.now() } satisfies VerifyOutcome;
+      // A 503 after the mailbox was proven still consumed the token and carries the resumable status
+      // token: replay that outcome on a remount rather than sending the spent token again.
+      if (error.statusToken) verifySettled = { token, outcome };
+      return outcome;
+    } finally {
+      if (verifyFlight?.token === token) verifyFlight = null;
+    }
+  })();
+  verifyFlight = { token, promise };
+  return promise;
+}
+
 export const signupActions = {
   checkSignupSlug: (async (params, setState) => {
     const slug = text((params as { slug?: unknown } | null | undefined)?.slug);
@@ -147,12 +183,8 @@ export const signupActions = {
       });
       return;
     }
-    await writeOutcome<SignupVerifyResultDto>(
-      setState,
-      ADMIN_STATE.signup.verify,
-      () => verifySignupWire(token),
-      "SIGNUP_REQUEST_FAILED",
-    );
+    const outcome = await runVerify(token);
+    setState(ADMIN_STATE.signup.verify, outcome);
   }) satisfies CatalogActionHandler,
 
   loadSignupStatus: (async (params, setState) => {

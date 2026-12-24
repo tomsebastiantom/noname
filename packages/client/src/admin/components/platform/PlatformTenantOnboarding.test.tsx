@@ -45,6 +45,7 @@ vi.mock("../../../auth/admin-access", async (importOriginal) => {
   };
 });
 
+import { PLATFORM_ERROR_CODES } from "../../../core/actions/platform";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { handlers } from "../../../platform/handlers";
 import {
@@ -113,7 +114,12 @@ async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function renderOnboarding(labels: PlatformTenantOnboardingProps = LABELS): Promise<void> {
+async function renderOnboarding(
+  labels: PlatformTenantOnboardingProps = LABELS,
+  seed?: (target: ReturnType<typeof createStateStore>) => void,
+): Promise<void> {
+  store = createStateStore({});
+  seed?.(store);
   const actionHandlers = handlers(
     () => store.set.bind(store) as unknown as SetState,
     () => store.getSnapshot(),
@@ -161,6 +167,14 @@ async function submitForm(): Promise<void> {
 
 function alertText(): string {
   return container.querySelector('[role="alert"]')?.textContent ?? "";
+}
+
+function button(text: string): HTMLButtonElement {
+  const found = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent?.trim() === text,
+  );
+  if (!found) throw new Error(`button ${text} not rendered`);
+  return found;
 }
 
 const STEPS = {
@@ -263,7 +277,7 @@ describe("PlatformTenantOnboarding", () => {
               email: "admin@example.com",
               status: "invited",
               userId: "user-1",
-              emailDelivered: true,
+              emailQueued: true,
             },
           },
           202,
@@ -322,7 +336,7 @@ describe("PlatformTenantOnboarding", () => {
       defaultLocale: "fr-CA",
       defaultLocaleConfirmed: true,
       provisioningReadFailed: false,
-      invite: { email: "admin@example.com", status: "invited", emailDelivered: true },
+      invite: { email: "admin@example.com", status: "invited", emailQueued: true },
     });
     expect(store.get(ADMIN_STATE.platformOnboarding.loading)).toBe(false);
 
@@ -347,7 +361,8 @@ describe("PlatformTenantOnboarding", () => {
     expect(container.textContent).toContain(
       LABELS.inviteInvitedTemplate.replace("{email}", "admin@example.com"),
     );
-    expect(container.textContent).toContain(LABELS.inviteEmailDeliveredLabel);
+    expect(container.textContent).toContain(LABELS.inviteEmailQueuedLabel);
+    expect(container.textContent).not.toContain("delivered");
     expect(container.querySelector('a[href="/admin/platform?tenant=org-1"]')?.textContent).toBe(
       LABELS.tenantLanguagesLinkLabel,
     );
@@ -406,7 +421,7 @@ describe("PlatformTenantOnboarding", () => {
             orgId: "org-3",
             state: "pending",
             steps: { site_locale: { status: "pending" } },
-            invite: { email: "admin@example.com", status: "failed", emailDelivered: false },
+            invite: { email: "admin@example.com", status: "failed" },
           },
           202,
         );
@@ -438,12 +453,46 @@ describe("PlatformTenantOnboarding", () => {
     expect(container.textContent).toContain(
       LABELS.inviteFailedTemplate.replace("{email}", "admin@example.com"),
     );
-    expect(container.textContent).toContain(LABELS.inviteEmailNotDeliveredMessage);
+    expect(container.textContent).not.toContain(LABELS.inviteEmailQueuedLabel);
+    expect(container.textContent).not.toContain(LABELS.inviteEmailNotQueuedMessage);
     expect(container.querySelector('a[href="/admin/platform?tenant=org-3"]')).not.toBeNull();
     expect(container.textContent).not.toContain(LABELS.provisioningReadFailedMessage);
     // The create's failed invite is the invite step's status when the record carries no invite step.
     expect(container.textContent).toContain(LABELS.stepInviteLabel);
     expect(container.textContent).toContain(LABELS.stepFailedLabel);
+  });
+
+  it("shows the not-queued note when the invite email was not queued (never claims delivery)", async () => {
+    installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/platform/tenants") {
+        return ok(
+          {
+            orgId: "org-8",
+            state: "pending",
+            steps: { directory: { status: "pending" } },
+            invite: { email: "admin@example.com", status: "invited", emailQueued: false },
+          },
+          202,
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-8/provisioning") {
+        return ok(provisioningRecord("org-8", "eta", "fr-CA"));
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
+      return undefined;
+    });
+    await renderOnboarding();
+    setInput('input[placeholder="yogastore"]', "eta");
+    selectLocale("fr-CA");
+    setInput('input[type="email"]', "admin@example.com");
+    await submitForm();
+
+    expect(container.textContent).toContain(
+      LABELS.inviteInvitedTemplate.replace("{email}", "admin@example.com"),
+    );
+    expect(container.textContent).toContain(LABELS.inviteEmailNotQueuedMessage);
+    expect(container.textContent).not.toContain(LABELS.inviteEmailQueuedLabel);
+    expect(container.textContent).not.toContain("delivered");
   });
 
   it("refuses the operator's own email as the invitee without an API call", async () => {
@@ -658,6 +707,137 @@ describe("PlatformTenantOnboarding", () => {
     expect(alertText()).toBe("That slug is already taken.");
     expect(store.get(ADMIN_STATE.platformOnboarding.result)).toBeNull();
     expect(store.get(ADMIN_STATE.platformOnboarding.error)).toBe("That slug is already taken.");
+  });
+
+  it("refreshes a failed onboarding result to the current steps, state and confirmed default", async () => {
+    let provisioningCalls = 0;
+    const calls = installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/platform/tenants") {
+        return ok(
+          {
+            orgId: "org-9",
+            state: "failed",
+            steps: { directory: { status: "done" }, identity: { status: "failed" } },
+          },
+          202,
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-9/provisioning") {
+        provisioningCalls += 1;
+        return ok(
+          provisioningCalls === 1
+            ? provisioningRecord("org-9", "theta", "fr-CA", {
+                state: "failed",
+                steps: {
+                  directory: { status: "done" },
+                  identity: { status: "failed" },
+                  eval_account: { status: "pending" },
+                  layouts: { status: "pending" },
+                  site_locale: { status: "pending" },
+                },
+              })
+            : provisioningRecord("org-9", "theta", "fr-CA", {
+                state: "ready",
+                steps: {
+                  directory: { status: "done" },
+                  identity: { status: "done" },
+                  eval_account: { status: "done" },
+                  layouts: { status: "done" },
+                  site_locale: { status: "done" },
+                },
+              }),
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
+      return undefined;
+    });
+    await renderOnboarding();
+    setInput('input[placeholder="yogastore"]', "theta");
+    selectLocale("fr-CA");
+    await submitForm();
+
+    // The create-time read is a transient failure; the operator sees it and can refresh.
+    expect(store.get(ADMIN_STATE.platformOnboarding.result)).toMatchObject({ state: "failed" });
+    expect(container.textContent).toContain(LABELS.stateFailedLabel);
+    expect(container.textContent).toContain(LABELS.stepFailedLabel);
+
+    await act(async () => {
+      button(LABELS.refreshStatusLabel).click();
+      await flush();
+    });
+
+    expect(
+      calls.filter((call) => call.url === "/api/platform/tenants/org-9/provisioning"),
+    ).toHaveLength(2);
+    expect(store.get(ADMIN_STATE.platformOnboarding.refreshed)).toMatchObject({ state: "ready" });
+    expect(container.textContent).toContain(LABELS.stateReadyLabel);
+    expect(container.textContent).toContain("Français (Canada) (fr-CA)");
+    expect(container.textContent).not.toContain(LABELS.stateFailedLabel);
+    // The refreshed steps replace the stale snapshot: every step is done, identity no longer failed.
+    expect(container.textContent).not.toContain(LABELS.stepFailedLabel);
+    expect(button(LABELS.refreshStatusLabel).disabled).toBe(false);
+  });
+
+  it("keeps the current result when a refresh fails and reports the failure", async () => {
+    let provisioningCalls = 0;
+    installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/platform/tenants") {
+        return ok(
+          { orgId: "org-10", state: "in_progress", steps: { directory: { status: "done" } } },
+          202,
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-10/provisioning") {
+        provisioningCalls += 1;
+        if (provisioningCalls === 1) {
+          return ok(provisioningRecord("org-10", "iota", "fr-CA", { state: "in_progress" }));
+        }
+        return failure(500, "INTERNAL_ERROR", { error: "Refresh unavailable" });
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
+      return undefined;
+    });
+    await renderOnboarding();
+    setInput('input[placeholder="yogastore"]', "iota");
+    selectLocale("fr-CA");
+    await submitForm();
+
+    expect(container.textContent).toContain("org-10");
+    expect(container.textContent).toContain(LABELS.stateInProgressLabel);
+    await act(async () => {
+      button(LABELS.refreshStatusLabel).click();
+      await flush();
+    });
+
+    expect(alertText()).toBe("Refresh unavailable");
+    // The previous overlay/result stays visible; the error is separate.
+    expect(container.textContent).toContain("org-10");
+    expect(container.textContent).toContain(LABELS.stateInProgressLabel);
+    // The create result is untouched; the failed refresh never overwrote it or wrote an overlay.
+    expect(store.get(ADMIN_STATE.platformOnboarding.result)).toMatchObject({
+      state: "in_progress",
+    });
+    expect(store.get(ADMIN_STATE.platformOnboarding.refreshed)).toBeNull();
+  });
+
+  it("maps the stable refresh-error code to the panel's refresh-failed copy", async () => {
+    const result = {
+      orgId: "org-11",
+      state: "in_progress",
+      steps: { directory: { status: "done" } },
+      slug: "kappa",
+      defaultLocale: "fr-CA",
+      defaultLocaleConfirmed: true,
+      provisioningReadFailed: false,
+      createdAt: 1,
+    } as const;
+    await renderOnboarding(LABELS, (target) => {
+      target.set(ADMIN_STATE.platformOnboarding.result, result);
+      target.set(ADMIN_STATE.platformOnboarding.refreshError, PLATFORM_ERROR_CODES.refresh);
+    });
+
+    expect(alertText()).toBe(LABELS.refreshFailedMessage);
+    expect(container.textContent).toContain("org-11");
   });
 
   it("is inert without platform write permission (no create bypass)", async () => {

@@ -237,6 +237,7 @@ describe("locale onboarding admin specs", () => {
     for (const name of [
       "loadPlatformTenants",
       "createPlatformTenant",
+      "refreshPlatformOnboarding",
       "backfillPlatformTenants",
       "invitePlatformTenant",
       "ackPlatformTenant",

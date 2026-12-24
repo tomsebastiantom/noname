@@ -2087,6 +2087,10 @@ export const adminComponentSchemas = {
       historyFromTemplate: z.string(),
       backfillNoticeTemplate: z.string(),
       invitedNoticeTemplate: z.string(),
+      // Optional for panels published before the queued/not-queued invite copy (component falls back
+      // to the shipped copy). `emailQueued` is accepted/enqueued, never proof of delivery.
+      inviteEmailQueuedMessage: z.string().optional(),
+      inviteEmailNotQueuedMessage: z.string().optional(),
       // Optional for published panels that predate the per-row invite result (same fallback rule).
       inviteFailedNoticeTemplate: z.string().optional(),
       acknowledgedNotice: z.string(),
@@ -2137,6 +2141,9 @@ export const adminComponentSchemas = {
       requiredFieldsMessage: z.string(),
       resultTitle: z.string(),
       resultDescription: z.string(),
+      refreshStatusLabel: z.string(),
+      refreshingStatusLabel: z.string(),
+      refreshFailedMessage: z.string(),
       resultSlugLabel: z.string(),
       resultOrgIdLabel: z.string(),
       resultDefaultLocaleLabel: z.string(),
@@ -2161,8 +2168,8 @@ export const adminComponentSchemas = {
       inviteResultTitle: z.string(),
       inviteInvitedTemplate: z.string(),
       inviteFailedTemplate: z.string(),
-      inviteEmailDeliveredLabel: z.string(),
-      inviteEmailNotDeliveredMessage: z.string(),
+      inviteEmailQueuedLabel: z.string(),
+      inviteEmailNotQueuedMessage: z.string(),
       // Behavior paths (never translatable copy) and their link labels are optional with component
       // constants, so a pack or an older/partial panel can never break navigation.
       tenantListHref: z.string().min(1).optional(),
