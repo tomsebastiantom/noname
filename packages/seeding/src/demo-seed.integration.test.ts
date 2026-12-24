@@ -119,8 +119,13 @@ describe.skipIf(!databaseUrl)("demo seed fixture against a real database", () =>
 
     const storage = createPostgresDocumentStorage(db);
     const settings = createTenantSettingsService(storage);
-    // Even a saved row with locales but no default is not servable.
-    await settings.upsert(orgId, { locales: ["en-US"], slug });
+    // A settings row written by an unrelated writer (only the slug) stores no invented locale fields,
+    // and even a saved locales list without a default is not servable.
+    await settings.upsert(orgId, { slug });
+    const afterSlugOnly = await settings.get(orgId);
+    expect(afterSlugOnly.locales).toEqual([]);
+    expect(afterSlugOnly.defaultLocale).toBeNull();
+    await settings.upsert(orgId, { locales: ["en-US"] });
     const directory = createTenantDirectoryPostgresStore(db, { listTenantSlugs: async () => [] });
     const readiness = createPublicSiteReadiness({ directory, tenantSettings: settings });
 

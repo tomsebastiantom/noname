@@ -50,11 +50,16 @@ function isLivePublicCandidate(row: RouteRow): boolean {
 /** Describe every normalization the configured function performed on a stored row. */
 function localeConfigRepairNotes(raw: Awaited<ReturnType<TenantSettingsService["get"]>>): string[] {
   const notes: string[] = [];
-  const parsed = parseLocaleList(raw.locales ?? []);
+  // The stored jsonb is untyped: a hand-edited/wrong-shaped value must produce a repair note, not a crash.
+  const storedLocales = Array.isArray(raw.locales) ? raw.locales : [];
+  if (raw.locales != null && !Array.isArray(raw.locales)) {
+    notes.push("The stored locale list was not an array and was ignored.");
+  }
+  const parsed = parseLocaleList(storedLocales);
   if (parsed.invalid.length > 0) {
     notes.push(`Invalid locale tag(s) were ignored: ${parsed.invalid.join(", ")}.`);
   }
-  const canonicalValid = (raw.locales ?? [])
+  const canonicalValid = storedLocales
     .map((locale) => canonicalLocaleTag(locale))
     .filter((locale): locale is string => locale !== null);
   if (canonicalValid.length > new Set(canonicalValid).size) {
