@@ -50,3 +50,12 @@ panel/route seed).
 This change did not migrate those unrelated surfaces; the locale filter/loader introduced by this
 feature is action-driven. Copy for the locale surfaces remains in flat props/seeded labels, and no
 new editor→admin imports were introduced.
+
+## Live-walk follow-up
+
+The merged stack exposed that the new labels were absent from already-published admin panels: the
+platform Languages button had no label and the route editor crashed on the new content-picker
+templates. The platform label prop is now optional with a heading fallback, and the registry seed
+merges missing string props from the current seed into an existing published panel while keeping
+operator values. The combined walk and cleanup are recorded in
+`docs/2026-12-23/LIVE-WALK-LOCALE-ROUTING.md`.

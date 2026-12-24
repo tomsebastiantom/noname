@@ -18,8 +18,10 @@
 ## Preconditions
 
 - API `:3300`, edge `:8787`, client `:5173` healthy and serving the merged build.
-- The demo tenant has `locales: ["en-US"]`, a null stored policy (so the platform default applies),
-  and five live `en-US` routes: `/`, `/test`, `/search`, `/collections/all`, `/products/demo-sneakers`.
+- Before the walk the demo tenant has `locales: ["en-US"]`, a null stored policy (so the platform
+  default applies), and five live `en-US` routes: `/`, `/test`, `/search`, `/collections/all`,
+  `/products/demo-sneakers`. The walk ends with an explicit `not_found` policy; reset it to null if
+  re-running the no-choice assertion.
 - `GET /api/tenants/resolve/yogastore` and `GET /api/tenants/resolve/noname-platform` return 200.
 
 ## Combined walk
@@ -38,8 +40,11 @@
 
 1. Sign in to the platform host as the operator and open `/admin/platform`.
 2. The local tenant directory may contain only `noname-platform`, so the panel can show
-   **No tenants yet**. If so, click **Backfill existing** and verify `yogastore` appears
-   (this is a preflight directory sync, not a locale feature). Record whether it was needed.
+   **No tenants yet**. `Backfill existing` only provisions directory rows that already exist; it
+   does not discover an org. If `yogastore` is absent, as platform operator upsert its directory
+   row through the platform API (`PUT /api/platform/tenants/404294781938761764` with
+   `{ slug: "yogastore", status: "active", provisioningState: "ready" }`), Refresh, then
+   Backfill existing to create its provisioning record. Record whether this was needed.
 3. Open **Languages** for `yogastore`; assert the form is bound to that org and shows
    `en-US`, `fr-CA`, and 404 selected.
 4. Switch the tenant to **Redirect to the default-language page**, save.
@@ -98,4 +103,49 @@
 
 ## Observed
 
-- Pending the merge and combined walk.
+Walked on the merged main stack on 2026-12-23. The owner took over and managed API/edge/client for
+the platform and route phases; I did not start or restart them after that point.
+
+- **Initial tenant state:** 5 `en-US` routes, 10 published content items, no stored policy. The
+  Languages form selected **Show not found (404)**. Adding `fr-CA` and saving 404 kept
+  `/fr-ca/test` on the missing-language page; `/en-us/test` canonicalized to `/test`.
+- **Platform directory:** `Backfill existing` examined the only directory row (the platform org)
+  and did not add `yogastore`. I upserted the demo tenant's directory row through the platform
+  operator API as described above; Refresh showed `yogastore`, and Backfill then examined 2 rows
+  and created 1 provisioning record. The directory row was left in place so the platform console
+  can manage the demo tenant.
+- **Platform Languages:** the already-published `admin_platform` panel predated the new
+  `languagesLabel` prop, so the Languages button first rendered empty. The component now falls
+  back to the Languages heading, and the registry seed now adds missing labels to published panels.
+  The platform form then showed `en-US` and `fr-CA` with 404 selected. Switching to **Redirect to
+  the default-language page** and saving made a browser visit to `/fr-ca/test` end at `/test`.
+  (`/fr-ca/search` was not separately re-run under redirect while `fr-CA` was enabled; the
+  `/fr-ca/test` visit exercised the same missing-locale redirect path.)
+- **Tenant control:** reopening the tenant Languages page showed the platform's redirect choice;
+  switching back to 404 and saving made `/fr-ca/test` the missing-language page again.
+- **Route editor migration finding:** opening `/admin/routes/new` initially crashed with
+  `Cannot read properties of undefined (reading 'replace')`. The already-published `admin_routes`
+  panel predated the new content-picker labels; the registry seed intentionally left published
+  panels alone. The seed now merges missing string props from the current seed into the same
+  published element while preserving operator values. Rerunning `pnpm seed:admin-registry` updated
+  `admin_routes`, `admin_agents` and `admin_platform` and the route editor worked.
+- **Route creation and scoping:** `/a-propos`, `fr-CA`, layout `home`, no content was created and
+  published. The form showed `Public URL /fr-ca/a-propos`; the content picker offered only
+  **No content entry** and the scoped-empty hint for `fr-CA`. `/fr-ca/a-propos` rendered the home
+  layout; `/test` still rendered; `/en-us/test` ended at `/test`. Filtering the route list by
+  `fr-CA` left only `/a-propos`; its Preview popup opened
+  `http://yogastore.localhost:5173/fr-ca/a-propos?edit=true`.
+- **Guided migration preview (not applied):** choosing `fr-CA` showed "5 default-language
+  route(s) move under /en-us; 1 fr-CA route(s) become unprefixed; 0 route(s) do not change" and
+  "5 unprefixed URL(s) will have no fr-CA route and will return 404 until one is created." The
+  URL list included `/` → `/en-us` and `/fr-ca/a-propos` → `/a-propos`. Cancel left the default at
+  `en-US`.
+- **Disable and cleanup:** the `fr-CA` row showed `1 published route(s) · 0 published content
+  item(s)`; its native confirmation said, "Remove French (Canada) (fr-CA)? This will stop serving 1
+  published route(s) and 0 published content item(s). Existing data is kept." After saving the
+  removal, the existing `/a-propos` edit page showed the stored disabled locale with its warning
+  and only `en-US` selectable. `DELETE /api/documents/routes/f5e33553-acd4-41d2-8275-b731234f9146`
+  returned `{deleted:true}`.
+- **Final state:** `locales: ["en-US"]`, default `en-US`, policy `not_found`, the original five
+  routes, and no `/a-propos`. A second `pnpm seed:admin-registry` reported 0 updated / 27 unchanged
+  panels and 0 updated / 34 unchanged routes.

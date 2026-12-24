@@ -91,6 +91,15 @@ after the evaluation turn; that file was not part of `origin/main` when this lan
   published routes use the locale-aware `resolveUrl`; page-address conflict checks resolve the
   localized address; the agent composer uses the tenant default locale instead of a removed
   hard-coded constant.
+- Combined live walk on main (2026-12-23) exposed an existing-panel migration gap: published
+  `admin_platform` and `admin_routes` panels predate the new labels. The platform disclosure now
+  falls back to its heading and its label prop is optional; the registry seed now merges missing
+  string props from the current seed into the same published element while preserving operator
+  values. Rerunning the seed updated `admin_routes`, `admin_agents` and `admin_platform`, and the
+  route editor recovered. The platform tenant directory also lacked `yogastore`; Backfill only
+  provisions existing directory rows, so the demo row was upserted through the platform API and
+  left in place. The walk and final clean state are recorded in
+  `docs/2026-12-23/LIVE-WALK-LOCALE-ROUTING.md`.
 
 ## Data compatibility note
 
@@ -126,6 +135,11 @@ rewritten.
   directly).
 - After the final rebase onto `421e2694`, the 20-file L87 + locale integration suite passed (250
   tests) with the 20-project typecheck.
+- The merged-stack live walk completed scenarios A–F. Final tenant state: `locales: ["en-US"]`,
+  default `en-US`, policy `not_found`, original five routes, no `/a-propos`. The live-walk
+  follow-up focused suite (9 files) passed 107 tests; seeding and client typechecks and Biome on
+  the changed files passed. A second `pnpm seed:admin-registry` was idempotent
+  (0 updated / 27 unchanged panels; 0 updated / 34 unchanged routes).
 - Live lane API check on an isolated temp tenant: `/test` and `/fr-ca/test` resolved to the correct
   locales; `/en-us/test` redirected 301 to `/test`; missing non-default `/fr-ca/only-en` redirected
   302 to `/only-en` under `redirect` and 404 under `not_found`; missing routes 404'd. After changing the

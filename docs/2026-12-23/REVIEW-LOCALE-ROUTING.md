@@ -103,6 +103,11 @@ contract/port boundary were the strongest parts.
 - Focused suite: 26 files / 221 tests passed after the review fixes; after the 404-default and
   default-selection UI changes, 14 files / 149 tests passed. After the `/spec-driven-ui` follow-up,
   a 16-file / 160-test focused suite passed; see `docs/2026-12-23/SPEC-DRIVEN-UI-REVIEW.md`.
+- The merged live walk on 2026-12-23 covered the tenant, platform and storefront scenarios and
+  cleaned the demo tenant back to `en-US`/404 with its five routes. It exposed existing-published-
+  panel label drift (the route editor crashed); the registry seed now merges missing string props
+  without overwriting operator values (`030effe0`). The evidence is in
+  `docs/2026-12-23/LIVE-WALK-LOCALE-ROUTING.md`.
 - The full Vitest suite was not rerun after the review fixes, per the owner's instruction to focus on
   the changed paths. The pre-review run at `9396978f` had no assertion failures (see
   `docs/progress/L85.md`).
