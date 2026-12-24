@@ -1025,3 +1025,22 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
   + the 400 refusal message.
 - **Final gate running** on ea169ba (walk docs; code = cda4b571) in background job
   pwsh-28d69a48f4ad465a; then integration tests, closure doc, run-state snapshot, cleanup, goal complete.
+## Update 2026-12-24 04:55 — CLOSED: final gate green, integration green, closure + snapshot written
+
+- **Final gate on ea169ba (code cda4b571; job pwsh-28d69a48f4ad465a):** pnpm verify exit 0 —
+  **1091 files passed | 30 skipped (1121); 7832 tests passed | 131 skipped (7963)**, 626 s; pnpm -r build exit 0
+  (client rspack + server Done); pnpm check:surface exit 0 (surface ok, 1749 files).
+- **Final DB/Redis integration run** (all 28 *.integration.test.ts with .env loaded, quote-safe loader):
+  exit 0 — **26 files / 126 tests passed; 2 files / 3 tests skipped** (gent/approvals-migration,
+  elease/migration pre-existing skips). Log inal-integration.log.
+- **Closure doc** docs/2026-12-23/LLM-RFC-CLOSURE.md (deliverables, gate matrix, reviews, W1–W6, walk defect,
+  decisions, residuals/boundaries, references); **walk** docs/2026-12-23/WALK-LLM-PROVIDERS-KEYS-AND-LIMITS.md +
+  walk-evidence/; WALKS.md updated; **state snapshot**
+  docs/progress/run-state-snapshots/2026-12-24-llm-rfc-close.json; state complete.
+- **Final-state greps:** clean (see prior update; re-checked after walk fix). Working tree: only concurrent writer's
+  docs/progress/lead.md + AI-NATIVE-EVALUATION.md left untouched.
+- **Cleanup:** walk key-broker killed; transient packages/client/public/_walk_key.json and temp scripts removed;
+  run scratch + run dir removed after the snapshot; dev stack left running; worktrees L62/L64 and lane/L4 /
+  lane/L3 branches retained (merged; no unmerged work).
+- **Goal complete**; final report to owner: merges a1f6100→ec212661, fixes 2f7bb18e/cda4b571, waves
+  1–3 + final verify/build/surface/integration green, W1–W6 walked with one real L3 defect found and fixed.

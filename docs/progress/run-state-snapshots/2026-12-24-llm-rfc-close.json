@@ -1,0 +1,49 @@
+{
+  "runId": "2026-12-23-llm-rfc",
+  "generation": 2,
+  "state": "complete",
+  "round": 3,
+  "base": "a32f7126",
+  "startedAt": "2026-12-23T16:36:00Z",
+  "completedAt": "2026-12-24T09:52:00Z",
+  "contract": "docs/AGENT-OPERATING-CONTRACT.md",
+  "plan": "docs/2026-12-23/LLM-RFC-LANE-PLAN.md",
+  "boundaryAnalysis": "docs/2026-12-23/LLM-DOMAIN-BOUNDARY-ANALYSIS.md",
+  "backlog": "docs/2026-12-22/RFC-LLM-PROVIDER-KEYS-MODELS-AND-LIMITS.md",
+  "gate": "pnpm verify",
+  "finalCodeHead": "cda4b571",
+  "finalDocsHead": "closure commit (after 65f1016c)",
+  "closure": "docs/2026-12-23/LLM-RFC-CLOSURE.md",
+  "walk": "docs/2026-12-23/WALK-LLM-PROVIDERS-KEYS-AND-LIMITS.md",
+  "walkEvidence": "docs/2026-12-23/walk-evidence/",
+  "snapshot": "docs/progress/run-state-snapshots/2026-12-24-llm-rfc-close.json",
+  "lanes": {
+    "L1": { "status": "merged+wave1-green", "merged": "aa1f6100", "head": "030effe0", "reviews": "r1+r2+rechecks closed; residuals in docs/progress/L1.md" },
+    "L2": { "status": "merged+wave2-green", "branch": "lane/L2", "merged": "5daf6dca", "head": "b66e1719", "reviews": "r1/r2 PASS WITH FIXES; 6 P2 fixed in 768dd55b/b66e1719" },
+    "L3": { "status": "merged+wave2-green+walk-fix", "branch": "lane/L3", "merged": "a0a83edc", "head": "74907883", "reviews": "r1/r2 PASS WITH FIXES; round-2 P1s fixed e6fd5c2f -> rebased 74907883; walk defect fixed cda4b571", "walkDefectFix": "cda4b571" },
+    "L4": { "status": "merged+wave3-green", "branch": "lane/L4", "merged": "ec212661", "head": "36b10b48", "reviews": "r1 PASS WITH FIXES (3 P1 + P2s) fixed b18dc501/36b10b48" }
+  },
+  "fixesAfterMerge": {
+    "cf141422": "error-taxonomy guard excludes test-helper(s) files (base red from L2 helper name)",
+    "2f7bb18e": "composer fundingLabels optional + fallback so older published panels stay valid",
+    "cda4b571": "native executor pins run model/credential/funding on tool-called generation (W4 walk defect) + regression test"
+  },
+  "gates": {
+    "wave1": "GREEN on 030effe0: verify 0 (1073 files/7617 tests, 131 skipped); build 0; surface 0 (1722); migration 0024 applied; /health 200",
+    "wave2": "GREEN on a0a83edc: verify 0 (1088 files/7769 tests, 131 skipped); build 0; surface 0 (1750); contracts 434/410/333/77; guards 9/27; DB/Redis integration 26 files passed, 2 skipped",
+    "wave3": "GREEN on ec212661: verify 0 (1091 files/7831 tests, 131 skipped); build 0; surface 0 (1749); contracts 432/408/333/75",
+    "final": "GREEN on aea169ba (code cda4b571): verify 0 (1091 files passed/30 skipped; 7832 tests passed/131 skipped; 626 s); build 0; surface 0 (1749); DB/Redis integration 26 files/126 tests passed, 2 files/3 tests skipped, exit 0"
+  },
+  "walks": {
+    "W1": "PASS (Anthropic live + platform browser login recorded boundaries)",
+    "W2": "PASS",
+    "W3": "PASS (Anthropic BYOK boundary)",
+    "W4": "PASS after fix (cda4b571); tool-called generation now pinned to run selection",
+    "W5": "PASS",
+    "W6": "PASS"
+  },
+  "queue": [],
+  "heavy": ["dev stack left running (3300/8787/5173)", "concurrent writer files docs/progress/lead.md + docs/2026-12-23/AI-NATIVE-EVALUATION.md never staged"],
+  "residuals": "docs/2026-12-23/LLM-RFC-CLOSURE.md §Residuals; docs/progress/L1..L4.md; walk observations",
+  "cleanup": "run scratch and .dsh/runs/2026-12-23-llm-rfc removed after snapshot; walk evidence + closure committed"
+}
