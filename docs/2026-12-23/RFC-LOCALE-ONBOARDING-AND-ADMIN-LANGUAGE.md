@@ -1,7 +1,7 @@
 # RFC — explicit site defaults, locale onboarding, and admin-UI language
 
-**Status:** Proposal. **No code, contract, layout seed, migration or translation JSON is implemented by
-this document.** Implementation starts only after owner approval.
+**Status:** Proposal. **No code, contract, seed/layout data, migration or translation JSON is
+implemented by this document.** Implementation starts only after owner approval.
 **Date:** 2026-12-23 (America/New_York)
 **Area:** signup/tenant-registry provisioning, tenant locale settings, auth profile preferences,
 admin registry/layout labels, platform and tenant admin UI
@@ -47,6 +47,11 @@ The existing tenant default-change migration remains the only way to change a co
   `locales: ["en-US"]`, `defaultLocale: "en-US"`, with the missing-locale policy defaulting to
   `not_found` (from L85). `tenantSettings.get` returns those defaults when no row exists and does not
   create a row.
+- **Demo-seed directory gap.** `init:zitadel` creates the ZITADEL demo org and `seed:demo` seeds the
+  demo tenant's documents, but neither writes `tenant_directory`; only
+  `scripts/init/platform-accounts.ts` ensures the platform org's row. A fresh reset + seed
+  therefore leaves `yogastore` out of the platform console. `Backfill existing` cannot add it — it
+  only provisions directory rows that already exist. The demo/init seed must own this row.
 - Admin panels are platform-owned `admin_panel` documents with flat label props; the account panel
   has an `AccountAdminForm`, and the admin shell has its own product-owned labels. There is no
   admin-UI locale preference and no label-pack mechanism.
@@ -66,8 +71,9 @@ The existing tenant default-change migration remains the only way to change a co
 4. **Admin label packs.** Admin copy can be seeded per locale as platform-owned data. The UI keeps
    flat props; a label pack is resolved into the admin manifest/shell, not looked up in TSX.
 5. **No silent fallback for public content.** A tenant without a configured site default does not
-   serve its public site in any language. Existing tenants are migrated explicitly; after the
-   migration audit, the `en-US` tenant fallback is no longer used by live reads.
+   serve its public site in any language. This repository is pre-production: no backfill is added;
+   a fresh reset + seed must write explicit site defaults, and the `en-US` tenant fallback is removed
+   from live reads once the seed path is complete.
 6. **Add languages later.** After onboarding, tenants use Settings → Languages to add/remove site
    languages and the existing migration to change the default.
 
@@ -98,7 +104,7 @@ The existing tenant default-change migration remains the only way to change a co
 | D8 | **Admin labels are localized by platform-owned, seeded label packs** keyed by panel/route/shell location + flat prop name. The pack is applied when the admin manifest/shell is resolved; components still receive flat strings. | Translation data is not TSX. It does not overwrite operator-edited base panel specs, and it keeps components catalogue-driven. |
 | D9 | **The admin language selector lists only eligible packs** — for a tenant admin, languages enabled for that tenant that have a pack; for the platform console, packs available to the platform surface. It is shown when more than one eligible language exists. | Matches "once they enable more languages"; avoids offering a language with no admin translations. |
 | D10 | **Default changes after onboarding go through the existing preview/confirm migration.** The onboarding action may initialize only when the site is pending; on an already-configured tenant it cannot replace the default outside Languages. | One authority for changes; no bypass through onboarding. |
-| D11 | **Existing tenants are backfilled to explicit settings.** The backfill writes their current effective default/locales and marks site setup complete. The `en-US` code fallback remains only as a migration/bootstrap guard, then live reads require explicit state. | Changing storage semantics without a migration would break legacy tenants. No live default becomes implicit after the migration. |
+| D11 | **Pre-production reset/seed policy: no backfill.** The developer database is disposable; the init/seed path must write explicit site defaults and the demo tenant's directory row. No legacy-tenant backfill script is added. | The owner rejected backfill at this stage; a complete seed is the source of truth. A production data migration would be a separate future decision. |
 | D12 | **No global platform-wide default language setting is added.** The platform operator selects each tenant's initial default in onboarding and can edit it in Languages. | A global default would be a second tenant default and would pull the feature back toward the implicit assumption. |
 | D13 | **The admin label packs are platform data, seeded from JSON.** The owner can seed additional translation JSON after the mechanism lands. Unknown pack keys are rejected at seed time; missing translations fall back to the base source text at render time. | Enables the owner's planned language JSON while catching drift and preserving a usable UI. Base-text fallback is a message-level safety net, not a tenant default. |
 | D14 | **No public site is served without a chosen default.** The public edge returns a setup/unavailable response rather than an English fallback. The exact status/copy is an implementation detail; the invariant is no language fallback. | Enforces the owner's no-fallback requirement. |
@@ -159,12 +165,12 @@ has legacy/no explicit default, the onboarding can initialize it.
 The current settings read synthesizes `en-US`; that cannot distinguish "not chosen" from "chosen
 English". Add an explicit, persisted site-default readiness state to the tenant. Recommended:
 `siteLocaleReady` (or an equivalent explicit `siteLocaleSetup.state`) on the tenant settings
-record, with a migration/backfill for existing tenants. Do **not** infer readiness from the presence
-of an `en-US` value or from the absence of a settings row.
+record. The seed path writes explicit defaults and readiness; no backfill is added. Do **not** infer
+readiness from the presence of an `en-US` value or from the absence of a settings row.
 
 - New self-serve tenant: state pending until onboarding completes.
 - New platform-created tenant: explicit default written during creation; state ready.
-- Existing tenant: backfilled to ready with its current effective default and locales.
+- Seeded/demo tenant: a fresh reset + seed writes its explicit default/locales and marks it ready.
 - Public edge: if the tenant has a slug but the site default is not ready, do not resolve/serve the
   public site in any language. The admin UI and login continue to work.
 - The exact persistence shape (a field on tenant settings vs a small tenant setup row) is an
@@ -242,21 +248,37 @@ adapters.
   copy.
 - The platform tenant panel's existing create form is removed or redirected to onboarding; no
   duplicate create path without a default.
+- Add the demo tenant's `tenant_directory` row to the init/seed path that owns the demo identity
+  (org id + demo slug, active, provisioning-ready). Today only the platform-org row is ensured by
+  `scripts/init/platform-accounts.ts`; a fresh reset + seed must also show `yogastore` in the
+  platform console. `Backfill existing` must not be used for this.
+- Seed the demo tenant with an explicit default/locales and site-ready state, or deliberately seed a
+  pending tenant for the onboarding test. Do not let a fresh seed depend on the synthesized `en-US`.
+- Add a seed regression test that runs the fresh init/seed sequence and asserts the demo directory
+  row exists; no backfill step is part of the sequence.
 
-## 8. Migration and compatibility
+## 8. Pre-production seed policy (no backfill)
 
-1. Backfill existing tenants with explicit `locales`/`defaultLocale` values matching their current
-   effective configuration (currently `en-US` where absent) and mark site setup ready. Cover tenant
-   orgs with settings rows and orgs for which reads currently synthesize defaults.
-2. Backfill the admin base labels/label packs and new panels/routes through the admin registry seed.
-   Existing published panels stay operator-editable; new panels are new rows.
-3. Seed one or more admin label packs later from JSON. Until then the base source pack is all that is
-   available and the language selector has no alternate option.
-4. Keep the `en-US` fallback only for migration/bootstrap during the transition. After the backfill
-   audit, remove it from live tenant serving paths. A missing explicit default is an onboarding
-   pending state, not `en-US`.
-5. Existing tenant default changes still use the L85 migration; no route/content rewrite is added by
-   this RFC.
+This repository is pre-production and the developer database is disposable. The adoption path for
+this RFC is **recreate + init/seed**, not a data migration. No backfill script is added.
+
+1. The init/seed path that creates the demo identity must write:
+   - the demo tenant's `tenant_directory` row (org id + demo slug, active, provisioning-ready);
+   - the demo tenant's explicit default/locales and site-ready state (or a deliberately pending
+     tenant for the onboarding test);
+   - the admin panels/routes, base labels and any label packs.
+2. **The current seed does not do the first item.** `init:zitadel` creates the ZITADEL demo org and
+   `seed:demo` seeds the tenant's documents; only `scripts/init/platform-accounts.ts` ensures the
+   platform org's directory row. A fresh reset + seed therefore still leaves `yogastore` out of the
+   platform console. `Backfill existing` cannot fix that: it only provisions directory rows that
+   already exist. The demo/init seed must create the row.
+3. The `en-US` tenant fallback is removed from live serving; no old data is preserved to need a
+   backfill. The platform base/source admin labels remain for admin-UI bootstrap and untranslated
+   keys.
+4. The L85 default-change preview/confirm migration remains the product operation for changing a
+   configured tenant's default later; it is not a data backfill.
+5. If this code later runs in production, a real data migration/backfill must be designed then. It is
+   explicitly not part of this pre-production RFC.
 
 **No fallback boundary.** The tenant default has no implicit live fallback. Two different safeguards
 remain and are not second defaults: (a) the platform base/source admin labels are used to render
@@ -282,7 +304,7 @@ choice.
 
 | Phase | Scope | Acceptance / gate |
 |---|---|---|
-| M0 | Explicit site-default readiness state + `defaultLocale` initialization service + backfill; platform create input gains `defaultLocale`; contracts/tests. | Existing tenants unchanged after backfill; new pending state distinguishable; no public serving with missing default; focused service/contract tests. |
+| M0 | Explicit site-default readiness state + `defaultLocale` initialization service; **seed completeness**: demo directory row + explicit demo default/ready, no backfill; platform create input gains `defaultLocale`; contracts/tests. | Fresh reset + init/seed shows `yogastore` in the platform console and an explicit default; new pending state distinguishable; no public serving with missing default; focused service/contract/seed tests. |
 | M1 | Platform onboarding UI/panel/route, label seed, create/invite sequence, remove/bypass the unqualified inline create path. | Platform operator can create a tenant only with a default; invite/login leads to tenant onboarding; label/seed tests; focused UI tests. |
 | M2 | Tenant admin onboarding UI/panel/route, site-default initialization, first-login link, public gate; admin-UI preference usable there. | Self-serve tenant is not served before onboarding; after save the chosen default serves unprefixed URLs; platform-created default is confirmed not overwritten; focused tests/live gate. |
 | M3 | Admin label-pack schema/seed + manifest/shell resolver + profile preference endpoint + admin language panels (tenant/platform). | Alternating packs change admin labels only; nonexistent/disabled preferences fall back correctly; manifest cache/per-user behavior tested; no TSX label lookups; no hand-written routes. |
@@ -305,8 +327,9 @@ otherwise.
   components; no hand-written admin route pages; no `as never` at registry boundaries.
 - Existing published panels are not structurally rewritten; the new panels/routes/labels are seeded
   and the label-prop merge handles label additions to published panels.
-- Existing tenants are explicitly backfilled; no live tenant is served from an implicit `en-US`
-  after the migration. Missing translation keys have the documented base-source behavior.
+- A fresh reset + init/seed creates the demo tenant's directory row and explicit site default; no
+  backfill is required. No live tenant is served from an implicit `en-US`. Missing translation keys
+  have the documented base-source behavior.
 - The default-change migration remains the only change path for a configured tenant.
 - A live walk covers: platform onboarding with a non-English default; self-serve signup → tenant
   onboarding; public URL language; adding a later language; admin language switch and its lack of
@@ -342,9 +365,9 @@ otherwise.
 - **Two sources of "language" confusion.** The UI copy and distribution (admin-only preference vs
   site default) must be explicit; the language panel shows the site default read-only and says the
   admin UI choice does not change the public site.
-- **Legacy tenant migration drift.** Backfill from the union of tenant settings and active tenant
-  orgs, verify no active tenant remains without explicit state, and remove the fallback only after
-  the audit.
+- **Seed completeness drift.** The demo directory row and explicit defaults must be part of the
+  seed; a fresh reset + seed must reproduce them. Backfill cannot repair missing rows (it only
+  provisions existing directory rows). Add the seed regression test in M0.
 - **Scope.** This spans auth, tenant registry, documents locale, admin registry, layout labels, client
   catalog and seeding. Keep M0–M4 sequential and gate each; do not merge a half-onboarded state.
 

@@ -40,11 +40,12 @@
 
 1. Sign in to the platform host as the operator and open `/admin/platform`.
 2. The local tenant directory may contain only `noname-platform`, so the panel can show
-   **No tenants yet**. `Backfill existing` only provisions directory rows that already exist; it
-   does not discover an org. If `yogastore` is absent, as platform operator upsert its directory
-   row through the platform API (`PUT /api/platform/tenants/404294781938761764` with
-   `{ slug: "yogastore", status: "active", provisioningState: "ready" }`), Refresh, then
-   Backfill existing to create its provisioning record. Record whether this was needed.
+   **No tenants yet**. The demo tenant's directory row belongs to the pre-production init/seed
+   data and should be present after a fresh recreate + seed. `Backfill existing` is not a seed: it
+   only provisions directory rows that already exist and cannot add a missing org. If `yogastore`
+   is absent after a fresh reset + seed, fix the demo/init seed — do not use Backfill for that. The
+   executed walk (before the seed fix) had to insert the row manually through the platform operator
+   API; that is recorded in Observed, below.
 3. Open **Languages** for `yogastore`; assert the form is bound to that org and shows
    `en-US`, `fr-CA`, and 404 selected.
 4. Switch the tenant to **Redirect to the default-language page**, save.
@@ -113,7 +114,9 @@ the platform and route phases; I did not start or restart them after that point.
   and did not add `yogastore`. I upserted the demo tenant's directory row through the platform
   operator API as described above; Refresh showed `yogastore`, and Backfill then examined 2 rows
   and created 1 provisioning record. The directory row was left in place so the platform console
-  can manage the demo tenant.
+  can manage the demo tenant. **Pre-production correction:** this row must come from the demo/init
+  seed so a recreate + seed shows `yogastore` without any manual API call or Backfill; Backfill only
+  handles existing rows. The seed gap is recorded in the RFC's M0 seed requirement.
 - **Platform Languages:** the already-published `admin_platform` panel predated the new
   `languagesLabel` prop, so the Languages button first rendered empty. The component now falls
   back to the Languages heading, and the registry seed now adds missing labels to published panels.
