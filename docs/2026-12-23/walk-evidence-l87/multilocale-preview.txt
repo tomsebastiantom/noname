@@ -1,0 +1,51 @@
+Supplemental live check — multi-locale preview toolbar scope (2026-12-24 ~16:02-16:06 EST)
+Stack before the edge process exited (~16:09): API :3300 200, edge :8787 200, client :5173 200.
+Tenant: 404294781938761764 (yogastore); run ca0ced49-d1c6-4678-a004-104a3c55fbf8 (page /saffron-bakery,
+planned locale en-US, layoutRef saffron-bakery-landing-page, contentRef null); route /saffron-bakery already
+deleted by the walk cleanup (public schema/bot 404).
+
+1. Temporarily enabled a second locale:
+   PUT /api/documents/tenant_settings/locales {"locales":["en-US","fr-CA"]} -> 200
+   {"locales":["en-US","fr-CA"],"defaultLocale":"en-US","missingLocalePolicy":"not_found",
+    "usage":{"en-US":{"routes":1,"contentEntries":8},"fr-CA":{"routes":0,"contentEntries":0}}}
+
+2. Re-minted the page-draft preview at the planned locale (admin session):
+   POST /api/preview/sessions {"pageDraft":{"runId":"ca0ced49-d1c6-4678-a004-104a3c55fbf8",
+     "path":"/saffron-bakery","locale":"en-US","layoutRef":"saffron-bakery-landing-page","contentRef":null}}
+   -> 201 {"active":true,"expiresAt":"2026-12-24T22:04:27.287Z"}
+
+3. Browser at http://yogastore.localhost:5173/saffron-bakery?edit=true:
+   - Editor banner: "Previewing unpublished changes — this page is resolved from the preview environment. · Exit preview"
+   - Applied draft rendered: "Welcome to Saffron Bakery", intro copy, View Menu, Popular Items, Testimonials, Contact Us.
+   - Preview bar selects: [ "Default (en-US)" | "fr-CA" ], [ "All visitors" ],
+     [ "Preview — published changeset" | "Live — what visitors see" ], [ "No open changeset" ].
+     (With a single enabled locale the locale control is a static label "Preview language: <locale>"; with two it
+     renders the select above — the multi-locale toolbar case that was not exercised during the initial walk.)
+
+4. Switched the preview locale select to fr-CA (native select change):
+   - Inline alert: "Could not change the preview context: This page draft can only be previewed in its planned locale"
+     (server 409 CONFLICT, the same rule as API check 4c).
+   - Select stayed at "Default (en-US)" (value ""); draft still rendered ("Welcome to Saffron Bakery").
+   - GET /api/preview/session -> {"active":true,"environment":"preview","locale":"en-US",
+       "pageDraft":{"runId":"ca0ced49-...","path":"/saffron-bakery","locale":"en-US",
+       "layoutRef":"saffron-bakery-landing-page","contentRef":null}, ...}
+   - Edge schema with the preview cookie: /saffron-bakery -> 200 (draft layout);
+     /fr-ca/saffron-bakery -> 404 {"error":"Page not found: /saffron-bakery","code":"NOT_FOUND"}.
+     The signed draft is not applied under the other locale.
+
+5. Restored:
+   - POST /api/preview/exit -> 200 {"active":false}
+   - PUT /api/documents/tenant_settings/locales {"locales":["en-US"]} -> 200
+     {"locales":["en-US"],"defaultLocale":"en-US","missingLocalePolicy":"not_found",
+      "usage":{"en-US":{"routes":1,"contentEntries":8}}}
+   - GET /api/preview/session -> {"active":false}
+
+Result: multi-locale preview toolbar scope VERIFIED live (toolbar selector appears with a second enabled locale;
+switching to a locale other than the signed page draft's planned locale is refused 409 with inline UI feedback and
+the draft is not served at the other locale). Tenant restored to locales ["en-US"].
+
+Note on the reviewer page-card UI check attempted next (~16:07-16:09): the edge process (:8787) exited and the
+browser login for editor@zitadel.localhost returned HTTP 500 before the editor run page could be opened; the
+attempt was abandoned per the owner's "do not start the dev stack" instruction. The reviewer-without-publish flags
+and publish 403 were already verified by API as editor (agent owner) — see editor-agent.txt. The temporarily
+restored editor agent row (0fcee469-6dce-42d9-b849-458c7c71e34b) was deleted again; only Live Site Builder remains.

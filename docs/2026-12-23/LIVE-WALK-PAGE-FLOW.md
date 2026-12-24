@@ -247,9 +247,17 @@ Creator at the plain `/saffron-bakery` (without `?edit=true`, preview cookie pre
 "Page not found" + schema 404, i.e. the private draft was no longer served. API checks: as seeded
 `editor@zitadel.localhost` (not starter/reviewer) minting the page-draft session → **403 `FORBIDDEN` "Page draft
 preview not available"**, no `set-cookie`; with `locale:"fr-FR"` (≠ planned `en-US`) → **409 `CONFLICT` "This page
-draft can only be previewed in its planned locale"**, no `set-cookie`. Locale switch in the preview toolbar was
-not applicable (tenant has only `en-US` enabled); a second enabled locale was not added for this walk (noted
-unverified).
+draft can only be previewed in its planned locale"**, no `set-cookie`. **Multi-locale toolbar (supplemental,
+verified later 2026-12-24):** the initial walk had only `en-US` enabled, so the toolbar locale control was a static
+label. In a supplemental check `fr-CA` was temporarily enabled (`locales:["en-US","fr-CA"]`, default `en-US`), a
+new preview session was minted for the same run/pageDraft (`201`), and the editor at `?edit=true` then rendered the
+locale select `Default (en-US)` / `fr-CA` (plus All visitors / Preview–Live / changeset selects) with the draft
+rendered. Switching the select to `fr-CA` was refused: inline alert **"Could not change the preview context: This
+page draft can only be previewed in its planned locale"** (server 409), the select stayed `Default (en-US)`, the
+session stayed `locale:"en-US"`/`pageDraft locale en-US`, the preview-cookie schema at `/saffron-bakery` stayed
+200, and `/fr-ca/saffron-bakery` answered **404** — the signed draft is not applied under the other locale. Then
+`POST /api/preview/exit` → `{active:false}` and locales were restored to `["en-US"]`. Evidence:
+`walk-evidence-l87/multilocale-preview.txt`.
 
 **E — One-action publish.** With the layout applied, Preview/Publish enabled, clicked **Publish page** once. The
 first click surfaced **"Upstream unavailable"** in the UI after ~10 s while the server completed the publish: audit
@@ -302,13 +310,17 @@ after apply `canPreviewPage:true, canPublishPage:false`; publish as editor → 4
 `layoutPublished:true`), resolve → 200. Route/layout cleaned afterwards (above). This run is the second example of
 the one-action publish path, on a page created by a non-publishing owner.
 
-**Not exercised / unverified live.** Multi-locale preview toolbar scope switch (tenant has one enabled locale);
-`canPreviewPage`/`canPublishPage` for a reviewer who lacks draft permissions (no such account among seeded users
-that can be an agent reviewer without `agent:manage`; a non-draft outsider gets 403 on `/review`); "page
-publisher not wired" readiness; the `tenant-default resolution for a content draft without an explicit locale in
-a combined locale session` (no second enabled locale; and no content draft was proposed at all); the existing
-legacy reserved row edit (no legacy row on a fresh DB). Pixel screenshots could not be captured (the DSH window
-was covered at capture time); all evidence is DOM text + API/DB/audit captures.
+**Not exercised / unverified live.** `canPreviewPage`/`canPublishPage` for a reviewer who lacks draft permissions
+(no such account among seeded users that can be an agent reviewer without `agent:manage`; a non-draft outsider
+gets 403 on `/review`); the page-card UI state for a **reviewer without publish permissions** in the browser (API
+flags + publish 403 verified: editor as agent owner → `canPreviewPage:true`, `canPublishPage:false`; a browser
+attempt with the editor session was blocked when the edge process `:8787` exited at ~16:09 and the login returned
+HTTP 500; per the owner's instruction the dev stack was not restarted); "page publisher not wired" readiness (a
+composition state not present in the running stack — unit-tested only); the `tenant-default resolution for a
+content draft without an explicit locale in a combined locale session` (no content draft was proposed at all;
+the two-locale preview scope itself is now verified, see D); the existing legacy reserved row edit (no legacy row
+on a fresh DB). Pixel screenshots could not be captured (the DSH window was covered at capture time); all evidence
+is DOM text + API/DB/audit captures.
 
 ## Findings (live walk, 2026-12-24)
 
@@ -330,8 +342,9 @@ conditions. No failures on the direct API checks 1–5, 7 (except the content-dr
 ## Verdict
 
 The deferred page-flow walk is **executed**: the deterministic address composer, propose-only run, no public route
-before publish, private preview for the creator with outsider/locale refusal, one-action publish (layout + route,
-route last), duplicate conflict, and cleanup all behaved as designed in the browser/API/audit. Findings: **F1
+before publish, private preview for the creator with outsider/locale refusal (and, in a supplemental two-locale
+check, the preview toolbar locale scope), one-action publish (layout + route, route last), duplicate conflict, and
+cleanup all behaved as designed in the browser/API/audit. Findings: **F1
 (P2, content-draft ref validation DB error)**, **F2 (P2, demo has no page content type — content half not
 walkable)**, **F3 (P2, ~10 s first apply/publish loses its response to the 10 s edge budget and leaves the page
 stale until Refresh)**, **F4 (P3 copy)**, **F5 (P3 scenario wording)**. They are recorded here and in
