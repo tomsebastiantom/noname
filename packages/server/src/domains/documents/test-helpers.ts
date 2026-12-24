@@ -7,8 +7,10 @@ import type {
 import { DEFAULT_TENANT_AUTH } from "./tenant/auth-config";
 
 export const ORG = "org-1";
-export const ASSET_ID = "asset-row-1";
-export const CATEGORY_ID = "cat-row-1";
+// Document ids are uuid columns in Postgres; fixtures use uuid-shaped ids so reference/media
+// validation is exercised the way the real store behaves (D-027).
+export const ASSET_ID = "11111111-1111-4111-8111-111111111111";
+export const CATEGORY_ID = "22222222-2222-4222-8222-222222222222";
 
 export function documentRow(id: string, type: string, orgId = ORG): DocumentDTO {
   return {

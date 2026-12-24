@@ -1,6 +1,5 @@
-import { plainTextToRichTextDocument } from "@noname/documents";
-import { describe, expect, it } from "vitest";
-import { ValidationError } from "../../../kernel/errors/domain-error";
+﻿import { plainTextToRichTextDocument } from "@noname/documents";
+import { describe, expect, it, vi } from "vitest";
 import { createDocumentsService } from "../service";
 import { ASSET_ID, CATEGORY_ID, documentRow, mockStorage, ORG } from "../test-helpers";
 import { contentValidator } from "../validation/validator";
@@ -47,7 +46,7 @@ describe("content write hook and op history (SRV-ID-04)", () => {
   });
 });
 
-describe("content.create — document ref validation", () => {
+describe("content.create â€” document ref validation", () => {
   const docs = {
     [ASSET_ID]: documentRow(ASSET_ID, "asset"),
     [CATEGORY_ID]: documentRow(CATEGORY_ID, "category"),
@@ -69,9 +68,46 @@ describe("content.create — document ref validation", () => {
     await expect(
       content.create(ORG, "product", {
         title: "Sneakers",
-        hero: { documentId: "missing-row" },
+        hero: { documentId: "99999999-9999-4999-8999-999999999999" },
       }),
-    ).rejects.toBeInstanceOf(ValidationError);
+    ).rejects.toMatchObject({
+      details: { field: "hero" },
+      message: expect.stringContaining("does not exist"),
+    });
+  });
+
+  it("rejects a non-UUID media value before querying storage (D-027)", async () => {
+    // The live failure: an AI content draft carried `path/to/hero-image.jpg` for a media field and
+    // the uuid lookup blew up inside Postgres as a raw `Failed query` text, reported as invalid_output.
+    const storage = mockStorage(docs);
+    const lookup = vi.spyOn(storage, "findDocumentById");
+    const { content } = createDocumentsService(storage);
+    await expect(
+      content.create(ORG, "product", {
+        title: "Sneakers",
+        hero: "path/to/hero-image.jpg",
+      }),
+    ).rejects.toMatchObject({
+      details: { field: "hero" },
+      message: expect.stringContaining("is not a valid document id"),
+    });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it("rejects a non-UUID reference id shape before querying storage (D-027)", async () => {
+    const storage = mockStorage(docs);
+    const lookup = vi.spyOn(storage, "findDocumentById");
+    const { content } = createDocumentsService(storage);
+    await expect(
+      content.create(ORG, "product", {
+        title: "Sneakers",
+        category: { documentId: "not-a-uuid" },
+      }),
+    ).rejects.toMatchObject({
+      details: { field: "category" },
+      message: expect.stringContaining("is not a valid document id"),
+    });
+    expect(lookup).not.toHaveBeenCalled();
   });
 
   it("rejects wrong document type for field", async () => {

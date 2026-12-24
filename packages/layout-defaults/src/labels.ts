@@ -2962,6 +2962,7 @@ export const agentRunWorkspaceLabels = {
   approvalRejectMessage: "Effect rejected. The run continues with that typed denial.",
   pageTitle: "Page",
   pageDescription: "This page is private until you publish it.",
+  pageLiveDescription: "This page is published and visible at its address.",
   pageAddressLabel: "Address",
   pageLanguageLabel: "Language",
   pageChecklistTitle: "What will go live",

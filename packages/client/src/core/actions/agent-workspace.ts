@@ -4,6 +4,7 @@ import type {
   AgentAuthoritySummaryDto,
   AgentReviewQueueEntry,
 } from "@noname/contracts";
+import { agentPageAddressSchema } from "@noname/contracts";
 import {
   applyAgentDraft,
   applyAgentRunDrafts,
@@ -24,6 +25,7 @@ import {
 import { fetchLlmComposerEligibility } from "../../auth/llm-settings";
 import { readSessionSnapshot } from "../../auth/session-snapshot";
 import type { AgentStartBlockCode } from "../../components/agents/agent-start-block";
+import { resolvePageAddress } from "../../data/page-address";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
@@ -274,6 +276,99 @@ async function refreshLoadedSurfaces(
   await Promise.all(tasks);
 }
 
+/**
+ * Reconcile a write whose response was lost (D-028).
+ *
+ * A slow first apply/publish can outlive the edge's upstream budget: the browser sees a 502/503
+ * `Upstream unavailable` or a transport error while the origin finishes the write and returns a
+ * 409 to any blind retry. The routes are the truth: the review says whether the requested drafts
+ * are applied; for a page, the route resolver says whether the planned layout owns the address in
+ * its locale. Only a confirmed effect is treated as success, so a real failure (permission,
+ * validation, drift, or someone else's route) is still reported.
+ */
+const RECONCILE_ATTEMPTS = 12;
+const RECONCILE_DELAY_MS = 1_000;
+
+function isAmbiguousWriteFailure(error: unknown): boolean {
+  const status =
+    typeof error === "object" && error !== null && "status" in error
+      ? (error as { status?: unknown }).status
+      : undefined;
+  if (status === 502 || status === 503 || status === 504) return true;
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  if (
+    code === "origin_timeout" ||
+    code === "origin_unavailable" ||
+    code === "HTTP_502" ||
+    code === "HTTP_503" ||
+    code === "HTTP_504"
+  ) {
+    return true;
+  }
+  const text = error instanceof Error ? error.message : String(error);
+  return /upstream unavailable|failed to fetch|networkerror|timed out|timeout/i.test(text);
+}
+
+function errorStatus(error: unknown): number | undefined {
+  return typeof error === "object" && error !== null && "status" in error
+    ? ((error as { status?: unknown }).status as number | undefined)
+    : undefined;
+}
+
+async function draftsAreApplied(runId: string, draftIds: readonly string[]): Promise<boolean> {
+  try {
+    const review = await fetchAgentRunReview(runId);
+    return draftIds.every((id) =>
+      review.drafts.some((draft) => draft.id === id && draft.status === "applied"),
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function waitUntilDraftsApplied(
+  runId: string,
+  draftIds: readonly string[],
+): Promise<boolean> {
+  for (let attempt = 0; attempt < RECONCILE_ATTEMPTS; attempt += 1) {
+    if (await draftsAreApplied(runId, draftIds)) return true;
+    if (attempt + 1 < RECONCILE_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, RECONCILE_DELAY_MS));
+    }
+  }
+  return false;
+}
+
+async function pageIsLive(runId: string): Promise<boolean> {
+  try {
+    const [task, review] = await Promise.all([
+      fetchAgentTaskById(runId),
+      fetchAgentRunReview(runId),
+    ]);
+    const address = agentPageAddressSchema.safeParse(task.input?.pageAddress);
+    const layout = review.drafts.find((draft) => draft.kind === "layout");
+    if (!address.success || !layout) return false;
+    const route = await resolvePageAddress(address.data.path, address.data.locale);
+    // The planned layout owns the address: a page created by another run (taken) is not this publish.
+    return route !== null && (!layout.target || route.layoutRef === layout.target);
+  } catch {
+    return false;
+  }
+}
+
+async function waitUntilPageLive(runId: string, attempts: number): Promise<boolean> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (await pageIsLive(runId)) return true;
+    if (attempt + 1 < attempts) {
+      await new Promise((resolve) => setTimeout(resolve, RECONCILE_DELAY_MS));
+    }
+  }
+  return false;
+}
+
 function reviewCount(reviews: readonly AgentReviewQueueEntry[]): number {
   const ids = new Set<string>();
   for (const review of reviews) {
@@ -468,10 +563,24 @@ export const agentWorkspaceActions = {
     const { runId, draftIds } = (params ?? {}) as { runId?: string; draftIds?: string[] };
     if (!runId) throw new Error("A run is required.");
     if (!draftIds || draftIds.length === 0) throw new Error("Select at least one draft to apply.");
-    const result = await applyAgentRunDrafts(runId, draftIds);
+    let result: Awaited<ReturnType<typeof applyAgentRunDrafts>>;
+    try {
+      result = await applyAgentRunDrafts(runId, draftIds);
+    } catch (error) {
+      // A timeout after the origin committed is success; confirm from the review before reporting.
+      if (isAmbiguousWriteFailure(error) && (await waitUntilDraftsApplied(runId, draftIds))) {
+        await refreshLoadedSurfaces(setState, state, runId);
+        return;
+      }
+      throw error;
+    }
     await refreshLoadedSurfaces(setState, state, runId);
     const failed = result.results.find((entry) => !entry.ok);
-    if (failed) throw new Error(failed.error ?? "The draft could not be applied");
+    if (failed) {
+      // A retry after a lost response answers "already applied"; the review confirms whether that is the truth.
+      if (await draftsAreApplied(runId, draftIds)) return;
+      throw new Error(failed.error ?? "The draft could not be applied");
+    }
   }) satisfies CatalogActionHandler,
 
   requestAgentRunReview: (async (params, setState, state) => {
@@ -491,7 +600,22 @@ export const agentWorkspaceActions = {
   publishAgentPage: (async (params, setState, state) => {
     const { runId } = (params ?? {}) as { runId?: string };
     if (!runId) throw new Error("A run is required.");
-    await requestAgentPagePublish(runId);
+    try {
+      await requestAgentPagePublish(runId);
+    } catch (error) {
+      // A 409 "route already exists" or a timeout can both follow a publish that committed behind the
+      // proxy's back; the route (matching this page's planned layout) is the confirmation.
+      const ambiguous = isAmbiguousWriteFailure(error);
+      const raceConflict = errorStatus(error) === 409;
+      if (
+        (ambiguous || raceConflict) &&
+        (await waitUntilPageLive(runId, ambiguous ? RECONCILE_ATTEMPTS : 1))
+      ) {
+        await refreshLoadedSurfaces(setState, state, runId);
+        return;
+      }
+      throw error;
+    }
     await refreshLoadedSurfaces(setState, state, runId);
   }) satisfies CatalogActionHandler,
 };

@@ -562,6 +562,94 @@ describe("API proxy auth-flow upstream timeout", () => {
   });
 });
 
+describe("API proxy agent-write upstream timeout (D-028)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: { orgId: "org-1", userId: "user-1", role: "admin" },
+    });
+  });
+
+  it("applies the bounded agent-write budget to drafts/apply and publish-page", async () => {
+    for (const path of [
+      "/api/agents/runs/run-1/drafts/apply",
+      "/api/agents/runs/run-1/publish-page",
+    ]) {
+      const fetchMock = mockOrigin();
+      const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
+      const app = createApiProxyRoutes();
+      const response = await app.request(
+        `http://store.test${path}`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            Authorization: "Bearer admin-token",
+          },
+          body: "{}",
+        },
+        { ...env, AGENT_WRITE_UPSTREAM_TIMEOUT_MS: "45000" },
+      );
+
+      expect(response.status).toBe(200);
+      expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 45_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("defaults agent writes to 30s when the env value is absent", async () => {
+    const fetchMock = mockOrigin();
+    const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      "http://store.test/api/agents/runs/run-1/publish-page",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: "Bearer admin-token" },
+        body: "{}",
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 30_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    timeoutSpy.mockRestore();
+  });
+
+  it("keeps other agent requests and ordinary POSTs on the generic origin budget", async () => {
+    for (const [method, path] of [
+      ["GET", "/api/agents/runs/run-1/review"],
+      ["POST", "/api/agents/tasks"],
+      ["POST", "/api/analytics/track"],
+    ] as const) {
+      const fetchMock = mockOrigin();
+      const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
+      const app = createApiProxyRoutes();
+      const response = await app.request(
+        `http://store.test${path}`,
+        {
+          method,
+          headers: {
+            "content-type": "application/json",
+            Authorization: "Bearer admin-token",
+          },
+          ...(method === "POST" ? { body: "{}" } : {}),
+        },
+        { ...env, AGENT_WRITE_UPSTREAM_TIMEOUT_MS: "45000" },
+      );
+
+      expect(response.status).toBe(200);
+      expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 10_000);
+      expect(timeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 45_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      timeoutSpy.mockRestore();
+    }
+  });
+});
+
 /**
  * A3: the external workflow API through the edge.
  *

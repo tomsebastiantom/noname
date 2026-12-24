@@ -481,7 +481,9 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <CardTitle className="text-base">{props.pageTitle}</CardTitle>
-                <CardDescription>{props.pageDescription}</CardDescription>
+                <CardDescription>
+                  {pageRouteState === "live" ? props.pageLiveDescription : props.pageDescription}
+                </CardDescription>
               </div>
               <Badge variant={pageRouteState === "live" ? "default" : "secondary"}>
                 {pageRouteState === "live" ? props.pageLiveLabel : props.pageNotPublicLabel}

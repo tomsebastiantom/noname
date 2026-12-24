@@ -56,6 +56,7 @@ export type AgentRunWorkspaceLabels = AgentDraftReviewLabels &
     approvalRejectMessage: string;
     pageTitle: string;
     pageDescription: string;
+    pageLiveDescription: string;
     pageAddressLabel: string;
     pageLanguageLabel: string;
     pageChecklistTitle: string;

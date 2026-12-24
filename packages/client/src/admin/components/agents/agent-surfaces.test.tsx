@@ -1081,6 +1081,47 @@ describe("agent run workspace", () => {
     });
   });
 
+  it("shows the published-page description instead of the private copy once the page is live (D-030)", async () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.task]: {
+        ...TASK,
+        input: {
+          pageAddress: { path: "/community-pottery-studio", locale: "en-US" },
+        },
+      },
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [
+          draft({
+            id: "draft-1",
+            kind: "layout",
+            status: "applied",
+            appliedRef: "layout-doc",
+            target: "community-pottery-studio",
+          }),
+        ],
+        canPublishPage: true,
+      }),
+    };
+    hoisted.resolvePageAddress.mockResolvedValue({
+      routeId: "route-1",
+      path: "/community-pottery-studio",
+      locale: "en-US",
+      layoutRef: "community-pottery-studio",
+      contentRef: null,
+    });
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    await waitFor(
+      () =>
+        container.textContent?.includes("This page is published and visible at its address.") ??
+        false,
+    );
+    expect(container.textContent).not.toContain("This page is private until you publish it.");
+    expect(container.textContent).toContain("View live page");
+    expect(button("Publish page").disabled).toBe(true);
+  });
+
   it("opens a private editor preview of the applied page drafts", async () => {
     hoisted.state = {
       ...baseState(),

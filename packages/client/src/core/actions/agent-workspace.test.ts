@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   rejectAgentDraft: vi.fn(),
   readSessionSnapshot: vi.fn(),
   fetchLlmComposerEligibility: vi.fn(),
+  resolvePageAddress: vi.fn(),
 }));
 
 vi.mock("../../auth/agents", async (importOriginal) => {
@@ -56,6 +57,11 @@ vi.mock("../../auth/session-snapshot", async (importOriginal) => {
 vi.mock("../../auth/llm-settings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../auth/llm-settings")>();
   return { ...actual, fetchLlmComposerEligibility: mocks.fetchLlmComposerEligibility };
+});
+
+vi.mock("../../data/page-address", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../data/page-address")>();
+  return { ...actual, resolvePageAddress: mocks.resolvePageAddress };
 });
 
 import { agentWorkspaceActions } from "./agent-workspace";
@@ -264,6 +270,7 @@ function useDefaultWires(): void {
   mocks.rejectAgentDraft.mockResolvedValue({});
   mocks.readSessionSnapshot.mockRejectedValue(new Error("no session"));
   mocks.fetchLlmComposerEligibility.mockResolvedValue(ELIGIBILITY);
+  mocks.resolvePageAddress.mockResolvedValue(null);
 }
 
 beforeEach(() => {
@@ -627,6 +634,143 @@ describe("draft review actions", () => {
 
     expect(mocks.publishAgentPage).toHaveBeenCalledWith("run-1");
     expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
+  });
+
+  it("reconciles a timed-out apply when the review confirms the drafts are applied (D-028)", async () => {
+    mocks.applyAgentRunDrafts.mockRejectedValueOnce(new Error("Upstream unavailable"));
+    mocks.fetchAgentRunReview.mockResolvedValue(
+      review({ drafts: [draft({ status: "applied", appliedRef: "layout-doc" }) as never] }),
+    );
+    const { state, setState } = harness();
+
+    await expect(
+      agentWorkspaceActions.applyAgentRunDrafts(
+        { runId: "run-1", draftIds: ["draft-1"] },
+        setState,
+        state,
+      ),
+    ).resolves.toBeUndefined();
+    expect(mocks.fetchAgentRunReview).toHaveBeenCalledWith("run-1");
+  });
+
+  it("does not reconcile a non-ambiguous apply error", async () => {
+    mocks.applyAgentRunDrafts.mockRejectedValueOnce(new Error("Invalid draft payload"));
+    const { state, setState } = harness();
+
+    await expect(
+      agentWorkspaceActions.applyAgentRunDrafts(
+        { runId: "run-1", draftIds: ["draft-1"] },
+        setState,
+        state,
+      ),
+    ).rejects.toThrow("Invalid draft payload");
+    expect(mocks.fetchAgentRunReview).not.toHaveBeenCalled();
+  });
+
+  it("treats an already-applied retry as success only when the review agrees (D-028)", async () => {
+    mocks.applyAgentRunDrafts.mockResolvedValueOnce({
+      results: [
+        {
+          draftId: "draft-1",
+          ok: false,
+          draft: null,
+          error: "Draft draft-1 is applied, not applyable",
+        },
+      ],
+    });
+    mocks.fetchAgentRunReview.mockResolvedValue(
+      review({ drafts: [draft({ status: "applied", appliedRef: "layout-doc" }) as never] }),
+    );
+    const { state, setState } = harness();
+
+    await expect(
+      agentWorkspaceActions.applyAgentRunDrafts(
+        { runId: "run-1", draftIds: ["draft-1"] },
+        setState,
+        state,
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it("reconciles a timed-out publish when the planned layout owns the page address (D-028)", async () => {
+    mocks.fetchAgentTaskById.mockResolvedValue({
+      ...TASK,
+      input: { pageAddress: { path: "/pottery-studio", locale: "en-US" } },
+    });
+    mocks.fetchAgentRunReview.mockResolvedValue(
+      review({
+        drafts: [
+          draft({
+            status: "applied",
+            appliedRef: "layout-doc",
+            target: "pottery-studio",
+          }) as never,
+        ],
+        canPublishPage: true,
+      }),
+    );
+    mocks.publishAgentPage.mockRejectedValueOnce(new Error("Upstream unavailable"));
+    mocks.resolvePageAddress.mockResolvedValue({
+      routeId: "route-1",
+      path: "/pottery-studio",
+      locale: "en-US",
+      layoutRef: "pottery-studio",
+      contentRef: null,
+    });
+    const { state, setState } = harness();
+
+    await expect(
+      agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, state),
+    ).resolves.toBeUndefined();
+    expect(mocks.resolvePageAddress).toHaveBeenCalledWith("/pottery-studio", "en-US");
+  });
+
+  it("does not treat a route owned by another layout as this page's publish (D-028)", async () => {
+    mocks.fetchAgentTaskById.mockResolvedValue({
+      ...TASK,
+      input: { pageAddress: { path: "/pottery-studio", locale: "en-US" } },
+    });
+    mocks.fetchAgentRunReview.mockResolvedValue(
+      review({
+        drafts: [
+          draft({
+            status: "applied",
+            appliedRef: "layout-doc",
+            target: "pottery-studio",
+          }) as never,
+        ],
+        canPublishPage: true,
+      }),
+    );
+    mocks.publishAgentPage.mockRejectedValueOnce(
+      Object.assign(new Error("A route already exists for /pottery-studio (en-US)"), {
+        status: 409,
+      }),
+    );
+    mocks.resolvePageAddress.mockResolvedValue({
+      routeId: "route-other",
+      path: "/pottery-studio",
+      locale: "en-US",
+      layoutRef: "someone-elses-layout",
+      contentRef: null,
+    });
+    const { state, setState } = harness();
+
+    await expect(
+      agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, state),
+    ).rejects.toThrow("A route already exists for /pottery-studio (en-US)");
+  });
+
+  it("reports a non-ambiguous publish error without reconciliation", async () => {
+    mocks.publishAgentPage.mockRejectedValueOnce(
+      Object.assign(new Error("Publishing this page requires layout:publish"), { status: 403 }),
+    );
+    const { state, setState } = harness();
+
+    await expect(
+      agentWorkspaceActions.publishAgentPage({ runId: "run-1" }, setState, state),
+    ).rejects.toThrow("Publishing this page requires layout:publish");
+    expect(mocks.resolvePageAddress).not.toHaveBeenCalled();
   });
 
   it("still supports the historical single-draft approve, apply and reject wrappers", async () => {

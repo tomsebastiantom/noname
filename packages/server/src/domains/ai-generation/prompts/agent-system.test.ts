@@ -21,3 +21,27 @@ describe("agent system prompt target locale", () => {
     expect(agentSystemPrompt(BASE)).not.toContain('label="target-locale"');
   });
 });
+
+describe("site_builder content draft when no fitting type exists (D-029)", () => {
+  it("proposes layout only when no registered content type fits, and never targets an unrelated type", () => {
+    const prompt = agentSystemPrompt({
+      ...BASE,
+      tenantVocabulary: {
+        contentTypes: ["auth_provider", "page"],
+        locales: ["en-US"],
+        defaultLocale: "en-US",
+        truncated: false,
+      },
+    });
+    expect(prompt).toContain('label="tenant-vocabulary"');
+    expect(prompt).toContain(
+      "Choose the content type for the page's content from the vocabulary: use `page` when it is listed; otherwise use the type the user names or a registered type that clearly fits the page.",
+    );
+    expect(prompt).toContain(
+      "If no registered content type fits the page's content, propose only the layout draft and say why in your summary; never target an unrelated registered type just to produce a content draft.",
+    );
+    expect(prompt).toContain(
+      "An empty inventory is normal for a new page: the content draft is a NEW entry (operation create), so propose it anyway with page copy, even when readContentInventory found no entries; both drafts are part of building a page.",
+    );
+  });
+});

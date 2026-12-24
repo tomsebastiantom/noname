@@ -30,6 +30,14 @@ export interface Env {
    * are strings. Defaults to `HTTP_BUDGETS.authFlow` and is capped at 60 seconds.
    */
   AUTH_FLOW_UPSTREAM_TIMEOUT_MS?: string;
+  /**
+   * Deadline for the agent run's slow mutating actions (`POST /api/agents/runs/:runId/drafts/apply`
+   * and `/publish-page`). The first apply/publish of a run can spend longer than the generic
+   * 10-second origin budget (audit chain + published-document writes), and a 503 that outruns the
+   * write leaves the operator staring at stale state until Refresh (D-028). Defaults to 30 seconds,
+   * bounded 15–60 seconds. Wrangler vars are strings.
+   */
+  AGENT_WRITE_UPSTREAM_TIMEOUT_MS?: string;
   /** Reported by /health so an incident can name the deployment (WRK-10). */
   EDGE_BUILD_ID?: string;
   /**

@@ -20,6 +20,14 @@ import { resolveTenantLocales } from "../shared/locale";
 import { type SettingsReader, storageSettingsReader } from "../shared/settings-reader";
 import { documentTypeRuleFor } from "../validation/document-type-rules";
 
+/**
+ * Document ids are UUIDs (`documents.id`). A reference or media field reaches the store as a
+ * free-form string from a form or an AI proposal, so it must be checked *before* the lookup:
+ * passing `path/to/hero.jpg` to the uuid column fails inside Postgres with a raw `Failed query`
+ * error instead of a field-level validation problem (D-027, found live on `generateContentDraft`).
+ */
+const DOCUMENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function buildContentData(
   schema: ContentTypeSchema,
   payload: Record<string, unknown>,
@@ -131,6 +139,12 @@ async function checkDocumentRef(
   if (value === undefined) return;
   const documentId = documentIdFromRef(value);
   if (!documentId) return;
+  if (!DOCUMENT_ID_PATTERN.test(documentId)) {
+    throw new ValidationError(
+      fieldKey,
+      `referenced document '${documentId}' is not a valid document id`,
+    );
+  }
 
   const found = await storage.findDocumentById(orgId, documentId);
   if (!found || found.orgId !== orgId) {

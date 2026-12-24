@@ -14,6 +14,7 @@ import { logLine, requestContextOf } from "../request-context";
 import { EDGE_TOKEN_POLICY } from "../token-policy";
 import type { EdgeContext, Env } from "../types";
 import { classifyUpstreamFailure, upstreamUnavailableResponse } from "../upstream";
+import { agentWriteUpstreamTimeoutMs, isAgentWritePath } from "./agent-write-timeout";
 import { authFlowUpstreamTimeoutMs } from "./auth-flow-timeout";
 import { forwardedCookieHeader } from "./cookie-forward";
 import { refusesCrossSitePreviewMutation } from "./preview-exit-guard";
@@ -388,7 +389,13 @@ export function createApiProxyRoutes() {
       }
 
       const policy = policyFor(c.req.method, pathname);
-      const timeoutMs = policy?.authFlow ? authFlowUpstreamTimeoutMs(c.env) : undefined;
+      // Auth flows wait on the IdP; the first agent apply/publish can outrun the generic 10-second
+      // origin budget (D-028). Each has its own bounded budget; everything else keeps the default.
+      const timeoutMs = policy?.authFlow
+        ? authFlowUpstreamTimeoutMs(c.env)
+        : isAgentWritePath(c.req.method, pathname)
+          ? agentWriteUpstreamTimeoutMs(c.env)
+          : undefined;
       const response = await fetchUpstream(target, init, c.req.method, timeoutMs);
       return new Response(response.body, {
         status: response.status,

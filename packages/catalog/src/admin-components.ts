@@ -1262,6 +1262,7 @@ export const adminComponentSchemas = {
       approvalRejectMessage: z.string(),
       pageTitle: z.string(),
       pageDescription: z.string(),
+      pageLiveDescription: z.string(),
       pageAddressLabel: z.string(),
       pageLanguageLabel: z.string(),
       pageChecklistTitle: z.string(),
