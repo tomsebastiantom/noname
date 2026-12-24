@@ -91,6 +91,11 @@ export const adminActionSchemas = {
     description:
       "Onboard a tenant with a required default site language and optional first-admin invite",
   },
+  refreshPlatformOnboarding: {
+    params: z.object({ orgId: z.string().min(1) }),
+    description:
+      "Re-read a tenant's provisioning record for the onboarding result (state, steps, confirmed default)",
+  },
   backfillPlatformTenants: {
     description: "Give pre-existing tenants a provisioning record",
   },

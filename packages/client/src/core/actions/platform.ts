@@ -74,7 +74,7 @@ const STATE = ADMIN_STATE.platform;
 
 export type PlatformNotice =
   | { kind: "backfill"; examined: number; created: number }
-  | { kind: "invited"; email: string }
+  | { kind: "invited"; email: string; emailQueued?: boolean }
   | { kind: "inviteFailed"; email: string }
   | { kind: "acknowledged" }
   | { kind: "releaseIdRequired" }
@@ -87,6 +87,7 @@ export const PLATFORM_ROLLBACK_RESULT = "rolledBack";
 export const PLATFORM_ERROR_CODES = {
   loadTenants: "platform.loadTenantsFailed",
   create: "platform.createFailed",
+  refresh: "platform.refreshFailed",
   invalidOnboarding: "platform.onboardingRequired",
   backfill: "platform.backfillFailed",
   invite: "platform.inviteFailed",
@@ -177,6 +178,9 @@ export const platformActions = {
     setState(ADMIN_STATE.platformOnboarding.loading, true);
     setState(ADMIN_STATE.platformOnboarding.error, null);
     setState(ADMIN_STATE.platformOnboarding.result, null);
+    setState(ADMIN_STATE.platformOnboarding.refreshed, null);
+    setState(ADMIN_STATE.platformOnboarding.refreshError, null);
+    setState(ADMIN_STATE.platformOnboarding.refreshing, false);
     try {
       // The create contract requires both the slug and an explicit default site language: this
       // handler is the only caller left (the console's inline form is now a link to onboarding),
@@ -240,6 +244,37 @@ export const platformActions = {
     }
   }) satisfies CatalogActionHandler,
 
+  /**
+   * Re-read the provisioning record for an onboarding result so the operator can update the
+   * state/steps/confirmed default after a transient failure or while the run is still finishing.
+   * Writes the record to `refreshed`; the component overlays it on the create result (and keeps the
+   * create's invite result / submitted fallback). A failed refresh is reported in `refreshError`
+   * without discarding the current result.
+   */
+  refreshPlatformOnboarding: (async (params, setState) => {
+    const orgId = text((params as { orgId?: unknown } | null | undefined)?.orgId);
+    setState(ADMIN_STATE.platformOnboarding.refreshing, true);
+    setState(ADMIN_STATE.platformOnboarding.refreshError, null);
+    try {
+      if (!orgId) {
+        setState(ADMIN_STATE.platformOnboarding.refreshError, PLATFORM_ERROR_CODES.refresh);
+        return;
+      }
+      const record = await apiFetchDataParsed(
+        platformPath(platformRouteTable.provisioning, { orgId }),
+        provisioningRecordSchema,
+      );
+      setState(ADMIN_STATE.platformOnboarding.refreshed, record);
+    } catch (cause) {
+      setState(
+        ADMIN_STATE.platformOnboarding.refreshError,
+        actionError(cause, PLATFORM_ERROR_CODES.refresh),
+      );
+    } finally {
+      setState(ADMIN_STATE.platformOnboarding.refreshing, false);
+    }
+  }) satisfies CatalogActionHandler,
+
   backfillPlatformTenants: (async (_params, setState) => {
     try {
       const result = await apiFetchDataParsed(
@@ -272,13 +307,18 @@ export const platformActions = {
         },
       );
       const invited = result.email || email;
+      const emailQueued = result.emailQueued;
       // An invite can fail without losing the tenant: report the outcome rather than pretending it
       // succeeded (the route answers a typed invite result, `status: "failed"` included).
       setState(
         STATE.notice,
         result.status === "failed"
           ? ({ kind: "inviteFailed", email: invited } satisfies PlatformNotice)
-          : ({ kind: "invited", email: invited } satisfies PlatformNotice),
+          : ({
+              kind: "invited",
+              email: invited,
+              ...(emailQueued !== undefined ? { emailQueued } : {}),
+            } satisfies PlatformNotice),
       );
     } catch (cause) {
       setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.invite));

@@ -152,11 +152,53 @@ describe("signup catalog actions", () => {
     );
     const { writes, setState } = harness();
 
-    await signupActions.verifySignup({ token: "token-123" }, setState);
+    await signupActions.verifySignup({ token: "resumable-token-456" }, setState);
 
     expect(writes.get(ADMIN_STATE.signup.verify)).toMatchObject({
       kind: "error",
       error: { code: "SIGNUP_PROVISIONING_UNAVAILABLE", statusToken: "resume-token" },
+    });
+  });
+
+  it("replays a settled verify outcome for the same token without spending it twice", async () => {
+    mocks.verifySignup.mockResolvedValue({ ...VERIFIED, statusToken: "dedupe-status" });
+    const first = harness();
+    const second = harness();
+
+    await signupActions.verifySignup({ token: "dedupe-token-1" }, first.setState);
+    await signupActions.verifySignup({ token: "dedupe-token-1" }, second.setState);
+
+    expect(mocks.verifySignup).toHaveBeenCalledTimes(1);
+    expect(second.writes.get(ADMIN_STATE.signup.verify)).toMatchObject({
+      kind: "ok",
+      value: { statusToken: "dedupe-status" },
+    });
+  });
+
+  it("shares one in-flight verify between concurrent callers (StrictMode/remount)", async () => {
+    let resolveVerify: (value: typeof VERIFIED) => void = () => undefined;
+    mocks.verifySignup.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveVerify = resolve;
+        }),
+    );
+    const first = harness();
+    const second = harness();
+
+    const a = signupActions.verifySignup({ token: "inflight-token-2" }, first.setState);
+    const b = signupActions.verifySignup({ token: "inflight-token-2" }, second.setState);
+    resolveVerify({ ...VERIFIED, statusToken: "inflight-status" });
+    await Promise.all([a, b]);
+
+    expect(mocks.verifySignup).toHaveBeenCalledTimes(1);
+    expect(first.writes.get(ADMIN_STATE.signup.verify)).toMatchObject({
+      kind: "ok",
+      value: { statusToken: "inflight-status" },
+    });
+    expect(second.writes.get(ADMIN_STATE.signup.verify)).toMatchObject({
+      kind: "ok",
+      value: { statusToken: "inflight-status" },
     });
   });
 
