@@ -1689,12 +1689,15 @@ export const audiencesAdminLabels = {
   layoutNoMatchesLabel: "No layouts match.",
 };
 
+/** The platform onboarding route; seeded on the tenant console link and its fallback for older panels. */
+export const PLATFORM_ONBOARDING_PATH = "/admin/platform/onboarding";
+
 export const platformTenantsAdminLabels = {
   title: "Tenants",
   description: null,
   loadingLabel: "Loading…",
   emptyLabel: "No tenants yet.",
-  onboardingHref: "/admin/platform/onboarding",
+  onboardingHref: PLATFORM_ONBOARDING_PATH,
   onboardingLinkLabel: "Onboard a tenant",
   releaseIdLabel: "Release id",
   releaseIdPlaceholder: "release uuid",
@@ -1750,8 +1753,6 @@ export const platformTenantsAdminLabels = {
 /** Copy for the platform-operator tenant onboarding panel (`/admin/platform/onboarding`). */
 export const platformOnboardingLabels = {
   title: "Onboard a tenant",
-  /** The seeded platform onboarding route; also the fallback link target for older published panels. */
-  onboardingPath: "/admin/platform/onboarding",
   description:
     "Create a tenant with an explicit default site language and, optionally, invite its first admin.",
   slugLabel: "Tenant slug",

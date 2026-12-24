@@ -42,8 +42,13 @@ const platformPanel = Object.values(adminPlatformSpec.elements ?? {}).find(
   (element) => element.type === "PlatformTenantsAdmin",
 );
 const LABELS = (platformPanel?.props ?? {}) as PlatformTenantsAdminProps;
-// A published panel seeded before the Languages disclosure existed: the optional label is absent.
-const { languagesLabel: _languagesLabel, ...LEGACY_LABELS } = LABELS;
+// A published panel seeded before the Languages disclosure/invite-result notice existed: both optional
+// labels are absent, so the component must use its fallbacks.
+const {
+  languagesLabel: _languagesLabel,
+  inviteFailedNoticeTemplate: _inviteFailedNoticeTemplate,
+  ...LEGACY_LABELS
+} = LABELS;
 
 let container: HTMLDivElement;
 let root: Root;
@@ -153,6 +158,16 @@ describe("PlatformTenantsAdmin", () => {
     // The disclosure mounts the real form, which loads through the platform per-tenant locale route.
     expect(localeMocks.loadSiteLocales).toHaveBeenCalledWith("org-1");
     expect(container.textContent).toContain("Français (Canada)");
+  });
+
+  it("reports a failed per-row invite, falling back to the onboarding copy for older panels", async () => {
+    seedRows();
+    store.set(ADMIN_STATE.platform.notice, { kind: "inviteFailed", email: "owner@example.com" });
+    await renderAdmin(LEGACY_LABELS);
+
+    expect(container.textContent).toContain(
+      "Invite failed for owner@example.com. The tenant was still created.",
+    );
   });
 
   it("never creates a tenant inline (source guard for the single create path)", () => {

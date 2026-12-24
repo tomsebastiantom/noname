@@ -246,6 +246,9 @@ describe("SiteLocalesForm", () => {
       button(siteLocalesLabels.addLocaleButtonLabel).click();
       await flush();
     });
+    // A legacy stored tag is kept and shown, but it is not a valid migration *target* (a new choice).
+    const target = controlByLabel(siteLocalesLabels.defaultChangeSelectLabel) as HTMLSelectElement;
+    expect(optionTags(target)).toEqual(["fr-CA"]);
     await act(async () => {
       button(siteLocalesLabels.saveLabel).click();
       await flush();

@@ -90,7 +90,10 @@ function SiteLocalesFields({
     () =>
       configuredDefault === null
         ? []
-        : draftLocales.filter((locale) => locale !== configuredDefault),
+        : draftLocales.filter(
+            // A migration target is a new choice, so a legacy stored tag cannot be selected as one.
+            (locale) => locale !== configuredDefault && isSupportedSiteLocale(locale),
+          ),
     [draftLocales, configuredDefault],
   );
   /** Supported locales not already enabled (existing stored locales, even unsupported ones, are kept). */

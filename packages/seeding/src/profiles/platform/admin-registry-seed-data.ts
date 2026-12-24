@@ -6,6 +6,7 @@ import {
 } from "@noname/auth";
 import type { AdminPanelDraft } from "@noname/contracts";
 import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
+import { PLATFORM_ONBOARDING_PATH } from "@noname/layout-defaults";
 import {
   adminAccountSpec,
   adminAgentCreateSpec,
@@ -80,7 +81,7 @@ export const PLATFORM_ADMIN_ROUTES_MANAGER_PERMISSION = "platform:admin_routes_m
 export const PLATFORM_LLM_PANEL_KEY = "admin_platform_llm";
 export const PLATFORM_LLM_PATH = "/admin/platform/llm";
 export const PLATFORM_ONBOARDING_PANEL_KEY = "admin_platform_onboarding";
-export const PLATFORM_ONBOARDING_PATH = "/admin/platform/onboarding";
+export { PLATFORM_ONBOARDING_PATH };
 
 type SpecElement = {
   type?: unknown;

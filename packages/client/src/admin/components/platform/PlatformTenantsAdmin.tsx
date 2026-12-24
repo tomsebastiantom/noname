@@ -1,6 +1,7 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { PERMISSIONS } from "@noname/auth";
 import {
+  PLATFORM_ONBOARDING_PATH,
   platformOnboardingLabels,
   siteDomainLabels,
   siteLocalesLabels,
@@ -162,7 +163,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
             {/* Onboarding is the only create path: a tenant cannot be created without a default language. */}
             <a
               className="rounded border border-border px-3 py-1 text-sm"
-              href={props.onboardingHref ?? platformOnboardingLabels.onboardingPath}
+              href={props.onboardingHref ?? PLATFORM_ONBOARDING_PATH}
             >
               {props.onboardingLinkLabel ?? platformOnboardingLabels.title}
             </a>

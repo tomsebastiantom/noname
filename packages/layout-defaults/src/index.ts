@@ -52,6 +52,7 @@ export {
   hostShellLabels,
   layoutDocumentLabels,
   logicEditorLabels,
+  PLATFORM_ONBOARDING_PATH,
   platformOnboardingLabels,
   richTextEditorLabels,
   sessionReplayAdminLabels,
