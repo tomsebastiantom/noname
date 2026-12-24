@@ -64,7 +64,8 @@ describe("error taxonomy", () => {
     // and this number only ever goes down.
     // Test doubles are fixtures, not production code: their "not used" stubs are not the finding this ratchet tracks.
     const offenders = sourceFiles("packages/server/src", {
-      exclude: [/test-helpers\.ts$/, /test-storage\.ts$/],
+      // Test doubles/helpers come in both spellings (`*.test-helpers.ts` and `*.test-helper.ts`).
+      exclude: [/test-helpers?\.ts$/, /test-storage\.ts$/],
     })
       .map((file) => ({
         file,
