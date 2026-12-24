@@ -330,7 +330,9 @@ async function ensurePlatformDirectoryRow(orgId: string): Promise<void> {
 }
 
 async function findAggregateUser(pat: string, orgId: string, userName: string): Promise<string | null> {
-  const search = await api<{ result?: Array<{ id: string; userName: string; aggregate?: unknown }> }>(
+  const search = await api<{
+    result?: Array<{ id: string; userName: string; aggregate?: unknown; machine?: unknown; human?: unknown }>;
+  }>(
     pat,
     "POST",
     "/management/v1/users/_search",
@@ -344,7 +346,10 @@ async function findAggregateUser(pat: string, orgId: string, userName: string): 
     },
     orgId,
   );
-  const user = search.result?.find((entry) => entry.userName === userName && entry.aggregate);
+  // The exact-name query already pins the account. The ZITADEL search response carries the user
+  // kind under `aggregate` on older instances and under `machine`/`human` on current ones; requiring
+  // `aggregate` alone made the script miss existing service accounts and then fail 409 on create.
+  const user = search.result?.find((entry) => entry.userName === userName);
   return user?.id ?? null;
 }
 
@@ -541,7 +546,11 @@ async function main(): Promise<void> {
   console.log("  password: PLATFORM_OPERATOR_PASSWORD from the environment");
 }
 
-main().catch((error: Error) => {
-  console.error(error.message);
-  process.exit(1);
-});
+main()
+  // The DB client used for the platform directory/settings rows keeps the event loop alive; a
+  // one-shot bootstrap script must exit once the report is printed.
+  .then(() => process.exit(0))
+  .catch((error: Error) => {
+    console.error(error.message);
+    process.exit(1);
+  });
