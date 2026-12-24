@@ -176,7 +176,7 @@ const STEPS = {
 function provisioningRecord(
   orgId: string,
   slug: string,
-  defaultLocale: string,
+  defaultLocale: string | null,
   overrides: Record<string, unknown> = {},
 ) {
   return {
@@ -394,6 +394,8 @@ describe("PlatformTenantOnboarding", () => {
     expect(container.textContent).not.toContain(LABELS.inviteResultTitle);
     expect(container.querySelector('a[href="/admin/platform?tenant=org-2"]')).not.toBeNull();
     expect(container.textContent).toContain("Deutsch (Deutschland) (de-DE)");
+    // No invitee → no "Inviting the first admin" row.
+    expect(container.textContent).not.toContain(LABELS.stepInviteLabel);
   });
 
   it("reports a failed invite without losing the created tenant", async () => {
@@ -410,7 +412,18 @@ describe("PlatformTenantOnboarding", () => {
         );
       }
       if (call.method === "GET" && call.url === "/api/platform/tenants/org-3/provisioning") {
-        return ok(provisioningRecord("org-3", "gamma", "en-US", { state: "pending" }));
+        return ok(
+          provisioningRecord("org-3", "gamma", "en-US", {
+            state: "pending",
+            steps: {
+              directory: { status: "done" },
+              identity: { status: "pending" },
+              eval_account: { status: "pending" },
+              layouts: { status: "pending" },
+              site_locale: { status: "pending" },
+            },
+          }),
+        );
       }
       if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
       return undefined;
@@ -428,6 +441,9 @@ describe("PlatformTenantOnboarding", () => {
     expect(container.textContent).toContain(LABELS.inviteEmailNotDeliveredMessage);
     expect(container.querySelector('a[href="/admin/platform?tenant=org-3"]')).not.toBeNull();
     expect(container.textContent).not.toContain(LABELS.provisioningReadFailedMessage);
+    // The create's failed invite is the invite step's status when the record carries no invite step.
+    expect(container.textContent).toContain(LABELS.stepInviteLabel);
+    expect(container.textContent).toContain(LABELS.stepFailedLabel);
   });
 
   it("refuses the operator's own email as the invitee without an API call", async () => {
@@ -485,6 +501,64 @@ describe("PlatformTenantOnboarding", () => {
     // Steps absent from the create snapshot still render in canonical order as pending.
     expect(container.textContent).toContain(LABELS.stepSiteLocaleLabel);
     expect(container.textContent).toContain(LABELS.stepPendingLabel);
+    // No invitee was submitted → no invite row.
+    expect(container.textContent).not.toContain(LABELS.stepInviteLabel);
+  });
+
+  it("shows a note when the provisioning record has no confirmed default yet", async () => {
+    installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/platform/tenants") {
+        return ok(
+          {
+            orgId: "org-7",
+            state: "pending",
+            steps: { directory: { status: "pending" } },
+          },
+          202,
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-7/provisioning") {
+        return ok(
+          provisioningRecord("org-7", "zeta", null, {
+            state: "pending",
+            steps: {
+              directory: { status: "done" },
+              identity: { status: "pending" },
+            },
+          }),
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
+      return undefined;
+    });
+    await renderOnboarding();
+    setInput('input[placeholder="yogastore"]', "zeta");
+    selectLocale("fr-CA");
+    await submitForm();
+
+    expect(store.get(ADMIN_STATE.platformOnboarding.result)).toMatchObject({
+      orgId: "org-7",
+      defaultLocale: "fr-CA",
+      defaultLocaleConfirmed: false,
+      provisioningReadFailed: false,
+    });
+    // The read succeeded, so the read-failure note is not shown; the unconfirmed-default note is.
+    expect(container.textContent).toContain(LABELS.defaultLocaleUnconfirmedMessage);
+    expect(container.textContent).not.toContain(LABELS.provisioningReadFailedMessage);
+    expect(container.textContent).toContain("Français (Canada) (fr-CA)");
+  });
+
+  it("rejects a malformed optional invitee email without an API call", async () => {
+    const calls = installFetch(() => undefined);
+    await renderOnboarding();
+    setInput('input[placeholder="yogastore"]', "acme");
+    selectLocale("fr-CA");
+    setInput('input[type="email"]', "not-an-email");
+    await submitForm();
+
+    expect(alertText()).toBe(LABELS.firstAdminEmailInvalidMessage);
+    expect(calls.filter((call) => call.method === "POST")).toEqual([]);
+    expect(store.get(ADMIN_STATE.platformOnboarding.result)).toBeUndefined();
   });
 
   it("reuses the same idempotency key when retrying the same submission and generates a new key after a landed result", async () => {

@@ -33,7 +33,7 @@ const PROVISIONING_RECORD = {
   state: "in_progress" as const,
   steps: {
     directory: { status: "done" as const, at: "2026-12-24T10:00:00.000Z" },
-    identity: { status: "in_progress" as const },
+    identity: { status: "pending" as const },
     eval_account: { status: "pending" as const },
     layouts: { status: "pending" as const },
     site_locale: { status: "pending" as const },
@@ -177,6 +177,35 @@ describe("platform onboarding actions", () => {
       provisioningReadFailed: true,
     });
     expect(writes.get(ADMIN_STATE.platformOnboarding.loading)).toBe(false);
+  });
+
+  it("marks the submitted default unconfirmed when the provisioning read has no default", async () => {
+    apiMocks.apiFetchDataParsed.mockImplementation(
+      async (url: string, _schema: unknown, init?: RequestInit) => {
+        if (url === "/api/platform/tenants" && init?.method === "POST") return CREATE_RESULT;
+        if (url === "/api/platform/tenants/org-1/provisioning") {
+          return { ...PROVISIONING_RECORD, defaultLocale: null };
+        }
+        if (url === "/api/platform/tenants") return { tenants: [] };
+        throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
+      },
+    );
+    const { writes, setState } = harness();
+
+    await platformActions.createPlatformTenant(
+      { slug: "acme", defaultLocale: "fr-CA", idempotencyKey: "onboard-key-123" },
+      setState,
+    );
+
+    expect(writes.get(ADMIN_STATE.platformOnboarding.error)).toBeNull();
+    expect(writes.get(ADMIN_STATE.platformOnboarding.result)).toMatchObject({
+      orgId: "org-1",
+      state: PROVISIONING_RECORD.state,
+      steps: PROVISIONING_RECORD.steps,
+      defaultLocale: "fr-CA",
+      defaultLocaleConfirmed: false,
+      provisioningReadFailed: false,
+    });
   });
 
   it("refuses an incomplete create without calling the API or reloading the list", async () => {

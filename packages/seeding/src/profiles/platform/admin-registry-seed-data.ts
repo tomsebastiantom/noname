@@ -6,7 +6,7 @@ import {
 } from "@noname/auth";
 import type { AdminPanelDraft } from "@noname/contracts";
 import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
-import { PLATFORM_ONBOARDING_PATH } from "@noname/layout-defaults";
+import { PLATFORM_ONBOARDING_PATH, PLATFORM_TENANT_LIST_PATH } from "@noname/layout-defaults";
 import {
   adminAccountSpec,
   adminAgentCreateSpec,
@@ -621,7 +621,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "platform.legacy",
-    path: "/admin/platform",
+    path: PLATFORM_TENANT_LIST_PATH,
     panelKey: "admin_platform",
     title: "Tenants",
     section: "Platform",
