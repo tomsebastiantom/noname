@@ -802,16 +802,21 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
 - **Concurrent writer active again** (created/edited `seeding/.../admin-registry-seed.ts` + test at 19:32; committed
   `030effe0 fix(seeding): add new label props to published admin panels` themselves at ~19:52). Main clean
   (`docs/progress/lead.md` + untracked `AI-NATIVE-EVALUATION.md` only). `origin/main=030effe0`; pushed `cf01ac88`+`030effe0`.
-- Run 3 started `19:53` on clean `030effe0` (job `pwsh-964233ff13424a2d`; logs `wave1-verify3.log`/`wave1-build3.log`).
+- **Run 3 on clean `030effe0` (job `pwsh-964233ff13424a2d`) — WAVE 1 GATE GREEN:** `pnpm verify` exit 0
+  (contracts 0; biome 0; typecheck 0; check:deploy/test:deploy green; full vitest **1073 passed | 30 skipped,
+  7617 tests passed | 131 skipped**); `pnpm -r build` exit 0; `pnpm check:surface` exit 0 (`1722 files scanned`,
+  ports-over-120 19/19). `pnpm verify` deliberately does not include `check:surface`; ran it explicitly after.
+  Logs: `.dsh/scratch/2026-12-23-llm-rfc/wave1-{verify3,build3}.log`.
+- During run 3 the other writer pushed `39e8c806 docs(locales): record the combined live walk and follow-up fixes`
+  on top of `15bf8b2e`; code at gate time = `030effe0` (only docs added after). Main clean (lead.md + AI-NATIVE only).
 
-**L2/L3 in flight (19:53):** L62/lane/L2 dirty 17 files (permissions, contracts/llm, bootstrap, llm adapters/tests…);
-L64/lane/L3 dirty 39 files (contracts/agent+documents, composition, runtime-limits…). Both building; no stack/live.
+**L2/L3 in flight (20:20):** L62/lane/L2 ~18 files dirty; L64/lane/L3 ~60 files dirty. Both building; no stack/live.
 
 **Resume here**
-> Collect wave-1 gate run 3 (`pwsh-964233ff13424a2d`, verify+build on `030effe0`). Wait for `llm-l2` + `llm-l3`; on
+> Wave 1 gate is GREEN on `030effe0` (verify 7617 tests / build 0 / surface 0). Wait for `llm-l2` + `llm-l3`; on
 > return: review round 1 for each (Standards+Spec+DDD) pinned to lane heads, fix, recheck, then merge L2 → L3 (resolve
 > `bootstrap.ts`/`contracts/llm.ts` overlap), per-merge regression + live walk, then dispatch L4 (new UI + composer +
 > platform panel + delete old tenant LLM surface) after L2+L3. Live walks need platform credential onboarding via new
 > UI (or explicit dev step); shared stack is running — do not kill it. **Do not stage files you did not edit** — the
-> other writer is active on main (lead.md / seeding / platform UI). State `.dsh/runs/2026-12-23-llm-rfc/state.json`.
-> Deletion checklist: LLM-DOMAIN-BOUNDARY-ANALYSIS.md §6(c).
+> other writer is active on main (lead.md / seeding / platform UI / locales). State
+> `.dsh/runs/2026-12-23-llm-rfc/state.json`. Deletion checklist: LLM-DOMAIN-BOUNDARY-ANALYSIS.md §6(c).
