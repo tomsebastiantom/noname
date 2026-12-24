@@ -112,19 +112,23 @@ async function renderOnboarding(): Promise<void> {
 }
 
 function setInput(selector: string, value: string): void {
-  const element = container.querySelector<HTMLInputElement>(selector);
-  if (!element) throw new Error(`input ${selector} not rendered`);
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  setter?.call(element, value);
-  element.dispatchEvent(new Event("input", { bubbles: true }));
+  act(() => {
+    const element = container.querySelector<HTMLInputElement>(selector);
+    if (!element) throw new Error(`input ${selector} not rendered`);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 function selectLocale(value: string): void {
-  const element = container.querySelector<HTMLSelectElement>("select");
-  if (!element) throw new Error("default-language select not rendered");
-  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
-  setter?.call(element, value);
-  element.dispatchEvent(new Event("change", { bubbles: true }));
+  act(() => {
+    const element = container.querySelector<HTMLSelectElement>("select");
+    if (!element) throw new Error("default-language select not rendered");
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+    setter?.call(element, value);
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 }
 
 async function submitForm(): Promise<void> {
