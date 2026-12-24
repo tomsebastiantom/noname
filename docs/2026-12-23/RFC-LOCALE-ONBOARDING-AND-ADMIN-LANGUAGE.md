@@ -1,0 +1,354 @@
+# RFC — explicit site defaults, locale onboarding, and admin-UI language
+
+**Status:** Proposal. **No code, contract, layout seed, migration or translation JSON is implemented by
+this document.** Implementation starts only after owner approval.
+**Date:** 2026-12-23 (America/New_York)
+**Area:** signup/tenant-registry provisioning, tenant locale settings, auth profile preferences,
+admin registry/layout labels, platform and tenant admin UI
+**Reviewed UI:** [UI-LOCALE-ONBOARDING-AND-ADMIN-LANGUAGE.md](./UI-LOCALE-ONBOARDING-AND-ADMIN-LANGUAGE.md)
+**Related:** [SIGNUP-SELF-SERVE.md](../2026-12-08/SIGNUP-SELF-SERVE.md) ·
+[IMPLEMENTATION-LOCALE-ROUTING.md](./IMPLEMENTATION-LOCALE-ROUTING.md) ·
+[LIVE-WALK-LOCALE-ROUTING.md](./LIVE-WALK-LOCALE-ROUTING.md) ·
+[SPEC-DRIVEN-UI-REVIEW.md](./SPEC-DRIVEN-UI-REVIEW.md)
+
+## 1. Summary
+
+Today a new tenant gets an implicit `en-US` site default because tenant settings synthesize
+`DEFAULT_LOCALES = ["en-US"]` when no locale has been chosen. Neither self-serve signup nor the
+platform operator's tenant creation asks for a language. The admin UI is English source copy and has
+no user language preference.
+
+This RFC makes that choice explicit:
+
+- a tenant has **one default locale**; it is the public site's default, the unprefixed URL language,
+  and the default language of the admin UI;
+- a new tenant's default is chosen during onboarding — by the platform operator when it creates a
+  tenant, or by the first tenant admin for a self-serve tenant — instead of being assumed;
+- the first tenant admin has an onboarding UI; the platform operator has a tenant onboarding UI;
+- a staff member can choose a personal admin-UI language; that preference is saved in the user's
+  profile and is an override, never a second tenant default;
+- admin labels can be localized from seeded label packs; the tenant default drives the default admin
+  language, and the user preference overrides it only for that user's admin UI.
+
+The existing tenant default-change migration remains the only way to change a configured default.
+
+## 2. Current behavior (verified)
+
+- Self-serve signup accepts only `{ email, slug }` (`packages/contracts/src/tenant.ts:
+  signupRequestSchema`). After verification it starts provisioning with a slug and idempotency key
+  (`packages/server/src/domains/tenant-registry/signup/service.ts: materialize`). It has no locale
+  field.
+- The platform-operator tenant create body accepts `orgId?`, `slug`, `idempotencyKey`, `seed?`
+  (`packages/server/src/domains/tenant-registry/provisioning/http/api.ts`). The platform console
+  sends only slug and an idempotency key. Provisioning's steps are directory, identity, eval
+  account, layouts and invite; none writes locale settings or a tenant-settings row.
+- A new tenant's settings are synthesized by
+  `packages/server/src/domains/documents/services/tenant-defaults.ts`:
+  `locales: ["en-US"]`, `defaultLocale: "en-US"`, with the missing-locale policy defaulting to
+  `not_found` (from L85). `tenantSettings.get` returns those defaults when no row exists and does not
+  create a row.
+- Admin panels are platform-owned `admin_panel` documents with flat label props; the account panel
+  has an `AccountAdminForm`, and the admin shell has its own product-owned labels. There is no
+  admin-UI locale preference and no label-pack mechanism.
+- L85 shipped the locale registry, explicit tenant `defaultLocale`, adding languages later, and the
+  preview/digest migration for changing a default. It explicitly did not localize the admin UI.
+
+## 3. Goals
+
+1. **One tenant default.** Remove the implicit new-tenant assumption. The tenant `defaultLocale` is
+   the single authority for the public site and the admin default.
+2. **Two onboarding UIs.**
+   - a platform-operator onboarding UI that creates a tenant with an explicit initial default;
+   - a tenant-admin onboarding UI that captures/confirms the site default for a self-serve tenant
+     and lets the admin set their own admin-UI language.
+3. **One admin language per user.** A profile preference exists; it overrides the tenant default for
+   the admin UI only. It never changes the public site's default or content routing.
+4. **Admin label packs.** Admin copy can be seeded per locale as platform-owned data. The UI keeps
+   flat props; a label pack is resolved into the admin manifest/shell, not looked up in TSX.
+5. **No silent fallback for public content.** A tenant without a configured site default does not
+   serve its public site in any language. Existing tenants are migrated explicitly; after the
+   migration audit, the `en-US` tenant fallback is no longer used by live reads.
+6. **Add languages later.** After onboarding, tenants use Settings → Languages to add/remove site
+   languages and the existing migration to change the default.
+
+## 4. Non-goals
+
+- Localizing public signup, the public site, transactional email or notification templates.
+- RTL, localized currency/number formats, or content authoring translations.
+- Per-user public-site language preferences. A visitor's language remains URL/content based.
+- A second tenant-level setting for the admin UI.
+- A platform-wide/official default language for all tenants. The operator chooses per tenant; the
+  code base language is source copy, not a tenant default.
+- Replacing the L85 default-change migration; onboarding may initialize a default only before the
+  tenant is configured, never silently rewrite a configured default.
+- Seeding actual non-English admin translations in this RFC. This RFC defines the label-pack
+  mechanism and the base/pilot packs; the translation JSON is the owner's follow-up data deliverable.
+
+## 5. Decisions
+
+| # | Decision | Rationale |
+|---|---|---|
+| D1 | **One tenant `defaultLocale`.** No `adminDefaultLocale` or other tenant-level admin default. | A second default would drift. The public site, unprefixed URLs, and the admin UI fallback all follow the same value. |
+| D2 | **Self-serve signup stays email + slug.** The first tenant admin selects the site default in the tenant-admin onboarding UI. | Integrates the existing signup flow without adding a language field to the unauthenticated signup component; the tenant admin onboarding is the requested capture point. |
+| D3 | **A self-serve tenant is created in a `site-default pending` state.** Its public site is not served until onboarding selects a default. Platform-created tenants get their explicit default at creation. | No implicit `en-US` is ever served as a new tenant's default. |
+| D4 | **Platform onboarding requires the default at tenant creation.** The platform-operator onboarding path is the canonical create path; the platform create contract accepts/requires `defaultLocale`. The inline create path cannot bypass this. | A platform-created tenant must not begin with an unconfigured default. |
+| D5 | **The tenant-admin onboarding UI is a seeded admin panel/route, not a hand-written client page.** It is reachable from the signup/invite login redirect and is gated by the site's pending state. | Follows the spec-driven UI pipeline and the skill's no-hand-written-routes rule. |
+| D6 | **Admin-UI language is a per-user profile preference.** A user's effective admin language is their preference when valid, otherwise the tenant default; the platform base pack is the source/bootstrap language. | One tenant default plus an explicit per-user override. The user's preference does not affect the public site. |
+| D7 | **The tenant default must have an admin label pack.** The onboarding/default-change language list is the supported site locales that also have an admin pack. Additional site-only locales can be enabled for content later but are not eligible to be the default until they have a pack. | Keeps "one default" true across the public site and admin UI rather than falling the admin UI back to another language. |
+| D8 | **Admin labels are localized by platform-owned, seeded label packs** keyed by panel/route/shell location + flat prop name. The pack is applied when the admin manifest/shell is resolved; components still receive flat strings. | Translation data is not TSX. It does not overwrite operator-edited base panel specs, and it keeps components catalogue-driven. |
+| D9 | **The admin language selector lists only eligible packs** — for a tenant admin, languages enabled for that tenant that have a pack; for the platform console, packs available to the platform surface. It is shown when more than one eligible language exists. | Matches "once they enable more languages"; avoids offering a language with no admin translations. |
+| D10 | **Default changes after onboarding go through the existing preview/confirm migration.** The onboarding action may initialize only when the site is pending; on an already-configured tenant it cannot replace the default outside Languages. | One authority for changes; no bypass through onboarding. |
+| D11 | **Existing tenants are backfilled to explicit settings.** The backfill writes their current effective default/locales and marks site setup complete. The `en-US` code fallback remains only as a migration/bootstrap guard, then live reads require explicit state. | Changing storage semantics without a migration would break legacy tenants. No live default becomes implicit after the migration. |
+| D12 | **No global platform-wide default language setting is added.** The platform operator selects each tenant's initial default in onboarding and can edit it in Languages. | A global default would be a second tenant default and would pull the feature back toward the implicit assumption. |
+| D13 | **The admin label packs are platform data, seeded from JSON.** The owner can seed additional translation JSON after the mechanism lands. Unknown pack keys are rejected at seed time; missing translations fall back to the base source text at render time. | Enables the owner's planned language JSON while catching drift and preserving a usable UI. Base-text fallback is a message-level safety net, not a tenant default. |
+| D14 | **No public site is served without a chosen default.** The public edge returns a setup/unavailable response rather than an English fallback. The exact status/copy is an implementation detail; the invariant is no language fallback. | Enforces the owner's no-fallback requirement. |
+
+## 6. Flows
+
+The detailed UI composition and the `/spec-driven-ui` review are in the
+[UI proposal](./UI-LOCALE-ONBOARDING-AND-ADMIN-LANGUAGE.md). The flows are:
+
+### 6.1 Platform-operator onboarding
+
+1. The platform operator opens the onboarding panel from the platform console.
+2. They enter the tenant slug, required **default site language**, and optionally the first admin
+   email. The language options are autonyms from the supported site/admin-pack set.
+3. Creating the tenant passes `defaultLocale` to provisioning. The site settings are written
+   explicitly and the site is marked ready; the public site can serve the chosen default.
+4. If an admin email was supplied, the operator invites the owner; the invite login link targets the
+   tenant-admin onboarding.
+5. The tenant list and Languages panel show the tenant and its explicit default. The operator can
+   change it later only through Languages/preview/confirm.
+
+The existing inline "New tenant slug" creation form must either become a link to this onboarding or
+require the same language field; there must not be an alternate platform UI path that creates a
+tenant without a default.
+
+### 6.2 Self-serve tenant onboarding
+
+1. Public signup remains `{ email, slug }`. Verification starts the existing provisioning pipeline.
+2. The tenant is created **site-default pending**. Provisioning still creates directory/identity/eval
+   account/layouts and invites the signup owner, but it does not synthesize a public site default.
+3. The owner's first login goes to the tenant-admin onboarding panel. Its site-default step is
+   required; the public site is not served while pending.
+4. On completion, the action writes the explicit site default/locales (missing-locale policy 404)
+   and marks the site ready. The admin may optionally choose their own admin-UI language at the same
+   time.
+5. The admin lands on the dashboard. The public site now serves the explicit default. Additional
+   site languages and any later default change use the existing Languages/migration UI.
+
+If the tenant was created by the platform operator with a default, the tenant admin onboarding
+shows the default for confirmation; it cannot replace it outside the normal migration. If the tenant
+has legacy/no explicit default, the onboarding can initialize it.
+
+### 6.3 Admin-UI language
+
+1. A staff member opens the new Account-section **Admin language** panel (tenant) or its platform
+   console equivalent.
+2. The panel shows the effective site default read-only, the current user preference, and the
+   eligible admin languages. "Use site default" clears the preference.
+3. The action writes only the user's profile preference. Changing it refreshes that user's admin
+   labels; it does not change the tenant default, public URLs, content, or another user's UI.
+4. The tenant-admin onboarding can set the same preference initially. The admin language panel is
+   the later change point.
+
+## 7. Architecture and data
+
+### 7.1 Site-default setup state
+
+The current settings read synthesizes `en-US`; that cannot distinguish "not chosen" from "chosen
+English". Add an explicit, persisted site-default readiness state to the tenant. Recommended:
+`siteLocaleReady` (or an equivalent explicit `siteLocaleSetup.state`) on the tenant settings
+record, with a migration/backfill for existing tenants. Do **not** infer readiness from the presence
+of an `en-US` value or from the absence of a settings row.
+
+- New self-serve tenant: state pending until onboarding completes.
+- New platform-created tenant: explicit default written during creation; state ready.
+- Existing tenant: backfilled to ready with its current effective default and locales.
+- Public edge: if the tenant has a slug but the site default is not ready, do not resolve/serve the
+  public site in any language. The admin UI and login continue to work.
+- The exact persistence shape (a field on tenant settings vs a small tenant setup row) is an
+  implementation choice; the state must be explicit and readable by the public edge, the admin
+  onboarding, and the platform console.
+
+The L85 `SiteLocaleSettingsService` remains the owner of the locale update rules. Add an
+initialization operation that sets the first default/locales only while pending; normal default
+changes still use preview/digest migration. Provisioning needs a callback/port to initialize the
+platform-created tenant's locale state without coupling the provisioning domain to documents
+adapters.
+
+### 7.2 New tenant creation
+
+- Extend the platform create input/contract with `defaultLocale`; require it on new tenant creation
+  through the onboarding path.
+- Extend provisioning's inputs (or use a composition callback) to carry the site default for
+  platform-created tenants; write the explicit settings and ready state before/at the point the
+  tenant can be served.
+- Self-serve provisioning carries no default; the tenant starts pending. The signup service remains
+  locale-agnostic.
+- The invite/login URL for the first tenant owner includes the onboarding destination. The signup
+  `loginUrl` and the platform invite path should use it; the destination is a convenience, while the
+  pending-state gate is the enforcement.
+
+### 7.3 Admin language preference
+
+- Add a per-user `preferredAdminLocale` (working name) to the user's profile/preferences. It is
+  self-service and does not require changing another user's profile.
+- Extend the profile/preferences API or add a dedicated self endpoint to read the effective admin
+  language/options and save a preference. Validate the locale against the admin label packs and the
+  surface's eligibility.
+- Effective admin locale resolution:
+  1. the user's preference, if it is eligible for the current surface/tenant;
+  2. otherwise the tenant default (which by D7 has a pack);
+  3. otherwise the base/source admin pack for bootstrap/pending tenants.
+  The L85 tenant default remains the only tenant default. The per-user preference is an override,
+  not another default.
+- The preference is global to the user in v1 (one person, one admin UI language). If per-tenant
+  language is required later, the preference can move to membership scope; that is an approval
+  question, not assumed here.
+- The admin manifest's labels depend on the user's preference; the admin manifest cache and client
+  refresh must key on the effective admin locale / authority. The admin host can reload the manifest
+  after saving the preference.
+
+### 7.4 Admin label packs
+
+- The platform admin label packs are platform-owned data, seeded from JSON. Proposed pack shape:
+  `{ locale, shell: { shellLabel: "..." }, routes: { seedKey: { title, section } }, panels:
+  { panelSeedKey: { elementId: { propName: "translated value" } } } }`.
+- The base source labels remain the current platform labels; the pack provides per-locale overrides.
+  The manifest/shell resolver merges the effective pack into flat props before rendering. Missing
+  translation keys fall back to the base source string; seed validation catches unknown panel/element
+  /prop keys.
+- The admin panels' operator-edited base labels are not overwritten by seeding a pack. Localized
+  labels are separate data. The existing example: admin panels are platform-owned; a tenant admin
+  cannot alter them.
+- Admin shell labels, route/nav titles/sections, and panel props are all in the pack's scope. The
+  base `AdminShell` labels are product-owned in the layout catalogue; the host resolves the shell
+  labels through the same locale resolver.
+- Label packs do not change page structure, action schemas or component props. Components still read
+  flat strings.
+- The UI will add new labels for onboarding and the admin language panel. They must be seeded, and
+  the new panel/route records seeded. The existing admin-panel seed's missing-string-prop merge is
+  how label additions to published panels are handled; new panels/routes are new seed records.
+
+### 7.5 Seed changes
+
+- Add the new admin panels/routes for platform onboarding, tenant onboarding, tenant admin language
+  and the platform admin language panel. Keep onboarding off the normal nav; link it from the
+  invite/login path. The admin language panels belong in the Account/platform sections.
+- Add their English base labels to the layout/admin seed.
+- Add a platform label-pack seed command/schema. The base pack is the source; alternate packs are
+  seeded later from the owner's JSON. No pack is required for the onboarding UI to render its base
+  copy.
+- The platform tenant panel's existing create form is removed or redirected to onboarding; no
+  duplicate create path without a default.
+
+## 8. Migration and compatibility
+
+1. Backfill existing tenants with explicit `locales`/`defaultLocale` values matching their current
+   effective configuration (currently `en-US` where absent) and mark site setup ready. Cover tenant
+   orgs with settings rows and orgs for which reads currently synthesize defaults.
+2. Backfill the admin base labels/label packs and new panels/routes through the admin registry seed.
+   Existing published panels stay operator-editable; new panels are new rows.
+3. Seed one or more admin label packs later from JSON. Until then the base source pack is all that is
+   available and the language selector has no alternate option.
+4. Keep the `en-US` fallback only for migration/bootstrap during the transition. After the backfill
+   audit, remove it from live tenant serving paths. A missing explicit default is an onboarding
+   pending state, not `en-US`.
+5. Existing tenant default changes still use the L85 migration; no route/content rewrite is added by
+   this RFC.
+
+**No fallback boundary.** The tenant default has no implicit live fallback. Two different safeguards
+remain and are not second defaults: (a) the platform base/source admin labels are used to render
+the admin UI when no eligible tenant/admin pack exists (notably before onboarding); (b) an individual
+untranslated key falls back to the base source string inside an otherwise valid pack. Both are
+translation/rendering safeguards, not a tenant language default. If the owner wants zero key-level
+fallback, missing keys must fail the label-pack seed instead of falling back; that is an approval
+choice.
+
+## 9. Permissions and security
+
+- Platform onboarding requires the platform operator's write permission; tenant onboarding requires
+  tenant-manage (the first owner has it). The admin-UI preference is self-only for staff.
+- Locale inputs are validated through the shared locale registry and canonicalized; the initial
+  default must be in the supported site+admin-pack set.
+- Label packs are platform-owned; no tenant-supplied label content is rendered as trusted admin copy.
+  Label values are data, rendered as text; no HTML interpretation.
+- The pending-state gate must be enforced by the public edge/server, not only by the UI.
+- Adding the preference and onboarding must not expose another tenant's data or allow changing
+  another user's preference.
+
+## 10. Implementation phases (after approval)
+
+| Phase | Scope | Acceptance / gate |
+|---|---|---|
+| M0 | Explicit site-default readiness state + `defaultLocale` initialization service + backfill; platform create input gains `defaultLocale`; contracts/tests. | Existing tenants unchanged after backfill; new pending state distinguishable; no public serving with missing default; focused service/contract tests. |
+| M1 | Platform onboarding UI/panel/route, label seed, create/invite sequence, remove/bypass the unqualified inline create path. | Platform operator can create a tenant only with a default; invite/login leads to tenant onboarding; label/seed tests; focused UI tests. |
+| M2 | Tenant admin onboarding UI/panel/route, site-default initialization, first-login link, public gate; admin-UI preference usable there. | Self-serve tenant is not served before onboarding; after save the chosen default serves unprefixed URLs; platform-created default is confirmed not overwritten; focused tests/live gate. |
+| M3 | Admin label-pack schema/seed + manifest/shell resolver + profile preference endpoint + admin language panels (tenant/platform). | Alternating packs change admin labels only; nonexistent/disabled preferences fall back correctly; manifest cache/per-user behavior tested; no TSX label lookups; no hand-written routes. |
+| M4 | Seed translation JSON (owner data deliverable) and live walk of both onboarding UIs + admin language. | Seed idempotent; existing panels preserved; label packs cover new surfaces; live walk passes with no fallback for new tenants. |
+
+Each phase should land with focused tests, typecheck, seed verification and a live browser walk of
+the new surface; the full suite should be rerun at the final merged phase unless the owner directs
+otherwise.
+
+## 11. Acceptance checklist
+
+- A new self-serve tenant has no served public default until the tenant admin completes onboarding.
+- A platform-created tenant cannot exist without an explicit default (UI and API).
+- The tenant default is the single authority for the public site and the admin UI fallback.
+- A staff member's admin language is stored in their profile, does not change the public site, and
+  resolves through the stated preference → tenant default → base-source order.
+- The admin language selector only contains eligible languages with admin packs and enabled site
+  languages (tenant surface).
+- Admin labels remain flat props; translated labels come from seeded data; no `fetch` in new catalog
+  components; no hand-written admin route pages; no `as never` at registry boundaries.
+- Existing published panels are not structurally rewritten; the new panels/routes/labels are seeded
+  and the label-prop merge handles label additions to published panels.
+- Existing tenants are explicitly backfilled; no live tenant is served from an implicit `en-US`
+  after the migration. Missing translation keys have the documented base-source behavior.
+- The default-change migration remains the only change path for a configured tenant.
+- A live walk covers: platform onboarding with a non-English default; self-serve signup → tenant
+  onboarding; public URL language; adding a later language; admin language switch and its lack of
+  public effect; legacy tenant behavior.
+
+## 12. Open questions for owner approval
+
+| # | Question | Recommendation |
+|---|---|---|
+| Q1 | Capture the self-serve default at public signup instead of tenant onboarding? | Keep signup email/slug and capture in tenant onboarding (D2). Signup capture would require a new signup field/contract and moving the existing signup form's direct API calls into actions; it would also remove the pending state. |
+| Q2 | Is the admin-UI preference global to the user or per tenant membership? | Global profile preference in v1; if a person needs different admin languages per tenant, move/form the preference per membership later. |
+| Q3 | Must the tenant default have an admin pack (as D7), or may a site-only default use a base admin-language fallback? | Require a pack so there is one default across both surfaces. A site-only fallback is a second display default. |
+| Q4 | Platform-console admin language options: all seeded admin packs or only platform-org enabled locales? | All seeded admin packs for the platform console; it is a per-user preference and not a public site default. |
+| Q5 | Onboarding site-default options: all supported site locales with an admin pack, or only a smaller initial pilot set? | Start with the site+admin-pack set; seed a pilot pack first, then add packs. |
+| Q6 | What exact HTTP status/copy should a pending self-serve public site return? | 404 or a dedicated setup response; must not render a language. Decide in M0. |
+| Q7 | Should a tenant admin also be able to add additional languages inside onboarding, or only through Languages? | Only a link to Languages in v1; keep onboarding focused. |
+| Q8 | Do we accept base-source fallback for missing translation keys, or make missing keys a seed failure? | Runtime base-source fallback plus seed validation; not a tenant default. |
+| Q9 | Should the platform operator onboarding collect the first admin invite in the same flow? | Yes, optional email in the onboarding flow; it improves first-login handoff. |
+
+## 13. Risks and mitigations
+
+- **Onboarding abandonment leaves a self-serve tenant unserved.** This is intentional under no-fallback;
+  the platform console should expose pending setup and support can resolve it. The tenant admin can
+  complete from the link. The platform operator can set the default on the tenant's behalf.
+- **A default language without an admin pack** would make the admin UI display a different language
+  than the site default. D7 prevents that; the cost is a smaller initial default set. Q3 asks the
+  owner to confirm.
+- **Admin label packs drift from seeded panel structure.** Seed validation rejects unknown keys; the
+  existing seed's missing-label merge and operator-edit preservation remain. The packs are platform
+  data, not tenant data.
+- **Admin manifest caching per user.** The label resolution varies by preference; the cache key must
+  include the effective admin locale. The client must refresh after a preference change.
+- **Two sources of "language" confusion.** The UI copy and distribution (admin-only preference vs
+  site default) must be explicit; the language panel shows the site default read-only and says the
+  admin UI choice does not change the public site.
+- **Legacy tenant migration drift.** Backfill from the union of tenant settings and active tenant
+  orgs, verify no active tenant remains without explicit state, and remove the fallback only after
+  the audit.
+- **Scope.** This spans auth, tenant registry, documents locale, admin registry, layout labels, client
+  catalog and seeding. Keep M0–M4 sequential and gate each; do not merge a half-onboarded state.
+
+## 14. Approval
+
+**No implementation starts until the owner approves this RFC and answers Q1–Q9.** On approval, the
+work proceeds in phases M0–M4, each with its focused tests and live gate.
