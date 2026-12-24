@@ -1,13 +1,16 @@
 import {
   platformHistorySchema,
+  platformInviteResultSchema,
   platformPath,
   platformRouteTable,
+  platformTenantCreateResultSchema,
   provisioningRecordSchema,
   rolloutResultSchema,
   tenantBackfillResultSchema,
   tenantListDtoSchema,
   tenantVerdictSchema,
 } from "@noname/contracts";
+import type { z } from "zod";
 import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import { actionError } from "./action-error";
@@ -61,12 +64,17 @@ function orgIdOf(params: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
+/** Catalog params are untyped; trim any string value once here. */
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 const STATE = ADMIN_STATE.platform;
 
 export type PlatformNotice =
-  | { kind: "provisioning"; slug: string }
   | { kind: "backfill"; examined: number; created: number }
   | { kind: "invited"; email: string }
+  | { kind: "inviteFailed"; email: string }
   | { kind: "acknowledged" }
   | { kind: "releaseIdRequired" }
   | { kind: "deleted" }
@@ -78,6 +86,7 @@ export const PLATFORM_ROLLBACK_RESULT = "rolledBack";
 export const PLATFORM_ERROR_CODES = {
   loadTenants: "platform.loadTenantsFailed",
   create: "platform.createFailed",
+  invalidOnboarding: "platform.onboardingRequired",
   backfill: "platform.backfillFailed",
   invite: "platform.inviteFailed",
   acknowledge: "platform.acknowledgeFailed",
@@ -87,6 +96,17 @@ export const PLATFORM_ERROR_CODES = {
   rollback: "platform.rollbackFailed",
   history: "platform.historyFailed",
 } as const;
+
+/**
+ * The typed result of creating a tenant (202 new / 200 replay) plus the inputs the panel echoes
+ * back: `orgId`/`state`/`steps`/`invite` come from the server, `slug`/`defaultLocale`/`createdAt`
+ * identify the submission (the panel links to that tenant's Languages disclosure by `orgId`).
+ */
+export type PlatformOnboardingResult = z.infer<typeof platformTenantCreateResultSchema> & {
+  slug: string;
+  defaultLocale: string;
+  createdAt: number;
+};
 
 async function loadRows(setState: (path: string, value: unknown) => void): Promise<void> {
   setState(STATE.loading, true);
@@ -132,22 +152,57 @@ export const platformActions = {
   }) satisfies CatalogActionHandler,
 
   createPlatformTenant: (async (params, setState) => {
-    const slug = String((params as { slug?: string }).slug ?? "")
-      .trim()
-      .toLowerCase();
-    if (!slug) return;
-    setState(STATE.notice, null);
+    const input = (params ?? {}) as {
+      slug?: unknown;
+      defaultLocale?: unknown;
+      idempotencyKey?: unknown;
+      inviteeEmail?: unknown;
+    };
+    const slug = text(input.slug).toLowerCase();
+    const defaultLocale = text(input.defaultLocale);
+    const inviteeEmail = text(input.inviteeEmail);
+    const idempotencyKey =
+      text(input.idempotencyKey) || `console:${slug || "tenant"}:${Date.now()}`;
+    setState(ADMIN_STATE.platformOnboarding.loading, true);
+    setState(ADMIN_STATE.platformOnboarding.error, null);
+    setState(ADMIN_STATE.platformOnboarding.result, null);
     try {
-      await apiFetchVoid(platformRouteTable.createTenant.path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // The API answers 202: steps run after the response, so this is "accepted", never "done".
-        body: JSON.stringify({ slug, idempotencyKey: `console:${slug}:${Date.now()}` }),
-      });
-      setState(STATE.notice, { kind: "provisioning", slug } satisfies PlatformNotice);
+      // The create contract requires both the slug and an explicit default site language: this
+      // handler is the only caller left (the console's inline form is now a link to onboarding),
+      // and it refuses an incomplete request instead of letting a tenant start without a default.
+      if (!slug || !defaultLocale) {
+        setState(ADMIN_STATE.platformOnboarding.error, PLATFORM_ERROR_CODES.invalidOnboarding);
+        return;
+      }
+      // The API answers 202: steps run after the response, so this is "accepted", never "done".
+      const result = await apiFetchDataParsed(
+        platformRouteTable.createTenant.path,
+        platformTenantCreateResultSchema,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            slug,
+            defaultLocale,
+            idempotencyKey,
+            ...(inviteeEmail ? { inviteeEmail } : {}),
+          }),
+        },
+      );
+      setState(ADMIN_STATE.platformOnboarding.result, {
+        ...result,
+        slug,
+        defaultLocale,
+        createdAt: Date.now(),
+      } satisfies PlatformOnboardingResult);
       await loadRows(setState);
     } catch (cause) {
-      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.create));
+      setState(
+        ADMIN_STATE.platformOnboarding.error,
+        actionError(cause, PLATFORM_ERROR_CODES.create),
+      );
+    } finally {
+      setState(ADMIN_STATE.platformOnboarding.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
@@ -173,12 +228,24 @@ export const platformActions = {
     const { orgId, email } = params as { orgId?: string; email?: string };
     if (!orgId || !email) return;
     try {
-      await apiFetchVoid(platformPath(platformRouteTable.invite, { orgId }), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      setState(STATE.notice, { kind: "invited", email } satisfies PlatformNotice);
+      const result = await apiFetchDataParsed(
+        platformPath(platformRouteTable.invite, { orgId }),
+        platformInviteResultSchema,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        },
+      );
+      const invited = result.email || email;
+      // An invite can fail without losing the tenant: report the outcome rather than pretending it
+      // succeeded (the route answers a typed invite result, `status: "failed"` included).
+      setState(
+        STATE.notice,
+        result.status === "failed"
+          ? ({ kind: "inviteFailed", email: invited } satisfies PlatformNotice)
+          : ({ kind: "invited", email: invited } satisfies PlatformNotice),
+      );
     } catch (cause) {
       setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.invite));
     }

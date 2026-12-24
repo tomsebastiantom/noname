@@ -6,6 +6,7 @@ import {
   JSONUIProvider,
   type SetState,
 } from "@json-render/react";
+import { SITE_LOCALES } from "@noname/documents";
 import { siteLocalesLabels } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -39,6 +40,13 @@ const TWO = {
     "en-US": { routes: 1, contentEntries: 2 },
     "fr-CA": { routes: 1, contentEntries: 2 },
   },
+};
+
+const UNCONFIGURED = {
+  locales: [],
+  defaultLocale: null,
+  missingLocalePolicy: "not_found" as const,
+  repairNotes: ["No explicit default language is configured."],
 };
 
 const PREVIEW = {
@@ -100,12 +108,25 @@ function button(text: string): HTMLButtonElement {
   return found;
 }
 
-function setInput(placeholder: string, value: string): void {
-  const input = container.querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`);
-  if (!input) throw new Error(`input ${placeholder} not rendered`);
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-  setter?.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
+function controlByLabel(text: string): HTMLElement {
+  const label = [...container.querySelectorAll("label")].find(
+    (candidate) => candidate.textContent?.trim() === text,
+  );
+  const id = label?.getAttribute("for");
+  const control = id ? document.getElementById(id) : null;
+  if (!control) throw new Error(`control labelled ${text} not rendered`);
+  return control;
+}
+
+function selectValue(labelText: string, value: string): void {
+  const select = controlByLabel(labelText) as HTMLSelectElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+  setter?.call(select, value);
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function optionTags(select: HTMLSelectElement): string[] {
+  return [...select.options].map((option) => option.value);
 }
 
 beforeEach(() => {
@@ -141,7 +162,7 @@ describe("SiteLocalesForm", () => {
     expect(radios[0]?.checked).toBe(true);
   });
 
-  it("loads through the state store, then adds a locale and saves it with the chosen policy", async () => {
+  it("loads through the state store, then adds a supported locale with autonyms and saves it", async () => {
     mocks.loadSiteLocales.mockResolvedValue(SINGLE);
     mocks.saveSiteLocales.mockResolvedValue({
       locales: ["en-US", "fr-CA"],
@@ -152,19 +173,29 @@ describe("SiteLocalesForm", () => {
 
     expect(mocks.loadSiteLocales).toHaveBeenCalledWith(null);
     expect(store.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject(SINGLE);
-    expect(container.textContent).toContain("en-US");
+    expect(container.textContent).toContain("English (United States)");
     // One locale means no "new default" select exists: there is nothing to choose.
-    expect(container.querySelector("select")).toBeNull();
+    expect(container.querySelector("select")).not.toBeNull();
+
+    const picker = controlByLabel(siteLocalesLabels.addLocaleLabel) as HTMLSelectElement;
+    const tags = optionTags(picker);
+    // The picker offers the supported registry minus what is already enabled, with autonyms.
+    expect(tags).toEqual(["", ...SITE_LOCALES.filter((l) => l.tag !== "en-US").map((l) => l.tag)]);
+    expect(
+      [...picker.options].some(
+        (option) => option.value === "fr-CA" && option.textContent === "Français (Canada)",
+      ),
+    ).toBe(true);
 
     await act(async () => {
-      setInput(siteLocalesLabels.addLocalePlaceholder, "fr-ca");
+      selectValue(siteLocalesLabels.addLocaleLabel, "fr-CA");
       await flush();
     });
     await act(async () => {
       button(siteLocalesLabels.addLocaleButtonLabel).click();
       await flush();
     });
-    expect(container.textContent).toContain("fr-CA");
+    expect(container.textContent).toContain("Français (Canada) (fr-CA)");
 
     const radios = container.querySelectorAll<HTMLInputElement>('input[type="radio"]');
     await act(async () => {
@@ -180,11 +211,113 @@ describe("SiteLocalesForm", () => {
       { locales: ["en-US", "fr-CA"], missingLocalePolicy: "not_found" },
       null,
     );
+    // A configured tenant's save never carries `defaultLocale`: that change belongs to the migration.
+    expect(mocks.saveSiteLocales.mock.calls[0]?.[0]).not.toHaveProperty("defaultLocale");
     expect(store.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({
       locales: ["en-US", "fr-CA"],
       missingLocalePolicy: "not_found",
     });
     expect(container.textContent).toContain(siteLocalesLabels.savedMessage);
+  });
+
+  it("keeps an existing stored locale outside the registry readable and saveable", async () => {
+    mocks.loadSiteLocales.mockResolvedValue({
+      locales: ["en-US", "de-AT"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
+    });
+    mocks.saveSiteLocales.mockResolvedValue({
+      locales: ["en-US", "de-AT", "fr-CA"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
+    });
+    await renderForm(null);
+
+    const picker = controlByLabel(siteLocalesLabels.addLocaleLabel) as HTMLSelectElement;
+    expect(optionTags(picker)).not.toContain("de-AT");
+    expect(optionTags(picker)).not.toContain("en-US");
+    expect(container.textContent).toContain("de-AT");
+
+    await act(async () => {
+      selectValue(siteLocalesLabels.addLocaleLabel, "fr-CA");
+      await flush();
+    });
+    await act(async () => {
+      button(siteLocalesLabels.addLocaleButtonLabel).click();
+      await flush();
+    });
+    await act(async () => {
+      button(siteLocalesLabels.saveLabel).click();
+      await flush();
+    });
+
+    expect(mocks.saveSiteLocales).toHaveBeenCalledWith(
+      { locales: ["en-US", "de-AT", "fr-CA"], missingLocalePolicy: "not_found" },
+      null,
+    );
+  });
+
+  it("supports initial set for an unconfigured tenant and shows repair notes", async () => {
+    mocks.loadSiteLocales.mockResolvedValue(UNCONFIGURED);
+    mocks.saveSiteLocales.mockResolvedValue({
+      locales: ["fr-CA", "de-DE"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+    await renderForm(null);
+
+    expect(container.textContent).toContain(siteLocalesLabels.unconfiguredTitle);
+    expect(container.textContent).toContain(siteLocalesLabels.unconfiguredHelp);
+    expect(container.textContent).toContain("No explicit default language is configured.");
+    // No guided migration before there is a configured default.
+    expect(container.textContent).not.toContain(siteLocalesLabels.defaultChangeTitle);
+    expect(mocks.previewDefaultLocale).not.toHaveBeenCalled();
+
+    const initial = controlByLabel(siteLocalesLabels.initialDefaultLabel) as HTMLSelectElement;
+    expect(initial.required).toBe(true);
+    expect(initial.value).toBe("");
+    expect(optionTags(initial)).toEqual(["", ...SITE_LOCALES.map((locale) => locale.tag)]);
+    expect([...initial.options].find((option) => option.value === "fr-CA")?.textContent).toBe(
+      "Français (Canada)",
+    );
+
+    // Saving without a default is refused client-side (and the server requires it too).
+    await act(async () => {
+      button(siteLocalesLabels.initialSaveLabel).click();
+      await flush();
+    });
+    expect(mocks.saveSiteLocales).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(siteLocalesLabels.initialDefaultRequired);
+
+    // Choosing the default enables it; another locale can be added afterwards.
+    await act(async () => {
+      selectValue(siteLocalesLabels.initialDefaultLabel, "fr-CA");
+      await flush();
+    });
+    expect(container.textContent).toContain("Français (Canada) (fr-CA)");
+    expect(container.textContent).toContain(siteLocalesLabels.defaultBadgeLabel);
+
+    await act(async () => {
+      selectValue(siteLocalesLabels.addLocaleLabel, "de-DE");
+      await flush();
+    });
+    await act(async () => {
+      button(siteLocalesLabels.addLocaleButtonLabel).click();
+      await flush();
+    });
+
+    await act(async () => {
+      button(siteLocalesLabels.initialSaveLabel).click();
+      await flush();
+    });
+    expect(mocks.saveSiteLocales).toHaveBeenCalledWith(
+      { locales: ["fr-CA", "de-DE"], defaultLocale: "fr-CA", missingLocalePolicy: "not_found" },
+      null,
+    );
+    expect(store.get(ADMIN_STATE.siteLocales.loaded)).toMatchObject({
+      defaultLocale: "fr-CA",
+      locales: ["fr-CA", "de-DE"],
+    });
   });
 
   it("previews URL changes and confirms the platform tenant's migration with the digest", async () => {

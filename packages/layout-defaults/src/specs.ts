@@ -31,6 +31,7 @@ import {
   loginViewLabels,
   pageEntryAdminLabels,
   platformLlmAdminLabels,
+  platformOnboardingLabels,
   platformTenantsAdminLabels,
   schedulesAdminLabels,
   scopeAdminLabels,
@@ -814,6 +815,26 @@ export const adminPlatformSpec = adminPanelSpec(
     },
   },
 );
+
+/**
+ * Platform-only tenant onboarding (`/admin/platform/onboarding`).
+ *
+ * The only platform create path: it requires an explicit default site language, and the platform
+ * console's tenant list links here instead of carrying an inline slug form. The create action returns
+ * `{orgId, state, steps, invite?}`; this panel shows that result and links to the tenant's Languages
+ * disclosure (`/admin/platform?tenant=<orgId>`).
+ */
+export const adminPlatformOnboardingSpec = adminPanelSpec(["platformOnboarding"], {
+  platformOnboarding: {
+    type: "PlatformTenantOnboarding",
+    props: panelProps(
+      {},
+      platformOnboardingLabels.title,
+      platformOnboardingLabels.description,
+      platformOnboardingLabels,
+    ),
+  },
+});
 
 /**
  * Platform-only `Platform LLM` console (`/admin/platform/llm`, LLM RFC §10).

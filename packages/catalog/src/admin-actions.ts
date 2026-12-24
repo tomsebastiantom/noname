@@ -79,8 +79,15 @@ export const adminActionSchemas = {
     description: "Load every tenant with its provisioning and verdict state",
   },
   createPlatformTenant: {
-    params: z.object({ slug: z.string().min(1) }),
-    description: "Provision a new tenant from a slug",
+    params: z.object({
+      slug: z.string().min(1),
+      /** Required: a tenant is never created without an explicit supported default site language. */
+      defaultLocale: z.string().min(2),
+      idempotencyKey: z.string().min(8),
+      inviteeEmail: z.string().email().optional(),
+    }),
+    description:
+      "Onboard a tenant with a required default site language and optional first-admin invite",
   },
   backfillPlatformTenants: {
     description: "Give pre-existing tenants a provisioning record",

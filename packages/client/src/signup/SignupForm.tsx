@@ -1,23 +1,22 @@
+import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import type { SignupFormViewFields } from "@noname/catalog";
+import type { SignupStatusResultDto, SignupVerifyResultDto } from "@noname/contracts";
+import { SITE_LOCALES } from "@noname/documents";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Input } from "../components/ui/input";
+import type { SignupOutcome, SignupSlugOutcome } from "../core/actions/signup";
+import { ADMIN_STATE } from "../core/admin-state";
 import type { ComponentCtx } from "../core/components/types";
+import type { SignupErrorCode } from "./signup-errors";
 import {
-  fetchSignupStatus,
-  fetchSlugAvailability,
   forgotSignup,
   rememberedSignup,
   rememberSignup,
-  requestSignup,
-  retrySignup,
-  SignupApiError,
-  type SignupErrorCode,
   takeVerificationTokenFromUrl,
-  verifySignup,
-} from "./signup-api";
+} from "./signup-session";
 
 export type SignupFormProps = {
   views: SignupFormViewFields;
@@ -27,18 +26,8 @@ export type SignupFormProps = {
 };
 
 type Phase = "request" | "checkEmail" | "provisioning" | "ready";
-type StepStatus = "pending" | "done" | "failed" | "unknown";
-
-type Progress = {
-  status: "pending_email" | "verified" | "provisioning" | "ready" | "failed";
-  slug: string;
-  steps: Array<{
-    name: keyof SignupFormViewFields["provisioning"]["fields"]["steps"];
-    status: StepStatus;
-  }>;
-  loginUrl: string;
-  failure: "provisioning_failed" | "provisioning_stalled" | null;
-};
+type StepStatus = SignupStatusResultDto["steps"][number]["status"];
+type Progress = SignupStatusResultDto;
 
 /**
  * Which label a coded failure should show.
@@ -56,6 +45,8 @@ export function errorLabelFor(
       return views.request.fields.invalidEmail;
     case "SIGNUP_INVALID_SLUG":
       return views.request.fields.invalidSlug;
+    case "SIGNUP_INVALID_LOCALE":
+      return views.request.fields.invalidLocale;
     case "SIGNUP_SLUG_TAKEN":
       return views.request.fields.slugTaken;
     case "SIGNUP_SLUG_RESERVED":
@@ -84,6 +75,13 @@ function stepWord(
   return fields.stepPending;
 }
 
+type StateReader = { get: (path: string) => unknown };
+
+/** Read the latest action outcome from the catalog store after `execute` resolved (not a stale closure). */
+function readOutcome<T>(store: StateReader, path: string): SignupOutcome<T> | undefined {
+  return store.get(path) as SignupOutcome<T> | undefined;
+}
+
 /**
  * Self-serve signup, as a **spec-rendered** block (G3).
  *
@@ -93,24 +91,36 @@ function stepWord(
  *
  * The four phases are one state machine runtime, not four routes: the verification email returns to the same URL with
  * `?token=`, and the provisioning screen must survive a reload (people reload). The token is read once, stripped
- * from the address bar, and spent by the verify call.
+ * from the address bar, and spent by the verify action.
+ *
+ * **No network calls here** (spec-driven-ui condition on the locale onboarding RFC): every request is
+ * `execute(...)` against `core/actions/signup.ts`, which writes a structured outcome to `$state`. The form reads
+ * the outcome after `execute` resolves, so the phase machine can stay local while the HTTP edge stays in one
+ * handler-only wire module.
  */
 export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
   const { views, loginHref, pollIntervalMs, slugSuffix } = props;
   const remembered = useRef(rememberedSignup()).current;
+  const { execute } = useActions();
+  const store = useStateStore();
+  // `execute` is recreated when loadingActions changes; the mount/poll/timer callbacks must not restart on that.
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
+  const storeRef = useRef(store);
+  storeRef.current = store;
 
   const [phase, setPhase] = useState<Phase>(remembered.statusToken ? "provisioning" : "request");
   const [email, setEmail] = useState(remembered.email ?? "");
   const [slug, setSlug] = useState("");
-  const [slugCheck, setSlugCheck] = useState<null | { available: boolean; reason: string | null }>(
-    null,
-  );
+  const [defaultLocale, setDefaultLocale] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [statusToken, setStatusToken] = useState<string | null>(remembered.statusToken);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
+  /** Bumped when a retry resumes a failed run so the polling effect restarts with the same phase and token. */
+  const [pollEpoch, setPollEpoch] = useState(0);
   /**
    * The mount effect below may only run once — it consumes the URL's token and reads sessionStorage, both of which
    * are "the state of arrival". The guard (rather than an empty dependency list) is what lets it name `email` and
@@ -126,32 +136,34 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
     const token = takeVerificationTokenFromUrl();
     if (token) {
       void (async () => {
-        try {
-          const verified = await verifySignup(token);
-          if (cancelled) return;
-          rememberSignup({ email, statusToken: verified.statusToken });
-          setStatusToken(verified.statusToken);
-          setLoginUrl(verified.loginUrl);
-          setPhase(verified.status === "ready" ? "ready" : "provisioning");
-        } catch (cause) {
-          if (cancelled) return;
-          const apiError = cause instanceof SignupApiError ? cause : null;
-          // A 503 after the mailbox was proven carries the status token: the row is already `failed` and resumable,
-          // so the caller continues to the progress screen (with its retry button) instead of starting over.
-          const resumable = apiError?.statusToken ?? null;
-          if (resumable) {
-            rememberSignup({ email, statusToken: resumable });
-            setStatusToken(resumable);
-            setPhase("provisioning");
-            return;
-          }
-          setError(
-            errorLabelFor((apiError?.code ?? "SIGNUP_REQUEST_FAILED") as SignupErrorCode, views),
-          );
-          setPhase("request");
-          // A spent or expired link is a dead end: forget the status token so a reload starts over cleanly.
-          forgotSignup();
+        await executeRef.current({ action: "verifySignup", params: { token } });
+        if (cancelled) return;
+        const outcome = readOutcome<SignupVerifyResultDto>(
+          storeRef.current,
+          ADMIN_STATE.signup.verify,
+        );
+        if (outcome?.kind === "ok") {
+          rememberSignup({ email, statusToken: outcome.value.statusToken });
+          setStatusToken(outcome.value.statusToken);
+          setLoginUrl(outcome.value.loginUrl);
+          setPhase(outcome.value.status === "ready" ? "ready" : "provisioning");
+          return;
         }
+        const failure = outcome?.kind === "error" ? outcome.error : null;
+        // A 503 after the mailbox was proven carries the status token: the row is already `failed` and resumable,
+        // so the caller continues to the progress screen (with its retry button) instead of starting over.
+        if (failure?.statusToken) {
+          rememberSignup({ email, statusToken: failure.statusToken });
+          setStatusToken(failure.statusToken);
+          setPhase("provisioning");
+          return;
+        }
+        setError(
+          errorLabelFor((failure?.code ?? "SIGNUP_REQUEST_FAILED") as SignupErrorCode, views),
+        );
+        setPhase("request");
+        // A spent or expired link is a dead end: forget the status token so a reload starts over cleanly.
+        forgotSignup();
       })();
       return () => {
         cancelled = true;
@@ -160,20 +172,8 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
 
     const stored = rememberedSignup();
     if (stored.statusToken) {
-      void (async () => {
-        try {
-          const status = await fetchSignupStatus(stored.statusToken as string);
-          if (cancelled) return;
-          setProgress(status);
-          setLoginUrl(status.loginUrl);
-          setPhase(status.status === "ready" ? "ready" : "provisioning");
-        } catch {
-          if (cancelled) return;
-          // A dead status token is not an error worth showing: the person can start again.
-          forgotSignup();
-          setPhase("request");
-        }
-      })();
+      setStatusToken(stored.statusToken);
+      setPhase("provisioning");
     }
     return () => {
       cancelled = true;
@@ -181,16 +181,23 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
   }, [email, views]);
 
   /** Poll while the tenant is being built. `ready` and `failed` are terminal, so polling stops. */
+  /** `pollEpoch` forces a fresh poll loop after a retry even though phase and token are unchanged. */
+  const pollKey = statusToken === null ? null : `${pollEpoch}:${statusToken}`;
   useEffect(() => {
-    if (phase !== "provisioning" || !statusToken) return;
+    if (phase !== "provisioning" || !statusToken || pollKey === null) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = pollIntervalMs;
 
     const tick = async () => {
-      try {
-        const status = await fetchSignupStatus(statusToken);
-        if (cancelled) return;
+      await executeRef.current({ action: "loadSignupStatus", params: { statusToken } });
+      if (cancelled) return;
+      const outcome = readOutcome<SignupStatusResultDto>(
+        storeRef.current,
+        ADMIN_STATE.signup.status,
+      );
+      if (outcome?.kind === "ok") {
+        const status = outcome.value;
         delay = pollIntervalMs;
         setProgress(status);
         setLoginUrl(status.loginUrl);
@@ -199,11 +206,22 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
           return;
         }
         if (status.status === "failed") return; // terminal: the retry button takes over
-      } catch (cause) {
+      } else if (outcome?.kind === "error") {
+        // A dead status token is not a provisioning wait: forget it and let the person start again
+        // (the old mount-time status read behaved the same; polling must not hammer a 404 forever).
+        if (
+          outcome.error.code === "SIGNUP_INVALID_TOKEN" ||
+          outcome.error.code === "SIGNUP_UNVERIFIED"
+        ) {
+          forgotSignup();
+          setStatusToken(null);
+          setPhase("request");
+          return;
+        }
         // A throttled poll must back off by what the server said, not keep hammering: the previous version swallowed
         // the 429 and retried on the same cadence, which is how a shared bucket turned into a stuck screen. Any other
         // failure keeps the normal cadence — the provisioning run is server-side and unaffected by this tab.
-        const wait = cause instanceof SignupApiError ? cause.retryAfterSeconds : null;
+        const wait = outcome.error.retryAfterSeconds;
         if (wait) delay = Math.max(pollIntervalMs, wait * 1000);
       }
       if (!cancelled) timer = setTimeout(() => void tick(), delay);
@@ -213,41 +231,55 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [phase, statusToken, pollIntervalMs]);
+  }, [phase, statusToken, pollKey, pollIntervalMs]);
 
   /** Inline availability, debounced: one request per pause, not one per keystroke. */
+  const trimmedSlug = slug.trim();
   useEffect(() => {
-    if (phase !== "request" || slug.trim().length < 1) {
-      setSlugCheck(null);
-      return;
-    }
-    let cancelled = false;
+    if (phase !== "request" || trimmedSlug.length < 1) return;
     const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const result = await fetchSlugAvailability(slug.trim());
-          if (!cancelled) setSlugCheck({ available: result.available, reason: result.reason });
-        } catch {
-          if (!cancelled) setSlugCheck(null);
-        }
-      })();
+      void executeRef.current({ action: "checkSignupSlug", params: { slug: trimmedSlug } });
     }, 600);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [phase, slug]);
+    return () => clearTimeout(timer);
+  }, [phase, trimmedSlug]);
+
+  const slugOutcome = useStateValue(ADMIN_STATE.signup.slug) as SignupSlugOutcome | undefined;
+  const slugCheck =
+    slugOutcome?.kind === "ok" && slugOutcome.slug === trimmedSlug ? slugOutcome.value : null;
+
+  const requestError = (outcome: SignupOutcome<unknown> | undefined): string =>
+    errorLabelFor(
+      (outcome?.kind === "error" ? outcome.error.code : "SIGNUP_REQUEST_FAILED") as SignupErrorCode,
+      views,
+    );
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
+    const trimmedEmail = email.trim();
+    const trimmedSlug = slug.trim().toLowerCase();
+    const selectedDefault = defaultLocale.trim();
+    if (!selectedDefault) {
+      setError(views.request.fields.defaultLocaleRequired);
+      return;
+    }
+    if (!trimmedEmail || !trimmedSlug) return;
     setBusy(true);
     try {
-      await requestSignup({ email: email.trim(), slug: slug.trim() });
-      setPhase("checkEmail");
-    } catch (cause) {
-      const code = cause instanceof SignupApiError ? cause.code : "SIGNUP_REQUEST_FAILED";
-      setError(errorLabelFor(code as SignupErrorCode, views));
+      await executeRef.current({
+        action: "requestSignup",
+        params: { email: trimmedEmail, slug: trimmedSlug, defaultLocale: selectedDefault },
+      });
+      const outcome = readOutcome<{ status: "pending_email" }>(
+        storeRef.current,
+        ADMIN_STATE.signup.request,
+      );
+      if (outcome?.kind === "ok") {
+        setPhase("checkEmail");
+        return;
+      }
+      setError(requestError(outcome));
     } finally {
       setBusy(false);
     }
@@ -256,12 +288,25 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
   async function onResend() {
     setBusy(true);
     setNotice(null);
+    setError(null);
     try {
-      await requestSignup({ email: email.trim(), slug: slug.trim() });
-      setNotice(views.checkEmail.fields.resendDone);
-    } catch (cause) {
-      const code = cause instanceof SignupApiError ? cause.code : "SIGNUP_REQUEST_FAILED";
-      setError(errorLabelFor(code as SignupErrorCode, views));
+      await executeRef.current({
+        action: "requestSignup",
+        params: {
+          email: email.trim(),
+          slug: slug.trim().toLowerCase(),
+          defaultLocale: defaultLocale.trim(),
+        },
+      });
+      const outcome = readOutcome<{ status: "pending_email" }>(
+        storeRef.current,
+        ADMIN_STATE.signup.request,
+      );
+      if (outcome?.kind === "ok") {
+        setNotice(views.checkEmail.fields.resendDone);
+        return;
+      }
+      setError(requestError(outcome));
     } finally {
       setBusy(false);
     }
@@ -270,13 +315,21 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
   async function onRetry() {
     if (!statusToken) return;
     setBusy(true);
+    setError(null);
     try {
-      const resumed = await retrySignup(statusToken);
-      setLoginUrl(resumed.loginUrl);
-      setPhase(resumed.status === "ready" ? "ready" : "provisioning");
-    } catch (cause) {
-      const code = cause instanceof SignupApiError ? cause.code : "SIGNUP_REQUEST_FAILED";
-      setError(errorLabelFor(code as SignupErrorCode, views));
+      await executeRef.current({ action: "retrySignup", params: { statusToken } });
+      const outcome = readOutcome<SignupVerifyResultDto>(
+        storeRef.current,
+        ADMIN_STATE.signup.retry,
+      );
+      if (outcome?.kind === "ok") {
+        const resumed = outcome.value;
+        setLoginUrl(resumed.loginUrl);
+        setPhase(resumed.status === "ready" ? "ready" : "provisioning");
+        if (resumed.status !== "ready") setPollEpoch((epoch) => epoch + 1);
+        return;
+      }
+      setError(requestError(outcome));
     } finally {
       setBusy(false);
     }
@@ -352,6 +405,30 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
                       : slugCheck.reason === "invalid"
                         ? views.request.fields.invalidSlug
                         : views.request.fields.slugTaken}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <label className="text-sm font-medium" htmlFor="signup-default-locale">
+                {views.request.fields.defaultLocale}
+              </label>
+              <select
+                id="signup-default-locale"
+                required
+                value={defaultLocale}
+                disabled={busy}
+                aria-describedby="signup-default-locale-hint"
+                onChange={(event) => setDefaultLocale(event.target.value)}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="">{views.request.fields.defaultLocalePlaceholder}</option>
+                {SITE_LOCALES.map((locale) => (
+                  <option key={locale.tag} value={locale.tag}>
+                    {locale.autonym}
+                  </option>
+                ))}
+              </select>
+              <p id="signup-default-locale-hint" className="text-xs text-muted-foreground">
+                {views.request.fields.defaultLocaleHint}
               </p>
             </div>
             <Button type="submit" disabled={busy} className="w-full">
@@ -442,7 +519,9 @@ function defaultSteps(): Array<{
   name: keyof SignupFormViewFields["provisioning"]["fields"]["steps"];
   status: StepStatus;
 }> {
-  return (["directory", "identity", "eval_account", "layouts", "invite"] as const).map((name) => ({
+  return (
+    ["directory", "identity", "eval_account", "layouts", "site_locale", "invite"] as const
+  ).map((name) => ({
     name,
     status: "pending" as const,
   }));

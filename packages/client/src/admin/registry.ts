@@ -23,6 +23,7 @@ import { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
 import { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
 import { AdminRoutesManager } from "./components/platform/AdminRoutesManager";
 import { PlatformLlmAdmin } from "./components/platform/PlatformLlmAdmin";
+import { PlatformTenantOnboarding } from "./components/platform/PlatformTenantOnboarding";
 import { PlatformTenantsAdmin } from "./components/platform/PlatformTenantsAdmin";
 import { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 import { SchedulesAdmin } from "./components/schedules/SchedulesAdmin";
@@ -63,6 +64,7 @@ export { LayoutEntryAdmin } from "./components/layout/LayoutEntryAdmin";
 export { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
 export { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
 export { AdminRoutesManager } from "./components/platform/AdminRoutesManager";
+export { PlatformTenantOnboarding } from "./components/platform/PlatformTenantOnboarding";
 export { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 export { SiteDomainForm } from "./components/settings/SiteDomainForm";
 export { SiteLocalesForm } from "./components/settings/SiteLocalesForm";
@@ -113,6 +115,7 @@ export const adminComponents = {
   AnalyticsEventsAdmin,
   TracesAdmin,
   PlatformTenantsAdmin,
+  PlatformTenantOnboarding,
   PlatformLlmAdmin,
   SchedulesAdmin,
   FormsAdmin,

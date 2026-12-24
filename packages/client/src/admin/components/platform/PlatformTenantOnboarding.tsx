@@ -1,0 +1,346 @@
+import { useActions, useStateStore, useStateValue } from "@json-render/react";
+import { PERMISSIONS } from "@noname/auth";
+import { SITE_LOCALES, siteLocaleAutonym } from "@noname/documents";
+import { type FormEvent, useId, useRef, useState } from "react";
+import {
+  PLATFORM_ERROR_CODES,
+  type PlatformOnboardingResult,
+} from "../../../core/actions/platform";
+import { ADMIN_STATE } from "../../../core/admin-state";
+import type { ComponentCtx } from "../../../core/components/types";
+import { manifestAllowsPermission, useAdminManifest } from "../../../platform/admin-manifest";
+
+/**
+ * Platform-operator tenant onboarding — the **only** platform create path (`/admin/platform/onboarding`).
+ *
+ * The form requires a tenant slug and an explicit default site language (all supported locales from
+ * the shared registry, autonyms; never admin-pack filtered); the first-admin email is optional. The
+ * create action returns `{orgId, state, steps, invite?}` — the panel shows that typed result, links to
+ * the tenant list and to the tenant's Languages disclosure (`/admin/platform?tenant=<orgId>`), and
+ * never creates a tenant without the default (the action refuses an incomplete request as well).
+ *
+ * This is a catalog component: data arrives through `$state` written by `core/actions/platform.ts`,
+ * requests go through `execute(...)`, and all copy is flat props from the layout seed.
+ */
+export type PlatformTenantOnboardingProps =
+  import("@noname/catalog").AdminComponentProps<"PlatformTenantOnboarding">;
+
+function filled(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
+function stateText(props: PlatformTenantOnboardingProps, state: string): string {
+  switch (state) {
+    case "pending":
+      return props.statePendingLabel;
+    case "in_progress":
+      return props.stateInProgressLabel;
+    case "ready":
+      return props.stateReadyLabel;
+    case "failed":
+      return props.stateFailedLabel;
+    default:
+      return state;
+  }
+}
+
+function stepStatusText(props: PlatformTenantOnboardingProps, status: string): string {
+  switch (status) {
+    case "pending":
+      return props.stepPendingLabel;
+    case "done":
+      return props.stepDoneLabel;
+    case "failed":
+      return props.stepFailedLabel;
+    case "unknown":
+      return props.stepUnknownLabel;
+    default:
+      return status;
+  }
+}
+
+const STEP_LABELS: ReadonlyArray<{
+  key: string;
+  label: keyof PlatformTenantOnboardingProps;
+}> = [
+  { key: "directory", label: "stepDirectoryLabel" },
+  { key: "identity", label: "stepIdentityLabel" },
+  { key: "eval_account", label: "stepEvalAccountLabel" },
+  { key: "layouts", label: "stepLayoutsLabel" },
+  { key: "site_locale", label: "stepSiteLocaleLabel" },
+  { key: "invite", label: "stepInviteLabel" },
+];
+
+/** Known provisioning steps get their layout label; an unknown future key still renders honestly. */
+function stepLabel(props: PlatformTenantOnboardingProps, key: string): string {
+  const found = STEP_LABELS.find((entry) => entry.key === key);
+  return found && typeof props[found.label] === "string" ? String(props[found.label]) : key;
+}
+
+function errorText(props: PlatformTenantOnboardingProps, error: string | null): string | null {
+  switch (error) {
+    case null:
+      return null;
+    case PLATFORM_ERROR_CODES.create:
+      return props.createFailedMessage;
+    case PLATFORM_ERROR_CODES.invalidOnboarding:
+      return props.requiredFieldsMessage;
+    default:
+      // A server message (e.g. slug taken) is more specific than the panel's fallback copy.
+      return error;
+  }
+}
+
+export function PlatformTenantOnboarding({
+  props,
+}: Readonly<ComponentCtx<PlatformTenantOnboardingProps>>) {
+  const { execute } = useActions();
+  const store = useStateStore();
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  const adminManifest = useAdminManifest();
+  const canCreate = manifestAllowsPermission(
+    adminManifest.manifest,
+    PERMISSIONS.RELEASES_PLATFORM_WRITE,
+  );
+  const idPrefix = useId();
+
+  const result = useStateValue(ADMIN_STATE.platformOnboarding.result) as
+    | PlatformOnboardingResult
+    | null
+    | undefined;
+  const loading =
+    (useStateValue(ADMIN_STATE.platformOnboarding.loading) as boolean | undefined) ?? false;
+  const errorState = useStateValue(ADMIN_STATE.platformOnboarding.error) as
+    | string
+    | null
+    | undefined;
+
+  const [slug, setSlug] = useState("");
+  const [defaultLocale, setDefaultLocale] = useState("");
+  const [inviteeEmail, setInviteeEmail] = useState("");
+  const [validation, setValidation] = useState<string | null>(null);
+
+  const displayError = validation ?? errorText(props, errorState ?? null);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setValidation(null);
+    if (!canCreate) return;
+    const trimmedSlug = slug.trim().toLowerCase();
+    const selectedLocale = defaultLocale.trim();
+    if (!trimmedSlug) {
+      setValidation(props.slugRequired);
+      return;
+    }
+    if (!selectedLocale) {
+      setValidation(props.defaultLocaleRequired);
+      return;
+    }
+    const email = inviteeEmail.trim();
+    await execute({
+      action: "createPlatformTenant",
+      params: {
+        slug: trimmedSlug,
+        defaultLocale: selectedLocale,
+        idempotencyKey: `onboarding:${trimmedSlug}:${Date.now()}`,
+        ...(email ? { inviteeEmail: email } : {}),
+      },
+    });
+    const outcomeError = storeRef.current.get(ADMIN_STATE.platformOnboarding.error);
+    const outcomeResult = storeRef.current.get(ADMIN_STATE.platformOnboarding.result);
+    // Only clear the form when the create actually landed; a refusal keeps the inputs for a fix.
+    if (!outcomeError && outcomeResult) {
+      setSlug("");
+      setDefaultLocale("");
+      setInviteeEmail("");
+    }
+  }
+
+  return (
+    <section className="space-y-5">
+      <header>
+        <h1 className="text-lg font-semibold">{props.title}</h1>
+        {props.description ? (
+          <p className="text-sm text-muted-foreground">{props.description}</p>
+        ) : null}
+      </header>
+
+      {!canCreate ? (
+        <p role="alert" className="text-sm text-destructive">
+          {props.noPermissionMessage}
+        </p>
+      ) : null}
+
+      <form className="max-w-2xl space-y-4" onSubmit={onSubmit}>
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${idPrefix}-slug`}>
+            {props.slugLabel}
+          </label>
+          <input
+            id={`${idPrefix}-slug`}
+            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+            value={slug}
+            required
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={loading || !canCreate}
+            placeholder={props.slugPlaceholder}
+            aria-describedby={`${idPrefix}-slug-hint`}
+            onChange={(event) => {
+              setSlug(event.target.value.toLowerCase());
+              setValidation(null);
+            }}
+          />
+          <p id={`${idPrefix}-slug-hint`} className="text-xs text-muted-foreground">
+            {props.slugHint}
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${idPrefix}-default-locale`}>
+            {props.defaultLocaleLabel}
+          </label>
+          <select
+            id={`${idPrefix}-default-locale`}
+            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            value={defaultLocale}
+            required
+            disabled={loading || !canCreate}
+            aria-describedby={`${idPrefix}-default-locale-hint`}
+            onChange={(event) => {
+              setDefaultLocale(event.target.value);
+              setValidation(null);
+            }}
+          >
+            <option value="">{props.defaultLocalePlaceholder}</option>
+            {SITE_LOCALES.map((locale) => (
+              <option key={locale.tag} value={locale.tag}>
+                {locale.autonym}
+              </option>
+            ))}
+          </select>
+          <p id={`${idPrefix}-default-locale-hint`} className="text-xs text-muted-foreground">
+            {props.defaultLocaleHint}
+          </p>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-sm font-medium" htmlFor={`${idPrefix}-invitee`}>
+            {props.firstAdminEmailLabel}
+          </label>
+          <input
+            id={`${idPrefix}-invitee`}
+            type="email"
+            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+            value={inviteeEmail}
+            autoComplete="email"
+            disabled={loading || !canCreate}
+            placeholder={props.firstAdminEmailPlaceholder}
+            aria-describedby={`${idPrefix}-invitee-hint`}
+            onChange={(event) => {
+              setInviteeEmail(event.target.value);
+              setValidation(null);
+            }}
+          />
+          <p id={`${idPrefix}-invitee-hint`} className="text-xs text-muted-foreground">
+            {props.firstAdminEmailHint}
+          </p>
+        </div>
+
+        {displayError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {displayError}
+          </p>
+        ) : null}
+
+        <button
+          type="submit"
+          className="rounded border border-border px-3 py-1 text-sm"
+          disabled={loading || !canCreate}
+        >
+          {loading ? props.creatingLabel : props.createLabel}
+        </button>
+      </form>
+
+      {result ? (
+        <section
+          className="max-w-2xl space-y-3 rounded-md border border-border p-4"
+          aria-labelledby={`${idPrefix}-result`}
+        >
+          <h2 id={`${idPrefix}-result`} className="text-sm font-semibold">
+            {props.resultTitle}
+          </h2>
+          <p className="text-xs text-muted-foreground">{props.resultDescription}</p>
+          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-muted-foreground">{props.resultSlugLabel}</dt>
+              <dd>{result.slug}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{props.resultOrgIdLabel}</dt>
+              <dd className="font-mono">{result.orgId}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{props.resultDefaultLocaleLabel}</dt>
+              <dd>
+                {siteLocaleAutonym(result.defaultLocale)} ({result.defaultLocale})
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{props.resultStateLabel}</dt>
+              <dd>{stateText(props, result.state)}</dd>
+            </div>
+          </dl>
+          <div className="space-y-1">
+            <h3 className="text-xs font-medium">{props.resultStepsLabel}</h3>
+            <ul className="space-y-1 text-sm">
+              {Object.entries(result.steps).map(([name, step]) => (
+                <li key={name} className="flex items-center justify-between gap-2">
+                  <span>{stepLabel(props, name)}</span>
+                  <span className="text-muted-foreground">
+                    {stepStatusText(props, step.status)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {result.invite ? (
+            <div className="space-y-1">
+              <h3 className="text-xs font-medium">{props.inviteResultTitle}</h3>
+              <p className="text-sm">
+                {result.invite.status === "failed"
+                  ? filled(props.inviteFailedTemplate, { email: result.invite.email })
+                  : filled(props.inviteInvitedTemplate, { email: result.invite.email })}
+              </p>
+              {result.invite.emailDelivered === true ? (
+                <p className="text-xs text-muted-foreground">{props.inviteEmailDeliveredLabel}</p>
+              ) : null}
+              {result.invite.emailDelivered === false ? (
+                <p className="text-xs text-muted-foreground">
+                  {props.inviteEmailNotDeliveredMessage}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="flex flex-wrap gap-3 text-sm">
+            <a
+              className="underline"
+              href={filled(props.tenantLanguagesHrefTemplate, {
+                orgId: encodeURIComponent(result.orgId),
+              })}
+            >
+              {props.tenantLanguagesLinkLabel}
+            </a>
+            <a className="underline" href={props.tenantListHref}>
+              {props.tenantListLinkLabel}
+            </a>
+          </div>
+        </section>
+      ) : null}
+    </section>
+  );
+}

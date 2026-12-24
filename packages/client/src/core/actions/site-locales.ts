@@ -89,15 +89,21 @@ export const siteLocaleActions = {
   }) satisfies CatalogActionHandler,
 
   saveSiteLocales: (async (params, setState) => {
-    const { locales, missingLocalePolicy } = params as {
+    const { locales, missingLocalePolicy, defaultLocale } = params as {
       locales: string[];
-      missingLocalePolicy: SiteLocaleSettingsUpdate["missingLocalePolicy"];
+      missingLocalePolicy?: SiteLocaleSettingsUpdate["missingLocalePolicy"];
+      /** Initial-set only: omitted for configured tenants, whose default changes through the migration. */
+      defaultLocale?: string;
     };
     const orgId = orgIdFrom(params);
     const request = ++loadedGeneration;
     ++previewGeneration;
     const saved = await saveSiteLocalesRequest(
-      missingLocalePolicy ? { locales, missingLocalePolicy } : { locales },
+      {
+        locales,
+        ...(missingLocalePolicy ? { missingLocalePolicy } : {}),
+        ...(defaultLocale ? { defaultLocale } : {}),
+      },
       orgId,
     );
     if (request !== loadedGeneration) return;

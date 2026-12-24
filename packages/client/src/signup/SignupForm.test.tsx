@@ -1,0 +1,394 @@
+// @vitest-environment happy-dom
+import {
+  type ComponentRegistry,
+  createStateStore,
+  JSONUIProvider,
+  type SetState,
+} from "@json-render/react";
+import { DEFAULT_SIGNUP_FORM_VIEWS } from "@noname/catalog";
+import { SITE_LOCALES } from "@noname/documents";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_STATE } from "../core/admin-state";
+import { handlers } from "../platform/handlers";
+import { SignupForm, type SignupFormProps } from "./SignupForm";
+
+/**
+ * First real interaction tests for the public signup form.
+ *
+ * The form is rendered through the production catalog handlers with `fetch` stubbed at the API boundary —
+ * the same wiring the platform page uses. That proves three things a static render cannot: the required
+ * default-language field is part of the payload, every request goes through a catalog action (the action
+ * outcome lands in `$state`), and the state machine resumes/retries/polls through those actions.
+ */
+
+type ApiCall = { url: string; method: string; body: unknown };
+type StubResponse = { status?: number; body: unknown };
+
+function ok(body: unknown): StubResponse {
+  return { status: 200, body: { data: body } };
+}
+
+function failure(status: number, code: string, body: Record<string, unknown> = {}): StubResponse {
+  return { status, body: { error: code, code, ...body } };
+}
+
+function installFetch(route: (call: ApiCall) => StubResponse | undefined): ApiCall[] {
+  const calls: ApiCall[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (init?.method ?? "GET").toUpperCase();
+    let body: unknown;
+    if (typeof init?.body === "string") {
+      try {
+        body = JSON.parse(init.body);
+      } catch {
+        body = init.body;
+      }
+    }
+    const call = { url, method, body };
+    calls.push(call);
+    const stub = route(call) ?? failure(404, "NOT_FOUND");
+    const status = stub.status ?? 200;
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      headers: new Headers(),
+      json: async () => stub.body,
+    } as unknown as Response;
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return calls;
+}
+
+const BASE_PROPS: SignupFormProps = {
+  views: DEFAULT_SIGNUP_FORM_VIEWS,
+  loginHref: "/login",
+  pollIntervalMs: 10,
+  slugSuffix: "",
+};
+
+let container: HTMLDivElement;
+let root: Root;
+let store: ReturnType<typeof createStateStore>;
+
+async function flush(): Promise<void> {
+  for (let index = 0; index < 10; index += 1) await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+async function wait(ms: number): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await flush();
+  });
+}
+
+async function renderForm(): Promise<void> {
+  store = createStateStore({});
+  const actionHandlers = handlers(
+    () => store.set.bind(store) as unknown as SetState,
+    () => store.getSnapshot(),
+  );
+  await act(async () => {
+    root.render(
+      <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
+        <SignupForm props={BASE_PROPS} emit={() => undefined} />
+      </JSONUIProvider>,
+    );
+    await flush();
+  });
+}
+
+function input(selector: string): HTMLInputElement {
+  const found = container.querySelector<HTMLInputElement>(selector);
+  if (!found) throw new Error(`input ${selector} not rendered`);
+  return found;
+}
+
+function setInput(selector: string, value: string): void {
+  const element = input(selector);
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  setter?.call(element, value);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function selectLocale(value: string): void {
+  const element = container.querySelector<HTMLSelectElement>("#signup-default-locale");
+  if (!element) throw new Error("default-language select not rendered");
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+  setter?.call(element, value);
+  element.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+async function submitForm(): Promise<void> {
+  const form = container.querySelector("form");
+  if (!form) throw new Error("signup form not rendered");
+  await act(async () => {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+  });
+}
+
+function button(text: string): HTMLButtonElement {
+  const found = [...container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent?.trim() === text,
+  );
+  if (!found) throw new Error(`button ${text} not rendered`);
+  return found;
+}
+
+function alertText(): string {
+  return container.querySelector('[role="alert"]')?.textContent ?? "";
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  sessionStorage.clear();
+  window.history.replaceState({}, "", "/signup");
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("SignupForm", () => {
+  it("renders a required default-language select with every supported locale and no implicit default", async () => {
+    await renderForm();
+    const select = container.querySelector<HTMLSelectElement>("#signup-default-locale");
+    expect(select).not.toBeNull();
+    expect(select?.required).toBe(true);
+    expect(select?.value).toBe("");
+    const options = [...(select?.options ?? [])].map((option) => ({
+      value: option.value,
+      text: option.textContent ?? "",
+    }));
+    expect(options[0]).toEqual({
+      value: "",
+      text: DEFAULT_SIGNUP_FORM_VIEWS.request.fields.defaultLocalePlaceholder,
+    });
+    expect(options.slice(1)).toEqual(
+      SITE_LOCALES.map((locale) => ({ value: locale.tag, text: locale.autonym })),
+    );
+  });
+
+  it("refuses to submit without a default language and calls no API", async () => {
+    const calls = installFetch(() => undefined);
+    await renderForm();
+    setInput("#signup-email", "owner@example.com");
+    setInput("#signup-slug", "acme");
+    await submitForm();
+
+    expect(calls).toEqual([]);
+    expect(alertText()).toBe(DEFAULT_SIGNUP_FORM_VIEWS.request.fields.defaultLocaleRequired);
+    expect(container.textContent).not.toContain(DEFAULT_SIGNUP_FORM_VIEWS.checkEmail.title);
+  });
+
+  it("sends email, slug and the chosen default locale through the requestSignup action", async () => {
+    const calls = installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/signup") {
+        return ok({ status: "pending_email" });
+      }
+      return undefined;
+    });
+    await renderForm();
+    setInput("#signup-email", "owner@example.com");
+    setInput("#signup-slug", "Acme");
+    selectLocale("fr-CA");
+    await submitForm();
+
+    const request = calls.find((call) => call.method === "POST" && call.url === "/api/signup");
+    expect(request?.body).toEqual({
+      email: "owner@example.com",
+      slug: "acme",
+      defaultLocale: "fr-CA",
+    });
+    // The outcome is written by the catalog handler — proof the form did not call the wire layer itself.
+    expect(store.get(ADMIN_STATE.signup.request)).toMatchObject({
+      kind: "ok",
+      value: { status: "pending_email" },
+    });
+    expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.checkEmail.title);
+    expect(container.textContent).toContain("owner@example.com");
+  });
+
+  it("shows the invalid-locale label and the typed code when the server refuses the default", async () => {
+    installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/signup") {
+        return failure(400, "SIGNUP_INVALID_LOCALE", { details: { field: "defaultLocale" } });
+      }
+      return undefined;
+    });
+    await renderForm();
+    setInput("#signup-email", "owner@example.com");
+    setInput("#signup-slug", "acme");
+    selectLocale("fr-CA");
+    await submitForm();
+
+    expect(alertText()).toBe(DEFAULT_SIGNUP_FORM_VIEWS.request.fields.invalidLocale);
+    expect(store.get(ADMIN_STATE.signup.request)).toMatchObject({
+      kind: "error",
+      error: { code: "SIGNUP_INVALID_LOCALE" },
+    });
+    expect(container.querySelector("#signup-default-locale")).not.toBeNull();
+  });
+
+  it("spends a URL verification token through the verify action, then polls status through actions", async () => {
+    window.history.replaceState({}, "", "/signup?token=verify-token");
+    let statusCalls = 0;
+    const calls = installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/signup/verify") {
+        return ok({
+          status: "provisioning",
+          slug: "acme",
+          statusToken: "status-token",
+          loginUrl: "/login",
+        });
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/signup/status")) {
+        statusCalls += 1;
+        return ok(
+          statusCalls === 1
+            ? {
+                status: "provisioning",
+                slug: "acme",
+                steps: [
+                  { name: "directory", status: "done" },
+                  { name: "site_locale", status: "pending" },
+                  { name: "invite", status: "pending" },
+                ],
+                loginUrl: "/login",
+                failure: null,
+              }
+            : {
+                status: "ready",
+                slug: "acme",
+                steps: [
+                  { name: "directory", status: "done" },
+                  { name: "site_locale", status: "done" },
+                  { name: "invite", status: "done" },
+                ],
+                loginUrl: "/login",
+                failure: null,
+              },
+        );
+      }
+      return undefined;
+    });
+
+    await renderForm();
+    await wait(5);
+    expect(calls.find((call) => call.url === "/api/signup/verify")?.body).toEqual({
+      token: "verify-token",
+    });
+    expect(window.location.search).toBe("");
+    expect(store.get(ADMIN_STATE.signup.verify)).toMatchObject({ kind: "ok" });
+
+    // The first poll lands on the provisioning screen with the new `site_locale` step label.
+    await wait(25);
+    expect(calls.some((call) => call.method === "GET" && call.url.includes("status-token"))).toBe(
+      true,
+    );
+    expect(store.get(ADMIN_STATE.signup.status)).toMatchObject({ kind: "ok" });
+
+    // The next poll reports ready.
+    await wait(80);
+    expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.ready.title);
+    expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.ready.fields.cta);
+    expect(store.get(ADMIN_STATE.signup.status)).toMatchObject({
+      kind: "ok",
+      value: { status: "ready" },
+    });
+  });
+
+  it("retries a failed run through the retry action and resumes polling", async () => {
+    window.history.replaceState({}, "", "/signup?token=verify-token");
+    let statusCalls = 0;
+    const calls = installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/signup/verify") {
+        return ok({
+          status: "provisioning",
+          slug: "acme",
+          statusToken: "status-token",
+          loginUrl: "/login",
+        });
+      }
+      if (call.method === "GET" && call.url.startsWith("/api/signup/status")) {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return ok({
+            status: "failed",
+            slug: "acme",
+            steps: [{ name: "site_locale", status: "failed" }],
+            loginUrl: "/login",
+            failure: "provisioning_failed",
+          });
+        }
+        return ok({
+          status: "ready",
+          slug: "acme",
+          steps: [{ name: "site_locale", status: "done" }],
+          loginUrl: "/login",
+          failure: null,
+        });
+      }
+      if (call.method === "POST" && call.url === "/api/signup/retry") {
+        return ok({
+          status: "provisioning",
+          slug: "acme",
+          statusToken: "status-token",
+          loginUrl: "/login",
+        });
+      }
+      return undefined;
+    });
+
+    await renderForm();
+    await wait(30);
+    expect(container.textContent).toContain(
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.failedTitle,
+    );
+    expect(container.textContent).toContain(
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.steps.site_locale,
+    );
+
+    await act(async () => {
+      button(DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.retry).click();
+      await flush();
+    });
+    expect(calls.find((call) => call.url === "/api/signup/retry")?.body).toEqual({
+      statusToken: "status-token",
+    });
+    expect(store.get(ADMIN_STATE.signup.retry)).toMatchObject({ kind: "ok" });
+
+    await wait(80);
+    expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.ready.title);
+  });
+
+  it("forgets a dead remembered status token and returns to the request screen", async () => {
+    sessionStorage.setItem("noname_signup_status_token", "dead-token");
+    sessionStorage.setItem("noname_signup_email", "owner@example.com");
+    const calls = installFetch((call) => {
+      if (call.method === "GET" && call.url.startsWith("/api/signup/status")) {
+        return failure(404, "SIGNUP_INVALID_TOKEN", { error: "This signup could not be found." });
+      }
+      return undefined;
+    });
+
+    await renderForm();
+    await wait(40);
+
+    expect(calls.some((call) => call.url.includes("dead-token"))).toBe(true);
+    expect(sessionStorage.getItem("noname_signup_status_token")).toBeNull();
+    expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.request.title);
+    expect(container.querySelector("#signup-default-locale")).not.toBeNull();
+  });
+});

@@ -1,8 +1,16 @@
+import {
+  type ComponentRegistry,
+  createStateStore,
+  JSONUIProvider,
+  type SetState,
+} from "@json-render/react";
+import { SITE_LOCALES } from "@noname/documents";
 import { LAYOUT_CATALOGUE, layoutEntry } from "@noname/layout-defaults";
 import { createElement, Fragment, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { coreComponents } from "../core/components";
+import { handlers } from "../platform/handlers";
 import { ROUTE_TABLE } from "../platform-routes";
 import { errorLabelFor } from "./SignupForm";
 
@@ -15,7 +23,9 @@ import { errorLabelFor } from "./SignupForm";
  * what silently disappears when a component is renamed or the layout is edited.
  *
  * `renderToStaticMarkup` rather than a DOM: the components are pure React, so the render itself is the evidence
- * and no browser is involved (the live walk is the coordinator's, from the merged SHA).
+ * and no browser is involved (the live walk is the coordinator's, from the merged SHA). The signup form now
+ * reads its state through the catalog (`useActions`/`useStateStore`), so the spec is rendered inside the same
+ * `JSONUIProvider` the page uses, with the production handler map.
  */
 
 type SpecElement = { type?: unknown; props?: Record<string, unknown>; children?: string[] };
@@ -51,7 +61,18 @@ function renderSpec(spec: Record<string, unknown>, root: string): string {
     );
   }
 
-  return renderToStaticMarkup(renderElement(root) as ReactElement);
+  const store = createStateStore({});
+  const actionHandlers = handlers(
+    () => store.set.bind(store) as unknown as SetState,
+    () => store.getSnapshot(),
+  );
+  // The provider is the page's runtime; the empty component registry is fine because we render the element
+  // tree directly and only the action/state context matters here.
+  return renderToStaticMarkup(
+    <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
+      {renderElement(root) as ReactElement}
+    </JSONUIProvider>,
+  );
 }
 
 describe("the signup layout is spec-driven end to end", () => {
@@ -76,6 +97,8 @@ describe("the signup layout is spec-driven end to end", () => {
     expect(markup).toContain("Start your site");
     expect(markup).toContain("Work email");
     expect(markup).toContain("Site address");
+    expect(markup).toContain("Default site language");
+    expect(markup).toContain("Choose a language");
     expect(markup).toContain("Create my site");
     // The auth chrome is the same block `login` uses — the page is the platform's, not a bespoke screen.
     expect(Object.values(elementsOf(spec)).map((element) => element.type)).toEqual([
@@ -84,13 +107,26 @@ describe("the signup layout is spec-driven end to end", () => {
     ]);
   });
 
+  it("offers every supported site locale from the shared registry, with autonyms, and no implicit default", () => {
+    const markup = renderSpec(spec, String(spec.root));
+    // Every supported locale is selectable; the options are the registry's autonyms, not component literals.
+    for (const locale of SITE_LOCALES) {
+      expect(markup, locale.tag).toContain(`value="${locale.tag}"`);
+      expect(markup, locale.tag).toContain(locale.autonym);
+    }
+    // The selector starts on the placeholder, so a submission cannot inherit an implied `en-US`.
+    const selectTag = markup.match(/<select[^>]*id="signup-default-locale"[^>]*>/)?.[0] ?? "";
+    expect(selectTag).toContain("required");
+    expect(markup).toMatch(/<option value=""[^>]*>Choose a language<\/option>/);
+  });
+
   it("carries the whole flow's copy in the spec, so no screen falls back to hardcoded prose", () => {
     const signup = elementsOf(spec).signup;
     const views = signup?.props?.views as Record<string, { fields: Record<string, unknown> }>;
     expect(Object.keys(views).sort()).toEqual(["checkEmail", "provisioning", "ready", "request"]);
     // Every provisioning step the API reports must have a label, or the progress list renders an undefined row.
     expect(Object.keys(views.provisioning?.fields.steps as Record<string, unknown>).sort()).toEqual(
-      ["directory", "eval_account", "identity", "invite", "layouts"],
+      ["directory", "eval_account", "identity", "invite", "layouts", "site_locale"],
     );
   });
 
@@ -111,6 +147,11 @@ describe("signup error labels", () => {
     expect(errorLabelFor("SIGNUP_SLUG_RESERVED", views)).toBe(views.request.fields.slugReserved);
     expect(errorLabelFor("SIGNUP_INVALID_EMAIL", views)).toBe(views.request.fields.invalidEmail);
     expect(errorLabelFor("SIGNUP_INVALID_SLUG", views)).toBe(views.request.fields.invalidSlug);
+    // A default language the server rejects is a field-fixable refusal, not "something went wrong".
+    expect(errorLabelFor("SIGNUP_INVALID_LOCALE", views)).toBe(views.request.fields.invalidLocale);
+    expect(errorLabelFor("SIGNUP_INVALID_LOCALE", views)).not.toBe(
+      views.request.fields.genericError,
+    );
     // A rate limit is not a generic failure: "wait a minute" is actionable, "we could not start your site" reads like
     // an outage and invites the retry that makes the window worse.
     expect(errorLabelFor("SIGNUP_RATE_LIMITED", views)).toBe(views.request.fields.rateLimited);

@@ -46,7 +46,13 @@ export async function exitPreview(): Promise<void> {
   await apiFetchVoid(previewRoutes.exit, { method: "POST" });
 }
 
-/** Tenant locales for the locale selector. A caller without settings access gets an empty list, not an error. */
+/**
+ * Tenant locales for the locale selector. A caller without settings access gets an empty list, not an error.
+ *
+ * An unconfigured tenant (`defaultLocale: null`) has no explicit site default; the selector still needs
+ * a string, so it falls back to the first enabled locale (or empty). This is a display-only default:
+ * the server still refuses to serve a site whose tenant has no explicit default.
+ */
 export async function loadLocaleOptions(): Promise<{
   locales: string[];
   defaultLocale: string;
@@ -55,7 +61,10 @@ export async function loadLocaleOptions(): Promise<{
     tenantSettingsRouteTable.tenantSettings.path,
     tenantSettingsDtoSchema,
   );
-  return { locales: settings.locales, defaultLocale: settings.defaultLocale };
+  return {
+    locales: settings.locales,
+    defaultLocale: settings.defaultLocale ?? settings.locales[0] ?? "",
+  };
 }
 
 /** Audience keys the caller may preview. The server authorizes the axis; this only fills the menu. */

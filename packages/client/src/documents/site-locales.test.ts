@@ -75,6 +75,34 @@ describe("site locales wire boundary", () => {
     expect(url.searchParams.get("defaultLocale")).toBe("fr-CA");
   });
 
+  it("includes defaultLocale in an initial-set update and leaves it out of a configured save", async () => {
+    apiFetchDataParsed.mockResolvedValue({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+
+    await saveSiteLocales({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+
+    const body = JSON.parse(String(apiFetchDataParsed.mock.calls[0]?.[2]?.body));
+    expect(body).toEqual({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+
+    apiFetchDataParsed.mockClear();
+    await saveSiteLocales({ locales: ["en-US", "fr-CA"], missingLocalePolicy: "redirect" });
+    expect(JSON.parse(String(apiFetchDataParsed.mock.calls[0]?.[2]?.body))).toEqual({
+      locales: ["en-US", "fr-CA"],
+      missingLocalePolicy: "redirect",
+    });
+  });
+
   it("POSTs the digest confirmation through the tenant migrate route", async () => {
     apiFetchDataParsed.mockResolvedValue({ ...SETTINGS, defaultLocale: "fr-CA" });
 
