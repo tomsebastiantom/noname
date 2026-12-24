@@ -893,3 +893,34 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
 - origin/main=853f115b; main clean except other writer's docs/progress/lead.md + untracked
   AI-NATIVE-EVALUATION.md. Next: L3 merge, wave-2 full gate (verify/build, DB+Redis integration tests, python? no),
   then L4 (UI + composer + platform panel + delete old tenant LLM surface), then W1–W6 live walks + closure.
+## Update 2026-12-24 01:10 — L3 merged; wave-2 gate running; L4 dispatched
+
+- **Base red fixed before merge:** platform/error-taxonomy.test.ts raw-throw ratchet failed on main because L2's
+  helper is named 	est-harness.test-helper.ts (singular) and the guard excluded only /test-helpers\.ts$/ + the
+  pre-existing tenant-registry site is allowed by MAX_RAW_THROWS=1. Widened exclusion to /test-helpers?\.ts$/
+  (cf141422, test 4/4, pushed).
+- **L3 round-2 fixes** (e6fd5c2f → rebased 74907883 on 3209dda9): plain-HTTP generation keeps typed LlmError
+  (no-agent path no longer wrapped; LlmUsageAccountingError 500 for accounting; HTTP test at org cap → 429
+  LLM_LIMIT_EXCEEDED, 0 provider calls); shared user/key limiter tiers un-narrowed (agent/channel only in scope;
+  two-agent same-user/same-key isolation + per-key isolation tests); agent-eval CLI forwards hooks; unknown-usage
+  planner charges reserved estimate into tool actor; nalyze_analytics skips LLM admission/limiter/pinning; docs/tests
+  fixed. Gates on rebased: typecheck 0, biome 2879, contracts 434/410/333/77, surface 1750, guards 9/27, targeted
+  1462 suites/4045 tests + client slice; base error-taxonomy red fixed as above.
+- **L3 merged** --no-ff into main 0a83edc (merge(L3): agent runtime consumes llm selection/limits/attribution;
+  old limit authority removed), pushed. Quick per-merge regression on main: contracts 0 (434/410/333/77), biome 0
+  (2879), surface 0 (1750), guards 9 files/27 tests pass.
+- **Wave-2 full gate running in background** on 0a83edc (job pwsh-612373929e0940a5;
+  .dsh/scratch/2026-12-23-llm-rfc/wave2-{verify,build}.log): pnpm verify + pnpm -r build. Next: DB/Redis
+  integration tests (un-tree/handler-wiring.integration.test.ts, kernel/runtime/redis-limiter.integration.test.ts,
+  plus skipped agent/run-tree integrations) with .env loaded into process env (never print values).
+- **L4 dispatched** llm-l4 on lane/L4 in C:\Workspace\noname-lane-L62 (retargeted to 0a83edc; L4 brief in
+  .dsh/scratch/2026-12-23-llm-rfc/L4-brief.md): tenant AI & LLM UI (multi-key/BYOK/policy/effective/usage),
+  composer picker (composer-eligibility, top-level {model,credentialId?}), platform Platform LLM panel
+  (/admin/platform/llm, platform:llm_manage), wiring (registry/catalog/layout/seed/capabilities/admin-state),
+  and deletion of the old tenant LLM surface (route/service/tenant_settings.integrations.llm/IntegrationsLlmForm/
+  actions/labels). No stack/live/push.
+- **Walk prerequisites found:** tenant admin dmin@zitadel.localhost / NonameAdmin1! at
+  http://yogastore.localhost:5173 (slug default yogastore, env DEMO_STORE_SLUG); platform console
+  http://platform.localhost:5173/login with human platform_operator (op2@noname.local, password from
+  PLATFORM_OPERATOR_PASSWORD in .env, never printed). Migration 0024 applied; dev data reset/republish for new
+  admin panels will be handled by coordinator at walk time (other writer's pre-production reset+seed policy).
