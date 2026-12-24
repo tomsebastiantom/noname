@@ -869,3 +869,27 @@ RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`bui
   bootstrap/route-contracts snapshot/partition test/llm shared files; regenerate snapshot; rerun gates.
   origin/main=5daf6dca. Next: L3 rebase + merge + wave-2 full gate (verify/build, DB+Redis integration tests),
   then L4.
+## Update 2026-12-24 00:25 — L3 round-2 recheck; final fix round; kernel-boundary fixed
+
+- **Pre-existing red guard fixed on main:** packages/server/src/platform/kernel-boundary.test.ts KNOWN_EDGES still
+  listed `site-id.ts → kernel/documents/ports` after L2's StoreSlugResolver structural port removed that import
+  (base 40c110cc was red; full verify would fail). Removed the stale entry (1 line), test 2/2, pushed 853f115b.
+- **L3 round-1 fixes** (12805787 → rebased d915e3cd on 40c110cc): route-contracts snapshot regenerated
+  (434/410/333/77); un-narrowed org limiter tier; AgentRunFatalError fail-closed for tool-called generation;
+  legacy non-orchestrate task types actor-bound (worker channel, run-token ceiling, attributed llm_usage);
+  attempt admission moved to llm.service.assertAttemptAdmission (required hooks, storage-free composition);
+  centralized ctiveFundingPath/ctivePathLimits/platformFallbackModels/minRunTokenCeiling/unTokenCeilingOf;
+  explicit-only credential pin + two-key revoke test; dead sumTokensSince*/esolveAgentPolicies/_now removed;
+  failure attribution; eval live hooks (library); L4 handoff corrected. Combined gates: typecheck 0, biome 2878,
+  contracts 434/410/333/77, surface 1749, guards 8/23, targeted 1275 suites/3574 tests + client 202/486.
+  Residuals recorded with owner/target: per-attempt fallback/tool-gen rate+concurrency, approval-resume token
+  continuity, legacy fallback-key task-row attribution.
+- **L3 round-2 rechecks:** Standards PASS WITH FIXES (P1s fixed; new P0 was the pre-existing kernel-boundary red,
+  now fixed on main) + Spec/DDD PASS WITH FIXES (P1s fixed; **2 new P1s**: plain-HTTP generation maps typed
+  limit/credential errors to 500 via unconditional AgentRunFatalError wrap; user/credential limiter tiers still
+  carry agent/channel narrowing into shared Redis user/key buckets). Sent final targeted L3 fix round (~00:22):
+  those 2 P1s + agent-eval CLI hook forwarding + unknown-usage token accounting + analyze_analytics preflight +
+  docs/test nits; then rebase onto 853f115b, gates, merge.
+- origin/main=853f115b; main clean except other writer's docs/progress/lead.md + untracked
+  AI-NATIVE-EVALUATION.md. Next: L3 merge, wave-2 full gate (verify/build, DB+Redis integration tests, python? no),
+  then L4 (UI + composer + platform panel + delete old tenant LLM surface), then W1–W6 live walks + closure.
