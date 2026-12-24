@@ -55,11 +55,12 @@ The existing tenant default-change migration remains the only way to change a co
   `not_found` (from L85). `tenantSettings.get` returns those defaults when no row exists and does not
   create a row.
 - **Demo-seed directory gap.** `init:zitadel` creates the ZITADEL demo org and `seed:demo` seeds the
-  demo tenant's documents, but neither writes `tenant_directory`; only
-  `scripts/init/platform-accounts.ts` ensures the platform org's row. A fresh reset + seed
-  therefore leaves `yogastore` out of the platform console. `Backfill existing` cannot add it — it
-  only provisions directory rows that already exist. The demo fixture bootstrap must own this row
-  (via its seed, or via the platform provisioning path in Q11).
+  demo tenant's documents and sets its tenant-settings slug. That slug write delegates to the
+  site-domain service, but `syncDirectory` deliberately returns when the org has no directory row, so
+  it never creates one. Only `scripts/init/platform-accounts.ts` ensures the platform org's row. A
+  fresh reset + seed therefore leaves `yogastore` out of the platform console. `Backfill existing`
+  cannot add it — it only provisions directory rows that already exist. The demo fixture owner should
+  own this row; Q11 compares `seed:demo` ownership with the larger platform-provisioning path.
 - Admin panels are platform-owned `admin_panel` documents with flat label props; the account panel
   has an `AccountAdminForm`, and the admin shell has its own product-owned labels. There is no
   admin-UI locale preference and no label-pack mechanism.
@@ -117,7 +118,7 @@ The existing tenant default-change migration remains the only way to change a co
 | D8 | **Admin labels are localized by platform-owned, seeded label packs** keyed by panel/route/shell location + flat prop name. The pack is applied when the admin manifest/shell is resolved; components still receive flat strings. | Translation data is not TSX. It does not overwrite operator-edited base panel specs, and it keeps components catalogue-driven. |
 | D9 | **Admin-UI language options are surface-specific.** A tenant admin sees that tenant's enabled site languages that have a pack. A platform operator sees **all seeded admin packs**, independent of any tenant's enabled site languages and of the platform org's public-site locales. The selector is shown when more than one eligible language exists. | Matches "once they enable more languages"; the platform console has no single tenant context and should not be gated by tenant data. |
 | D10 | **Default changes after onboarding go through the existing preview/confirm migration.** The onboarding action may initialize only when the site is pending; on an already-configured tenant it cannot replace the default outside Languages. | One authority for changes; no bypass through onboarding. |
-| D11 | **Pre-production reset/seed policy: no backfill.** The developer database is disposable; the fixture bootstrap must write explicit site defaults and ensure the demo tenant's directory row (seed upsert or Q11's platform provisioning path). No legacy-tenant backfill script is added. | The owner rejected backfill at this stage; a complete seed is the source of truth. A production data migration would be a separate future decision. |
+| D11 | **Pre-production reset/seed policy: no backfill.** The developer database is disposable; the fixture bootstrap must write explicit site defaults and ensure the demo tenant's directory row (`seed:demo`-owned upsert or Q11's platform provisioning path). No legacy-tenant backfill script is added. | The owner rejected backfill at this stage; a complete seed is the source of truth. A production data migration would be a separate future decision. |
 | D12 | **No global platform-wide default language setting is added.** The platform operator selects each tenant's initial default in onboarding and can edit it in Languages. | A global default would be a second tenant default and would pull the feature back toward the implicit assumption. |
 | D13 | **The admin label packs are platform data, seeded from JSON.** The owner can seed additional translation JSON after the mechanism lands. Unknown pack keys are rejected at seed time; missing translations fall back to the base source text at render time. | Enables the owner's planned language JSON while catching drift and preserving a usable UI. Base-text fallback is a message-level safety net, not a tenant default. |
 | D14 | **No public site is served without a chosen default.** The public edge returns a setup/unavailable response rather than an English fallback. The exact status/copy is an implementation detail; the invariant is no language fallback. | Enforces the owner's no-fallback requirement. |
@@ -280,10 +281,13 @@ adapters.
   copy.
 - The platform tenant panel's existing create form is removed or redirected to onboarding; no
   duplicate create path without a default.
-- Add the demo tenant's `tenant_directory` row to the init/seed path that owns the demo identity
-  (org id + demo slug, active, provisioning-ready). Today only the platform-org row is ensured by
-  `scripts/init/platform-accounts.ts`; a fresh reset + seed must also show `yogastore` in the
-  platform console. `Backfill existing` must not be used for this.
+- Add the demo tenant's `tenant_directory` row to `seed:demo` ownership (org id + demo slug, active,
+  provisioning-ready). Because seeding profiles are API-only, the contained route is a DB-backed
+  step in the seeding CLI after the API profile; the CLI already owns DB clients for other seed
+  steps. Alternatively, making `site-domain.syncDirectory` create a missing row would make the
+  existing slug write create it, but that changes behavior for every pre-directory org. Do not put
+  this in `scripts/init/platform-accounts.ts`; that mixes platform identity bootstrap with the demo
+  fixture. `Backfill existing` must not be used for this.
 - Seed the demo tenant with an explicit default/locales and site-ready state, or deliberately seed a
   pending tenant for the onboarding test. Do not let a fresh seed depend on the synthesized `en-US`.
 - Add a seed regression test that runs the fresh init/seed sequence and asserts the demo directory
@@ -300,41 +304,45 @@ This repository is pre-production and the developer database is disposable. The 
 this RFC is **recreate + init/seed**, not a data migration. No backfill script is added.
 
 **Expected fresh sequence (minimal fixture path):** migrate/recreate the DB → `init:zitadel` (creates
-the demo org) → the demo/init seed upserts the demo tenant's `tenant_directory` row using the same
-demo org id and slug → `seed:demo` seeds the tenant's documents/settings → the admin-registry seed
+the demo org) → `seed:demo` seeds the tenant's documents/settings and its CLI-owned DB step upserts
+the demo tenant's `tenant_directory` row using the same org id and slug → the admin-registry seed
 adds platform admin panels/routes. The platform console then lists `yogastore`; there is no Backfill
 step. If Q11 instead chooses the platform provisioning path, the tenant creation's directory step
-writes the row automatically and this explicit upsert is removed.
+writes the row automatically and the seed step is removed.
 
 **Why not rely on the platform tenant-creation step alone?** The platform provisioning pipeline is
 the only current code path that creates a tenant *and* writes its directory row automatically.
 The current demo bootstrap does not call it: `init:zitadel` creates the ZITADEL org directly and
 `seed:demo` seeds an already-existing org. Reordering those current seed steps therefore does not
 invoke platform provisioning and does not create the directory row. The choice is either (a) keep
-the fixture bootstrap and have the demo/init seed (or the platform-accounts init helper) explicitly
-upsert the directory row (the minimal pre-production fix), or (b) change the demo bootstrap to create
-the demo tenant through the platform provisioning path so the row is automatic. Option (b) is
-cleaner authority-wise but is a larger change to the demo identity/admin setup; Q11 asks the owner to
-choose.
+the fixture bootstrap and have `seed:demo` explicitly upsert the directory row (the minimal
+pre-production fix), or (b) change the demo bootstrap to create the demo tenant through the platform
+provisioning path so the row is automatic. Option (b) is cleaner authority-wise but is a larger
+change to the demo identity/admin setup; Q11 asks the owner to choose.
 
-**Separate quick-fix candidate:** if we keep `init:zitadel` creating the demo org, the smallest fix
-is an idempotent `ensureDemoDirectoryRow` in `scripts/init/platform-accounts.ts` — the script that
-already ensures the platform org's row and runs after `init:zitadel` — using
-`ZITADEL_DEMO_ORG_ID` and the demo slug. This can ship as a standalone seed/bootstrap fix, with no
-Backfill and no dependency on this RFC. It does **not** address the new admin-language UI seed; that
-is a separate requirement in §7.5/M3/M4.
+**Separate quick-fix candidate:** if we keep `init:zitadel` creating the demo org, have `seed:demo`
+own the row. Seeding profiles are API-only, so the contained implementation is a DB-backed step in
+the seeding CLI after the API profile — the CLI already owns DB clients for other seed steps — using
+`ZITADEL_DEMO_ORG_ID` and the demo slug. It stays one `pnpm seed:demo` command and does not mix
+platform identity bootstrap with demo fixture state. Changing `site-domain.syncDirectory` to create a
+missing row would also make the existing slug write do it, but that broadens behavior for every
+pre-directory org. This can ship as a standalone seed fix, with no Backfill and no dependency on this
+RFC. It does **not** address the new admin-language UI seed; that is a separate requirement in
+§7.5/M3/M4.
 
-1. The fixture bootstrap that creates the demo identity must ensure:
+1. The `seed:demo` path that owns the demo fixture must ensure:
    - the demo tenant's `tenant_directory` row (org id + demo slug, active, provisioning-ready);
    - the demo tenant's explicit default/locales and site-ready state (or a deliberately pending
      tenant for the onboarding test);
    - the admin panels/routes, base labels and any label packs.
 2. **The current seed does not do the first item.** `init:zitadel` creates the ZITADEL demo org and
-   `seed:demo` seeds the tenant's documents; only `scripts/init/platform-accounts.ts` ensures the
-   platform org's directory row. A fresh reset + seed therefore still leaves `yogastore` out of the
-   platform console. `Backfill existing` cannot fix that: it only provisions directory rows that
-   already exist. The demo/init seed must create the row, or Q11's platform provisioning path must
-   create the tenant through its directory step.
+   `seed:demo` seeds the tenant's documents and sets its settings slug; the site-domain
+   `syncDirectory` deliberately returns when the org has no directory row, so the slug write does not
+   create one. Only `scripts/init/platform-accounts.ts` ensures the platform org's directory row. A
+   fresh reset + seed therefore still leaves `yogastore` out of the platform console. `Backfill
+   existing` cannot fix that: it only provisions directory rows that already exist. `seed:demo` must
+   create the row, or Q11's platform provisioning path must create the tenant through its directory
+   step.
    The historical live-walk gap happened because the demo org predated the directory inventory and
    the seed had never been updated for it; the fix is to add the row to the seed sequence, not to
    backfill existing orgs.
@@ -425,7 +433,7 @@ otherwise.
 | Q8 | Do we accept base-source fallback for missing translation keys, or make missing keys a seed failure? | Runtime base-source fallback plus seed validation; not a tenant default. |
 | Q9 | Should the platform operator onboarding collect the first admin invite in the same flow? | Yes, optional email in the onboarding flow; it improves first-login handoff. |
 | Q10 | Should platform operators retain the existing L85 per-tenant Languages edit (add/remove site languages, policy, default), or should only tenant admins edit tenant site languages? | Retain it: L85 grants a privileged, tenant-scoped Languages form; it is not the console language preference. If the intent is that platform operators must not edit tenant languages at all, remove that access as a separate permission change. The console language selector never enables/disables a tenant language either way. |
-| Q11 | Should the demo tenant keep `init:zitadel` plus an init/seed-written directory row, or be created through the platform tenant-creation/provisioning path so the directory row is automatic? | Reordering the current seed steps does not invoke provisioning and will not create the row. For the minimal fixture, add `ensureDemoDirectoryRow` to `scripts/init/platform-accounts.ts` (it runs after `init:zitadel` and already owns the platform row); this can be a separate quick fix with no Backfill. The platform provisioning path is the larger authority-correct alternative. |
+| Q11 | Should the demo tenant keep `init:zitadel` plus a `seed:demo`-owned directory row, or be created through the platform tenant-creation/provisioning path so the directory row is automatic? | Reordering the current seed steps does not invoke provisioning and will not create the row. For the minimal fixture, have `seed:demo` own it (a CLI-owned DB step after the API profile, one command; no Backfill); the slug write's site-domain projection intentionally skips a missing row, so the seed needs an explicit upsert. The platform provisioning path is the larger authority-correct alternative. Do not put the demo row in platform-accounts; that mixes platform identity bootstrap with the demo fixture. |
 
 ## 13. Risks and mitigations
 
