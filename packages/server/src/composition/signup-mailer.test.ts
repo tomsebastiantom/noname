@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NotificationsService } from "../domains/notifications/ports";
-import { createSignupMailer } from "./signup";
+import { createSignupMailer, tenantAdminLoginUrl } from "./signup";
 
 /**
  * The platform mailer shared by signup and the optional first-admin invite.
  *
- * The invite email is best-effort (a down transport must not lose a tenant), carries the tenant login
- * URL with "Forgot password" set-password guidance, and its link is only logged when the explicit
- * development flag is on — never in production.
+ * The invite email is best-effort (a down transport must not lose a tenant), carries the tenant admin
+ * login URL (`/login?redirect=%2Fadmin`) with "Forgot password" set-password guidance, and its link is
+ * only logged when the explicit development flag is on — never in production. The result reports
+ * `queued` (transport accepted), not delivery: the relay can still fail afterwards.
  */
 const ENV_KEYS = [
   "PLATFORM_ORG_ID",
@@ -41,6 +42,12 @@ function notifications(skipped = false) {
 }
 
 describe("createSignupMailer", () => {
+  it("builds the first-admin login URL with the admin dashboard redirect", () => {
+    expect(tenantAdminLoginUrl("https://{slug}.example.test", "yogastore")).toBe(
+      "https://yogastore.example.test/login?redirect=%2Fadmin",
+    );
+  });
+
   it("sends the first-admin invite from the platform org with login URL and set-password guidance", async () => {
     setEnv({ PLATFORM_ORG_ID: "platform-org", ONBOARDING_INVITE_LINK_LOG: undefined });
     const service = notifications();
@@ -50,10 +57,10 @@ describe("createSignupMailer", () => {
     const result = await mailer.sendFirstAdminInvite({
       to: "owner@example.test",
       slug: "yogastore",
-      loginUrl: "https://yogastore.example.test/login",
+      loginUrl: tenantAdminLoginUrl("https://{slug}.example.test", "yogastore"),
     });
 
-    expect(result).toEqual({ delivered: true });
+    expect(result).toEqual({ queued: true });
     expect(service.enqueueEmail).toHaveBeenCalledWith(
       "platform-org",
       expect.objectContaining({ to: "owner@example.test" }),
@@ -63,7 +70,8 @@ describe("createSignupMailer", () => {
       { subject: string; html: string; text: string },
     ];
     expect(message.subject).toContain("yogastore");
-    expect(message.html).toContain("https://yogastore.example.test/login");
+    expect(message.html).toContain("https://yogastore.example.test/login?redirect=%2Fadmin");
+    expect(message.text).toContain("https://yogastore.example.test/login?redirect=%2Fadmin");
     expect(message.html).toMatch(/Forgot password/);
     expect(message.text).toContain("Forgot password");
     // The link is not logged unless the explicit dev flag is on.
@@ -82,12 +90,12 @@ describe("createSignupMailer", () => {
     await mailer.sendFirstAdminInvite({
       to: "owner@example.test",
       slug: "yogastore",
-      loginUrl: "https://yogastore.example.test/login",
+      loginUrl: tenantAdminLoginUrl("https://{slug}.example.test", "yogastore"),
     });
 
     expect(log).toHaveBeenCalledWith("onboarding.invite_link", {
       slug: "yogastore",
-      url: "https://yogastore.example.test/login",
+      url: "https://yogastore.example.test/login?redirect=%2Fadmin",
     });
   });
 
@@ -103,13 +111,13 @@ describe("createSignupMailer", () => {
     await mailer.sendFirstAdminInvite({
       to: "owner@example.test",
       slug: "yogastore",
-      loginUrl: "https://yogastore.example.test/login",
+      loginUrl: tenantAdminLoginUrl("https://{slug}.example.test", "yogastore"),
     });
 
     expect(log).not.toHaveBeenCalledWith("onboarding.invite_link", expect.anything());
   });
 
-  it("reports delivered:false instead of throwing when the transport is unconfigured or skips", async () => {
+  it("reports queued:false instead of throwing when the transport is unconfigured or skips", async () => {
     setEnv({ PLATFORM_ORG_ID: undefined, ONBOARDING_INVITE_LINK_LOG: undefined });
     const log = vi.fn();
     const unconfigured = createSignupMailer(undefined, log);
@@ -117,9 +125,9 @@ describe("createSignupMailer", () => {
       unconfigured.sendFirstAdminInvite({
         to: "owner@example.test",
         slug: "yogastore",
-        loginUrl: "https://yogastore.example.test/login",
+        loginUrl: tenantAdminLoginUrl("https://{slug}.example.test", "yogastore"),
       }),
-    ).resolves.toEqual({ delivered: false });
+    ).resolves.toEqual({ queued: false });
     expect(log).toHaveBeenCalledWith("signup.mail_unconfigured", expect.anything());
 
     setEnv({ PLATFORM_ORG_ID: "platform-org" });
@@ -128,8 +136,8 @@ describe("createSignupMailer", () => {
       skipped.sendFirstAdminInvite({
         to: "owner@example.test",
         slug: "yogastore",
-        loginUrl: "https://yogastore.example.test/login",
+        loginUrl: tenantAdminLoginUrl("https://{slug}.example.test", "yogastore"),
       }),
-    ).resolves.toEqual({ delivered: false });
+    ).resolves.toEqual({ queued: false });
   });
 });

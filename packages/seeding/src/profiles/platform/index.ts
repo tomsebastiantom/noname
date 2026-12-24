@@ -335,7 +335,7 @@ async function runPlatformSeed(context: SeedContext) {
     "  Layout:  home (tenant-owned); admin chrome, login and no_access resolve from @noname/layout-defaults",
   );
   console.log(`  Client:  http://yogastore.localhost:5173`);
-  console.log(`  Login:   http://yogastore.localhost:5173/login`);
+  console.log(`  Login:   http://yogastore.localhost:5173/login?redirect=%2Fadmin`);
   console.log(`  Admin:   http://yogastore.localhost:5173/admin`);
   console.log(`  Content: http://yogastore.localhost:5173/admin/content`);
   console.log(`  IdPs:    http://yogastore.localhost:5173/admin/content/auth_provider`);

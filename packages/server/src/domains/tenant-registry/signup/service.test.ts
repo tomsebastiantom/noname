@@ -178,17 +178,18 @@ function harness(
     mail: {
       async sendVerification(input) {
         sent.push({ to: input.to, url: input.url });
-        return { delivered: true };
+        return { queued: true };
       },
       async sendAlreadyRegistered(input) {
         sent.push({ to: input.to, loginUrl: input.loginUrl });
-        return { delivered: true };
+        return { queued: true };
       },
     },
     provisioning,
     urls: {
       verifyUrl: (token) => `https://platform.example.test/signup?token=${token}`,
-      loginUrl: (slug) => `https://${slug}.example.test/login`,
+      // The first admin signs in and lands on the dashboard, not the storefront.
+      loginUrl: (slug) => `https://${slug}.example.test/login?redirect=%2Fadmin`,
     },
     slugTakenByTenant: async (slug) => tenantSlugs.has(slug),
     hash: (value) => `h:${value}`,
@@ -249,7 +250,7 @@ describe("signup request", () => {
       address: "203.0.113.5",
     });
     expect(existing).toEqual({ status: "pending_email" });
-    expect(h.sent.at(-1)?.loginUrl).toBe("https://my-site.example.test/login");
+    expect(h.sent.at(-1)?.loginUrl).toBe("https://my-site.example.test/login?redirect=%2Fadmin");
   });
 
   it("rejects an invalid email and an invalid slug with their own codes", async () => {
@@ -485,7 +486,7 @@ describe("signup verification", () => {
     expect(verified).toMatchObject({
       status: "provisioning",
       slug: "acme",
-      loginUrl: "https://acme.example.test/login",
+      loginUrl: "https://acme.example.test/login?redirect=%2Fadmin",
     });
     // The email is normalized before it becomes an identity, or the owner account and the signup disagree.
     expect(h.provisioning.invite).toHaveBeenCalledWith("org-signup-1", "owner@b.test");
@@ -581,7 +582,7 @@ describe("signup status and retry", () => {
     h.provisioning.get = vi.fn(async () => ({ state: "ready" as const, steps: {} }));
     const ready = await h.service.status({ statusToken: verified.statusToken });
     expect(ready.status).toBe("ready");
-    expect(ready.loginUrl).toBe("https://acme.example.test/login");
+    expect(ready.loginUrl).toBe("https://acme.example.test/login?redirect=%2Fadmin");
     expect([...h.store.rows.values()].find((row) => row.id === "signup-1")?.status).toBe("ready");
   });
 

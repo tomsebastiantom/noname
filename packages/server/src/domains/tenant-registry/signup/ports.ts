@@ -150,17 +150,14 @@ export type SignupLimits = {
  * The two emails this flow sends.
  *
  * A port, not a call into the comms domain: signup owns *when* a message must go and what it must contain, while
- * the mail transport (Resend/SES/SMTP through `notifications`) is composition's business. `delivered: false` is
- * accepted rather than fatal — an unreachable mail transport must not turn a recorded signup into a 500, and the
- * response is the same either way (it must not reveal anything).
+ * the mail transport (Resend/SES/SMTP through `notifications`) is composition's business. `queued: false` is
+ * accepted rather than fatal — a mail transport that cannot enqueue must not turn a recorded signup into a 500,
+ * and the response is the same either way (it must not reveal anything). `queued: true` means the transport
+ * accepted the message for delivery; the relay can still fail afterwards (no comms credentials in dev).
  */
 export type SignupMailPort = {
-  sendVerification(input: {
-    to: string;
-    slug: string;
-    url: string;
-  }): Promise<{ delivered: boolean }>;
-  sendAlreadyRegistered(input: { to: string; loginUrl: string }): Promise<{ delivered: boolean }>;
+  sendVerification(input: { to: string; slug: string; url: string }): Promise<{ queued: boolean }>;
+  sendAlreadyRegistered(input: { to: string; loginUrl: string }): Promise<{ queued: boolean }>;
 };
 
 /**
@@ -211,6 +208,6 @@ export type ProvisioningProgress = {
 export type SignupUrls = {
   /** The link in the verification email: the client's signup page with `?token=`. */
   verifyUrl(token: string): string;
-  /** The tenant's own sign-in URL, once the slug is its hostname. */
+  /** The tenant's own admin sign-in URL (`{storeOrigin}/login?redirect=%2Fadmin`), once the slug is its hostname. */
   loginUrl(slug: string): string;
 };

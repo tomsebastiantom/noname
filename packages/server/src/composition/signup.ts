@@ -74,17 +74,15 @@ export function storeOriginTemplate(env: NodeJS.ProcessEnv = process.env): strin
  *
  * The platform org is the sender because a signup has no tenant yet, and `enqueueEmail` is the transactional path
  * (a verification link is not marketing: it needs no consent ledger and no unsubscribe header). Every failure is
- * reported as `delivered: false` and logged by the caller — a mail transport that is down must not turn a recorded
- * signup into a 500, and the response must not change either way.
+ * reported as `queued: false` and logged by the caller — a mail transport that cannot enqueue must not turn a
+ * recorded signup into a 500, and the response must not change either way. `queued: true` means the transport
+ * accepted the message for delivery; the relay can still fail afterwards (e.g. no comms credentials for the
+ * sender org in dev), so this is not a delivery receipt.
  */
 export type PlatformMailer = {
   configured: boolean;
-  sendVerification(input: {
-    to: string;
-    slug: string;
-    url: string;
-  }): Promise<{ delivered: boolean }>;
-  sendAlreadyRegistered(input: { to: string; loginUrl: string }): Promise<{ delivered: boolean }>;
+  sendVerification(input: { to: string; slug: string; url: string }): Promise<{ queued: boolean }>;
+  sendAlreadyRegistered(input: { to: string; loginUrl: string }): Promise<{ queued: boolean }>;
   /**
    * The optional first-admin invite for a platform-created tenant (D18): the tenant login URL plus
    * "set your password" guidance. The invited human has no password yet (provisioning creates the
@@ -94,8 +92,16 @@ export type PlatformMailer = {
     to: string;
     slug: string;
     loginUrl: string;
-  }): Promise<{ delivered: boolean }>;
+  }): Promise<{ queued: boolean }>;
 };
+
+/**
+ * The tenant's sign-in URL for its first admin: after login, land on the admin dashboard rather than
+ * the storefront. `LoginForm` reads `?redirect=` (safe same-origin paths) and navigates there.
+ */
+export function tenantAdminLoginUrl(originTemplate: string, slug: string): string {
+  return `${originTemplate.replaceAll("{slug}", slug)}/login?redirect=%2Fadmin`;
+}
 
 export function createSignupMailer(
   notifications: NotificationsService | undefined,
@@ -127,36 +133,36 @@ export function createSignupMailer(
       if (logLink && process.env.NODE_ENV !== "production") {
         log("signup.verification_link", { url });
       }
-      const delivered = await send(
+      const queued = await send(
         to,
         "Verify your email to finish setting up your site",
         `<p>Confirm this address to finish setting up your site.</p><p><a href="${escapeHtml(url)}">Finish setting up</a></p><p>This link expires in 24 hours and can be used once.</p>`,
         `Confirm this address to finish setting up your site: ${url}\n\nThis link expires in 24 hours and can be used once.`,
       );
-      return { delivered };
+      return { queued };
     },
 
     async sendAlreadyRegistered({ to, loginUrl }) {
-      const delivered = await send(
+      const queued = await send(
         to,
         "You already have a site",
         `<p>This email already has a site. <a href="${escapeHtml(loginUrl)}">Sign in</a> to manage it.</p>`,
         `This email already has a site. Sign in to manage it: ${loginUrl}`,
       );
-      return { delivered };
+      return { queued };
     },
 
     async sendFirstAdminInvite({ to, slug, loginUrl }) {
       if (logInviteLink) {
         log("onboarding.invite_link", { slug, url: loginUrl });
       }
-      const delivered = await send(
+      const queued = await send(
         to,
         `You're invited to manage ${slug}`,
         `<p>An admin account has been created for you on <strong>${escapeHtml(slug)}</strong>.</p><p><a href="${escapeHtml(loginUrl)}">Sign in to your admin dashboard</a>. If you do not have a password yet, use “Forgot password” on the sign-in page to set one.</p>`,
         `An admin account has been created for you on ${slug}.\n\nSign in to your admin dashboard: ${loginUrl}\n\nIf you do not have a password yet, use "Forgot password" on the sign-in page to set one.`,
       );
-      return { delivered };
+      return { queued };
     },
   };
 }
@@ -285,7 +291,8 @@ export function mountSignupSurface(
     },
     urls: {
       verifyUrl: (token) => `${base}/signup?token=${encodeURIComponent(token)}`,
-      loginUrl: (slug) => `${originTemplate.replaceAll("{slug}", slug)}/login`,
+      // First admin signs in and lands on the dashboard, not the storefront.
+      loginUrl: (slug) => tenantAdminLoginUrl(originTemplate, slug),
     },
     slugTakenByTenant: async (slug) => (await options.findBySlug(slug)) !== null,
     // Hashed here and in the limiter: the domain never sees a raw address or token in its stored rows.

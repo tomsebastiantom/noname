@@ -71,10 +71,13 @@ const input = {
 
 /** A working site-locale initializer for runs that should reach ready. */
 function localeInitializer(defaultLocale: string | null = "en-US") {
-  return vi.fn(async (_orgId: string, requested: string | null) => ({
-    defaultLocale: requested ?? defaultLocale,
-    initialized: requested !== null,
-  }));
+  return vi.fn(
+    async (_orgId: string, input: { defaultLocale: string | null; slug: string | null }) => ({
+      defaultLocale: input.defaultLocale ?? defaultLocale,
+      initialized: input.defaultLocale !== null,
+      slug: input.slug,
+    }),
+  );
 }
 
 describe("tenant provisioning", () => {
@@ -133,9 +136,12 @@ describe("tenant provisioning", () => {
     expect(done.steps.directory?.status).toBe("done");
     expect(done.steps.site_locale).toMatchObject({
       status: "done",
-      detail: { defaultLocale: "en-US", initialized: true },
+      detail: { defaultLocale: "en-US", initialized: true, slug: "acme" },
     });
-    expect(initializer).toHaveBeenCalledWith("org-new", "en-US");
+    expect(initializer).toHaveBeenCalledWith("org-new", {
+      defaultLocale: "en-US",
+      slug: "acme",
+    });
     expect(done.finishedAt).toBeInstanceOf(Date);
   });
 
@@ -454,10 +460,16 @@ describe("explicit site default in provisioning", () => {
       order.push("layouts");
       return { created: ["home"], present: [], conflicts: [], missing: [], productDocs: [] };
     });
-    const initializer = vi.fn(async (_orgId: string, defaultLocale: string | null) => {
-      order.push(`site_locale:${defaultLocale}`);
-      return { defaultLocale: defaultLocale ?? "en-US", initialized: true };
-    });
+    const initializer = vi.fn(
+      async (_orgId: string, input: { defaultLocale: string | null; slug: string | null }) => {
+        order.push(`site_locale:${input.defaultLocale}:${input.slug}`);
+        return {
+          defaultLocale: input.defaultLocale ?? "en-US",
+          initialized: true,
+          slug: input.slug,
+        };
+      },
+    );
     const service = createTenantProvisioningService(
       store,
       directory,
@@ -474,13 +486,13 @@ describe("explicit site default in provisioning", () => {
     expect(order).toEqual([
       "directory:in_progress",
       "layouts",
-      "site_locale:fr-CA",
+      "site_locale:fr-CA:acme",
       "directory:ready",
     ]);
     expect(done.state).toBe("ready");
     expect(done.steps.site_locale).toMatchObject({
       status: "done",
-      detail: { defaultLocale: "fr-CA", initialized: true },
+      detail: { defaultLocale: "fr-CA", initialized: true, slug: "acme" },
     });
   });
 
@@ -492,11 +504,17 @@ describe("explicit site default in provisioning", () => {
       setStatus: vi.fn(async () => {}),
     };
     let attempts = 0;
-    const initializer = vi.fn(async (_orgId: string, defaultLocale: string | null) => {
-      attempts += 1;
-      if (attempts === 1) throw new Error("settings store unavailable");
-      return { defaultLocale: defaultLocale ?? "en-US", initialized: attempts === 2 };
-    });
+    const initializer = vi.fn(
+      async (_orgId: string, input: { defaultLocale: string | null; slug: string | null }) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("settings store unavailable");
+        return {
+          defaultLocale: input.defaultLocale ?? "en-US",
+          initialized: attempts === 2,
+          slug: input.slug,
+        };
+      },
+    );
     const service = createTenantProvisioningService(
       store,
       directory,
@@ -535,12 +553,14 @@ describe("explicit site default in provisioning", () => {
   it("fails closed for a legacy record with no stored default unless an explicit default already exists", async () => {
     const store = memoryStore();
     const directory = { upsert: vi.fn(async () => {}) };
-    const initializer = vi.fn(async (_orgId: string, defaultLocale: string | null) => {
-      if (defaultLocale === null) {
-        throw new Error("no stored site default and none configured");
-      }
-      return { defaultLocale, initialized: true };
-    });
+    const initializer = vi.fn(
+      async (_orgId: string, input: { defaultLocale: string | null; slug: string | null }) => {
+        if (input.defaultLocale === null) {
+          throw new Error("no stored site default and none configured");
+        }
+        return { defaultLocale: input.defaultLocale, initialized: true, slug: input.slug };
+      },
+    );
     const service = createTenantProvisioningService(
       store,
       directory,

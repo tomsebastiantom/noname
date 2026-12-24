@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDatabase, type Database } from "../../../drizzle";
+import { createPostgresDocumentStorage } from "../../documents/adapters/postgres";
+import { createSiteLocaleSettingsService } from "../../documents/services/locale-settings.service";
+import { createTenantSettingsService } from "../../documents/services/tenant-settings.service";
 import { createTenantDirectoryPostgresStore } from "../../tenant-registry/adapters/postgres";
 import { createTenantProvisioningStore } from "../provisioning/adapters/postgres";
 import { createTenantProvisioningService } from "../provisioning/service";
+import { createSiteLocaleInitializer } from "../provisioning/site-locale";
 import { createSignupPostgresStore, createSignupRateLimiter } from "./adapters/postgres";
 import { createSignupService } from "./service";
 
@@ -22,8 +26,10 @@ import { createSignupService } from "./service";
  *     erasing the other — the defect this replaced was read-modify-write over a snapshot.
  *
  * It also runs the **existing** provisioning pipeline behind the signup — the same `createTenantProvisioningService`
- * the operator route uses, driven with a stub `ProvisionerPort` in place of ZITADEL (an external IdP is not
- * something a lane may call) — and ends at the state the UI polls for: `ready`, with a ready directory row.
+ * and `createSiteLocaleInitializer` the operator route uses, driven with a stub `ProvisionerPort` in place of
+ * ZITADEL (an external IdP is not something a lane may call) — and ends at the state the UI polls for: `ready`,
+ * with a ready directory row, `tenant_settings.slug` + explicit default written, and `resolveStoreSlug` resolving
+ * the slug to the new org (the walk defect: settings had `slug: null`, so the tenant was unreachable).
  *
  * The layout materializer is stubbed here (it is the documents domain's; `documents/services/layout-defaults.test.ts`
  * owns its creation). What this file asserts is the *step outcome*: `layouts: done`, and a `ready` directory row —
@@ -60,11 +66,15 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
     for (const orgId of orgIds) {
       await db.execute(`delete from tenant_provisioning where org_id = '${orgId}'`);
       await db.execute(`delete from tenant_directory where org_id = '${orgId}'`);
+      await db.execute(`delete from documents where org_id = '${orgId}'`);
     }
   });
 
   /** A complete provisioning stack with the IdP replaced by a stub; nothing leaves the process. */
   function provisioningStack() {
+    const documentStorage = createPostgresDocumentStorage(db);
+    const tenantSettings = createTenantSettingsService(documentStorage);
+    const siteLocales = createSiteLocaleSettingsService(documentStorage, tenantSettings);
     const provisioner = {
       ensureOrg: vi.fn(async (name: string) => {
         const orgId = `org-${name}`;
@@ -99,14 +109,11 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       undefined,
       // Stubbed on purpose (see the file comment): the documents domain owns materializing `home`.
       async () => ({ created: ["home"], present: [], conflicts: [], missing: [], productDocs: [] }),
-      // Stubbed like the layout materializer: the documents service owns writing the settings row;
-      // this proves the run calls it with the carried default and never reaches ready without one.
-      async (_orgId: string, defaultLocale: string | null) => {
-        if (!defaultLocale) throw new Error("no stored site default");
-        return { defaultLocale, initialized: true };
-      },
+      // The real site-init adapter over the real locale service: writes the slug + explicit default in
+      // one settings upsert (or fails the run), so the final org is resolvable and servable.
+      createSiteLocaleInitializer(siteLocales),
     );
-    return { provisioning: service, provisioner, enqueued };
+    return { provisioning: service, provisioner, enqueued, tenantSettings };
   }
 
   function signupService(stack: ReturnType<typeof provisioningStack>, now: () => Date) {
@@ -117,10 +124,10 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       mail: {
         async sendVerification(input) {
           sent.push({ to: input.to, url: input.url });
-          return { delivered: true };
+          return { queued: true };
         },
         async sendAlreadyRegistered() {
-          return { delivered: true };
+          return { queued: true };
         },
       },
       provisioning: {
@@ -152,7 +159,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       },
       urls: {
         verifyUrl: (token) => `https://platform.example.test/signup?token=${token}`,
-        loginUrl: (value) => `https://${value}.example.test/login`,
+        loginUrl: (value) => `https://${value}.example.test/login?redirect=%2Fadmin`,
       },
       slugTakenByTenant: async (value) => (await directory.findBySlug(value)) !== null,
       newId: () => `signup-${RUN}-${randomUUID().slice(0, 6)}`,
@@ -323,7 +330,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
 
     const verified = await service.verify({ token, address: "198.51.100.7" });
     expect(verified.status).toBe("provisioning");
-    expect(verified.loginUrl).toBe(`https://${slug}.example.test/login`);
+    expect(verified.loginUrl).toBe(`https://${slug}.example.test/login?redirect=%2Fadmin`);
     // The queue owns the run: the request recorded intent and handed it over.
     expect(stack.enqueued).toHaveLength(1);
     expect(stack.provisioner.ensureHumanAdmin).toHaveBeenCalledWith({
@@ -339,11 +346,22 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
     expect(record.defaultLocale).toBe("fr-CA");
     expect(record.steps.site_locale).toMatchObject({
       status: "done",
-      detail: { defaultLocale: "fr-CA" },
+      detail: { defaultLocale: "fr-CA", slug, initialized: true },
+    });
+    // The site-init step wrote the public identity and default in the same settings row: the tenant
+    // is resolvable by hostname (the walk defect was `tenant_settings.slug = null`) and servable.
+    expect(await stack.tenantSettings.resolveStoreSlug(slug)).toBe(`org-${slug}`);
+    const saved = await stack.tenantSettings.getFresh?.(`org-${slug}`);
+    expect(saved).toMatchObject({
+      slug,
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
     });
 
     const status = await service.status({ statusToken: verified.statusToken });
     expect(status.status).toBe("ready");
+    expect(status.loginUrl).toBe(`https://${slug}.example.test/login?redirect=%2Fadmin`);
     expect(status.failure).toBeNull();
     expect(status.steps).toEqual([
       { name: "directory", status: "done" },
@@ -381,5 +399,15 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
     const afterRetry = await provisioningStore.get(`org-${slug}`);
     expect(afterRetry?.steps.invite?.status).toBe("done");
     expect(afterRetry?.state).toBe("ready");
+    // Retry is idempotent for site-init: the configured default and stored slug are never overwritten.
+    expect(afterRetry?.steps.site_locale).toMatchObject({
+      status: "done",
+      detail: { defaultLocale: "fr-CA", slug, initialized: false },
+    });
+    expect(await stack.tenantSettings.resolveStoreSlug(slug)).toBe(`org-${slug}`);
+    expect(await stack.tenantSettings.getFresh?.(`org-${slug}`)).toMatchObject({
+      slug,
+      defaultLocale: "fr-CA",
+    });
   });
 });

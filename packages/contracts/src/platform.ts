@@ -108,13 +108,19 @@ export const platformTenantCreateRequestSchema = z
  *
  * `status` is `failed` when the account could not be ensured; the tenant is already created and the
  * failure is reported without losing it. `userId` is the invited human's IdP id when known;
- * `emailDelivered` reports the best-effort notifications delivery (absent when no mail was attempted).
+ * `emailQueued` reports whether this call **enqueued** the invite email for delivery:
+ *
+ * - `true`: the mail transport accepted the message for delivery (queued — **not** proof it was delivered;
+ *   the relay can still fail, e.g. no comms credentials configured for the sender org);
+ * - `false`: no mail was queued (no mailer/platform transport configured, or enqueue failed);
+ * - absent: no mail was attempted on this call — `status: "failed"` (the account was not ensured), or an
+ *   idempotent create replay whose already-done invite was reported without resending.
  */
 export const platformInviteResultSchema = z.object({
   email: z.string(),
   status: z.enum(["invited", "failed"]),
   userId: z.string().optional(),
-  emailDelivered: z.boolean().optional(),
+  emailQueued: z.boolean().optional(),
 });
 
 /**

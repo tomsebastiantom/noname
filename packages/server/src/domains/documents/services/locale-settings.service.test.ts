@@ -19,6 +19,7 @@ function route(
 
 function harness(
   initial: {
+    slug?: string | null;
     locales?: string[];
     defaultLocale?: string | null;
     missingLocalePolicy?: "redirect" | "not_found";
@@ -29,7 +30,7 @@ function harness(
   let stored = {
     id: "settings-1",
     orgId: ORG,
-    slug: null,
+    slug: "slug" in initial ? (initial.slug ?? null) : null,
     locales: initial.locales ?? ["en-US", "fr-CA"],
     defaultLocale: "defaultLocale" in initial ? (initial.defaultLocale ?? null) : "en-US",
     missingLocalePolicy: initial.missingLocalePolicy ?? "not_found",
@@ -72,6 +73,9 @@ function harness(
     },
     setDefaultLocale: (defaultLocale: string | null) => {
       stored = { ...stored, defaultLocale };
+    },
+    setSlug: (slug: string | null) => {
+      stored = { ...stored, slug };
     },
   };
 }
@@ -241,6 +245,151 @@ describe("site locale settings", () => {
       missingLocalePolicy: "not_found",
     });
     expect(overridden.missingLocalePolicy).toBe("not_found");
+  });
+
+  it("writes the public slug with the explicit default in one upsert when the settings have no slug", async () => {
+    const h = harness({ slug: null, locales: [], defaultLocale: null });
+
+    const result = await h.locales.initialize(ORG, { defaultLocale: "fr-ca", slug: "yogastore" });
+
+    expect(result).toMatchObject({ initialized: true, slug: "yogastore" });
+    expect(result.settings).toMatchObject({ locales: ["fr-CA"], defaultLocale: "fr-CA" });
+    // One write: the slug and the explicit default land in the same settings upsert.
+    expect(h.lastUpsert()).toEqual({
+      slug: "yogastore",
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+  });
+
+  it("never overwrites an existing slug or configured default on initialize (idempotent retry)", async () => {
+    const h = harness({ slug: "existing-site", locales: [], defaultLocale: null });
+
+    const first = await h.locales.initialize(ORG, {
+      defaultLocale: "fr-CA",
+      slug: "new-slug",
+    });
+    expect(first).toMatchObject({ initialized: true, slug: "existing-site" });
+    expect(h.lastUpsert()).toEqual({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+    expect(h.lastUpsert()).not.toHaveProperty("slug");
+
+    // Second run (provisioning retry) with another default/slug: nothing is rewritten.
+    const second = await h.locales.initialize(ORG, { defaultLocale: "de-DE", slug: "other-slug" });
+    expect(second).toMatchObject({ initialized: false, slug: "existing-site" });
+    expect(second.settings.defaultLocale).toBe("fr-CA");
+    expect(h.lastUpsert()).toEqual({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+  });
+
+  it("heals a missing slug on a configured tenant through initialize, touching only the slug", async () => {
+    const h = harness({
+      slug: null,
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "redirect",
+    });
+
+    const healed = await h.locales.initialize(ORG, { defaultLocale: "fr-CA", slug: "yogastore" });
+
+    expect(healed).toMatchObject({ initialized: false, slug: "yogastore" });
+    expect(healed.settings).toMatchObject({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "redirect",
+    });
+    // The configured default/locales/policy are not echoed or changed; only the missing slug is written.
+    expect(h.lastUpsert()).toEqual({ slug: "yogastore" });
+  });
+
+  it("writes a missing slug during initial-set through update, and never overwrites an existing one", async () => {
+    const fresh = harness({ slug: null, locales: [], defaultLocale: null });
+    await fresh.locales.update(ORG, {
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      slug: "yogastore",
+    });
+    expect(fresh.lastUpsert()).toEqual({
+      slug: "yogastore",
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+
+    const existing = harness({ slug: "existing-site", locales: [], defaultLocale: null });
+    // A stored slug is never renamed here: a different value is refused (the site-domain endpoint owns
+    // renames), so the initial-set write lands without touching the slug.
+    await expect(
+      existing.locales.update(ORG, {
+        locales: ["en-US"],
+        defaultLocale: "en-US",
+        slug: "different-site",
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "slug" } });
+    expect(existing.lastUpsert()).toBeNull();
+
+    // Re-sending the stored slug is idempotent and initializes the default.
+    await existing.locales.update(ORG, {
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+      slug: "existing-site",
+    });
+    expect(existing.lastUpsert()).toEqual({
+      locales: ["en-US"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
+    });
+    expect(existing.lastUpsert()).not.toHaveProperty("slug");
+  });
+
+  it("refuses a slug change through update when a slug is already stored, and accepts re-sending it", async () => {
+    const h = harness({ slug: "existing-site" });
+
+    await expect(
+      h.locales.update(ORG, { locales: ["en-US", "fr-CA"], slug: "other-site" }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "slug" } });
+    expect(h.lastUpsert()).toBeNull();
+
+    const same = await h.locales.update(ORG, {
+      locales: ["en-US", "fr-CA"],
+      slug: "existing-site",
+    });
+    expect(same.defaultLocale).toBe("en-US");
+    expect(h.lastUpsert()).toEqual({
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
+    });
+  });
+
+  it("heals a missing slug on a configured tenant through update in the same locale upsert", async () => {
+    const h = harness({ slug: null, locales: ["en-US"], defaultLocale: "en-US" });
+
+    await h.locales.update(ORG, { locales: ["en-US", "fr-CA"], slug: "yogastore" });
+
+    expect(h.lastUpsert()).toEqual({
+      slug: "yogastore",
+      locales: ["en-US", "fr-CA"],
+      defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
+    });
+  });
+
+  it("validates the slug like the settings write (shape, reserved labels, operator-console slug)", async () => {
+    for (const bad of ["Bad Slug", "", "admin", "www", "platform"]) {
+      const h = harness({ slug: null, locales: [], defaultLocale: null });
+      await expect(
+        h.locales.initialize(ORG, { defaultLocale: "en-US", slug: bad }),
+      ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "slug" } });
+      expect(h.lastUpsert()).toBeNull();
+    }
   });
 
   it("refuses a default change through update and keeps the guided migration as the only path", async () => {

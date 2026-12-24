@@ -1,20 +1,23 @@
-import { createSignupMailer, storeOriginTemplate } from "../composition/signup";
+import {
+  createSignupMailer,
+  storeOriginTemplate,
+  tenantAdminLoginUrl,
+} from "../composition/signup";
 import type { createPlatformAccessDomain } from "../domains/auth/platform-access";
 import { CREDENTIAL_ACTIONS } from "../domains/auth/platform-access/actions";
 import type { EvidenceService } from "../domains/evidence/ports";
 import type { NotificationsService } from "../domains/notifications/ports";
 import type { TenantDirectoryStore } from "../domains/tenant-registry/ports";
-import { createTenantProvisioningDomain } from "../domains/tenant-registry/provisioning";
+import {
+  createSiteLocaleInitializer,
+  createTenantProvisioningDomain,
+} from "../domains/tenant-registry/provisioning";
 import { createTenantProvisioningStore } from "../domains/tenant-registry/provisioning/adapters/postgres";
 import { createZitadelProvisioner } from "../domains/tenant-registry/provisioning/adapters/zitadel";
 import type { ProvisioningInviteMailer } from "../domains/tenant-registry/provisioning/ports";
 import type { Database } from "../drizzle";
 import type { SiteLocaleSettingsService } from "../kernel/documents/ports";
-import {
-  ContractError,
-  NotFoundError,
-  ServiceUnavailableError,
-} from "../kernel/errors/domain-error";
+import { NotFoundError } from "../kernel/errors/domain-error";
 
 type ProvisioningDeps = Parameters<typeof createTenantProvisioningDomain>[0];
 
@@ -25,9 +28,10 @@ type ProvisioningDeps = Parameters<typeof createTenantProvisioningDomain>[0];
  * the platform-access domain, which owns the credential rows. Extracted from `bootstrap.ts` (SRV-C-01).
  *
  * The explicit site default is written through the same `SiteLocaleSettingsService.initialize` the seed and
- * platform repair use: the run never reaches `ready` without one, and a retry never overwrites a configured
- * default. The optional first-admin invite email rides the existing signup mailer (platform org sender, tenant
- * login URL, "set your password" guidance) and is best-effort: a down transport reports `emailDelivered: false`
+ * platform repair use, together with the tenant's public slug in the same settings upsert: the run never reaches
+ * `ready` without either, and a retry never overwrites a configured default or an existing slug. The optional
+ * first-admin invite email rides the existing signup mailer (platform org sender, tenant admin login URL,
+ * "set your password" guidance) and is best-effort: a transport that cannot enqueue reports `emailQueued: false`
  * without losing the tenant.
  */
 export function createTenantProvisioning(options: {
@@ -47,7 +51,8 @@ export function createTenantProvisioning(options: {
     console.info(`[onboarding] ${event}`, details ?? {});
   });
   const inviteMailer: ProvisioningInviteMailer = {
-    loginUrl: (slug) => `${storeOriginTemplate().replaceAll("{slug}", slug)}/login`,
+    // The first admin lands on the dashboard after signing in: `/login?redirect=%2Fadmin`.
+    loginUrl: (slug) => tenantAdminLoginUrl(storeOriginTemplate(), slug),
     sendFirstAdminInvite: (input) => mailer.sendFirstAdminInvite(input),
   };
 
@@ -58,26 +63,7 @@ export function createTenantProvisioning(options: {
     provisioner: createZitadelProvisioner(),
     // A new org must receive the tenant-owned catalogue keys (`home`) to render a page. Product keys resolve from the shared core.
     ensureLayouts: (orgId) => options.ensureLayouts(orgId),
-    initializeSiteLocale: async (orgId, defaultLocale) => {
-      if (defaultLocale === null) {
-        // Legacy/backfilled record: only an explicit default already stored can make it ready.
-        const current = await options.siteLocales.read(orgId);
-        if (!current.defaultLocale) {
-          throw new ServiceUnavailableError(
-            "the provisioning record has no stored site default and none is configured; initialize the site default before it can become ready",
-          );
-        }
-        return { defaultLocale: current.defaultLocale, initialized: false };
-      }
-      const result = await options.siteLocales.initialize(orgId, { defaultLocale });
-      const settled = result.settings.defaultLocale;
-      if (!settled) {
-        throw new ContractError("site default initialization", [
-          "returned no explicit default locale",
-        ]);
-      }
-      return { defaultLocale: settled, initialized: result.initialized };
-    },
+    initializeSiteLocale: createSiteLocaleInitializer(options.siteLocales),
     inviteMailer,
     audit: async (input) => {
       const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
