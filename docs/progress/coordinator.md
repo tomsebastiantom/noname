@@ -747,11 +747,44 @@ wrangler 8787 + rspack 5173; started by the other writer/session) — do not kil
 auto-reloads API/client. Migration 0024 still to apply at walk time. `noname-lane-L61`/`L63` are now clean but their
 `lane/L85`/`lane/L87` branches have unmerged commits (not reusable); L62 ours.
 
+**L1 review round 2 (2026-12-23 ~18:05):** 3 rechecks on `c631b63f`: Spec PASS WITH FIXES, DDD PASS WITH FIXES
+(no P0/P1), Standards PASS WITH FIXES — P0 model-call SSRF (AI SDK transport followed redirects / no fetch-time
+revalidation), P1 key-scope monthly admission (key-wide spend vs user-narrowed cap), P2s (5 BOMs, composer
+over-blocking, effective-policy flags, alert test, curated-list `[]`, legacy mixed rows, live-runtime→composition,
+createMemoryVault export, docs). Sent to `llm-l1`; fixes `b3869cb0` (43 files, +1279/−186), gates green (typecheck 0,
+biome 2819 files, contracts 0, surface 1707 files, guards 2/4, affected 94 files/900 tests). Worker was interrupted
+mid-rebase once; user restarted the same subagent; rebase completed.
+
+**L1 rebase + merge (2026-12-23 ~19:15):** rebased onto `origin/main` `e9dba20e` (L87 follow-ups) — 1 real conflict
+(`bootstrap.ts` imports: kept `createLlmComposition` + `mountPreviewRoutes`) + auto-merges; also fixed two rebase
+follow-ups: restored lost round-2 `providerScope` line in `gateway.ts` (typecheck TS2741), and fixed **pre-existing
+red `check:surface` on base `e9dba20e`** (`ports-over-120` 20 vs 19 caused by L85 locale routing growing
+`kernel/documents/ports/routes.ts` to 136) by splitting route vocabulary into `routes-types.ts` (budget unchanged).
+Rebased HEAD `2a8cd2b7`; gates: typecheck 0, biome 2847 files 0, contracts 0, surface `1722 files, 19/19`, guards+
+migration 21 tests, affected+L87 112 files/1147 tests. **Merged** `--no-ff` into main: `aa1f6100`
+(`merge(L1): LLM domain kernel, contracts, runtime move and env/mock removal`), pushed; `origin/main=aa1f6100`.
+**L1 per-merge evidence:** migration 0024 applied to dev DB via `pnpm --filter @noname/server db:migrate` →
+verified 8 `llm_*`/policy tables, `agent_tasks.{provider_id,credential_id,funding}`, 25 drizzle migrations; API
+tsx-watch reloaded, `/health` 200 (edge 8787 200). L1 has no user-facing surface — live walk deferred to L2/L4;
+RFC §13 rows 1–6 need L2–L4. Wave gate started in background (`verify`+`build`, logs in
+`.dsh/scratch/2026-12-23-llm-rfc/wave1-*.log`).
+
+**L2 / L3 dispatched (2026-12-23 ~19:20, base `aa1f6100`):**
+- `llm-l2` on `lane/L2` in `C:\Workspace\noname-lane-L62`: tenant `/api/integrations/:orgId/llm/*` + platform
+  `/api/platform/llm/*` routes, `PLATFORM_LLM_MANAGE` + `platform_operator` service role, route tables/contracts,
+  audit, error mapping, tests. No legacy tenant LLM route/UI (L4), no old agent-limit fields (L3).
+- `llm-l3` on `lane/L3` in `C:\Workspace\noname-lane-L64` (new worktree, deps installed): agent run path consumption
+  of `llm` (selection context pinned, task columns, admission/limits/run-tree/limiter, usage writes, workflow-child
+  inheritance, cross-model platform fallback), attribution, and deletion of old limit authority (runtime-policy,
+  spend token/rate, /api/agents/budget policy, contracts/tenant settings old fields, client old-policy slice);
+  keeps `actionsPerRun`/`maxSteps`. No L2-owned / L4-owned files.
+- Worktrees: L62=L2, L64=L3, L61/L63 untouched (other writer's unmerged L85/L87 branches). Merge order L2 → L3 → L4.
+
 ## Resume here
 
-> `llm-l1` fixing review round 1 on `lane/L1` (base `12170d04`). When it returns: verify fixes + gates (incl.
-> `bootstrap-size.test.ts`, `encoding-guard.test.ts`), re-run Standards/Spec/DDD recheck on the new commit, then merge
-> L1 into main (base `e0ec9e38`), run per-merge regression + wave gate (`pnpm verify`, `pnpm -r build`,
-> `pnpm check:surface`), record ledger, push, then dispatch L2 || L3. L1 live walk deferred (no user-facing surface
-> until L2/L4); RFC §13 rows need L2–L4. Worktrees: L62 ours; L2/L3 need one additional worktree (create
-> `noname-lane-L64` only when needed; never touch L61/L63 branches). State `.dsh/runs/2026-12-23-llm-rfc/state.json`.
+> Wave-1 gate job `pwsh-e00fd0a06f144169` running (`verify`+`build`) on main `aa1f6100`; collect and record exit/counts.
+> Wait for `llm-l2` + `llm-l3`; on return: review round 1 for each (Standards+Spec+DDD) pinned to lane heads, fix,
+> recheck, then merge L2 → L3 (resolve `bootstrap.ts`/`contracts/llm.ts` overlap), per-merge regression + live walk,
+> then dispatch L4 (new UI + composer + platform panel + delete old tenant LLM surface) after L2+L3. Live walks need
+> platform credential onboarding via new UI (or explicit dev step); shared stack is running — do not kill it. State
+> `.dsh/runs/2026-12-23-llm-rfc/state.json`. Deletion checklist: LLM-DOMAIN-BOUNDARY-ANALYSIS.md §6(c).
