@@ -447,7 +447,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
                         {fillTemplate(props.credentialOptionTemplate, {
                           provider: choice.providerName,
                           label: choice.label,
-                          funding: props.fundingLabels[choice.funding] ?? choice.funding,
+                          funding: props.fundingLabels?.[choice.funding] ?? choice.funding,
                           last4: choice.last4 ?? "",
                           remaining:
                             choice.remainingMonthlyTokens == null

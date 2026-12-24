@@ -1141,7 +1141,9 @@ export const adminComponentSchemas = {
       modelDefaultSuffixLabel: z.string(),
       credentialLabel: z.string(),
       credentialOptionTemplate: z.string(),
-      fundingLabels: z.record(z.string(), z.string()),
+      // Optional so a published composer panel seeded before the BYOK funding disclosure stays valid
+      // (the component falls back to the wire value until the panel is re-seeded/republished).
+      fundingLabels: z.record(z.string(), z.string()).optional(),
       credentialRemainingUnlimitedLabel: z.string(),
       eligibilityErrorLabel: z.string(),
       eligibilityBlockedTemplate: z.string(),
