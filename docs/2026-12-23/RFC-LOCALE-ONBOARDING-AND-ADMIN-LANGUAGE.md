@@ -298,6 +298,16 @@ demo/init seed upserts the demo tenant's `tenant_directory` row using the same d
 → `seed:demo` seeds the tenant's documents/settings → the admin-registry seed adds platform admin
 panels/routes. The platform console then lists `yogastore`; there is no Backfill step.
 
+**Why not rely on the platform tenant-creation step alone?** The platform provisioning pipeline is
+the only current code path that creates a tenant *and* writes its directory row automatically.
+The current demo bootstrap does not call it: `init:zitadel` creates the ZITADEL org directly and
+`seed:demo` seeds an already-existing org. Reordering those current seed steps therefore does not
+invoke platform provisioning and does not create the directory row. The choice is either (a) keep
+the fixture bootstrap and have the demo/init seed explicitly upsert the directory row (the minimal
+pre-production fix), or (b) change the demo bootstrap to create the demo tenant through the platform
+provisioning path so the row is automatic. Option (b) is cleaner authority-wise but is a larger
+change to the demo identity/admin setup; Q11 asks the owner to choose.
+
 1. The init/seed path that creates the demo identity must write:
    - the demo tenant's `tenant_directory` row (org id + demo slug, active, provisioning-ready);
    - the demo tenant's explicit default/locales and site-ready state (or a deliberately pending
@@ -398,6 +408,7 @@ otherwise.
 | Q8 | Do we accept base-source fallback for missing translation keys, or make missing keys a seed failure? | Runtime base-source fallback plus seed validation; not a tenant default. |
 | Q9 | Should the platform operator onboarding collect the first admin invite in the same flow? | Yes, optional email in the onboarding flow; it improves first-login handoff. |
 | Q10 | Should platform operators retain the existing L85 per-tenant Languages edit (add/remove site languages, policy, default), or should only tenant admins edit tenant site languages? | Retain it: L85 grants a privileged, tenant-scoped Languages form; it is not the console language preference. If the intent is that platform operators must not edit tenant languages at all, remove that access as a separate permission change. The console language selector never enables/disables a tenant language either way. |
+| Q11 | Should the demo tenant keep the current `init:zitadel` org + seed-written directory row, or be created through the platform tenant-creation/provisioning path so the directory row is automatic? | Reordering the current seed steps does not invoke provisioning and will not create the row. Prefer the platform provisioning path if the demo bootstrap can be adapted cleanly; otherwise keep the minimal seed upsert for the pre-production fixture. The platform provisioning pipeline is the only current path that writes both tenant and directory. |
 
 ## 13. Risks and mitigations
 
@@ -423,6 +434,6 @@ otherwise.
 
 ## 14. Approval
 
-**No implementation starts until the owner approves this RFC and answers Q1–Q3 and Q5–Q10 (Q4 is
+**No implementation starts until the owner approves this RFC and answers Q1–Q3 and Q5–Q11 (Q4 is
 resolved).** On approval, the work proceeds in phases M0–M4, each with its focused tests and live
 gate.
