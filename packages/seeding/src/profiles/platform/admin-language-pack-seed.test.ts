@@ -39,11 +39,21 @@ function frCA(): AdminLanguagePack {
   return pack;
 }
 
+function basePack(): AdminLanguagePack {
+  const pack = shippedPacks().find((candidate) => candidate.locale === "en-US");
+  if (!pack) throw new Error("en-US base pack is missing");
+  return pack;
+}
+
 describe("shipped admin language packs", () => {
   it("ships a valid empty base pack and a validated fr-CA pilot", () => {
     const packs = shippedPacks();
-    expect(packs.map((pack) => pack.locale)).toEqual(["en-US", "fr-CA"]);
-    const base = packs[0]!;
+    const locales = packs.map((pack) => pack.locale);
+    // The directory is a drop-in point for owner packs, so assert the base and pilot are present
+    // (and that every loaded pack validated) rather than pinning an exact list of files.
+    expect(locales).toEqual(expect.arrayContaining(["en-US", "fr-CA"]));
+    expect(new Set(locales).size).toBe(locales.length);
+    const base = basePack();
     expect(base.shell ?? {}).toEqual({});
     expect(base.routes ?? {}).toEqual({});
     expect(base.panels ?? {}).toEqual({});
@@ -241,7 +251,7 @@ describe("shipped admin language packs", () => {
 describe("pack validation against the seeded vocabulary", () => {
   it("rejects unknown shell/route/panel/element/prop keys, non-string props and translated structure", () => {
     const pilot = frCA();
-    const base = shippedPacks()[0]!;
+    const base = basePack();
 
     expect(() =>
       validateAdminLanguagePackFile("unknown-shell.json", {
@@ -364,6 +374,91 @@ describe("pack validation against the seeded vocabulary", () => {
     ).toThrow(/empty overrides/);
   });
 
+  it("keeps behaviour/scope/value-default props out of the translatable vocabulary and rejects them in packs", () => {
+    const pilot = frCA();
+    const vocabulary = adminLanguageVocabularyFromSeeds();
+    const seedProp = (panelKey: string, elementId: string, propName: string): unknown => {
+      const panel = ADMIN_PANEL_SEEDS.find((candidate) => candidate.key === panelKey);
+      const elements = panel?.spec?.elements as
+        | Record<string, { props?: Record<string, unknown> }>
+        | undefined;
+      return elements?.[elementId]?.props?.[propName];
+    };
+    const behaviourProps: Array<{
+      panelKey: string;
+      elementId: string;
+      propName: string;
+      seedValue: unknown;
+      packValue: string;
+      why: string;
+    }> = [
+      {
+        panelKey: "admin_layout",
+        elementId: "layoutAdmin",
+        propName: "segment",
+        seedValue: "",
+        packValue: "default",
+        why: "layout/audience scope selector",
+      },
+      {
+        panelKey: "admin_auth",
+        elementId: "loginBranding",
+        propName: "segment",
+        seedValue: "default",
+        packValue: "default",
+        why: "branding audience/scope selector",
+      },
+      {
+        panelKey: "admin_content",
+        elementId: "contentAdmin",
+        propName: "richTextLinkDefault",
+        seedValue: "https://",
+        packValue: "https://example.com/",
+        why: "rich-text link value prefix inserted into the editor",
+      },
+      {
+        panelKey: "admin_integrations",
+        elementId: "webhookSubscriptions",
+        propName: "eventTypesDefault",
+        seedValue: "order.paid, *",
+        packValue: "order.paid",
+        why: "webhook subscription filter-value default",
+      },
+    ];
+    for (const { panelKey, elementId, propName, seedValue, packValue, why } of behaviourProps) {
+      const label = `${panelKey}.${elementId}.${propName} (${why})`;
+      // Guard: the seed really carries the behaviour/scope/value-default prop...
+      expect(seedProp(panelKey, elementId, propName), label).toEqual(seedValue);
+      // ...but it is not in the translatable vocabulary (explicitly excluded by the seed helper)...
+      expect(
+        vocabulary.panels[`admin_panel.${panelKey}`]?.[elementId]?.[propName],
+        label,
+      ).toBeUndefined();
+      // ...and a pack that targets it is rejected before any write.
+      expect(() =>
+        validateAdminLanguagePackFile(`${propName}.json`, {
+          ...pilot,
+          panels: { [`admin_panel.${panelKey}`]: { [elementId]: { [propName]: packValue } } },
+        }),
+      ).toThrow(/unknown or non-translatable panel prop/);
+    }
+    // The previously audited behaviour paths are absent from the vocabulary too.
+    for (const [panelKey, elementId, propName] of [
+      ["admin_panel.admin_platform", "platformTenants", "onboardingHref"],
+      ["admin_panel.admin_platform_onboarding", "platformOnboarding", "tenantListHref"],
+      [
+        "admin_panel.admin_platform_onboarding",
+        "platformOnboarding",
+        "tenantLanguagesHrefTemplate",
+      ],
+    ] as const) {
+      expect(
+        vocabulary.panels[panelKey]?.[elementId]?.[propName],
+        `${panelKey}.${elementId}.${propName}`,
+      ).toBeUndefined();
+    }
+  });
+
   it("rejects a dynamic seed prop when the vocabulary marks one", () => {
     const pilot = frCA();
     const vocabulary: AdminLanguageVocabulary = adminLanguageVocabularyFromSeeds();
@@ -418,6 +513,39 @@ describe("pack validation against the seeded vocabulary", () => {
     expect(() =>
       validateAdminLanguagePackFile("conflict.json", { ...pilot, routes: conflicting }),
     ).toThrow(/translated to both/);
+
+    // Moving every Account route onto the Platform base label (Platform left untranslated) would
+    // merge two resulting sidebar groups; the validator rejects the collision.
+    const ontoBase = { ...(pilot.routes ?? {}) };
+    for (const route of ADMIN_ROUTE_SEEDS.filter((candidate) => candidate.section === "Account")) {
+      ontoBase[route.seedKey] = {
+        ...(ontoBase[route.seedKey] ?? {}),
+        section: "Platform",
+      };
+    }
+    for (const route of ADMIN_ROUTE_SEEDS.filter((candidate) => candidate.section === "Platform")) {
+      ontoBase[route.seedKey] = {
+        ...(ontoBase[route.seedKey] ?? {}),
+        section: "Platform",
+      };
+    }
+    expect(() =>
+      validateAdminLanguagePackFile("onto-base.json", { ...pilot, routes: ontoBase }),
+    ).toThrow(/collides with base section 'Platform'/);
+
+    // Translating Navigation and Settings to the same new label merges them just like a split.
+    const mergedSections = { ...(pilot.routes ?? {}) };
+    for (const route of ADMIN_ROUTE_SEEDS.filter((candidate) =>
+      ["Navigation", "Settings"].includes(candidate.section),
+    )) {
+      mergedSections[route.seedKey] = {
+        ...(mergedSections[route.seedKey] ?? {}),
+        section: "Menu",
+      };
+    }
+    expect(() =>
+      validateAdminLanguagePackFile("merge.json", { ...pilot, routes: mergedSections }),
+    ).toThrow(/already used by base section/);
   });
 
   it("rejects non-canonical or duplicate locales, missing base pack and invalid JSON files", () => {
@@ -425,7 +553,7 @@ describe("pack validation against the seeded vocabulary", () => {
     try {
       const write = (name: string, value: unknown) =>
         writeFileSync(join(dir, name), typeof value === "string" ? value : JSON.stringify(value));
-      const base = shippedPacks()[0]!;
+      const base = basePack();
       const pilot = frCA();
 
       // Missing base pack.
@@ -463,19 +591,22 @@ describe("seedAdminLanguagePacks idempotency", () => {
     const memory = createMemoryAdminLanguageStore();
     const service = createAdminLanguageService({ store: memory.store });
     const packs = shippedPacks();
+    // Drop-in friendly: the shipped directory may contain extra owner packs; counts follow the
+    // loaded set rather than assuming exactly base + pilot.
+    const packCount = packs.length;
+    const packLocales = packs.map((pack) => pack.locale).sort();
 
     const first = await seedAdminLanguagePacks(service, packs);
-    expect(first).toMatchObject({ created: 2, updated: 0, unchanged: 0 });
-    expect([...memory.packs.keys()].sort()).toEqual(["en-US", "fr-CA"]);
+    expect(first).toMatchObject({ created: packCount, updated: 0, unchanged: 0 });
+    expect([...memory.packs.keys()].sort()).toEqual(packLocales);
 
     // Second run: identical content, no writes, same summary shape.
     const frUpdatedAt = memory.packs.get("fr-CA")?.updatedAt.toISOString();
     const second = await seedAdminLanguagePacks(service, packs);
-    expect(second).toMatchObject({ created: 0, updated: 0, unchanged: 2 });
-    expect(second.packs).toEqual([
-      { locale: "en-US", outcome: "unchanged" },
-      { locale: "fr-CA", outcome: "unchanged" },
-    ]);
+    expect(second).toMatchObject({ created: 0, updated: 0, unchanged: packCount });
+    expect(second.packs).toEqual(
+      packs.map((pack) => ({ locale: pack.locale, outcome: "unchanged" })),
+    );
     expect(memory.packs.get("fr-CA")?.updatedAt.toISOString()).toBe(frUpdatedAt);
 
     // A changed pack updates only that row and reports it.
@@ -485,18 +616,21 @@ describe("seedAdminLanguagePacks idempotency", () => {
         : pack,
     );
     const third = await seedAdminLanguagePacks(service, changed);
-    expect(third).toMatchObject({ created: 0, updated: 1, unchanged: 1 });
+    expect(third).toMatchObject({ created: 0, updated: 1, unchanged: packCount - 1 });
     expect(memory.packs.get("fr-CA")?.pack.shell?.signOut).toBe("Se déconnecter maintenant");
-    expect(memory.packs.get("en-US")?.pack).toEqual(packs[0]);
+    expect(memory.packs.get("en-US")?.pack).toEqual(basePack());
   });
 
-  it("seeds the pilot into a fresh store without touching the platform fallback setting", async () => {
+  it("seeds the shipped packs into a fresh store without touching the platform fallback setting", async () => {
     const memory = createMemoryAdminLanguageStore();
     const service = createAdminLanguageService({ store: memory.store });
     await seedAdminLanguagePacks(service, shippedPacks());
     expect(memory.getFallbackValue()).toBeNull();
     const state = await service.getSelfState("u-1");
-    expect(state.options.map((option) => option.locale)).toEqual(["en-US", "fr-CA"]);
+    const locales = state.options.map((option) => option.locale);
+    // Base is always the first option; the pilot is eligible alongside it (owner drop-ins too).
+    expect(state.options[0]).toMatchObject({ locale: "en-US", isBase: true });
+    expect(locales).toEqual(expect.arrayContaining(["en-US", "fr-CA"]));
     expect(state.effectiveLocale).toBe("en-US");
   });
 });

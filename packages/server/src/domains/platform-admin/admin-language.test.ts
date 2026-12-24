@@ -31,6 +31,8 @@ const VOCAB: AdminLanguageVocabulary = {
     "admin_route.home": { section: "Navigation" },
     "admin_route.routes": { section: "Navigation" },
     "admin_route.settings": { section: "Settings" },
+    "admin_route.account": { section: "Account" },
+    "admin_route.platform": { section: "Platform" },
   },
   panels: {
     "admin_panel.admin_home": {
@@ -338,6 +340,93 @@ describe("admin language pack validation", () => {
             "admin_route.home": { title: "Accueil", section: "Menu" },
             "admin_route.routes": { title: "Routes", section: "Menu" },
             "admin_route.settings": { title: "Paramètres", section: "Settings" },
+          },
+        }),
+        VOCAB,
+      ),
+    ).toEqual([]);
+  });
+
+  it("rejects merging two base sections or reusing another base section's resulting label", () => {
+    // All Account routes → "Platform" while Platform keeps its base label: the two resulting
+    // sidebar groups would share the label "Platform" even though only Account was "translated".
+    const relabelOntoBase = adminLanguagePackIssues(
+      pack("fr-CA", {
+        routes: {
+          "admin_route.account": { title: "Mon compte", section: "Platform" },
+        },
+      }),
+      VOCAB,
+    );
+    expect(relabelOntoBase).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: "routes.admin_route.account.section",
+          message: expect.stringContaining("collides with base section 'Platform'"),
+        }),
+      ]),
+    );
+
+    // Navigation and Settings both → "Menu": two base sections would merge into one group.
+    const mergeTwo = adminLanguagePackIssues(
+      pack("fr-CA", {
+        routes: {
+          "admin_route.home": { section: "Menu" },
+          "admin_route.routes": { section: "Menu" },
+          "admin_route.settings": { section: "Menu" },
+        },
+      }),
+      VOCAB,
+    );
+    expect(
+      mergeTwo.some((issue) =>
+        /already used by base section|merge into one sidebar group/.test(issue.message),
+      ),
+    ).toBe(true);
+
+    // Translating two base sections to the same *new* label merges them just the same.
+    const mergeTranslated = adminLanguagePackIssues(
+      pack("fr-CA", {
+        routes: {
+          "admin_route.home": { section: "Menu" },
+          "admin_route.routes": { section: "Menu" },
+          "admin_route.settings": { section: "Menu" },
+          "admin_route.account": { section: "Compte" },
+          "admin_route.platform": { section: "Plateforme" },
+        },
+      }),
+      VOCAB,
+    );
+    expect(
+      mergeTranslated.some((issue) => /already used by base section/.test(issue.message)),
+    ).toBe(true);
+
+    // Distinct labels for every base section are accepted (including a translated Navigation).
+    expect(
+      adminLanguagePackIssues(
+        pack("fr-CA", {
+          routes: {
+            "admin_route.home": { section: "Menu" },
+            "admin_route.routes": { section: "Menu" },
+            "admin_route.settings": { section: "Réglages" },
+            "admin_route.account": { section: "Compte" },
+            "admin_route.platform": { section: "Plateforme" },
+          },
+        }),
+        VOCAB,
+      ),
+    ).toEqual([]);
+
+    // Identity translations for every base section are accepted too.
+    expect(
+      adminLanguagePackIssues(
+        pack("fr-CA", {
+          routes: {
+            "admin_route.home": { section: "Navigation" },
+            "admin_route.routes": { section: "Navigation" },
+            "admin_route.settings": { section: "Settings" },
+            "admin_route.account": { section: "Account" },
+            "admin_route.platform": { section: "Platform" },
           },
         }),
         VOCAB,

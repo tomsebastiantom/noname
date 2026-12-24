@@ -285,7 +285,9 @@ export function adminLanguagePackIssues(
     if (bad) issues.push({ path: `shell.${key}`, message: bad });
   }
 
-  // Section consistency needs the whole route map before judging one entry.
+  // Section consistency needs the whole route map before judging one entry. `adminNavSections`
+  // groups by the *resulting* section string, so a pack may neither split one base section nor
+  // merge two base sections (directly, or by reusing another base section's resulting label).
   const baseSections = new Map<string, string[]>();
   for (const [key, base] of Object.entries(vocabulary.routes)) {
     const list = baseSections.get(base.section) ?? [];
@@ -293,6 +295,8 @@ export function adminLanguagePackIssues(
     baseSections.set(base.section, list);
   }
   const translatedSections = new Map<string, string>();
+  /** Translated label → the base section that claimed it (for collision diagnostics). */
+  const translationOwner = new Map<string, string>();
   for (const [key, override] of Object.entries(pack.routes ?? {})) {
     const base = vocabulary.routes[key];
     if (!base) {
@@ -316,8 +320,16 @@ export function adminLanguagePackIssues(
             path: `routes.${key}.section`,
             message: `base section '${base.section}' is translated to both '${already}' and '${override.section}'`,
           });
-        } else {
+        } else if (already === undefined) {
+          const owner = translationOwner.get(override.section);
+          if (owner !== undefined && owner !== base.section) {
+            issues.push({
+              path: `routes.${key}.section`,
+              message: `translated section '${override.section}' is already used by base section '${owner}' (two base sections would merge into one sidebar group)`,
+            });
+          }
           translatedSections.set(base.section, override.section);
+          if (owner === undefined) translationOwner.set(override.section, base.section);
         }
       }
     }
@@ -331,6 +343,29 @@ export function adminLanguagePackIssues(
           message: `every route in base section '${baseSection}' must translate to section '${translated}' (sidebar grouping uses the translated section)`,
         });
       }
+    }
+  }
+  // A translated section label may not equal another base section's *resulting* label: e.g. moving
+  // every `Account` route to `"Platform"` while `Platform` stays `"Platform"` would merge the two
+  // sidebar groups even though only one base section was "translated". (Two translated sections
+  // sharing a label are already reported above, so skip those here to avoid duplicate issues.)
+  const resultingSections = new Map<string, string>();
+  for (const baseSection of baseSections.keys()) {
+    resultingSections.set(baseSection, translatedSections.get(baseSection) ?? baseSection);
+  }
+  for (const [baseSection, translated] of translatedSections) {
+    for (const [otherSection, otherResult] of resultingSections) {
+      if (otherSection === baseSection || otherResult !== translated) continue;
+      if (translatedSections.get(otherSection) === translated) continue;
+      const offendingKey =
+        (baseSections.get(baseSection) ?? []).find(
+          (key) => pack.routes?.[key]?.section === translated,
+        ) ?? baseSections.get(baseSection)?.[0];
+      if (!offendingKey) continue;
+      issues.push({
+        path: `routes.${offendingKey}.section`,
+        message: `translated section '${translated}' collides with base section '${otherSection}' (sidebar groups would merge)`,
+      });
     }
   }
 

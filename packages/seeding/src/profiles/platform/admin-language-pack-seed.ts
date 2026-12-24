@@ -44,15 +44,23 @@ export const ADMIN_LANGUAGE_SEED_ACTOR: WriteAudit = {
 };
 
 /**
- * Seed props that are structure/configuration, never copy. A pack may not translate them even
- * though the seed value is a string: changing an action, href, config enum or route-like value would
- * change behaviour, not labels (RFC §7.4 "Label packs do not change page structure, action schemas
- * or component props"). Non-string and dynamic (`$…`) props are rejected separately.
+ * Seed props that are structure/configuration/value defaults, never copy. A pack may not translate
+ * them even though the seed value is a string: changing an action, href, segment, config enum or
+ * value default would change behaviour/scope, not labels (RFC §7.4 "Label packs do not change page
+ * structure, action schemas or component props"; plan P8). Non-string and dynamic (`$…`) props are
+ * rejected separately.
+ *
+ * Audited against the seeded vocabulary (2026-12-24 review round 1): explicit keys are preferred
+ * over broad suffix rules because many copy props legitimately contain `Default`/`Value`/`Example`.
+ * The seed test `keeps known behaviour/scope/value-default props out of the translatable vocabulary`
+ * pins these keys so a future seed prop reusing one cannot silently become translatable.
  */
 const NON_TRANSLATABLE_PROP_KEYS = new Set([
   "action",
   "align",
   "direction",
+  // Webhook subscription filter default (`"order.paid, *"`): a filter expression, not copy.
+  "eventTypesDefault",
   "field",
   "format",
   "gap",
@@ -66,6 +74,11 @@ const NON_TRANSLATABLE_PROP_KEYS = new Set([
   "orgId",
   "path",
   "redirectPath",
+  // Rich-text link default (`"https://"`): a URL prefix inserted into the editor, not copy.
+  "richTextLinkDefault",
+  // Layout/audience scope selector (`""` / `"default"`): selects which layout/branding audience a
+  // definition targets, not copy.
+  "segment",
   "slugSuffix",
   "statePath",
   "target",
