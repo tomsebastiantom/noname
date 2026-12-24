@@ -307,6 +307,13 @@ describe("AdminLanguageForm", () => {
     expect(container.textContent).not.toContain(LABELS.savedMessage);
     expect(container.textContent).toContain(FRENCH_LABELS.title);
 
+    // A subsequent edit clears the saved notice (useCatalogSubmit.reset on change).
+    await act(async () => {
+      choose(select(), "en-US");
+      await flush();
+    });
+    expect(container.textContent).not.toContain(FRENCH_LABELS.savedMessage);
+
     // French → English: start with French labels/state, save a switch back to the base language.
     act(() => root.unmount());
     store = createStateStore({});

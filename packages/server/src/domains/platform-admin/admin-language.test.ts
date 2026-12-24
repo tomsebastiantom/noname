@@ -218,6 +218,41 @@ describe("shared siteLocalesLabels resolution", () => {
     });
     expect(explicitBase.siteLocalesLabels).toEqual({ ...siteLocalesLabels });
   });
+
+  it("ignores rogue/non-label keys in a pack's siteLocales block (result is exactly the 53 base labels)", () => {
+    // Seed validation rejects these keys, but the manifest resolver must also be defensive for a
+    // stored/legacy/hand-built pack: the flat label map may only contain known base label keys.
+    const rogue = pack("fr-CA", {
+      panels: {
+        "admin_panel.admin_site_locales": {
+          siteLocales: {
+            title: "Langues",
+            saveLabel: "Enregistrer les langues",
+            orgId: "org-1",
+            onboardingHref: "/admin/other",
+            seedKey: "admin_panel.admin_site_locales",
+            unknownLabel: "Inconnu",
+          },
+        },
+      },
+    });
+    const resolved = resolveAdminLanguage({
+      preference: "fr-CA",
+      fallbackLocale: null,
+      packs: [BASE, rogue],
+    });
+    expect(resolved.siteLocalesLabels).toEqual({
+      ...siteLocalesLabels,
+      title: "Langues",
+      saveLabel: "Enregistrer les langues",
+    });
+    expect(Object.keys(resolved.siteLocalesLabels).sort()).toEqual(
+      Object.keys(siteLocalesLabels).sort(),
+    );
+    for (const rogueKey of ["orgId", "onboardingHref", "seedKey", "unknownLabel"]) {
+      expect(resolved.siteLocalesLabels, rogueKey).not.toHaveProperty(rogueKey);
+    }
+  });
 });
 
 describe("admin language options", () => {

@@ -280,7 +280,7 @@
         "publishLabel": "Publier",
         "publishingLabel": "Publication…",
         "clearLabel": "Effacer",
-        "emptyLabel": "Aucune entrée pour le moment.",
+        "emptyLabel": "Aucune entrée de type {type} pour le moment.",
         "newEntryLabel": "Nouvelle entrée",
         "cancelLabel": "Annuler",
         "deleteLabel": "Supprimer",

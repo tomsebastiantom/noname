@@ -145,6 +145,12 @@ export const platformAdminLanguageUpdateSchema = z.strictObject({
 });
 export type PlatformAdminLanguageUpdate = z.infer<typeof platformAdminLanguageUpdateSchema>;
 
+/** Resolved flat labels carried by the manifest (shell labels / shared panel labels). */
+export const adminManifestLabelMapSchema = z.record(
+  z.string().min(1).max(64),
+  z.string().max(4000),
+);
+
 /** The resolved language decision on one admin manifest. */
 export const adminManifestLanguageSchema = z.strictObject({
   preference: adminLanguageLocaleSchema.nullable(),
@@ -161,15 +167,9 @@ export const adminManifestLanguageSchema = z.strictObject({
    * key). No `orgId`, behaviour paths or seed keys. Optional so older servers/fixtures parse; the
    * L3 server always emits it when the language resolver is wired.
    */
-  siteLocalesLabels: z.record(z.string().min(1).max(64), z.string().max(4000)).optional(),
+  siteLocalesLabels: adminManifestLabelMapSchema.optional(),
 });
 export type AdminManifestLanguage = z.infer<typeof adminManifestLanguageSchema>;
-
-/** Resolved flat labels carried by the manifest (shell labels / shared panel labels). */
-export const adminManifestLabelMapSchema = z.record(
-  z.string().min(1).max(64),
-  z.string().max(4000),
-);
 
 /** Resolved flat shell labels carried by the manifest (base shell labels + pack overrides). */
 export const adminManifestShellSchema = adminManifestLabelMapSchema;

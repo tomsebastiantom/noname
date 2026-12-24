@@ -253,6 +253,13 @@ describe("PlatformAdminFallbackForm", () => {
     expect(container.textContent).not.toContain(LABELS.savedMessage);
     expect(container.textContent).toContain(FRENCH_LABELS.title);
 
+    // A subsequent edit clears the saved notice (useCatalogSubmit.reset on change).
+    await act(async () => {
+      choose(select(), "");
+      await flush();
+    });
+    expect(container.textContent).not.toContain(FRENCH_LABELS.savedMessage);
+
     // French → English: start with the French fallback + labels, clear the fallback, then the
     // refreshed English labels arrive; the alert must switch to the English copy.
     act(() => root.unmount());

@@ -79,6 +79,63 @@ describe("shipped admin language packs", () => {
     ).toContain("enregistrée");
   });
 
+  it("keeps every {placeholder} set identical to its base seed/label string (audit of all pack templates)", () => {
+    const placeholders = (value: string): string[] =>
+      [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]!).sort();
+    const baseShell: Record<string, string> = adminShellLabels;
+    const baseRouteTitle = (seedKey: string): string | undefined =>
+      ADMIN_ROUTE_SEEDS.find((route) => route.seedKey === seedKey)?.title;
+    const basePanelValue = (panelKey: string, elementId: string, propName: string): unknown => {
+      const seed = ADMIN_PANEL_SEEDS.find((panel) => panel.seedKey === panelKey);
+      if (!seed) return undefined;
+      const elements = seed.spec?.elements as
+        | Record<string, { props?: Record<string, unknown> }>
+        | undefined;
+      const direct = elements?.[elementId]?.props?.[propName];
+      if (direct !== undefined) return direct;
+      // A few panel labels are supplied by `panelProps` from the seed title/description rather
+      // than stored as literal spec props; resolve those too.
+      if (propName === "title") return seed.title;
+      if (propName === "description") return seed.description;
+      return undefined;
+    };
+
+    let checked = 0;
+    for (const pack of shippedPacks()) {
+      if (pack.locale === "en-US") continue;
+      const check = (label: string, baseValue: unknown, translated: string): void => {
+        expect(typeof baseValue, `${label}: base seed string missing`).toBe("string");
+        expect(placeholders(translated), `${label}: {placeholder} set`).toEqual(
+          placeholders(String(baseValue)),
+        );
+        checked += 1;
+      };
+      for (const [key, value] of Object.entries(pack.shell ?? {})) {
+        check(`shell.${key}`, baseShell[key], value);
+      }
+      for (const [key, override] of Object.entries(pack.routes ?? {})) {
+        if (override.title !== undefined) {
+          check(`routes.${key}.title`, baseRouteTitle(key), override.title);
+        }
+      }
+      for (const [panelKey, elements] of Object.entries(pack.panels ?? {})) {
+        for (const [elementId, props] of Object.entries(elements)) {
+          for (const [propName, value] of Object.entries(props)) {
+            check(
+              `${panelKey}.${elementId}.${propName}`,
+              basePanelValue(panelKey, elementId, propName),
+              value,
+            );
+          }
+        }
+      }
+    }
+    // Every translated override string in the shipped packs is covered by the audit (the pilot
+    // currently carries ~500; a drop-in owner pack only adds more). Catches dropped/renamed
+    // `{token}` placeholders and stale template copy across all panels/routes/shell labels.
+    expect(checked).toBeGreaterThan(400);
+  });
+
   it("covers the whole base shell label set", () => {
     const pilot = frCA();
     expect(Object.keys(pilot.shell ?? {}).sort()).toEqual(Object.keys(adminShellLabels).sort());
