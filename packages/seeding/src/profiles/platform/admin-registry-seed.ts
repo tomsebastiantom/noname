@@ -63,15 +63,68 @@ function routeDraft(seed: AdminRouteSeed, panelRef: string): AdminRouteDraft {
   };
 }
 
+type PanelSpec = NonNullable<AdminPanelDraft["spec"]>;
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Add label strings introduced by a newer seed to an already-published panel.
+ *
+ * Published panels are operator-editable, so existing values are never replaced and missing elements
+ * are never synthesized. A component that gained a flat label prop would otherwise receive
+ * `undefined` on an older panel (and can crash); fresh installs and panel recreation already have
+ * the value from the seed.
+ */
+export function mergeMissingPanelStringProps(
+  current: PanelSpec,
+  seed: PanelSpec,
+): { spec: PanelSpec; changed: boolean } {
+  const seedElements = record(seed.elements) ?? {};
+  const mergedElements: Record<string, unknown> = { ...(record(current.elements) ?? {}) };
+  let changed = false;
+  for (const [id, rawSeedElement] of Object.entries(seedElements)) {
+    const seedElement = record(rawSeedElement);
+    const currentElement = record(mergedElements[id]);
+    if (
+      !seedElement ||
+      !currentElement ||
+      seedElement.type === undefined ||
+      seedElement.type !== currentElement.type
+    ) {
+      continue;
+    }
+    const seedProps = record(seedElement.props);
+    if (!seedProps) continue;
+    const currentProps = record(currentElement.props) ?? {};
+    const missing: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(seedProps)) {
+      if (typeof value !== "string" || key in currentProps) continue;
+      missing[key] = value;
+    }
+    if (Object.keys(missing).length === 0) continue;
+    mergedElements[id] = { ...currentElement, props: { ...currentProps, ...missing } };
+    changed = true;
+  }
+  return changed
+    ? { spec: { ...current, elements: mergedElements }, changed }
+    : { spec: current, changed };
+}
+
 /**
  * Apply the canonical admin registry to one platform organization **non-destructively**.
  *
  * Every write goes through the registry service's transaction/CAS/validation/publication path.
  * Records are identified by a deterministic document id/key derived from their seed key, so a
  * re-run (and even a concurrent run, via the primary/unique key) never duplicates a record. An
- * existing **published** seed record is left alone: operator edits, renames, moves, reorderings and
- * publication state are never overwritten. A never-published draft left by a failed create/publish
- * pair is retried and published; missing seed records are created (drafts) and published.
+ * existing **published** seed record keeps operator edits, renames, moves, reorderings and
+ * publication state; only missing string props (new labels introduced by this seed revision) are
+ * merged into the same element, then published as a new revision. A never-published draft left by a
+ * failed create/publish pair is retried and published; missing seed records are created (drafts) and
+ * published.
  */
 export async function seedAdminRegistry(
   service: PlatformAdminService,
@@ -118,6 +171,58 @@ export async function seedAdminRegistry(
     if (current.status === "archived") {
       summary.panels.unchanged += 1;
       continue;
+    }
+    if (
+      !created &&
+      current.status === "published" &&
+      current.publishedRevision === current.revision &&
+      current.data.renderMode === "spec" &&
+      current.data.spec &&
+      seed.renderMode === "spec" &&
+      seed.spec
+    ) {
+      const merged = mergeMissingPanelStringProps(current.data.spec, seed.spec);
+      if (merged.changed) {
+        try {
+          const saved = await service.savePanel({
+            orgId,
+            id,
+            actor,
+            input: {
+              title: current.data.title,
+              description: current.data.description,
+              renderMode: current.data.renderMode,
+              spec: merged.spec,
+              contentRefs: current.data.contentRefs,
+              expectedRevision: current.revision,
+            },
+          });
+          current =
+            saved.publishedRevision === saved.revision
+              ? saved
+              : await service.publishPanel(orgId, id, saved.revision, actor);
+          summary.panels.updated += 1;
+          summary.panels.published += 1;
+          log(
+            `panel ${seed.key}: added missing label props; published revision ${current.revision}`,
+          );
+          continue;
+        } catch (error) {
+          // A concurrent seed may have merged and published the same labels first.
+          const latest = await service.getPanel(orgId, id);
+          if (
+            latest &&
+            latest.publishedRevision === latest.revision &&
+            latest.data.renderMode === "spec" &&
+            latest.data.spec &&
+            !mergeMissingPanelStringProps(latest.data.spec, seed.spec).changed
+          ) {
+            current = latest;
+          } else {
+            throw error;
+          }
+        }
+      }
     }
     // A never-published draft is an incomplete seed publication (create and publish are separate
     // transactions). Retry its publication. A published row with a newer draft (publishedRevision

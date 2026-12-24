@@ -398,6 +398,57 @@ describe("admin registry seed", () => {
     ).rejects.toMatchObject({ code: "SYSTEM_ROUTE_LOCKED" });
   });
 
+  it("adds a new label to an old published panel while keeping the operator's values", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    const id = adminSeedUuid(ORG, "admin_panel.admin_platform");
+    const panel = await service.getPanel(ORG, id);
+    if (!panel?.data.spec) throw new Error("platform panel was not seeded as a spec");
+    const elements = panel.data.spec.elements as Record<
+      string,
+      { type?: string; props?: Record<string, unknown> }
+    >;
+    const tenants = elements.platformTenants;
+    expect(tenants?.type).toBe("PlatformTenantsAdmin");
+    expect(tenants?.props?.languagesLabel).toBe("Languages");
+    const { languagesLabel: _removed, ...withoutLanguages } = tenants?.props ?? {};
+    const edited = await service.savePanel({
+      orgId: ORG,
+      id,
+      actor: ACTOR,
+      input: {
+        title: panel.data.title,
+        description: panel.data.description,
+        renderMode: "spec",
+        spec: {
+          ...panel.data.spec,
+          elements: {
+            ...elements,
+            platformTenants: {
+              ...tenants,
+              props: { ...withoutLanguages, emptyLabel: "Operator empty" },
+            },
+          },
+        },
+        contentRefs: panel.data.contentRefs,
+        expectedRevision: panel.revision,
+      },
+    });
+    await service.publishPanel(ORG, id, edited.revision, ACTOR);
+
+    const reseeded = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(reseeded.panels.updated).toBe(1);
+    expect(reseeded.panels.published).toBe(1);
+    const restored = await service.getPanel(ORG, id);
+    const restoredTenants = restored?.data.spec?.elements.platformTenants as
+      | { props?: Record<string, unknown> }
+      | undefined;
+    expect(restoredTenants?.props?.languagesLabel).toBe("Languages");
+    expect(restoredTenants?.props?.emptyLabel).toBe("Operator empty");
+    expect(restored?.revision).toBeGreaterThan(edited.revision);
+    expect(restored?.publishedRevision).toBe(restored?.revision);
+  });
+
   it("retries publication of a draft seed record left by an earlier failed create/publish run", async () => {
     const { service } = setup();
     let failPanelPublish = true;
