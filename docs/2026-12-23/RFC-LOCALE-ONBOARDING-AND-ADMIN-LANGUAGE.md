@@ -293,6 +293,11 @@ adapters.
 This repository is pre-production and the developer database is disposable. The adoption path for
 this RFC is **recreate + init/seed**, not a data migration. No backfill script is added.
 
+**Expected fresh sequence:** migrate/recreate the DB → `init:zitadel` (creates the demo org) → the
+demo/init seed upserts the demo tenant's `tenant_directory` row using the same demo org id and slug
+→ `seed:demo` seeds the tenant's documents/settings → the admin-registry seed adds platform admin
+panels/routes. The platform console then lists `yogastore`; there is no Backfill step.
+
 1. The init/seed path that creates the demo identity must write:
    - the demo tenant's `tenant_directory` row (org id + demo slug, active, provisioning-ready);
    - the demo tenant's explicit default/locales and site-ready state (or a deliberately pending
@@ -303,6 +308,9 @@ this RFC is **recreate + init/seed**, not a data migration. No backfill script i
    platform org's directory row. A fresh reset + seed therefore still leaves `yogastore` out of the
    platform console. `Backfill existing` cannot fix that: it only provisions directory rows that
    already exist. The demo/init seed must create the row.
+   The historical live-walk gap happened because the demo org predated the directory inventory and
+   the seed had never been updated for it; the fix is to add the row to the seed sequence, not to
+   backfill existing orgs.
 3. The `en-US` tenant fallback is removed from live serving; no old data is preserved to need a
    backfill. The platform base/source admin labels remain for admin-UI bootstrap and untranslated
    keys.
