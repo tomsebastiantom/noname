@@ -1,4 +1,5 @@
 import {
+  adminLanguagePreferenceUpdateSchema,
   adminPanelDraftSchema,
   adminPanelDtoSchema,
   adminPanelListQuerySchema,
@@ -28,6 +29,7 @@ import {
   llmProviderCreateInputSchema,
   llmProviderUpdateInputSchema,
   missingLocalePolicySchema,
+  platformAdminLanguageUpdateSchema,
   SUBMISSION_TAG_MAX_LENGTH,
   SUBMISSION_TAGS_MAX,
   siteLocaleMigrationPreviewQuerySchema,
@@ -273,6 +275,24 @@ export const adminActionSchemas = {
   },
   loadAuthSettings: {
     description: "Load auth configuration and provider state for admin settings",
+  },
+  // Admin-UI language (M3): a self preference for the signed-in caller and a platform-only fallback.
+  loadAdminLanguage: {
+    description:
+      "Load the signed-in user's admin-UI language preference, effective locale and seeded admin packs",
+  },
+  saveAdminLanguage: {
+    params: adminLanguagePreferenceUpdateSchema,
+    description:
+      "Save or clear (null) the signed-in user's own admin-UI language preference; refreshes the caller's admin labels",
+  },
+  loadPlatformAdminLanguage: {
+    description: "Load the platform admin-UI fallback language and the seeded admin packs",
+  },
+  savePlatformAdminLanguage: {
+    params: platformAdminLanguageUpdateSchema,
+    description:
+      "Save or clear (null) the platform-wide admin-UI fallback language; refreshes the caller's admin labels",
   },
   loadSiteLocales: {
     params: z

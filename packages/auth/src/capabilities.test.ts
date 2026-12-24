@@ -9,7 +9,13 @@ import {
   STAFF_PERMISSION_ANY,
   verticalPermissionReferences,
 } from "./capabilities";
-import { expandPermissions, PERMISSIONS, type PermissionKey } from "./permissions";
+import {
+  expandPermissions,
+  PERMISSIONS,
+  type PermissionKey,
+  permissionsForServiceRoles,
+  STAFF_ROLES,
+} from "./permissions";
 
 const granted = (...permissions: PermissionKey[]) => new Set<string>(permissions);
 
@@ -114,6 +120,56 @@ describe("capability tables", () => {
     expect(rule).toEqual({ any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.CONTENT_DRAFT_WRITE] });
     // A storefront-only customer must not receive the dashboard card for it.
     expect(matchesPermissionRule(rule, new Set(expandPermissions(["customer"])))).toBe(false);
+  });
+
+  it("keeps admin-UI language self preference self-service and the platform fallback platform-only", () => {
+    // M3: the language form only touches the signed-in caller's own preference (self-only endpoints),
+    // so the component is public like AccountAdminForm; the tenant route is the staff-only gate.
+    expect(COMPONENT_PERMISSIONS.AdminLanguageForm).toEqual({});
+    expect(ADMIN_ROUTE_PERMISSIONS.account_language).toEqual({ any: STAFF_PERMISSION_ANY });
+    expect(ADMIN_ROUTE_PERMISSIONS.platform_language).toEqual({
+      all: [PERMISSIONS.RELEASES_PLATFORM_READ],
+    });
+    expect(ADMIN_ROUTE_PERMISSIONS.platform_language_settings).toEqual({
+      all: [PERMISSIONS.PLATFORM_ADMIN_LANGUAGE_MANAGE],
+    });
+    expect(COMPONENT_PERMISSIONS.PlatformAdminFallbackForm).toEqual(
+      ADMIN_ROUTE_PERMISSIONS.platform_language_settings,
+    );
+    expect(ACTION_PERMISSIONS.saveAdminLanguage).toEqual({});
+    expect(ACTION_PERMISSIONS.savePlatformAdminLanguage).toEqual(
+      ADMIN_ROUTE_PERMISSIONS.platform_language_settings,
+    );
+
+    // A storefront-only customer has no admin surface to localize: the tenant self route is withheld.
+    const customer = new Set<string>(expandPermissions(["customer"]));
+    expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.account_language, customer)).toBe(false);
+    for (const role of STAFF_ROLES) {
+      expect(
+        matchesPermissionRule(
+          ADMIN_ROUTE_PERMISSIONS.account_language,
+          new Set<string>(expandPermissions([role])),
+        ),
+        role,
+      ).toBe(true);
+    }
+    // The platform routes are never tenant-grantable; the fallback is never self-service.
+    for (const role of STAFF_ROLES) {
+      expect(
+        matchesPermissionRule(
+          ADMIN_ROUTE_PERMISSIONS.platform_language_settings,
+          new Set<string>(expandPermissions([role])),
+        ),
+        role,
+      ).toBe(false);
+    }
+    const operator = new Set<string>(permissionsForServiceRoles(["platform_operator"]));
+    expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.platform_language, operator)).toBe(true);
+    expect(
+      matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.platform_language_settings, operator),
+    ).toBe(true);
+    // The self-service action rule states no permission; the platform fallback write names the key.
+    expect(matchesPermissionRule(ACTION_PERMISSIONS.saveAdminLanguage, granted())).toBe(true);
   });
 
   it("derives the staff-wide rule from role bundles, so it cannot drift", () => {

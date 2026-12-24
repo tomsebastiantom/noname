@@ -29,6 +29,7 @@ import {
 } from "../catalog-loader";
 import { setPublishableKey } from "../core/publishable-key";
 import { ApiAuthError, isAuthError } from "../lib/api";
+import { subscribeAdminLanguageChanged } from "./admin-language-refresh";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
   AdminManifestError,
@@ -44,6 +45,7 @@ import {
   getCachedAdminPanel,
   setCachedAdminPanel,
 } from "./admin-panel-prefetch";
+import { overlayAdminShellLabels } from "./admin-shell-labels";
 import {
   getBrowserSessionId,
   initBrowserObservability,
@@ -430,7 +432,9 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
           : null;
         if (!baseShellProps) throw new Error(hostShellLabels.noLayoutSpecError);
         const shellProps: AdminShellProps = {
-          ...baseShellProps,
+          // Resolved admin-UI shell labels from the manifest (base shell labels + effective pack
+          // overrides). An older server/fixture without `shell` keeps the base shell labels.
+          ...overlayAdminShellLabels(baseShellProps, manifest.shell),
           activeNav: activeAdminNavId(manifest, match) ?? "",
           sections: adminNavSections(manifest),
         };
@@ -794,6 +798,18 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
       void loadPage();
     });
   }, [loadPage]);
+
+  useEffect(() => {
+    // Saving an admin-UI language preference or the platform fallback drops the manifest/panel
+    // caches and emits this event. The loader owns the shell/content caches and the reload, so it
+    // forgets the shared session snapshot, drops its caches and re-resolves the current page — the
+    // shell, sidebar and panel labels refresh immediately without a browser reload.
+    return subscribeAdminLanguageChanged(() => {
+      invalidateSessionSnapshot();
+      dropAdminCaches();
+      void loadPage();
+    });
+  }, [dropAdminCaches, loadPage]);
 
   // Stable caller: main.tsx runs loadPage in a useEffect keyed on this identity.
   // Returning an inline wrapper would recreate it every render and refetch forever.

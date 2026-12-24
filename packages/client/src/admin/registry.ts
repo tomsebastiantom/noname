@@ -1,4 +1,5 @@
 import { AccountAdminForm } from "./components/account/AccountAdminForm";
+import { AdminLanguageForm } from "./components/account/AdminLanguageForm";
 import { AgentCreateComposer } from "./components/agents/AgentCreateComposer";
 import { AgentLauncher } from "./components/agents/AgentLauncher";
 import { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
@@ -22,6 +23,7 @@ import { LayoutEntryAdmin } from "./components/layout/LayoutEntryAdmin";
 import { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
 import { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
 import { AdminRoutesManager } from "./components/platform/AdminRoutesManager";
+import { PlatformAdminFallbackForm } from "./components/platform/PlatformAdminFallbackForm";
 import { PlatformLlmAdmin } from "./components/platform/PlatformLlmAdmin";
 import { PlatformTenantOnboarding } from "./components/platform/PlatformTenantOnboarding";
 import { PlatformTenantsAdmin } from "./components/platform/PlatformTenantsAdmin";
@@ -41,6 +43,7 @@ import { WorkflowEditorAdmin } from "./components/workflows/WorkflowEditorAdmin"
 import { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 
 export { AccountAdminForm } from "./components/account/AccountAdminForm";
+export { AdminLanguageForm } from "./components/account/AdminLanguageForm";
 export { AgentCreateComposer } from "./components/agents/AgentCreateComposer";
 export { AgentLauncher } from "./components/agents/AgentLauncher";
 export { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
@@ -64,6 +67,7 @@ export { LayoutEntryAdmin } from "./components/layout/LayoutEntryAdmin";
 export { LoginBrandingForm } from "./components/layout/LoginBrandingForm";
 export { PageEntryAdmin } from "./components/pages/PageEntryAdmin";
 export { AdminRoutesManager } from "./components/platform/AdminRoutesManager";
+export { PlatformAdminFallbackForm } from "./components/platform/PlatformAdminFallbackForm";
 export { PlatformTenantOnboarding } from "./components/platform/PlatformTenantOnboarding";
 export { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 export { SiteDomainForm } from "./components/settings/SiteDomainForm";
@@ -95,6 +99,7 @@ export const adminComponents = {
   IntegrationsOAuthForm,
   LoginBrandingForm,
   AccountAdminForm,
+  AdminLanguageForm,
   AccountSecurityForm,
   UsersAdminForm,
   AgentsAdminForm,
@@ -117,6 +122,7 @@ export const adminComponents = {
   PlatformTenantsAdmin,
   PlatformTenantOnboarding,
   PlatformLlmAdmin,
+  PlatformAdminFallbackForm,
   SchedulesAdmin,
   FormsAdmin,
   SiteDomainForm,

@@ -1,4 +1,5 @@
 import {
+  expandPermissions,
   PERMISSIONS,
   permissionsForServiceRoles,
   ROLE_PERMISSIONS,
@@ -712,5 +713,127 @@ describe("admin registry seed", () => {
     expect(routes).toHaveLength(ADMIN_ROUTE_SEEDS.length);
     expect(new Set(panels.map((panel) => panel.id)).size).toBe(panels.length);
     expect(new Set(routes.map((route) => route.id)).size).toBe(routes.length);
+  });
+
+  it("seeds the admin-UI language panels/routes with staff-only and platform-only gating", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+
+    const routes = await allRoutes(service);
+    const routeAt = (path: string) => routes.find((route) => route.data.path === path);
+    const panels = await allPanels(service);
+    const panelFor = (route: (typeof routes)[number] | undefined) =>
+      panels.find((panel) => panel.id === route?.data.panelRef);
+
+    const accountLanguage = routeAt("/admin/settings/account/language");
+    expect(accountLanguage).toMatchObject({
+      status: "published",
+      data: {
+        title: "Admin language",
+        section: "Account",
+        order: 302,
+        surface: "tenant",
+        requiredPermissions: [],
+      },
+    });
+    expect(accountLanguage?.data.nav).not.toBe(false);
+    expect(accountLanguage?.data.requiredAnyPermissions?.length).toBeGreaterThan(5);
+    const accountLanguagePanel = panelFor(accountLanguage);
+    expect(accountLanguagePanel?.data.title).toBe("Admin language");
+    expect(
+      Object.values(accountLanguagePanel?.data.spec?.elements ?? {}).some(
+        (element) => (element as { type?: string }).type === "AdminLanguageForm",
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(accountLanguagePanel)).toContain("loadAdminLanguage");
+
+    const platformLanguage = routeAt("/admin/platform/language");
+    expect(platformLanguage).toMatchObject({
+      status: "published",
+      data: {
+        title: "Admin language",
+        section: "Platform",
+        order: 40,
+        surface: "platform",
+        system: true,
+        requiredPermissions: [PERMISSIONS.RELEASES_PLATFORM_READ],
+      },
+    });
+    expect(
+      Object.values(panelFor(platformLanguage)?.data.spec?.elements ?? {}).some(
+        (element) => (element as { type?: string }).type === "AdminLanguageForm",
+      ),
+    ).toBe(true);
+
+    const fallback = routeAt("/admin/platform/language-fallback");
+    expect(fallback).toMatchObject({
+      status: "published",
+      data: {
+        title: "Admin fallback language",
+        section: "Platform",
+        order: 50,
+        surface: "platform",
+        system: true,
+        requiredPermissions: [PERMISSIONS.PLATFORM_ADMIN_LANGUAGE_MANAGE],
+      },
+    });
+    expect(fallback?.data.nav).not.toBe(false);
+    const fallbackPanel = panelFor(fallback);
+    expect(fallbackPanel?.data.title).toBe("Admin fallback language");
+    expect(
+      Object.values(fallbackPanel?.data.spec?.elements ?? {}).some(
+        (element) => (element as { type?: string }).type === "PlatformAdminFallbackForm",
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(fallbackPanel)).toContain("loadPlatformAdminLanguage");
+
+    // Existing account/platform/languages panels are still their own seeded records (not rewritten).
+    expect(panelFor(routeAt("/admin/settings/account"))?.data.title).toBe("My account");
+    expect(panelFor(routeAt("/admin/settings/languages"))?.data.title).toBe("Languages");
+
+    // Tenant staff (editor holds content:draft_write → satisfies the staff-wide rule) get the tenant
+    // self panel; a storefront-only customer does not; neither gets platform language routes.
+    const editor = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: expandPermissions(["editor"]),
+    });
+    expect(editor.routes.some((route) => route.path === "/admin/settings/account/language")).toBe(
+      true,
+    );
+    expect(editor.routes.some((route) => route.path.startsWith("/admin/platform/language"))).toBe(
+      false,
+    );
+    const customer = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: TENANT,
+      permissions: expandPermissions(["customer"]),
+    });
+    expect(customer.routes.some((route) => route.path === "/admin/settings/account/language")).toBe(
+      false,
+    );
+    expect(customer.routes.some((route) => route.path === "/admin/settings/account")).toBe(true);
+
+    // Platform operator (service role now carries platform:admin_language_manage) gets both platform
+    // language routes; a platform caller with only releases:platform_read gets the self panel but not
+    // the fallback setting.
+    const operator = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: permissionsForServiceRoles(["platform_operator"]),
+    });
+    expect(operator.routes.some((route) => route.path === "/admin/platform/language")).toBe(true);
+    expect(
+      operator.routes.some((route) => route.path === "/admin/platform/language-fallback"),
+    ).toBe(true);
+    const readOnly = await service.manifest({
+      platformOrgId: ORG,
+      callerOrgId: ORG,
+      permissions: [PERMISSIONS.RELEASES_PLATFORM_READ],
+    });
+    expect(readOnly.routes.some((route) => route.path === "/admin/platform/language")).toBe(true);
+    expect(
+      readOnly.routes.some((route) => route.path === "/admin/platform/language-fallback"),
+    ).toBe(false);
   });
 });

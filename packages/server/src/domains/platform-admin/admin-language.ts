@@ -1,0 +1,668 @@
+import { isDeepStrictEqual } from "node:util";
+import type { WriteAudit } from "@noname/auth";
+import {
+  ADMIN_LANGUAGE_BASE_LOCALE,
+  type AdminLanguageOption,
+  type AdminLanguagePack,
+  type AdminLanguageStateDto,
+  type AdminManifestPanel,
+  type AdminManifestRoute,
+  adminLanguagePackSchema,
+  type PlatformAdminLanguageDto,
+} from "@noname/contracts";
+import { adminShellLabels } from "@noname/layout-defaults";
+import { ValidationError } from "../../kernel/errors/domain-error";
+import { noteSwallowed } from "../../platform/swallowed";
+
+/**
+ * Admin-UI language: pure resolver, pack validator, manifest merge and the storage-facing service
+ * (`RFC-LOCALE-ONBOARDING-AND-ADMIN-LANGUAGE` D6–D9/D13/D16/D17, plan P7–P10).
+ *
+ * Ownership rules encoded here:
+ *  - admin labels are platform data; resolution never reads a tenant's `defaultLocale`/`locales`;
+ *  - the effective locale is `preference → platform fallback → base`, resolved per request;
+ *  - a missing key falls back per key through the same chain (preference pack → fallback pack →
+ *    base source), except that when the effective locale IS the base locale the base source wins
+ *    directly (an explicit base-language preference must not silently turn into the fallback pack);
+ *  - packs only override label strings that exist as plain strings in the seeded/projected specs;
+ *    absent elements, panels and props are skipped, never synthesized.
+ */
+
+const BASE_SHELL_LABELS: Readonly<Record<string, string>> = adminShellLabels;
+
+/**
+ * Autonyms for the curated supported site-locale registry (plan P1). Kept in step with the shared
+ * registry in `@noname/contracts`; unknown tags fall back to `Intl.DisplayNames` so an owner-added
+ * pack outside the curated list still has a readable option label.
+ */
+const ADMIN_LANGUAGE_AUTONYMS: Readonly<Record<string, string>> = {
+  "en-US": "English (United States)",
+  "en-GB": "English (United Kingdom)",
+  "fr-CA": "Français (Canada)",
+  "fr-FR": "Français (France)",
+  "de-DE": "Deutsch (Deutschland)",
+  "es-ES": "Español (España)",
+  "es-MX": "Español (México)",
+  "it-IT": "Italiano (Italia)",
+  "pt-BR": "Português (Brasil)",
+  "pt-PT": "Português (Portugal)",
+  "nl-NL": "Nederlands (Nederland)",
+  "ja-JP": "日本語 (日本)",
+  "zh-Hans-CN": "简体中文 (中国)",
+};
+
+/** The locale's autonym: the shared registry's explicit name, else `Intl.DisplayNames`. */
+export function adminLanguageAutonym(locale: string): string {
+  const explicit = ADMIN_LANGUAGE_AUTONYMS[locale];
+  if (explicit) return explicit;
+  try {
+    const name = new Intl.DisplayNames([locale], { type: "language" }).of(locale);
+    if (name?.trim()) return name;
+  } catch (cause) {
+    // An unparseable tag has no Intl name; count the swallowed lookup and use the tag itself as
+    // the honest label (never a silent empty option).
+    noteSwallowed("platform-admin.admin-language#autonym", cause);
+  }
+  return locale;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Storage port
+// ---------------------------------------------------------------------------------------------
+
+export interface AdminLanguagePackRecord {
+  locale: string;
+  pack: AdminLanguagePack;
+  updatedAt: Date;
+  updatedBy: string | null;
+}
+
+export interface AdminLanguageStore {
+  listPacks(): Promise<AdminLanguagePackRecord[]>;
+  getPack(locale: string): Promise<AdminLanguagePackRecord | null>;
+  upsertPack(input: {
+    pack: AdminLanguagePack;
+    updatedBy: string | null;
+    at: Date;
+  }): Promise<AdminLanguagePackRecord>;
+  getFallback(): Promise<string | null>;
+  setFallback(input: {
+    fallbackLocale: string | null;
+    updatedBy: string | null;
+    at: Date;
+  }): Promise<void>;
+  getPreference(userId: string): Promise<string | null>;
+  setPreference(input: {
+    userId: string;
+    preferredAdminLocale: string | null;
+    at: Date;
+  }): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pure resolver
+// ---------------------------------------------------------------------------------------------
+
+export interface AdminLanguageResolutionInput {
+  /** Stored user preference (may be stale or null). */
+  preference: string | null;
+  /** Stored platform fallback (may be stale or null). */
+  fallbackLocale: string | null;
+  /** Every seeded pack. */
+  packs: readonly AdminLanguagePack[];
+  baseLocale?: string;
+  baseShellLabels?: Readonly<Record<string, string>>;
+}
+
+export interface ResolvedAdminLanguageLayer {
+  locale: string;
+  pack: AdminLanguagePack;
+}
+
+export interface ResolvedAdminLanguage {
+  /** Stored preference when it names a seeded pack, else null. */
+  preference: string | null;
+  /** Stored platform fallback when it names a seeded pack, else null. */
+  fallbackLocale: string | null;
+  baseLocale: string;
+  effectiveLocale: string;
+  /**
+   * Packs to apply in precedence order. The first layer is the effective pack (when the effective
+   * locale is a seeded non-base locale); a fallback layer follows only when the effective locale
+   * came from the preference. Base source copy is always the final fallback after these layers.
+   */
+  layers: readonly ResolvedAdminLanguageLayer[];
+  /** Resolved flat shell labels: base shell labels with the layers applied (known keys only). */
+  shell: Record<string, string>;
+}
+
+/**
+ * Resolve the effective admin locale and the ordered pack layers for one caller.
+ *
+ * - `preference` wins when it names a seeded pack; otherwise the platform `fallbackLocale`; otherwise
+ *   the base locale. A stale preference/fallback (pack removed) is ignored, never fatal.
+ * - Per-key fallback: when the effective locale is a non-base preference pack, a key the preference
+ *   pack omits is looked up in the platform fallback pack (when that names a different seeded pack)
+ *   and then in the base source. When the effective locale came from the fallback or is base, the
+ *   fallback pack is not applied a second time; an explicit base-language preference resolves to
+ *   base source, never to the platform fallback pack.
+ */
+export function resolveAdminLanguage(input: AdminLanguageResolutionInput): ResolvedAdminLanguage {
+  const baseLocale = input.baseLocale ?? ADMIN_LANGUAGE_BASE_LOCALE;
+  const baseShell = input.baseShellLabels ?? BASE_SHELL_LABELS;
+  const packs = new Map(input.packs.map((pack) => [pack.locale, pack]));
+  const preference = input.preference && packs.has(input.preference) ? input.preference : null;
+  const fallbackLocale =
+    input.fallbackLocale && packs.has(input.fallbackLocale) ? input.fallbackLocale : null;
+  const effectiveLocale = preference ?? fallbackLocale ?? baseLocale;
+
+  const layers: ResolvedAdminLanguageLayer[] = [];
+  const pushLayer = (locale: string | null): void => {
+    if (!locale) return;
+    if (layers.some((layer) => layer.locale === locale)) return;
+    const pack = packs.get(locale);
+    if (pack) layers.push({ locale, pack });
+  };
+
+  if (effectiveLocale !== baseLocale) {
+    pushLayer(effectiveLocale);
+    // Per-key fallback only applies beneath a preference pack. If the effective locale is the
+    // fallback pack itself there is no second alternate layer before base source.
+    if (preference && fallbackLocale && fallbackLocale !== preference) pushLayer(fallbackLocale);
+  } else {
+    // Base source is the effective locale: apply the base pack only if it exists (validation
+    // requires it to be empty overrides, so it cannot pin stale English over operator edits). The
+    // platform fallback pack does NOT override an explicit base-language preference.
+    pushLayer(baseLocale);
+  }
+
+  const shell: Record<string, string> = { ...baseShell };
+  // First layer wins per shell key (preference pack, then fallback pack), mirroring the per-key
+  // route/panel fallback; the base source is the final value for any key no pack names.
+  const shellOverridden = new Set<string>();
+  for (const layer of layers) {
+    for (const [key, value] of Object.entries(layer.pack.shell ?? {})) {
+      // Only flat base shell labels exist; an unknown key is ignored defensively (the seed
+      // validator rejects it). Never invent a shell prop the shell component does not read.
+      if (shellOverridden.has(key) || !Object.hasOwn(baseShell, key)) continue;
+      shell[key] = value;
+      shellOverridden.add(key);
+    }
+  }
+
+  return { preference, fallbackLocale, baseLocale, effectiveLocale, layers, shell };
+}
+
+/** Build the selectable options: every seeded pack, base first, then by locale. Never site locales. */
+export function adminLanguageOptions(
+  packs: readonly AdminLanguagePack[],
+  baseLocale: string = ADMIN_LANGUAGE_BASE_LOCALE,
+): AdminLanguageOption[] {
+  const base = packs.find((pack) => pack.locale === baseLocale);
+  const rest = packs
+    .filter((pack) => pack.locale !== baseLocale)
+    .sort((left, right) => left.locale.localeCompare(right.locale));
+  const options: AdminLanguageOption[] = [];
+  if (base) {
+    options.push({ locale: base.locale, label: adminLanguageAutonym(base.locale), isBase: true });
+  }
+  for (const pack of rest) {
+    options.push({ locale: pack.locale, label: adminLanguageAutonym(pack.locale) });
+  }
+  return options;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pack validation against a seeded vocabulary
+// ---------------------------------------------------------------------------------------------
+
+/** Seed prop classification: only plain string copy may be translated. */
+export type AdminLanguagePropKind = "string" | "dynamic" | "non-string";
+
+export interface AdminLanguageVocabulary {
+  baseLocale: string;
+  /** Flat base shell label keys (string-valued). */
+  shellKeys: readonly string[];
+  /** Base route seed key → its base section (the sidebar grouping key). */
+  routes: Readonly<Record<string, { section: string }>>;
+  /** Base panel seed key → elementId → propName → what the seed prop is. */
+  panels: Readonly<
+    Record<string, Readonly<Record<string, Readonly<Record<string, AdminLanguagePropKind>>>>>
+  >;
+}
+
+export interface AdminLanguagePackValidationIssue {
+  path: string;
+  message: string;
+}
+
+export class AdminLanguagePackValidationError extends Error {
+  readonly locale: string;
+  readonly issues: readonly AdminLanguagePackValidationIssue[];
+  constructor(locale: string, issues: readonly AdminLanguagePackValidationIssue[]) {
+    super(
+      `admin language pack '${locale}' is invalid: ${issues
+        .map((issue) => `${issue.path}: ${issue.message}`)
+        .join("; ")}`,
+    );
+    this.name = "AdminLanguagePackValidationError";
+    this.locale = locale;
+    this.issues = issues;
+  }
+}
+
+/** A translated value must be text, never a renderer dynamic expression or blank. */
+function valueIssue(value: string): string | null {
+  if (!value.trim()) return "must not be blank";
+  if (/^\s*\$/.test(value)) return "must be literal text, not a $-dynamic expression";
+  return null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Semantic validation of one parsed pack against the seeded route/panel/shell vocabulary.
+ *
+ * Rejects: unknown shell/route/panel/element/prop keys; overrides for non-string or dynamic seed
+ * props; translated `path`/`surface`/`requiredPermissions` (the strict route schema already refuses
+ * them); a non-empty base pack; and an inconsistent section translation — if a pack translates one
+ * route's base section, every seeded route in that base section must map to the same translated
+ * section, otherwise the sidebar would split one section into two (plan §6 trap 9).
+ */
+export function adminLanguagePackIssues(
+  pack: AdminLanguagePack,
+  vocabulary: AdminLanguageVocabulary,
+): AdminLanguagePackValidationIssue[] {
+  const issues: AdminLanguagePackValidationIssue[] = [];
+  const shellKeys = new Set(vocabulary.shellKeys);
+
+  if (pack.locale === vocabulary.baseLocale) {
+    // The base pack is the identity/no-override pack: base copy is the source, so a non-empty base
+    // pack would pin translations over operator-edited base values and defeat the base-source rule.
+    for (const key of Object.keys(pack.shell ?? {})) {
+      issues.push({
+        path: `shell.${key}`,
+        message: `base pack '${pack.locale}' must have empty overrides`,
+      });
+    }
+    for (const key of Object.keys(pack.routes ?? {})) {
+      issues.push({
+        path: `routes.${key}`,
+        message: `base pack '${pack.locale}' must have empty overrides`,
+      });
+    }
+    for (const key of Object.keys(pack.panels ?? {})) {
+      issues.push({
+        path: `panels.${key}`,
+        message: `base pack '${pack.locale}' must have empty overrides`,
+      });
+    }
+  }
+
+  for (const [key, value] of Object.entries(pack.shell ?? {})) {
+    if (!shellKeys.has(key)) {
+      issues.push({ path: `shell.${key}`, message: "unknown shell label key" });
+      continue;
+    }
+    const bad = valueIssue(value);
+    if (bad) issues.push({ path: `shell.${key}`, message: bad });
+  }
+
+  // Section consistency needs the whole route map before judging one entry.
+  const baseSections = new Map<string, string[]>();
+  for (const [key, base] of Object.entries(vocabulary.routes)) {
+    const list = baseSections.get(base.section) ?? [];
+    list.push(key);
+    baseSections.set(base.section, list);
+  }
+  const translatedSections = new Map<string, string>();
+  for (const [key, override] of Object.entries(pack.routes ?? {})) {
+    const base = vocabulary.routes[key];
+    if (!base) {
+      issues.push({ path: `routes.${key}`, message: "unknown route seed key" });
+      continue;
+    }
+    if (override.title !== undefined) {
+      const bad = valueIssue(override.title);
+      if (bad) issues.push({ path: `routes.${key}.title`, message: bad });
+    }
+    if (override.section !== undefined) {
+      const bad = valueIssue(override.section);
+      if (bad) {
+        issues.push({ path: `routes.${key}.section`, message: bad });
+        continue;
+      }
+      if (override.section !== base.section) {
+        const already = translatedSections.get(base.section);
+        if (already !== undefined && already !== override.section) {
+          issues.push({
+            path: `routes.${key}.section`,
+            message: `base section '${base.section}' is translated to both '${already}' and '${override.section}'`,
+          });
+        } else {
+          translatedSections.set(base.section, override.section);
+        }
+      }
+    }
+  }
+  for (const [baseSection, translated] of translatedSections) {
+    for (const key of baseSections.get(baseSection) ?? []) {
+      const override = pack.routes?.[key];
+      if (override?.section !== translated) {
+        issues.push({
+          path: `routes.${key}.section`,
+          message: `every route in base section '${baseSection}' must translate to section '${translated}' (sidebar grouping uses the translated section)`,
+        });
+      }
+    }
+  }
+
+  for (const [panelKey, elementOverrides] of Object.entries(pack.panels ?? {})) {
+    const elementVocabulary = vocabulary.panels[panelKey];
+    if (!elementVocabulary) {
+      issues.push({ path: `panels.${panelKey}`, message: "unknown panel seed key" });
+      continue;
+    }
+    for (const [elementId, propOverrides] of Object.entries(elementOverrides)) {
+      const props = elementVocabulary[elementId];
+      if (!props) {
+        issues.push({
+          path: `panels.${panelKey}.${elementId}`,
+          message: "unknown panel element id",
+        });
+        continue;
+      }
+      for (const [propName, value] of Object.entries(propOverrides)) {
+        const kind = props[propName];
+        if (kind === undefined) {
+          issues.push({
+            path: `panels.${panelKey}.${elementId}.${propName}`,
+            message: "unknown or non-translatable panel prop",
+          });
+          continue;
+        }
+        if (kind !== "string") {
+          issues.push({
+            path: `panels.${panelKey}.${elementId}.${propName}`,
+            message:
+              kind === "dynamic"
+                ? "cannot translate a dynamic ($-expression) seed prop"
+                : "cannot translate a non-string seed prop",
+          });
+          continue;
+        }
+        const bad = valueIssue(value);
+        if (bad) issues.push({ path: `panels.${panelKey}.${elementId}.${propName}`, message: bad });
+      }
+    }
+  }
+
+  return issues;
+}
+
+/** Parse structurally and validate semantically; throws `AdminLanguagePackValidationError`. */
+export function validateAdminLanguagePack(
+  raw: unknown,
+  vocabulary: AdminLanguageVocabulary,
+): AdminLanguagePack {
+  const pack = adminLanguagePackSchema.parse(raw);
+  const issues = adminLanguagePackIssues(pack, vocabulary);
+  if (issues.length > 0) throw new AdminLanguagePackValidationError(pack.locale, issues);
+  return pack;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Manifest merge (applied AFTER surface/permission/extension projection)
+// ---------------------------------------------------------------------------------------------
+
+export interface AdminLanguageManifestRouteInput {
+  /** Internal seed identity (`documents.key`); never serialized into the manifest. */
+  seedKey: string | null;
+  route: AdminManifestRoute;
+}
+
+export interface AdminLanguageManifestPanelInput {
+  /** Internal seed identity (`documents.key`); never serialized into the manifest. */
+  seedKey: string | null;
+  panel: AdminManifestPanel;
+}
+
+/**
+ * Apply the resolved pack layers to already-projected manifest routes and panels.
+ *
+ * The seed keys are internal inputs and are not copied into the returned objects. Overrides are
+ * applied with first-layer-wins semantics (preference pack, then fallback pack). Routes override
+ * only `title`/`section`. Panels override only an existing element's prop when the projected value
+ * is a plain string — a projected-away element/panel, a removed prop or a dynamic prop is skipped
+ * with base copy, never synthesized or resurrected.
+ */
+export function applyAdminLanguageToManifest(input: {
+  routes: readonly AdminLanguageManifestRouteInput[];
+  panels: readonly AdminLanguageManifestPanelInput[];
+  resolved: ResolvedAdminLanguage;
+}): { routes: AdminManifestRoute[]; panels: AdminManifestPanel[] } {
+  const { resolved } = input;
+
+  const routeOverrides = (key: string): { title?: string; section?: string } => {
+    let title: string | undefined;
+    let section: string | undefined;
+    for (const layer of resolved.layers) {
+      const override = layer.pack.routes?.[key];
+      if (!override) continue;
+      if (title === undefined && override.title !== undefined) title = override.title;
+      if (section === undefined && override.section !== undefined) section = override.section;
+    }
+    return {
+      ...(title === undefined ? {} : { title }),
+      ...(section === undefined ? {} : { section }),
+    };
+  };
+
+  const routes = input.routes.map(({ seedKey, route }) => {
+    if (!seedKey) return route;
+    const override = routeOverrides(seedKey);
+    if (override.title === undefined && override.section === undefined) return route;
+    return { ...route, ...override };
+  });
+
+  const panelElementOverrides = (key: string): Record<string, Record<string, string>> | null => {
+    let merged: Record<string, Record<string, string>> | null = null;
+    for (const layer of resolved.layers) {
+      const panel = layer.pack.panels?.[key];
+      if (!panel) continue;
+      merged ??= {};
+      for (const [elementId, props] of Object.entries(panel)) {
+        let target = merged[elementId];
+        if (!target) {
+          target = {};
+          merged[elementId] = target;
+        }
+        for (const [propName, value] of Object.entries(props)) {
+          if (!(propName in target)) target[propName] = value;
+        }
+      }
+    }
+    return merged;
+  };
+
+  const panels = input.panels.map(({ seedKey, panel }) => {
+    if (!seedKey || panel.renderMode !== "spec" || !panel.spec) return panel;
+    const overrides = panelElementOverrides(seedKey);
+    if (!overrides) return panel;
+    const spec = structuredClone(panel.spec);
+    let changed = false;
+    for (const [elementId, propOverrides] of Object.entries(overrides)) {
+      const element = spec.elements[elementId];
+      if (!isRecord(element)) continue;
+      const props = isRecord(element.props) ? element.props : null;
+      if (!props) continue;
+      for (const [propName, value] of Object.entries(propOverrides)) {
+        // Only override a plain string prop that is already part of the projected element: a
+        // removed prop or a dynamic expression keeps its projected value/base copy.
+        if (typeof props[propName] !== "string") continue;
+        props[propName] = value;
+        changed = true;
+      }
+    }
+    return changed ? { ...panel, spec } : panel;
+  });
+
+  return { routes, panels };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Service
+// ---------------------------------------------------------------------------------------------
+
+export interface AdminLanguageServiceDeps {
+  store: AdminLanguageStore;
+  baseLocale?: string;
+  baseShellLabels?: Readonly<Record<string, string>>;
+  now?: () => Date;
+}
+
+export interface AdminLanguageService {
+  /** Every seeded pack (base first, then locale order). */
+  listPacks(): Promise<AdminLanguagePack[]>;
+  /** The authenticated caller's own admin language state. Self-only: there is no target id. */
+  getSelfState(userId: string): Promise<AdminLanguageStateDto>;
+  /** Set (`locale`) or clear (`null`) the caller's preference; non-null must name a seeded pack. */
+  setUserPreference(userId: string, locale: string | null): Promise<AdminLanguageStateDto>;
+  /** The platform fallback state (options are all seeded packs). */
+  getPlatformState(): Promise<PlatformAdminLanguageDto>;
+  /** Set (`locale`) or clear (`null`) the platform fallback; non-null must name a seeded pack. */
+  setPlatformFallback(locale: string | null, actor: WriteAudit): Promise<PlatformAdminLanguageDto>;
+  /** Per-request resolution for one caller's manifest (null user → no preference layer). */
+  resolveForManifest(userId: string | null): Promise<ResolvedAdminLanguage>;
+  /** Seed helper: validate structure/base-pack rule and upsert idempotently. */
+  upsertPack(
+    pack: AdminLanguagePack,
+    actor: WriteAudit,
+  ): Promise<"created" | "updated" | "unchanged">;
+}
+
+export function createAdminLanguageService(deps: AdminLanguageServiceDeps): AdminLanguageService {
+  const baseLocale = deps.baseLocale ?? ADMIN_LANGUAGE_BASE_LOCALE;
+  const baseShellLabels = deps.baseShellLabels ?? BASE_SHELL_LABELS;
+  const now = deps.now ?? (() => new Date());
+
+  async function seededPacks(): Promise<AdminLanguagePack[]> {
+    const records = await deps.store.listPacks();
+    const packs = records.map((record) => adminLanguagePackSchema.parse(record.pack));
+    return packs.sort((left, right) => {
+      if (left.locale === baseLocale) return -1;
+      if (right.locale === baseLocale) return 1;
+      return left.locale.localeCompare(right.locale);
+    });
+  }
+
+  async function resolveState(userId: string | null): Promise<{
+    packs: AdminLanguagePack[];
+    resolved: ResolvedAdminLanguage;
+  }> {
+    const [packs, fallbackLocale, storedPreference] = await Promise.all([
+      seededPacks(),
+      deps.store.getFallback(),
+      userId === null ? Promise.resolve<string | null>(null) : deps.store.getPreference(userId),
+    ]);
+    const resolved = resolveAdminLanguage({
+      preference: storedPreference,
+      fallbackLocale,
+      packs,
+      baseLocale,
+      baseShellLabels,
+    });
+    return { packs, resolved };
+  }
+
+  const getSelfState: AdminLanguageService["getSelfState"] = async (userId) => {
+    const { packs, resolved } = await resolveState(userId);
+    return {
+      preference: resolved.preference,
+      effectiveLocale: resolved.effectiveLocale,
+      fallbackLocale: resolved.fallbackLocale,
+      baseLocale: resolved.baseLocale,
+      options: adminLanguageOptions(packs, baseLocale),
+    };
+  };
+
+  const getPlatformState: AdminLanguageService["getPlatformState"] = async () => {
+    const [packs, fallbackLocale] = await Promise.all([seededPacks(), deps.store.getFallback()]);
+    const usable =
+      fallbackLocale && packs.some((pack) => pack.locale === fallbackLocale)
+        ? fallbackLocale
+        : null;
+    return {
+      fallbackLocale: usable,
+      baseLocale,
+      options: adminLanguageOptions(packs, baseLocale),
+    };
+  };
+
+  return {
+    async listPacks() {
+      return seededPacks();
+    },
+
+    getSelfState,
+
+    async setUserPreference(userId, locale) {
+      const normalized = locale === null ? null : locale.trim();
+      if (normalized !== null) {
+        const packs = await seededPacks();
+        if (!packs.some((pack) => pack.locale === normalized)) {
+          throw new ValidationError("locale", "Select a seeded admin language pack.");
+        }
+      }
+      await deps.store.setPreference({
+        userId,
+        preferredAdminLocale: normalized,
+        at: now(),
+      });
+      return getSelfState(userId);
+    },
+
+    getPlatformState,
+
+    async setPlatformFallback(locale, actor) {
+      const normalized = locale === null ? null : locale.trim();
+      if (normalized !== null) {
+        const packs = await seededPacks();
+        if (!packs.some((pack) => pack.locale === normalized)) {
+          throw new ValidationError("fallbackLocale", "Select a seeded admin language pack.");
+        }
+      }
+      await deps.store.setFallback({
+        fallbackLocale: normalized,
+        updatedBy: actor.actorId,
+        at: now(),
+      });
+      return getPlatformState();
+    },
+
+    async resolveForManifest(userId) {
+      const { resolved } = await resolveState(userId);
+      return resolved;
+    },
+
+    async upsertPack(rawPack, actor) {
+      const pack = adminLanguagePackSchema.parse(rawPack);
+      const baseEmpty =
+        Object.keys(pack.shell ?? {}).length === 0 &&
+        Object.keys(pack.routes ?? {}).length === 0 &&
+        Object.keys(pack.panels ?? {}).length === 0;
+      if (pack.locale === baseLocale && !baseEmpty) {
+        throw new ValidationError(
+          "pack",
+          `the base admin language pack '${baseLocale}' must have empty overrides`,
+        );
+      }
+      const existing = await deps.store.getPack(pack.locale);
+      if (existing && isDeepStrictEqual(existing.pack, pack)) return "unchanged";
+      await deps.store.upsertPack({ pack, updatedBy: actor.actorId, at: now() });
+      return existing ? "updated" : "created";
+    },
+  };
+}

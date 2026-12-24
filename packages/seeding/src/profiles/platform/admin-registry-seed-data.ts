@@ -8,6 +8,7 @@ import type { AdminPanelDraft } from "@noname/contracts";
 import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
 import { PLATFORM_ONBOARDING_PATH, PLATFORM_TENANT_LIST_PATH } from "@noname/layout-defaults";
 import {
+  adminAccountLanguageSpec,
   adminAccountSpec,
   adminAgentCreateSpec,
   adminAgentPolicySpec,
@@ -23,6 +24,8 @@ import {
   adminHomeSpec,
   adminIntegrationsSpec,
   adminLayoutSpec,
+  adminPlatformLanguageSettingsSpec,
+  adminPlatformLanguageSpec,
   adminPlatformLlmSpec,
   adminPlatformOnboardingSpec,
   adminPlatformSpec,
@@ -82,6 +85,15 @@ export const PLATFORM_LLM_PANEL_KEY = "admin_platform_llm";
 export const PLATFORM_LLM_PATH = "/admin/platform/llm";
 export const PLATFORM_ONBOARDING_PANEL_KEY = "admin_platform_onboarding";
 export { PLATFORM_ONBOARDING_PATH };
+
+// Admin-UI language panels/routes (M3, plan P11). Existing account/platform/languages panels are
+// not structurally rewritten; these are separate seed records.
+export const ACCOUNT_LANGUAGE_PANEL_KEY = "admin_account_language";
+export const ACCOUNT_LANGUAGE_PATH = "/admin/settings/account/language";
+export const PLATFORM_ADMIN_LANGUAGE_PANEL_KEY = "admin_platform_language";
+export const PLATFORM_ADMIN_LANGUAGE_PATH = "/admin/platform/language";
+export const PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY = "admin_platform_language_settings";
+export const PLATFORM_ADMIN_LANGUAGE_SETTINGS_PATH = "/admin/platform/language-fallback";
 
 type SpecElement = {
   type?: unknown;
@@ -149,6 +161,9 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
   admin_platform: adminPlatformSpec,
   admin_platform_onboarding: adminPlatformOnboardingSpec,
   admin_platform_llm: adminPlatformLlmSpec,
+  admin_account_language: adminAccountLanguageSpec,
+  admin_platform_language: adminPlatformLanguageSpec,
+  admin_platform_language_settings: adminPlatformLanguageSettingsSpec,
 };
 
 const extensionPanels = extensionAdminPanelEntries();
@@ -201,6 +216,9 @@ const PANEL_KEYS = [
   "admin_platform",
   "admin_platform_onboarding",
   "admin_platform_llm",
+  "admin_account_language",
+  "admin_platform_language",
+  "admin_platform_language_settings",
   "admin_orders",
 ] as const;
 
@@ -607,6 +625,16 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     permissionsFrom: ACCOUNT_ROUTE,
     nav: false,
   }),
+  routeFrom({
+    key: "account.language",
+    path: ACCOUNT_LANGUAGE_PATH,
+    panelKey: ACCOUNT_LANGUAGE_PANEL_KEY,
+    title: "Admin language",
+    section: "Account",
+    order: 302,
+    surface: "tenant",
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.account_language,
+  }),
 
   routeFrom({
     key: "platform.home",
@@ -663,6 +691,28 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
     order: 30,
     surface: "platform",
     permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform_llm,
+    system: true,
+  }),
+  routeFrom({
+    key: "platform.language",
+    path: PLATFORM_ADMIN_LANGUAGE_PATH,
+    panelKey: PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
+    title: "Admin language",
+    section: "Platform",
+    order: 40,
+    surface: "platform",
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform_language,
+    system: true,
+  }),
+  routeFrom({
+    key: "platform.language-fallback",
+    path: PLATFORM_ADMIN_LANGUAGE_SETTINGS_PATH,
+    panelKey: PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,
+    title: "Admin fallback language",
+    section: "Platform",
+    order: 50,
+    surface: "platform",
+    permissionsFrom: ADMIN_ROUTE_PERMISSIONS.platform_language_settings,
     system: true,
   }),
 ];

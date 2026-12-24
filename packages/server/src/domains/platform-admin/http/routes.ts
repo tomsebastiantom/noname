@@ -6,6 +6,8 @@ import {
   ADMIN_ROUTE_LIST_MAX_LIMIT,
   ADMIN_VERSION_LIST_DEFAULT_LIMIT,
   ADMIN_VERSION_LIST_MAX_LIMIT,
+  adminLanguagePreferenceUpdateSchema,
+  adminLanguageRouteTable,
   adminManifestSchema,
   adminPanelDraftSchema,
   adminPanelListQuerySchema,
@@ -15,6 +17,8 @@ import {
   adminRouteListQuerySchema,
   adminRouteSaveSchema,
   adminVersionsQuerySchema,
+  platformAdminLanguageRouteTable,
+  platformAdminLanguageUpdateSchema,
   platformAdminRouteTable,
 } from "@noname/contracts";
 import { Hono } from "hono";
@@ -24,6 +28,7 @@ import { parseWire } from "../../../kernel/http/parsed-response";
 import { created, notFound, ok } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
 import { requireAuthenticatedActor, requirePlatformOperator } from "../../auth/http/middleware";
+import type { AdminLanguageService } from "../admin-language";
 import type {
   PlatformAdminListCursorPosition,
   PlatformAdminService,
@@ -58,6 +63,20 @@ async function requireAdminManager(c: Parameters<typeof requirePlatformOperator>
   return operator;
 }
 
+/**
+ * Platform fallback-language guard: platform operator **and** `platform:admin_language_manage`.
+ * The fallback is never self-service and never tenant-grantable; a tenant caller is refused by
+ * `requirePlatformOperator` before the permission check.
+ */
+async function requireAdminLanguageManager(c: Parameters<typeof requirePlatformOperator>[0]) {
+  const operator = await requirePlatformOperator(c);
+  if (operator instanceof Response) return operator;
+  if (!operator.permissions.includes(PERMISSIONS.PLATFORM_ADMIN_LANGUAGE_MANAGE)) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  return operator;
+}
+
 function operatorAudit(operator: { userId: string }): WriteAudit {
   return { actorType: "human", actorId: operator.userId };
 }
@@ -82,7 +101,15 @@ const versionListPage = {
  * requires `platform:admin_routes_manage`. A tenant admin therefore receives 403 for reads and
  * writes alike — there is no tenant-grantable alias for that permission and no route fallback.
  */
-export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
+export interface PlatformAdminRouteOptions {
+  /** Admin-UI language service; absent means the language endpoints answer 503 (unconfigured). */
+  adminLanguage?: AdminLanguageService;
+}
+
+export function createPlatformAdminRoutes(
+  service: PlatformAdminService,
+  options: PlatformAdminRouteOptions = {},
+): Hono {
   const routes = new Hono();
 
   routes.get("/panels", async (c) => {
@@ -331,12 +358,43 @@ export function createPlatformAdminRoutes(service: PlatformAdminService): Hono {
     return ok(c, parseWire(platformAdminRouteTable.archiveRoute.response, route, "admin route"));
   });
 
+  // Platform-wide admin-UI fallback language (`/api/platform/admin/language`). Platform-only write:
+  // it changes admin labels on both surfaces and never site content or a tenant's languages.
+  routes.get("/language", async (c) => {
+    const operator = await requireAdminLanguageManager(c);
+    if (operator instanceof Response) return operator;
+    if (!options.adminLanguage) return c.json({ error: "Admin language is not configured" }, 503);
+    const state = await options.adminLanguage.getPlatformState();
+    return ok(
+      c,
+      parseWire(platformAdminLanguageRouteTable.read.response, state, "platform admin language"),
+    );
+  });
+
+  routes.put("/language", async (c) => {
+    const operator = await requireAdminLanguageManager(c);
+    if (operator instanceof Response) return operator;
+    if (!options.adminLanguage) return c.json({ error: "Admin language is not configured" }, 503);
+    const parsed = platformAdminLanguageUpdateSchema.safeParse(await c.req.json());
+    if (!parsed.success) throw invalidQuery(parsed.error.issues);
+    const state = await options.adminLanguage.setPlatformFallback(
+      parsed.data.fallbackLocale,
+      operatorAudit(operator),
+    );
+    return ok(
+      c,
+      parseWire(platformAdminLanguageRouteTable.update.response, state, "platform admin language"),
+    );
+  });
+
   return routes;
 }
 
 export interface AdminManifestRouteOptions {
   /** Read the configured platform org at request time. Defaults to `PLATFORM_ORG_ID`. */
   platformOrgId?: () => string | null | undefined;
+  /** Admin-UI language service for the manifest + self preference routes (`/api/admin/language`). */
+  adminLanguage?: AdminLanguageService;
 }
 
 /**
@@ -370,8 +428,33 @@ export function createAdminManifestRoutes(
       platformOrgId: platform,
       callerOrgId,
       permissions: [...actor.permissions, ...(actor.verticalPermissions ?? [])],
+      userId: actor.userId,
     });
     return ok(c, parseWire(adminManifestSchema, manifest, "admin manifest"));
+  });
+
+  // The caller's own admin-UI language preference (`/api/admin/language`). Self-only: the actor is
+  // derived from the verified token and there is no target user id in the path, query or body; the
+  // body schema is strict, so a `userId` field is rejected rather than ignored. No tenant permission
+  // is required — a staff member's own admin UI language is part of their profile preference.
+  routes.get("/language", async (c) => {
+    const actor = await requireAuthenticatedActor(c);
+    if (actor instanceof Response) return actor;
+    if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
+    if (!options.adminLanguage) return c.json({ error: "Admin language is not configured" }, 503);
+    const state = await options.adminLanguage.getSelfState(actor.userId);
+    return ok(c, parseWire(adminLanguageRouteTable.read.response, state, "admin language"));
+  });
+
+  routes.put("/language", async (c) => {
+    const actor = await requireAuthenticatedActor(c);
+    if (actor instanceof Response) return actor;
+    if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
+    if (!options.adminLanguage) return c.json({ error: "Admin language is not configured" }, 503);
+    const parsed = adminLanguagePreferenceUpdateSchema.safeParse(await c.req.json());
+    if (!parsed.success) throw invalidQuery(parsed.error.issues);
+    const state = await options.adminLanguage.setUserPreference(actor.userId, parsed.data.locale);
+    return ok(c, parseWire(adminLanguageRouteTable.update.response, state, "admin language"));
   });
 
   return routes;

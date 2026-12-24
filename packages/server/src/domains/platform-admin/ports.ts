@@ -20,6 +20,7 @@ import type {
   DocumentStatus,
   DocumentVersionListRow,
 } from "../../kernel/documents/ports";
+import type { ResolvedAdminLanguage } from "./admin-language";
 
 /** Reserved platform-owned documents owned by this domain. */
 export type PlatformAdminDocumentType = "admin_panel" | "admin_route";
@@ -179,6 +180,16 @@ export interface PlatformAdminServiceDeps {
    * `requiredExtension`; absent means "no extension installed" (fail closed).
    */
   extensionInstalls?: { enabledNames(orgId: string): Promise<string[]> };
+  /**
+   * Admin-UI language resolver for the manifest (M3, D8). When present, `manifest()` resolves the
+   * caller's effective locale + pack layers per request and applies them AFTER surface, permission
+   * and extension projection (pack overrides for projected-away elements/panels are skipped; seed
+   * keys stay internal and are never serialized). Absent keeps the manifest shape unchanged for
+   * tests/fixtures that do not inject it.
+   */
+  adminLanguage?: {
+    resolveForManifest(input: { userId: string | null }): Promise<ResolvedAdminLanguage>;
+  };
 }
 
 export interface PlatformAdminSavePanelInput {
@@ -211,6 +222,12 @@ export interface PlatformAdminManifestInput {
   callerOrgId: string;
   /** Effective kernel + vertical permissions of the caller. A route's declaration never adds to this. */
   permissions: readonly string[];
+  /**
+   * Verified caller subject (human manifest only). Used solely to read that user's own admin
+   * language preference; resolution never accepts a target user id and never consults a tenant's
+   * site locale settings.
+   */
+  userId?: string | null;
 }
 
 /**

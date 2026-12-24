@@ -36,6 +36,9 @@ import {
 } from "./specs";
 
 export {
+  type AdminShellLabelKey,
+  adminLanguageLabels,
+  adminShellLabels,
   audiencesAdminLabels,
   authBarLabels,
   authCallbackLabels,
@@ -56,6 +59,7 @@ export {
   PLATFORM_ONBOARDING_PATH,
   PLATFORM_TENANT_LANGUAGES_HREF_TEMPLATE,
   PLATFORM_TENANT_LIST_PATH,
+  platformAdminFallbackLabels,
   platformOnboardingLabels,
   richTextEditorLabels,
   sessionReplayAdminLabels,

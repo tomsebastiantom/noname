@@ -71,6 +71,13 @@ export const PERMISSIONS = {
   /** Platform-only: manage platform-owned content referenced by admin panels (never tenant content). */
   PLATFORM_ADMIN_CONTENT_MANAGE: "platform:admin_content_manage",
   /**
+   * Platform-only: set the platform-wide admin-UI fallback language and manage admin label packs
+   * (`RFC-LOCALE-ONBOARDING-AND-ADMIN-LANGUAGE` D16, §9). Admin UI language is platform-owned; the
+   * key is absent from the tenant grant list, so it is never tenant-grantable. A user's own admin
+   * language preference is self-service and needs no permission beyond authentication.
+   */
+  PLATFORM_ADMIN_LANGUAGE_MANAGE: "platform:admin_language_manage",
+  /**
    * Platform-only: manage the platform LLM surface — providers, platform credentials and their
    * governance, platform policy/hard caps, per-org overrides and usage (RFC-LLM §4/§10/§11).
    * Tenant LLM administration uses `integrations:manage` and the agent-policy permissions; this key
@@ -243,6 +250,9 @@ export const SERVICE_ROLE_PERMISSIONS: Record<string, readonly PermissionKey[]> 
     // additive tenant grant list above; an existing platform_operator gets them without a new role.
     PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
     PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE,
+    // Platform admin-UI fallback language and label packs (platform-owned admin labels only). Also
+    // platform-only by the additive tenant grant list; existing operators gain it without a new role.
+    PERMISSIONS.PLATFORM_ADMIN_LANGUAGE_MANAGE,
     // Platform LLM control (providers, platform credentials/governance, hard caps, per-org
     // overrides). Platform-only by the additive tenant grant list; no tenant role can hold it.
     PERMISSIONS.PLATFORM_LLM_MANAGE,

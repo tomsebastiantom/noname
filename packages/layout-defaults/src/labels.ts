@@ -6,6 +6,67 @@ import { extensionOverviewProbeLabels } from "@noname/extensions/admin-panels";
 
 export const loginViewLabels = DEFAULT_LOGIN_FORM_VIEWS;
 
+/**
+ * The admin shell's base labels (M3 extraction, plan P9).
+ *
+ * These were inline in `adminShellSpec`; moving them here gives the label-pack validator a typed
+ * shell key vocabulary and lets the server resolve shell labels (`adminShellLabels` + the effective
+ * pack's overrides) into the manifest, which the client overlays onto the shell spec. Dynamic shell
+ * configuration (`navItems`, `nav`, `settings`, …) stays in the spec.
+ */
+export const adminShellLabels = {
+  title: "Admin",
+  sidebarTitle: "Admin",
+  productName: "Noname",
+  settingsSectionLabel: "",
+  observabilitySectionLabel: "",
+  accountSectionLabel: "",
+  accountSecurity: "",
+  storefront: "← Site",
+  signOut: "Sign out",
+  signIn: "Sign in",
+} as const;
+export type AdminShellLabelKey = keyof typeof adminShellLabels;
+
+/**
+ * Copy for the admin-UI language preference panel, shared by the tenant Account panel and the
+ * platform console self panel. Title/description differ per surface and are passed by the spec.
+ */
+export const adminLanguageLabels = {
+  loadingLabel: "Loading admin language…",
+  preferenceLabel: "Your admin language",
+  usePlatformDefaultLabel: "Use platform default",
+  optionsHint: "Available languages come from the seeded admin packs.",
+  effectiveTemplate: "Currently showing {language} ({source}).",
+  sourcePreferenceLabel: "your preference",
+  sourceFallbackLabel: "platform fallback",
+  sourceBaseLabel: "base language",
+  fallbackNoteTemplate: "The platform fallback language is {language}.",
+  singlePackHint:
+    "Only one admin language pack is seeded. The language shown above is in use; seed more admin packs to choose another.",
+  saveLabel: "Save language",
+  savingLabel: "Saving…",
+  savedMessage: "Admin language saved.",
+};
+
+/** Copy for the platform-only admin fallback language setting. */
+export const platformAdminFallbackLabels = {
+  loadingLabel: "Loading admin fallback language…",
+  fallbackLabel: "Platform fallback language",
+  useBaseLabel: "No fallback (base language)",
+  optionsHint:
+    "Available languages come from the seeded admin packs. The fallback affects admin labels on both surfaces and never site content.",
+  effectiveTemplate: "Effective fallback: {language}.",
+  effectiveNoneLabel: "No fallback — the base admin language is used.",
+  singlePackHint:
+    "Only one admin language pack is seeded. Seed another admin pack to set a fallback language.",
+  refreshNote:
+    "Saving refreshes your admin labels now. Other signed-in users see the change on their next admin page load.",
+  saveLabel: "Save fallback language",
+  savingLabel: "Saving…",
+  savedMessage: "Platform fallback language saved.",
+};
+
 /** Copy for the site-domain panel, shared by the tenant page and the platform override. */
 export const siteDomainLabels = {
   title: "Site domain",

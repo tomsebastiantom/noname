@@ -21,6 +21,7 @@ export default defineConfig({
     "./src/domains/ai-generation/schema.ts",
     "./src/domains/audiences/schema.ts",
     "./src/domains/notifications/schema.ts",
+    "./src/domains/platform-admin/schema.ts",
     "./src/domains/capabilities/schema.ts",
     "./src/domains/preview/schema.ts",
     "./src/domains/integrations/provider-event-schema.ts",

@@ -915,7 +915,7 @@ export async function createApp(): Promise<Hono> {
   });
   // Platform-controlled admin panels/routes: platform-only management API + the signed-in manifest.
   // The shared documents storage supplies the reserved admin_* rows, version history and op log.
-  mountPlatformAdminRoutes(app, { storage, extensionInstalls });
+  mountPlatformAdminRoutes(app, { storage, extensionInstalls, database: db });
 
   // Both capability transports share one store/sink and the external-connection resolver (F3/AR-B3).
   mountCapabilityTransports(app, {

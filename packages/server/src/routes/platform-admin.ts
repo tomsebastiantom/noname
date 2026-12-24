@@ -1,40 +1,68 @@
 import type { Hono } from "hono";
 import {
+  type AdminLanguageService,
+  createAdminLanguageService,
   createAdminManifestRoutes,
   createPlatformAdminRoutes,
   createPlatformAdminService,
+  createPostgresAdminLanguageStore,
   type PlatformAdminService,
   type PlatformAdminServiceDeps,
   type PlatformAdminStore,
 } from "../domains/platform-admin";
+import type { Database } from "../drizzle";
 
 /**
  * Mounts the platform-controlled admin registry: the platform-only management API under
- * `/api/platform/admin` and the signed-in caller manifest under `/api/admin/manifest`.
+ * `/api/platform/admin`, the signed-in caller manifest under `/api/admin/manifest`, the caller's
+ * own admin-UI language preference under `/api/admin/language` and the platform fallback language
+ * under `/api/platform/admin/language`.
  *
  * The storage argument is the shared PostgreSQL document storage (`DocumentStorageWithListQueries`
  * structurally satisfies `PlatformAdminStore`), so these definitions live in the same `documents`
- * table, version history and op log as every other managed document family.
+ * table, version history and op log as every other managed document family. The admin-UI language
+ * tables (`admin_language_packs`, `platform_admin_settings`, `admin_user_preferences`) live in the
+ * same database and are reached through `database` (or a pre-built service in tests).
  */
 export function mountPlatformAdminRoutes(
   app: Hono,
   options: {
     storage: PlatformAdminStore;
     platformOrgId?: () => string | null | undefined;
-  } & Omit<PlatformAdminServiceDeps, "store">,
+    /** Database used for the admin-UI language tables. Omit only when `adminLanguage` is supplied. */
+    database?: Database;
+    /** Pre-built admin-language service (tests/composition); takes precedence over `database`. */
+    adminLanguage?: AdminLanguageService;
+  } & Omit<PlatformAdminServiceDeps, "store" | "adminLanguage">,
 ): PlatformAdminService {
+  const adminLanguage =
+    options.adminLanguage ??
+    (options.database
+      ? createAdminLanguageService({ store: createPostgresAdminLanguageStore(options.database) })
+      : undefined);
   const service = createPlatformAdminService({
     store: options.storage,
+    ...(adminLanguage
+      ? {
+          adminLanguage: {
+            resolveForManifest: ({ userId }) => adminLanguage.resolveForManifest(userId),
+          },
+        }
+      : {}),
     ...(options.cursorCodec ? { cursorCodec: options.cursorCodec } : {}),
     ...(options.isKnownPanelKey ? { isKnownPanelKey: options.isKnownPanelKey } : {}),
     ...(options.isKnownPermission ? { isKnownPermission: options.isKnownPermission } : {}),
     ...(options.extensionInstalls ? { extensionInstalls: options.extensionInstalls } : {}),
   });
-  app.route("/api/platform/admin", createPlatformAdminRoutes(service));
+  app.route(
+    "/api/platform/admin",
+    createPlatformAdminRoutes(service, adminLanguage ? { adminLanguage } : {}),
+  );
   app.route(
     "/api/admin",
     createAdminManifestRoutes(service, {
       ...(options.platformOrgId ? { platformOrgId: options.platformOrgId } : {}),
+      ...(adminLanguage ? { adminLanguage } : {}),
     }),
   );
   return service;

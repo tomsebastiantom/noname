@@ -580,6 +580,30 @@ export const adminComponentSchemas = {
       "AI & LLM console: providers, BYOK credentials, models, org/member policy, effective policy and usage",
   },
   /**
+   * Platform-only admin fallback language setting (`/admin/platform/language-fallback`). Selects
+   * one seeded admin pack as the fallback for admin UI labels on both admin surfaces (never site
+   * content). The selector is hidden when fewer than two packs are seeded while the effective
+   * fallback stays visible.
+   */
+  PlatformAdminFallbackForm: {
+    props: z.object({
+      ...panelLabels,
+      loadingLabel: z.string(),
+      fallbackLabel: z.string(),
+      useBaseLabel: z.string(),
+      optionsHint: z.string(),
+      effectiveTemplate: z.string(),
+      effectiveNoneLabel: z.string(),
+      singlePackHint: z.string(),
+      refreshNote: z.string(),
+      saveLabel: z.string(),
+      savingLabel: z.string(),
+      savedMessage: z.string(),
+    }),
+    description:
+      "Platform-wide admin-UI fallback language setting over seeded packs; affects admin labels only",
+  },
+  /**
    * Platform-only `Platform LLM` console (`/admin/platform/llm`): provider CRUD/retire, platform
    * credentials and governance, platform policy, per-org overrides, effective preview and usage.
    */
@@ -889,6 +913,35 @@ export const adminComponentSchemas = {
       variant: z.enum(["admin", "standalone"]).default("standalone"),
     }),
     description: "TOTP enrollment for the signed-in user",
+  },
+  /**
+   * Admin-UI language preference (M3). One component serves the tenant Account panel
+   * (`/admin/settings/account/language`) and the platform console self panel
+   * (`/admin/platform/language`); only the spec's `title`/`description` differ.
+   *
+   * The selector lists every seeded admin pack plus "Use platform default"; it is hidden when fewer
+   * than two packs are seeded while the effective language stays visible. It edits only the
+   * signed-in caller's own preference — no site-default row, no site-language options.
+   */
+  AdminLanguageForm: {
+    props: z.object({
+      ...panelLabels,
+      loadingLabel: z.string(),
+      preferenceLabel: z.string(),
+      usePlatformDefaultLabel: z.string(),
+      optionsHint: z.string(),
+      effectiveTemplate: z.string(),
+      sourcePreferenceLabel: z.string(),
+      sourceFallbackLabel: z.string(),
+      sourceBaseLabel: z.string(),
+      fallbackNoteTemplate: z.string(),
+      singlePackHint: z.string(),
+      saveLabel: z.string(),
+      savingLabel: z.string(),
+      savedMessage: z.string(),
+    }),
+    description:
+      "Self admin-UI language preference: all seeded admin packs, effective language, no site-default control",
   },
   /**
    * The caller's own account page (L59, ADMIN-ACCESS §5.3): identity, role, openable admin areas, MFA state and the
