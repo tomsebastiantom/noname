@@ -295,7 +295,7 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
                                 setLocalesOrgId(localesOrgId === tenant.orgId ? null : tenant.orgId)
                               }
                             >
-                              {props.languagesLabel}
+                              {props.languagesLabel ?? siteLocalesLabels.title}
                             </button>
                             {tenant.status === "deleted" ? (
                               <button
