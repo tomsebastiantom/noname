@@ -2,7 +2,7 @@ import { useActions, useStateValue } from "@json-render/react";
 import { AGENT_CATALOGUE, type AgentPolicies } from "@noname/contracts";
 import { useMemo, useState } from "react";
 import { permissionAccessState, useAdminSession } from "../../../auth/admin-access";
-import type { AgentBudgetStatus, AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
+import type { AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
 import { PERMISSIONS } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
@@ -40,10 +40,10 @@ type KillSwitchRow = {
 };
 
 /**
- * F4's policy surface (G5): what each agent type is allowed to spend and how often, and the stops that refuse its runs.
+ * F4's policy surface (G5): the per-run action ceiling of each agent type and the stops that refuse its runs.
  *
- * Reads are the numbers the guard enforces — `GET /api/agents/budget`'s resolved `agentPolicies` (L36) plus the stored
- * overrides in `tenant_settings.agentPolicies`. Writes go through the **existing** settings route
+ * Reads are the stored action-ceiling overrides in `tenant_settings.agentPolicies` over the shipped
+ * default; token/rate/concurrency/model limits live in the `llm` policy (AI & LLM settings). Writes go through the **existing** settings route
  * (`PUT /api/tenants_settings`, two-level merge, `auth:manage`) and the existing kill-switch route (`agent:manage`) —
  * this panel adds no endpoint. Each read has its own guard, so a reviewer who may see the numbers but not toggle a
  * switch still gets the numbers (the alt: one refusal blanked the whole panel).
@@ -55,10 +55,6 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
   const { execute } = useActions();
   const { loading: sessionLoading, session, retry: retrySession } = useAdminSession();
 
-  const budget = useStateValue(ADMIN_STATE.agentPolicy.budget) as
-    | AgentBudgetStatus
-    | null
-    | undefined;
   const storedPolicies =
     (useStateValue(ADMIN_STATE.agentPolicy.storedPolicies) as AgentPolicies | undefined) ?? {};
   const killSwitches =
@@ -122,28 +118,10 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
         ),
       },
       {
-        key: "runCeiling",
-        header: labels.runCeilingColumnHeader,
-        cell: (entry: (typeof AGENT_CATALOGUE)[number]) =>
-          effectivePolicy(budget, entry.type)?.runCeiling.toLocaleString() ?? "—",
-      },
-      {
-        key: "monthlyBudget",
-        header: labels.monthlyBudgetColumnHeader,
-        cell: (entry: (typeof AGENT_CATALOGUE)[number]) =>
-          effectivePolicy(budget, entry.type)?.monthlyBudget.toLocaleString() ?? "—",
-      },
-      {
         key: "actionsPerRun",
         header: labels.actionsPerRunColumnHeader,
         cell: (entry: (typeof AGENT_CATALOGUE)[number]) =>
-          effectivePolicy(budget, entry.type)?.actionsPerRun ?? "—",
-      },
-      {
-        key: "runsPerMinute",
-        header: labels.runsPerMinuteColumnHeader,
-        cell: (entry: (typeof AGENT_CATALOGUE)[number]) =>
-          effectivePolicy(budget, entry.type)?.runsPerMinute ?? "—",
+          effectivePolicy(storedPolicies, entry.type).actionsPerRun ?? "—",
       },
       {
         key: "override",
@@ -193,7 +171,7 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
         ),
       },
     ],
-    [labels, budget, storedPolicies, registry, killSwitches, canEditPolicy, catalog.pending],
+    [labels, storedPolicies, registry, killSwitches, canEditPolicy, catalog.pending],
   );
 
   const switchRows = useMemo<KillSwitchRow[]>(() => {
@@ -221,7 +199,7 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
   const editingEntry = editingType
     ? (AGENT_CATALOGUE.find((entry) => entry.type === editingType) ?? null)
     : null;
-  const editingEffective = editingEntry ? effectivePolicy(budget, editingEntry.type) : null;
+  const editingEffective = editingEntry ? effectivePolicy(storedPolicies, editingEntry.type) : null;
   const tenant = tenantSwitch(killSwitches);
 
   function nextSwitchesPage(): void {
@@ -251,32 +229,6 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
           <AlertDescription>{success}</AlertDescription>
         </Alert>
       ) : null}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{labels.spendSectionTitle}</CardTitle>
-          <CardDescription>{labels.policySectionDescription}</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-2 text-sm sm:grid-cols-3">
-          <div>
-            <p className="text-muted-foreground">{labels.spendLabel}</p>
-            <p className="font-medium">
-              {budget ? budget.spend.toLocaleString() : "—"} /{" "}
-              {budget ? budget.policy.monthlyBudget.toLocaleString() : "—"}
-            </p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">{labels.budgetStateLabel}</p>
-            <p className="font-medium">{budget ? budget.state : "—"}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">{labels.periodStartLabel}</p>
-            <p className="font-medium">
-              {budget ? new Date(budget.periodStart).toLocaleDateString() : "—"}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader>
@@ -581,8 +533,5 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
 
 /** Column headers double as the editor's field labels: one string per cap, so the table and the form cannot disagree. */
 const POLICY_FIELD_LABEL: Record<PolicyField, (labels: AgentPolicyAdminLabels) => string> = {
-  runCeiling: (labels) => labels.runCeilingColumnHeader,
-  monthlyBudget: (labels) => labels.monthlyBudgetColumnHeader,
   actionsPerRun: (labels) => labels.actionsPerRunColumnHeader,
-  runsPerMinute: (labels) => labels.runsPerMinuteColumnHeader,
 };

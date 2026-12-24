@@ -4,32 +4,31 @@ import { noteSwallowed } from "../../platform/swallowed";
 import { ServiceUnavailableError } from "../errors/domain-error";
 import { recordRuntimeBackoff, recordRuntimeLimiterDecision } from "./metrics";
 import { getRedisConnection } from "./redis";
-import {
-  defaultRuntimePolicy,
-  type EnterpriseRuntimeOverride,
-  enterpriseRuntimeOverridesFromEnv,
-  type ResolvedRuntimeLimits,
-  type ResolvedRuntimePolicy,
-  type RuntimePolicySource,
-  resolveRuntimeLimits,
-} from "./runtime-policy";
 
 /**
- * Shared Redis runtime limiter (AR-F1).
+ * Shared Redis runtime limiter (AR-F1, LLM RFC §6.3).
  *
- * The policy source is `runtime-policy.ts`; this module owns the distributed state on the queue
- * Redis (`REDIS_URL`, never the evictable cache instance). One Lua script per acquire makes the
- * token buckets and concurrency leases all-or-nothing across API/worker replicas:
+ * This module is a **mechanism primitive**: it takes resolved rate/concurrency values from the `llm`
+ * policy (through the injected `resolveLimits` port) and enforces them for org, agent/channel, user
+ * and credential scopes. It owns no policy of its own — the old `runtime-policy.ts` authority was
+ * deleted with the LLM RFC.
  *
- * - Every request checks the **org tier** (bucket + lease set) and, when agent/channel/provider is
- *   present, a **scope tier** keyed by those dimensions. The effective concurrency is the
- *   intersection of the two lease sets; the effective rate is bounded by both buckets.
+ * One Lua script per acquire makes the token buckets and concurrency leases all-or-nothing across
+ * API/worker replicas:
+ *
+ * - Every request checks the **org tier** (bucket + lease set), the **scope tier** keyed by
+ *   agent/channel/provider, and — when the caller names them — the **user** and **credential** tiers.
+ *   The effective concurrency is the intersection of all lease sets; the effective rate is bounded by
+ *   every bucket. That is how a per-key cap, a per-user cap and the org aggregate all apply to one
+ *   run (adding a second key cannot bypass the org cap).
  * - Buckets are Redis hashes `{tokens, ts}` refilled lazily from the caller-supplied clock.
  * - Leases are sorted sets scored by expiry; `ZREMRANGEBYSCORE` prunes members left by a crashed
  *   worker without a sweeper. Release is a `ZREM` of the lease id and is idempotent. Renew refreshes
  *   the score.
  * - All keys for one org are hash-tagged `{orgId}` so a Redis Cluster deployment keeps them in one
  *   slot.
+ * - A tier whose rate/concurrency is `null` (uncapped in the `llm` policy) contributes no bucket and
+ *   no lease; all tiers uncapped means no Redis state at all.
  * - A Redis failure denies (`unavailable`) with a bounded retry delay: fail closed, no process-local
  *   fallback and no spin loop.
  */
@@ -53,7 +52,7 @@ export interface LimiterRedisClient extends LimiterRedis {
  * commands forever during an outage — exactly what a limiter must not do. The limiter therefore
  * overrides the retry/timeout settings: one retry, bounded command/connect timeouts. The offline
  * queue stays on (its default) so the first command after a cold start waits for the handshake
- * rather than rejecting every request while the client is still connecting; `maxRetriesPerRequest`
+ * rather than rejecting every command while the client is still connecting; `maxRetriesPerRequest`
  * still turns a real outage into a bounded rejection. A request during an outage fails closed.
  */
 export function createRedisLimiterClient(): LimiterRedisClient {
@@ -82,25 +81,72 @@ export function createRedisLimiterClient(): LimiterRedisClient {
   };
 }
 
+/** One scope's resolved rate/concurrency ceiling (`null` = uncapped at this scope). */
+export interface RuntimeTierLimits {
+  ratePerMinute: number | null;
+  concurrency: number | null;
+}
+
+/**
+ * Resolved limits for one acquire, fed by the `llm` policy. `org` is the org aggregate tier, `scope`
+ * narrows it for the request's agent/channel/provider, and `user`/`credential` are the per-user and
+ * per-key ceilings (present only when the caller names a user/credential).
+ */
+export interface ResolvedRuntimeLimits {
+  org: RuntimeTierLimits;
+  scope: RuntimeTierLimits;
+  user?: RuntimeTierLimits | null;
+  credential?: RuntimeTierLimits | null;
+}
+
+/** The policy port the composition wires over `domains/llm` (or a fixed value in tests). */
+export type RuntimeLimitsResolver = (input: {
+  orgId: string;
+  agentType?: string | null;
+  channel?: string | null;
+  userId?: string | null;
+  credentialId?: string | null;
+}) => Promise<ResolvedRuntimeLimits>;
+
+const UNLIMITED_TIER: RuntimeTierLimits = { ratePerMinute: null, concurrency: null };
+
+export const UNLIMITED_RUNTIME_LIMITS: ResolvedRuntimeLimits = {
+  org: UNLIMITED_TIER,
+  scope: UNLIMITED_TIER,
+  user: null,
+  credential: null,
+};
+
 function tierSuffixes(input: {
   agentType?: string | null;
   channel?: string | null;
   provider?: string | null;
-}): string[] {
-  const suffixes = ["org"];
+  userId?: string | null;
+  credentialId?: string | null;
+}): { key: "org" | "scope" | "user" | "credential"; suffix: string }[] {
+  const suffixes: { key: "org" | "scope" | "user" | "credential"; suffix: string }[] = [
+    { key: "org", suffix: "org" },
+  ];
   const agent = input.agentType?.trim();
   const channel = input.channel?.trim();
   const provider = input.provider?.trim();
   if (agent || channel || provider) {
-    suffixes.push(
-      `agent:${encodeSegment(agent || "*")}:channel:${encodeSegment(channel || "*")}:provider:${encodeSegment(provider || "*")}`,
-    );
+    suffixes.push({
+      key: "scope",
+      suffix: `agent:${encodeSegment(agent || "*")}:channel:${encodeSegment(channel || "*")}:provider:${encodeSegment(provider || "*")}`,
+    });
+  }
+  const userId = input.userId?.trim();
+  if (userId) suffixes.push({ key: "user", suffix: `user:${encodeSegment(userId)}` });
+  const credentialId = input.credentialId?.trim();
+  if (credentialId) {
+    suffixes.push({ key: "credential", suffix: `credential:${encodeSegment(credentialId)}` });
   }
   return suffixes;
 }
 
 /**
- * The exact Redis keys one limiter scope uses. Exported for tests and the load harness cleanup;
+ * The exact Redis keys one limiter scope may use. Exported for tests and the load harness cleanup;
  * it is the same construction `planTiers` uses, so a cleanup cannot drift from the limiter.
  */
 export function runtimeLimiterKeys(input: {
@@ -109,10 +155,12 @@ export function runtimeLimiterKeys(input: {
   agentType?: string | null;
   channel?: string | null;
   provider?: string | null;
+  userId?: string | null;
+  credentialId?: string | null;
 }): string[] {
   const prefix = input.prefix ?? RUNTIME_LIMITER_PREFIX;
   const tag = orgTag(input.orgId);
-  return tierSuffixes(input).flatMap((suffix) => [
+  return tierSuffixes(input).flatMap(({ suffix }) => [
     `${prefix}:${tag}:rate:${suffix}`,
     `${prefix}:${tag}:lease:${suffix}`,
   ]);
@@ -260,7 +308,6 @@ export type RuntimeAcquireResult =
       ok: true;
       lease: RuntimeLease;
       limits: ResolvedRuntimeLimits;
-      policy: ResolvedRuntimePolicy;
     }
   | {
       ok: false;
@@ -281,17 +328,19 @@ export interface RuntimeScopeInput {
   agentType?: string | null;
   channel?: string | null;
   provider?: string | null;
+  /** Per-user rate/concurrency scope (RFC §6.3); present only when the caller names the acting user. */
+  userId?: string | null;
+  /** Per-credential (key) rate/concurrency scope (RFC §6.3). */
+  credentialId?: string | null;
   /** Metric label: `agent_worker`, `workflow_resume`, `mcp`, `agent_enqueue`, ... */
   scope: string;
 }
 
 export interface RuntimeLimiterDeps {
-  /** The tenant settings read path (cached `tenantSettings.get`); absent uses defaults only. */
-  settings?: { get(orgId: string): Promise<RuntimePolicySource | null> };
+  /** Resolves rate/concurrency from the `llm` policy (composition wires `domains/llm`). */
+  resolveLimits: RuntimeLimitsResolver;
   redis: LimiterRedis;
   clock?: () => number;
-  enterprise?: Record<string, EnterpriseRuntimeOverride>;
-  defaults?: ResolvedRuntimePolicy;
   /** Lease TTL when a caller does not name one. Callers name a scope-appropriate value. */
   leaseTtlMs?: number;
   /** Delay returned for a Redis outage; callers back off at least this long. */
@@ -304,6 +353,8 @@ export interface TenantRuntimeLimiter {
     orgId: string;
     agentType?: string | null;
     channel?: string | null;
+    userId?: string | null;
+    credentialId?: string | null;
   }): Promise<ResolvedRuntimeLimits>;
   acquire(
     input: RuntimeScopeInput & {
@@ -333,12 +384,19 @@ interface TierPlan {
   leaseLimits: number[];
 }
 
+/** Canonical rate → burst mapping: a token bucket holds one minute of allowance. */
+function burstOf(ratePerMinute: number): number {
+  return Math.max(0, ratePerMinute);
+}
+
 function planTiers(input: {
   prefix: string;
   orgId: string;
   agentType?: string | null;
   channel?: string | null;
   provider?: string | null;
+  userId?: string | null;
+  credentialId?: string | null;
   limits: ResolvedRuntimeLimits;
 }): TierPlan {
   const tag = orgTag(input.orgId);
@@ -350,27 +408,37 @@ function planTiers(input: {
     leaseKeys: [],
     leaseLimits: [],
   };
-  const suffixes = tierSuffixes(input);
-  const policies = [input.limits.org, input.limits.scope];
-  for (let index = 0; index < suffixes.length; index += 1) {
-    const suffix = suffixes[index] as string;
-    const policy = policies[index] as ResolvedRuntimePolicy;
-    plan.bucketKeys.push(`${prefix}:${tag}:rate:${suffix}`);
-    plan.bucketRates.push(policy.runsPerMinute / 60_000);
-    plan.bucketBursts.push(Math.max(1, policy.burst));
-    plan.leaseKeys.push(`${prefix}:${tag}:lease:${suffix}`);
-    plan.leaseLimits.push(Math.max(1, policy.maxConcurrentRuns));
+  const tiers = tierSuffixes(input);
+  for (const tier of tiers) {
+    const limits =
+      tier.key === "org"
+        ? input.limits.org
+        : tier.key === "scope"
+          ? input.limits.scope
+          : tier.key === "user"
+            ? input.limits.user
+            : input.limits.credential;
+    if (!limits) continue;
+    const rate = limits.ratePerMinute;
+    if (rate !== null && rate !== undefined) {
+      plan.bucketKeys.push(`${prefix}:${tag}:rate:${tier.suffix}`);
+      plan.bucketRates.push(rate / 60_000);
+      plan.bucketBursts.push(burstOf(rate));
+    }
+    const concurrency = limits.concurrency;
+    if (concurrency !== null && concurrency !== undefined) {
+      plan.leaseKeys.push(`${prefix}:${tag}:lease:${tier.suffix}`);
+      plan.leaseLimits.push(Math.max(0, concurrency));
+    }
   }
   return plan;
 }
 
 /**
- * Build the policy-aware tenant runtime limiter around a Redis client.
+ * Build the policy-aware tenant runtime limiter around a Redis client and a resolved-limits port.
  */
 export function createTenantRuntimeLimiter(deps: RuntimeLimiterDeps): TenantRuntimeLimiter {
   const clock = deps.clock ?? (() => Date.now());
-  const enterprise = deps.enterprise ?? enterpriseRuntimeOverridesFromEnv();
-  const defaults = deps.defaults ?? defaultRuntimePolicy();
   const leaseTtlMs = deps.leaseTtlMs ?? 60_000;
   const outageBackoffMs = deps.outageBackoffMs ?? 5_000;
   const prefix = deps.prefix ?? RUNTIME_LIMITER_PREFIX;
@@ -379,15 +447,10 @@ export function createTenantRuntimeLimiter(deps: RuntimeLimiterDeps): TenantRunt
     orgId: string;
     agentType?: string | null;
     channel?: string | null;
+    userId?: string | null;
+    credentialId?: string | null;
   }): Promise<ResolvedRuntimeLimits> {
-    const settings = deps.settings ? await deps.settings.get(input.orgId) : null;
-    return resolveRuntimeLimits({
-      settings,
-      agentType: input.agentType,
-      channel: input.channel,
-      enterprise: enterprise[input.orgId] ?? null,
-      defaults,
-    });
+    return deps.resolveLimits(input);
   }
 
   function unavailable(scope: string, retryAfterMs = outageBackoffMs): RuntimeAcquireResult {
@@ -445,6 +508,8 @@ export function createTenantRuntimeLimiter(deps: RuntimeLimiterDeps): TenantRunt
           agentType: input.agentType,
           channel: input.channel,
           provider: input.provider,
+          userId: input.userId,
+          credentialId: input.credentialId,
           limits,
         });
         const leaseId = randomUUID();
@@ -453,7 +518,7 @@ export function createTenantRuntimeLimiter(deps: RuntimeLimiterDeps): TenantRunt
         const keys = [...plan.bucketKeys, ...plan.leaseKeys];
         const args: Array<string | number> = [now, ttlMs, leaseId, 1, plan.bucketKeys.length];
         for (let i = 0; i < plan.bucketKeys.length; i += 1) {
-          args.push(plan.bucketRates[i] ?? 0, plan.bucketBursts[i] ?? 1);
+          args.push(plan.bucketRates[i] ?? 0, plan.bucketBursts[i] ?? 0);
         }
         args.push(plan.leaseKeys.length, ...plan.leaseLimits);
         const reply = parseReply(
@@ -473,7 +538,6 @@ export function createTenantRuntimeLimiter(deps: RuntimeLimiterDeps): TenantRunt
           ok: true,
           lease: makeLease(plan.leaseKeys, leaseId, ttlMs),
           limits,
-          policy: limits.scope,
         };
       } catch (cause) {
         noteSwallowed("runtime-limiter.acquire", cause);
@@ -501,6 +565,8 @@ export function createTenantRuntimeLimiter(deps: RuntimeLimiterDeps): TenantRunt
           agentType: input.agentType,
           channel: input.channel,
           provider: input.provider,
+          userId: input.userId,
+          credentialId: input.credentialId,
           limits,
         });
         const args: Array<string | number> = [
@@ -511,9 +577,9 @@ export function createTenantRuntimeLimiter(deps: RuntimeLimiterDeps): TenantRunt
           plan.bucketKeys.length,
         ];
         for (let i = 0; i < plan.bucketKeys.length; i += 1) {
-          args.push(plan.bucketRates[i] ?? 0, plan.bucketBursts[i] ?? 1);
+          args.push(plan.bucketRates[i] ?? 0, plan.bucketBursts[i] ?? 0);
         }
-        // A rate check never touches leases: the org/scope concurrency limits are for acquire.
+        // A rate check never touches leases: the concurrency limits are for acquire.
         args.push(0);
         const reply = parseReply(
           await deps.redis.eval(

@@ -2,7 +2,7 @@ import type { WriteAudit } from "@noname/auth";
 import { agentCatalogueEntry } from "@noname/contracts";
 import { context, propagation, SpanStatusCode, trace } from "@opentelemetry/api";
 import { DelayedError, Worker } from "bullmq";
-import { DomainError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
+import { DomainError } from "../../kernel/errors/domain-error";
 import { BULLMQ_QUEUES } from "../../kernel/runtime/bullmq-queues";
 import { registerBullmqWorker } from "../../kernel/runtime/bullmq-workers";
 import { recordAgentRunSpend } from "../../kernel/runtime/metrics";
@@ -12,10 +12,10 @@ import {
   type RuntimeLease,
   type TenantRuntimeLimiter,
 } from "../../kernel/runtime/redis-limiter";
-import type { ResolvedRuntimeLimits } from "../../kernel/runtime/runtime-policy";
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
+import { LLM_CHANNELS, type LlmRunSelection, type ModelReference } from "../llm";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import { inferAgentFailurePhase } from "./agent-failure-phase";
 import { humanizeAgentTaskErrorFromUnknown } from "./agent-task-error";
@@ -23,29 +23,23 @@ import type { AgentDraftProposal } from "./draft/ports";
 import type { AgentDraftService } from "./draft/service";
 import { AgentTask } from "./entity";
 import type { AgentRunStop } from "./kill-switch/ports";
+import type { AgentRunLlm } from "./llm-runtime";
 import { mergeOrchestrateProgress } from "./orchestrate-progress";
 import type { AgentTaskDTO, AgentTaskOutcome, AgentTaskStorage } from "./ports";
 import type { AgentJobData } from "./queue";
+import { runtimeLimitsFromSelection } from "./run-limits";
 import { resolveRunAllowedTools } from "./run-tools";
 import type { AgentKillSwitchGuard } from "./service";
-import {
-  type AgentBudgetPolicy,
-  budgetStateFor,
-  periodStart,
-  type ResolvedAgentPolicy,
-} from "./spend";
+import type { ResolvedAgentPolicy } from "./spend";
 import { requireAgentTask } from "./task-guards";
 import type { AgentExecutor } from "./tools";
 
 export interface AgentWorkerDeps extends AgentWorkerHooks {
   registryStorage?: AgentRegistryStorage;
-  /** The tenant's spend policy, for the run's budget outcome (SRV-EX-09). */
+  /** The per-agent action ceiling (F4 D5); the old token/rate budget authority was deleted. */
   budget?: {
-    policy(orgId: string): Promise<AgentBudgetPolicy>;
-    /** F4 D5: the effective policy for one catalogue type, resolved once at run start. */
+    /** F4 D5: the effective action ceiling for one catalogue type, resolved once at run start. */
     policyForAgentType?(orgId: string, agentType: string): Promise<ResolvedAgentPolicy | null>;
-    /** F4 §5.4: tokens the org spent on this agent type this period. */
-    spendForAgentType?(orgId: string, since: Date, agentType: string): Promise<number>;
   };
   /**
    * F2: required, not optional. A worker without the stop check is a worker that runs what the tenant stopped;
@@ -55,12 +49,17 @@ export interface AgentWorkerDeps extends AgentWorkerHooks {
   /** F1: required for the same reason — without it the generation tools refuse to propose anything. */
   drafts: Pick<AgentDraftService, "create">;
   /**
-   * AR-F1: the shared tenant runtime limiter. The worker resolves the policy once, then acquires
-   * the org concurrency lease + rate token before claiming the task; the lease is released in
-   * `finally` on every exit. (The env/`configuredModels` static model gate was removed in the LLM
-   * RFC; the `llm`-based per-run model/limit gate is wired by L3.)
+   * AR-F1/LLM RFC: the shared runtime limiter. The worker acquires the org/user/credential
+   * concurrency leases + rate tokens (limits resolved from the `llm` run selection) before claiming
+   * the task; the leases are released in `finally` on every exit.
    */
-  runtime?: Pick<TenantRuntimeLimiter, "resolveLimits" | "acquire">;
+  runtime?: Pick<TenantRuntimeLimiter, "acquire">;
+  /**
+   * LLM RFC: admission preflight before claim. Resolves the run selection and enforces
+   * org/user/key monthly caps + the effective allowlist; a refusal marks the run failed with the
+   * typed reason and never calls a provider.
+   */
+  llm?: AgentRunLlm;
 }
 
 const LIMITER_MIN_BACKOFF_MS = 500;
@@ -182,6 +181,9 @@ export function failureOutcome(err: unknown, message: string): AgentTaskOutcome 
     if (err.code === "AGENT_KILLED") {
       return outcome("killed");
     }
+    if (err.code === "LLM_LIMIT_EXCEEDED") {
+      return outcome("budget_exhausted");
+    }
     if (err.details?.field === "budget") {
       return outcome("budget_exhausted");
     }
@@ -265,45 +267,93 @@ export async function stopRunIfSwitched(input: {
   return { ...stop, written };
 }
 
+/** The structured model reference pinned on a task input by the run path (LLM RFC §6.4). */
+function readPinnedModel(input: Record<string, unknown>): ModelReference | null {
+  const value = input.model;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record.providerId !== "string" ||
+    !record.providerId.trim() ||
+    typeof record.modelId !== "string" ||
+    !record.modelId.trim()
+  ) {
+    return null;
+  }
+  return { providerId: record.providerId.trim(), modelId: record.modelId.trim() };
+}
+
+function pinnedCredentialId(input: Record<string, unknown>): string | null {
+  const value = input.credentialId;
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 /**
- * The run-start policy decision (F4 §5.4, enforcement point 2), extracted so the decision is testable without Redis.
- *
- * It resolves the type's policy **once**, records what it found on the run (`usage_budget_state` already exists), and
- * answers whether the run may start. A blocked run is returned rather than thrown: the worker marks the row failed with
- * the reason, exactly as it does for a kill switch — a queued run that never starts must say why on its own row.
+ * The acting human for user/member policy scope, derived from the task row: the human starter, the
+ * workflow parent's actor user (written as `onBehalfOf` by the agent-step adapter), or the
+ * registered agent's owner for an agent-identity start.
+ */
+export function starterUserIdOf(
+  row: Pick<AgentTaskDTO, "createdBy" | "input">,
+  registeredAgent: { ownerUserId: string } | null,
+): string | null {
+  if (row.createdBy?.actorType === "human" && row.createdBy.actorId) return row.createdBy.actorId;
+  const fromInput = row.input?.onBehalfOf;
+  if (typeof fromInput === "string" && fromInput.trim()) return fromInput.trim();
+  return registeredAgent?.ownerUserId ?? null;
+}
+
+/**
+ * The run-start action ceiling (F4 §5.4, enforcement point 2), extracted so it is testable without
+ * Redis. Only `actionsPerRun` remains in `agent`; tokens/rate/concurrency are enforced by the `llm`
+ * admission and the Redis limiter.
  */
 export async function resolveRunStartPolicy(input: {
-  storage: Pick<AgentTaskStorage, "update" | "sumTokensSinceForAgentType">;
   budget?: AgentWorkerDeps["budget"];
   orgId: string;
-  taskId: string;
   agentType: string | null;
-  now?: Date;
-}): Promise<
-  | { ok: true; policy: ResolvedAgentPolicy | null }
-  | { ok: false; policy: ResolvedAgentPolicy; reason: string }
-> {
-  const { storage, budget, orgId, taskId, agentType } = input;
-  if (!agentType || !budget?.policyForAgentType) return { ok: true, policy: null };
+}): Promise<ResolvedAgentPolicy | null> {
+  const { budget, orgId, agentType } = input;
+  if (!agentType || !budget?.policyForAgentType) return null;
+  return budget.policyForAgentType(orgId, agentType);
+}
 
-  const policy = await budget.policyForAgentType(orgId, agentType);
-  if (!policy) return { ok: true, policy: null };
-
-  const since = periodStart(input.now ?? new Date());
-  const agentSpend = budget.spendForAgentType
-    ? await budget.spendForAgentType(orgId, since, agentType)
-    : 0;
-  // Only "blocked" is a state this check can set; warning is the org guard's job, at enqueue, where a person can act.
-  const state = agentSpend >= policy.monthlyBudget ? "blocked" : "ok";
-  await storage.update(orgId, taskId, { usageBudgetState: state });
-  if (state === "blocked") {
-    return {
-      ok: false,
-      policy,
-      reason: `The ${agentType} agent's budget for this period is exhausted (${agentSpend} of ${policy.monthlyBudget} tokens used); the run was refused before it started`,
-    };
+/**
+ * Fail a run that is refused before it is claimed (LLM admission: limit exhausted, no eligible
+ * credential, model outside the allowlist, revoked/disabled credential). The refusal is terminal
+ * and written on the run itself, exactly like a kill-switch stop; no provider call happens.
+ */
+export async function failRunBeforeClaim(input: {
+  storage: Pick<AgentTaskStorage, "failActive">;
+  orgId: string;
+  taskId: string;
+  err: unknown;
+}): Promise<{ written: boolean; message: string; outcome: AgentTaskOutcome }> {
+  const message = humanizeAgentTaskErrorFromUnknown(input.err);
+  const outcome: AgentTaskOutcome = {
+    ...failureOutcome(input.err, message),
+    finishedAt: new Date().toISOString(),
+  };
+  const limitExceeded = input.err instanceof DomainError && input.err.code === "LLM_LIMIT_EXCEEDED";
+  let saved: AgentTaskDTO | null = null;
+  try {
+    saved = await input.storage.failActive(input.orgId, input.taskId, {
+      status: "failed",
+      error: message,
+      output: { __agentOutcome: outcome },
+      ...(limitExceeded ? { usageBudgetState: "blocked" } : {}),
+    });
+  } catch (writeCause) {
+    noteSwallowed("agent.worker#preflight-fail-write", writeCause);
   }
-  return { ok: true, policy };
+  if (saved) {
+    // Same event stream as a normal terminal failure: the row is already `failed`, and flushEvents
+    // publishes `task.failed` so notification/trace projections see the preflight refusal.
+    const entity = AgentTask.fromDTO(saved);
+    entity.fail(message);
+    flushEvents(entity);
+  }
+  return { written: Boolean(saved), message, outcome };
 }
 
 export function startAgentWorker(
@@ -380,35 +430,66 @@ export function startAgentWorker(
               catalogue?.type ??
               (inputAgentType ? (agentCatalogueEntry(inputAgentType)?.type ?? null) : null);
 
-            // AR-F1: resolve the tenant runtime policy once for this run, check the configured
-            // model(s) against it, then acquire the shared org concurrency lease + rate token
+            // LLM RFC §6.3–6.4: resolve the run selection and enforce org/user/key monthly
+            // admission **before** claiming or calling any provider. A refusal is terminal and
+            // written on the run row; it never reaches the limiter or the executor, so no provider
+            // call happens when the model/credential is not eligible or a cap is exhausted.
+            const starterUserId = starterUserIdOf(initial, registeredAgent);
+            const requestedModel =
+              readPinnedModel(initial.input ?? {}) ??
+              (initial.providerId && initial.model
+                ? { providerId: initial.providerId, modelId: initial.model }
+                : null);
+            const requestedCredentialId =
+              pinnedCredentialId(initial.input ?? {}) ??
+              (initial.funding === "tenant" ? initial.credentialId : null);
+            let selection: LlmRunSelection | null = null;
+            if (deps.llm) {
+              try {
+                selection = await deps.llm.assertRunAdmission({
+                  orgId,
+                  userId: starterUserId,
+                  agentType,
+                  channel: LLM_CHANNELS.worker,
+                  model: requestedModel,
+                  credentialId: requestedCredentialId,
+                });
+              } catch (err) {
+                const failed = await failRunBeforeClaim({ storage, orgId, taskId, err });
+                if (failed.written) {
+                  span.setAttribute(
+                    "agent.preflight_blocked",
+                    err instanceof DomainError ? err.code : "llm_refused",
+                  );
+                  await notifyTaskTerminal(deps, {
+                    orgId,
+                    taskId,
+                    status: "failed",
+                    error: failed.message,
+                    outcome: failed.outcome,
+                  });
+                }
+                return;
+              }
+            }
+
+            // AR-F1: acquire the shared org/user/credential concurrency leases + rate tokens
             // **before** claiming. A denied job is delayed with bounded backoff and never claims
             // the task; the lease is released in `finally` on every exit below.
             let lease: RuntimeLease | null = null;
             if (deps.runtime) {
-              let limits: ResolvedRuntimeLimits;
-              try {
-                limits = await deps.runtime.resolveLimits({
-                  orgId,
-                  agentType,
-                  channel: "worker",
-                });
-              } catch (cause) {
-                noteSwallowed("agent.worker#runtime-policy", cause);
-                const delay = limiterBackoffMs(5_000);
-                noteRuntimeBackoff("agent_worker", "unavailable");
-                if (typeof job.moveToDelayed === "function") {
-                  await job.moveToDelayed(Date.now() + delay, token);
-                  throw new DelayedError("Runtime limiter unavailable");
-                }
-                throw new ServiceUnavailableError("Runtime limiter unavailable");
-              }
               const acquired = await deps.runtime.acquire({
                 orgId,
                 agentType,
                 channel: "worker",
                 scope: "agent_worker",
-                limits,
+                ...(starterUserId ? { userId: starterUserId } : {}),
+                ...(selection
+                  ? {
+                      credentialId: selection.defaultCredentialId,
+                      limits: runtimeLimitsFromSelection(selection),
+                    }
+                  : {}),
               });
               if (!acquired.ok) {
                 const delay = limiterBackoffMs(acquired.retryAfterMs);
@@ -473,47 +554,14 @@ export function startAgentWorker(
               // The claim already wrote `running` + heartbeat; only the STARTED event remains.
               flushEvents(entity);
 
-              // F4 §5.4, enforcement point 2: resolve this agent type's policy **once** at run start, record it on the
-              // row, and hand the action ceiling to the executor. Resolving it once is what makes "what the console shows"
-              // and "what stopped this run" the same number even if the tenant edits the policy mid-run.
-              const runPolicy = await resolveRunStartPolicy({
-                storage,
+              // F4 §5.4, enforcement point 2: resolve this agent type's action ceiling once at
+              // run start and hand it to the executor. Token/rate/concurrency caps were enforced by
+              // the `llm` admission + limiter above; only `actionsPerRun` remains an agent policy.
+              const agentPolicy = await resolveRunStartPolicy({
                 ...(deps.budget ? { budget: deps.budget } : {}),
                 orgId,
-                taskId,
                 agentType,
               });
-              if (!runPolicy.ok) {
-                entity.fail(runPolicy.reason);
-                entity.output = {
-                  ...(entity.output ?? {}),
-                  __agentOutcome: {
-                    status: "failed",
-                    code: "budget_exhausted",
-                    reason: runPolicy.reason,
-                    finishedAt: new Date().toISOString(),
-                  } satisfies AgentTaskOutcome,
-                };
-                const saved = await storage.updateRunning(orgId, taskId, {
-                  status: "failed",
-                  error: entity.error,
-                  output: entity.output,
-                });
-                if (!saved) {
-                  span.setAttribute("agent.skipped_status", "not-running");
-                  return;
-                }
-                flushEvents(entity);
-                span.setAttribute("agent.policy_blocked", agentType as string);
-                await notifyTaskTerminal(deps, {
-                  orgId,
-                  taskId,
-                  status: "failed",
-                  error: runPolicy.reason,
-                });
-                return;
-              }
-              const agentPolicy = runPolicy.policy;
               const executorLabel: "native" | "legacy" =
                 type === "orchestrate" ? "native" : "legacy";
 
@@ -624,20 +672,29 @@ export function startAgentWorker(
                   ...(entity.output ?? {}),
                   __agentOutcome: outcome,
                 };
-                // The run's spend outcome (SRV-EX-09): the ceiling stopped it, or the org crossed a threshold once this spend landed.
-                let usageBudgetState: AgentTaskDTO["usageBudgetState"] | undefined;
-                if (deps.budget) {
-                  const policy = await deps.budget.policy(orgId);
-                  const stopReason = (result.output as { stoppedReason?: unknown }).stoppedReason;
-                  const stopped = stopReason === "token_ceiling" || stopReason === "action_ceiling";
-                  const spend = await storage.sumTokensSince(orgId, periodStart(new Date()));
-                  usageBudgetState = stopped ? "stopped" : budgetStateFor(spend, policy);
-                }
+                // The run ceiling stopped it (the old org-budget projection was deleted with the old
+                // limit authority; llm usage is the ledger of record).
+                const stopReason = (result.output as { stoppedReason?: unknown }).stoppedReason;
+                const stopped = stopReason === "token_ceiling" || stopReason === "action_ceiling";
+                const usageBudgetState: AgentTaskDTO["usageBudgetState"] | undefined = stopped
+                  ? "stopped"
+                  : undefined;
+                // Attribution (RFC §6.4): the winning attempt's provider/credential/funding replaces
+                // the creation-time selection on the task row. Executors that never called a model
+                // (legacy) report none and the selected values stay.
+                const attribution = {
+                  ...(result.providerId !== undefined ? { providerId: result.providerId } : {}),
+                  ...(result.credentialId !== undefined
+                    ? { credentialId: result.credentialId }
+                    : {}),
+                  ...(result.funding !== undefined ? { funding: result.funding } : {}),
+                };
                 const saved = await storage.updateRunning(orgId, taskId, {
                   status: "completed",
                   output: entity.output,
                   model: entity.model,
                   tokens: entity.tokens,
+                  ...attribution,
                   ...(usageBudgetState ? { usageBudgetState } : {}),
                 });
                 if (!saved) {

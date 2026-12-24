@@ -1,4 +1,4 @@
-import { agentCatalogueEntry } from "@noname/contracts";
+import { agentCatalogueEntry, LLM_ERROR_CODES, type LlmErrorCode } from "@noname/contracts";
 import {
   DomainError,
   ServiceUnavailableError,
@@ -9,10 +9,13 @@ import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import { resolveTenantVocabulary } from "../../ai-generation/prompts/tenant-vocabulary";
 import {
+  chargeableTokens,
   LLM_CHANNELS,
+  type LlmAgentRunSelection,
   type LlmAgentRunSelectionResolver,
   type LlmFunding,
   llmError,
+  tokensFromProviderUsage,
 } from "../../llm";
 import {
   createTraceContext,
@@ -25,9 +28,11 @@ import { resolveRunAuthority } from "../authority";
 import { createAgentCollabRuntime } from "../collab/agent-collab-runtime";
 import { createTokenAccumulator, parseAgentRunContext } from "../context";
 import type { AgentExecutorLifecycleDeps } from "../executor-deps";
+import type { AgentLlmRuntime } from "../llm-runtime";
 import { assertOrchestrateOutput } from "../orchestrate-output";
 import { buildOrchestrateUserPrompt, parseConversationHistory } from "../orchestrate-prompt";
 import type { ApprovalResumeClaim } from "../ports";
+import { bindGenerationForRun } from "../run-generation";
 import { DEFAULT_ACTIONS_PER_RUN } from "../spend";
 import { isToolDenied } from "../tool-guards";
 import type { AgentExecuteOptions, AgentExecutor, AgentToolResult } from "../tools";
@@ -48,6 +53,7 @@ import type {
   CanonicalMessage,
   ModelGateway,
   ModelReference,
+  TokenUsage,
   ToolCall,
 } from "./types";
 
@@ -204,11 +210,20 @@ export interface NativeAgentExecutorDeps extends AgentExecutorLifecycleDeps {
   credentialId?: string;
   userId?: string | null;
   channel?: string | null;
+  /** Static per-run token ceiling for tests/eval callers (production reads it from selection). */
+  runTokensLimit?: number | null;
   /**
    * Resolve the run's model/credential through `llm` selection (effective allowlist + defaults).
    * A missing default / out-of-allowlist choice throws the typed `LlmError` before any model call.
    */
   resolveRunSelection?: LlmAgentRunSelectionResolver;
+  /**
+   * LLM RFC: per-attempt admission re-check (org/user/key monthly + run ceiling) for the concrete
+   * credential/model the gateway is about to call. The executor binds the run's org/user/agent/channel.
+   */
+  assertAttemptAdmission?: AgentLlmRuntime["assertAttemptAdmission"];
+  /** LLM RFC: write one `llm_usage` row per committed provider attempt. */
+  recordUsage?: AgentLlmRuntime["recordUsage"];
   /** Hooks are injectable for tests/composition; production has no default hook stack. */
   hooks?: AgentLoopHooks;
   reserveTokensPerAttempt?: number;
@@ -334,12 +349,14 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           ? input.credentialId.trim()
           : null;
       let resolvedModel: ModelReference | undefined;
-      let resolvedFallbackModels: readonly ModelReference[] | undefined;
+      let resolvedFallbackModels: LlmAgentRunSelection["fallbackModels"];
       let resolvedCredentialId: string | undefined;
       let resolvedFunding: LlmFunding | undefined;
       let resolvedUserId: string | null | undefined;
       let resolvedChannel: string | null | undefined;
-      const actorUserId = runContext?.onBehalfOf ?? null;
+      let resolvedRunTokensLimit: number | null | undefined;
+      // Empty `onBehalfOf` means "no user context" (an engine-started run), not a user named "".
+      const actorUserId = runContext?.onBehalfOf || null;
       if (deps.resolveRunSelection) {
         const selected = await deps.resolveRunSelection({
           orgId,
@@ -354,12 +371,14 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         resolvedFunding = selected.funding;
         resolvedUserId = selected.userId;
         resolvedChannel = selected.channel;
+        resolvedRunTokensLimit = selected.runTokensLimit;
       } else if (deps.model) {
         resolvedModel = deps.model;
         resolvedFunding = deps.funding;
         resolvedCredentialId = deps.credentialId;
         resolvedUserId = deps.userId ?? actorUserId;
         resolvedChannel = deps.channel ?? LLM_CHANNELS.worker;
+        resolvedRunTokensLimit = deps.runTokensLimit;
       }
       if (!resolvedModel) {
         throw llmError("LLM_NO_DEFAULT_MODEL", "No model reference was resolved for this run");
@@ -367,6 +386,9 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
 
       const artifacts = createArtifactCollector();
       const tokens = createTokenAccumulator();
+      // Planner (loop) tokens are accumulated here too so tool-side generation admission sees the
+      // run's total spend so far; `pipelineTokens` stays tool-only for the final total.
+      const plannerTokens = createTokenAccumulator();
       const collabRuntime = createAgentCollabRuntime();
       const scope = {
         orgId,
@@ -376,8 +398,22 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         ...(options?.onDraft ? { drafts: options.onDraft } : {}),
         collabRuntime,
       };
+      // Tool-called generation inherits this run's actor/run context, so a generation tool cannot
+      // escape the starter's user/member or per-run limits (LLM RFC §6.3); the composition checks
+      // admission and records usage against this actor/run.
+      const toolDeps = {
+        ...deps,
+        aiPipeline: bindGenerationForRun(deps.aiPipeline, () => ({
+          ...(actorUserId ? { userId: actorUserId } : {}),
+          ...(agentType ? { agentType } : {}),
+          channel: resolvedChannel ?? LLM_CHANNELS.worker,
+          runId: taskId,
+          taskId,
+          runTokensUsed: plannerTokens.total() + tokens.total(),
+        })),
+      };
       const toolset = createNativeTools({
-        deps,
+        deps: toolDeps,
         scope,
         invocation: deps.capabilities,
         agentType,
@@ -518,9 +554,59 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           registeredAgentId,
         });
         // The A1 envelope reserves/charges gateway (planner) attempts only. Tool-side generation
-        // tokens are counted in the run's total below and checked against the tenant run ceiling at
+        // tokens are counted in the run's total below and checked against the llm per-run ceiling at
         // completion; they are not retro-reserved on the parent envelope (recorded boundary).
-        const budgetPolicy = deps.budget ? await deps.budget.policy(orgId) : null;
+        const boundAdmitAttempt = deps.assertAttemptAdmission
+          ? async (attemptInput: {
+              attempt: number;
+              providerId: string;
+              modelId: string;
+              credentialId: string;
+              funding: LlmFunding;
+              runTokensUsed: number;
+            }) => {
+              await deps.assertAttemptAdmission?.({
+                orgId,
+                userId: actorUserId,
+                agentType,
+                channel: resolvedChannel ?? LLM_CHANNELS.worker,
+                model: { providerId: attemptInput.providerId, modelId: attemptInput.modelId },
+                providerId: attemptInput.providerId,
+                credentialId: attemptInput.credentialId,
+                funding: attemptInput.funding,
+                runTokensUsed: attemptInput.runTokensUsed,
+                attempt: attemptInput.attempt,
+              });
+            }
+          : undefined;
+        const boundRecordUsage = deps.recordUsage
+          ? async (usageInput: {
+              attempt: number;
+              providerId: string;
+              modelId: string;
+              credentialId: string;
+              funding: LlmFunding;
+              status: "ok" | "error";
+              usage: TokenUsage;
+            }) => {
+              const mapped = tokensFromProviderUsage(usageInput.usage);
+              plannerTokens.add(chargeableTokens(usageInput.usage));
+              await deps.recordUsage?.({
+                orgId,
+                userId: actorUserId,
+                agentType,
+                runId: taskId,
+                taskId,
+                credentialId: usageInput.credentialId,
+                providerId: usageInput.providerId,
+                funding: usageInput.funding,
+                model: usageInput.modelId,
+                tokensIn: mapped.tokensIn,
+                tokensOut: mapped.tokensOut,
+                tokensTotal: mapped.tokensTotal,
+              });
+            }
+          : undefined;
 
         await options?.onProgress?.(
           assertOrchestrateOutput({
@@ -565,6 +651,8 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           maxToolCalls,
           reserveTokensPerAttempt: reservation,
           ...(deps.budgetLedger ? { budget: deps.budgetLedger } : {}),
+          ...(boundAdmitAttempt ? { admitAttempt: boundAdmitAttempt } : {}),
+          ...(boundRecordUsage ? { recordAttemptUsage: boundRecordUsage } : {}),
           ...(deps.killSwitch
             ? {
                 checkKillSwitch: async () => {
@@ -650,6 +738,21 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           );
         }
         if (stopCause === "failed" || stopCause === "invalid_output") {
+          // A typed LLM failure (model outside the allowlist, revoked/disabled/expired credential,
+          // Vault outage, platform fallback disabled, mid-run limit) keeps its code so the worker
+          // and tests can tell it apart from a generic run failure. The loop carries the code in
+          // `result.error.type`; nothing here converts it to a plain error.
+          const errorType = result.error?.type;
+          if (
+            stopCause === "failed" &&
+            errorType &&
+            (LLM_ERROR_CODES as readonly string[]).includes(errorType)
+          ) {
+            throw llmError(errorType as LlmErrorCode, result.reason ?? "The LLM run failed", {
+              stopCause,
+              cause: errorType,
+            });
+          }
           const code = stopCause === "invalid_output" ? "AGENT_INVALID_OUTPUT" : "AGENT_RUN_FAILED";
           throw new DomainError(
             result.reason ??
@@ -695,10 +798,14 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         const attributionAttempt =
           [...result.attempts].reverse().find((attempt) => attempt.status === "ok") ??
           result.attempts[result.attempts.length - 1];
-        // `agent_tasks.model` carries the model id; `provider_id`/`credential_id`/`funding` are
-        // persisted separately by the run path (L3).
+        // `agent_tasks.model` carries the model id; `provider_id`/`credential_id`/`funding` come from
+        // the winning provider attempt so the run row records who actually paid (RFC §5.4/§6.4).
         const model = attributionAttempt ? attributionAttempt.modelId : resolvedModel.modelId;
-        const overCeiling = budgetPolicy ? totalTokens > budgetPolicy.runCeiling : false;
+        // The llm per-run token ceiling (min(user.runTokens, credential.runTokens), fed into the
+        // run-tree envelope for planner attempts) also bounds tool-side generation tokens at
+        // completion; an uncapped policy has no ceiling.
+        const runCeiling = resolvedRunTokensLimit ?? null;
+        const overCeiling = runCeiling !== null && totalTokens > runCeiling;
         const stoppedReason: "completed" | "max_steps" | "action_ceiling" | "token_ceiling" =
           overCeiling
             ? "token_ceiling"
@@ -724,7 +831,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         const finalStopCause = overCeiling ? "budget_exhausted" : result.stopCause;
         const finalSummary = overCeiling
           ? result.finalText.trim() ||
-            `This run hit its cost ceiling (${totalTokens} of ${budgetPolicy?.runCeiling} tokens).`
+            `This run hit its token ceiling (${totalTokens} of ${runCeiling} tokens).`
           : summary;
         const base = assertOrchestrateOutput({
           summary: finalSummary,
@@ -743,6 +850,13 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           },
           model,
           tokens: totalTokens,
+          ...(attributionAttempt
+            ? {
+                providerId: attributionAttempt.providerId,
+                credentialId: attributionAttempt.credentialId,
+                funding: attributionAttempt.funding,
+              }
+            : {}),
         };
       } finally {
         try {

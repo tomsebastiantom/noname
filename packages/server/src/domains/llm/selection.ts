@@ -108,15 +108,30 @@ export interface LlmAgentRunSelectionInput {
   requestedCredentialId?: string | null;
 }
 
+/**
+ * A fallback model the agent gateway may try after the primary model's candidates exhaust
+ * retryable attempts. `funding` pins the payer for that fallback (cross-model platform fallback
+ * after a BYOK model fails), so the gateway's call-time re-resolution uses the same path.
+ */
+export interface LlmModelFallback extends LlmModelRef {
+  funding?: LlmFunding;
+}
+
 export interface LlmAgentRunSelection {
   model: LlmModelRef;
-  fallbackModels?: readonly LlmModelRef[];
+  fallbackModels?: readonly LlmModelFallback[];
   credentialId?: string | null;
   /** Pinned funding path from selection (forwarded to the gateway's call-time re-resolution). */
   funding?: LlmFunding;
   userId?: string | null;
   agentType?: string | null;
   channel?: string | null;
+  /**
+   * The llm per-run token ceiling this selection resolves to: `min(user.runTokens, credential.runTokens)`
+   * when a credential is selected, else the user/org run cap (`null` when uncapped). The agent run
+   * path feeds it into the run-tree envelope and checks tool-side tokens against it at completion.
+   */
+  runTokensLimit?: number | null;
 }
 
 export type LlmAgentRunSelectionResolver = (
@@ -137,14 +152,38 @@ export function createAgentRunSelectionResolver(
       ...(input.requestedModel ? { model: input.requestedModel } : {}),
       ...(input.requestedCredentialId ? { credentialId: input.requestedCredentialId } : {}),
     });
+    const userRunTokens = resolved.limits.user.runTokens;
+    const credentialRunTokens = resolved.limits.credential.runTokens;
+    const runTokensLimit =
+      userRunTokens === null
+        ? credentialRunTokens
+        : credentialRunTokens === null
+          ? userRunTokens
+          : Math.min(userRunTokens, credentialRunTokens);
+    // Cross-model platform fallback (RFC §8): after a BYOK model exhausts retryable attempts, the
+    // platform default model is tried **only** when the org allows platform fallback, the platform
+    // path is available and the platform default is in the effective platform allowlist. It is
+    // pinned to platform funding so the gateway's call-time re-resolution uses the platform path
+    // (never a platform credential named by the caller, never an env key).
+    const fallbackModels: LlmModelFallback[] = [];
+    if (
+      resolved.funding === "tenant" &&
+      resolved.policy.allowPlatformFallback &&
+      resolved.policy.platform.available &&
+      resolved.policy.platform.defaultModel &&
+      !modelRefEquals(resolved.policy.platform.defaultModel, resolved.model)
+    ) {
+      fallbackModels.push({ ...resolved.policy.platform.defaultModel, funding: "platform" });
+    }
     return {
       model: resolved.model,
-      fallbackModels: [],
+      fallbackModels,
       credentialId: resolved.explicitCredentialId,
       funding: resolved.funding,
       userId: resolved.userId,
       agentType: resolved.agentType,
       channel: resolved.channel,
+      runTokensLimit,
     };
   };
 }

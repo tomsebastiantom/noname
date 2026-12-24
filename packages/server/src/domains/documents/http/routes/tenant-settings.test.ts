@@ -6,11 +6,7 @@ import {
   createTenantSettingsService,
   resetTenantSettingsCacheForTests,
 } from "../../services/tenant-settings.service";
-import {
-  mergeAgentPolicies,
-  mergeAgentRuntimePolicy,
-  registerTenantSettingsRoutes,
-} from "./tenant-settings";
+import { mergeAgentPolicies, registerTenantSettingsRoutes } from "./tenant-settings";
 
 const { denyUnlessMock } = vi.hoisted(() => ({ denyUnlessMock: vi.fn() }));
 
@@ -320,32 +316,32 @@ describe("tenant settings PUT without a slug (L47 live reproduction)", () => {
 describe("mergeAgentPolicies", () => {
   it("merges one agent's fields without touching its other fields", () => {
     const merged = mergeAgentPolicies(
-      { analyst: { monthlyBudget: 50_000, runsPerMinute: 10 } },
-      { analyst: { runsPerMinute: 2 } },
+      { analyst: { actionsPerRun: 10 }, ops: { actionsPerRun: 4 } },
+      { analyst: { actionsPerRun: 2 } },
     );
-    expect(merged).toEqual({ analyst: { monthlyBudget: 50_000, runsPerMinute: 2 } });
+    expect(merged).toEqual({ analyst: { actionsPerRun: 2 }, ops: { actionsPerRun: 4 } });
   });
 
   it("keeps other agent types when one is written", () => {
     const merged = mergeAgentPolicies(
-      { analyst: { runsPerMinute: 2 }, ops: { actionsPerRun: 4 } },
-      { analyst: { monthlyBudget: 1_000 } },
+      { analyst: { actionsPerRun: 2 }, ops: { actionsPerRun: 4 } },
+      { analyst: { actionsPerRun: 8 } },
     );
     expect(merged).toEqual({
-      analyst: { runsPerMinute: 2, monthlyBudget: 1_000 },
+      analyst: { actionsPerRun: 8 },
       ops: { actionsPerRun: 4 },
     });
   });
 
   it("preserves the stored map when the caller sends none", () => {
-    const stored = { analyst: { runsPerMinute: 2 } };
+    const stored = { analyst: { actionsPerRun: 2 } };
     expect(mergeAgentPolicies(stored, undefined)).toEqual(stored);
     expect(mergeAgentPolicies(null, undefined)).toBeNull();
   });
 
   it("clears one agent type with an explicit null, and nothing else", () => {
     const merged = mergeAgentPolicies(
-      { analyst: { runsPerMinute: 2 }, ops: { actionsPerRun: 4 } },
+      { analyst: { actionsPerRun: 2 }, ops: { actionsPerRun: 4 } },
       { analyst: null },
     );
     expect(merged).toEqual({ ops: { actionsPerRun: 4 } });
@@ -369,8 +365,8 @@ describe("agentPolicies clear through the route (DEF-L37-1)", () => {
   it("removes the cleared type and keeps every other override", async () => {
     const tenantSettings = realTenantSettings({
       agentPolicies: {
-        automation: { runsPerMinute: 8 },
-        analyst: { monthlyBudget: 50_000, runsPerMinute: 2 },
+        automation: { actionsPerRun: 8 },
+        analyst: { actionsPerRun: 4 },
       },
     });
     const routes = app(tenantSettings);
@@ -380,7 +376,7 @@ describe("agentPolicies clear through the route (DEF-L37-1)", () => {
     expect(response.status).toBe(200);
     const written = (await response.json()) as { data: { agentPolicies: unknown } };
     expect(written.data.agentPolicies).toEqual({
-      analyst: { monthlyBudget: 50_000, runsPerMinute: 2 },
+      analyst: { actionsPerRun: 4 },
     });
     // A read after the write is what the panel renders: the key is gone from the stored document, not only from the
     // response that answered the write.
@@ -388,13 +384,13 @@ describe("agentPolicies clear through the route (DEF-L37-1)", () => {
     expect(
       ((await read.json()) as { data: { agentPolicies: unknown } }).data.agentPolicies,
     ).toEqual({
-      analyst: { monthlyBudget: 50_000, runsPerMinute: 2 },
+      analyst: { actionsPerRun: 4 },
     });
   });
 
   it("stores an empty map when the last override is cleared, so the type falls back", async () => {
     const tenantSettings = realTenantSettings({
-      agentPolicies: { automation: { runsPerMinute: 8 } },
+      agentPolicies: { automation: { actionsPerRun: 8 } },
     });
     const routes = app(tenantSettings);
 
@@ -407,98 +403,57 @@ describe("agentPolicies clear through the route (DEF-L37-1)", () => {
   });
 });
 
-describe("AR-F1 agent runtime policy settings", () => {
-  it("merges root fields and per-channel entries field by field", () => {
-    const merged = mergeAgentRuntimePolicy(
-      {
-        maxConcurrentRuns: 4,
-        runsPerMinute: 6,
-        channels: { worker: { maxConcurrentRuns: 1, runsPerMinute: 2 } },
-      },
-      {
-        runsPerMinute: 10,
-        allowedModels: ["openai/gpt-4o-mini"],
-        channels: { mcp: { maxConcurrentRuns: 3 }, worker: { runsPerMinute: 5 } },
-      },
-    );
-    expect(merged).toEqual({
-      maxConcurrentRuns: 4,
-      runsPerMinute: 10,
-      allowedModels: ["openai/gpt-4o-mini"],
-      channels: {
-        worker: { maxConcurrentRuns: 1, runsPerMinute: 5 },
-        mcp: { maxConcurrentRuns: 3 },
-      },
-    });
-    expect(mergeAgentRuntimePolicy(merged, undefined)).toEqual(merged);
-    expect(mergeAgentRuntimePolicy(merged, { channels: { mcp: null } })?.channels).toEqual({
-      worker: { maxConcurrentRuns: 1, runsPerMinute: 5 },
-    });
-    expect(mergeAgentRuntimePolicy(merged, null)).toBeNull();
-  });
-
-  it("stores the org runtime policy through the settings route and preserves it on unrelated writes", async () => {
-    const tenantSettings = realTenantSettings();
+describe("deleted old limit authority in tenant settings", () => {
+  it("rejects an invalid actionsPerRun before writing and leaves the stored policy alone", async () => {
+    const tenantSettings = settings({ agentPolicies: { analyst: { actionsPerRun: 4 } } });
     const routes = app(tenantSettings);
-    const response = await put(routes, {
-      agentRuntimePolicy: {
-        maxConcurrentRuns: 3,
-        runsPerMinute: 12,
-        burst: 4,
-        allowedProviders: ["openai"],
-        channels: { worker: { runsPerMinute: 3 } },
-      },
-    });
-    expect(response.status).toBe(200);
-    const written = (await response.json()) as {
-      data: { agentRuntimePolicy: unknown; agentPolicies: unknown };
-    };
-    expect(written.data.agentRuntimePolicy).toEqual({
-      maxConcurrentRuns: 3,
-      runsPerMinute: 12,
-      burst: 4,
-      allowedProviders: ["openai"],
-      channels: { worker: { runsPerMinute: 3 } },
-    });
-
-    const unrelated = await put(routes, { branding: { displayName: "Unrelated" } });
-    expect(unrelated.status).toBe(200);
-    const after = (await unrelated.json()) as { data: { agentRuntimePolicy: unknown } };
-    expect(after.data.agentRuntimePolicy).toEqual(written.data.agentRuntimePolicy);
-  });
-
-  it("clears the runtime policy with PUT null and reads it back as null", async () => {
-    const tenantSettings = realTenantSettings({
-      agentRuntimePolicy: { maxConcurrentRuns: 3, runsPerMinute: 12 },
-    });
-    const routes = app(tenantSettings);
-
-    const cleared = await put(routes, { agentRuntimePolicy: null });
-    expect(cleared.status).toBe(200);
-    const written = (await cleared.json()) as { data: { agentRuntimePolicy: unknown } };
-    expect(written.data.agentRuntimePolicy).toBeNull();
-
-    const read = await routes.request("/tenant_settings/default", { method: "GET" });
-    expect(
-      ((await read.json()) as { data: { agentRuntimePolicy: unknown } }).data.agentRuntimePolicy,
-    ).toBeNull();
-  });
-
-  it("rejects invalid runtime policy values before writing and leaves the stored policy alone", async () => {
-    const tenantSettings = settings({
-      agentRuntimePolicy: { maxConcurrentRuns: 3, runsPerMinute: 12 },
-    });
-    const routes = app(tenantSettings);
-
-    const invalid = await put(routes, { agentRuntimePolicy: { maxConcurrentRuns: 0 } });
-    expect(invalid.status).toBe(400);
-    expect(tenantSettings.upsert).not.toHaveBeenCalled();
-    expect(tenantSettings.get).not.toHaveBeenCalled();
 
     const invalidAgent = await put(routes, {
-      agentPolicies: { analyst: { runsPerMinute: -2 } },
+      agentPolicies: { analyst: { actionsPerRun: 0 } },
     });
     expect(invalidAgent.status).toBe(400);
     expect(tenantSettings.upsert).not.toHaveBeenCalled();
+    expect(tenantSettings.get).not.toHaveBeenCalled();
+  });
+
+  it("ignores stored/dev old limit keys on read and strips them on write (ignored/reset, not a second authority)", async () => {
+    const tenantSettings = realTenantSettings({
+      agentBudget: { runCeiling: 150_000, monthlyBudget: 5_000_000 },
+      agentRuntimePolicy: { maxConcurrentRuns: 3, runsPerMinute: 12 },
+      agentPolicies: {
+        analyst: { runCeiling: 50_000, runsPerMinute: 2 },
+        ops: { actionsPerRun: 6 },
+      },
+    });
+    const routes = app(tenantSettings);
+
+    const read = await routes.request("/tenant_settings/default", { method: "GET" });
+    const readBody = (await read.json()) as { data: Record<string, unknown> };
+    expect(readBody.data).not.toHaveProperty("agentBudget");
+    expect(readBody.data).not.toHaveProperty("agentRuntimePolicy");
+    expect(readBody.data.agentPolicies).toEqual({ analyst: {}, ops: { actionsPerRun: 6 } });
+
+    // A write sending only old limit fields stores no action-ceiling override: the old keys are gone.
+    const oldWrite = await put(routes, {
+      agentPolicies: { analyst: { runsPerMinute: 8, monthlyBudget: 50_000 } },
+    });
+    expect(oldWrite.status).toBe(200);
+    const written = (await oldWrite.json()) as { data: { agentPolicies: unknown } };
+    expect(written.data.agentPolicies).toEqual({ analyst: {}, ops: { actionsPerRun: 6 } });
+    expect(written.data).not.toHaveProperty("agentBudget");
+    expect(written.data).not.toHaveProperty("agentRuntimePolicy");
+  });
+
+  it("keeps the route free of agentBudget and agentRuntimePolicy writes", async () => {
+    const tenantSettings = realTenantSettings();
+    const routes = app(tenantSettings);
+    const response = await put(routes, {
+      agentBudget: { monthlyBudget: 1 },
+      agentRuntimePolicy: { runsPerMinute: 1 },
+    });
+    expect(response.status).toBe(200);
+    const written = (await response.json()) as { data: Record<string, unknown> };
+    expect(written.data).not.toHaveProperty("agentBudget");
+    expect(written.data).not.toHaveProperty("agentRuntimePolicy");
   });
 });

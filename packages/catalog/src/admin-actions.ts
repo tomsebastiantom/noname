@@ -718,20 +718,6 @@ export const adminActionSchemas = {
   previousAgentTasksPage: { description: "Return to the previous agent task page" },
   nextAgentRegistryPage: { description: "Load the next registered agent page" },
   previousAgentRegistryPage: { description: "Return to the previous registered agent page" },
-  loadAgentBudget: {
-    description: "Load the org's agent spend status and policy",
-  },
-  saveAgentBudget: {
-    params: z.object({
-      policy: z.object({
-        runCeiling: z.number().int().positive().optional(),
-        monthlyBudget: z.number().int().positive().optional(),
-        warnAtPercent: z.number().int().min(1).max(100).optional(),
-        inflightOnExhaustion: z.enum(["stop", "finish"]).optional(),
-      }),
-    }),
-    description: "Save the org's agent budget policy through the tenant settings route",
-  },
   // RFC §9 agent surfaces: server authority, run workspace, effect requests and grouped draft review.
   loadAgentLauncher: {
     description:
@@ -814,8 +800,7 @@ export const adminActionSchemas = {
     description: "Reject a pending draft and keep the rejection on its audit record",
   },
   loadAgentPolicy: {
-    description:
-      "Load the effective per-agent policy, the stored overrides and the kill-switch state",
+    description: "Load the stored per-agent action ceilings and the kill-switch state",
   },
   nextAgentKillSwitchesPage: { description: "Load the next kill-switch page" },
   previousAgentKillSwitchesPage: { description: "Return to the previous kill-switch page" },
@@ -829,18 +814,16 @@ export const adminActionSchemas = {
        * `clearAgentPolicy` command.
        */
       policy: z.object({
-        runCeiling: z.number().int().positive().optional(),
-        monthlyBudget: z.number().int().positive().optional(),
         actionsPerRun: z.number().int().positive().optional(),
-        runsPerMinute: z.number().int().positive().optional(),
       }),
     }),
-    description: "Save one agent type's stored policy overrides through the tenant settings route",
+    description:
+      "Save one agent type's stored action-ceiling override through the tenant settings route",
   },
   clearAgentPolicy: {
     params: z.object({ agentType: z.string().min(1) }),
     description:
-      "Remove one agent type's stored policy overrides (the `null` entry the settings merge deletes) so it falls back to the org policy",
+      "Remove one agent type's stored action-ceiling override (the `null` entry the settings merge deletes) so it falls back to the shipped default",
   },
   setAgentKillSwitch: {
     params: z.object({

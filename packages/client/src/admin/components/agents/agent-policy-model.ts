@@ -1,13 +1,12 @@
-import type { AgentPolicy, ResolvedAgentPolicy } from "@noname/contracts";
-import type { AgentBudgetStatus, AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
+import { type AgentPolicies, type AgentPolicy, DEFAULT_ACTIONS_PER_RUN } from "@noname/contracts";
+import type { AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
 
-/** The four caps one catalogue type may override (F4 D5), in the order the table renders them. */
-export const POLICY_FIELDS = [
-  "runCeiling",
-  "monthlyBudget",
-  "actionsPerRun",
-  "runsPerMinute",
-] as const;
+/**
+ * The one agent-mechanic cap a catalogue type may override (F4 D5), in the order the table renders
+ * it. Token/rate/concurrency/model limits moved to the `llm` policy (RFC-LLM-PROVIDER-KEYS-MODELS-
+ * AND-LIMITS §6.3); the old tenant-settings limit authority was deleted.
+ */
+export const POLICY_FIELDS = ["actionsPerRun"] as const;
 
 export type PolicyField = (typeof POLICY_FIELDS)[number];
 
@@ -16,10 +15,7 @@ export type PolicyFormValues = Record<PolicyField, string>;
 /** The editor starts from the stored override (blank = inherit), never from the resolved number. */
 export function policyFormValues(stored?: AgentPolicy | null): PolicyFormValues {
   return {
-    runCeiling: stored?.runCeiling?.toString() ?? "",
-    monthlyBudget: stored?.monthlyBudget?.toString() ?? "",
     actionsPerRun: stored?.actionsPerRun?.toString() ?? "",
-    runsPerMinute: stored?.runsPerMinute?.toString() ?? "",
   };
 }
 
@@ -82,12 +78,12 @@ export function policyWriteFromForm(values: PolicyFormValues): PolicyWrite {
   return draft.policy ? { kind: "save", policy: draft.policy } : { kind: "clear" };
 }
 
-/** The effective policy the guard enforces for one type (L36's resolved map), or null when it is absent. */
+/** The action ceiling the executor enforces for one type: stored override, else the shipped default. */
 export function effectivePolicy(
-  budget: AgentBudgetStatus | null | undefined,
+  storedPolicies: AgentPolicies | null | undefined,
   agentType: string,
-): ResolvedAgentPolicy | null {
-  return budget?.agentPolicies?.[agentType] ?? null;
+): AgentPolicy {
+  return { actionsPerRun: storedPolicies?.[agentType]?.actionsPerRun ?? DEFAULT_ACTIONS_PER_RUN };
 }
 
 export type AgentKillState = "tenant" | "agent" | "off";

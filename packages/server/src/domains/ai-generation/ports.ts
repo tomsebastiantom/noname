@@ -170,6 +170,27 @@ export interface AgentGenerationInput {
 }
 
 /**
+ * The run context a tool-side generation inherits from the agent run that called it (LLM RFC §6.3:
+ * workflow children and tool-called runs inherit the starter's user/org context and cannot escape
+ * user/key limits). The composition binds it to `llm` selection, admission and usage attribution;
+ * HTTP generation calls omit it (org-level selection, usage rows with null run attribution).
+ */
+export interface AgentGenerationActor {
+  userId?: string | null;
+  agentType?: string | null;
+  channel?: string | null;
+  runId?: string | null;
+  taskId?: string | null;
+  /** Tokens already charged to the run, for the per-run ceiling check on the next attempt. */
+  runTokensUsed?: number;
+}
+
+/** Per-call context for a draft-producing generation (`generateDraft`). */
+export interface AgentGenerationOptions {
+  actor?: AgentGenerationActor;
+}
+
+/**
  * What an agent generation returns: the validated proposal, and what it cost.
  *
  * `attempts` and `tokens` cover **every** attempt, so a retry's cost is visible rather than folded into a success that
@@ -221,6 +242,7 @@ export interface AIPipeline {
     orgId: string,
     target: AgentGenerationTarget,
     input: AgentGenerationInput,
+    options?: AgentGenerationOptions,
   ): Promise<AgentGenerationResult>;
 }
 

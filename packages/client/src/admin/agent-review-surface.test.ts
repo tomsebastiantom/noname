@@ -137,6 +137,9 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
       "selectAgentDraft",
       "loadAgentReview",
       "nextAgentDraftsPage",
+      // Old agent limit authority (LLM RFC): the budget read/write were deleted with it.
+      "loadAgentBudget",
+      "saveAgentBudget",
     ]) {
       expect(adminActionSchemas, removed).not.toHaveProperty(removed);
     }
@@ -166,5 +169,28 @@ describe("the RFC §9 agent surfaces are spec-driven seed definitions", () => {
     expect(block?.props.agentTypeColumnHeader).toBe("Agent type");
     expect(block?.props.viewTaskLabel).toBe("Open run");
     expect(adminComponentSchemas.AgentsAdminForm.props.shape).not.toHaveProperty("approveLabel");
+    // Old limit authority copy/inputs are gone: only actionsPerRun remains an agent policy.
+    for (const key of [
+      "budgetSectionTitle",
+      "budgetSpendLabel",
+      "budgetBudgetLabel",
+      "budgetRunCeilingLabel",
+      "budgetWarnLabel",
+      "budgetInflightLabel",
+      "budgetSaveLabel",
+    ]) {
+      expect(adminComponentSchemas.AgentsAdminForm.props.shape, key).not.toHaveProperty(key);
+    }
+    for (const key of [
+      "spendSectionTitle",
+      "spendLabel",
+      "budgetStateLabel",
+      "periodStartLabel",
+      "runCeilingColumnHeader",
+      "monthlyBudgetColumnHeader",
+      "runsPerMinuteColumnHeader",
+    ]) {
+      expect(adminComponentSchemas.AgentPolicyForm.props.shape, key).not.toHaveProperty(key);
+    }
   });
 });

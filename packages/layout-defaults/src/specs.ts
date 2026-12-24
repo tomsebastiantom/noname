@@ -568,7 +568,7 @@ export const adminAgentsSpec = adminPanelSpec(["loadAgents", "agentsAdmin"], {
         policyPanelHref: "/admin/settings/agents/policy",
       },
       "Agents",
-      "Register agents with a catalogue type, manage their spend policy, and open their runs.",
+      "Register agents with a catalogue type and open their runs. Token, rate and model limits live in AI & LLM settings.",
       agentsAdminLabels,
     ),
   },

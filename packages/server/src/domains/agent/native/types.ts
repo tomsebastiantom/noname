@@ -20,6 +20,7 @@ export type {
   ModelCredentialResolution,
   ModelCredentialResolver,
   ModelCredentialResolverInput,
+  ModelFallbackReference,
   ModelGateway,
   ModelOutput,
   ModelProviderKind,

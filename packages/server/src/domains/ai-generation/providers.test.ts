@@ -209,6 +209,54 @@ describe("ai-generation adapter over the llm runtime", () => {
     await provider.generate(layoutRequest);
     expect(resolveModel).toHaveBeenCalledWith({ orgId: "org-7" });
   });
+
+  it("forwards the run actor, fallback models and attempt lifecycle to selection and the gateway", async () => {
+    const requests: ModelCallInput[] = [];
+    const gateway: ModelGateway = {
+      async generate(request) {
+        requests.push(request);
+        return outputOf('{"type":"container"}');
+      },
+    };
+    const lifecycle = { beforeAttempt: vi.fn(async () => {}) };
+    const resolveModel = vi.fn(async () => ({
+      model: MODEL,
+      credentialId: "cred-byok",
+      funding: "tenant" as const,
+      userId: "user-1",
+      agentType: "site_builder",
+      channel: "worker",
+      fallbackModels: [
+        { providerId: "prov-openai", modelId: "gpt-fallback", funding: "platform" as const },
+      ],
+      lifecycle,
+    }));
+    const resolveProvider = createLlmGenerationResolver({ gateway, resolveModel });
+    const actor = {
+      userId: "user-1",
+      agentType: "site_builder",
+      channel: "worker",
+      runId: "task-1",
+      taskId: "task-1",
+      runTokensUsed: 18,
+    };
+    const provider = await resolveProvider("org-7", actor);
+    await provider.generate(layoutRequest);
+    // Selection receives the inherited actor (tool-called run context).
+    expect(resolveModel).toHaveBeenCalledWith({ orgId: "org-7", actor });
+    // The gateway gets the pinned context, the cross-model fallback and the per-attempt lifecycle.
+    expect(requests[0]).toMatchObject({
+      orgId: "org-7",
+      model: MODEL,
+      credentialId: "cred-byok",
+      funding: "tenant",
+      userId: "user-1",
+      agentType: "site_builder",
+      channel: "worker",
+      fallbackModels: [{ providerId: "prov-openai", modelId: "gpt-fallback", funding: "platform" }],
+      lifecycle,
+    });
+  });
 });
 
 describe("the explicit mock double (test-only, never selected by runtime)", () => {

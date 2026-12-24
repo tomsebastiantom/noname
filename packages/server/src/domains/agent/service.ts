@@ -1,18 +1,16 @@
-import {
-  DomainError,
-  ServiceUnavailableError,
-  ValidationError,
-} from "../../kernel/errors/domain-error";
+import { DomainError, ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { type CursorCodec, pageFromRows } from "../../kernel/http/pagination";
 import type { RuntimeRateCheck } from "../../kernel/runtime/redis-limiter";
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { taskAuditRecord } from "../../platform/task-audit";
+import { LLM_CHANNELS, type LlmRunSelection } from "../llm";
 import type { HandlerRunTree } from "../run-tree/handler";
 import { parseActorGrant } from "./actor-grant";
 import { AgentTask } from "./entity";
 import type { AgentRunStop } from "./kill-switch/ports";
 import { agentPausedError } from "./kill-switch/service";
+import type { AgentRunLlm } from "./llm-runtime";
 import {
   AGENT_TASKS_CURSOR_KIND,
   agentCursorCodec,
@@ -21,34 +19,28 @@ import {
 } from "./pagination";
 import type { AgentService, AgentTaskStorage } from "./ports";
 import { enqueueAgentTask } from "./queue";
-import {
-  type AgentBudgetPolicy,
-  budgetStateFor,
-  periodStart,
-  type ResolvedAgentPolicy,
-} from "./spend";
+import { runTreeTokenLimit, runtimeLimitsFromSelection } from "./run-limits";
+import type { ResolvedAgentPolicy } from "./spend";
 import { requireAgentTask, requireCompletedTask } from "./task-guards";
 
-export interface AgentBudgetDeps {
-  /** The tenant's policy, or the platform defaults when it has none. */
-  policy(orgId: string): Promise<AgentBudgetPolicy>;
-  /** Emit the warn notice for this period exactly once. */
-  warn(orgId: string, state: { spend: number; policy: AgentBudgetPolicy }): Promise<void>;
-  /**
-   * F4 D5: the effective policy for one catalogue type — its stored overrides over the tenant's org policy.
-   *
-   * Optional in the type, always wired by the composition (which owns `tenantSettings` and the registry). Absent, the
-   * org policy is the only ceiling, which is exactly the pre-F4 behaviour.
-   */
+/**
+ * The agent mechanics that remain in `agent`: the per-agent action ceiling (F4 D5) and the
+ * pre-enqueue rate admission signal. Token/rate/concurrency/model limits are resolved by the `llm`
+ * domain (the old `agentBudget`/`agentRuntimePolicy` authority was deleted with the LLM RFC).
+ */
+export interface AgentRunPolicyDeps {
+  /** F4 D5: the effective action ceiling for one catalogue type (stored override or default). */
   policyForAgentType?(orgId: string, agentType: string): Promise<ResolvedAgentPolicy | null>;
   /**
    * The catalogue type a run would execute as (the registration's `agent_type`, else its slug resolved through the
-   * catalogue). Null for an untyped/legacy agent — those keep the org policy only.
+   * catalogue). Null for an untyped/legacy agent.
    */
   agentTypeOf?(orgId: string, registeredAgentId: string | null): Promise<string | null>;
   /**
-   * AR-F1: read-only admission check against the shared Redis limiter. The worker's acquire is the
-   * authoritative consumption; this keeps the pre-enqueue 429 signal without double-counting a run.
+   * AR-F1/LLM RFC: read-only admission check against the shared Redis limiter. The worker's acquire
+   * is the authoritative consumption; this keeps the pre-enqueue 429 signal without double-counting.
+   * The limits come from the run's `llm` selection when available, else the limiter resolves the
+   * org/channel effective limits from `llm` itself.
    */
   runtime?: {
     checkRate(input: {
@@ -56,6 +48,9 @@ export interface AgentBudgetDeps {
       agentType?: string | null;
       channel?: string | null;
       provider?: string | null;
+      userId?: string | null;
+      credentialId?: string | null;
+      limits?: ReturnType<typeof runtimeLimitsFromSelection>;
       scope: string;
     }): Promise<RuntimeRateCheck>;
   };
@@ -73,11 +68,12 @@ export interface AgentKillSwitchGuard {
 }
 
 /**
- * AR-B1 run wiring for agent tasks.
+ * AR-B1 run wiring for agent tasks plus the LLM RFC run path.
  *
  * `agentTypeOf` resolves the catalogue type of the registered agent for the run-tree identity and
- * the per-agent-type budget policy. It is a dedicated dependency rather than a field on the
- * optional budget guard, so run identity does not disappear when evidence/audit sinks are absent.
+ * the per-agent action ceiling. `llm` resolves the run selection (model/credential/funding), enforces
+ * org/user/key monthly admission and supplies the run-token ceiling; absent only in unit tests that
+ * exercise the task mechanic without an LLM runtime.
  */
 export interface AgentRunDeps {
   runTree?: HandlerRunTree;
@@ -91,18 +87,21 @@ export interface AgentRunDeps {
     orgId: string,
     registeredAgentId: string | null,
   ) => Promise<readonly string[] | null>;
+  /** `llm` selection + admission port (single policy/limit authority). */
+  llm?: AgentRunLlm;
 }
 
 export function createAgentService(
   storage: AgentTaskStorage,
-  budget?: AgentBudgetDeps,
-  now: () => Date = () => new Date(),
+  policyDeps?: AgentRunPolicyDeps,
+  /** Kept as a positional no-op: the old org-budget period clock was deleted with the limit authority. */
+  _now: () => Date = () => new Date(),
   killSwitch?: AgentKillSwitchGuard,
   /** Shared opaque cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
   cursorCodec?: CursorCodec,
   /**
    * AR-B1: the shared run-tree writer and catalogue-type resolver. Composition wires the real
-   * capability authority + policy budget; absent keeps unit-test/legacy behaviour.
+   * capability authority + LLM-backed token ceiling; absent keeps unit-test/legacy behaviour.
    */
   runDeps?: AgentRunDeps,
 ): AgentService {
@@ -110,8 +109,8 @@ export function createAgentService(
     async create(orgId, input, audit) {
       const registeredAgentId = input.registeredAgentId ?? null;
 
-      // F2: a stopped tenant or agent produces no row and no queue item. The check is before the budget so a
-      // stopped tenant is never told its budget is the reason.
+      // F2: a stopped tenant or agent produces no row and no queue item. The check is before the
+      // policy so a stopped tenant is never told its budget is the reason.
       if (killSwitch) {
         let stop: AgentRunStop | null;
         try {
@@ -148,84 +147,97 @@ export function createAgentService(
         }
       }
 
-      const resolveAgentType = runDeps?.agentTypeOf ?? budget?.agentTypeOf;
+      const resolveAgentType = runDeps?.agentTypeOf ?? policyDeps?.agentTypeOf;
       const agentType =
         input.agentType?.trim() ||
         (resolveAgentType ? await resolveAgentType(orgId, registeredAgentId) : null);
-      // SRV-EX-09: a new run is refused once the org has spent its budget for the period, and the warn threshold fires once per period rather than per run.
-      if (budget) {
-        const policy = await budget.policy(orgId);
-        const since = periodStart(now());
-        const spend = await storage.sumTokensSince(orgId, since);
-        const state = budgetStateFor(spend, policy);
-        if (state === "blocked") {
-          throw new ValidationError(
-            "budget",
-            `The agent budget for this period is exhausted (${spend} of ${policy.monthlyBudget} tokens used); new runs are refused until it resets`,
-          );
-        }
-        if (state === "warned") await budget.warn(orgId, { spend, policy });
+      // The acting human the user/member policy applies to: the authenticated starter, a workflow
+      // child's parent actor user, or a human audit actor. Null for an engine-started run.
+      const starterUserId =
+        input.starterUserId ??
+        input.delegatorUserId ??
+        (audit?.actorType === "human" ? audit.actorId : (audit?.onBehalfOf ?? null));
 
-        // F4 §5.4, enforcement point 1: the per-agent cap. Two separate refusals — a rate (burst) and a budget
-        // (period) — because they need different operator reactions: wait a minute, or raise a budget.
-        if (agentType) {
-          const agentPolicy = budget.policyForAgentType
-            ? await budget.policyForAgentType(orgId, agentType)
-            : null;
-          if (agentPolicy) {
-            const agentSpend = await storage.sumTokensSinceForAgentType(orgId, since, agentType);
-            if (agentSpend >= agentPolicy.monthlyBudget) {
-              throw new ValidationError(
-                "budget",
-                `The ${agentType} agent's budget for this period is exhausted (${agentSpend} of ${agentPolicy.monthlyBudget} tokens used); new ${agentType} runs are refused until it resets`,
-              );
-            }
-          }
-        }
+      // LLM RFC §6.1–6.4: resolve the run's model/credential/funding against the effective policy
+      // and enforce org/user/key monthly admission BEFORE the run exists. A model outside the
+      // allowlist, a revoked/disabled/expired credential, no eligible credential or an exhausted
+      // cap throws a typed LlmError (400/409/429) and no row/queue item is created.
+      let selection: LlmRunSelection | null = null;
+      if (runDeps?.llm) {
+        selection = await runDeps.llm.assertRunAdmission({
+          orgId,
+          userId: starterUserId,
+          agentType,
+          channel: LLM_CHANNELS.worker,
+          model: input.requestedModel ?? null,
+          credentialId: input.requestedCredentialId ?? null,
+        });
+      }
 
-        // AR-F1, enforcement point 1 (admission signal): the shared limiter owns rate/concurrency;
-        // this check consumes nothing, because the worker's acquire is the single consumption.
-        if (budget.runtime) {
-          const verdict = await budget.runtime.checkRate({
-            orgId,
-            agentType,
-            channel: "worker",
-            scope: "agent_enqueue",
-          });
-          if (!verdict.ok) {
-            if (verdict.reason === "unavailable") {
-              throw new ServiceUnavailableError(
-                "Agent run admission is unavailable: the shared runtime limiter is unreachable (fail closed)",
-              );
-            }
-            throw new DomainError(
-              `The tenant's agent run rate limit is exhausted; retry after ${Math.ceil(verdict.retryAfterMs / 1000)}s`,
-              "AGENT_RATE_LIMITED",
-              429,
-              {
-                ...(agentType ? { agentType } : {}),
-                retryAfterMs: verdict.retryAfterMs,
-              },
+      // Pre-enqueue rate admission signal (read-only; the worker's acquire is the single consumption).
+      if (policyDeps?.runtime) {
+        const verdict = await policyDeps.runtime.checkRate({
+          orgId,
+          agentType,
+          channel: "worker",
+          userId: starterUserId,
+          credentialId: selection?.defaultCredentialId ?? null,
+          ...(selection ? { limits: runtimeLimitsFromSelection(selection) } : {}),
+          scope: "agent_enqueue",
+        });
+        if (!verdict.ok) {
+          if (verdict.reason === "unavailable") {
+            throw new ServiceUnavailableError(
+              "Agent run admission is unavailable: the shared runtime limiter is unreachable (fail closed)",
             );
           }
+          throw new DomainError(
+            `The tenant's agent run rate limit is exhausted; retry after ${Math.ceil(verdict.retryAfterMs / 1000)}s`,
+            "AGENT_RATE_LIMITED",
+            429,
+            {
+              ...(agentType ? { agentType } : {}),
+              retryAfterMs: verdict.retryAfterMs,
+            },
+          );
         }
       }
 
+      // Pinned run choice: the worker/executor re-resolves from `input.model` (and an explicit BYOK
+      // `input.credentialId`) so a mid-run revoke/disable/allowlist change fails closed, while the
+      // selected model and default route stay the ones this run was created with.
+      const pinnedInput: Record<string, unknown> = { ...(input.input ?? {}) };
+      if (selection) {
+        pinnedInput.model = selection.model;
+        if (selection.explicitCredentialId) {
+          pinnedInput.credentialId = selection.explicitCredentialId;
+        } else {
+          delete pinnedInput.credentialId;
+        }
+      }
       const entity = AgentTask.create(
         orgId,
         input.type,
         input.prompt,
-        input.input || {},
+        pinnedInput,
         audit,
         registeredAgentId,
         input.id,
       );
       const dto = entity.toDTO();
+      const attribution = selection
+        ? {
+            model: selection.model.modelId,
+            providerId: selection.model.providerId,
+            credentialId: selection.defaultCredentialId,
+            funding: selection.funding,
+          }
+        : {};
       if (runDeps?.runTree && !input.runRefAlreadyCreated) {
         // Record the delegating user's real grant (the route writes `actorGrant`, never the body) and
         // the agent identity on the shared run tree before the task exists: a run-tree failure
         // refuses the creation instead of leaving a task that no authority-aware step will run.
-        const grant = parseActorGrant(input.input?.actorGrant);
+        const grant = parseActorGrant(pinnedInput.actorGrant);
         const permissions = input.runPermissions
           ? [...input.runPermissions]
           : grant
@@ -233,9 +245,7 @@ export function createAgentService(
             : [];
         const delegator = input.parentRunId
           ? (input.delegatorUserId ?? undefined)
-          : audit?.actorType === "human"
-            ? audit.actorId
-            : (audit?.onBehalfOf ?? undefined);
+          : (starterUserId ?? audit?.onBehalfOf ?? undefined);
         const allowedTools =
           input.allowedTools ??
           (runDeps.runToolsOf ? await runDeps.runToolsOf(orgId, registeredAgentId) : null);
@@ -256,10 +266,14 @@ export function createAgentService(
           agentType,
           registeredAgentId,
           ...(allowedTools !== null ? { allowedTools } : {}),
+          // The run-tree envelope's token ceiling is the llm per-run limit
+          // (min(user.runTokens, credential.runTokens)); the worker's budget ledger enforces it.
+          ...(selection ? { tokenLimit: runTreeTokenLimit(selection.limits) } : {}),
         });
       }
       const saved = await storage.create(orgId, {
         ...dto,
+        ...attribution,
         registeredAgentId,
         createdBy: audit ? taskAuditRecord(audit, dto.createdAt) : null,
         approvedBy: null,

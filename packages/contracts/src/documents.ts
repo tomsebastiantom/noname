@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agentPoliciesSchema, agentRuntimePolicySchema } from "./agent";
+import { agentPoliciesSchema } from "./agent";
 import { layoutRenderAsSchema } from "./edge";
 import { cursorPageSchema, pageQueryFields } from "./pagination";
 
@@ -423,26 +423,13 @@ export const tenantSettingsDtoSchema = z.object({
   branding: z.record(z.string(), z.unknown()),
   extensions: z.array(z.string()),
   publishableKey: z.string().nullable(),
-  agentBudget: z
-    .object({
-      runCeiling: z.number().int().positive().optional(),
-      monthlyBudget: z.number().int().positive().optional(),
-      warnAtPercent: z.number().int().min(1).max(100).optional(),
-      inflightOnExhaustion: z.enum(["stop", "finish"]).optional(),
-    })
-    .nullable()
-    .optional(),
   /**
-   * Per-agent-type policy, keyed by catalogue type (F4 D5). Optional and nullable for the same reason `agentBudget`
-   * is: a tenant that never capped one agent sends nothing, and the guard falls back to the org policy.
+   * Per-agent-type policy, keyed by catalogue type (F4 D5): only `actionsPerRun` remains. Token, rate,
+   * concurrency and model allowlist limits are owned by the `llm` policy (RFC-LLM-PROVIDER-KEYS-MODELS-AND-LIMITS),
+   * not by this legacy tenant-settings document; stored dev documents with the old `agentBudget`,
+   * `agentRuntimePolicy` or old `agentPolicies` limit fields are ignored/reset.
    */
   agentPolicies: agentPoliciesSchema.nullable().optional(),
-  /**
-   * AR-F1: the tenant's org-wide runtime limits (concurrency, rate, allowed models/providers) and optional
-   * per-channel overrides. Read through the tenant settings service and resolved once by the runtime-policy
-   * resolver; the limiter is rate/concurrency only, spend stays in `agentBudget`/`agentPolicies`.
-   */
-  agentRuntimePolicy: agentRuntimePolicySchema.nullable().optional(),
 });
 
 /** One storefront content item: its id and the public fields the caller may read. */

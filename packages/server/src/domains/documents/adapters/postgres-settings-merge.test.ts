@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TenantAuthConfig, TenantSettingsUpsert } from "../../../kernel/documents/ports";
-import { mergeTenantSettingsData } from "./postgres";
+import { mergeTenantSettingsData, readAgentPolicies } from "./postgres";
 
 /**
  * The "one writer" invariant, at the store boundary.
@@ -68,11 +68,11 @@ describe("tenant settings merge (single slug writer)", () => {
   });
 
   it("preserves a stored per-agent policy when an unrelated writer omits it (F4 D5)", () => {
-    // The same rule as `slug` and `agentBudget`: an auth or branding write must not delete a tenant's caps. F4 does not
+    // The same rule as `slug`: an auth or branding write must not delete a tenant's action ceilings. F4 does not
     // add columns for this — the policy lives in this document's jsonb, so "omitted preserves" is the whole guarantee.
-    const stored = { agentPolicies: { analyst: { monthlyBudget: 50_000 } } };
+    const stored = { agentPolicies: { analyst: { actionsPerRun: 50 } } };
     const merged = mergeTenantSettingsData(stored, write({ branding: { displayName: "New" } }));
-    expect(merged.agentPolicies).toEqual({ analyst: { monthlyBudget: 50_000 } });
+    expect(merged.agentPolicies).toEqual({ analyst: { actionsPerRun: 50 } });
   });
 
   it("writes a per-agent policy when one is sent", () => {
@@ -83,15 +83,42 @@ describe("tenant settings merge (single slug writer)", () => {
     expect(merged.agentPolicies).toEqual({ ops: { actionsPerRun: 4 } });
   });
 
-  it("preserves an omitted runtime policy but lets an explicit null clear it", () => {
+  it("drops the deleted old limit authority on read: only actionsPerRun survives (ignored/reset)", () => {
+    // A stored dev document written before the LLM RFC still carries agentBudget / agentRuntimePolicy and
+    // the old agentPolicies limit fields. They are no longer a second authority: the adapter projects only
+    // the action ceiling, so old keys are ignored/reset rather than enforced.
+    expect(
+      readAgentPolicies({
+        analyst: {
+          runCeiling: 150_000,
+          monthlyBudget: 50_000,
+          runsPerMinute: 2,
+          allowedModels: ["openai/gpt-4o-mini"],
+          actionsPerRun: 6,
+        },
+        ops: { runsPerMinute: 4 },
+      }),
+    ).toEqual({ analyst: { actionsPerRun: 6 } });
+    expect(readAgentPolicies(null)).toBeNull();
+    expect(readAgentPolicies({ broken: "nope" })).toEqual({});
+
+    const merged = mergeTenantSettingsData(
+      {
+        agentBudget: { runCeiling: 150_000 },
+        agentRuntimePolicy: { runsPerMinute: 6 },
+      },
+      write({ branding: { displayName: "New" } }),
+    );
+    expect(merged).not.toHaveProperty("agentBudget");
+    expect(merged).not.toHaveProperty("agentRuntimePolicy");
+  });
+
+  it("never writes the deleted runtime policy key, even when the stored row still has it", () => {
     const stored = {
       agentRuntimePolicy: { maxConcurrentRuns: 3, channels: { worker: { runsPerMinute: 2 } } },
     };
     const omitted = mergeTenantSettingsData(stored, write({ branding: { displayName: "New" } }));
-    expect(omitted.agentRuntimePolicy).toEqual(stored.agentRuntimePolicy);
-
-    const cleared = mergeTenantSettingsData(stored, write({ agentRuntimePolicy: null }));
-    expect(cleared.agentRuntimePolicy).toBeNull();
+    expect(omitted).not.toHaveProperty("agentRuntimePolicy");
   });
 
   it("preserves the locale registry when a general settings write omits it", () => {

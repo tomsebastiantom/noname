@@ -20,6 +20,7 @@ import {
   agentTaskPageSchema,
   agentTaskRejectionDtoSchema,
   type CursorPage,
+  type LlmModelRef,
   mintedAgentTokenDtoSchema,
   type RegisteredAgentDto,
   registeredAgentDtoSchema,
@@ -172,6 +173,13 @@ export async function createAgentTask(input: {
   prompt: string;
   registeredAgentId: string;
   input?: Record<string, unknown>;
+  /**
+   * The per-run model choice (LLM RFC §6.4): `{ providerId, modelId }`. Omitted = the run uses the
+   * effective-policy default; a choice outside the allowlist is refused with a typed 400/409.
+   */
+  model?: LlmModelRef;
+  /** Optional explicit BYOK credential choice; platform credentials are routed, never named. */
+  credentialId?: string;
 }): Promise<AgentTask> {
   return apiFetchDataParsed(agentRouteTable.createTask.path, agentTaskDtoSchema, {
     method: "POST",
@@ -334,30 +342,6 @@ export async function fetchAgentReviewQueue(): Promise<AgentReviewQueueDto> {
 }
 
 /**
- * The org's spend situation for this period, from the same rule the guard uses (SRV-EX-09), plus the effective policy
- * per catalogue type (F4 §5.4). Derived from the contract so a new field (`agentPolicies`, F4/L36) arrives without a
- * second hand-written shape that can drop it.
- */
-export type AgentBudgetStatus = z.infer<typeof agentRouteTable.budget.response>;
-
-/** The org's spend situation for this period, from the same rule the guard uses (SRV-EX-09). */
-export async function loadAgentBudget(): Promise<AgentBudgetStatus> {
-  return apiFetchDataParsed(agentRouteTable.budget.path, agentRouteTable.budget.response, {
-    method: "GET",
-    headers: { "Content-Type": "application/json" },
-  }) as Promise<AgentBudgetStatus>;
-}
-
-/** Save the tenant's policy; the settings endpoint merges, so sending only what changed is enough. */
-export async function saveAgentBudget(policy: Partial<AgentBudgetStatus["policy"]>): Promise<void> {
-  await apiFetchVoid(tenantSettingsRouteTable.updateTenantSettings.path, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ agentBudget: policy }),
-  });
-}
-
-/**
  * The review surface's draft vocabulary (F1), derived from the contract for the same reason as the budget status.
  *
  * `diff` is present on the detail route only (`GET /drafts/:id`): the list route does not read live state, so a list
@@ -462,7 +446,10 @@ export async function setAgentKillSwitch(input: {
   );
 }
 
-/** The tenant's **stored** per-agent overrides (`tenant_settings.agentPolicies`), not the resolved map. */
+/**
+ * The tenant's **stored** per-agent action ceilings (`tenant_settings.agentPolicies`). Token/rate/
+ * concurrency/model limits live in the `llm` policy (`/api/integrations/:orgId/llm/...`), not here.
+ */
 export async function fetchAgentPolicies(): Promise<AgentPolicies> {
   const settings = await apiFetchDataParsed(
     tenantSettingsRouteTable.tenantSettings.path,

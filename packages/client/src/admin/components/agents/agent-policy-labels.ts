@@ -13,11 +13,6 @@ export type AgentPolicyAdminLabels = {
   loadingLabel: string;
   forbiddenLabel: string;
 
-  spendSectionTitle: string;
-  spendLabel: string;
-  budgetStateLabel: string;
-  periodStartLabel: string;
-
   policySectionTitle: string;
   policySectionDescription: string;
   agentColumnHeader: string;
@@ -25,10 +20,7 @@ export type AgentPolicyAdminLabels = {
   draftKindsColumnHeader: string;
   noDraftKindsLabel: string;
   toolsColumnHeader: string;
-  runCeilingColumnHeader: string;
-  monthlyBudgetColumnHeader: string;
   actionsPerRunColumnHeader: string;
-  runsPerMinuteColumnHeader: string;
   overrideColumnHeader: string;
   overrideOnLabel: string;
   overrideOffLabel: string;

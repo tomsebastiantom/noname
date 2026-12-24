@@ -1,13 +1,10 @@
 import {
-  type AgentBudgetStatus,
   type AgentTask,
   deleteRegisteredAgent,
-  loadAgentBudget as fetchAgentBudget,
   fetchAgentTasks,
   fetchRegisteredAgents,
   grantAgentCollectionEditor,
   mintAgentToken,
-  saveAgentBudget as putAgentBudget,
   type RegisteredAgent,
   registerAgent,
 } from "../../auth/agents";
@@ -158,20 +155,5 @@ export const agentActions = {
   clearMintedAgentToken: (async (_params, setState) => {
     setState(ADMIN_STATE.agents.mintedToken, null);
     setState(ADMIN_STATE.agents.mintedTokenExpiresAt, null);
-  }) satisfies CatalogActionHandler,
-
-  loadAgentBudget: (async (_params, setState) => {
-    try {
-      setState(ADMIN_STATE.agents.budget, await fetchAgentBudget());
-    } catch {
-      setState(ADMIN_STATE.agents.budget, null);
-    }
-  }) satisfies CatalogActionHandler,
-
-  saveAgentBudget: (async (params, setState) => {
-    const { policy } = params as { policy: Partial<AgentBudgetStatus["policy"]> };
-    await putAgentBudget(policy);
-    setState(ADMIN_STATE.agents.budget, await fetchAgentBudget());
-    setState(ADMIN_STATE.agents.budgetSaved, true);
   }) satisfies CatalogActionHandler,
 };

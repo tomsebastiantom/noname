@@ -70,6 +70,12 @@ describe("GET /tasks pagination", () => {
     );
   });
 
+  it("no longer serves the deleted old agent budget policy route", async () => {
+    const routes = app(vi.fn(async () => ({ items: [], nextCursor: null })));
+    const response = await routes.request("/budget");
+    expect(response.status).toBe(404);
+  });
+
   it("scopes a non-admin to tasks of agents they own before the page boundary", async () => {
     auth.permissions = [PERMISSIONS.CONTENT_DRAFT_WRITE];
     const list = vi.fn(async () => ({ items: [], nextCursor: null }));
@@ -110,5 +116,49 @@ describe("GET /tasks pagination", () => {
     const wrongQuery = await routes.request(`/tasks?status=failed&cursor=${otherQuery}`);
     expect(wrongQuery.status).toBe(400);
     expect(((await wrongQuery.json()) as { code?: string }).code).toBe("INVALID_CURSOR");
+  });
+
+  it("redacts a platform-funded credential id on the tenant-facing list and exposes a BYOK one", async () => {
+    const task = (overrides: Record<string, unknown>) => ({
+      id: "task-1",
+      orgId: "org-1",
+      type: "orchestrate",
+      status: "completed",
+      prompt: "p",
+      input: {},
+      output: null,
+      error: null,
+      model: "gpt-a",
+      providerId: "prov-openai",
+      credentialId: "cred-default",
+      funding: "platform",
+      tokens: 10,
+      registeredAgentId: "agent-1",
+      createdBy: null,
+      approvedBy: null,
+      rejectedBy: null,
+      createdAt: "2026-12-20T00:00:00.000Z",
+      updatedAt: "2026-12-20T00:00:00.000Z",
+      heartbeatAt: null,
+      ...overrides,
+    });
+    const list = vi.fn(async () => ({
+      items: [
+        task({ id: "task-p", funding: "platform", credentialId: "cred-plat" }),
+        task({ id: "task-b", funding: "tenant", credentialId: "cred-byok" }),
+      ],
+      nextCursor: null,
+    }));
+    const routes = app(list);
+    const response = await routes.request("/tasks");
+    expect(response.status).toBe(200);
+    const body = (await data(response)) as {
+      items: Array<{ id: string; credentialId: string | null; funding: string | null }>;
+    };
+    // RFC §6.4: the tenant never sees a platform credential id; the BYOK run exposes its own.
+    expect(body.items.map((row) => ({ id: row.id, credentialId: row.credentialId }))).toEqual([
+      { id: "task-p", credentialId: null },
+      { id: "task-b", credentialId: "cred-byok" },
+    ]);
   });
 });

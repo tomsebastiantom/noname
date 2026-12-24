@@ -18,25 +18,9 @@ const permissions = [
 ];
 const expectedPermissions = [PERMISSIONS.CONTENT_DRAFT_WRITE, COMMERCE_PERMISSION_KEYS.ORDERS_VIEW];
 
-function policy() {
+function policyDeps() {
   return {
-    runCeiling: 1000,
-    monthlyBudget: 100_000,
-    warnAtPercent: 80,
-    inflightOnExhaustion: "stop" as const,
-  };
-}
-
-function budgetDeps() {
-  return {
-    policy: vi.fn(async () => policy()),
-    warn: vi.fn(async () => {}),
-    policyForAgentType: vi.fn(async () => ({
-      runCeiling: 500,
-      monthlyBudget: 100_000,
-      actionsPerRun: 24,
-      runsPerMinute: 6,
-    })),
+    policyForAgentType: vi.fn(async () => ({ actionsPerRun: 24 })),
   };
 }
 
@@ -51,6 +35,9 @@ function storageWith(create: ReturnType<typeof vi.fn>): AgentTaskStorage {
     output: null,
     error: null,
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: null,
     createdBy: null,
@@ -91,7 +78,7 @@ describe("agent task run-tree wiring (AR-B1)", () => {
     const storage = storageWith(create);
     const service = createAgentService(
       storage,
-      budgetDeps(),
+      policyDeps(),
       () => new Date("2026-12-19T12:00:00.000Z"),
       undefined,
       undefined,
@@ -138,7 +125,7 @@ describe("agent task run-tree wiring (AR-B1)", () => {
     const storage = storageWith(create);
     const service = createAgentService(
       storage,
-      budgetDeps(),
+      policyDeps(),
       () => new Date("2026-12-19T12:00:00.000Z"),
       undefined,
       undefined,

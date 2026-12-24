@@ -272,6 +272,9 @@ export function createWorkflowAgentStep(deps: {
             allowedTools: catalogue.tools,
             runPermissions: request.actorPermissions,
             delegatorUserId: parentRef.actorUserId,
+            // LLM RFC §6.3: a workflow child inherits the starter's user context, so user/member
+            // policy and usage attribution apply to it exactly as to the parent's actor.
+            starterUserId: parentRef.actorUserId,
             // A run-tree row created by an earlier attempt that failed before the task insert is
             // reused instead of re-created (which would conflict on the deterministic id).
             ...(existingRef ? { runRefAlreadyCreated: true } : {}),

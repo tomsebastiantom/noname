@@ -1,140 +1,86 @@
 import { AGENT_CATALOGUE } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { resolveRuntimeLimits, resolveRuntimePolicy } from "../../kernel/runtime/runtime-policy";
 
 // `create` enqueues; the queue is Redis-backed and irrelevant to the policy decision under test.
 vi.mock("./queue", () => ({ enqueueAgentTask: vi.fn(async () => {}) }));
 
+import { type LlmRunSelection, llmError } from "../llm";
 import type { AgentTaskStorage } from "./ports";
 import { createAgentService } from "./service";
 import {
-  budgetStateFor,
   DEFAULT_ACTIONS_PER_RUN,
-  DEFAULT_RUNS_PER_MINUTE,
   exceedsActionCeiling,
   resolveAgentPolicies,
   resolveAgentPolicy,
-  resolveBudgetPolicy,
 } from "./spend";
 import { resolveRunStartPolicy } from "./worker";
 
 /**
- * The per-agent policy (F4 D5, §5.4): one shape, one resolver, three enforcement points.
- *
- * Each enforcement point is named, because "the policy is enforced" is exactly the kind of claim that turns out to be
- * true at one of three places. The resolver test pins the merge order (per-agent → tenant → platform); the service test
- * pins the two pre-enqueue refusals; the run-start test pins what is recorded on the run and what refuses it.
+ * The agent policy that remains in `agent` (F4 D5): only the per-run action ceiling. Token/rate/
+ * concurrency/model limits moved to the `llm` domain; the old tenant-settings limit authority was
+ * deleted. The service tests pin the pre-enqueue rate signal + llm admission refusal, and that the
+ * resolved selection is pinned on the task and fed into the run-tree envelope.
  */
 
-const orgPolicy = resolveBudgetPolicy({ runCeiling: 100_000, monthlyBudget: 1_000_000 });
+function selection(overrides: Partial<LlmRunSelection> = {}): LlmRunSelection {
+  return {
+    orgId: "org-1",
+    userId: "user-1",
+    agentType: "analyst",
+    channel: "worker",
+    model: { providerId: "11111111-1111-4111-8111-111111111111", modelId: "model-1" },
+    modelSource: "org",
+    funding: "platform",
+    path: "platform",
+    explicitCredentialId: null,
+    defaultCredentialId: "22222222-2222-4222-8222-222222222222",
+    credentials: [],
+    limits: {
+      org: { monthlyTokens: 1000, runTokens: 500, ratePerMinute: 6, concurrency: 2 },
+      user: { monthlyTokens: 800, runTokens: 700, ratePerMinute: 4, concurrency: 2 },
+      credential: { monthlyTokens: 600, runTokens: 900, ratePerMinute: 3, concurrency: 1 },
+    },
+    policy: {} as never,
+    override: {} as never,
+    alert: { notify: false, percentUsed: null, thresholdPercent: null },
+    ...overrides,
+  };
+}
 
-describe("resolveAgentPolicy", () => {
-  it("merges per agent → tenant → platform field by field", () => {
-    const resolved = resolveAgentPolicy({
-      agentType: "analyst",
-      stored: { analyst: { runsPerMinute: 2 } },
-      orgPolicy,
-    });
-    // What the type named, it gets.
-    expect(resolved.runsPerMinute).toBe(2);
-    // What it did not name falls back to the tenant's policy, not to "unlimited".
-    expect(resolved.runCeiling).toBe(100_000);
-    expect(resolved.monthlyBudget).toBe(1_000_000);
-    // The two fields the tenant policy has no counterpart for fall back to the platform defaults.
-    expect(resolved.actionsPerRun).toBe(DEFAULT_ACTIONS_PER_RUN);
-    expect(resolved.runsPerMinute).toBe(2);
-  });
-
-  it("prefers a per-agent ceiling over the tenant's", () => {
+describe("resolveAgentPolicy (actionsPerRun only)", () => {
+  it("prefers a per-agent override over the shipped default", () => {
     const resolved = resolveAgentPolicy({
       agentType: "ops",
-      stored: { ops: { runCeiling: 5_000, monthlyBudget: 50_000, actionsPerRun: 4 } },
-      orgPolicy,
+      stored: { ops: { actionsPerRun: 4 } },
     });
-    expect(resolved).toEqual({
-      runCeiling: 5_000,
-      monthlyBudget: 50_000,
-      actionsPerRun: 4,
-      runsPerMinute: DEFAULT_RUNS_PER_MINUTE,
+    expect(resolved).toEqual({ actionsPerRun: 4 });
+    expect(resolveAgentPolicy({ agentType: "ops", stored: null })).toEqual({
+      actionsPerRun: DEFAULT_ACTIONS_PER_RUN,
     });
+    // Old limit fields in a stored dev document are ignored, not enforced as a second authority.
+    expect(
+      resolveAgentPolicy({
+        agentType: "analyst",
+        stored: { analyst: { actionsPerRun: 6 } },
+      }),
+    ).toEqual({ actionsPerRun: 6 });
   });
 
-  it("does not let one type's entry affect another", () => {
-    const policies = resolveAgentPolicies({
-      stored: { analyst: { monthlyBudget: 1 } },
-      orgPolicy,
-    });
-    expect(policies.analyst?.monthlyBudget).toBe(1);
+  it("does not let one type's entry affect another, and resolves every catalogue type", () => {
+    const policies = resolveAgentPolicies({ stored: { analyst: { actionsPerRun: 1 } } });
+    expect(policies.analyst?.actionsPerRun).toBe(1);
     for (const entry of AGENT_CATALOGUE) {
-      if (entry.type !== "analyst") expect(policies[entry.type]?.monthlyBudget).toBe(1_000_000);
+      if (entry.type !== "analyst") {
+        expect(policies[entry.type]?.actionsPerRun).toBe(DEFAULT_ACTIONS_PER_RUN);
+      }
     }
-    // Every catalogue type has a resolved policy, so the budget endpoint can publish the whole map.
     expect(Object.keys(policies).sort()).toEqual(AGENT_CATALOGUE.map((e) => e.type).sort());
-  });
-
-  it("reports the same rate the shared limiter resolves (org root, channel, enterprise)", () => {
-    const agentRuntimePolicy = {
-      runsPerMinute: 20,
-      channels: { worker: { runsPerMinute: 15 } },
-    };
-    const resolved = resolveAgentPolicy({
-      agentType: "analyst",
-      stored: {},
-      orgPolicy,
-      agentRuntimePolicy,
-      channel: "worker",
-    });
-    const limiter = resolveRuntimePolicy({
-      settings: { agentPolicies: {}, agentRuntimePolicy },
-      agentType: "analyst",
-      channel: "worker",
-    });
-    expect(resolved.runsPerMinute).toBe(15);
-    expect(resolved.runsPerMinute).toBe(limiter.runsPerMinute);
-
-    const withEnterprise = resolveAgentPolicy({
-      agentType: "analyst",
-      stored: {},
-      orgPolicy,
-      agentRuntimePolicy,
-      enterprise: { runsPerMinute: 30 },
-      channel: "worker",
-    });
-    const enterpriseLimiter = resolveRuntimePolicy({
-      settings: { agentPolicies: {}, agentRuntimePolicy },
-      agentType: "analyst",
-      channel: "worker",
-      enterprise: { runsPerMinute: 30 },
-    });
-    expect(withEnterprise.runsPerMinute).toBe(enterpriseLimiter.runsPerMinute);
-    expect(withEnterprise.runsPerMinute).toBe(30);
-  });
-
-  it("reports the org-capped rate when a per-agent override raises above the org root", () => {
-    const agentRuntimePolicy = { runsPerMinute: 10 };
-    const stored = { analyst: { runsPerMinute: 100 } };
-    const resolved = resolveAgentPolicy({
-      agentType: "analyst",
-      stored,
-      orgPolicy,
-      agentRuntimePolicy,
-      channel: "worker",
-    });
-    const limits = resolveRuntimeLimits({
-      settings: { agentPolicies: stored, agentRuntimePolicy },
-      agentType: "analyst",
-      channel: "worker",
-    });
-    expect(resolved.runsPerMinute).toBe(10);
-    expect(resolved.runsPerMinute).toBe(
-      Math.min(limits.org.runsPerMinute, limits.scope.runsPerMinute),
-    );
   });
 });
 
 describe("the action ceiling", () => {
   it("stops at the ceiling, not past it", () => {
-    const policy = { runCeiling: 1, monthlyBudget: 1, actionsPerRun: 3, runsPerMinute: 1 };
+    const policy = { actionsPerRun: 3 };
     expect(exceedsActionCeiling(2, policy)).toBe(false);
     expect(exceedsActionCeiling(3, policy)).toBe(true);
     expect(exceedsActionCeiling(4, policy)).toBe(true);
@@ -151,18 +97,19 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
     } as unknown as AgentTaskStorage & Record<string, ReturnType<typeof vi.fn>>;
   }
 
-  function budgetDeps(overrides: Record<string, unknown> = {}) {
+  function policyDeps(overrides: Record<string, unknown> = {}) {
     return {
-      policy: async () => orgPolicy,
-      warn: async () => undefined,
-      policyForAgentType: async () => ({
-        runCeiling: 100_000,
-        monthlyBudget: 1_000_000,
-        actionsPerRun: DEFAULT_ACTIONS_PER_RUN,
-        runsPerMinute: 2,
-      }),
+      policyForAgentType: async () => ({ actionsPerRun: DEFAULT_ACTIONS_PER_RUN }),
       agentTypeOf: async () => "analyst",
       runtime: { checkRate: vi.fn(async () => ({ ok: true as const })) },
+      ...overrides,
+    } as never;
+  }
+
+  function runDeps(overrides: Record<string, unknown> = {}) {
+    return {
+      agentTypeOf: async () => "analyst",
+      llm: { assertRunAdmission: vi.fn(async () => selection()) },
       ...overrides,
     } as never;
   }
@@ -176,123 +123,137 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
     }));
     const service = createAgentService(
       storage,
-      budgetDeps({ runtime: { checkRate } }),
+      policyDeps({ runtime: { checkRate } }),
       () => new Date(),
+      undefined,
+      undefined,
+      runDeps(),
     );
     await expect(
-      service.create("org-1", { type: "orchestrate", prompt: "a", registeredAgentId: "a-1" }),
+      service.create("org-1", {
+        type: "orchestrate",
+        prompt: "a",
+        registeredAgentId: "a-1",
+        starterUserId: "user-1",
+      }),
     ).rejects.toMatchObject({
       code: "AGENT_RATE_LIMITED",
       httpStatus: 429,
       details: { agentType: "analyst", retryAfterMs: 2_500 },
     });
-    // The admission check is read-only: the worker's acquire is the one consumption.
+    // The admission check is read-only: the worker's acquire is the one consumption. Its limits
+    // come from the llm selection (org/user/credential tiers) and it names the acting user + key.
     expect(checkRate).toHaveBeenCalledWith(
-      expect.objectContaining({ orgId: "org-1", agentType: "analyst", channel: "worker" }),
+      expect.objectContaining({
+        orgId: "org-1",
+        agentType: "analyst",
+        channel: "worker",
+        userId: "user-1",
+        credentialId: "22222222-2222-4222-8222-222222222222",
+        limits: {
+          org: { ratePerMinute: 6, concurrency: 2 },
+          scope: { ratePerMinute: 6, concurrency: 2 },
+          user: { ratePerMinute: 4, concurrency: 2 },
+          credential: { ratePerMinute: 3, concurrency: 1 },
+        },
+      }),
     );
     expect(storage.create).not.toHaveBeenCalled();
   });
 
-  it("refuses a run of a type whose own monthly budget is spent, even when the org has room", async () => {
-    const storage = storageSpy({ sumTokensSinceForAgentType: vi.fn(async () => 1_000_000) });
+  it("refuses a run the llm admission rejects and creates no row or queue item", async () => {
+    const storage = storageSpy();
+    const assertRunAdmission = vi.fn(async () => {
+      throw llmError("LLM_MODEL_NOT_ALLOWED", "Model model-x is not in the effective allowlist", {
+        model: { providerId: "p", modelId: "model-x" },
+      });
+    });
     const service = createAgentService(
       storage,
-      budgetDeps({
-        policyForAgentType: async () => ({
-          runCeiling: 100_000,
-          monthlyBudget: 1_000_000,
-          actionsPerRun: DEFAULT_ACTIONS_PER_RUN,
-          runsPerMinute: 10,
-        }),
+      policyDeps(),
+      () => new Date(),
+      undefined,
+      undefined,
+      runDeps({ llm: { assertRunAdmission } }),
+    );
+    await expect(
+      service.create("org-1", {
+        type: "orchestrate",
+        prompt: "a",
+        registeredAgentId: "a-1",
+        requestedModel: { providerId: "p", modelId: "model-x" },
+        starterUserId: "user-1",
+      }),
+    ).rejects.toMatchObject({ code: "LLM_MODEL_NOT_ALLOWED", httpStatus: 400 });
+    expect(assertRunAdmission).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        userId: "user-1",
+        agentType: "analyst",
+        channel: "worker",
+        model: { providerId: "p", modelId: "model-x" },
       }),
     );
-    await expect(
-      service.create("org-1", { type: "orchestrate", prompt: "a", registeredAgentId: "a-1" }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "budget" } });
-    // The budget that was spent is the *type's*, not the org's — the whole point of the per-agent cap.
-    expect(storage.sumTokensSinceForAgentType).toHaveBeenCalledWith(
-      "org-1",
-      expect.any(Date),
-      "analyst",
-    );
+    expect(storage.create).not.toHaveBeenCalled();
   });
 
-  it("still applies the org policy to an untyped agent", async () => {
-    const storage = storageSpy({ sumTokensSince: vi.fn(async () => 1_000_000) });
-    const service = createAgentService(storage, budgetDeps({ agentTypeOf: async () => null }));
-    await expect(
-      service.create("org-1", { type: "orchestrate", prompt: "a", registeredAgentId: "a-1" }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+  it("pins the resolved selection on the task row/input and feeds the run-token ceiling into the envelope", async () => {
+    const storage = storageSpy();
+    const runTree = { create: vi.fn(async () => ({})) };
+    const checkRate = vi.fn(async () => ({ ok: true as const }));
+    const service = createAgentService(
+      storage,
+      policyDeps({ runtime: { checkRate } }),
+      () => new Date(),
+      undefined,
+      undefined,
+      runDeps({
+        runTree,
+        runToolsOf: async () => ["readDocument"],
+      }),
+    );
+    await service.create(
+      "org-1",
+      {
+        type: "orchestrate",
+        prompt: "a",
+        registeredAgentId: "a-1",
+        requestedModel: selection().model,
+        starterUserId: "user-1",
+      },
+      { actorType: "human", actorId: "user-1", permissions: [], verticalPermissions: [] } as never,
+    );
+    // The run-tree envelope's token ceiling is min(user.runTokens 700, credential.runTokens 900).
+    expect(runTree.create).toHaveBeenCalledWith(
+      expect.objectContaining({ tokenLimit: 700, agentType: "analyst" }),
+    );
+    const created = storage.create.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(created).toMatchObject({
+      model: "model-1",
+      providerId: "11111111-1111-4111-8111-111111111111",
+      credentialId: "22222222-2222-4222-8222-222222222222",
+      funding: "platform",
+      input: { model: selection().model },
+    });
   });
 });
 
 describe("enforcement point 2: run start", () => {
-  const policy = {
-    runCeiling: 100_000,
-    monthlyBudget: 10_000,
-    actionsPerRun: 5,
-    runsPerMinute: 3,
-  };
-
-  it("records the judgement on the run and lets it start when the type has room", async () => {
-    const update = vi.fn(async () => ({}));
-    const result = await resolveRunStartPolicy({
-      storage: {
-        update,
-        sumTokensSinceForAgentType: async () => 0,
-      } as never,
-      budget: {
-        policy: async () => orgPolicy,
-        policyForAgentType: async () => policy,
-        spendForAgentType: async () => 0,
-      },
+  it("resolves the type's action ceiling once and does nothing for an untyped run", async () => {
+    const policyForAgentType = vi.fn(async () => ({ actionsPerRun: 5 }));
+    const resolved = await resolveRunStartPolicy({
+      budget: { policyForAgentType },
       orgId: "org-1",
-      taskId: "task-1",
       agentType: "analyst",
     });
-    expect(result.ok).toBe(true);
-    expect(result.policy?.actionsPerRun).toBe(5);
-    expect(update).toHaveBeenCalledWith("org-1", "task-1", { usageBudgetState: "ok" });
-  });
-
-  it("refuses a run whose type budget was spent while it sat in the queue", async () => {
-    const update = vi.fn(async () => ({}));
-    const result = await resolveRunStartPolicy({
-      storage: {
-        update,
-        sumTokensSinceForAgentType: async () => 10_000,
-      } as never,
-      budget: {
-        policy: async () => orgPolicy,
-        policyForAgentType: async () => policy,
-        spendForAgentType: async () => 10_000,
-      },
-      orgId: "org-1",
-      taskId: "task-1",
-      agentType: "analyst",
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toContain("exhausted");
-    expect(update).toHaveBeenCalledWith("org-1", "task-1", { usageBudgetState: "blocked" });
-  });
-
-  it("does nothing for an untyped run", async () => {
-    const update = vi.fn(async () => ({}));
-    const result = await resolveRunStartPolicy({
-      storage: { update, sumTokensSinceForAgentType: async () => 0 } as never,
-      budget: { policy: async () => orgPolicy },
-      orgId: "org-1",
-      taskId: "task-1",
-      agentType: null,
-    });
-    expect(result).toEqual({ ok: true, policy: null });
-    expect(update).not.toHaveBeenCalled();
-  });
-});
-
-describe("spend states", () => {
-  it("keeps the org-level states the console already reads", () => {
-    expect(budgetStateFor(0, orgPolicy)).toBe("ok");
-    expect(budgetStateFor(orgPolicy.monthlyBudget, orgPolicy)).toBe("blocked");
+    expect(resolved).toEqual({ actionsPerRun: 5 });
+    expect(policyForAgentType).toHaveBeenCalledWith("org-1", "analyst");
+    await expect(
+      resolveRunStartPolicy({
+        budget: { policyForAgentType },
+        orgId: "org-1",
+        agentType: null,
+      }),
+    ).resolves.toBeNull();
   });
 });

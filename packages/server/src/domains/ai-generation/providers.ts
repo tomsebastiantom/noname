@@ -1,12 +1,14 @@
 import {
   chargeableTokens,
   type LlmFunding,
+  type ModelAttemptLifecycle,
+  type ModelFallbackReference,
   type ModelGateway,
   ModelGatewayError,
   type ModelReference,
 } from "../llm";
 import { AIProviderUnavailableError, ContentParseError } from "./errors";
-import type { LLMInput, LLMOutput, LLMProvider } from "./ports";
+import type { AgentGenerationActor, LLMInput, LLMOutput, LLMProvider } from "./ports";
 import { AI_GENERATION_TARGET_REGISTRY, type AIGenerationTarget } from "./targets";
 
 /**
@@ -27,7 +29,28 @@ function systemPromptFor(req: { systemPrompt?: string; targetType: AIGenerationT
   return req.systemPrompt ?? AI_GENERATION_TARGET_REGISTRY[req.targetType].systemPrompt;
 }
 
-/** The model-call seams the adapter needs from `llm`: a gateway and default-model resolution. */
+/** The actor a tool-side generation inherits from its agent run (LLM RFC §6.3/§6.4). */
+export type LlmGenerationActor = AgentGenerationActor;
+
+/** What `llm` selection resolved for one generation call, plus its per-attempt lifecycle. */
+export interface LlmGenerationSelection {
+  model: ModelReference;
+  credentialId?: string | null;
+  funding?: LlmFunding;
+  userId?: string | null;
+  agentType?: string | null;
+  channel?: string | null;
+  /** Cross-model platform fallback after a BYOK model fails (only when the org allows it). */
+  fallbackModels?: readonly ModelFallbackReference[];
+  /**
+   * Per-attempt admission (org/user/key monthly + per-run ceiling) and usage attribution bound to
+   * this call's org/actor/run. Supplied by the composition (`domains/llm`); absent only in tests
+   * that inject a fake runtime.
+   */
+  lifecycle?: ModelAttemptLifecycle;
+}
+
+/** The model-call seams the adapter needs from `llm`: a gateway and selection resolution. */
 export interface LlmGenerationRuntime {
   gateway: ModelGateway;
   /**
@@ -35,14 +58,10 @@ export interface LlmGenerationRuntime {
    * The funding path/user/agent-type/channel are forwarded to the gateway so call-time credential
    * re-resolution uses the same path as selection (review S4).
    */
-  resolveModel(input: { orgId: string }): Promise<{
-    model: ModelReference;
-    credentialId?: string | null;
-    funding?: LlmFunding;
-    userId?: string | null;
-    agentType?: string | null;
-    channel?: string | null;
-  }>;
+  resolveModel(input: {
+    orgId: string;
+    actor?: LlmGenerationActor;
+  }): Promise<LlmGenerationSelection>;
 }
 
 function textOf(message: Awaited<ReturnType<ModelGateway["generate"]>>["message"]): string {
@@ -90,22 +109,30 @@ function parseContent(text: string, providerLabel: string, tokens: number): unkn
  * `AIProviderUnavailableError` (503, never retried); unparseable model content is
  * `ContentParseError` (the one retryable failure, carrying the tokens already spent).
  */
-export function createLlmProvider(orgId: string, runtime: LlmGenerationRuntime): LLMProvider {
+export function createLlmProvider(
+  orgId: string,
+  runtime: LlmGenerationRuntime,
+  actor?: LlmGenerationActor,
+): LLMProvider {
   return {
     kind: "live",
     async generate(req: LLMInput): Promise<LLMOutput> {
       // Typed LLM errors from selection/Vault propagate untouched (the HTTP layer maps their code).
-      const selection = await runtime.resolveModel({ orgId });
+      const selection = await runtime.resolveModel({ orgId, ...(actor ? { actor } : {}) });
       let output: Awaited<ReturnType<ModelGateway["generate"]>>;
       try {
         output = await runtime.gateway.generate({
           orgId,
           model: selection.model,
+          ...(selection.fallbackModels && selection.fallbackModels.length > 0
+            ? { fallbackModels: selection.fallbackModels }
+            : {}),
           ...(selection.credentialId ? { credentialId: selection.credentialId } : {}),
           ...(selection.funding ? { funding: selection.funding } : {}),
           ...(selection.userId ? { userId: selection.userId } : {}),
           ...(selection.agentType ? { agentType: selection.agentType } : {}),
           ...(selection.channel ? { channel: selection.channel } : {}),
+          ...(selection.lifecycle ? { lifecycle: selection.lifecycle } : {}),
           messages: [
             {
               role: "system",
@@ -141,8 +168,8 @@ export function createLlmProvider(orgId: string, runtime: LlmGenerationRuntime):
 /** Per-org provider resolver over the same `llm` runtime. */
 export function createLlmGenerationResolver(
   runtime: LlmGenerationRuntime,
-): (orgId: string) => Promise<LLMProvider> {
-  return async (orgId) => createLlmProvider(orgId, runtime);
+): (orgId: string, actor?: LlmGenerationActor) => Promise<LLMProvider> {
+  return async (orgId, actor) => createLlmProvider(orgId, runtime, actor);
 }
 
 /**

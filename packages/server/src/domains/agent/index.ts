@@ -1,9 +1,5 @@
 import { allowProjectIdFallbackFromEnv, resolveAuthContextFromVerifiedPayload } from "@noname/auth";
-import {
-  type AgentPolicies,
-  type AgentRuntimePolicy,
-  agentCatalogueEntry,
-} from "@noname/contracts";
+import { type AgentPolicies, agentCatalogueEntry } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import { verifyTokenPayload } from "../../kernel/auth/verified-token";
 import { createZitadelIdentityResolver } from "../../kernel/auth/zitadel/user-directory";
@@ -13,7 +9,6 @@ import type {
   LayoutDocumentService,
 } from "../../kernel/documents/ports";
 import type { TenantRuntimeLimiter } from "../../kernel/runtime/redis-limiter";
-import { enterpriseRuntimeOverridesFromEnv } from "../../kernel/runtime/runtime-policy";
 import { zitadelIssuer } from "../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../kernel/runtime/zitadel-project-id";
 import type { AudienceRuleService } from "../audiences/activity-rules";
@@ -27,6 +22,7 @@ import { createAgentDraftAppliers } from "./draft/appliers";
 import { createAgentDraftService } from "./draft/service";
 import { createAgentRoutes } from "./http/api";
 import { createAgentKillSwitchService } from "./kill-switch/service";
+import type { AgentRunLlm } from "./llm-runtime";
 import { createAgentPagePreviewAuthorizer } from "./page-preview-authorizer";
 import { type AgentPagePublisherDeps, createAgentPagePublisher } from "./page-publish";
 
@@ -37,21 +33,12 @@ import { createAgentRegistryService } from "./registry-service";
 import type { AgentReviewRequestedHook } from "./review-notify";
 import { resolveRunAllowedTools } from "./run-tools";
 import { createAgentService } from "./service";
-import {
-  type AgentBudgetPolicy,
-  periodStart,
-  resolveAgentPolicies,
-  resolveAgentPolicy,
-  resolveBudgetPolicy,
-} from "./spend";
+import { resolveAgentPolicy } from "./spend";
 import type { AgentExecutor } from "./tools";
 import type { AgentWorkerHooks } from "./worker";
 import { startAgentWorker } from "./worker";
 
-/** The stored policy shape; the domain only needs the four fields it resolves. */
-type AgentBudgetPolicyLike = Partial<AgentBudgetPolicy>;
-
-/** The audit call the warning needs; a narrow port keeps this composition honest about it. */
+/** The audit call the kill-switch/draft paths need; a narrow port keeps this composition honest. */
 type EvidenceAuditLike = {
   orgId: string;
   action: string;
@@ -82,12 +69,13 @@ export interface AgentDomainDeps {
   audiences?: Pick<AudienceRuleService, "getDefinition" | "createVersionEnsuringDefinition">;
   /** Folder/document lookup for the document-level half of the human edit check. */
   documentAccess?: Pick<DocumentStorage, "findDocumentById" | "findCollectionSlug">;
-  /** Tenant settings, for the org's own budget policy (SRV-EX-09) and the per-agent policy (F4 D5). */
+  /**
+   * Tenant settings, for the per-agent action ceiling (`agentPolicies[type].actionsPerRun`, F4 D5)
+   * and the review surface's default locale. Token/rate/concurrency/model limits are owned by `llm`.
+   */
   tenantSettings?: {
     get(orgId: string): Promise<{
-      agentBudget?: AgentBudgetPolicyLike | null;
       agentPolicies?: AgentPolicies | null;
-      agentRuntimePolicy?: AgentRuntimePolicy | null;
       defaultLocale?: string;
     } | null>;
   };
@@ -101,6 +89,8 @@ export interface AgentDomainDeps {
   runTree?: HandlerRunTree;
   /** AR-F1: the tenant runtime limiter shared by enqueue admission, worker, sweep and MCP. */
   runtimeLimits?: TenantRuntimeLimiter;
+  /** LLM RFC: the `llm` selection/admission seam for the run path (single policy/limit authority). */
+  llm?: AgentRunLlm;
   /** AR-T1: optional E1 trace store for approval spans on the human decision route. */
   traces?: TraceStore;
   /** AR-AA-NOTIFY: reviewer notification after a committed request-review (composition wires it). */
@@ -112,7 +102,6 @@ export interface AgentDomainDeps {
 export function createAgentDomain(deps: AgentDomainDeps) {
   const registryStorage = deps.registryStorage;
   const taskStorage = deps.taskStorage;
-  const enterpriseRuntimeOverrides = enterpriseRuntimeOverridesFromEnv();
   const identity = createZitadelIdentityResolver();
 
   /**
@@ -195,22 +184,12 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       : {}),
   });
 
-  /** One policy resolver for the org's agent budget (also read by the worker and console). */
-  const policy = async (orgId: string) => {
-    const settings = await deps.tenantSettings?.get(orgId);
-    return resolveBudgetPolicy(settings?.agentBudget ?? null);
-  };
-  /** One resolver for a catalogue type's effective policy (pre-enqueue guard, run start, console). */
+  /** One resolver for a catalogue type's effective action ceiling (run start and console). */
   const policyForAgentType = async (orgId: string, agentType: string) => {
     const settings = await deps.tenantSettings?.get(orgId);
     return resolveAgentPolicy({
       agentType,
       stored: settings?.agentPolicies ?? null,
-      orgPolicy: resolveBudgetPolicy(settings?.agentBudget ?? null),
-      agentRuntimePolicy: settings?.agentRuntimePolicy ?? null,
-      enterprise: enterpriseRuntimeOverrides[orgId] ?? null,
-      // Agent runs are enforced on the worker channel; the budget projection shows the same rate.
-      channel: "worker",
     });
   };
   /** The catalogue type a registered agent runs as; null for a legacy/untyped agent. */
@@ -232,49 +211,24 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       catalogueType: catalogue?.type ?? null,
     });
   };
-  // The budget guard (org policy + warn) only exists when the tenant settings and audit sink are
-  // wired; run identity resolves agentTypeOf separately, so a missing evidence sink never drops the
-  // run's catalogue type or the per-agent envelope.
-  const budgetCfg =
-    deps.tenantSettings && evidence
-      ? {
-          policy,
-          warn: async (
-            orgId: string,
-            { spend, policy: current }: { spend: number; policy: AgentBudgetPolicy },
-          ) => {
-            const period = periodStart(new Date()).toISOString().slice(0, 7);
-            await evidence.audit({
-              orgId,
-              action: "agent.budget.warned",
-              actorType: "system",
-              subjectType: "org",
-              subjectId: orgId,
-              reason: `Agent spend reached ${spend} of ${current.monthlyBudget} tokens this period`,
-              // One notice per org per period: the audit table's idempotency index rejects the duplicate.
-              idempotencyKey: `agent-budget-warned:${period}`,
-              metadata: {
-                spend,
-                monthlyBudget: current.monthlyBudget,
-                warnAtPercent: current.warnAtPercent,
-              },
-            });
-          },
-          // These enable the intended per-agent pre-enqueue checks (run-start cap + per-type budget);
-          // the same resolvers also feed the worker and console.
-          policyForAgentType,
-          agentTypeOf,
-          ...(deps.runtimeLimits ? { runtime: deps.runtimeLimits } : {}),
-        }
-      : undefined;
-
+  // The agent mechanics that remain: per-agent action ceiling + read-only pre-enqueue rate check.
+  // Token/rate/concurrency caps are enforced by `llm` admission and the limiter fed by its limits.
+  const policyDeps = {
+    ...(deps.tenantSettings ? { policyForAgentType } : {}),
+    agentTypeOf,
+    ...(deps.runtimeLimits ? { runtime: deps.runtimeLimits } : {}),
+  };
   const taskService = createAgentService(
     taskStorage,
-    budgetCfg,
+    policyDeps,
     () => new Date(),
     killSwitch,
     undefined,
-    { ...(deps.runTree ? { runTree: deps.runTree, runToolsOf } : {}), agentTypeOf },
+    {
+      ...(deps.runTree ? { runTree: deps.runTree, runToolsOf } : {}),
+      agentTypeOf,
+      ...(deps.llm ? { llm: deps.llm } : {}),
+    },
   );
   const registry = createAgentRegistryService({
     storage: registryStorage,
@@ -291,43 +245,11 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       return permissions;
     },
   });
-  // One policy resolver for the executor's ceiling, the worker's judgement, the pre-enqueue guard and the console (SRV-EX-09).
-  const budgetDeps = deps.tenantSettings
-    ? {
-        policy,
-        // The step hook asks what the org has spent since the period start; the same aggregate the guard uses (SRV-EX-09).
-        spendSince: (orgId: string, since: Date) => taskStorage.sumTokensSince(orgId, since),
-        /**
-         * F4 D5: one catalogue type's effective policy, its stored overrides over the tenant's org policy.
-         *
-         * The same resolver feeds the pre-enqueue guard, the run start, the per-step cap and the console projection, so
-         * "analyst is capped at 50k tokens" cannot mean four things.
-         */
-        policyForAgentType,
-        agentPolicies: async (orgId: string) => {
-          const settings = await deps.tenantSettings?.get(orgId);
-          return resolveAgentPolicies({
-            stored: settings?.agentPolicies ?? null,
-            orgPolicy: resolveBudgetPolicy(settings?.agentBudget ?? null),
-            agentRuntimePolicy: settings?.agentRuntimePolicy ?? null,
-            enterprise: enterpriseRuntimeOverrides[orgId] ?? null,
-            channel: "worker",
-          });
-        },
-        /** The catalogue type a registered agent runs as; null for a legacy/untyped agent. */
-        agentTypeOf,
-        // F4 §5.4: the per-type period spend the run-start check compares with the type's budget.
-        spendForAgentType: (orgId: string, since: Date, agentType: string) =>
-          taskStorage.sumTokensSinceForAgentType(orgId, since, agentType),
-      }
-    : undefined;
-
   const pagePublisher = deps.pagePublish ? createAgentPagePublisher(deps.pagePublish) : null;
 
   const routes = createAgentRoutes({
     service: taskService,
     taskStorage,
-    budget: budgetDeps,
     registry,
     registryStorage: registryStorage,
     drafts: draftService,
@@ -378,18 +300,14 @@ export function createAgentDomain(deps: AgentDomainDeps) {
       })
     : undefined;
   const worker = startAgentWorker(taskStorage, deps.executor, {
-    // The worker needs the per-type resolver and the per-type spend, because enforcement point 2 is at run start.
-    budget: budgetDeps
-      ? {
-          policy: budgetDeps.policy,
-          policyForAgentType: budgetDeps.policyForAgentType,
-          spendForAgentType: budgetDeps.spendForAgentType,
-        }
-      : undefined,
+    // Enforcement point 2 at run start is the per-agent action ceiling; the llm path enforces
+    // selection/admission/usage.
+    ...(deps.tenantSettings ? { budget: { policyForAgentType } } : {}),
     registryStorage,
     killSwitch,
     drafts: draftService,
     ...(deps.runtimeLimits ? { runtime: deps.runtimeLimits } : {}),
+    ...(deps.llm ? { llm: deps.llm } : {}),
     ...deps.workerHooks,
   });
 

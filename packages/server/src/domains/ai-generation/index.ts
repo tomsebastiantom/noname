@@ -1,5 +1,10 @@
 import type { AIGenerationStorage } from "./adapters/postgres";
-import type { AIGenerationCapabilities, AIPipeline, LLMProvider } from "./ports";
+import type {
+  AgentGenerationActor,
+  AIGenerationCapabilities,
+  AIPipeline,
+  LLMProvider,
+} from "./ports";
 import { createAIPipeline } from "./service";
 
 export interface AIPipelineDomainDeps {
@@ -9,7 +14,7 @@ export interface AIPipelineDomainDeps {
   /** Explicit provider double for tests; runtime uses the `llm`-backed resolver below. */
   provider?: LLMProvider;
   /** The `llm`-backed per-org provider resolver built by the composition root. */
-  resolveProvider?: (orgId: string) => Promise<LLMProvider>;
+  resolveProvider?: (orgId: string, actor?: AgentGenerationActor) => Promise<LLMProvider>;
   /**
    * What this deployment can actually do. Optional: without it the form target trusts the request's
    * `checkoutAvailable` claim (fails closed when absent), and with it the deployment's answer wins.
@@ -42,7 +47,9 @@ export { applyFormPatch, deriveFormPatch, FormPatchError, formPatchBaseHash } fr
 export { createAIGenerationRoutes } from "./http/routes";
 export {
   AGENT_GENERATION_TARGETS,
+  type AgentGenerationActor,
   type AgentGenerationInput,
+  type AgentGenerationOptions,
   type AgentGenerationResult,
   type AgentGenerationTarget,
   type AgentProposalVerdict,
@@ -60,7 +67,9 @@ export {
   createLlmGenerationResolver,
   createLlmProvider,
   createMockProvider,
+  type LlmGenerationActor,
   type LlmGenerationRuntime,
+  type LlmGenerationSelection,
 } from "./providers";
 export {
   AI_GENERATION_TARGET_REGISTRY,

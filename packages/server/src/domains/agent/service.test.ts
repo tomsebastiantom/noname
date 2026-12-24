@@ -17,6 +17,9 @@ function taskRow(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
     output: { title: "Hello" },
     error: null,
     model: "gpt-test",
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: 42,
     registeredAgentId: "agent-row-1",
     createdBy: {
@@ -66,66 +69,18 @@ describe("createAgentService audit", () => {
   });
 });
 
-describe("createAgentService budget guard (SRV-EX-09)", () => {
-  const budget = (spend: number) => ({
-    policy: vi.fn(async () => ({
-      runCeiling: 1000,
-      monthlyBudget: 1000,
-      warnAtPercent: 80,
-      inflightOnExhaustion: "stop" as const,
-    })),
-    spend,
-  });
-
-  const storageWithSpend = (spend: number) =>
-    ({
-      create: vi.fn(async (_orgId, dto) => taskRow(dto as Partial<AgentTaskDTO>)),
-      sumTokensSince: vi.fn(async () => spend),
-    }) as unknown as AgentTaskStorage;
-
-  it("refuses a new run when the period budget is exhausted, and does not create it", async () => {
-    const warn = vi.fn(async () => {});
-    const storage = storageWithSpend(1000);
-    const { policy } = budget(1000);
-    const service = createAgentService(storage, { policy, warn });
-
-    await expect(
-      service.create("org-1", { type: "generate_content", prompt: "Write copy" }),
-    ).rejects.toThrow(/budget for this period is exhausted/);
-    // No enqueue, no row: the refusal happens before anything is written.
-    expect(
-      (storage as unknown as { create: ReturnType<typeof vi.fn> }).create,
-    ).not.toHaveBeenCalled();
-  });
-
-  it("warns past the threshold but still creates the run", async () => {
-    const warn = vi.fn(async () => {});
-    const storage = storageWithSpend(800);
-    const { policy } = budget(800);
-    const service = createAgentService(storage, { policy, warn });
-
-    await service.create("org-1", { type: "generate_content", prompt: "Write copy" });
-
-    expect(warn).toHaveBeenCalledWith("org-1", expect.objectContaining({ spend: 800 }));
-    expect((storage as unknown as { create: ReturnType<typeof vi.fn> }).create).toHaveBeenCalled();
-  });
-
-  it("does nothing extra under the threshold, and works without a guard at all", async () => {
-    const warn = vi.fn(async () => {});
-    const storage = storageWithSpend(10);
-    const { policy } = budget(10);
-    await createAgentService(storage, { policy, warn }).create("org-1", {
+describe("createAgentService without the deleted old budget authority", () => {
+  it("creates a run without a monthly-budget check or warning; the llm seam enforces limits", async () => {
+    const create = vi.fn(async (_orgId: string, dto: Partial<AgentTaskDTO>) =>
+      taskRow({ ...dto, id: "task-new" }),
+    );
+    const storage = { create } as unknown as AgentTaskStorage;
+    // No old `policy`/`warn` deps exist any more; a service without the llm seam still creates the
+    // run (unit/legacy callers), and no org-budget or per-type monthly allowance is consulted.
+    await createAgentService(storage).create("org-1", {
       type: "generate_content",
       prompt: "Write copy",
     });
-    expect(warn).not.toHaveBeenCalled();
-
-    // A service built without budget deps keeps working: tests and one-off scripts do not need ceilings.
-    const bare = storageWithSpend(10);
-    await createAgentService(bare).create("org-1", {
-      type: "generate_content",
-      prompt: "Write copy",
-    });
-    expect((bare as unknown as { create: ReturnType<typeof vi.fn> }).create).toHaveBeenCalled();
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });

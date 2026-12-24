@@ -1,5 +1,5 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
-import type { CursorPage } from "@noname/contracts";
+import type { CursorPage, LlmFunding, LlmModelRef } from "@noname/contracts";
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
 import type { TraceContext } from "../traces";
 import type { CanonicalMessage } from "./native/types";
@@ -61,6 +61,15 @@ export interface AgentTaskDTO {
   output: Record<string, unknown> | null;
   error: string | null;
   model: string | null;
+  /**
+   * LLM attribution (RFC-LLM-PROVIDER-KEYS-MODELS-AND-LIMITS §5.4, §6.4): the provider row, credential
+   * and funding source that paid for the run. `model` is the model id; the three columns are persisted
+   * at run creation from the resolved selection and updated to the winning attempt's attribution at
+   * completion. Tenant-facing routes redact a platform-funded credential id (routing state).
+   */
+  providerId: string | null;
+  credentialId: string | null;
+  funding: LlmFunding | null;
   tokens: number | null;
   registeredAgentId: string | null;
   createdBy: TaskAuditRecord | null;
@@ -81,6 +90,20 @@ export interface CreateAgentTaskInput {
   prompt: string;
   input?: Record<string, unknown>;
   registeredAgentId?: string | null;
+  /**
+   * The composer's explicit run choice (LLM RFC §6.4): a structured model reference and an optional
+   * BYOK credential id, already shape-validated at the route. The service resolves it through `llm`
+   * selection against the effective policy (typed 400/409/429 on refusal) and pins the result on the
+   * run.
+   */
+  requestedModel?: LlmModelRef | null;
+  requestedCredentialId?: string | null;
+  /**
+   * The acting human the run is attributed to (user/member policy scope). The route passes the
+   * authenticated starter; a workflow child inherits its parent run's actor user. Null for an
+   * engine/service-started run with no user context.
+   */
+  starterUserId?: string | null;
   /**
    * AR-D1: a workflow agent-step child is created with a deterministic id so a retried dispatch
    * finds the same child instead of creating a second one.

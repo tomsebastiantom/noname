@@ -52,6 +52,9 @@ function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
     output: null,
     error: null,
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: "agent-1",
     createdBy: {

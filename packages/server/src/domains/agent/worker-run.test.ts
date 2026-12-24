@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError, ValidationError } from "../../kernel/errors/domain-error";
 import { eventBus } from "../../kernel/runtime/event-bus";
+import { llmError } from "../llm";
 import { parseAgentRunContext } from "./context";
 import type { AgentTaskDTO } from "./ports";
 import { startAgentWorker } from "./worker";
@@ -40,6 +41,9 @@ function taskRow(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
     output: null,
     error: null,
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: "agent-1",
     createdBy: {
@@ -120,6 +124,7 @@ function wire(input: {
   onTaskTerminal?: (ctx: unknown) => Promise<void>;
   initial?: Partial<AgentTaskDTO>;
   budget?: Record<string, unknown>;
+  llm?: Record<string, unknown>;
   killSwitch?: {
     check: () => Promise<unknown>;
     auditBlocked: () => Promise<unknown>;
@@ -144,6 +149,7 @@ function wire(input: {
       drafts: drafts as never,
       ...(input.onTaskTerminal ? { onTaskTerminal: input.onTaskTerminal } : {}),
       ...(input.budget ? { budget: input.budget as never } : {}),
+      ...(input.llm ? { llm: input.llm as never } : {}),
     },
   );
   return { storage, drafts };
@@ -197,7 +203,7 @@ describe("agent worker run plan", () => {
 
   it("passes an empty legacy allowlist through as no tools (P2 X4)", async () => {
     // A legacy agent (no catalogue type) whose registration names no tool. It used to reach the executor with
-    // `allowedTools` absent, so the executor fell back to every orchestrate tool — the widest list in the system.
+    // `allowedTools` absent, so the executor fell back to every orchestrate tool - the widest list in the system.
     let seen: ExecutorCall | undefined;
     wire({
       agent: registeredAgent({ agentType: null, slug: "legacy-agent", allowedTools: [] }),
@@ -274,6 +280,9 @@ describe("agent worker run plan", () => {
     const execute = vi.fn(async () => ({
       output: { summary: "should not run" },
       model: "m",
+      providerId: null,
+      credentialId: null,
+      funding: null,
       tokens: 1,
     }));
     const terminal = vi.fn(async () => {});
@@ -355,30 +364,26 @@ describe("agent worker run plan", () => {
     }
   });
 
-  it("flushes the task.failed event after a policy-blocked CAS failure", async () => {
+  it("flushes the task.failed event after an llm admission refusal (never runs the executor)", async () => {
     const publish = vi.spyOn(eventBus, "publish");
     const execute = vi.fn(async () => ({
       output: { summary: "should not run" },
       model: "m",
+      providerId: null,
+      credentialId: null,
+      funding: null,
       tokens: 1,
     }));
     wire({
       agent: registeredAgent(),
       execute,
-      budget: {
-        policy: vi.fn(async () => ({
-          runCeiling: 1000,
-          monthlyBudget: 100,
-          warnAtPercent: 80,
-          inflightOnExhaustion: "stop",
-        })),
-        policyForAgentType: vi.fn(async () => ({
-          runCeiling: 500,
-          monthlyBudget: 1,
-          actionsPerRun: 1,
-          runsPerMinute: 100,
-        })),
-        spendForAgentType: vi.fn(async () => 5),
+      llm: {
+        assertRunAdmission: vi.fn(async () => {
+          throw llmError(
+            "LLM_PLATFORM_FALLBACK_DISABLED",
+            "Platform-funded fallback is disabled for this organization",
+          );
+        }),
       },
     });
     try {
@@ -397,6 +402,9 @@ describe("agent worker run plan", () => {
     const execute = vi.fn(async () => ({
       output: { summary: "should not run" },
       model: "m",
+      providerId: null,
+      credentialId: null,
+      funding: null,
       tokens: 1,
     }));
     const terminal = vi.fn(async () => {});

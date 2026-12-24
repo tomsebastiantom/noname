@@ -9,7 +9,6 @@ import type { AgentService, AgentTaskStorage } from "../../ports";
 import type { AgentRegistryService } from "../../registry-service";
 import type { LayoutPatchRevertDeps } from "../../revert-layout-patch";
 import type { AgentReviewRequestedHook } from "../../review-notify";
-import type { AgentBudgetPolicy, ResolvedAgentPolicy } from "../../spend";
 
 export interface AgentRouteDeps {
   service: AgentService;
@@ -18,15 +17,6 @@ export interface AgentRouteDeps {
   layoutPatchRevert?: LayoutPatchRevertDeps;
   /** Tool approvals for a run (SRV-EX-08). */
   taskStorage: AgentTaskStorage;
-  /** The tenant's spend policy, for the console's numbers (SRV-EX-09). */
-  budget?: {
-    policy(orgId: string): Promise<AgentBudgetPolicy>;
-    /**
-     * F4 §5.4: the effective per-type policy. The budget route returns it so the console and the guard cannot disagree
-     * about what one agent's ceiling is (the reason `spend.ts` exists at all).
-     */
-    agentPolicies?(orgId: string): Promise<Record<string, ResolvedAgentPolicy>>;
-  };
   /** The period clock; tests fix it. */
   now?: () => Date;
   /** AR-T1: optional E1 trace store; approval spans are emitted only when composition wires it. */

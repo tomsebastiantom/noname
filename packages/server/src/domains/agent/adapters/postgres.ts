@@ -58,6 +58,9 @@ function taskPatch(patch: Partial<AgentTaskDTO>): Partial<typeof agentTasks.$inf
   if (patch.output !== undefined) set.output = patch.output as Record<string, unknown> | null;
   if (patch.error !== undefined) set.error = patch.error;
   if (patch.model !== undefined) set.model = patch.model;
+  if (patch.providerId !== undefined) set.providerId = patch.providerId;
+  if (patch.credentialId !== undefined) set.credentialId = patch.credentialId;
+  if (patch.funding !== undefined) set.funding = patch.funding;
   if (patch.tokens !== undefined) set.tokens = patch.tokens;
   if (patch.usageBudgetState !== undefined) set.usageBudgetState = patch.usageBudgetState;
   if (patch.killSwitch !== undefined) set.killSwitch = patch.killSwitch;
@@ -110,6 +113,9 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
           output: input.output as Record<string, unknown> | null,
           error: input.error,
           model: input.model,
+          providerId: input.providerId,
+          credentialId: input.credentialId,
+          funding: input.funding,
           tokens: input.tokens,
           createdActorType: input.createdBy?.actorType ?? null,
           createdActorId: input.createdBy?.actorId ?? null,
@@ -1376,6 +1382,9 @@ function mapTask(row: AgentTaskRow): AgentTaskDTO {
     output: row.output as Record<string, unknown> | null,
     error: row.error,
     model: row.model,
+    providerId: row.providerId ?? null,
+    credentialId: row.credentialId ?? null,
+    funding: (row.funding as AgentTaskDTO["funding"]) ?? null,
     tokens: row.tokens,
     registeredAgentId: row.registeredAgentId,
     createdBy: mapAuditRecord(

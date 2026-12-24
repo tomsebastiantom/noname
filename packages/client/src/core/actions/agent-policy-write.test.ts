@@ -4,7 +4,6 @@ import {
   policyHasOverride,
   policyWriteFromForm,
 } from "../../admin/components/agents/agent-policy-model";
-import type { AgentBudgetStatus } from "../../auth/agents";
 import { ADMIN_STATE } from "../admin-state";
 import { agentReviewActions } from "./agent-review";
 
@@ -18,14 +17,13 @@ import { agentReviewActions } from "./agent-review";
  * first case pins that mechanism; the rest pin the fix: the removal is a command whose params carry no nullable field,
  * it sends the documented `null` entry, and the table is then rebuilt from a server read rather than from the request.
  *
- * These are wire tests with `fetch` stubbed, like `forms-admin-write.test.ts`: the component cannot be rendered in this
- * package (no DOM, no `@json-render/react` provider), so the behaviours that broke live only exist at this boundary.
+ * Only `actionsPerRun` remains an agent policy; token/rate/model limits moved to the `llm` policy surface and the old
+ * `/api/agents/budget` read was deleted with the old limit authority.
  */
 
 const STATE = ADMIN_STATE.agentPolicy;
 
 const SETTINGS_PATH = "/api/documents/tenant_settings/default";
-const BUDGET_PATH = "/api/agents/budget";
 
 /** The tenant settings document as the contract's response schema requires it. */
 function settingsDoc(agentPolicies: Record<string, unknown> | null) {
@@ -45,22 +43,6 @@ function settingsDoc(agentPolicies: Record<string, unknown> | null) {
   };
 }
 
-/** The budget read: the resolved map the guard enforces (L36), one entry per catalogue type that has a policy. */
-function budget(agentPolicies: AgentBudgetStatus["agentPolicies"] = {}): AgentBudgetStatus {
-  return {
-    spend: 0,
-    periodStart: new Date("2026-12-01T00:00:00.000Z"),
-    state: "ok",
-    policy: {
-      runCeiling: 150_000,
-      monthlyBudget: 5_000_000,
-      warnAtPercent: 80,
-      inflightOnExhaustion: "stop",
-    },
-    agentPolicies,
-  };
-}
-
 interface Call {
   url: string;
   method: string;
@@ -68,7 +50,7 @@ interface Call {
 }
 
 /**
- * Stub the three routes the action path touches.
+ * Stub the one settings route the action path touches.
  *
  * The PUT answers with the *stored* document the caller would have before the write (a server echo of the old state) on
  * purpose: if the action trusted the response, the panel would keep showing the override after a clear. Only a fresh
@@ -88,17 +70,15 @@ function stubWire(input: {
         body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
       };
       calls.push(call);
-      let data: unknown;
-      if (call.url === SETTINGS_PATH) {
-        data = settingsDoc(call.method === "PUT" ? input.stored : input.after);
-      } else if (call.url === BUDGET_PATH) {
-        data = budget({});
-      } else {
+      if (call.url !== SETTINGS_PATH) {
         return new Response(JSON.stringify({ error: `unexpected ${call.method} ${call.url}` }), {
           status: 404,
         });
       }
-      return new Response(JSON.stringify({ data }), { status: 200 });
+      return new Response(
+        JSON.stringify({ data: settingsDoc(call.method === "PUT" ? input.stored : input.after) }),
+        { status: 200 },
+      );
     }),
   );
   return calls;
@@ -151,8 +131,8 @@ describe("clearAgentPolicy", () => {
 
   it("sends the documented null entry for that one type, and only that type", async () => {
     const calls = stubWire({
-      stored: { automation: { runsPerMinute: 8 }, analyst: { monthlyBudget: 50_000 } },
-      after: { analyst: { monthlyBudget: 50_000 } },
+      stored: { automation: { actionsPerRun: 8 }, analyst: { actionsPerRun: 4 } },
+      after: { analyst: { actionsPerRun: 4 } },
     });
     const { state, setState } = harness();
 
@@ -162,13 +142,13 @@ describe("clearAgentPolicy", () => {
     expect(put).toMatchObject({ method: "PUT", url: SETTINGS_PATH });
     // The removal shape: a `null` entry deletes the key in the settings merge; every other type survives.
     expect(put?.body).toEqual({ agentPolicies: { automation: null } });
-    expect(state[STATE.storedPolicies]).toEqual({ analyst: { monthlyBudget: 50_000 } });
+    expect(state[STATE.storedPolicies]).toEqual({ analyst: { actionsPerRun: 4 } });
   });
 
   it("rebuilds the table from a server read, not from the write's response", async () => {
     // The PUT answers with the stored-before document; only the follow-up GET answers `{}`. A panel that trusted the
     // write (or its local form state) would keep the row Overridden.
-    const calls = stubWire({ stored: { automation: { runsPerMinute: 8 } }, after: {} });
+    const calls = stubWire({ stored: { automation: { actionsPerRun: 8 } }, after: {} });
     const { state, setState } = harness();
 
     await agentReviewActions.clearAgentPolicy({ agentType: "automation" }, setState);
@@ -176,42 +156,32 @@ describe("clearAgentPolicy", () => {
     expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
       `PUT ${SETTINGS_PATH}`,
       `GET ${SETTINGS_PATH}`,
-      `GET ${BUDGET_PATH}`,
     ]);
-    // The row falls back to Inherited: `policyHasOverride` is what the Override badge renders from, and the effective
-    // numbers come from the budget read (here no resolved entry, i.e. the org policy).
-    const stored = state[STATE.storedPolicies] as Record<string, { runsPerMinute?: number }>;
+    // The row falls back to Inherited: `policyHasOverride` is what the Override badge renders from.
+    const stored = state[STATE.storedPolicies] as Record<string, { actionsPerRun?: number }>;
     expect(stored).toEqual({});
     expect(policyHasOverride(stored.automation)).toBe(false);
-    expect(state[STATE.budget]).toMatchObject({ agentPolicies: {} });
   });
 
   it("still saves an override through saveAgentPolicy, which carries no null policy", async () => {
     const calls = stubWire({
-      stored: { automation: { runsPerMinute: 8 } },
-      after: { automation: { runsPerMinute: 8 } },
+      stored: { automation: { actionsPerRun: 8 } },
+      after: { automation: { actionsPerRun: 8 } },
     });
     const { state, setState } = harness();
 
     await agentReviewActions.saveAgentPolicy(
-      { agentType: "automation", policy: { runsPerMinute: 8 } },
+      { agentType: "automation", policy: { actionsPerRun: 8 } },
       setState,
     );
 
-    expect(calls[0]?.body).toEqual({ agentPolicies: { automation: { runsPerMinute: 8 } } });
-    const stored = state[STATE.storedPolicies] as Record<string, { runsPerMinute?: number }>;
+    expect(calls[0]?.body).toEqual({ agentPolicies: { automation: { actionsPerRun: 8 } } });
+    const stored = state[STATE.storedPolicies] as Record<string, { actionsPerRun?: number }>;
     expect(policyHasOverride(stored.automation)).toBe(true);
   });
 
   it("is what an all-blank Save dispatches, so the other door to a clear cannot no-op either", () => {
     // The panel routes the editor's values through this model; both doors reach `clearAgentPolicy`.
-    expect(
-      policyWriteFromForm({
-        runCeiling: "",
-        monthlyBudget: "",
-        actionsPerRun: "",
-        runsPerMinute: "",
-      }),
-    ).toEqual({ kind: "clear" });
+    expect(policyWriteFromForm({ actionsPerRun: "" })).toEqual({ kind: "clear" });
   });
 });

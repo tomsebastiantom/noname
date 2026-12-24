@@ -16,7 +16,6 @@ export function createAgentRoutes(deps: AgentRouteDeps & { identity: UserIdentit
     registryStorage: deps.registryStorage,
     layoutPatchRevert: deps.layoutPatchRevert,
     taskStorage: deps.taskStorage,
-    budget: deps.budget,
     now: deps.now,
     drafts: deps.drafts,
     ...(deps.pagePublisher ? { pagePublisher: deps.pagePublisher } : {}),

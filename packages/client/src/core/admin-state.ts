@@ -316,8 +316,6 @@ export const ADMIN_STATE = {
     mintedToken: "/admin/agents/mintedToken",
     mintedTokenExpiresAt: "/admin/agents/mintedTokenExpiresAt",
     /** The org spend policy the agents panel edits (SRV-EX-09), and whether the last save succeeded. */
-    budget: "/admin/agents/budget",
-    budgetSaved: "/admin/agents/budgetSaved",
   },
   /**
    * The reviewer queue (`/admin/settings/agents/review`): open review requests filtered by the viewer's gate.
@@ -366,7 +364,6 @@ export const ADMIN_STATE = {
   },
   /** The per-agent policy + kill-switch surface (`/admin/settings/agents/policy`). */
   agentPolicy: {
-    budget: "/admin/agent-policy/budget",
     storedPolicies: "/admin/agent-policy/stored-policies",
     killSwitches: "/admin/agent-policy/kill-switches",
     killSwitchesNextCursor: "/admin/agent-policy/kill-switches-next-cursor",

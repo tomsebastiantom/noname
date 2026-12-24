@@ -37,6 +37,19 @@ vi.mock("../../run-tree/service", async (importOriginal) => {
  */
 const ORG = "org-1";
 
+/** The llm effective-policy port the run-tree budget callback reads (run-token ceiling). */
+function llmStub() {
+  return {
+    service: {
+      getEffectivePolicy: async () => ({
+        platformForced: false,
+        byok: { available: false, limits: { runTokens: 1000 } },
+        platform: { available: true, limits: { runTokens: 1000 } },
+      }),
+    },
+  } as never;
+}
+
 function storage(): AgentTaskStorage {
   return {
     create: vi.fn(async (_orgId: string, dto: Record<string, unknown>) => ({
@@ -66,9 +79,7 @@ describe("AR-B2 run authority wiring through the real handler tree", () => {
     const runTree = createCapabilityHandlerRunTree({
       db: {} as never,
       registry,
-      tenantSettings: {
-        get: async () => ({ agentBudget: { runCeiling: 1000 }, agentPolicies: null }),
-      } as never,
+      llm: llmStub(),
     });
     const service = createAgentService(
       storage(),
@@ -132,9 +143,7 @@ describe("AR-B2 run authority wiring through the real handler tree", () => {
     const runTree = createCapabilityHandlerRunTree({
       db: {} as never,
       registry,
-      tenantSettings: {
-        get: async () => ({ agentBudget: { runCeiling: 1000 }, agentPolicies: null }),
-      } as never,
+      llm: llmStub(),
     });
     const service = createAgentService(
       storage(),

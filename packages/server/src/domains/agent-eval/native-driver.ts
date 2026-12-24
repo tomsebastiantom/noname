@@ -391,7 +391,9 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
         ...(options.credentialId ? { credentialId: options.credentialId } : {}),
         ...(options.userId !== undefined ? { userId: options.userId } : {}),
         ...(options.channel !== undefined ? { channel: options.channel } : {}),
-        budget: { policy: async () => policy },
+        // The eval's fixture budget expectation is the static per-run ceiling for static-model
+        // cases; production reads the ceiling from the llm selection (`runTokensLimit`).
+        runTokensLimit: policy.runCeiling,
         budgetLedger: ledger,
         resolveGrantedCapabilities: async () => environment.effectiveCaps,
         checkGrant: async ({ orgId, runId, capabilityNames }) => {

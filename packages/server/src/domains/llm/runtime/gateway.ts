@@ -7,6 +7,7 @@ import {
   type ModelCallErrorInfo,
   type ModelCallInput,
   type ModelCredentialResolver,
+  type ModelFallbackReference,
   type ModelGateway,
   ModelGatewayError,
   type ModelOutput,
@@ -214,9 +215,9 @@ function deadlineError(attempts: readonly ModelAttemptOutcome[]): ModelGatewayEr
   return new ModelGatewayError(info.message, info, attempts);
 }
 
-function dedupeModels(models: readonly ModelReference[]): ModelReference[] {
+function dedupeModels(models: readonly ModelFallbackReference[]): ModelFallbackReference[] {
   const seen = new Set<string>();
-  const result: ModelReference[] = [];
+  const result: ModelFallbackReference[] = [];
   for (const model of models) {
     const key = `${model.providerId}\u0000${model.modelId}`;
     if (seen.has(key)) continue;
@@ -407,11 +408,20 @@ export function createModelGateway(config: ModelGatewayConfig): ModelGateway {
         //    failure (never after a policy/allowlist/expiry error).
         let credentials: readonly ResolvedModelCredential[];
         try {
+          // A fallback model may pin a different funding path than the primary (cross-model
+          // platform fallback after a BYOK model fails). Dropping the explicit BYOK credential for
+          // that fallback keeps selection on the platform path; the caller never names a platform
+          // credential (the resolver routes it internally).
+          const modelFunding = model.funding ?? request.funding;
+          const modelCredentialId =
+            model.funding !== undefined && model.funding !== request.funding
+              ? undefined
+              : request.credentialId;
           const resolution = await config.resolveCredentials.resolve({
             orgId: request.orgId,
-            model,
-            ...(request.credentialId ? { credentialId: request.credentialId } : {}),
-            ...(request.funding ? { funding: request.funding } : {}),
+            model: { providerId: model.providerId, modelId: model.modelId },
+            ...(modelCredentialId ? { credentialId: modelCredentialId } : {}),
+            ...(modelFunding ? { funding: modelFunding } : {}),
             ...(request.userId ? { userId: request.userId } : {}),
             ...(request.agentType ? { agentType: request.agentType } : {}),
             ...(request.channel ? { channel: request.channel } : {}),
