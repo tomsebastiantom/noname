@@ -3,7 +3,12 @@ import type {
   LlmLimits,
   LlmModelDto,
   LlmModelRef,
-  LlmUsagePage,
+  LlmUsageSummaryDto,
+} from "@noname/contracts";
+import {
+  LLM_ALERT_THRESHOLD_PERCENT_MAX,
+  LLM_ALERT_THRESHOLD_PERCENT_MIN,
+  LLM_API_KEY_MIN_LENGTH,
 } from "@noname/contracts";
 
 /**
@@ -117,24 +122,50 @@ export function modelLabel(model: LlmModelDto, fallback: string): string {
   return model.displayName || model.modelId || fallback;
 }
 
+export type CredentialRemaining =
+  | { kind: "unlimited" }
+  | { kind: "unknown" }
+  | { kind: "remaining"; tokens: number };
+
 /**
  * Remaining monthly tokens for a BYOK credential: the smaller of the credential's own cap and the
- * org policy cap minus what that credential spent in the loaded usage summary. `null` when neither
- * layer caps the key (or usage has not loaded yet and a cap exists — then the caller shows the cap).
+ * org policy cap minus what that credential spent in the **unfiltered org-scope** usage summary.
+ *
+ * The summary must never be the filtered/`own` usage view: a partial view would make every key look
+ * unspent. When at least one layer caps the key but the unfiltered summary is unavailable (load
+ * failure), the answer is `unknown` — not "full cap".
  */
-export function credentialRemainingMonthly(
+export function credentialRemainingFromSummary(
   credential: LlmCredentialDto,
   orgMonthlyCap: number | null | undefined,
-  usage: LlmUsagePage | null | undefined,
-): number | null {
+  summary: LlmUsageSummaryDto | null | undefined,
+): CredentialRemaining {
   const credentialCap = credential.limits.monthlyTokens ?? null;
   const orgCap = orgMonthlyCap ?? null;
   const caps = [credentialCap, orgCap].filter((value): value is number => value !== null);
-  if (caps.length === 0) return null;
+  if (caps.length === 0) return { kind: "unlimited" };
+  if (!summary) return { kind: "unknown" };
   const cap = Math.min(...caps);
   const used =
-    usage?.summary.byCredential.find((bucket) => bucket.key === credential.id)?.tokensTotal ?? 0;
-  return Math.max(0, cap - used);
+    summary.byCredential.find((bucket) => bucket.key === credential.id)?.tokensTotal ?? 0;
+  return { kind: "remaining", tokens: Math.max(0, cap - used) };
+}
+
+/** Alert threshold input: blank → `null` (clear), an integer inside the contract bounds → number. */
+export function parseAlertPercent(raw: string): { ok: true; value: number | null } | { ok: false } {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { ok: true, value: null };
+  if (!/^\d+$/.test(trimmed)) return { ok: false };
+  const value = Number(trimmed);
+  if (value < LLM_ALERT_THRESHOLD_PERCENT_MIN || value > LLM_ALERT_THRESHOLD_PERCENT_MAX) {
+    return { ok: false };
+  }
+  return { ok: true, value };
+}
+
+/** A draft key is acceptable client-side only when it meets the contract's minimum length. */
+export function isValidApiKey(raw: string | undefined): boolean {
+  return (raw ?? "").trim().length >= LLM_API_KEY_MIN_LENGTH;
 }
 
 /** ISO → `datetime-local` input value (`YYYY-MM-DDTHH:mm` in local time). */
@@ -172,4 +203,16 @@ export function providerNameFor(
 /** Fill `{name}` placeholders from a flat copy template held in a label prop. */
 export function fillTemplate(template: string, vars: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_, key: string) => vars[key] ?? "");
+}
+
+/** One model reference rendered with its provider name (for effective-policy lists). */
+export function modelRefLabel(
+  template: string,
+  ref: LlmModelRef,
+  providers: ReadonlyArray<{ id: string; name: string }>,
+): string {
+  return fillTemplate(template, {
+    label: ref.modelId,
+    provider: providerNameFor(ref.providerId, providers),
+  });
 }

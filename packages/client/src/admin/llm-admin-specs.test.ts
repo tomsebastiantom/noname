@@ -1,8 +1,17 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
   ACTION_PERMISSIONS,
   ADMIN_ROUTE_PERMISSIONS,
   COMPONENT_PERMISSIONS,
+  expandPermissions,
+  matchesPermissionRule,
   PERMISSIONS,
+  PLATFORM_ONLY_PERMISSIONS,
+  permissionsForServiceRoles,
+  ROLE_PERMISSIONS,
+  SERVICE_ROLE_PERMISSIONS,
+  STAFF_ROLES,
 } from "@noname/auth";
 import { adminActionSchemas, adminComponentSchemas, validateCatalogElement } from "@noname/catalog";
 import {
@@ -14,27 +23,32 @@ import { describe, expect, it } from "vitest";
 import { coreActionHandlers } from "../core/actions";
 import { llmActions } from "../core/actions/llm";
 import { platformLlmActions } from "../core/actions/platform-llm";
+import type { AgentCreateComposerLabels } from "./components/agents/agent-create-labels";
+import type { LlmSettingsAdminLabels } from "./components/integrations/LlmSettingsAdmin";
+import type { PlatformLlmAdminLabels } from "./components/platform/PlatformLlmAdmin";
 
 /**
  * The LLM UI surfaces are spec-driven: a label key missing from the props schema or a label the
  * layout does not pass is invisible until the page renders. These assertions hold the layout seed,
- * the catalogue schemas, the handlers and the capability tables together.
+ * the catalog schemas, the component sources, the handlers and the capability tables together.
+ *
+ * Label types are derived from the catalog schemas (`AdminComponentProps<…>`), so component↔schema
+ * drift is a compile error; the runtime checks below close the seed↔schema and source↔schema gaps.
  */
-function specElements(spec: unknown): Array<{
+type SpecElement = {
   id: string;
   type?: string;
   props?: Record<string, unknown>;
   children?: unknown[];
-}> {
-  const elements = (
-    spec as {
-      elements?: Record<
-        string,
-        { type?: string; props?: Record<string, unknown>; children?: unknown[] }
-      >;
-    }
-  ).elements;
+};
+
+function specElements(spec: unknown): SpecElement[] {
+  const elements = (spec as { elements?: Record<string, Omit<SpecElement, "id">> }).elements;
   return Object.entries(elements ?? {}).map(([id, element]) => ({ id, ...element }));
+}
+
+function specElement(spec: unknown, type: string): SpecElement | undefined {
+  return specElements(spec).find((element) => element.type === type);
 }
 
 const READ_ONLY_LLM_ACTIONS = new Set([
@@ -49,6 +63,62 @@ const READ_ONLY_LLM_ACTIONS = new Set([
   "nextPlatformOrgUsagePage",
   "previousPlatformOrgUsagePage",
 ]);
+
+const WRITE_LLM_ACTIONS = [
+  "createLlmProvider",
+  "updateLlmProvider",
+  "createLlmCredential",
+  "updateLlmCredential",
+  "rotateLlmCredential",
+  "disableLlmCredential",
+  "enableLlmCredential",
+  "revokeLlmCredential",
+  "testLlmCredential",
+  "refreshLlmCredentialModels",
+  "addLlmModel",
+  "setLlmModelAvailability",
+  "saveLlmOrgPolicy",
+  "saveLlmMemberPolicy",
+];
+
+const PARITY: Array<{
+  name: string;
+  component: keyof typeof adminComponentSchemas;
+  spec: unknown;
+  files: string[];
+}> = [
+  {
+    name: "LlmSettingsAdmin",
+    component: "LlmSettingsAdmin",
+    spec: adminIntegrationsSpec,
+    files: [
+      "packages/client/src/admin/components/integrations/LlmSettingsAdmin.tsx",
+      "packages/client/src/admin/components/integrations/llm-admin-widgets.tsx",
+    ],
+  },
+  {
+    name: "PlatformLlmAdmin",
+    component: "PlatformLlmAdmin",
+    spec: adminPlatformLlmSpec,
+    files: [
+      "packages/client/src/admin/components/platform/PlatformLlmAdmin.tsx",
+      "packages/client/src/admin/components/integrations/llm-admin-widgets.tsx",
+    ],
+  },
+  {
+    name: "AgentCreateComposer",
+    component: "AgentCreateComposer",
+    spec: adminAgentCreateSpec,
+    files: [
+      "packages/client/src/admin/components/agents/AgentCreateComposer.tsx",
+      "packages/client/src/admin/components/agents/agent-workspace-model.ts",
+    ],
+  },
+];
+
+function sourceOf(files: string[]): string {
+  return files.map((file) => fs.readFileSync(path.join(process.cwd(), file), "utf8")).join("\n");
+}
 
 describe("LLM admin specs", () => {
   it("validates the AI & LLM, Platform LLM and composer panels against the catalogue", () => {
@@ -66,6 +136,33 @@ describe("LLM admin specs", () => {
       }
     }
     expect(failures).toEqual([]);
+  });
+
+  it("keeps the layout seed, catalog schema and component sources in exact label parity", () => {
+    // Compile-time: the component label types are the schema's own output types (derived, not
+    // hand-copied). Runtime: schema keys == seed keys, and every schema key is referenced by the
+    // component/helper sources — no stale label prop, no undeclared label.
+    const tenant: LlmSettingsAdminLabels =
+      {} as import("@noname/catalog").AdminComponentProps<"LlmSettingsAdmin">;
+    const platform: PlatformLlmAdminLabels =
+      {} as import("@noname/catalog").AdminComponentProps<"PlatformLlmAdmin">;
+    const composer: AgentCreateComposerLabels =
+      {} as import("@noname/catalog").AdminComponentProps<"AgentCreateComposer">;
+    void [tenant, platform, composer];
+
+    for (const entry of PARITY) {
+      const schema = adminComponentSchemas[entry.component] as unknown as {
+        props: { shape: Record<string, unknown> };
+      };
+      const schemaKeys = Object.keys(schema.props.shape).sort();
+      const seedProps = specElement(entry.spec, entry.component)?.props ?? {};
+      const seedKeys = Object.keys(seedProps).sort();
+      expect(seedKeys, `${entry.name} seed↔schema`).toEqual(schemaKeys);
+
+      const source = sourceOf(entry.files);
+      const unreferenced = schemaKeys.filter((key) => !new RegExp(`\\b${key}\\b`).test(source));
+      expect(unreferenced, `${entry.name} unreferenced schema labels`).toEqual([]);
+    }
   });
 
   it("replaces the single-key form with the new LLM components", () => {
@@ -89,11 +186,12 @@ describe("LLM admin specs", () => {
     expect(platform.find((element) => element.id === "platformLlm")?.props?.title).toBe(
       "Platform LLM",
     );
-    // Platform panel copy carries the new sections without the old single-key form's copy.
     const platformProps = platform.find((element) => element.id === "platformLlm")?.props ?? {};
     expect(platformProps.providersTitle).toBe("Platform providers");
     expect(platformProps.orgPolicyTitle).toBe("Organization overrides");
     expect(platformProps).not.toHaveProperty("allowPlatformFallbackLabel");
+    // The stale seed never required the removed single-key form copy.
+    expect(platformProps).not.toHaveProperty("providerLabels");
   });
 
   it("declares every LLM console action in the catalog and gives every write a capability", () => {
@@ -105,44 +203,114 @@ describe("LLM admin specs", () => {
         expect(ACTION_PERMISSIONS, name).toHaveProperty(name);
       }
     }
+    const platformWrites = [
+      "createPlatformLlmProvider",
+      "updatePlatformLlmProvider",
+      "setPlatformLlmProviderStatus",
+      "createPlatformLlmCredential",
+      "updatePlatformLlmCredential",
+      "governPlatformLlmCredential",
+      "setPlatformLlmCredentialStatus",
+      "rotatePlatformLlmCredential",
+      "revokePlatformLlmCredential",
+      "testPlatformLlmCredential",
+      "refreshPlatformLlmCredentialModels",
+      "addPlatformLlmModel",
+      "setPlatformLlmModelAvailability",
+      "setPlatformLlmDefaultCredential",
+      "savePlatformLlmPolicy",
+      "savePlatformOrgLlmPolicy",
+      "deletePlatformOrgLlmPolicy",
+    ];
+    for (const name of platformWrites) {
+      expect(ACTION_PERMISSIONS[name], name).toEqual({ all: [PERMISSIONS.PLATFORM_LLM_MANAGE] });
+    }
   });
 
-  it("gates the platform console on platform:llm_manage (platform-only) and the tenant console on its readers", () => {
+  it("keeps the tenant console rule coherent with its route and the L2 write split", () => {
+    // The console lives on the `integrations` route: one coherent rule for route, nav and component.
+    expect(COMPONENT_PERMISSIONS.LlmSettingsAdmin).toEqual({
+      all: [PERMISSIONS.INTEGRATIONS_MANAGE],
+    });
+    expect(ADMIN_ROUTE_PERMISSIONS.integrations).toEqual(COMPONENT_PERMISSIONS.LlmSettingsAdmin);
+
+    // The reads L2 allows are wider than the console mount, but no standard tenant role holds
+    // agent:manage/auth:manage without integrations:manage: admin is the only tenant role with any
+    // of the three, and it holds all three. So every role that can open the console can perform every
+    // write the console shows, and no other role can open it.
+    const canOpen = (permissions: ReadonlySet<string>) =>
+      matchesPermissionRule(COMPONENT_PERMISSIONS.LlmSettingsAdmin, permissions);
+    for (const role of Object.keys(ROLE_PERMISSIONS) as Array<keyof typeof ROLE_PERMISSIONS>) {
+      const permissions = new Set<string>(expandPermissions([role]));
+      const open = canOpen(permissions);
+      expect(open, `${role} opens AI & LLM`).toBe(role === "admin");
+      if (!open) continue;
+      for (const action of WRITE_LLM_ACTIONS) {
+        expect(
+          matchesPermissionRule(ACTION_PERMISSIONS[action], permissions),
+          `${role} ${action}`,
+        ).toBe(true);
+      }
+    }
+    // A hypothetical integrations-only holder is not shown policy/member-policy writes: the
+    // component gates those forms on agent:manage/auth:manage (policyReadOnlyLabel).
+    const integrationsOnly = new Set<string>([PERMISSIONS.INTEGRATIONS_MANAGE]);
+    expect(canOpen(integrationsOnly)).toBe(true);
+    expect(matchesPermissionRule(ACTION_PERMISSIONS.saveLlmOrgPolicy, integrationsOnly)).toBe(
+      false,
+    );
+    expect(matchesPermissionRule(ACTION_PERMISSIONS.saveLlmMemberPolicy, integrationsOnly)).toBe(
+      false,
+    );
+    expect(matchesPermissionRule(ACTION_PERMISSIONS.createLlmCredential, integrationsOnly)).toBe(
+      true,
+    );
+  });
+
+  it("gates the platform console on platform:llm_manage, platform-only by construction", () => {
     expect(COMPONENT_PERMISSIONS.PlatformLlmAdmin).toEqual({
       all: [PERMISSIONS.PLATFORM_LLM_MANAGE],
     });
     expect(ADMIN_ROUTE_PERMISSIONS.platform_llm).toEqual({
       all: [PERMISSIONS.PLATFORM_LLM_MANAGE],
     });
-    expect(COMPONENT_PERMISSIONS.LlmSettingsAdmin).toEqual({
-      any: [PERMISSIONS.INTEGRATIONS_MANAGE, PERMISSIONS.AGENT_MANAGE, PERMISSIONS.AUTH_MANAGE],
-    });
-    // Credential/provider/model writes need integrations:manage; policy writes need an agent-policy permission.
-    expect(ACTION_PERMISSIONS.createLlmCredential).toEqual({
-      all: [PERMISSIONS.INTEGRATIONS_MANAGE],
-    });
-    expect(ACTION_PERMISSIONS.saveLlmOrgPolicy).toEqual({
-      any: [PERMISSIONS.AGENT_MANAGE, PERMISSIONS.AUTH_MANAGE],
-    });
-    for (const name of [
-      "createPlatformLlmProvider",
-      "createPlatformLlmCredential",
-      "savePlatformLlmPolicy",
-      "savePlatformOrgLlmPolicy",
-      "deletePlatformOrgLlmPolicy",
-    ]) {
-      expect(ACTION_PERMISSIONS[name], name).toEqual({ all: [PERMISSIONS.PLATFORM_LLM_MANAGE] });
+    expect(PLATFORM_ONLY_PERMISSIONS).toContain(PERMISSIONS.PLATFORM_LLM_MANAGE);
+    expect(SERVICE_ROLE_PERMISSIONS.platform_operator).toContain(PERMISSIONS.PLATFORM_LLM_MANAGE);
+    expect(
+      matchesPermissionRule(
+        COMPONENT_PERMISSIONS.PlatformLlmAdmin,
+        new Set<string>(expandPermissions(["admin"])),
+      ),
+    ).toBe(false);
+    expect(
+      matchesPermissionRule(
+        COMPONENT_PERMISSIONS.PlatformLlmAdmin,
+        new Set<string>(permissionsForServiceRoles(["platform_operator"])),
+      ),
+    ).toBe(true);
+    for (const role of STAFF_ROLES) {
+      expect(
+        matchesPermissionRule(
+          ADMIN_ROUTE_PERMISSIONS.platform_llm,
+          new Set<string>(expandPermissions([role])),
+        ),
+        role,
+      ).toBe(false);
     }
   });
 
-  it("keeps the composer picker copy in the layout seed", () => {
-    const composer = specElements(adminAgentCreateSpec).find(
-      (element) => element.type === "AgentCreateComposer",
-    );
+  it("keeps the composer picker copy in the layout seed (funding labels, explicit defaultIssue)", () => {
+    const composer = specElement(adminAgentCreateSpec, "AgentCreateComposer");
     const props = composer?.props ?? {};
     expect(props.modelLabel).toBe("Model");
     expect(String(props.credentialOptionTemplate)).toContain("{remaining}");
     expect(String(props.eligibilityBlockedTemplate)).toContain("{code}");
+    expect(String(props.eligibilityDefaultIssueTemplate)).toContain("Choose a model explicitly");
+    expect(props.fundingLabels).toEqual({
+      platform: "Platform-funded",
+      tenant: "Organization-funded (BYOK)",
+    });
     expect(props).not.toHaveProperty("budgetSectionTitle");
+    expect(props).not.toHaveProperty("createHref");
   });
 });

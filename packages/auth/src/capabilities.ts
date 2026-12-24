@@ -101,13 +101,14 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   CommsInboxAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   WebhookSubscriptionsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   /**
-   * Tenant `AI & LLM` console (LLM RFC §6.4/§8/§10): keys/providers/models are `integrations:manage`,
-   * policy/member policy are agent-policy writes, reads and own usage are wider. The component is
-   * visible to any of those readers; the routes remain the authority for each section.
+   * Tenant `AI & LLM` console (LLM RFC §6.4/§8/§10). One coherent gate with its route/nav
+   * (`integrations:manage`): the only tenant role holding it is admin, which also holds the L2
+   * policy-write permissions (`agent:manage`/`auth:manage`), so every write the panel shows is
+   * allowed. Policy reads/writes remain wider on the API for direct clients; the panel gates the
+   * policy forms on `agent:manage`/`auth:manage` (`policyReadOnlyLabel`) if a future route ever
+   * admits a non-admin reader.
    */
-  LlmSettingsAdmin: {
-    any: [PERMISSIONS.INTEGRATIONS_MANAGE, PERMISSIONS.AGENT_MANAGE, PERMISSIONS.AUTH_MANAGE],
-  },
+  LlmSettingsAdmin: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   IntegrationsOAuthForm: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
 
   // agents

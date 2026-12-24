@@ -703,6 +703,8 @@ export const llmSettingsLabels = {
   providerBaseUrlPlaceholder: "https://llm.example.com/v1",
   providerBaseUrlHelper:
     "Required for an OpenAI-compatible provider; must be a public https endpoint. Leave blank for Anthropic's default endpoint.",
+  providerBaseUrlRequiredLabel: "Enter an https base URL for an OpenAI-compatible provider.",
+  providerDefaultEndpointLabel: "Provider default endpoint",
   providerStatusLabel: "Status",
   providerCreateLabel: "Add provider",
   providerCreatingLabel: "Adding…",
@@ -719,10 +721,10 @@ export const llmSettingsLabels = {
   credentialApiKeyLabel: "API key",
   credentialApiKeyPlaceholder: "Paste the provider API key",
   credentialApiKeyHelper: "Stored in Vault; only the last four characters are ever shown.",
+  credentialApiKeyInvalidLabel: "Enter the API key (at least 8 characters).",
   credentialDefaultBadgeLabel: "Default key",
   credentialDefaultModelLabel: "Default model",
   credentialDefaultModelNoneLabel: "No default model",
-  credentialAllowlistLabel: "Model allowlist",
   credentialAllowlistRestrictLabel: "Restrict this key to selected models",
   credentialAllowlistHelper:
     "Unrestricted keys can use every model the provider offers. A restricted key fails closed for models outside its list.",
@@ -748,6 +750,10 @@ export const llmSettingsLabels = {
   credentialLimitsLabel: "Key limits",
   credentialRemainingLabel: "Remaining this month",
   credentialUnlimitedRemainingLabel: "Unlimited",
+  credentialUnknownRemainingLabel: "Unknown — usage unavailable",
+  credentialRemainingUnavailableTemplate:
+    "Remaining tokens are unavailable because usage could not be loaded — {error}",
+  credentialProviderDefaultBadgeLabel: "Provider default",
   modelsEmptyLabel:
     "No models in the catalogue yet. Add a manual model or refresh from an API key.",
   modelAddTitle: "Add manual model",
@@ -776,7 +782,6 @@ export const llmSettingsLabels = {
   policyDefaultCredentialPerProviderLabel: "Default key per provider",
   policyDefaultCredentialPerProviderHelper:
     "Pin the key used when a model is offered by more than one key of the same provider.",
-  policyAllowedModelsLabel: "Allowed models",
   policyAllowedModelsRestrictLabel: "Restrict the organization to selected models",
   policyAllowedModelsHelper:
     "A restricted allowlist replaces the effective model list. Defaults and scoped overrides outside the list are rejected.",
@@ -794,13 +799,22 @@ export const llmSettingsLabels = {
   policySavingLabel: "Saving…",
   policyInvalidJsonLabel: "One of the override blocks is not a JSON object.",
   policyInvalidLimitLabel: "Limits must be whole numbers (blank means no cap).",
+  policyReadOnlyLabel:
+    "You can view this policy, but changing it requires an agent or auth manager permission.",
   memberUserLabel: "Team member",
   memberUserPlaceholder: "Choose a team member",
+  memberUserIdLabel: "User ID",
+  memberUserIdPlaceholder: "Paste a user id if the member list is unavailable",
+  memberRosterErrorTemplate:
+    "The team roster could not be loaded ({error}); enter a user id directly.",
+  memberRosterTruncatedLabel:
+    "Only the first members are listed — enter a user id directly to target someone else.",
+  memberPolicyReadOnlyLabel:
+    "You can view this member policy, but changing it requires an agent or auth manager permission.",
   memberLoadLabel: "Load policy",
   memberLoadingLabel: "Loading…",
   memberNoPolicyLabel: "No per-member policy yet — organization defaults apply.",
   memberLimitsLabel: "Member limits",
-  memberAllowedModelsLabel: "Member allowed models",
   memberAllowedModelsRestrictLabel: "Restrict this member to selected models",
   memberDefaultModelLabel: "Member default model",
   memberDefaultModelNoneLabel: "No member default",
@@ -825,6 +839,8 @@ export const llmSettingsLabels = {
   effectiveFundingOverrideLabel: "Funding override",
   effectivePlatformForcedLabel: "Platform funding forced",
   effectiveFlagsLabel: "Flags",
+  effectiveOverrideExpiresAtLabel: "Override expires at",
+  effectiveOverrideTrialEndLabel: "Trial end",
   effectiveAllowedModelsLabel: "Allowed models",
   usageScopeLabel: "Scope",
   usageCredentialFilterLabel: "API key",
@@ -960,6 +976,8 @@ export const platformLlmAdminLabels = {
   providerBaseUrlPlaceholder: "https://api.openai.com/v1",
   providerBaseUrlHelper:
     "Required for OpenAI-compatible providers. May be a private or http proxy for the platform; tenants never see it.",
+  providerBaseUrlRequiredLabel: "Enter a base URL for an OpenAI-compatible provider.",
+  providerDefaultEndpointLabel: "Provider default endpoint",
   providerStatusLabel: "Status",
   providerCreateLabel: "Add provider",
   providerCreatingLabel: "Adding…",
@@ -979,6 +997,7 @@ export const platformLlmAdminLabels = {
   credentialApiKeyLabel: "API key",
   credentialApiKeyPlaceholder: "Paste the provider API key",
   credentialApiKeyHelper: "Stored in Vault; only the last four characters are ever shown.",
+  credentialApiKeyInvalidLabel: "Enter the API key (at least 8 characters).",
   credentialDefaultBadgeLabel: "Default key",
   credentialDefaultModelLabel: "Default model",
   credentialDefaultModelNoneLabel: "No default model",
@@ -1030,9 +1049,7 @@ export const platformLlmAdminLabels = {
   policyDefaultModelNoneLabel: "No default model",
   policyDefaultCredentialLabel: "Default platform key",
   policyDefaultCredentialNoneLabel: "No default key",
-  policyAllowedModelsLabel: "Allowed models",
   policyAllowedModelsRestrictLabel: "Restrict platform funding to selected models",
-  policyAllowedProvidersLabel: "Allowed providers",
   policyAllowedProvidersRestrictLabel: "Restrict platform funding to selected providers",
   policyLimitDefaultsLabel: "Limit defaults",
   policyHardCapsLabel: "Hard caps (ceilings no override may exceed)",
@@ -1050,15 +1067,16 @@ export const platformLlmAdminLabels = {
   orgPolicyFundingOverrideLabel: "Funding override",
   orgPolicyDefaultModelLabel: "Default model",
   orgPolicyDefaultModelNoneLabel: "No override default",
-  orgPolicyAllowedModelsLabel: "Allowed models",
   orgPolicyAllowedModelsRestrictLabel: "Restrict this organization to selected models",
-  orgPolicyAllowedProvidersLabel: "Allowed providers",
+  orgPolicyAllowedModelsHelper:
+    "A per-organization allowlist replaces the platform allowlist for this organization — include every platform model it should keep. Only platform-allowed models are offered here.",
   orgPolicyAllowedProvidersRestrictLabel: "Restrict this organization to selected providers",
+  orgPolicyAllowedProvidersHelper:
+    "A per-organization provider allowlist replaces the platform provider list — include every platform provider it should keep.",
   orgPolicyLimitsLabel: "Organization limits",
   orgPolicyUserLimitsLabel: "Per-user limits (JSON)",
   orgPolicyUserLimitsHelper:
     "Object keyed by user id, each value a limits object; null as a user's value removes that user's cap entry.",
-  orgPolicyCredentialIdsLabel: "Allowed platform keys",
   orgPolicyCredentialIdsRestrictLabel: "Restrict this organization to selected platform keys",
   orgPolicyTrialEndLabel: "Trial end",
   orgPolicyExpiresAtLabel: "Override expires at",
@@ -1091,6 +1109,8 @@ export const platformLlmAdminLabels = {
   effectiveFundingOverrideLabel: "Funding override",
   effectivePlatformForcedLabel: "Platform funding forced",
   effectiveFlagsLabel: "Flags",
+  effectiveOverrideExpiresAtLabel: "Override expires at",
+  effectiveOverrideTrialEndLabel: "Trial end",
   effectiveAllowedModelsLabel: "Allowed models",
   usageCredentialFilterLabel: "API key",
   usageCredentialAllLabel: "All keys",
@@ -2730,12 +2750,15 @@ export const agentCreateLabels = {
   credentialLabel: "API key",
   credentialOptionTemplate:
     "{provider} · {label} · {funding} · ••••{last4} · remaining {remaining}",
+  fundingLabels: {
+    platform: "Platform-funded",
+    tenant: "Organization-funded (BYOK)",
+  },
   credentialRemainingUnlimitedLabel: "unlimited",
   eligibilityErrorLabel: "Could not load model choices for this run.",
   eligibilityBlockedTemplate: "Start is unavailable — {code}: {message}",
   eligibilityDefaultIssueTemplate:
-    "Default model problem — {code}: {message}. Pick a model explicitly to continue.",
-  createHref: "/admin/agents/create",
+    "Default model problem — {code}: {message}. Choose a model explicitly to continue.",
   reviewQueueHref: "/admin/settings/agents/review",
   agentsSettingsHref: "/admin/settings/agents",
   dashboardHref: "/admin",

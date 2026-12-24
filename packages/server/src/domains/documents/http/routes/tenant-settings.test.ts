@@ -139,6 +139,21 @@ describe("tenant settings extensions (EXT-04)", () => {
     expect(tenantSettings.upsert).not.toHaveBeenCalled();
   });
 
+  it.each([
+    null,
+    "llm",
+    [],
+    42,
+  ])("refuses a non-object integrations value (%j) as validation_error instead of throwing", async (integrations) => {
+    const tenantSettings = settings();
+
+    const response = await put(app(tenantSettings), { integrations });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "validation_error" });
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
+  });
+
   it("leaves the stored list alone while updating other settings", async () => {
     const tenantSettings = realTenantSettings({ extensions: ["commerce"] });
 

@@ -255,6 +255,9 @@ export const ADMIN_STATE = {
       usage: "/admin/integrations/llm/usage",
       usageLoading: "/admin/integrations/llm/usageLoading",
       usageError: "/admin/integrations/llm/usageError",
+      /** Unfiltered org-scope summary for per-key "remaining this month" (never the filtered view). */
+      keySummary: "/admin/integrations/llm/keySummary",
+      keySummaryError: "/admin/integrations/llm/keySummaryError",
       memberPolicy: "/admin/integrations/llm/memberPolicy",
       memberPolicyLoading: "/admin/integrations/llm/memberPolicy-loading",
       memberPolicyError: "/admin/integrations/llm/memberPolicy-error",

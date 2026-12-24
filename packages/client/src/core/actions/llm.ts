@@ -1,9 +1,7 @@
 import type {
   LlmCredentialDto,
-  LlmCredentialUpdateInput,
   LlmEffectivePolicyDto,
   LlmModelDto,
-  LlmModelRef,
   LlmOrgCredentialCreateInput,
   LlmOrgMemberPolicyDto,
   LlmOrgMemberPolicyInput,
@@ -12,7 +10,6 @@ import type {
   LlmProviderCreateInput,
   LlmProviderDto,
   LlmProviderUpdateInput,
-  LlmUsagePage,
   LlmUsageRowDto,
   LlmUsageSummaryDto,
 } from "@noname/contracts";
@@ -46,8 +43,12 @@ import type { CatalogActionHandler, CatalogSetState } from "./types";
  *
  * Components never fetch: every request is an action here, written to `$state` under
  * `ADMIN_STATE.integrations.llm`. Successes are stored as a structured `notice` (the component maps
- * the kind to its flat label props); failures throw so `useCatalogSubmit` shows the server message
- * (a policy PATCH's all-or-nothing 400 therefore surfaces verbatim).
+ * the kind to its flat label props); failures throw with the server code preserved
+ * (`CODE: message`) so `useCatalogSubmit` renders the typed refusal.
+ *
+ * PATCH/PUT bodies are passed through to the server's strict schemas **unnormalized**: a typo or a
+ * wrong-typed nested value (e.g. `userLimits: {"u":{"monthlyTokens":"5000"}}`) must reach the server
+ * and come back as a 400, not be silently stripped into an empty object with a 200.
  */
 
 export type LlmNotice =
@@ -72,6 +73,10 @@ export type LlmConsoleLoaded = {
   policy: LlmOrgPolicyDto;
   effective: LlmEffectivePolicyDto;
   members: TeamUser[];
+  /** Roster read failure (the member picker falls back to a typed user id). */
+  membersError: string | null;
+  /** The roster had more pages than the bounded walk fetched. */
+  membersTruncated: boolean;
   loadedAt: number;
 };
 
@@ -95,6 +100,13 @@ export type LlmUsageView = {
   loadedAt: number;
 };
 
+/** Unfiltered org-scope summary used for per-key "remaining this month" (never the filtered view). */
+export type LlmKeySummaryView = {
+  summary: LlmUsageSummaryDto;
+  period: string;
+  loadedAt: number;
+};
+
 export type LlmTestResultView = {
   credentialId: string;
   ok: boolean;
@@ -105,13 +117,38 @@ export type LlmTestResultView = {
 };
 
 const STATE = ADMIN_STATE.integrations.llm;
+const MEMBER_PAGE_LIMIT = 200;
+const MEMBER_MAX_PAGES = 10;
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/** `CODE: message` for a typed server/transport failure (`ApiFailureError` carries `code`). */
+export function describeLlmError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" && code.length > 0) return `${code}: ${message}`;
+  }
+  return message;
 }
 
 export function asRecord(params: unknown): Record<string, unknown> {
   return params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+}
+
+/**
+ * Read a `$state` path from the value json-render hands an action.
+ *
+ * The real store's snapshot is a nested tree (`/admin/integrations/llm/usage` →
+ * `state.admin.integrations.llm.usage`), while unit harnesses pass a flat `path → value` map.
+ * Try the flat key first, then walk the nested path, so pagination and org-reload logic work in both.
+ */
+export function readStateValue<T>(state: Record<string, unknown>, path: string): T | undefined {
+  if (path in state) return state[path] as T;
+  let current: unknown = state;
+  for (const segment of path.split("/").filter(Boolean)) {
+    if (current === null || current === undefined || typeof current !== "object") return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current as T | undefined;
 }
 
 /**
@@ -136,41 +173,64 @@ export function withClears(
   return body;
 }
 
-export function normalizeLimits(value: unknown): LlmCredentialUpdateInput["limits"] | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const source = value as Record<string, unknown>;
-  const out: Record<string, number | null> = {};
-  for (const key of ["monthlyTokens", "runTokens", "ratePerMinute", "concurrency"] as const) {
-    if (key in source) {
-      const raw = source[key];
-      if (raw === null || typeof raw === "number") out[key] = raw;
-    }
+/** Wrap every handler so a thrown failure carries its typed code in the message. */
+export function guardedActions<T extends Record<string, CatalogActionHandler>>(actions: T): T {
+  const wrapped: Record<string, CatalogActionHandler> = {};
+  for (const [name, handler] of Object.entries(actions)) {
+    wrapped[name] = async (params, setState, state) => {
+      try {
+        await handler(params, setState, state);
+      } catch (error) {
+        throw new Error(describeLlmError(error));
+      }
+    };
   }
-  return out as LlmCredentialUpdateInput["limits"];
+  return wrapped as T;
 }
 
-export function normalizeModelRef(value: unknown): LlmModelRef | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const source = value as Record<string, unknown>;
-  if (typeof source.providerId !== "string" || typeof source.modelId !== "string") return undefined;
-  if (!source.providerId || !source.modelId) return undefined;
-  return { providerId: source.providerId, modelId: source.modelId };
+export function normalizeProviderUpdate(value: unknown): Record<string, unknown> {
+  const source = asRecord(value);
+  const out: Record<string, unknown> = { ...source };
+  if (typeof out.name === "string") out.name = out.name.trim();
+  if (typeof out.baseUrl === "string") out.baseUrl = out.baseUrl.trim();
+  return out;
+}
+
+export function normalizeCredentialUpdate(value: unknown): Record<string, unknown> {
+  const source = asRecord(value);
+  const out: Record<string, unknown> = { ...source };
+  if (typeof out.label === "string") out.label = out.label.trim();
+  return out;
+}
+
+async function loadMembers(): Promise<
+  Pick<LlmConsoleLoaded, "members" | "membersError" | "membersTruncated">
+> {
+  try {
+    let page = await fetchTeamUsers({ limit: MEMBER_PAGE_LIMIT });
+    const members: TeamUser[] = [...page.items];
+    let pages = 1;
+    while (page.nextCursor && pages < MEMBER_MAX_PAGES) {
+      page = await fetchTeamUsers({ limit: MEMBER_PAGE_LIMIT, cursor: page.nextCursor });
+      members.push(...page.items);
+      pages += 1;
+    }
+    return { members, membersError: null, membersTruncated: Boolean(page.nextCursor) };
+  } catch (error) {
+    return { members: [], membersError: describeLlmError(error), membersTruncated: false };
+  }
 }
 
 async function loadConsole(): Promise<Omit<LlmConsoleLoaded, "loadedAt">> {
-  const [providers, credentials, models, policy, effective] = await Promise.all([
+  const [providers, credentials, models, policy, effective, roster] = await Promise.all([
     fetchLlmProviders(),
     fetchLlmCredentials(),
     fetchLlmModels(),
     fetchLlmOrgPolicy(),
     fetchLlmEffectivePolicy(),
+    loadMembers(),
   ]);
-  // The member roster is for the optional per-user policy picker: a caller without team access still
-  // gets a working console (the picker simply has no members to offer).
-  const members = await fetchTeamUsers({ limit: 200 })
-    .then((page) => page.items)
-    .catch(() => []);
-  return { providers, credentials, models, policy, effective, members };
+  return { providers, credentials, models, policy, effective, ...roster };
 }
 
 async function refreshConsole(setState: CatalogSetState): Promise<void> {
@@ -178,10 +238,11 @@ async function refreshConsole(setState: CatalogSetState): Promise<void> {
   setState(STATE.loaded, { ...data, loadedAt: Date.now() });
 }
 
+/** Load one usage page; returns its complete summary (for the unfiltered key-remaining reuse). */
 async function loadUsage(
   setState: CatalogSetState,
   query: { scope: "org" | "own"; credentialId: string | null },
-): Promise<void> {
+): Promise<{ summary: LlmUsageSummaryDto; error: null } | { summary: null; error: string }> {
   setState(STATE.usageLoading, true);
   setState(STATE.usageError, null);
   try {
@@ -200,11 +261,51 @@ async function loadUsage(
       index: 0,
       loadedAt: Date.now(),
     } satisfies LlmUsageView);
+    return { summary: page.summary, error: null };
   } catch (error) {
-    setState(STATE.usageError, message(error));
+    const described = describeLlmError(error);
+    setState(STATE.usageError, described);
     setState(STATE.usage, null);
+    return { summary: null, error: described };
   } finally {
     setState(STATE.usageLoading, false);
+  }
+}
+
+/**
+ * Key remaining is computed from an **unfiltered org-scope** summary: the usage page the user
+ * filters to one key (or switches to "Only me") must never make every other key look unspent.
+ */
+async function loadKeySummary(
+  setState: CatalogSetState,
+  reuse: { summary: LlmUsageSummaryDto | null; error: string | null },
+): Promise<void> {
+  if (reuse.summary) {
+    setState(STATE.keySummary, {
+      summary: reuse.summary,
+      period: reuse.summary.period,
+      loadedAt: Date.now(),
+    } satisfies LlmKeySummaryView);
+    setState(STATE.keySummaryError, null);
+    return;
+  }
+  if (reuse.error) {
+    // The unfiltered org page failed for the same request; do not retry into a misleading value.
+    setState(STATE.keySummaryError, reuse.error);
+    setState(STATE.keySummary, null);
+    return;
+  }
+  try {
+    const page = await fetchLlmUsage({ scope: "org" });
+    setState(STATE.keySummary, {
+      summary: page.summary,
+      period: page.summary.period,
+      loadedAt: Date.now(),
+    } satisfies LlmKeySummaryView);
+    setState(STATE.keySummaryError, null);
+  } catch (error) {
+    setState(STATE.keySummaryError, describeLlmError(error));
+    setState(STATE.keySummary, null);
   }
 }
 
@@ -239,7 +340,7 @@ async function loadUsagePage(
       loadedAt: Date.now(),
     } satisfies LlmUsageView);
   } catch (error) {
-    setState(STATE.usageError, message(error));
+    setState(STATE.usageError, describeLlmError(error));
   } finally {
     setState(STATE.usageLoading, false);
   }
@@ -249,18 +350,35 @@ function success(setState: CatalogSetState, notice: LlmNotice): void {
   setState(STATE.notice, notice);
 }
 
-export const llmActions = {
-  loadLlmSettings: (async (_params, setState) => {
+export const llmActions = guardedActions({
+  loadLlmSettings: (async (params, setState) => {
+    const input = asRecord(params);
+    const usageScope = input.usageScope === "own" ? "own" : "org";
+    const usageCredentialId =
+      typeof input.usageCredentialId === "string" && input.usageCredentialId
+        ? input.usageCredentialId
+        : null;
     setState(STATE.loading, true);
     setState(STATE.error, null);
     setState(STATE.notice, null);
     try {
       const data = await loadConsole();
       setState(STATE.loaded, { ...data, loadedAt: Date.now() });
-      await loadUsage(setState, { scope: "org", credentialId: null });
+      const usage = await loadUsage(setState, {
+        scope: usageScope,
+        credentialId: usageCredentialId,
+      });
+      await loadKeySummary(
+        setState,
+        usageScope === "org" && usageCredentialId === null
+          ? { summary: usage.summary, error: usage.error }
+          : { summary: null, error: null },
+      );
     } catch (error) {
-      setState(STATE.error, message(error));
+      setState(STATE.error, describeLlmError(error));
       setState(STATE.loaded, null);
+      setState(STATE.keySummary, null);
+      setState(STATE.keySummaryError, describeLlmError(error));
     } finally {
       setState(STATE.loading, false);
     }
@@ -282,11 +400,11 @@ export const llmActions = {
 
   updateLlmProvider: (async (params, setState) => {
     const input = asRecord(params);
-    const providerId = String(input.providerId ?? "");
-    const patch = normalizeProviderUpdate(input.patch);
     await updateLlmProvider(
-      providerId,
-      withClears(patch, input.clear, ["baseUrl"]) as LlmProviderUpdateInput,
+      String(input.providerId ?? ""),
+      withClears(normalizeProviderUpdate(input.patch), input.clear, [
+        "baseUrl",
+      ]) as unknown as LlmProviderUpdateInput,
     );
     await refreshConsole(setState);
     success(setState, { kind: "providerUpdated" });
@@ -294,18 +412,14 @@ export const llmActions = {
 
   createLlmCredential: (async (params, setState) => {
     const input = asRecord(params);
-    const body: LlmOrgCredentialCreateInput = {
+    const body = {
       providerId: String(input.providerId ?? ""),
       label: String(input.label ?? "").trim(),
       apiKey: String(input.apiKey ?? "").trim(),
-      ...(Array.isArray(input.modelAllowlist)
-        ? { modelAllowlist: normalizeAllowlist(input.modelAllowlist) }
-        : {}),
-      ...(normalizeModelRef(input.defaultModel)
-        ? { defaultModel: normalizeModelRef(input.defaultModel) }
-        : {}),
-      ...(normalizeLimits(input.limits) ? { limits: normalizeLimits(input.limits) } : {}),
-    };
+      ...(input.modelAllowlist !== undefined ? { modelAllowlist: input.modelAllowlist } : {}),
+      ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
+      ...(input.limits !== undefined ? { limits: input.limits } : {}),
+    } as LlmOrgCredentialCreateInput;
     await createLlmCredential(body);
     await refreshConsole(setState);
     success(setState, { kind: "credentialCreated" });
@@ -313,14 +427,12 @@ export const llmActions = {
 
   updateLlmCredential: (async (params, setState) => {
     const input = asRecord(params);
-    const credentialId = String(input.credentialId ?? "");
-    const patch = normalizeCredentialUpdate(input.patch);
     await updateLlmCredential(
-      credentialId,
-      withClears(patch, input.clear, [
+      String(input.credentialId ?? ""),
+      withClears(normalizeCredentialUpdate(input.patch), input.clear, [
         "defaultModel",
         "modelAllowlist",
-      ]) as LlmCredentialUpdateInput,
+      ]) as never,
     );
     await refreshConsole(setState);
     success(setState, { kind: "credentialUpdated" });
@@ -384,7 +496,7 @@ export const llmActions = {
         ok: false,
         latencyMs: null,
         modelCount: 0,
-        error: message(error),
+        error: describeLlmError(error),
         loadedAt: Date.now(),
       } satisfies LlmTestResultView);
     }
@@ -427,8 +539,7 @@ export const llmActions = {
 
   saveLlmOrgPolicy: (async (params, setState) => {
     const input = asRecord(params);
-    const patch = normalizeOrgPolicyPatch(input.patch);
-    const body = withClears(patch, input.clear, [
+    const body = withClears(asRecord(input.patch), input.clear, [
       "defaultModel",
       "allowedModels",
       "defaultCredentialId",
@@ -456,7 +567,7 @@ export const llmActions = {
         loadedAt: Date.now(),
       } satisfies LlmMemberPolicyView);
     } catch (error) {
-      setState(STATE.memberPolicyError, message(error));
+      setState(STATE.memberPolicyError, describeLlmError(error));
       setState(STATE.memberPolicy, null);
     } finally {
       setState(STATE.memberPolicyLoading, false);
@@ -466,8 +577,7 @@ export const llmActions = {
   saveLlmMemberPolicy: (async (params, setState) => {
     const input = asRecord(params);
     const userId = String(input.userId ?? "").trim();
-    const patch = normalizeMemberPolicyPatch(input.patch);
-    const body = withClears(patch, input.clear, [
+    const body = withClears(asRecord(input.patch), input.clear, [
       "allowedModels",
       "defaultModel",
       "defaultCredentialId",
@@ -491,101 +601,14 @@ export const llmActions = {
   }) satisfies CatalogActionHandler,
 
   nextLlmUsagePage: (async (_params, setState, state) => {
-    const view = state[STATE.usage] as LlmUsageView | null | undefined;
+    const view = readStateValue<LlmUsageView | null>(state, STATE.usage);
     if (!view?.nextCursor) return;
     await loadUsagePage(setState, view, view.index + 1, view.nextCursor);
   }) satisfies CatalogActionHandler,
 
   previousLlmUsagePage: (async (_params, setState, state) => {
-    const view = state[STATE.usage] as LlmUsageView | null | undefined;
+    const view = readStateValue<LlmUsageView | null>(state, STATE.usage);
     if (!view || view.index <= 0) return;
     await loadUsagePage(setState, view, view.index - 1, view.cursors[view.index - 1] ?? null);
   }) satisfies CatalogActionHandler,
-};
-
-export function normalizeAllowlist(value: unknown[]): LlmModelRef[] {
-  return value.map(normalizeModelRef).filter((entry): entry is LlmModelRef => entry !== undefined);
-}
-
-export function normalizeProviderUpdate(value: unknown): Record<string, unknown> {
-  const source = asRecord(value);
-  const out: Record<string, unknown> = {};
-  if (typeof source.name === "string") out.name = source.name.trim();
-  if (source.kind === "openai_compatible" || source.kind === "anthropic") out.kind = source.kind;
-  if (typeof source.baseUrl === "string") out.baseUrl = source.baseUrl.trim();
-  if (source.status === "active" || source.status === "disabled") out.status = source.status;
-  return out;
-}
-
-export function normalizeCredentialUpdate(value: unknown): Record<string, unknown> {
-  const source = asRecord(value);
-  const out: Record<string, unknown> = {};
-  if (typeof source.label === "string") out.label = source.label.trim();
-  if (Array.isArray(source.modelAllowlist)) {
-    if (source.modelAllowlist.length === 0) out.modelAllowlist = [];
-    else out.modelAllowlist = normalizeAllowlist(source.modelAllowlist);
-  }
-  const defaultModel = normalizeModelRef(source.defaultModel);
-  if (defaultModel) out.defaultModel = defaultModel;
-  const limits = normalizeLimits(source.limits);
-  if (limits) out.limits = limits;
-  return out;
-}
-
-export function normalizeScopedMap(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
-}
-
-function normalizeOrgPolicyPatch(value: unknown): Record<string, unknown> {
-  const source = asRecord(value);
-  const out: Record<string, unknown> = {};
-  const defaultModel = normalizeModelRef(source.defaultModel);
-  if (defaultModel) out.defaultModel = defaultModel;
-  if (Array.isArray(source.allowedModels))
-    out.allowedModels = normalizeAllowlist(source.allowedModels);
-  const limits = normalizeLimits(source.limits);
-  if (limits) out.limits = limits;
-  if (typeof source.defaultCredentialId === "string")
-    out.defaultCredentialId = source.defaultCredentialId;
-  const perProvider = normalizeScopedMap(source.defaultCredentialPerProvider);
-  if (perProvider) out.defaultCredentialPerProvider = perProvider;
-  const userDefaults = normalizeLimits(source.userDefaults);
-  if (userDefaults) out.userDefaults = userDefaults;
-  const agentTypeOverrides = normalizeScopedMap(source.agentTypeOverrides);
-  if (agentTypeOverrides) out.agentTypeOverrides = agentTypeOverrides;
-  const channelOverrides = normalizeScopedMap(source.channelOverrides);
-  if (channelOverrides) out.channelOverrides = channelOverrides;
-  if (typeof source.allowPlatformFallback === "boolean") {
-    out.allowPlatformFallback = source.allowPlatformFallback;
-  }
-  const alertThresholds = normalizeAlertThresholds(source.alertThresholds);
-  if (alertThresholds) out.alertThresholds = alertThresholds;
-  return out;
-}
-
-export function normalizeAlertThresholds(
-  value: unknown,
-): { monthlyTokensPercent: number | null } | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const percent = (value as Record<string, unknown>).monthlyTokensPercent;
-  if (percent === null || typeof percent === "number") return { monthlyTokensPercent: percent };
-  return undefined;
-}
-
-function normalizeMemberPolicyPatch(value: unknown): Record<string, unknown> {
-  const source = asRecord(value);
-  const out: Record<string, unknown> = {};
-  const limits = normalizeLimits(source.limits);
-  if (limits) out.limits = limits;
-  if (Array.isArray(source.allowedModels))
-    out.allowedModels = normalizeAllowlist(source.allowedModels);
-  const defaultModel = normalizeModelRef(source.defaultModel);
-  if (defaultModel) out.defaultModel = defaultModel;
-  if (typeof source.defaultCredentialId === "string")
-    out.defaultCredentialId = source.defaultCredentialId;
-  return out;
-}
-
-/** Re-exported for tests that drive the page state directly. */
-export type { LlmUsagePage };
+});

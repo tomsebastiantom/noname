@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiFailureError } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 
 const mocks = vi.hoisted(() => ({
@@ -135,6 +136,11 @@ const USAGE = {
   nextCursor: "c2",
   summary: { orgId: "org-1", period: "2026-12", total: { tokensTotal: 1, runs: 1 } },
 };
+const USAGE_OWN = {
+  items: [{ id: "u-own" }],
+  nextCursor: null,
+  summary: { orgId: "org-1", period: "2026-12", total: { tokensTotal: 5, runs: 2 } },
+};
 const PLATFORM_POLICY = {
   defaultModel: null,
   defaultCredentialId: null,
@@ -155,6 +161,7 @@ const ORG = {
   excludedReason: null,
   isPlatform: false,
 };
+const ORG_TWO = { ...ORG, orgId: "org-2", slug: "beta" };
 
 type Harness = { state: Record<string, unknown>; setState: (path: string, value: unknown) => void };
 function harness(): Harness {
@@ -182,15 +189,16 @@ beforeEach(() => {
   mocks.fetchPlatformLlmCredentials.mockResolvedValue([]);
   mocks.fetchPlatformLlmModels.mockResolvedValue([]);
   mocks.fetchPlatformLlmPolicy.mockResolvedValue(PLATFORM_POLICY);
-  mocks.fetchSelectableLlmOrgs.mockResolvedValue([ORG]);
+  mocks.fetchSelectableLlmOrgs.mockResolvedValue([ORG, ORG_TWO]);
   mocks.fetchPlatformOrgPolicy.mockResolvedValue(null);
   mocks.fetchPlatformOrgEffectivePolicy.mockResolvedValue(EFFECTIVE);
   mocks.fetchPlatformLlmUsage.mockResolvedValue(USAGE);
   mocks.savePlatformOrgPolicy.mockResolvedValue({ orgId: "org-1" });
+  mocks.savePlatformLlmPolicy.mockResolvedValue(PLATFORM_POLICY);
 });
 
 describe("tenant AI & LLM actions", () => {
-  it("loads the console and the first org usage page", async () => {
+  it("loads the console with one unfiltered org usage page used for both the view and key remaining", async () => {
     const { state, setState } = harness();
     await llmActions.loadLlmSettings({}, setState);
 
@@ -208,18 +216,93 @@ describe("tenant AI & LLM actions", () => {
       nextCursor: "c2",
       index: 0,
     });
+    expect(state[STATE.keySummary]).toMatchObject({
+      period: "2026-12",
+      summary: USAGE.summary,
+    });
+    expect(state[STATE.keySummaryError]).toBeNull();
+    expect(mocks.fetchLlmUsage).toHaveBeenCalledTimes(1);
     expect(mocks.fetchLlmUsage).toHaveBeenCalledWith({ scope: "org" });
   });
 
-  it("surfaces an all-or-nothing policy refusal by throwing (the form shows the server message)", async () => {
-    mocks.saveLlmOrgPolicy.mockRejectedValueOnce(new Error("LLM_MODEL_NOT_ALLOWED: default"));
+  it("keeps the unfiltered org summary for key remaining when the view loads a filtered/own page", async () => {
+    const { state, setState } = harness();
+    mocks.fetchLlmUsage.mockImplementation(
+      async (query: { scope?: string; credentialId?: string }) =>
+        query.scope === "own" || query.credentialId ? USAGE_OWN : USAGE,
+    );
+    await llmActions.loadLlmSettings({ usageScope: "own", usageCredentialId: "cred-a" }, setState);
+
+    expect(mocks.fetchLlmUsage).toHaveBeenNthCalledWith(1, {
+      scope: "own",
+      credentialId: "cred-a",
+    });
+    expect(mocks.fetchLlmUsage).toHaveBeenNthCalledWith(2, { scope: "org" });
+    expect(state[STATE.usage]).toMatchObject({ scope: "own", credentialId: "cred-a" });
+    // The key summary is the unfiltered org page, never the filtered one.
+    expect(state[STATE.keySummary]).toMatchObject({ summary: USAGE.summary });
+  });
+
+  it("changes the usage filter without touching the key summary", async () => {
+    const { state, setState } = harness();
+    await llmActions.loadLlmSettings({}, setState);
+    const before = state[STATE.keySummary];
+    mocks.fetchLlmUsage.mockResolvedValueOnce(USAGE_OWN);
+
+    await llmActions.loadLlmUsage({ scope: "own", credentialId: "cred-a" }, setState);
+
+    expect(state[STATE.usage]).toMatchObject({ scope: "own", credentialId: "cred-a" });
+    expect(state[STATE.keySummary]).toBe(before);
+    expect(mocks.fetchLlmUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports an unavailable key summary instead of pretending every capped key is unspent", async () => {
+    const { state, setState } = harness();
+    mocks.fetchLlmUsage.mockRejectedValueOnce(
+      new ApiFailureError("usage unavailable", "LLM_USAGE_UNAVAILABLE", 503),
+    );
+    await llmActions.loadLlmSettings({}, setState);
+
+    expect(state[STATE.usageError]).toContain("LLM_USAGE_UNAVAILABLE");
+    expect(state[STATE.usage]).toBeNull();
+    expect(state[STATE.keySummary]).toBeNull();
+    expect(state[STATE.keySummaryError]).toContain("LLM_USAGE_UNAVAILABLE");
+  });
+
+  it("reports roster read failures and truncation instead of swallowing them", async () => {
+    const { state, setState } = harness();
+    mocks.fetchTeamUsers.mockRejectedValueOnce(new ApiFailureError("forbidden", "FORBIDDEN", 403));
+    await llmActions.loadLlmSettings({}, setState);
+    expect(state[STATE.loaded]).toMatchObject({
+      members: [],
+      membersError: "FORBIDDEN: forbidden",
+      membersTruncated: false,
+    });
+
+    mocks.fetchTeamUsers.mockReset();
+    mocks.fetchTeamUsers
+      .mockResolvedValueOnce({ items: [{ userId: "u1" }], nextCursor: "page-2" })
+      .mockResolvedValue({ items: [{ userId: "u2" }], nextCursor: "more" });
+    await llmActions.loadLlmSettings({}, setState);
+    const loaded = state[STATE.loaded] as {
+      members: Array<{ userId: string }>;
+      membersTruncated: boolean;
+    };
+    expect(loaded.members.map((m) => m.userId)).toEqual(expect.arrayContaining(["u1", "u2"]));
+    expect(loaded.membersTruncated).toBe(true);
+  });
+
+  it("surfaces an all-or-nothing refusal with its typed code (the form shows CODE: message)", async () => {
+    mocks.saveLlmOrgPolicy.mockRejectedValueOnce(
+      new ApiFailureError("model not allowed", "LLM_MODEL_NOT_ALLOWED", 400),
+    );
     const { state, setState } = harness();
     await expect(
       llmActions.saveLlmOrgPolicy(
         { patch: { defaultModel: { providerId: "p", modelId: "m" } }, clear: ["allowedModels"] },
         setState,
       ),
-    ).rejects.toThrow(/LLM_MODEL_NOT_ALLOWED/);
+    ).rejects.toThrow("LLM_MODEL_NOT_ALLOWED: model not allowed");
     expect(state[STATE.notice]).toBeUndefined();
   });
 
@@ -245,6 +328,21 @@ describe("tenant AI & LLM actions", () => {
       alertThresholds: null,
     });
     expect(state[STATE.notice]).toEqual({ kind: "policySaved" });
+  });
+
+  it("passes an invalid nested value through to the strict server schema (no silent normalization)", async () => {
+    mocks.saveLlmOrgPolicy.mockRejectedValueOnce(
+      new ApiFailureError("Invalid org policy", "VALIDATION_ERROR", 400),
+    );
+    const { setState } = harness();
+    const invalidBody = {
+      userLimits: { "user-1": { monthlyTokens: "5000" } },
+      limits: { monthlyTokens: "5000" },
+    };
+    await expect(llmActions.saveLlmOrgPolicy({ patch: invalidBody }, setState)).rejects.toThrow(
+      "VALIDATION_ERROR: Invalid org policy",
+    );
+    expect(mocks.saveLlmOrgPolicy).toHaveBeenCalledWith(invalidBody);
   });
 
   it("saves member policy with clears and stores the returned policy", async () => {
@@ -296,14 +394,35 @@ describe("tenant AI & LLM actions", () => {
     expect(state[STATE.usage]).toMatchObject({ index: 0, nextCursor: "c2" });
   });
 
-  it("records a credential test outcome as data, including a typed failure", async () => {
+  it("records a credential test outcome with the typed code on failure", async () => {
     const { state, setState } = harness();
-    mocks.testLlmCredential.mockRejectedValueOnce(new Error("LLM_VAULT_UNAVAILABLE"));
+    mocks.testLlmCredential.mockRejectedValueOnce(
+      new ApiFailureError("vault unreachable", "LLM_VAULT_UNAVAILABLE", 503),
+    );
     await llmActions.testLlmCredential({ credentialId: "cred-1" }, setState);
     expect(state[STATE.testResult]).toMatchObject({
       credentialId: "cred-1",
       ok: false,
-      error: "LLM_VAULT_UNAVAILABLE",
+      error: "LLM_VAULT_UNAVAILABLE: vault unreachable",
+    });
+  });
+
+  it("records a successful credential test with latency and model count", async () => {
+    const { state, setState } = harness();
+    mocks.testLlmCredential.mockResolvedValueOnce({
+      ok: true,
+      providerId: "prov-1",
+      providerKind: "openai_compatible",
+      baseUrl: null,
+      latencyMs: 42,
+      models: [{ modelId: "gpt-a", displayName: "GPT A" }],
+    });
+    await llmActions.testLlmCredential({ credentialId: "cred-1" }, setState);
+    expect(state[STATE.testResult]).toMatchObject({
+      credentialId: "cred-1",
+      ok: true,
+      latencyMs: 42,
+      modelCount: 1,
     });
   });
 });
@@ -314,10 +433,28 @@ describe("platform LLM actions", () => {
     await platformLlmActions.loadPlatformLlm({}, setState);
 
     expect(state[PLATFORM.loading]).toBe(false);
-    expect(state[PLATFORM.loaded]).toMatchObject({ policy: PLATFORM_POLICY, orgs: [ORG] });
+    expect(state[PLATFORM.loaded]).toMatchObject({ policy: PLATFORM_POLICY, orgs: [ORG, ORG_TWO] });
     expect(state[PLATFORM.org]).toMatchObject({ orgId: "org-1", policy: null });
     expect(mocks.fetchPlatformLlmUsage).toHaveBeenCalledWith({ orgId: "org-1" });
     expect(state[PLATFORM.orgUsage]).toMatchObject({ orgId: "org-1", period: "2026-12" });
+  });
+
+  it("preserves the selected organization across Refresh", async () => {
+    const { state, setState } = harness();
+    await platformLlmActions.loadPlatformOrgLlm({ orgId: "org-2" }, setState);
+    expect(state[PLATFORM.org]).toMatchObject({ orgId: "org-2" });
+
+    await platformLlmActions.loadPlatformLlm({ orgId: "org-2" }, setState);
+
+    expect(state[PLATFORM.org]).toMatchObject({ orgId: "org-2", policy: null });
+    expect(mocks.fetchPlatformOrgPolicy).toHaveBeenLastCalledWith("org-2");
+    expect(mocks.fetchPlatformLlmUsage).toHaveBeenLastCalledWith({ orgId: "org-2" });
+  });
+
+  it("falls back to the first selectable org when the requested org is no longer selectable", async () => {
+    const { state, setState } = harness();
+    await platformLlmActions.loadPlatformLlm({ orgId: "org-gone" }, setState);
+    expect(state[PLATFORM.org]).toMatchObject({ orgId: "org-1" });
   });
 
   it("applies per-org override clears as explicit nulls and reloads the org view", async () => {
@@ -363,16 +500,63 @@ describe("platform LLM actions", () => {
     expect(state[PLATFORM.notice]).toEqual({ kind: "orgPolicySaved" });
   });
 
-  it("reports a per-org 404 as an org error instead of a save success", async () => {
-    mocks.savePlatformOrgPolicy.mockRejectedValueOnce(new Error("Organization not found"));
+  it("passes invalid nested userLimits straight to the strict server schema (400 surfaced, never dropped)", async () => {
+    mocks.savePlatformOrgPolicy.mockRejectedValueOnce(
+      new ApiFailureError("Invalid org override", "VALIDATION_ERROR", 400),
+    );
+    const { setState } = harness();
+    const invalid = {
+      enabled: true,
+      userLimits: { "user-1": { monthlyTokens: "5000", typoKey: 1 } },
+    };
+    await expect(
+      platformLlmActions.savePlatformOrgLlmPolicy({ orgId: "org-1", patch: invalid }, setState),
+    ).rejects.toThrow("VALIDATION_ERROR: Invalid org override");
+    expect(mocks.savePlatformOrgPolicy).toHaveBeenCalledWith("org-1", invalid);
+  });
+
+  it("reports a per-org 404 with its code instead of a save success", async () => {
+    mocks.savePlatformOrgPolicy.mockRejectedValueOnce(
+      new ApiFailureError("Organization not found", "NOT_FOUND", 404),
+    );
     const { state, setState } = harness();
     await expect(
       platformLlmActions.savePlatformOrgLlmPolicy(
         { orgId: "org-gone", patch: { enabled: false } },
         setState,
       ),
-    ).rejects.toThrow(/not found/);
+    ).rejects.toThrow("NOT_FOUND: Organization not found");
     expect(state[PLATFORM.notice]).toBeUndefined();
+  });
+
+  it("reloads the selected org override/effective/usage after a platform key mutation and resets the usage filter", async () => {
+    const { state, setState } = harness();
+    await platformLlmActions.loadPlatformLlm({}, setState);
+    // Simulate a filtered usage view before the mutation.
+    state[PLATFORM.orgUsage] = {
+      ...(state[PLATFORM.orgUsage] as Record<string, unknown>),
+      credentialId: "cred-plat",
+    };
+    mocks.fetchPlatformOrgPolicy.mockClear();
+    mocks.fetchPlatformOrgEffectivePolicy.mockClear();
+    mocks.fetchPlatformLlmUsage.mockClear();
+
+    await platformLlmActions.createPlatformLlmCredential(
+      {
+        providerId: "prov-plat",
+        label: "Key two",
+        apiKey: "sk-platform-123456",
+        funding: "platform",
+      },
+      setState,
+      state,
+    );
+
+    expect(mocks.fetchPlatformOrgPolicy).toHaveBeenCalledWith("org-1");
+    expect(mocks.fetchPlatformOrgEffectivePolicy).toHaveBeenCalledWith("org-1");
+    // The org reload fetches the first usage page with no credential filter (derived select resets).
+    expect(mocks.fetchPlatformLlmUsage).toHaveBeenCalledWith({ orgId: "org-1" });
+    expect(state[PLATFORM.notice]).toEqual({ kind: "credentialCreated" });
   });
 
   it("paginates per-org usage with the explicit period and org id", async () => {
@@ -398,8 +582,22 @@ describe("platform LLM actions", () => {
     await platformLlmActions.setPlatformLlmDefaultCredential(
       { credentialId: "cred-plat" },
       setState,
+      {},
     );
     expect(mocks.savePlatformLlmPolicy).toHaveBeenCalledWith({ defaultCredentialId: "cred-plat" });
     expect(state[PLATFORM.notice]).toEqual({ kind: "defaultCredentialSet" });
+  });
+
+  it("records a platform credential test failure with its typed code", async () => {
+    const { state, setState } = harness();
+    mocks.testPlatformLlmCredential.mockRejectedValueOnce(
+      new ApiFailureError("endpoint refused", "LLM_PROVIDER_ENDPOINT_FAILED", 503),
+    );
+    await platformLlmActions.testPlatformLlmCredential({ credentialId: "cred-plat" }, setState);
+    expect(state[PLATFORM.testResult]).toMatchObject({
+      credentialId: "cred-plat",
+      ok: false,
+      error: "LLM_PROVIDER_ENDPOINT_FAILED: endpoint refused",
+    });
   });
 });

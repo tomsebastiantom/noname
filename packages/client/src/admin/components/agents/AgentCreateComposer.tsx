@@ -124,8 +124,16 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
     return fallback;
   }, [credentialChoices, credentialChoice, eligibility]);
   const eligibilityBlocked = eligibility?.blocked ?? null;
+  const defaultIssueActive = Boolean(eligibility?.defaultIssue && !eligibilityBlocked);
+  // `defaultIssue` means the implicit default path is broken: require an explicit model choice
+  // before starting (the inline message tells the person to choose one).
+  const explicitModelChosen = modelKeyChoice !== null;
   const eligibilityReady =
-    Boolean(eligibility) && !eligibilityError && !eligibilityBlocked && selectedModel !== null;
+    Boolean(eligibility) &&
+    !eligibilityError &&
+    !eligibilityBlocked &&
+    selectedModel !== null &&
+    (!defaultIssueActive || explicitModelChosen);
   const asksForPageAddress = agentType === "site_builder";
   const initialSuggestion = useMemo(
     () =>
@@ -439,7 +447,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
                         {fillTemplate(props.credentialOptionTemplate, {
                           provider: choice.providerName,
                           label: choice.label,
-                          funding: choice.funding,
+                          funding: props.fundingLabels[choice.funding] ?? choice.funding,
                           last4: choice.last4 ?? "",
                           remaining:
                             choice.remainingMonthlyTokens == null

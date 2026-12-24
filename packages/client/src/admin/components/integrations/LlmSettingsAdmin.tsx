@@ -1,17 +1,14 @@
 import { useActions, useStateValue } from "@json-render/react";
+import { PERMISSIONS } from "@noname/auth";
 import type {
   LlmCredentialDto,
-  LlmEffectiveLimits,
-  LlmEffectivePath,
-  LlmLimits,
   LlmModelDto,
-  LlmModelRef,
   LlmOrgPolicyDto,
   LlmProviderDto,
-  LlmUsageSummaryDto,
 } from "@noname/contracts";
 import { useState } from "react";
-import { useAdminRouteState } from "../../../auth/admin-access";
+import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
+import { sessionHasPermission } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -25,6 +22,7 @@ import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import type {
   LlmConsoleLoaded,
+  LlmKeySummaryView,
   LlmMemberPolicyView,
   LlmNotice,
   LlmTestResultView,
@@ -35,263 +33,55 @@ import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import {
-  credentialRemainingMonthly,
+  credentialRemainingFromSummary,
   EMPTY_LIMIT_INPUTS,
   fillTemplate,
   formatCount,
   hasAnyCap,
+  isValidApiKey,
   type LimitInputs,
   limitInputsFrom,
   limitsFromInputs,
   modelKey,
-  modelLabel,
+  modelRefLabel,
+  parseAlertPercent,
   parseJsonObject,
   parseModelKey,
   providerNameFor,
-  sameModelRef,
 } from "./llm-admin-model";
+import {
+  BucketList,
+  credentialOptionLabel,
+  EffectivePathView,
+  LimitsFields,
+  limitsSummary,
+  ModelPicker,
+  ModelRefSelect,
+  modelRefsKey,
+  SELECT_CLASS,
+  TEXTAREA_CLASS,
+  usageBucketLabel,
+} from "./llm-admin-widgets";
 
 /**
  * Tenant `Admin → Settings → Integrations → AI & LLM` console (LLM RFC §6.4/§8/§10).
  *
  * Spec-driven: the component carries no copy and calls no API — every string is a flat label prop
- * from the layout seed and every request goes through catalog actions in `core/actions/llm.ts`.
- * `:orgId` on the LLM routes is the store slug (`requireStoreSlug()` inside the data layer).
+ * from the layout seed (the label type is derived from the catalog schema) and every request goes
+ * through catalog actions in `core/actions/llm.ts`. `:orgId` on the LLM routes is the store slug
+ * (`requireStoreSlug()` inside the data layer).
  *
  * Sections: providers, BYOK credentials, models, org policy + alert thresholds, per-member policy,
  * effective policy and usage. Editable drafts are keyed by `loaded.loadedAt`, so a mutation reload
- * re-seeds every form from the server's answer.
+ * re-seeds every form from the server's answer. Key remaining comes from an unfiltered org-scope
+ * summary, never from the filtered usage page.
  */
 
-export type LlmSettingsAdminLabels = {
-  title: string;
-  description: string | null;
-  loadingLabel: string;
-  errorLabel: string;
-  retryLabel: string;
-  refreshLabel: string;
-  refreshingLabel: string;
-
-  noticeProviderCreated: string;
-  noticeProviderUpdated: string;
-  noticeCredentialCreated: string;
-  noticeCredentialUpdated: string;
-  noticeCredentialRotated: string;
-  noticeCredentialDisabled: string;
-  noticeCredentialEnabled: string;
-  noticeCredentialRevoked: string;
-  noticeModelAdded: string;
-  noticeModelAvailabilityUpdated: string;
-  noticePolicySaved: string;
-  noticeMemberPolicySaved: string;
-  noticeModelsRefreshedTemplate: string;
-  credentialTestOkTemplate: string;
-  credentialTestFailedTemplate: string;
-
-  providersTitle: string;
-  providersDescription: string;
-  credentialsTitle: string;
-  credentialsDescription: string;
-  modelsTitle: string;
-  modelsDescription: string;
-  policyTitle: string;
-  policyDescription: string;
-  memberPolicyTitle: string;
-  memberPolicyDescription: string;
-  effectiveTitle: string;
-  effectiveDescription: string;
-  usageTitle: string;
-  usageDescription: string;
-
-  providerKindLabels: Record<string, string>;
-  providerScopeLabels: Record<string, string>;
-  providerStatusLabels: Record<string, string>;
-  fundingLabels: Record<string, string>;
-  credentialStatusLabels: Record<string, string>;
-  modelSourceLabels: Record<string, string>;
-  overrideStateLabels: Record<string, string>;
-  usageScopeLabels: Record<string, string>;
-
-  limitsSummaryTemplate: string;
-  limitsUnlimitedValueLabel: string;
-  alertThresholdSummaryTemplate: string;
-  alertThresholdsNoneLabel: string;
-  yesLabel: string;
-  noLabel: string;
-  noneLabel: string;
-  modelOptionTemplate: string;
-  credentialOptionTemplate: string;
-  memberOptionTemplate: string;
-  usageBucketTemplate: string;
-  usagePeriodTemplate: string;
-  usagePageTemplate: string;
-  credentialRemainingTemplate: string;
-  credentialLast4Template: string;
-
-  limitMonthlyTokensLabel: string;
-  limitRunTokensLabel: string;
-  limitRatePerMinuteLabel: string;
-  limitConcurrencyLabel: string;
-  limitUnlimitedPlaceholder: string;
-
-  providersEmptyLabel: string;
-  providerPlatformManagedLabel: string;
-  providerCreateTitle: string;
-  providerEditTitle: string;
-  providerNameLabel: string;
-  providerNamePlaceholder: string;
-  providerKindLabel: string;
-  providerBaseUrlLabel: string;
-  providerBaseUrlPlaceholder: string;
-  providerBaseUrlHelper: string;
-  providerStatusLabel: string;
-  providerCreateLabel: string;
-  providerCreatingLabel: string;
-  providerSaveLabel: string;
-  providerSavingLabel: string;
-  providerCancelLabel: string;
-  providerEditLabel: string;
-
-  credentialsEmptyLabel: string;
-  credentialCreateTitle: string;
-  credentialLabelLabel: string;
-  credentialLabelPlaceholder: string;
-  credentialProviderLabel: string;
-  credentialProviderPlaceholder: string;
-  credentialApiKeyLabel: string;
-  credentialApiKeyPlaceholder: string;
-  credentialApiKeyHelper: string;
-  credentialDefaultBadgeLabel: string;
-  credentialDefaultModelLabel: string;
-  credentialDefaultModelNoneLabel: string;
-  credentialAllowlistLabel: string;
-  credentialAllowlistRestrictLabel: string;
-  credentialAllowlistHelper: string;
-  credentialCreateLabel: string;
-  credentialCreatingLabel: string;
-  credentialSaveLabel: string;
-  credentialSavingLabel: string;
-  credentialEditLabel: string;
-  credentialCancelLabel: string;
-  credentialRotateLabel: string;
-  credentialRotateKeyLabel: string;
-  credentialRotateKeyPlaceholder: string;
-  credentialRotateSubmitLabel: string;
-  credentialDisableLabel: string;
-  credentialEnableLabel: string;
-  credentialRevokeLabel: string;
-  credentialTestLabel: string;
-  credentialTestingLabel: string;
-  credentialRefreshModelsLabel: string;
-  credentialRefreshingLabel: string;
-  credentialRevokeConfirmLabel: string;
-  credentialLimitsLabel: string;
-  credentialRemainingLabel: string;
-  credentialUnlimitedRemainingLabel: string;
-
-  modelsEmptyLabel: string;
-  modelAddTitle: string;
-  modelProviderLabel: string;
-  modelProviderPlaceholder: string;
-  modelIdLabel: string;
-  modelIdPlaceholder: string;
-  modelDisplayNameLabel: string;
-  modelDisplayNamePlaceholder: string;
-  modelAddLabel: string;
-  modelAddingLabel: string;
-  modelAvailabilityLabel: string;
-  modelAvailableLabel: string;
-  modelUnavailableLabel: string;
-  modelEnableLabel: string;
-  modelDisableLabel: string;
-  modelPlatformReadOnlyLabel: string;
-  modelSourceLabel: string;
-
-  policyAllowFallbackLabel: string;
-  policyAllowFallbackHelper: string;
-  policyDefaultModelLabel: string;
-  policyDefaultModelNoneLabel: string;
-  policyDefaultCredentialLabel: string;
-  policyDefaultCredentialNoneLabel: string;
-  policyDefaultCredentialPerProviderLabel: string;
-  policyDefaultCredentialPerProviderHelper: string;
-  policyAllowedModelsLabel: string;
-  policyAllowedModelsRestrictLabel: string;
-  policyAllowedModelsHelper: string;
-  policyLimitsLabel: string;
-  policyUserDefaultsLabel: string;
-  policyAlertThresholdsLabel: string;
-  policyAlertThresholdsHelper: string;
-  policyAlertThresholdPlaceholder: string;
-  policyAgentTypeOverridesLabel: string;
-  policyChannelOverridesLabel: string;
-  policyOverridesHelper: string;
-  policySaveLabel: string;
-  policySavingLabel: string;
-  policyInvalidJsonLabel: string;
-  policyInvalidLimitLabel: string;
-
-  memberUserLabel: string;
-  memberUserPlaceholder: string;
-  memberLoadLabel: string;
-  memberLoadingLabel: string;
-  memberNoPolicyLabel: string;
-  memberLimitsLabel: string;
-  memberAllowedModelsLabel: string;
-  memberAllowedModelsRestrictLabel: string;
-  memberDefaultModelLabel: string;
-  memberDefaultModelNoneLabel: string;
-  memberDefaultCredentialLabel: string;
-  memberDefaultCredentialNoneLabel: string;
-  memberSaveLabel: string;
-  memberSavingLabel: string;
-  memberHintLabel: string;
-
-  effectivePlatformPathLabel: string;
-  effectiveByokPathLabel: string;
-  effectiveAvailableLabel: string;
-  effectiveUnavailableLabel: string;
-  effectiveDefaultModelLabel: string;
-  effectiveDefaultModelNoneLabel: string;
-  effectiveDefaultCredentialLabel: string;
-  effectiveDefaultCredentialNoneLabel: string;
-  effectiveLimitsLabel: string;
-  effectiveAlertThresholdsLabel: string;
-  effectiveOverrideLabel: string;
-  effectiveAllowFallbackLabel: string;
-  effectiveFundingOverrideLabel: string;
-  effectivePlatformForcedLabel: string;
-  effectiveFlagsLabel: string;
-  effectiveAllowedModelsLabel: string;
-
-  usageScopeLabel: string;
-  usageCredentialFilterLabel: string;
-  usageCredentialAllLabel: string;
-  usagePlatformBucketLabel: string;
-  usageUnattributedLabel: string;
-  usageNextPageLabel: string;
-  usagePreviousPageLabel: string;
-  usageSummaryTotalLabel: string;
-  usageTotalTemplate: string;
-  usageByCredentialLabel: string;
-  usageByUserLabel: string;
-  usageByModelLabel: string;
-  usageByFundingLabel: string;
-  usageWhenColumnLabel: string;
-  usageUserColumnLabel: string;
-  usageModelColumnLabel: string;
-  usageProviderColumnLabel: string;
-  usageCredentialColumnLabel: string;
-  usageFundingColumnLabel: string;
-  usageTokensColumnLabel: string;
-  usageEmptyLabel: string;
-};
+/** Flat label props, derived from the catalog schema (one source of truth for the prop names/types). */
+export type LlmSettingsAdminLabels =
+  import("@noname/catalog").AdminComponentProps<"LlmSettingsAdmin">;
 
 const STATE = ADMIN_STATE.integrations.llm;
-const SELECT_CLASS =
-  "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm";
-const TEXTAREA_CLASS =
-  "flex min-h-24 w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs";
 
 type Labels = LlmSettingsAdminLabels;
 
@@ -330,170 +120,6 @@ function noticeText(labels: Labels, notice: LlmNotice | null | undefined): strin
   }
 }
 
-function limitsSummary(
-  labels: Labels,
-  limits: LlmLimits | LlmEffectiveLimits | null | undefined,
-): string {
-  const value = (cap: number | null | undefined) =>
-    cap == null ? labels.limitsUnlimitedValueLabel : formatCount(cap);
-  return fillTemplate(labels.limitsSummaryTemplate, {
-    monthly: value(limits?.monthlyTokens),
-    run: value(limits?.runTokens),
-    rate: value(limits?.ratePerMinute),
-    concurrency: value(limits?.concurrency),
-  });
-}
-
-function alertSummary(
-  labels: Labels,
-  thresholds: { monthlyTokensPercent: number | null } | null | undefined,
-): string {
-  if (thresholds?.monthlyTokensPercent == null) return labels.alertThresholdsNoneLabel;
-  return fillTemplate(labels.alertThresholdSummaryTemplate, {
-    percent: formatCount(thresholds.monthlyTokensPercent),
-  });
-}
-
-function modelRefsKey(refs: LlmModelRef[]): string[] {
-  return refs.map(modelKey);
-}
-
-// ---------------------------------------------------------------------------
-// Shared field blocks
-// ---------------------------------------------------------------------------
-
-function LimitsFields({
-  labels,
-  inputs,
-  onChange,
-}: {
-  labels: Labels;
-  inputs: LimitInputs;
-  onChange: (next: LimitInputs) => void;
-}) {
-  const fields: Array<[keyof LimitInputs, string]> = [
-    ["monthlyTokens", labels.limitMonthlyTokensLabel],
-    ["runTokens", labels.limitRunTokensLabel],
-    ["ratePerMinute", labels.limitRatePerMinuteLabel],
-    ["concurrency", labels.limitConcurrencyLabel],
-  ];
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      {fields.map(([field, label]) => (
-        <div key={field} className="space-y-1">
-          <Label htmlFor={`limit-${field}`}>{label}</Label>
-          <Input
-            id={`limit-${field}`}
-            inputMode="numeric"
-            value={inputs[field]}
-            placeholder={labels.limitUnlimitedPlaceholder}
-            onChange={(event) => onChange({ ...inputs, [field]: event.target.value })}
-          />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ModelPicker({
-  labels,
-  models,
-  providers,
-  selected,
-  onChange,
-}: {
-  labels: Labels;
-  models: LlmModelDto[];
-  providers: LlmProviderDto[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-}) {
-  const known = new Set(models.map((model) => modelKey(model)));
-  // Stored refs that are no longer in the catalogue stay selected: a save must not silently drop them.
-  const extras = selected.filter((key) => !known.has(key));
-  const toggle = (key: string, checked: boolean) => {
-    onChange(
-      checked ? [...new Set([...selected, key])] : selected.filter((entry) => entry !== key),
-    );
-  };
-  return (
-    <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border p-2">
-      {models.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{labels.modelsEmptyLabel}</p>
-      ) : null}
-      {models.map((model) => {
-        const key = modelKey(model);
-        return (
-          <label key={key} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={selected.includes(key)}
-              onChange={(event) => toggle(key, event.target.checked)}
-            />
-            <span>
-              {fillTemplate(labels.modelOptionTemplate, {
-                label: modelLabel(model, model.modelId),
-                provider: providerNameFor(model.providerId, providers),
-              })}
-            </span>
-          </label>
-        );
-      })}
-      {extras.map((key) => (
-        <label key={key} className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked onChange={(event) => toggle(key, event.target.checked)} />
-          <span>{key}</span>
-        </label>
-      ))}
-    </div>
-  );
-}
-
-function ModelRefSelect({
-  id,
-  labels,
-  models,
-  providers,
-  value,
-  onChange,
-  noneLabel,
-  placeholder,
-}: {
-  id: string;
-  labels: Labels;
-  models: LlmModelDto[];
-  providers: LlmProviderDto[];
-  value: string;
-  onChange: (next: string) => void;
-  noneLabel: string;
-  placeholder?: string;
-}) {
-  const valueRef = value ? parseModelKey(value) : null;
-  const known = models.some((model) => sameModelRef(valueRef, model));
-  return (
-    <select
-      id={id}
-      className={SELECT_CLASS}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      <option value="">{placeholder ?? noneLabel}</option>
-      {models.map((model) => {
-        const key = modelKey(model);
-        return (
-          <option key={key} value={key}>
-            {fillTemplate(labels.modelOptionTemplate, {
-              label: modelLabel(model, model.modelId),
-              provider: providerNameFor(model.providerId, providers),
-            })}
-          </option>
-        );
-      })}
-      {value && !known ? <option value={value}>{value}</option> : null}
-    </select>
-  );
-}
-
 function CredentialSelect({
   id,
   labels,
@@ -523,12 +149,7 @@ function CredentialSelect({
       {includeNone ? <option value="">{noneLabel}</option> : null}
       {credentials.map((credential) => (
         <option key={credential.id} value={credential.id}>
-          {fillTemplate(labels.credentialOptionTemplate, {
-            label: credential.label,
-            provider: providerNameFor(credential.providerId, providers),
-            funding: labels.fundingLabels[credential.funding] ?? credential.funding,
-            last4: credential.last4 ? `••••${credential.last4}` : "",
-          })}
+          {credentialOptionLabel(labels, credential, providers)}
         </option>
       ))}
     </select>
@@ -553,9 +174,17 @@ function ProviderForm({
   const [kind, setKind] = useState<string>(provider?.kind ?? "openai_compatible");
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "");
   const [status, setStatus] = useState<string>(provider?.status ?? "active");
+  const [formError, setFormError] = useState<string | null>(null);
   const editing = provider !== null;
   const submit = () => {
+    setFormError(null);
     if (!name.trim()) return;
+    // An OpenAI-compatible provider is defined by its endpoint; refusing blank here avoids a
+    // round trip just to show the server's invalid-baseUrl error.
+    if (kind === "openai_compatible" && !baseUrl.trim()) {
+      setFormError(labels.providerBaseUrlRequiredLabel);
+      return;
+    }
     if (provider) {
       const patch: Record<string, unknown> = { name: name.trim(), kind };
       if (status !== provider.status) patch.status = status;
@@ -587,9 +216,9 @@ function ProviderForm({
         submit();
       }}
     >
-      {catalog.error ? (
+      {mergeCatalogError(catalog.error, formError) ? (
         <Alert variant="destructive">
-          <AlertDescription>{catalog.error}</AlertDescription>
+          <AlertDescription>{mergeCatalogError(catalog.error, formError)}</AlertDescription>
         </Alert>
       ) : null}
       <p className="text-sm font-medium">
@@ -597,16 +226,18 @@ function ProviderForm({
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label>{labels.providerNameLabel}</Label>
+          <Label htmlFor="llm-provider-name">{labels.providerNameLabel}</Label>
           <Input
+            id="llm-provider-name"
             value={name}
             placeholder={labels.providerNamePlaceholder}
             onChange={(event) => setName(event.target.value)}
           />
         </div>
         <div className="space-y-1">
-          <Label>{labels.providerKindLabel}</Label>
+          <Label htmlFor="llm-provider-kind">{labels.providerKindLabel}</Label>
           <select
+            id="llm-provider-kind"
             className={SELECT_CLASS}
             value={kind}
             onChange={(event) => setKind(event.target.value)}
@@ -619,8 +250,9 @@ function ProviderForm({
           </select>
         </div>
         <div className="space-y-1 sm:col-span-2">
-          <Label>{labels.providerBaseUrlLabel}</Label>
+          <Label htmlFor="llm-provider-baseurl">{labels.providerBaseUrlLabel}</Label>
           <Input
+            id="llm-provider-baseurl"
             value={baseUrl}
             placeholder={labels.providerBaseUrlPlaceholder}
             onChange={(event) => setBaseUrl(event.target.value)}
@@ -629,8 +261,9 @@ function ProviderForm({
         </div>
         {editing ? (
           <div className="space-y-1">
-            <Label>{labels.providerStatusLabel}</Label>
+            <Label htmlFor="llm-provider-status">{labels.providerStatusLabel}</Label>
             <select
+              id="llm-provider-status"
               className={SELECT_CLASS}
               value={status}
               onChange={(event) => setStatus(event.target.value)}
@@ -704,7 +337,7 @@ function ProvidersSection({
                     <p className="text-xs text-muted-foreground">
                       {provider.scope === "platform"
                         ? labels.providerPlatformManagedLabel
-                        : (provider.baseUrl ?? labels.providerPlatformManagedLabel)}
+                        : (provider.baseUrl ?? labels.providerDefaultEndpointLabel)}
                     </p>
                   </div>
                   {provider.scope === "org" ? (
@@ -767,6 +400,10 @@ function CredentialCreateForm({
   const [formError, setFormError] = useState<string | null>(null);
   const submit = () => {
     setFormError(null);
+    if (!isValidApiKey(apiKey)) {
+      setFormError(labels.credentialApiKeyInvalidLabel);
+      return;
+    }
     const parsed = limitsFromInputs(limits);
     if (!parsed.ok) {
       setFormError(labels.policyInvalidLimitLabel);
@@ -809,8 +446,9 @@ function CredentialCreateForm({
       <p className="text-sm font-medium">{labels.credentialCreateTitle}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label>{labels.credentialProviderLabel}</Label>
+          <Label htmlFor="llm-credential-create-provider">{labels.credentialProviderLabel}</Label>
           <select
+            id="llm-credential-create-provider"
             className={SELECT_CLASS}
             value={providerId}
             onChange={(event) => setProviderId(event.target.value)}
@@ -824,16 +462,18 @@ function CredentialCreateForm({
           </select>
         </div>
         <div className="space-y-1">
-          <Label>{labels.credentialLabelLabel}</Label>
+          <Label htmlFor="llm-credential-create-label">{labels.credentialLabelLabel}</Label>
           <Input
+            id="llm-credential-create-label"
             value={label}
             placeholder={labels.credentialLabelPlaceholder}
             onChange={(event) => setLabel(event.target.value)}
           />
         </div>
         <div className="space-y-1 sm:col-span-2">
-          <Label>{labels.credentialApiKeyLabel}</Label>
+          <Label htmlFor="llm-credential-create-api-key">{labels.credentialApiKeyLabel}</Label>
           <Input
+            id="llm-credential-create-api-key"
             type="password"
             autoComplete="off"
             value={apiKey}
@@ -856,12 +496,18 @@ function CredentialCreateForm({
         </div>
         <div className="space-y-1">
           <Label>{labels.credentialLimitsLabel}</Label>
-          <LimitsFields labels={labels} inputs={limits} onChange={setLimits} />
+          <LimitsFields
+            idPrefix="llm-credential-create"
+            labels={labels}
+            inputs={limits}
+            onChange={setLimits}
+          />
         </div>
       </div>
       <div className="space-y-2">
         <label className="flex items-center gap-2 text-sm">
           <input
+            id="llm-credential-create-restrict"
             type="checkbox"
             checked={restrict}
             onChange={(event) => setRestrict(event.target.checked)}
@@ -882,7 +528,7 @@ function CredentialCreateForm({
       <Button
         type="submit"
         size="sm"
-        disabled={catalog.pending || !providerId || !label.trim() || apiKey.trim().length < 8}
+        disabled={catalog.pending || !providerId || !label.trim() || !isValidApiKey(apiKey)}
       >
         {catalog.pending ? labels.credentialCreatingLabel : labels.credentialCreateLabel}
       </Button>
@@ -894,7 +540,7 @@ function CredentialCard({
   labels,
   credential,
   policy,
-  usage,
+  keySummary,
   models,
   providers,
   orgMonthlyCap,
@@ -903,7 +549,8 @@ function CredentialCard({
   labels: Labels;
   credential: LlmCredentialDto;
   policy: LlmOrgPolicyDto;
-  usage: LlmUsageView | null | undefined;
+  /** Unfiltered org-scope summary; never the filtered usage page. */
+  keySummary: LlmKeySummaryView | null | undefined;
   models: LlmModelDto[];
   providers: LlmProviderDto[];
   orgMonthlyCap: number | null | undefined;
@@ -923,8 +570,15 @@ function CredentialCard({
   const [apiKey, setApiKey] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const testResult = useStateValue(STATE.testResult) as LlmTestResultView | null | undefined;
-  const remaining = credentialRemainingMonthly(credential, orgMonthlyCap, usage ?? null);
+  const remaining = credentialRemainingFromSummary(
+    credential,
+    orgMonthlyCap,
+    keySummary?.summary ?? null,
+  );
   const isDefault = policy.defaultCredentialId === credential.id;
+  const isProviderDefault =
+    policy.defaultCredentialPerProvider[credential.providerId] === credential.id;
+  const revoked = credential.status === "revoked";
 
   const save = () => {
     setFormError(null);
@@ -977,6 +631,11 @@ function CredentialCard({
                 {labels.credentialDefaultBadgeLabel}
               </span>
             ) : null}
+            {isProviderDefault ? (
+              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs">
+                {labels.credentialProviderDefaultBadgeLabel}
+              </span>
+            ) : null}
             {credential.last4 ? (
               <span className="text-xs text-muted-foreground">
                 {fillTemplate(labels.credentialLast4Template, { last4: credential.last4 })}
@@ -988,55 +647,58 @@ function CredentialCard({
           </p>
           <p className="text-xs text-muted-foreground">
             {labels.credentialRemainingLabel}:{" "}
-            {remaining === null
+            {remaining.kind === "unlimited"
               ? labels.credentialUnlimitedRemainingLabel
-              : fillTemplate(labels.credentialRemainingTemplate, {
-                  remaining: formatCount(remaining),
-                })}
+              : remaining.kind === "unknown"
+                ? labels.credentialUnknownRemainingLabel
+                : fillTemplate(labels.credentialRemainingTemplate, {
+                    remaining: formatCount(remaining.tokens),
+                  })}
           </p>
           {credential.defaultModel ? (
             <p className="text-xs text-muted-foreground">
               {labels.credentialDefaultModelLabel}:{" "}
-              {fillTemplate(labels.modelOptionTemplate, {
-                label: `${credential.defaultModel.modelId}`,
-                provider: providerNameFor(credential.defaultModel.providerId, providers),
-              })}
+              {modelRefLabel(labels.modelOptionTemplate, credential.defaultModel, providers)}
             </p>
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={catalog.pending}
-            onClick={() =>
-              void catalog.run(async () => {
-                await actions.execute({
-                  action: "testLlmCredential",
-                  params: { credentialId: credential.id },
-                });
-              })
-            }
-          >
-            {catalog.pending ? labels.credentialTestingLabel : labels.credentialTestLabel}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={catalog.pending}
-            onClick={() =>
-              void catalog.submit({
-                action: "refreshLlmCredentialModels",
-                params: { credentialId: credential.id },
-              })
-            }
-          >
-            {catalog.pending
-              ? labels.credentialRefreshingLabel
-              : labels.credentialRefreshModelsLabel}
-          </Button>
+          {!revoked ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={catalog.pending}
+                onClick={() =>
+                  void catalog.run(async () => {
+                    await actions.execute({
+                      action: "testLlmCredential",
+                      params: { credentialId: credential.id },
+                    });
+                  })
+                }
+              >
+                {catalog.pending ? labels.credentialTestingLabel : labels.credentialTestLabel}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={catalog.pending}
+                onClick={() =>
+                  void catalog.submit({
+                    action: "refreshLlmCredentialModels",
+                    params: { credentialId: credential.id },
+                  })
+                }
+              >
+                {catalog.pending
+                  ? labels.credentialRefreshingLabel
+                  : labels.credentialRefreshModelsLabel}
+              </Button>
+            </>
+          ) : null}
           {credential.status === "active" ? (
             <Button
               type="button"
@@ -1069,7 +731,7 @@ function CredentialCard({
               {labels.credentialEnableLabel}
             </Button>
           ) : null}
-          {credential.status !== "revoked" ? (
+          {!revoked ? (
             <Button
               type="button"
               size="sm"
@@ -1087,28 +749,32 @@ function CredentialCard({
               {labels.credentialRevokeLabel}
             </Button>
           ) : null}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setEditing((value) => !value);
-              setFormError(null);
-            }}
-          >
-            {editing ? labels.credentialCancelLabel : labels.credentialEditLabel}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setRotating((value) => !value);
-              setApiKey("");
-            }}
-          >
-            {labels.credentialRotateLabel}
-          </Button>
+          {!revoked ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setEditing((value) => !value);
+                  setFormError(null);
+                }}
+              >
+                {editing ? labels.credentialCancelLabel : labels.credentialEditLabel}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setRotating((value) => !value);
+                  setApiKey("");
+                }}
+              >
+                {labels.credentialRotateLabel}
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -1127,7 +793,7 @@ function CredentialCard({
         </Alert>
       ) : null}
 
-      {editing ? (
+      {editing && !revoked ? (
         <div key={`edit:${credential.id}:${loadedAt}`} className="space-y-3 rounded-md border p-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
@@ -1149,7 +815,12 @@ function CredentialCard({
           </div>
           <div className="space-y-1">
             <Label>{labels.credentialLimitsLabel}</Label>
-            <LimitsFields labels={labels} inputs={limits} onChange={setLimits} />
+            <LimitsFields
+              idPrefix={`llm-credential-${credential.id}`}
+              labels={labels}
+              inputs={limits}
+              onChange={setLimits}
+            />
           </div>
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-sm">
@@ -1182,7 +853,7 @@ function CredentialCard({
         </div>
       ) : null}
 
-      {rotating ? (
+      {rotating && !revoked ? (
         <div
           key={`rotate:${credential.id}:${loadedAt}`}
           className="space-y-2 rounded-md border p-3"
@@ -1198,7 +869,7 @@ function CredentialCard({
           <Button
             type="button"
             size="sm"
-            disabled={catalog.pending || apiKey.trim().length < 8}
+            disabled={catalog.pending || !isValidApiKey(apiKey)}
             onClick={() =>
               void catalog.submit({
                 action: "rotateLlmCredential",
@@ -1224,7 +895,8 @@ function CredentialsSection({
   credentials,
   models,
   policy,
-  usage,
+  keySummary,
+  keySummaryError,
   loadedAt,
 }: {
   labels: Labels;
@@ -1232,7 +904,8 @@ function CredentialsSection({
   credentials: LlmCredentialDto[];
   models: LlmModelDto[];
   policy: LlmOrgPolicyDto;
-  usage: LlmUsageView | null | undefined;
+  keySummary: LlmKeySummaryView | null | undefined;
+  keySummaryError: string | null | undefined;
   loadedAt: number;
 }) {
   return (
@@ -1242,6 +915,15 @@ function CredentialsSection({
         <CardDescription>{labels.credentialsDescription}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {keySummaryError ? (
+          <Alert>
+            <AlertDescription>
+              {fillTemplate(labels.credentialRemainingUnavailableTemplate, {
+                error: keySummaryError,
+              })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {credentials.length === 0 ? (
           <p className="text-sm text-muted-foreground">{labels.credentialsEmptyLabel}</p>
         ) : (
@@ -1252,7 +934,7 @@ function CredentialsSection({
                 labels={labels}
                 credential={credential}
                 policy={policy}
-                usage={usage}
+                keySummary={keySummary}
                 models={models}
                 providers={providers}
                 orgMonthlyCap={policy.limits.monthlyTokens ?? null}
@@ -1511,15 +1193,12 @@ function PolicyForm({
       setFormError(labels.policyInvalidJsonLabel);
       return;
     }
-    let alert: number | null = null;
-    const alertText = alertPercent.trim();
-    if (alertText !== "") {
-      if (!/^\d+$/.test(alertText) || Number(alertText) < 1 || Number(alertText) > 100) {
-        setFormError(labels.policyInvalidLimitLabel);
-        return;
-      }
-      alert = Number(alertText);
+    const parsedAlert = parseAlertPercent(alertPercent);
+    if (!parsedAlert.ok) {
+      setFormError(labels.policyInvalidLimitLabel);
+      return;
     }
+    const alert = parsedAlert.value;
     const defaultModel = defaultModelKey ? parseModelKey(defaultModelKey) : null;
     const perProviderMap: Record<string, string | null> = {};
     for (const provider of perProviderProviders) {
@@ -1608,6 +1287,7 @@ function PolicyForm({
       <div className="space-y-2">
         <label className="flex items-center gap-2 text-sm">
           <input
+            id="llm-policy-restrict-models"
             type="checkbox"
             checked={restrict}
             onChange={(event) => setRestrict(event.target.checked)}
@@ -1655,11 +1335,21 @@ function PolicyForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <p className="text-sm font-medium">{labels.policyLimitsLabel}</p>
-          <LimitsFields labels={labels} inputs={limits} onChange={setLimits} />
+          <LimitsFields
+            idPrefix="llm-policy-limits"
+            labels={labels}
+            inputs={limits}
+            onChange={setLimits}
+          />
         </div>
         <div className="space-y-2">
           <p className="text-sm font-medium">{labels.policyUserDefaultsLabel}</p>
-          <LimitsFields labels={labels} inputs={userDefaults} onChange={setUserDefaults} />
+          <LimitsFields
+            idPrefix="llm-policy-user-defaults"
+            labels={labels}
+            inputs={userDefaults}
+            onChange={setUserDefaults}
+          />
         </div>
       </div>
       <div className="space-y-1">
@@ -1708,6 +1398,7 @@ function PolicySection({
   providers,
   credentials,
   models,
+  canManagePolicy,
   loadedAt,
 }: {
   labels: Labels;
@@ -1715,6 +1406,8 @@ function PolicySection({
   providers: LlmProviderDto[];
   credentials: LlmCredentialDto[];
   models: LlmModelDto[];
+  /** Policy writes need `agent:manage` or `auth:manage` (L2 split); reads are wider. */
+  canManagePolicy: boolean;
   loadedAt: number;
 }) {
   return (
@@ -1724,14 +1417,19 @@ function PolicySection({
         <CardDescription>{labels.policyDescription}</CardDescription>
       </CardHeader>
       <CardContent>
-        <PolicyForm
-          key={loadedAt}
-          labels={labels}
-          policy={policy}
-          providers={providers}
-          credentials={credentials}
-          models={models}
-        />
+        {!canManagePolicy ? (
+          <p className="mb-3 text-sm text-muted-foreground">{labels.policyReadOnlyLabel}</p>
+        ) : null}
+        <fieldset disabled={!canManagePolicy} className="contents min-w-0 border-0 p-0">
+          <PolicyForm
+            key={loadedAt}
+            labels={labels}
+            policy={policy}
+            providers={providers}
+            credentials={credentials}
+            models={models}
+          />
+        </fieldset>
       </CardContent>
     </Card>
   );
@@ -1812,7 +1510,12 @@ function MemberPolicyForm({
       ) : null}
       <div className="space-y-1">
         <p className="text-sm font-medium">{labels.memberLimitsLabel}</p>
-        <LimitsFields labels={labels} inputs={limits} onChange={setLimits} />
+        <LimitsFields
+          idPrefix={`llm-member-${userId}`}
+          labels={labels}
+          inputs={limits}
+          onChange={setLimits}
+        />
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
@@ -1870,12 +1573,18 @@ function MemberPolicyForm({
 function MemberPolicySection({
   labels,
   members,
+  membersError,
+  membersTruncated,
+  canManagePolicy,
   providers,
   credentials,
   models,
 }: {
   labels: Labels;
   members: LlmConsoleLoaded["members"];
+  membersError: string | null;
+  membersTruncated: boolean;
+  canManagePolicy: boolean;
   providers: LlmProviderDto[];
   credentials: LlmCredentialDto[];
   models: LlmModelDto[];
@@ -1904,13 +1613,23 @@ function MemberPolicySection({
             <AlertDescription>{memberError}</AlertDescription>
           </Alert>
         ) : null}
+        {membersError ? (
+          <Alert>
+            <AlertDescription>
+              {fillTemplate(labels.memberRosterErrorTemplate, { error: membersError })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {membersTruncated ? (
+          <p className="text-xs text-muted-foreground">{labels.memberRosterTruncatedLabel}</p>
+        ) : null}
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-64 space-y-1">
             <Label htmlFor="llm-member-user">{labels.memberUserLabel}</Label>
             <select
               id="llm-member-user"
               className={SELECT_CLASS}
-              value={userId}
+              value={members.some((member) => member.userId === userId) ? userId : ""}
               onChange={(event) => load(event.target.value)}
             >
               <option value="">{labels.memberUserPlaceholder}</option>
@@ -1927,6 +1646,15 @@ function MemberPolicySection({
               ) : null}
             </select>
           </div>
+          <div className="min-w-64 space-y-1">
+            <Label htmlFor="llm-member-user-id">{labels.memberUserIdLabel}</Label>
+            <Input
+              id="llm-member-user-id"
+              value={userId}
+              placeholder={labels.memberUserIdPlaceholder}
+              onChange={(event) => setUserId(event.target.value)}
+            />
+          </div>
           <Button
             type="button"
             size="sm"
@@ -1938,15 +1666,22 @@ function MemberPolicySection({
           </Button>
         </div>
         {memberPolicy && memberPolicy.userId === userId ? (
-          <MemberPolicyForm
-            key={`${memberPolicy.userId}:${memberPolicy.loadedAt}`}
-            labels={labels}
-            userId={memberPolicy.userId}
-            memberPolicy={memberPolicy}
-            providers={providers}
-            credentials={credentials}
-            models={models}
-          />
+          <>
+            {!canManagePolicy ? (
+              <p className="text-sm text-muted-foreground">{labels.memberPolicyReadOnlyLabel}</p>
+            ) : null}
+            <fieldset disabled={!canManagePolicy} className="contents min-w-0 border-0 p-0">
+              <MemberPolicyForm
+                key={`${memberPolicy.userId}:${memberPolicy.loadedAt}`}
+                labels={labels}
+                userId={memberPolicy.userId}
+                memberPolicy={memberPolicy}
+                providers={providers}
+                credentials={credentials}
+                models={models}
+              />
+            </fieldset>
+          </>
         ) : null}
       </CardContent>
     </Card>
@@ -1956,57 +1691,6 @@ function MemberPolicySection({
 // ---------------------------------------------------------------------------
 // Effective policy
 // ---------------------------------------------------------------------------
-
-function EffectivePathView({
-  labels,
-  title,
-  path,
-  providers,
-}: {
-  labels: Labels;
-  title: string;
-  path: LlmEffectivePath;
-  providers: LlmProviderDto[];
-}) {
-  return (
-    <div className="space-y-1 rounded-md border p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{title}</span>
-        <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-          {path.available ? labels.effectiveAvailableLabel : labels.effectiveUnavailableLabel}
-        </span>
-        {!path.available && path.unavailableCode ? (
-          <span className="font-mono text-xs text-muted-foreground">{path.unavailableCode}</span>
-        ) : null}
-      </div>
-      {!path.available && path.unavailableReason ? (
-        <p className="text-xs text-muted-foreground">{path.unavailableReason}</p>
-      ) : null}
-      <p className="text-xs text-muted-foreground">
-        {labels.effectiveDefaultModelLabel}:{" "}
-        {path.defaultModel
-          ? fillTemplate(labels.modelOptionTemplate, {
-              label: path.defaultModel.modelId,
-              provider: providerNameFor(path.defaultModel.providerId, providers),
-            })
-          : labels.effectiveDefaultModelNoneLabel}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {labels.effectiveDefaultCredentialLabel}:{" "}
-        {path.defaultCredentialId ?? labels.effectiveDefaultCredentialNoneLabel}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {labels.effectiveAllowedModelsLabel}: {formatCount(path.allowedModels.length)}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {labels.effectiveLimitsLabel}: {limitsSummary(labels, path.limits)}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {labels.effectiveAlertThresholdsLabel}: {alertSummary(labels, path.alertThresholds)}
-      </p>
-    </div>
-  );
-}
 
 function EffectiveSection({
   labels,
@@ -2044,6 +1728,16 @@ function EffectiveSection({
             {labels.overrideStateLabels[effective.override.state] ?? effective.override.state}
             {effective.override.reason ? ` — ${effective.override.reason}` : ""}
           </p>
+          {effective.override.expiresAt ? (
+            <p>
+              {labels.effectiveOverrideExpiresAtLabel}: {effective.override.expiresAt}
+            </p>
+          ) : null}
+          {effective.override.trialEnd ? (
+            <p>
+              {labels.effectiveOverrideTrialEndLabel}: {effective.override.trialEnd}
+            </p>
+          ) : null}
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <EffectivePathView
@@ -2064,45 +1758,6 @@ function EffectiveSection({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Usage
-// ---------------------------------------------------------------------------
-
-function usageBucketLabel(
-  labels: Labels,
-  key: string | null,
-  credentials: LlmCredentialDto[],
-): string {
-  if (key === null) return labels.usageUnattributedLabel;
-  if (key === "platform") return labels.usagePlatformBucketLabel;
-  return credentials.find((credential) => credential.id === key)?.label ?? key;
-}
-
-function BucketList({
-  labels,
-  buckets,
-  credentials,
-}: {
-  labels: Labels;
-  buckets: LlmUsageSummaryDto["byCredential"];
-  credentials: LlmCredentialDto[];
-}) {
-  if (buckets.length === 0) return null;
-  return (
-    <ul className="space-y-1 text-xs text-muted-foreground">
-      {buckets.map((bucket) => (
-        <li key={bucket.key ?? "none"}>
-          {fillTemplate(labels.usageBucketTemplate, {
-            key: usageBucketLabel(labels, bucket.key, credentials),
-            total: formatCount(bucket.tokensTotal),
-            runs: formatCount(bucket.runs),
-          })}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function UsageSection({
   labels,
   usage,
@@ -2117,12 +1772,12 @@ function UsageSection({
   const { execute } = useActions();
   const usageLoading = (useStateValue(STATE.usageLoading) as boolean | undefined) ?? false;
   const usageError = useStateValue(STATE.usageError) as string | null | undefined;
-  const [scope, setScope] = useState<"org" | "own">(usage?.scope ?? "org");
-  const [credentialId, setCredentialId] = useState(usage?.credentialId ?? "");
+  // Derived from the loaded view (no local copy): Refresh / filter changes reload `usage`, so the
+  // selects always describe the page currently shown.
+  const scope = usage?.scope ?? "org";
+  const credentialId = usage?.credentialId ?? "";
 
   const reload = (nextScope: "org" | "own", nextCredentialId: string) => {
-    setScope(nextScope);
-    setCredentialId(nextCredentialId);
     void execute({
       action: "loadLlmUsage",
       params: {
@@ -2173,12 +1828,7 @@ function UsageSection({
               <option value="">{labels.usageCredentialAllLabel}</option>
               {credentials.map((credential) => (
                 <option key={credential.id} value={credential.id}>
-                  {fillTemplate(labels.credentialOptionTemplate, {
-                    label: credential.label,
-                    provider: providerNameFor(credential.providerId, providers),
-                    funding: labels.fundingLabels[credential.funding] ?? credential.funding,
-                    last4: credential.last4 ? `••••${credential.last4}` : "",
-                  })}
+                  {credentialOptionLabel(labels, credential, providers)}
                 </option>
               ))}
             </select>
@@ -2323,14 +1973,35 @@ function UsageSection({
 
 function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLabels>) {
   const { execute } = useActions();
-  const catalog = useCatalogSubmit();
+  const { session } = useAdminSession();
+  // L2 split: policy/member-policy writes need an agent-policy permission; the route itself is
+  // `integrations:manage` (the only tenant role holding it is admin, which also holds both). Kept
+  // explicit so a future wider route cannot show a policy Save that would 403.
+  const canManagePolicy = session
+    ? sessionHasPermission(session, PERMISSIONS.AGENT_MANAGE) ||
+      sessionHasPermission(session, PERMISSIONS.AUTH_MANAGE)
+    : true;
 
   const loaded = useStateValue(STATE.loaded) as LlmConsoleLoaded | null | undefined;
   const loading = (useStateValue(STATE.loading) as boolean | undefined) ?? true;
   const loadError = useStateValue(STATE.error) as string | null | undefined;
   const notice = useStateValue(STATE.notice) as LlmNotice | null | undefined;
   const usage = useStateValue(STATE.usage) as LlmUsageView | null | undefined;
+  const keySummary = useStateValue(STATE.keySummary) as LlmKeySummaryView | null | undefined;
+  const keySummaryError = useStateValue(STATE.keySummaryError) as string | null | undefined;
   const loadingRefreshing = useStateValue(STATE.loading) as boolean | undefined;
+  const refresh = () => {
+    // Re-issue the current usage filter so Refresh does not silently reset the page to org/all.
+    void execute({
+      action: "loadLlmSettings",
+      params: usage
+        ? {
+            usageScope: usage.scope,
+            ...(usage.credentialId ? { usageCredentialId: usage.credentialId } : {}),
+          }
+        : {},
+    });
+  };
 
   return (
     <Card>
@@ -2372,7 +2043,7 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
                 size="sm"
                 variant="outline"
                 disabled={Boolean(loadingRefreshing)}
-                onClick={() => void execute({ action: "loadLlmSettings" })}
+                onClick={refresh}
               >
                 {loadingRefreshing ? labels.refreshingLabel : labels.refreshLabel}
               </Button>
@@ -2388,7 +2059,8 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
               credentials={loaded.credentials}
               models={loaded.models}
               policy={loaded.policy}
-              usage={usage}
+              keySummary={keySummary}
+              keySummaryError={keySummaryError}
               loadedAt={loaded.loadedAt}
             />
             <ModelsSection
@@ -2403,11 +2075,15 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
               providers={loaded.providers}
               credentials={loaded.credentials}
               models={loaded.models}
+              canManagePolicy={canManagePolicy}
               loadedAt={loaded.loadedAt}
             />
             <MemberPolicySection
               labels={labels}
               members={loaded.members}
+              membersError={loaded.membersError}
+              membersTruncated={loaded.membersTruncated}
+              canManagePolicy={canManagePolicy}
               providers={loaded.providers}
               credentials={loaded.credentials}
               models={loaded.models}
@@ -2424,11 +2100,6 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
               providers={loaded.providers}
             />
           </>
-        ) : null}
-        {catalog.error ? (
-          <Alert variant="destructive">
-            <AlertDescription>{catalog.error}</AlertDescription>
-          </Alert>
         ) : null}
       </CardContent>
     </Card>

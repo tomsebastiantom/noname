@@ -44,13 +44,11 @@ import {
 import { ADMIN_STATE } from "../admin-state";
 import {
   asRecord,
-  normalizeAlertThresholds,
-  normalizeAllowlist,
+  describeLlmError,
+  guardedActions,
   normalizeCredentialUpdate,
-  normalizeLimits,
-  normalizeModelRef,
   normalizeProviderUpdate,
-  normalizeScopedMap,
+  readStateValue,
   withClears,
 } from "./llm";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
@@ -61,6 +59,10 @@ import type { CatalogActionHandler, CatalogSetState } from "./types";
  * Platform-only (`platform:llm_manage`). Every per-org route names an org **id** of a selectable
  * org; the console offers the directory's selectable set and surfaces a 404 as an error. Platform
  * usage keeps raw credential ids and requires an org id.
+ *
+ * Any mutation that can change an organization's effective view (providers, platform keys, models,
+ * platform policy) reloads the currently selected organization's override, effective preview and
+ * usage as well as the base lists, so the console never shows a stale effective policy.
  */
 
 export type PlatformLlmNotice =
@@ -121,10 +123,6 @@ export type PlatformLlmTestResultView = {
 
 const STATE = ADMIN_STATE.platformLlm;
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function success(setState: CatalogSetState, notice: PlatformLlmNotice): void {
   setState(STATE.notice, notice);
 }
@@ -169,7 +167,7 @@ async function loadOrgUsageFirst(
       loadedAt: Date.now(),
     } satisfies PlatformOrgUsageView);
   } catch (error) {
-    setState(STATE.orgUsageError, message(error));
+    setState(STATE.orgUsageError, describeLlmError(error));
     setState(STATE.orgUsage, null);
   } finally {
     setState(STATE.orgUsageLoading, false);
@@ -195,7 +193,7 @@ async function loadOrg(
       loadedAt: Date.now(),
     } satisfies PlatformLlmOrgView);
   } catch (error) {
-    setState(STATE.orgError, message(error));
+    setState(STATE.orgError, describeLlmError(error));
     setState(STATE.org, null);
     setState(STATE.orgUsage, null);
     setState(STATE.orgLoading, false);
@@ -203,6 +201,19 @@ async function loadOrg(
   }
   setState(STATE.orgLoading, false);
   await loadOrgUsageFirst(setState, orgId, credentialId);
+}
+
+/**
+ * Refresh the base lists and then re-derive the currently selected organization's view (override,
+ * effective preview, usage). Used after any mutation that can change a tenant's effective policy.
+ */
+async function refreshLoadedAndOrg(
+  setState: CatalogSetState,
+  state: Record<string, unknown>,
+): Promise<void> {
+  await refreshLoaded(setState);
+  const current = readStateValue<PlatformLlmOrgView | null>(state, STATE.org);
+  if (current) await loadOrg(setState, current.orgId);
 }
 
 async function loadUsagePage(
@@ -234,117 +245,53 @@ async function loadUsagePage(
       loadedAt: Date.now(),
     } satisfies PlatformOrgUsageView);
   } catch (error) {
-    setState(STATE.orgUsageError, message(error));
+    setState(STATE.orgUsageError, describeLlmError(error));
   } finally {
     setState(STATE.orgUsageLoading, false);
   }
 }
 
-function normalizeUserLimits(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (entry === null) {
-      out[key] = null;
-      continue;
-    }
-    const limits = normalizeLimits(entry);
-    if (limits) out[key] = limits;
-  }
-  return out;
-}
-
-function normalizeStringArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return value.filter((entry): entry is string => typeof entry === "string" && entry.length > 0);
-}
-
-function normalizePlatformPolicyPatch(value: unknown): Record<string, unknown> {
-  const source = asRecord(value);
-  const out: Record<string, unknown> = {};
-  const defaultModel = normalizeModelRef(source.defaultModel);
-  if (defaultModel) out.defaultModel = defaultModel;
-  if (typeof source.defaultCredentialId === "string")
-    out.defaultCredentialId = source.defaultCredentialId;
-  if (Array.isArray(source.allowedModels))
-    out.allowedModels = normalizeAllowlist(source.allowedModels);
-  const allowedProviders = normalizeStringArray(source.allowedProviders);
-  if (allowedProviders) out.allowedProviders = allowedProviders;
-  const limitDefaults = normalizeLimits(source.limitDefaults);
-  if (limitDefaults) out.limitDefaults = limitDefaults;
-  const hardCaps = normalizeLimits(source.hardCaps);
-  if (hardCaps) out.hardCaps = hardCaps;
-  const userDefaults = normalizeLimits(source.userDefaults);
-  if (userDefaults) out.userDefaults = userDefaults;
-  const alertThresholds = normalizeAlertThresholds(source.alertThresholds);
-  if (alertThresholds) out.alertThresholds = alertThresholds;
-  return out;
-}
-
-function normalizePlatformOrgPolicyPatch(value: unknown): Record<string, unknown> {
-  const source = asRecord(value);
-  const out: Record<string, unknown> = {};
-  if (typeof source.enabled === "boolean") out.enabled = source.enabled;
-  if (source.fundingOverride === "platform" || source.fundingOverride === "tenant") {
-    out.fundingOverride = source.fundingOverride;
-  }
-  const defaultModel = normalizeModelRef(source.defaultModel);
-  if (defaultModel) out.defaultModel = defaultModel;
-  if (Array.isArray(source.allowedModels))
-    out.allowedModels = normalizeAllowlist(source.allowedModels);
-  const allowedProviders = normalizeStringArray(source.allowedProviders);
-  if (allowedProviders) out.allowedProviders = allowedProviders;
-  const limits = normalizeLimits(source.limits);
-  if (limits) out.limits = limits;
-  const userLimits = normalizeUserLimits(source.userLimits);
-  if (userLimits) out.userLimits = userLimits;
-  const credentialIds = normalizeStringArray(source.credentialIds);
-  if (credentialIds) out.credentialIds = credentialIds;
-  if (typeof source.trialEnd === "string") out.trialEnd = source.trialEnd;
-  if (typeof source.expiresAt === "string") out.expiresAt = source.expiresAt;
-  if (typeof source.reason === "string") out.reason = source.reason;
-  const alertThresholds = normalizeAlertThresholds(source.alertThresholds);
-  if (alertThresholds) out.alertThresholds = alertThresholds;
-  return out;
-}
-
-/** The editable patch sent by a credential card (label/allowlist/default/limits). */
-function normalizePlatformCredentialPatch(value: unknown): Record<string, unknown> {
-  return normalizeCredentialUpdate(value);
-}
-
+/** Governance patch: pass through so the strict server schema rejects unknown keys/types. */
 function normalizeGovernance(value: unknown): Record<string, unknown> {
   const source = asRecord(value);
-  const out: Record<string, unknown> = {};
-  if (source.funding === "platform" || source.funding === "tenant") out.funding = source.funding;
-  if (typeof source.trial === "boolean") out.trial = source.trial;
-  if (typeof source.expiresAt === "string") out.expiresAt = source.expiresAt;
-  if (typeof source.disabledReason === "string") out.disabledReason = source.disabledReason;
+  const out: Record<string, unknown> = { ...source };
   return out;
 }
 
-export const platformLlmActions = {
-  loadPlatformLlm: (async (_params, setState) => {
+export const platformLlmActions = guardedActions({
+  loadPlatformLlm: (async (params, setState) => {
+    const input = asRecord(params);
+    const requestedOrgId =
+      typeof input.orgId === "string" && input.orgId.trim() ? input.orgId.trim() : null;
     setState(STATE.loading, true);
     setState(STATE.error, null);
     setState(STATE.notice, null);
-    setState(STATE.org, null);
-    setState(STATE.orgUsage, null);
-    setState(STATE.orgError, null);
     try {
       const data = await loadBase();
       setState(STATE.loaded, { ...data, loadedAt: Date.now() });
-      const firstOrg = data.orgs[0]?.orgId;
-      if (firstOrg) await loadOrg(setState, firstOrg);
+      // Preserve the selected org across Refresh: a provided selectable org wins, otherwise the
+      // first selectable org is auto-loaded. The view and the select derive from `org.orgId`.
+      const preferredOrgId =
+        requestedOrgId && data.orgs.some((org) => org.orgId === requestedOrgId)
+          ? requestedOrgId
+          : (data.orgs[0]?.orgId ?? null);
+      if (preferredOrgId) {
+        await loadOrg(setState, preferredOrgId);
+      } else {
+        setState(STATE.org, null);
+        setState(STATE.orgUsage, null);
+        setState(STATE.orgError, null);
+        setState(STATE.orgUsageError, null);
+      }
     } catch (error) {
-      setState(STATE.error, message(error));
+      setState(STATE.error, describeLlmError(error));
       setState(STATE.loaded, null);
     } finally {
       setState(STATE.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
-  createPlatformLlmProvider: (async (params, setState) => {
+  createPlatformLlmProvider: (async (params, setState, state) => {
     const input = asRecord(params);
     const body: LlmProviderCreateInput = {
       name: String(input.name ?? "").trim(),
@@ -354,85 +301,76 @@ export const platformLlmActions = {
         : {}),
     };
     await createPlatformLlmProvider(body);
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "providerCreated" });
   }) satisfies CatalogActionHandler,
 
-  updatePlatformLlmProvider: (async (params, setState) => {
+  updatePlatformLlmProvider: (async (params, setState, state) => {
     const input = asRecord(params);
-    const patch = normalizeProviderUpdate(input.patch);
     await updatePlatformLlmProvider(
       String(input.providerId ?? ""),
-      withClears(patch, input.clear, ["baseUrl"]) as LlmProviderUpdateInput,
+      withClears(normalizeProviderUpdate(input.patch), input.clear, [
+        "baseUrl",
+      ]) as unknown as LlmProviderUpdateInput,
     );
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "providerUpdated" });
   }) satisfies CatalogActionHandler,
 
-  setPlatformLlmProviderStatus: (async (params, setState) => {
+  setPlatformLlmProviderStatus: (async (params, setState, state) => {
     const input = asRecord(params);
     await updatePlatformLlmProvider(String(input.providerId ?? ""), {
       status: input.status === "active" ? "active" : "disabled",
     });
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "providerStatusUpdated" });
   }) satisfies CatalogActionHandler,
 
-  createPlatformLlmCredential: (async (params, setState) => {
+  createPlatformLlmCredential: (async (params, setState, state) => {
     const input = asRecord(params);
-    const body: LlmCredentialCreateInput = {
+    const body = {
       providerId: String(input.providerId ?? ""),
       label: String(input.label ?? "").trim(),
       apiKey: String(input.apiKey ?? "").trim(),
-      ...(input.funding === "platform" || input.funding === "tenant"
-        ? { funding: input.funding }
-        : {}),
-      ...(typeof input.trial === "boolean" ? { trial: input.trial } : {}),
-      ...(typeof input.expiresAt === "string" && input.expiresAt
-        ? { expiresAt: input.expiresAt }
-        : {}),
-      ...(Array.isArray(input.modelAllowlist)
-        ? { modelAllowlist: normalizeAllowlist(input.modelAllowlist) }
-        : {}),
-      ...(normalizeModelRef(input.defaultModel)
-        ? { defaultModel: normalizeModelRef(input.defaultModel) }
-        : {}),
-      ...(normalizeLimits(input.limits) ? { limits: normalizeLimits(input.limits) } : {}),
-    };
+      ...(input.funding !== undefined ? { funding: input.funding } : {}),
+      ...(input.trial !== undefined ? { trial: input.trial } : {}),
+      ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
+      ...(input.modelAllowlist !== undefined ? { modelAllowlist: input.modelAllowlist } : {}),
+      ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
+      ...(input.limits !== undefined ? { limits: input.limits } : {}),
+    } as LlmCredentialCreateInput;
     await createPlatformLlmCredential(body);
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "credentialCreated" });
   }) satisfies CatalogActionHandler,
 
-  updatePlatformLlmCredential: (async (params, setState) => {
+  updatePlatformLlmCredential: (async (params, setState, state) => {
     const input = asRecord(params);
-    const patch = normalizePlatformCredentialPatch(input.patch);
     await updatePlatformLlmCredential(
       String(input.credentialId ?? ""),
-      withClears(patch, input.clear, [
+      withClears(normalizeCredentialUpdate(input.patch), input.clear, [
         "defaultModel",
         "modelAllowlist",
       ]) as LlmCredentialUpdateInput,
     );
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "credentialUpdated" });
   }) satisfies CatalogActionHandler,
 
-  governPlatformLlmCredential: (async (params, setState) => {
+  governPlatformLlmCredential: (async (params, setState, state) => {
     const input = asRecord(params);
-    const patch = normalizeGovernance(input.patch);
     await updatePlatformLlmCredentialGovernance(
       String(input.credentialId ?? ""),
-      withClears(patch, input.clear, [
+      withClears(normalizeGovernance(input.patch), input.clear, [
         "expiresAt",
         "disabledReason",
       ]) as LlmPlatformCredentialGovernanceInput,
     );
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "credentialGovernanceUpdated" });
   }) satisfies CatalogActionHandler,
 
-  setPlatformLlmCredentialStatus: (async (params, setState) => {
+  setPlatformLlmCredentialStatus: (async (params, setState, state) => {
     const input = asRecord(params);
     const status = input.status === "active" ? "active" : "disabled";
     await setPlatformLlmCredentialStatus(
@@ -440,27 +378,27 @@ export const platformLlmActions = {
       status,
       typeof input.reason === "string" ? input.reason : undefined,
     );
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "credentialStatusUpdated" });
   }) satisfies CatalogActionHandler,
 
-  rotatePlatformLlmCredential: (async (params, setState) => {
+  rotatePlatformLlmCredential: (async (params, setState, state) => {
     const input = asRecord(params);
     await rotatePlatformLlmCredential(
       String(input.credentialId ?? ""),
       String(input.apiKey ?? "").trim(),
     );
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "credentialRotated" });
   }) satisfies CatalogActionHandler,
 
-  revokePlatformLlmCredential: (async (params, setState) => {
+  revokePlatformLlmCredential: (async (params, setState, state) => {
     const input = asRecord(params);
     await revokePlatformLlmCredential(
       String(input.credentialId ?? ""),
       typeof input.reason === "string" ? input.reason : undefined,
     );
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "credentialRevoked" });
   }) satisfies CatalogActionHandler,
 
@@ -486,16 +424,16 @@ export const platformLlmActions = {
         ok: false,
         latencyMs: null,
         modelCount: 0,
-        error: message(error),
+        error: describeLlmError(error),
         loadedAt: Date.now(),
       } satisfies PlatformLlmTestResultView);
     }
   }) satisfies CatalogActionHandler,
 
-  refreshPlatformLlmCredentialModels: (async (params, setState) => {
+  refreshPlatformLlmCredentialModels: (async (params, setState, state) => {
     const input = asRecord(params);
     const result = await refreshPlatformLlmCredentialModels(String(input.credentialId ?? ""));
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, {
       kind: "modelsRefreshed",
       fetched: result.fetched,
@@ -503,7 +441,7 @@ export const platformLlmActions = {
     });
   }) satisfies CatalogActionHandler,
 
-  addPlatformLlmModel: (async (params, setState) => {
+  addPlatformLlmModel: (async (params, setState, state) => {
     const input = asRecord(params);
     await addPlatformLlmModel({
       providerId: String(input.providerId ?? ""),
@@ -512,34 +450,33 @@ export const platformLlmActions = {
         ? { displayName: input.displayName.trim() }
         : {}),
     });
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "modelAdded" });
   }) satisfies CatalogActionHandler,
 
-  setPlatformLlmModelAvailability: (async (params, setState) => {
+  setPlatformLlmModelAvailability: (async (params, setState, state) => {
     const input = asRecord(params);
     await setPlatformLlmModelAvailability({
       providerId: String(input.providerId ?? ""),
       modelId: String(input.modelId ?? ""),
       available: input.available === true,
     });
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "modelAvailabilityUpdated" });
   }) satisfies CatalogActionHandler,
 
-  setPlatformLlmDefaultCredential: (async (params, setState) => {
+  setPlatformLlmDefaultCredential: (async (params, setState, state) => {
     const input = asRecord(params);
     const credentialId = String(input.credentialId ?? "").trim();
     if (!credentialId) return;
     await savePlatformLlmPolicy({ defaultCredentialId: credentialId });
-    await refreshLoaded(setState);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "defaultCredentialSet" });
   }) satisfies CatalogActionHandler,
 
   savePlatformLlmPolicy: (async (params, setState, state) => {
     const input = asRecord(params);
-    const patch = normalizePlatformPolicyPatch(input.patch);
-    const body = withClears(patch, input.clear, [
+    const body = withClears(asRecord(input.patch), input.clear, [
       "defaultModel",
       "defaultCredentialId",
       "allowedModels",
@@ -547,9 +484,7 @@ export const platformLlmActions = {
       "alertThresholds",
     ]);
     await savePlatformLlmPolicy(body as LlmPlatformPolicyInput);
-    await refreshLoaded(setState);
-    const current = state[STATE.org] as PlatformLlmOrgView | null | undefined;
-    if (current) await loadOrg(setState, current.orgId);
+    await refreshLoadedAndOrg(setState, state);
     success(setState, { kind: "policySaved" });
   }) satisfies CatalogActionHandler,
 
@@ -563,8 +498,7 @@ export const platformLlmActions = {
   savePlatformOrgLlmPolicy: (async (params, setState) => {
     const input = asRecord(params);
     const orgId = String(input.orgId ?? "").trim();
-    const patch = normalizePlatformOrgPolicyPatch(input.patch);
-    const body = withClears(patch, input.clear, [
+    const body = withClears(asRecord(input.patch), input.clear, [
       "fundingOverride",
       "defaultModel",
       "allowedModels",
@@ -598,17 +532,14 @@ export const platformLlmActions = {
   }) satisfies CatalogActionHandler,
 
   nextPlatformOrgUsagePage: (async (_params, setState, state) => {
-    const view = state[STATE.orgUsage] as PlatformOrgUsageView | null | undefined;
+    const view = readStateValue<PlatformOrgUsageView | null>(state, STATE.orgUsage);
     if (!view?.nextCursor) return;
     await loadUsagePage(setState, view, view.index + 1, view.nextCursor);
   }) satisfies CatalogActionHandler,
 
   previousPlatformOrgUsagePage: (async (_params, setState, state) => {
-    const view = state[STATE.orgUsage] as PlatformOrgUsageView | null | undefined;
+    const view = readStateValue<PlatformOrgUsageView | null>(state, STATE.orgUsage);
     if (!view || view.index <= 0) return;
     await loadUsagePage(setState, view, view.index - 1, view.cursors[view.index - 1] ?? null);
   }) satisfies CatalogActionHandler,
-};
-
-/** Re-exported for tests that build org override payloads from the same normalization. */
-export { normalizePlatformOrgPolicyPatch, normalizePlatformPolicyPatch, normalizeScopedMap };
+});

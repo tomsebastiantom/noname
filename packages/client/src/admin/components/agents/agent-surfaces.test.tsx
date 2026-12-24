@@ -306,11 +306,14 @@ async function setSelectValue(select: HTMLSelectElement, value: string): Promise
 
 async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
-    if (Date.now() >= deadline) throw new Error("timed out waiting for the composer");
+  for (;;) {
+    // Flush one act tick first: composer effects (locale read, address suggestion/check) settle
+    // inside act even when the predicate is already true on the first check.
     await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 20));
+      await new Promise((resolve) => window.setTimeout(resolve, 10));
     });
+    if (predicate()) return;
+    if (Date.now() >= deadline) throw new Error("timed out waiting for the composer");
   }
 }
 
@@ -616,7 +619,7 @@ describe("deep-link agent composer", () => {
     expect(credential).not.toBeNull();
     expect(credential.value).toBe("cred-byok-1");
     expect(credential.textContent).toContain(
-      "OpenAI · Key one · tenant · ••••1111 · remaining 900",
+      "OpenAI · Key one · Organization-funded (BYOK) · ••••1111 · remaining 900",
     );
     expect(credential.textContent).toContain("remaining unlimited");
     await setSelectValue(credential, "cred-byok-2");
@@ -658,7 +661,7 @@ describe("deep-link agent composer", () => {
     );
   });
 
-  it("shows defaultIssue inline without blocking an explicit model choice", async () => {
+  it("shows defaultIssue inline and starts only after an explicit model choice", async () => {
     window.history.replaceState(
       {},
       "",
@@ -674,12 +677,24 @@ describe("deep-link agent composer", () => {
       },
     });
     render(<AgentCreateComposer props={CREATE_PROPS as never} emit={() => {}} />);
-    await waitFor(() => !button("Start run").disabled);
+    await waitFor(() => container.textContent?.includes("LLM_PLATFORM_FALLBACK_DISABLED") ?? false);
 
     expect(container.textContent).toContain(
-      "Default model problem — LLM_PLATFORM_FALLBACK_DISABLED: Platform fallback is disabled; pick a key explicitly",
+      "Default model problem — LLM_PLATFORM_FALLBACK_DISABLED: Platform fallback is disabled; pick a key explicitly. Choose a model explicitly to continue.",
     );
-    expect(button("Start run").disabled).toBe(false);
+    // The implicit default is broken: Start stays disabled until a model is chosen explicitly.
+    expect(button("Start run").disabled).toBe(true);
+    const model = container.querySelector("#agent-create-model") as HTMLSelectElement;
+    await setSelectValue(model, JSON.stringify(["prov-openai", "gpt-b"]));
+    await waitFor(() => !button("Start run").disabled);
+    await click("Start run");
+    expect(hoisted.execute).toHaveBeenLastCalledWith({
+      action: "startAgentRun",
+      params: expect.objectContaining({
+        model: { providerId: "prov-openai", modelId: "gpt-b" },
+        credentialId: "cred-byok-1",
+      }),
+    });
   });
 
   it("reports an invalid address and keeps start disabled", async () => {
