@@ -1,4 +1,6 @@
 import {
+  type PlatformInviteResult,
+  type ProvisioningRecordDto,
   platformHistorySchema,
   platformInviteResultSchema,
   platformPath,
@@ -10,7 +12,6 @@ import {
   tenantListDtoSchema,
   tenantVerdictSchema,
 } from "@noname/contracts";
-import type { z } from "zod";
 import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import { actionError } from "./action-error";
@@ -98,13 +99,24 @@ export const PLATFORM_ERROR_CODES = {
 } as const;
 
 /**
- * The typed result of creating a tenant (202 new / 200 replay) plus the inputs the panel echoes
- * back: `orgId`/`state`/`steps`/`invite` come from the server, `slug`/`defaultLocale`/`createdAt`
- * identify the submission (the panel links to that tenant's Languages disclosure by `orgId`).
+ * The typed result of creating a tenant (202 new / 200 replay) **plus** the follow-up provisioning
+ * read, so the panel shows the current steps and the server-confirmed default instead of only the
+ * create-time snapshot. `invite` comes from the create response; `slug`/`createdAt` identify the
+ * submission (the panel links to that tenant's Languages disclosure by `orgId`).
+ *
+ * When the follow-up read fails, the result falls back to the create snapshot and the submitted
+ * default with `provisioningReadFailed: true` (and `defaultLocaleConfirmed: false`), and the panel
+ * says so explicitly instead of reporting a failed create.
  */
-export type PlatformOnboardingResult = z.infer<typeof platformTenantCreateResultSchema> & {
+export type PlatformOnboardingResult = {
+  orgId: string;
+  state: ProvisioningRecordDto["state"];
+  steps: ProvisioningRecordDto["steps"];
+  invite?: PlatformInviteResult;
   slug: string;
   defaultLocale: string;
+  defaultLocaleConfirmed: boolean;
+  provisioningReadFailed: boolean;
   createdAt: number;
 };
 
@@ -161,8 +173,7 @@ export const platformActions = {
     const slug = text(input.slug).toLowerCase();
     const defaultLocale = text(input.defaultLocale);
     const inviteeEmail = text(input.inviteeEmail);
-    const idempotencyKey =
-      text(input.idempotencyKey) || `console:${slug || "tenant"}:${Date.now()}`;
+    const idempotencyKey = text(input.idempotencyKey);
     setState(ADMIN_STATE.platformOnboarding.loading, true);
     setState(ADMIN_STATE.platformOnboarding.error, null);
     setState(ADMIN_STATE.platformOnboarding.result, null);
@@ -170,7 +181,9 @@ export const platformActions = {
       // The create contract requires both the slug and an explicit default site language: this
       // handler is the only caller left (the console's inline form is now a link to onboarding),
       // and it refuses an incomplete request instead of letting a tenant start without a default.
-      if (!slug || !defaultLocale) {
+      // No generated fallback: a missing/blank key would make a retry create a second tenant, so the
+      // caller (the onboarding component) must send its stable per-attempt key.
+      if (!slug || !defaultLocale || !idempotencyKey) {
         setState(ADMIN_STATE.platformOnboarding.error, PLATFORM_ERROR_CODES.invalidOnboarding);
         return;
       }
@@ -189,10 +202,31 @@ export const platformActions = {
           }),
         },
       );
+      // The create response is a 202 snapshot: read the provisioning record for the current steps
+      // and the server-confirmed default. Best-effort: the tenant is already created, so a failed
+      // follow-up read falls back to the create snapshot + submitted locale and says so.
+      let provisioning: ProvisioningRecordDto | null = null;
+      try {
+        provisioning = await apiFetchDataParsed(
+          platformPath(platformRouteTable.provisioning, { orgId: result.orgId }),
+          provisioningRecordSchema,
+        );
+      } catch {
+        provisioning = null;
+      }
+      const confirmedDefault =
+        typeof provisioning?.defaultLocale === "string" && provisioning.defaultLocale.trim()
+          ? provisioning.defaultLocale
+          : null;
       setState(ADMIN_STATE.platformOnboarding.result, {
-        ...result,
-        slug,
-        defaultLocale,
+        orgId: provisioning?.orgId ?? result.orgId,
+        state: provisioning?.state ?? result.state,
+        steps: provisioning?.steps ?? result.steps,
+        ...(result.invite ? { invite: result.invite } : {}),
+        slug: provisioning?.slug ?? slug,
+        defaultLocale: confirmedDefault ?? defaultLocale,
+        defaultLocaleConfirmed: confirmedDefault !== null,
+        provisioningReadFailed: provisioning === null,
         createdAt: Date.now(),
       } satisfies PlatformOnboardingResult);
       await loadRows(setState);

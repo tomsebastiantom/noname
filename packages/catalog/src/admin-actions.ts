@@ -288,9 +288,15 @@ export const adminActionSchemas = {
     params: z.object({
       orgId: z.string().min(1).nullable().optional(),
       locales: z.array(z.string()),
+      /**
+       * Initial-set only: sent when an unconfigured tenant (`defaultLocale: null`) sets its first
+       * default. A configured tenant never sends it — that change is the guided migration.
+       */
+      defaultLocale: z.string().min(2).max(35).optional(),
       missingLocalePolicy: missingLocalePolicySchema,
     }),
-    description: "Save the locale registry and missing-page policy without changing the default",
+    description:
+      "Save the locale registry and missing-page policy; optionally set the initial default for an unconfigured tenant (configured defaults change only through the migration)",
   },
   previewDefaultLocaleMigration: {
     params: z.object({

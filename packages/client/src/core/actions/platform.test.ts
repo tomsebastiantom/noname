@@ -14,21 +14,38 @@ import { PLATFORM_ERROR_CODES, type PlatformOnboardingResult, platformActions } 
 
 const CREATE_RESULT = {
   orgId: "org-1",
-  state: "in_progress" as const,
-  steps: {
-    directory: { status: "done" as const, at: "2026-12-24T10:00:00.000Z" },
-    identity: { status: "pending" as const },
-    eval_account: { status: "pending" as const },
-    layouts: { status: "pending" as const },
-    site_locale: { status: "pending" as const },
-    invite: { status: "done" as const },
-  },
+  // The fresh 202 snapshot: only the first step is known yet.
+  state: "pending" as const,
+  steps: { directory: { status: "pending" as const } },
   invite: {
     email: "admin@example.com",
     status: "invited" as const,
     userId: "user-1",
     emailDelivered: true,
   },
+};
+
+/** `GET /api/platform/tenants/:orgId/provisioning` fixture: current steps + confirmed default. */
+const PROVISIONING_RECORD = {
+  orgId: "org-1",
+  slug: "acme",
+  idempotencyKey: "onboard-key-123",
+  state: "in_progress" as const,
+  steps: {
+    directory: { status: "done" as const, at: "2026-12-24T10:00:00.000Z" },
+    identity: { status: "in_progress" as const },
+    eval_account: { status: "pending" as const },
+    layouts: { status: "pending" as const },
+    site_locale: { status: "pending" as const },
+    invite: { status: "done" as const },
+  },
+  defaultLocale: "fr-CA",
+  requestedBy: "operator-1",
+  attempts: 1,
+  lastError: null,
+  createdAt: "2026-12-24T10:00:00.000Z",
+  updatedAt: "2026-12-24T10:00:00.000Z",
+  finishedAt: null,
 };
 
 function harness() {
@@ -51,6 +68,7 @@ describe("platform onboarding actions", () => {
     apiMocks.apiFetchDataParsed.mockImplementation(
       async (url: string, _schema: unknown, init?: RequestInit) => {
         if (url === "/api/platform/tenants" && init?.method === "POST") return CREATE_RESULT;
+        if (url === "/api/platform/tenants/org-1/provisioning") return PROVISIONING_RECORD;
         if (url === "/api/platform/tenants") return { tenants: [] };
         throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
       },
@@ -79,9 +97,14 @@ describe("platform onboarding actions", () => {
     });
     const result = writes.get(ADMIN_STATE.platformOnboarding.result) as PlatformOnboardingResult;
     expect(result).toMatchObject({
-      ...CREATE_RESULT,
+      orgId: "org-1",
+      state: "in_progress",
+      steps: PROVISIONING_RECORD.steps,
+      invite: CREATE_RESULT.invite,
       slug: "acme",
       defaultLocale: "fr-CA",
+      defaultLocaleConfirmed: true,
+      provisioningReadFailed: false,
     });
     expect(result.createdAt).toEqual(expect.any(Number));
     expect(writes.get(ADMIN_STATE.platformOnboarding.loading)).toBe(false);
@@ -91,6 +114,10 @@ describe("platform onboarding actions", () => {
       "/api/platform/tenants",
       expect.anything(),
     );
+    expect(apiMocks.apiFetchDataParsed).toHaveBeenCalledWith(
+      "/api/platform/tenants/org-1/provisioning",
+      expect.anything(),
+    );
     expect(writes.get(ADMIN_STATE.platform.tenants)).toEqual([]);
   });
 
@@ -98,6 +125,9 @@ describe("platform onboarding actions", () => {
     apiMocks.apiFetchDataParsed.mockImplementation(
       async (url: string, _schema: unknown, init?: RequestInit) => {
         if (url === "/api/platform/tenants" && init?.method === "POST") return CREATE_RESULT;
+        if (url === "/api/platform/tenants/org-1/provisioning") {
+          return { ...PROVISIONING_RECORD, defaultLocale: "en-US" };
+        }
         return { tenants: [] };
       },
     );
@@ -118,11 +148,48 @@ describe("platform onboarding actions", () => {
     });
   });
 
+  it("falls back to the create snapshot + submitted default when the provisioning read fails", async () => {
+    apiMocks.apiFetchDataParsed.mockImplementation(
+      async (url: string, _schema: unknown, init?: RequestInit) => {
+        if (url === "/api/platform/tenants" && init?.method === "POST") return CREATE_RESULT;
+        if (url === "/api/platform/tenants/org-1/provisioning") {
+          throw new Error("provisioning read failed");
+        }
+        if (url === "/api/platform/tenants") return { tenants: [] };
+        throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
+      },
+    );
+    const { writes, setState } = harness();
+
+    await platformActions.createPlatformTenant(
+      { slug: "acme", defaultLocale: "fr-CA", idempotencyKey: "onboard-key-123" },
+      setState,
+    );
+
+    expect(writes.get(ADMIN_STATE.platformOnboarding.error)).toBeNull();
+    expect(writes.get(ADMIN_STATE.platformOnboarding.result)).toMatchObject({
+      orgId: "org-1",
+      state: "pending",
+      steps: { directory: { status: "pending" } },
+      slug: "acme",
+      defaultLocale: "fr-CA",
+      defaultLocaleConfirmed: false,
+      provisioningReadFailed: true,
+    });
+    expect(writes.get(ADMIN_STATE.platformOnboarding.loading)).toBe(false);
+  });
+
   it("refuses an incomplete create without calling the API or reloading the list", async () => {
     const { writes, setState } = harness();
 
     await platformActions.createPlatformTenant({ slug: "acme" }, setState);
     await platformActions.createPlatformTenant({ defaultLocale: "fr-CA" }, setState);
+    // No generated fallback key: an absent/blank key must be refused, never silently invented.
+    await platformActions.createPlatformTenant({ slug: "acme", defaultLocale: "fr-CA" }, setState);
+    await platformActions.createPlatformTenant(
+      { slug: "acme", defaultLocale: "fr-CA", idempotencyKey: "   " },
+      setState,
+    );
 
     expect(apiMocks.apiFetchDataParsed).not.toHaveBeenCalled();
     expect(writes.get(ADMIN_STATE.platformOnboarding.error)).toBe(

@@ -1691,6 +1691,12 @@ export const audiencesAdminLabels = {
 
 /** The platform onboarding route; seeded on the tenant console link and its fallback for older panels. */
 export const PLATFORM_ONBOARDING_PATH = "/admin/platform/onboarding";
+/** Console fallback for a failed per-row invite on a published panel that predates the label prop. */
+export const PLATFORM_INVITE_FAILED_NOTICE_TEMPLATE = "Invite failed for {email}.";
+/** Platform console tenant list path (onboarding result link). */
+export const PLATFORM_TENANT_LIST_PATH = "/admin/platform";
+/** Platform console per-tenant Languages deep link template (onboarding result link). */
+export const PLATFORM_TENANT_LANGUAGES_HREF_TEMPLATE = "/admin/platform?tenant={orgId}";
 
 export const platformTenantsAdminLabels = {
   title: "Tenants",
@@ -1781,6 +1787,8 @@ export const platformOnboardingLabels = {
   resultDefaultLocaleLabel: "Default site language",
   resultStateLabel: "Provisioning state",
   resultStepsLabel: "Provisioning steps",
+  provisioningReadFailedMessage:
+    "The latest provisioning record could not be read; showing the create response and the language you submitted.",
   statePendingLabel: "Pending",
   stateInProgressLabel: "In progress",
   stateReadyLabel: "Ready",
@@ -1800,9 +1808,9 @@ export const platformOnboardingLabels = {
   inviteFailedTemplate: "Invite failed for {email}. The tenant was still created.",
   inviteEmailDeliveredLabel: "Invite email delivered.",
   inviteEmailNotDeliveredMessage: "The invite email was not delivered.",
-  tenantListHref: "/admin/platform",
+  tenantListHref: PLATFORM_TENANT_LIST_PATH,
   tenantListLinkLabel: "Back to tenants",
-  tenantLanguagesHrefTemplate: "/admin/platform?tenant={orgId}",
+  tenantLanguagesHrefTemplate: PLATFORM_TENANT_LANGUAGES_HREF_TEMPLATE,
   tenantLanguagesLinkLabel: "Open Languages for this tenant",
 };
 

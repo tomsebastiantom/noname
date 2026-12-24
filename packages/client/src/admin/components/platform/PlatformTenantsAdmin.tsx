@@ -1,6 +1,7 @@
 import { useActions, useStateValue } from "@json-render/react";
 import { PERMISSIONS } from "@noname/auth";
 import {
+  PLATFORM_INVITE_FAILED_NOTICE_TEMPLATE,
   PLATFORM_ONBOARDING_PATH,
   platformOnboardingLabels,
   siteDomainLabels,
@@ -53,12 +54,11 @@ function noticeText(props: PlatformTenantsAdminProps, notice: PlatformNotice): s
     case "invited":
       return filled(props.invitedNoticeTemplate, { email: notice.email });
     case "inviteFailed":
-      return filled(
-        props.inviteFailedNoticeTemplate ?? platformOnboardingLabels.inviteFailedTemplate,
-        {
-          email: notice.email,
-        },
-      );
+      // A console-specific fallback: this is an existing tenant, so the onboarding "still created"
+      // sentence would be wrong (and the seed's full sentence is used whenever the panel has it).
+      return filled(props.inviteFailedNoticeTemplate ?? PLATFORM_INVITE_FAILED_NOTICE_TEMPLATE, {
+        email: notice.email,
+      });
     case "acknowledged":
       return props.acknowledgedNotice;
     case "releaseIdRequired":

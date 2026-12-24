@@ -2088,6 +2088,7 @@ export const adminComponentSchemas = {
       resultDefaultLocaleLabel: z.string(),
       resultStateLabel: z.string(),
       resultStepsLabel: z.string(),
+      provisioningReadFailedMessage: z.string(),
       statePendingLabel: z.string(),
       stateInProgressLabel: z.string(),
       stateReadyLabel: z.string(),
@@ -2107,10 +2108,12 @@ export const adminComponentSchemas = {
       inviteFailedTemplate: z.string(),
       inviteEmailDeliveredLabel: z.string(),
       inviteEmailNotDeliveredMessage: z.string(),
-      tenantListHref: z.string().min(1),
-      tenantListLinkLabel: z.string(),
-      tenantLanguagesHrefTemplate: z.string().min(1),
-      tenantLanguagesLinkLabel: z.string(),
+      // Behavior paths (never translatable copy) and their link labels are optional with component
+      // constants, so a pack or an older/partial panel can never break navigation.
+      tenantListHref: z.string().min(1).optional(),
+      tenantListLinkLabel: z.string().optional(),
+      tenantLanguagesHrefTemplate: z.string().min(1).optional(),
+      tenantLanguagesLinkLabel: z.string().optional(),
     }),
     description:
       "Platform operator onboarding: create a tenant with a required default site language and an optional first-admin invite",

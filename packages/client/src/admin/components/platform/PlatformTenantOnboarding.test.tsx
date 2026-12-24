@@ -113,7 +113,7 @@ async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function renderOnboarding(): Promise<void> {
+async function renderOnboarding(labels: PlatformTenantOnboardingProps = LABELS): Promise<void> {
   const actionHandlers = handlers(
     () => store.set.bind(store) as unknown as SetState,
     () => store.getSnapshot(),
@@ -121,7 +121,7 @@ async function renderOnboarding(): Promise<void> {
   await act(async () => {
     root.render(
       <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
-        <PlatformTenantOnboarding props={LABELS} emit={() => undefined} />
+        <PlatformTenantOnboarding props={labels} emit={() => undefined} />
       </JSONUIProvider>,
     );
     await flush();
@@ -149,10 +149,12 @@ function selectLocale(value: string): void {
 }
 
 async function submitForm(): Promise<void> {
-  const form = container.querySelector("form");
-  if (!form) throw new Error("onboarding form not rendered");
+  // Click the real submit button: with `noValidate` the browser dispatches submit even when fields
+  // are empty, so the field alerts render instead of a native required bubble.
+  const submit = container.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (!submit) throw new Error("onboarding submit button not rendered");
   await act(async () => {
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    submit.click();
     await flush();
   });
 }
@@ -169,6 +171,30 @@ const STEPS = {
   site_locale: { status: "pending" },
   invite: { status: "done" },
 };
+
+/** A provisioning-record GET fixture (`GET /api/platform/tenants/:orgId/provisioning`). */
+function provisioningRecord(
+  orgId: string,
+  slug: string,
+  defaultLocale: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    orgId,
+    slug,
+    idempotencyKey: "key",
+    state: "in_progress",
+    steps: STEPS,
+    defaultLocale,
+    requestedBy: "operator-1",
+    attempts: 1,
+    lastError: null,
+    createdAt: "2026-12-24T10:00:00.000Z",
+    updatedAt: "2026-12-24T10:00:00.000Z",
+    finishedAt: null,
+    ...overrides,
+  };
+}
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -207,6 +233,7 @@ describe("PlatformTenantOnboarding", () => {
   it("refuses to create without slug or default language and calls no API", async () => {
     const calls = installFetch(() => undefined);
     await renderOnboarding();
+    expect(container.querySelector("form")?.noValidate).toBe(true);
 
     await submitForm();
     expect(alertText()).toBe(LABELS.slugRequired);
@@ -229,8 +256,9 @@ describe("PlatformTenantOnboarding", () => {
         return ok(
           {
             orgId: "org-1",
-            state: "in_progress",
-            steps: STEPS,
+            // The fresh 202 snapshot: steps are still running and only the first one is known.
+            state: "pending",
+            steps: { directory: { status: "pending" } },
             invite: {
               email: "admin@example.com",
               status: "invited",
@@ -239,6 +267,21 @@ describe("PlatformTenantOnboarding", () => {
             },
           },
           202,
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-1/provisioning") {
+        return ok(
+          provisioningRecord("org-1", "acme", "fr-CA", {
+            state: "in_progress",
+            steps: {
+              directory: { status: "done" },
+              identity: { status: "done" },
+              eval_account: { status: "pending" },
+              layouts: { status: "pending" },
+              site_locale: { status: "pending" },
+              invite: { status: "done" },
+            },
+          }),
         );
       }
       if (call.method === "GET" && call.url === "/api/platform/tenants") {
@@ -263,22 +306,44 @@ describe("PlatformTenantOnboarding", () => {
     expect((create?.body as { idempotencyKey?: string } | undefined)?.idempotencyKey).toMatch(
       /^onboarding:acme:/,
     );
-    // The typed result lands in state (no longer discarded).
+    // The follow-up provisioning read ran and the result landed in state (create response + read).
+    expect(calls.some((call) => call.url === "/api/platform/tenants/org-1/provisioning")).toBe(
+      true,
+    );
     expect(store.get(ADMIN_STATE.platformOnboarding.result)).toMatchObject({
       orgId: "org-1",
       state: "in_progress",
+      steps: {
+        identity: { status: "done" },
+        site_locale: { status: "pending" },
+        eval_account: { status: "pending" },
+      },
       slug: "acme",
       defaultLocale: "fr-CA",
+      defaultLocaleConfirmed: true,
+      provisioningReadFailed: false,
       invite: { email: "admin@example.com", status: "invited", emailDelivered: true },
     });
     expect(store.get(ADMIN_STATE.platformOnboarding.loading)).toBe(false);
 
-    // Result: org id, state, steps (with the locale step label), invite result and both links.
+    // Result: org id, server-confirmed state/default, canonical step order, invite result and links.
     expect(container.textContent).toContain(LABELS.resultTitle);
     expect(container.textContent).toContain("org-1");
     expect(container.textContent).toContain(LABELS.stateInProgressLabel);
     expect(container.textContent).toContain(LABELS.stepSiteLocaleLabel);
     expect(container.textContent).toContain(LABELS.stepDoneLabel);
+    expect(container.textContent).toContain("Français (Canada) (fr-CA)");
+    expect(container.textContent).not.toContain(LABELS.provisioningReadFailedMessage);
+    const text = container.textContent ?? "";
+    const order = [
+      LABELS.stepDirectoryLabel,
+      LABELS.stepIdentityLabel,
+      LABELS.stepEvalAccountLabel,
+      LABELS.stepLayoutsLabel,
+      LABELS.stepSiteLocaleLabel,
+      LABELS.stepInviteLabel,
+    ].map((label) => text.indexOf(label));
+    expect(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1]!))).toBe(true);
     expect(container.textContent).toContain(
       LABELS.inviteInvitedTemplate.replace("{email}", "admin@example.com"),
     );
@@ -303,6 +368,14 @@ describe("PlatformTenantOnboarding", () => {
           steps: { directory: { status: "pending" } },
         });
       }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-2/provisioning") {
+        return ok(
+          provisioningRecord("org-2", "beta", "de-DE", {
+            state: "pending",
+            steps: { directory: { status: "done" }, identity: { status: "pending" } },
+          }),
+        );
+      }
       if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
       return undefined;
     });
@@ -320,6 +393,7 @@ describe("PlatformTenantOnboarding", () => {
     expect(create?.body).not.toHaveProperty("inviteeEmail");
     expect(container.textContent).not.toContain(LABELS.inviteResultTitle);
     expect(container.querySelector('a[href="/admin/platform?tenant=org-2"]')).not.toBeNull();
+    expect(container.textContent).toContain("Deutsch (Deutschland) (de-DE)");
   });
 
   it("reports a failed invite without losing the created tenant", async () => {
@@ -334,6 +408,9 @@ describe("PlatformTenantOnboarding", () => {
           },
           202,
         );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-3/provisioning") {
+        return ok(provisioningRecord("org-3", "gamma", "en-US", { state: "pending" }));
       }
       if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
       return undefined;
@@ -350,6 +427,7 @@ describe("PlatformTenantOnboarding", () => {
     );
     expect(container.textContent).toContain(LABELS.inviteEmailNotDeliveredMessage);
     expect(container.querySelector('a[href="/admin/platform?tenant=org-3"]')).not.toBeNull();
+    expect(container.textContent).not.toContain(LABELS.provisioningReadFailedMessage);
   });
 
   it("refuses the operator's own email as the invitee without an API call", async () => {
@@ -364,6 +442,130 @@ describe("PlatformTenantOnboarding", () => {
     expect(alertText()).toBe(LABELS.firstAdminEmailSelfMessage);
     expect(calls.filter((call) => call.method === "POST")).toEqual([]);
     expect(store.get(ADMIN_STATE.platformOnboarding.result)).toBeUndefined();
+  });
+
+  it("falls back to the create snapshot and submitted default with an explicit note when the provisioning read fails", async () => {
+    const calls = installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/platform/tenants") {
+        return ok(
+          {
+            orgId: "org-4",
+            state: "in_progress",
+            steps: { directory: { status: "done" } },
+          },
+          202,
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-4/provisioning") {
+        return failure(500, "INTERNAL_ERROR", { error: "provisioning read failed" });
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
+      return undefined;
+    });
+    await renderOnboarding();
+    setInput('input[placeholder="yogastore"]', "delta");
+    selectLocale("fr-CA");
+    await submitForm();
+
+    expect(calls.some((call) => call.url === "/api/platform/tenants/org-4/provisioning")).toBe(
+      true,
+    );
+    expect(store.get(ADMIN_STATE.platformOnboarding.result)).toMatchObject({
+      orgId: "org-4",
+      state: "in_progress",
+      steps: { directory: { status: "done" } },
+      defaultLocale: "fr-CA",
+      defaultLocaleConfirmed: false,
+      provisioningReadFailed: true,
+    });
+    // The create landed; the failed follow-up read is a note, not a failed create.
+    expect(alertText()).toBe("");
+    expect(container.textContent).toContain(LABELS.provisioningReadFailedMessage);
+    expect(container.textContent).toContain("Français (Canada) (fr-CA)");
+    // Steps absent from the create snapshot still render in canonical order as pending.
+    expect(container.textContent).toContain(LABELS.stepSiteLocaleLabel);
+    expect(container.textContent).toContain(LABELS.stepPendingLabel);
+  });
+
+  it("reuses the same idempotency key when retrying the same submission and generates a new key after a landed result", async () => {
+    let posts = 0;
+    const calls = installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/platform/tenants") {
+        posts += 1;
+        if (posts === 1) {
+          return failure(503, "SERVICE_UNAVAILABLE", { error: "temporary failure" });
+        }
+        return ok(
+          {
+            orgId: "org-5",
+            state: "pending",
+            steps: { directory: { status: "pending" } },
+          },
+          202,
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-5/provisioning") {
+        return ok(provisioningRecord("org-5", "acme", "fr-CA"));
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
+      return undefined;
+    });
+    await renderOnboarding();
+    setInput('input[placeholder="yogastore"]', "acme");
+    selectLocale("fr-CA");
+    await submitForm();
+    expect(alertText()).toBe("temporary failure");
+
+    // Retry the same fields: the attempt keeps its key so the server treats it as a replay.
+    await submitForm();
+    expect(store.get(ADMIN_STATE.platformOnboarding.error)).toBeNull();
+
+    // The landed result cleared the form; a fresh submission is a new attempt with a new key.
+    setInput('input[placeholder="yogastore"]', "acme");
+    selectLocale("fr-CA");
+    await submitForm();
+    const keys = calls
+      .filter((call) => call.method === "POST")
+      .map((call) => (call.body as { idempotencyKey: string }).idempotencyKey);
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("falls back to the link constants when behavior-path and link-label props are absent", async () => {
+    const {
+      tenantListHref: _tenantListHref,
+      tenantListLinkLabel: _tenantListLinkLabel,
+      tenantLanguagesHrefTemplate: _tenantLanguagesHrefTemplate,
+      tenantLanguagesLinkLabel: _tenantLanguagesLinkLabel,
+      ...LEGACY_ONBOARDING_LABELS
+    } = LABELS;
+    installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/platform/tenants") {
+        return ok(
+          {
+            orgId: "org-6",
+            state: "pending",
+            steps: { directory: { status: "pending" } },
+          },
+          202,
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-6/provisioning") {
+        return ok(provisioningRecord("org-6", "epsilon", "en-US"));
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
+      return undefined;
+    });
+    await renderOnboarding(LEGACY_ONBOARDING_LABELS);
+    setInput('input[placeholder="yogastore"]', "epsilon");
+    selectLocale("en-US");
+    await submitForm();
+
+    const languages = container.querySelector('a[href="/admin/platform?tenant=org-6"]');
+    expect(languages?.textContent).toBe("Open Languages for this tenant");
+    const list = container.querySelector('a[href="/admin/platform"]');
+    expect(list?.textContent).toBe("Back to tenants");
   });
 
   it("surfaces a server refusal with the panel's create-failed copy", async () => {

@@ -76,6 +76,19 @@ const PREVIEW = {
   conflicts: [],
 };
 
+// A published `admin_site_locales` panel seeded before the initial-set/picker labels existed:
+// the new label props are absent and must fall back to the shipped copy.
+const {
+  addLocaleNoneAvailable: _addLocaleNoneAvailable,
+  unconfiguredTitle: _unconfiguredTitle,
+  unconfiguredHelp: _unconfiguredHelp,
+  initialDefaultLabel: _initialDefaultLabel,
+  initialDefaultPlaceholder: _initialDefaultPlaceholder,
+  initialDefaultRequired: _initialDefaultRequired,
+  initialSaveLabel: _initialSaveLabel,
+  ...LEGACY_LOCALE_LABELS
+} = siteLocalesLabels;
+
 let container: HTMLDivElement;
 let root: Root;
 let store: ReturnType<typeof createStateStore>;
@@ -85,7 +98,10 @@ async function flush(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-async function renderForm(orgId: string | null = null): Promise<void> {
+async function renderForm(
+  orgId: string | null = null,
+  labels: Record<string, unknown> = siteLocalesLabels,
+): Promise<void> {
   const actionHandlers = handlers(
     () => store.set.bind(store) as unknown as SetState,
     () => store.getSnapshot(),
@@ -93,7 +109,10 @@ async function renderForm(orgId: string | null = null): Promise<void> {
   await act(async () => {
     root.render(
       <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
-        <SiteLocalesForm props={{ ...siteLocalesLabels, orgId }} emit={() => undefined} />
+        <SiteLocalesForm
+          props={{ ...(labels as typeof siteLocalesLabels), orgId }}
+          emit={() => undefined}
+        />
       </JSONUIProvider>,
     );
     await flush();
@@ -431,5 +450,61 @@ describe("SiteLocalesForm", () => {
 
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("1 published route(s)"));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("2 published content item(s)"));
+  });
+
+  it("keeps the initial-set form usable on an older published panel without the new labels", async () => {
+    mocks.loadSiteLocales.mockResolvedValue(UNCONFIGURED);
+    mocks.saveSiteLocales.mockResolvedValue({
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+    await renderForm(null, LEGACY_LOCALE_LABELS);
+
+    // Fallbacks render the notice copy, the labelled required select and the save label.
+    expect(container.textContent).toContain(siteLocalesLabels.unconfiguredTitle);
+    expect(container.textContent).toContain(siteLocalesLabels.unconfiguredHelp);
+    const initial = controlByLabel(siteLocalesLabels.initialDefaultLabel) as HTMLSelectElement;
+    expect(
+      [...initial.options].some(
+        (option) =>
+          option.value === "" && option.textContent === siteLocalesLabels.initialDefaultPlaceholder,
+      ),
+    ).toBe(true);
+
+    // The save action still works and validates with the fallback alert copy.
+    await act(async () => {
+      button(siteLocalesLabels.initialSaveLabel).click();
+      await flush();
+    });
+    expect(mocks.saveSiteLocales).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(siteLocalesLabels.initialDefaultRequired);
+
+    await act(async () => {
+      selectValue(siteLocalesLabels.initialDefaultLabel, "fr-CA");
+      await flush();
+    });
+    await act(async () => {
+      button(siteLocalesLabels.initialSaveLabel).click();
+      await flush();
+    });
+    expect(mocks.saveSiteLocales).toHaveBeenCalledWith(
+      { locales: ["fr-CA"], defaultLocale: "fr-CA", missingLocalePolicy: "not_found" },
+      null,
+    );
+  });
+
+  it("shows the all-enabled fallback copy on an older published panel when every locale is enabled", async () => {
+    mocks.loadSiteLocales.mockResolvedValue({
+      locales: SITE_LOCALES.map((locale) => locale.tag),
+      defaultLocale: "en-US",
+      missingLocalePolicy: "not_found",
+    });
+    await renderForm(null, LEGACY_LOCALE_LABELS);
+
+    expect(container.textContent).toContain(siteLocalesLabels.addLocaleNoneAvailable);
+    expect((controlByLabel(siteLocalesLabels.addLocaleLabel) as HTMLSelectElement).disabled).toBe(
+      true,
+    );
   });
 });

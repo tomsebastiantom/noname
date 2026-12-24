@@ -128,10 +128,13 @@ function selectLocale(value: string): void {
 }
 
 async function submitForm(): Promise<void> {
-  const form = container.querySelector("form");
-  if (!form) throw new Error("signup form not rendered");
+  // Click the real submit button: with `noValidate` the browser dispatches submit even when fields
+  // are empty, which is the path that must reach our field alerts (a synthetic submit event would
+  // skip native constraint validation entirely and hide that bug).
+  const submit = container.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (!submit) throw new Error("signup submit button not rendered");
   await act(async () => {
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    submit.click();
     await flush();
   });
 }
@@ -194,6 +197,25 @@ describe("SignupForm", () => {
     expect(calls).toEqual([]);
     expect(alertText()).toBe(DEFAULT_SIGNUP_FORM_VIEWS.request.fields.defaultLocaleRequired);
     expect(container.textContent).not.toContain(DEFAULT_SIGNUP_FORM_VIEWS.checkEmail.title);
+  });
+
+  it("clicking submit with empty fields renders field alerts instead of a native required block", async () => {
+    const calls = installFetch(() => undefined);
+    await renderForm();
+    expect(container.querySelector("form")?.noValidate).toBe(true);
+
+    await submitForm();
+    expect(alertText()).toBe(DEFAULT_SIGNUP_FORM_VIEWS.request.fields.invalidEmail);
+
+    setInput("#signup-email", "owner@example.com");
+    await submitForm();
+    expect(alertText()).toBe(DEFAULT_SIGNUP_FORM_VIEWS.request.fields.invalidSlug);
+
+    setInput("#signup-slug", "acme");
+    await submitForm();
+    expect(alertText()).toBe(DEFAULT_SIGNUP_FORM_VIEWS.request.fields.defaultLocaleRequired);
+    expect(calls).toEqual([]);
+    expect(container.querySelector("#signup-default-locale")).not.toBeNull();
   });
 
   it("sends email, slug and the chosen default locale through the requestSignup action", async () => {

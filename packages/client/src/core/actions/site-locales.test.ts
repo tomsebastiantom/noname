@@ -333,4 +333,26 @@ describe("site locale action handlers", () => {
     const declared = new Set(Object.keys(adminActionSchemas));
     expect(Object.keys(siteLocaleActions).filter((name) => !declared.has(name))).toEqual([]);
   });
+
+  it("declares defaultLocale on saveSiteLocales for initial sets and rejects a blank one", () => {
+    const params = adminActionSchemas.saveSiteLocales.params;
+    expect(params.safeParse({ locales: ["fr-CA"], missingLocalePolicy: "not_found" }).success).toBe(
+      true,
+    );
+    expect(
+      params.safeParse({
+        locales: ["fr-CA"],
+        defaultLocale: "fr-CA",
+        missingLocalePolicy: "not_found",
+      }).success,
+    ).toBe(true);
+    expect(
+      params.safeParse({
+        locales: ["fr-CA"],
+        defaultLocale: "",
+        missingLocalePolicy: "not_found",
+      }).success,
+    ).toBe(false);
+    expect(adminActionSchemas.saveSiteLocales.description).toContain("initial default");
+  });
 });

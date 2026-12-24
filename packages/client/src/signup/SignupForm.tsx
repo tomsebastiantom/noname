@@ -260,11 +260,20 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
     const trimmedEmail = email.trim();
     const trimmedSlug = slug.trim().toLowerCase();
     const selectedDefault = defaultLocale.trim();
+    // `noValidate` on the form: the browser must not block submit on native `required` before our own
+    // `role="alert"` copy can render, so each empty field maps to its own layout label here.
+    if (!trimmedEmail) {
+      setError(views.request.fields.invalidEmail);
+      return;
+    }
+    if (!trimmedSlug) {
+      setError(views.request.fields.invalidSlug);
+      return;
+    }
     if (!selectedDefault) {
       setError(views.request.fields.defaultLocaleRequired);
       return;
     }
-    if (!trimmedEmail || !trimmedSlug) return;
     setBusy(true);
     try {
       await executeRef.current({
@@ -363,7 +372,7 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
         ) : null}
 
         {phase === "request" ? (
-          <form className="space-y-4" onSubmit={onSubmit}>
+          <form className="space-y-4" onSubmit={onSubmit} noValidate>
             <div className="space-y-1">
               <label className="text-sm font-medium" htmlFor="signup-email">
                 {views.request.fields.email}

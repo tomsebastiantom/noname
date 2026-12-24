@@ -8,6 +8,7 @@ import {
   SITE_LOCALES,
   siteLocaleAutonym,
 } from "@noname/documents";
+import { siteLocalesLabels as defaultSiteLocalesLabels } from "@noname/layout-defaults";
 import { useId, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
@@ -104,6 +105,21 @@ function SiteLocalesFields({
   const activeMigrationTarget = targetOptions.includes(migrationTarget)
     ? migrationTarget
     : (targetOptions[0] ?? "");
+  // New initial-set/picker labels are optional on published panels that predate them: fall back to
+  // the shipped copy (same pattern as the platform console's optional labels) so an older
+  // `admin_site_locales` panel never renders an unlabeled select or a silent no-alert save.
+  const copy = {
+    addLocaleNoneAvailable:
+      labels.addLocaleNoneAvailable ?? defaultSiteLocalesLabels.addLocaleNoneAvailable,
+    unconfiguredTitle: labels.unconfiguredTitle ?? defaultSiteLocalesLabels.unconfiguredTitle,
+    unconfiguredHelp: labels.unconfiguredHelp ?? defaultSiteLocalesLabels.unconfiguredHelp,
+    initialDefaultLabel: labels.initialDefaultLabel ?? defaultSiteLocalesLabels.initialDefaultLabel,
+    initialDefaultPlaceholder:
+      labels.initialDefaultPlaceholder ?? defaultSiteLocalesLabels.initialDefaultPlaceholder,
+    initialDefaultRequired:
+      labels.initialDefaultRequired ?? defaultSiteLocalesLabels.initialDefaultRequired,
+    initialSaveLabel: labels.initialSaveLabel ?? defaultSiteLocalesLabels.initialSaveLabel,
+  };
   const dirty =
     JSON.stringify(draftLocales) !== JSON.stringify(loaded.locales) ||
     draftPolicy !== loaded.missingLocalePolicy ||
@@ -190,7 +206,7 @@ function SiteLocalesFields({
     clearPreviewState();
     if (unconfigured) {
       if (!initialDefault) {
-        setInitialDefaultError(labels.initialDefaultRequired);
+        setInitialDefaultError(copy.initialDefaultRequired);
         return;
       }
       setInitialDefaultError(null);
@@ -275,8 +291,8 @@ function SiteLocalesFields({
           {unconfigured ? (
             <Alert>
               <AlertDescription>
-                <p className="text-sm font-medium">{labels.unconfiguredTitle}</p>
-                <p className="text-xs text-muted-foreground">{labels.unconfiguredHelp}</p>
+                <p className="text-sm font-medium">{copy.unconfiguredTitle}</p>
+                <p className="text-xs text-muted-foreground">{copy.unconfiguredHelp}</p>
               </AlertDescription>
             </Alert>
           ) : null}
@@ -341,7 +357,7 @@ function SiteLocalesFields({
             </ul>
             {unconfigured ? (
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={`${idPrefix}-initial-default`}>{labels.initialDefaultLabel}</Label>
+                <Label htmlFor={`${idPrefix}-initial-default`}>{copy.initialDefaultLabel}</Label>
                 <select
                   id={`${idPrefix}-initial-default`}
                   className="h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -354,7 +370,7 @@ function SiteLocalesFields({
                   }
                   onChange={(event) => selectInitialDefault(event.target.value)}
                 >
-                  <option value="">{labels.initialDefaultPlaceholder}</option>
+                  <option value="">{copy.initialDefaultPlaceholder}</option>
                   {SITE_LOCALES.map((locale) => (
                     <option key={locale.tag} value={locale.tag}>
                       {locale.autonym}
@@ -405,7 +421,7 @@ function SiteLocalesFields({
                 </Button>
               </div>
               {availableToAdd.length === 0 ? (
-                <p className="text-xs text-muted-foreground">{labels.addLocaleNoneAvailable}</p>
+                <p className="text-xs text-muted-foreground">{copy.addLocaleNoneAvailable}</p>
               ) : null}
             </div>
           </section>
@@ -468,7 +484,7 @@ function SiteLocalesFields({
               {saveCatalog.pending
                 ? labels.savingLabel
                 : unconfigured
-                  ? labels.initialSaveLabel
+                  ? copy.initialSaveLabel
                   : labels.saveLabel}
             </Button>
           </div>

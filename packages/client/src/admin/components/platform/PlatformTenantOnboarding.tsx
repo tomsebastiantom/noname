@@ -1,6 +1,11 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import { PERMISSIONS } from "@noname/auth";
 import { SITE_LOCALES, siteLocaleAutonym } from "@noname/documents";
+import {
+  PLATFORM_TENANT_LANGUAGES_HREF_TEMPLATE,
+  PLATFORM_TENANT_LIST_PATH,
+  platformOnboardingLabels,
+} from "@noname/layout-defaults";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { useAdminSession } from "../../../auth/admin-access";
 import {
@@ -74,10 +79,41 @@ const STEP_LABELS: ReadonlyArray<{
   { key: "invite", label: "stepInviteLabel" },
 ];
 
+let submissionSequence = 0;
+
+/**
+ * A stable key for one submission attempt: retrying the same fields reuses it (an idempotent replay
+ * rather than a second tenant), while a new attempt/after a landed result gets a fresh unique key.
+ */
+function nextSubmissionKey(slug: string): string {
+  submissionSequence += 1;
+  return `onboarding:${slug}:${Date.now().toString(36)}:${submissionSequence}`;
+}
+
 /** Known provisioning steps get their layout label; an unknown future key still renders honestly. */
 function stepLabel(props: PlatformTenantOnboardingProps, key: string): string {
   const found = STEP_LABELS.find((entry) => entry.key === key);
   return found && typeof props[found.label] === "string" ? String(props[found.label]) : key;
+}
+
+/**
+ * Canonical step order (`directory, identity, eval_account, layouts, site_locale, invite`): a step
+ * absent from the record still renders as pending, and an unknown future step is appended after the
+ * known ones rather than dropped.
+ */
+function orderedSteps(
+  steps: PlatformOnboardingResult["steps"],
+): Array<{ name: string; status: string }> {
+  const knownKeys = new Set(STEP_LABELS.map((entry) => entry.key));
+  return [
+    ...STEP_LABELS.map((entry) => ({
+      name: entry.key,
+      status: steps[entry.key]?.status ?? "pending",
+    })),
+    ...Object.entries(steps)
+      .filter(([name]) => !knownKeys.has(name))
+      .map(([name, step]) => ({ name, status: step.status })),
+  ];
 }
 
 function errorText(props: PlatformTenantOnboardingProps, error: string | null): string | null {
@@ -125,8 +161,18 @@ export function PlatformTenantOnboarding({
   const [defaultLocale, setDefaultLocale] = useState("");
   const [inviteeEmail, setInviteeEmail] = useState("");
   const [validation, setValidation] = useState<string | null>(null);
+  const attemptRef = useRef<{ signature: string; key: string } | null>(null);
 
   const displayError = validation ?? errorText(props, errorState ?? null);
+  // Behavior paths are optional props with constants so an older/partial panel can never break the
+  // links (and a label pack never carries them).
+  const tenantListHref = props.tenantListHref ?? PLATFORM_TENANT_LIST_PATH;
+  const tenantLanguagesHrefTemplate =
+    props.tenantLanguagesHrefTemplate ?? PLATFORM_TENANT_LANGUAGES_HREF_TEMPLATE;
+  const tenantListLinkLabel =
+    props.tenantListLinkLabel ?? platformOnboardingLabels.tenantListLinkLabel;
+  const tenantLanguagesLinkLabel =
+    props.tenantLanguagesLinkLabel ?? platformOnboardingLabels.tenantLanguagesLinkLabel;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,12 +195,18 @@ export function PlatformTenantOnboarding({
       setValidation(props.firstAdminEmailSelfMessage);
       return;
     }
+    const signature = [trimmedSlug, selectedLocale, email.toLowerCase()].join("|");
+    const attempt =
+      attemptRef.current?.signature === signature
+        ? attemptRef.current
+        : { signature, key: nextSubmissionKey(trimmedSlug) };
+    attemptRef.current = attempt;
     await execute({
       action: "createPlatformTenant",
       params: {
         slug: trimmedSlug,
         defaultLocale: selectedLocale,
-        idempotencyKey: `onboarding:${trimmedSlug}:${Date.now()}`,
+        idempotencyKey: attempt.key,
         ...(email ? { inviteeEmail: email } : {}),
       },
     });
@@ -162,6 +214,8 @@ export function PlatformTenantOnboarding({
     const outcomeResult = storeRef.current.get(ADMIN_STATE.platformOnboarding.result);
     // Only clear the form when the create actually landed; a refusal keeps the inputs for a fix.
     if (!outcomeError && outcomeResult) {
+      // A landed result closes the attempt: the next submission gets a fresh key.
+      attemptRef.current = null;
       setSlug("");
       setDefaultLocale("");
       setInviteeEmail("");
@@ -183,7 +237,8 @@ export function PlatformTenantOnboarding({
         </p>
       ) : null}
 
-      <form className="max-w-2xl space-y-4" onSubmit={onSubmit}>
+      {/* noValidate: our per-field role="alert" copy must render instead of a native required bubble. */}
+      <form className="max-w-2xl space-y-4" onSubmit={onSubmit} noValidate>
         <div className="space-y-1">
           <label className="text-sm font-medium" htmlFor={`${idPrefix}-slug`}>
             {props.slugLabel}
@@ -284,6 +339,11 @@ export function PlatformTenantOnboarding({
             {props.resultTitle}
           </h2>
           <p className="text-xs text-muted-foreground">{props.resultDescription}</p>
+          {result.provisioningReadFailed ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              {props.provisioningReadFailedMessage}
+            </p>
+          ) : null}
           <dl className="grid gap-2 text-sm sm:grid-cols-2">
             <div>
               <dt className="text-xs text-muted-foreground">{props.resultSlugLabel}</dt>
@@ -307,9 +367,9 @@ export function PlatformTenantOnboarding({
           <div className="space-y-1">
             <h3 className="text-xs font-medium">{props.resultStepsLabel}</h3>
             <ul className="space-y-1 text-sm">
-              {Object.entries(result.steps).map(([name, step]) => (
-                <li key={name} className="flex items-center justify-between gap-2">
-                  <span>{stepLabel(props, name)}</span>
+              {orderedSteps(result.steps).map((step) => (
+                <li key={step.name} className="flex items-center justify-between gap-2">
+                  <span>{stepLabel(props, step.name)}</span>
                   <span className="text-muted-foreground">
                     {stepStatusText(props, step.status)}
                   </span>
@@ -338,14 +398,14 @@ export function PlatformTenantOnboarding({
           <div className="flex flex-wrap gap-3 text-sm">
             <a
               className="underline"
-              href={filled(props.tenantLanguagesHrefTemplate, {
+              href={filled(tenantLanguagesHrefTemplate, {
                 orgId: encodeURIComponent(result.orgId),
               })}
             >
-              {props.tenantLanguagesLinkLabel}
+              {tenantLanguagesLinkLabel}
             </a>
-            <a className="underline" href={props.tenantListHref}>
-              {props.tenantListLinkLabel}
+            <a className="underline" href={tenantListHref}>
+              {tenantListLinkLabel}
             </a>
           </div>
         </section>

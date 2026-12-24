@@ -42,10 +42,12 @@ const platformPanel = Object.values(adminPlatformSpec.elements ?? {}).find(
   (element) => element.type === "PlatformTenantsAdmin",
 );
 const LABELS = (platformPanel?.props ?? {}) as PlatformTenantsAdminProps;
-// A published panel seeded before the Languages disclosure/invite-result notice existed: both optional
-// labels are absent, so the component must use its fallbacks.
+// A published panel seeded before the onboarding link/Languages disclosure/invite-result notice existed:
+// all four props are absent, so the component must use its constants fallbacks.
 const {
   languagesLabel: _languagesLabel,
+  onboardingHref: _onboardingHref,
+  onboardingLinkLabel: _onboardingLinkLabel,
   inviteFailedNoticeTemplate: _inviteFailedNoticeTemplate,
   ...LEGACY_LABELS
 } = LABELS;
@@ -118,6 +120,11 @@ describe("PlatformTenantsAdmin", () => {
     expect(button).toBeDefined();
     expect(button?.getAttribute("aria-expanded")).toBe("false");
     expect(container.textContent).toContain("yogastore");
+    // The onboarding link falls back to the path/label constants on a panel that predates the props.
+    const onboardingLink = container.querySelector<HTMLAnchorElement>(
+      'a[href="/admin/platform/onboarding"]',
+    );
+    expect(onboardingLink?.textContent).toBe("Onboard a tenant");
   });
 
   it("replaces the inline create form with a link to onboarding and keeps release/backfill/refresh", async () => {
@@ -160,14 +167,20 @@ describe("PlatformTenantsAdmin", () => {
     expect(container.textContent).toContain("Français (Canada)");
   });
 
-  it("reports a failed per-row invite, falling back to the onboarding copy for older panels", async () => {
+  it("reports a failed per-row invite with the console sentence, and a console-specific fallback for older panels", async () => {
     seedRows();
     store.set(ADMIN_STATE.platform.notice, { kind: "inviteFailed", email: "owner@example.com" });
-    await renderAdmin(LEGACY_LABELS);
-
+    await renderAdmin();
     expect(container.textContent).toContain(
-      "Invite failed for owner@example.com. The tenant was still created.",
+      "Invite failed for owner@example.com. The tenant was not changed.",
     );
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await renderAdmin(LEGACY_LABELS);
+    // The console fallback is about an existing tenant — never the onboarding "still created" sentence.
+    expect(container.textContent).toContain("Invite failed for owner@example.com.");
+    expect(container.textContent).not.toContain("still created");
   });
 
   it("never creates a tenant inline (source guard for the single create path)", () => {
