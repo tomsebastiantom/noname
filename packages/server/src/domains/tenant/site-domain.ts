@@ -213,7 +213,6 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
     let saved = current;
     if (input.patch) {
       saved = await deps.settings.upsert(input.orgId, {
-        ...current,
         ...input.patch,
         slug,
       });
@@ -297,9 +296,11 @@ export function createSiteDomainService(deps: SiteDomainDeps): SiteDomainService
       if (previousSlug === next) return repair(input, current, next);
 
       // The write is the commit point, and it is also where reserved/duplicate slugs are refused.
+      // Only the slug and the caller's patch are written: echoing the whole read document here spread
+      // locale fields (`locales`/`defaultLocale`) back through an unrelated rename, letting a
+      // synthesized/absent default materialize in storage.
       const saved = await deps.settings.upsert(input.orgId, {
-        ...current,
-        ...input.patch,
+        ...(input.patch ?? {}),
         slug: next,
       });
 

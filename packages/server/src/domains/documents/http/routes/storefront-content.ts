@@ -1,4 +1,5 @@
 import { storefrontContentQuerySchema, storefrontContentRouteTable } from "@noname/contracts";
+import { canonicalLocaleTag, resolveConfiguredSiteLocales } from "@noname/documents";
 import { Hono } from "hono";
 import { requirePublicActor } from "../../../../kernel/auth/public-actor";
 import type {
@@ -16,7 +17,7 @@ import {
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { error, notFound, ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
-import { noteSwallowed } from "../../../../platform/swallowed";
+import type { PublicSiteReadiness } from "../../../tenant-registry/ports";
 import {
   assertTimestampIdCursorPosition,
   lazyDocumentsCursorCodec,
@@ -33,19 +34,11 @@ type StorefrontContentDeps = {
   contentTypes: ContentTypeDocumentService;
   storage: Pick<DocumentStorage, "findCollectionIdBySlug" | "listPublishedContent">;
   tenantSettings: TenantSettingsService;
+  /** The public readiness authority: a tenant with no explicit default / not ready serves nothing. */
+  readiness: PublicSiteReadiness;
   /** Test/deployment injection; production resolves the shared env codec lazily. */
   cursorCodec?: CursorCodec;
 };
-
-function canonicalLocale(value: string | undefined): string | null {
-  if (!value?.trim()) return null;
-  try {
-    return Intl.getCanonicalLocales(value.trim())[0] ?? null;
-  } catch (cause) {
-    noteSwallowed("documents.storefront-content", cause);
-    return null;
-  }
-}
 
 export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
   const routes = new Hono();
@@ -55,6 +48,10 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
     if (!orgId) return error(c, "Tenant context required", 401);
     const actor = await requirePublicActor(c, orgId, deps.tenantSettings);
     if (!actor) return error(c, "Valid publishable key required", 401);
+    // Public serving gate: the same readiness authority as the edge schema and the worker's public
+    // HTML. A not-ready tenant or one with no explicit default answers 404, never an implicit en-US.
+    const ready = await deps.readiness.status(actor.orgId);
+    if (!ready.ready) return notFound(c);
 
     const type = c.req.param("type");
     if (!CONTENT_TYPE_RE.test(type)) return error(c, "Invalid content type", 400);
@@ -76,12 +73,12 @@ export function createStorefrontContentRoutes(deps: StorefrontContentDeps) {
     }
 
     const settings = await deps.tenantSettings.get(actor.orgId);
-    const configuredLocales = (settings.locales ?? [])
-      .map((locale) => canonicalLocale(locale))
-      .filter((locale): locale is string => locale !== null);
-    const defaultLocale =
-      canonicalLocale(settings.defaultLocale) ?? configuredLocales[0] ?? "en-US";
-    const requestedLocale = canonicalLocale(parsedQuery.data.locale ?? undefined);
+    const configured = resolveConfiguredSiteLocales(settings);
+    const configuredLocales = configured.locales;
+    const defaultLocale = configured.defaultLocale;
+    // The readiness gate above proved an explicit default exists; no fallback is synthesised here.
+    if (!defaultLocale) return notFound(c);
+    const requestedLocale = canonicalLocaleTag(parsedQuery.data.locale);
     const locale =
       requestedLocale && configuredLocales.includes(requestedLocale)
         ? requestedLocale

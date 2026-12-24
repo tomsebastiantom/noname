@@ -4,7 +4,7 @@ import {
   agentPoliciesUpdateSchema,
   tenantSettingsRouteTable,
 } from "@noname/contracts";
-import { checkGeneralLocaleSettingsWrite, resolveSiteLocaleConfig } from "@noname/documents";
+import { checkGeneralLocaleSettingsWrite, resolveConfiguredSiteLocales } from "@noname/documents";
 import type { Hono } from "hono";
 import type { TenantAuthConfig } from "../../../../kernel/documents/ports";
 import { parseWire } from "../../../../kernel/http/parsed-response";
@@ -110,7 +110,9 @@ export function registerTenantSettingsRoutes(routes: Hono, deps: DocumentsRouteD
       incomingAgentPolicies = parsed.data;
     }
     const current = await (tenantSettings.getFresh ?? tenantSettings.get)(orgId);
-    const currentLocales = resolveSiteLocaleConfig(current);
+    // The configured view: an unset default stays `null` so a general settings write can never
+    // "change" or initialize it (locales/default are owned by the locale endpoints).
+    const currentLocales = resolveConfiguredSiteLocales(current);
     const localeCheck = checkGeneralLocaleSettingsWrite(currentLocales, {
       locales: body.locales,
       defaultLocale: body.defaultLocale,

@@ -420,8 +420,8 @@ export function createIdentityService(
         orgId,
         {
           // No slug: the site-domain service is its only writer (a stale copy here would revert a rename).
-          locales: settings.locales,
-          defaultLocale: settings.defaultLocale,
+          // No locales/defaultLocale: the locale service owns them, and a stale read here would echo a
+          // synthesized/absent default into storage. The store preserves omitted locale fields.
           seo: settings.seo,
           integrations: settings.integrations,
           auth: next,

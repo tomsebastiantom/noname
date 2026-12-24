@@ -199,6 +199,27 @@ describe("tenant locale settings boundary", () => {
     expect(tenantSettings.upsert).not.toHaveBeenCalled();
   });
 
+  it("refuses setting a default through general settings on an unconfigured tenant", async () => {
+    const tenantSettings = settings({ locales: [], defaultLocale: null });
+
+    const response = await put(app(tenantSettings), { defaultLocale: "en-US" });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "default_locale_requires_migration" });
+    expect(tenantSettings.upsert).not.toHaveBeenCalled();
+  });
+
+  it("reads an unconfigured tenant as defaultLocale null and locales [] (no synthesized en-US)", async () => {
+    const tenantSettings = settings({ locales: [], defaultLocale: null });
+
+    const response = await app(tenantSettings).request("/tenant_settings/default");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: { locales: [], defaultLocale: null },
+    });
+  });
+
   it("stores the missing-locale policy without echoing the locale registry", async () => {
     const tenantSettings = settings();
 

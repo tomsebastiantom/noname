@@ -11,6 +11,8 @@ function memoryStore(): ProvisioningStore & { rows: Map<string, ProvisioningReco
       if (existing) return existing;
       const record: ProvisioningRecord = {
         orgId: input.orgId,
+        slug: input.slug,
+        defaultLocale: input.defaultLocale ?? null,
         idempotencyKey: input.idempotencyKey,
         state: "pending",
         steps: { directory: { status: "pending" } },
@@ -62,9 +64,18 @@ function memoryStore(): ProvisioningStore & { rows: Map<string, ProvisioningReco
 const input = {
   orgId: "org-new",
   slug: "acme",
+  defaultLocale: "en-US",
   idempotencyKey: "acme:org-new",
   requestedBy: "provisioner-1",
 };
+
+/** A working site-locale initializer for runs that should reach ready. */
+function localeInitializer(defaultLocale: string | null = "en-US") {
+  return vi.fn(async (_orgId: string, requested: string | null) => ({
+    defaultLocale: requested ?? defaultLocale,
+    initialized: requested !== null,
+  }));
+}
 
 describe("tenant provisioning", () => {
   it("is idempotent: the same tenant or key returns the existing record", async () => {
@@ -103,7 +114,16 @@ describe("tenant provisioning", () => {
         calls.push(provisioningState);
       }),
     };
-    const service = createTenantProvisioningService(store, directory);
+    const initializer = localeInitializer();
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      initializer,
+    );
 
     await store.create(input);
     const done = await service.run("org-new");
@@ -111,6 +131,11 @@ describe("tenant provisioning", () => {
     expect(calls).toEqual(["in_progress", "ready"]);
     expect(done.state).toBe("ready");
     expect(done.steps.directory?.status).toBe("done");
+    expect(done.steps.site_locale).toMatchObject({
+      status: "done",
+      detail: { defaultLocale: "en-US", initialized: true },
+    });
+    expect(initializer).toHaveBeenCalledWith("org-new", "en-US");
     expect(done.finishedAt).toBeInstanceOf(Date);
   });
 
@@ -150,6 +175,7 @@ describe("tenant provisioning", () => {
       undefined,
       undefined,
       ensureLayouts,
+      localeInitializer(),
     );
 
     await store.create(input);
@@ -159,6 +185,7 @@ describe("tenant provisioning", () => {
     expect(done.steps.layouts).toMatchObject({ status: "done" });
     expect(done.steps.layouts?.detail).toMatchObject({ created: ["home"], missing: [] });
     expect(ensureLayouts).toHaveBeenCalledWith("org-new");
+    expect(done.steps.site_locale).toMatchObject({ status: "done" });
   });
 
   it("fails the run when a required tenant layout is missing", async () => {
@@ -192,13 +219,22 @@ describe("tenant provisioning", () => {
   it("marks the layouts step unknown when no materializer is configured, and still finishes", async () => {
     const store = memoryStore();
     const directory = { upsert: vi.fn(async () => {}) };
-    const service = createTenantProvisioningService(store, directory);
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      localeInitializer(),
+    );
 
     await store.create(input);
     const done = await service.run("org-new");
 
     expect(done.state).toBe("ready");
     expect(done.steps.layouts?.status).toBe("unknown");
+    expect(done.steps.site_locale?.status).toBe("done");
   });
 });
 
@@ -241,6 +277,7 @@ describe("provisioning step writes never erase a key they did not name (G3)", ()
       undefined,
       undefined,
       ensureLayouts,
+      localeInitializer(),
     );
 
     await store.create(input);
@@ -249,6 +286,7 @@ describe("provisioning step writes never erase a key they did not name (G3)", ()
     expect(done.state).toBe("ready");
     expect(done.steps.directory?.status).toBe("done");
     expect(done.steps.layouts?.status).toBe("done");
+    expect(done.steps.site_locale?.status).toBe("done");
     // Written by the invite, never named by the run: the terminal write must leave it exactly as it was.
     expect(done.steps.invite).toEqual({ status: "done", at: inviteAt });
   });
@@ -318,7 +356,15 @@ describe("provisioning identity steps (SRV-ID-08)", () => {
       }),
       ensureEvalAccount: vi.fn(async () => ({ ok: true })),
     };
-    const service = createTenantProvisioningService(store, directory, provisioner as never);
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      provisioner as never,
+      undefined,
+      undefined,
+      undefined,
+      localeInitializer(),
+    );
 
     await store.create(input);
     const done = await service.run("org-new");
@@ -366,5 +412,205 @@ describe("provisioning identity steps (SRV-ID-08)", () => {
 
     // Retiring a pre-existing tenant because a later step failed would be worse than the failure.
     expect(provisioner.retireOrg).not.toHaveBeenCalled();
+  });
+});
+
+describe("explicit site default in provisioning", () => {
+  it("validates defaultLocale before ensuring an org (no orphan IdP org on a bad locale)", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const ensureOrg = vi.fn(async () => ({ orgId: "org-created", created: true }));
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      { ensureOrg } as never,
+      undefined,
+      undefined,
+      undefined,
+      localeInitializer(),
+    );
+
+    await expect(
+      service.start({
+        slug: "acme",
+        defaultLocale: "sv-SE",
+        idempotencyKey: "acme:bad-locale",
+        requestedBy: "operator-1",
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", details: { field: "defaultLocale" } });
+    expect(ensureOrg).not.toHaveBeenCalled();
+    expect(store.rows.size).toBe(0);
+  });
+
+  it("writes the site default after layouts and before the directory becomes ready", async () => {
+    const store = memoryStore();
+    const order: string[] = [];
+    const directory = {
+      upsert: vi.fn(async ({ provisioningState }: { provisioningState: string }) => {
+        order.push(`directory:${provisioningState}`);
+      }),
+    };
+    const ensureLayouts = vi.fn(async () => {
+      order.push("layouts");
+      return { created: ["home"], present: [], conflicts: [], missing: [], productDocs: [] };
+    });
+    const initializer = vi.fn(async (_orgId: string, defaultLocale: string | null) => {
+      order.push(`site_locale:${defaultLocale}`);
+      return { defaultLocale: defaultLocale ?? "en-US", initialized: true };
+    });
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      ensureLayouts,
+      initializer,
+    );
+
+    await store.create({ ...input, defaultLocale: "fr-CA" });
+    const done = await service.run("org-new");
+
+    expect(order).toEqual([
+      "directory:in_progress",
+      "layouts",
+      "site_locale:fr-CA",
+      "directory:ready",
+    ]);
+    expect(done.state).toBe("ready");
+    expect(done.steps.site_locale).toMatchObject({
+      status: "done",
+      detail: { defaultLocale: "fr-CA", initialized: true },
+    });
+  });
+
+  it("fails the run when locale initialization fails, leaves the directory not ready, and retries idempotently", async () => {
+    const store = memoryStore();
+    const directory = {
+      upsert: vi.fn(async () => {}),
+      list: vi.fn(async () => []),
+      setStatus: vi.fn(async () => {}),
+    };
+    let attempts = 0;
+    const initializer = vi.fn(async (_orgId: string, defaultLocale: string | null) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("settings store unavailable");
+      return { defaultLocale: defaultLocale ?? "en-US", initialized: attempts === 2 };
+    });
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      async () => ({ created: ["home"], present: [], conflicts: [], missing: [], productDocs: [] }),
+      initializer,
+    );
+
+    await store.create(input);
+    await expect(service.run("org-new")).rejects.toThrow("settings store unavailable");
+
+    const failed = await store.get("org-new");
+    expect(failed?.state).toBe("failed");
+    expect(failed?.steps.site_locale).toMatchObject({
+      status: "failed",
+      error: "settings store unavailable",
+    });
+    // The directory never reached `ready`: the public gate cannot serve a default-less tenant.
+    expect(directory.upsert.mock.calls.map(([arg]) => arg.provisioningState)).toEqual([
+      "in_progress",
+    ]);
+
+    // A retry re-runs the step; initialization is idempotent and the directory only flips ready after it.
+    const done = await service.run("org-new");
+    expect(done.state).toBe("ready");
+    expect(done.steps.site_locale?.status).toBe("done");
+    expect(directory.upsert.mock.calls.map(([arg]) => arg.provisioningState)).toEqual([
+      "in_progress",
+      "in_progress",
+      "ready",
+    ]);
+  });
+
+  it("fails closed for a legacy record with no stored default unless an explicit default already exists", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const initializer = vi.fn(async (_orgId: string, defaultLocale: string | null) => {
+      if (defaultLocale === null) {
+        throw new Error("no stored site default and none configured");
+      }
+      return { defaultLocale, initialized: true };
+    });
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      undefined,
+      undefined,
+      undefined,
+      async () => ({ created: ["home"], present: [], conflicts: [], missing: [], productDocs: [] }),
+      initializer,
+    );
+
+    await store.create({ ...input, defaultLocale: undefined });
+    await expect(service.run("org-new")).rejects.toThrow("no stored site default");
+    const row = await store.get("org-new");
+    expect(row?.state).toBe("failed");
+    expect(row?.steps.site_locale?.status).toBe("failed");
+  });
+});
+
+describe("first-admin invite", () => {
+  it("records the invited user in the step and merges it without losing other steps", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const provisioner = {
+      ensureHumanAdmin: vi.fn(async () => ({ userId: "owner-1" })),
+    };
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      provisioner as never,
+      undefined,
+      undefined,
+      undefined,
+      localeInitializer(),
+    );
+
+    await store.create(input);
+    await store.mergeStep("org-new", "directory", { status: "done" });
+    const after = await service.invite("org-new", "owner@example.test");
+
+    expect(provisioner.ensureHumanAdmin).toHaveBeenCalledWith({
+      orgId: "org-new",
+      email: "owner@example.test",
+    });
+    expect(after.steps.invite).toMatchObject({
+      status: "done",
+      detail: { userId: "owner-1", email: "owner@example.test" },
+    });
+    expect(after.steps.directory?.status).toBe("done");
+  });
+
+  it("records a failed invite and rethrows, leaving the tenant record in place", async () => {
+    const store = memoryStore();
+    const directory = { upsert: vi.fn(async () => {}) };
+    const provisioner = {
+      ensureHumanAdmin: vi.fn(async () => {
+        throw new Error("IdP user create failed");
+      }),
+    };
+    const service = createTenantProvisioningService(store, directory, provisioner as never);
+
+    await store.create(input);
+    await expect(service.invite("org-new", "owner@example.test")).rejects.toThrow(
+      "IdP user create failed",
+    );
+    const row = await store.get("org-new");
+    expect(row).not.toBeNull();
+    expect(row?.steps.invite).toMatchObject({
+      status: "failed",
+      error: "IdP user create failed",
+    });
+    expect(row?.lastError).toContain("IdP user create failed");
   });
 });

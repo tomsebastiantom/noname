@@ -167,6 +167,37 @@ describe("tenant settings merge (single slug writer)", () => {
     expect(merged.auth).toMatchObject({ providers: [], allowPassword: true });
   });
 
+  it("never invents locales or a default on an unrelated first insert or write", () => {
+    // The old merge filled `locales: ["en-US"]` / `defaultLocale: "en-US"` whenever they were omitted,
+    // so any unrelated writer (branding, auth, integrations) materialized an implicit English default.
+    const first = mergeTenantSettingsData({}, { branding: { displayName: "New" } });
+    expect(first.locales).toBeUndefined();
+    expect(first.defaultLocale).toBeUndefined();
+
+    const untouched = mergeTenantSettingsData(
+      {},
+      write({ locales: undefined, defaultLocale: undefined }),
+    );
+    expect(untouched.locales).toBeUndefined();
+    expect(untouched.defaultLocale).toBeUndefined();
+
+    // Stored values are still preserved when a writer omits them.
+    const preserved = mergeTenantSettingsData(
+      { locales: ["en-US", "fr-CA"], defaultLocale: "fr-CA" },
+      { branding: { displayName: "New" } },
+    );
+    expect(preserved.locales).toEqual(["en-US", "fr-CA"]);
+    expect(preserved.defaultLocale).toBe("fr-CA");
+
+    // An explicit stored null stays null (the tenant is unconfigured, not silently English).
+    const nullDefault = mergeTenantSettingsData(
+      { locales: [], defaultLocale: null },
+      { branding: { displayName: "New" } },
+    );
+    expect(nullDefault.locales).toEqual([]);
+    expect(nullDefault.defaultLocale).toBeNull();
+  });
+
   it("ignores a stored legacy integrations.llm block (LLM settings live in the llm domain)", () => {
     const stored = {
       integrations: {

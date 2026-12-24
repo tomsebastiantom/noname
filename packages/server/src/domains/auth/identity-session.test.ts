@@ -292,4 +292,39 @@ describe("lifecycle identity methods", () => {
 
     expect(updateUserDisplayName).toHaveBeenCalledWith("org-1", "user-1", "Ada Lovelace");
   });
+
+  it("updateConfig writes auth without echoing locale fields (never materializes a default)", async () => {
+    const upsert = vi.fn(async (_orgId: string, patch: Record<string, unknown>) => patch);
+    const identity = createIdentityService({
+      tenantSettings: {
+        get: vi.fn(async () => ({
+          id: "ts-1",
+          orgId: "org-1",
+          slug: "yogastore",
+          locales: [],
+          defaultLocale: null,
+          seo: {},
+          integrations: {},
+          auth: {},
+        })),
+        upsert,
+        resolveStoreSlug: vi.fn(),
+      } as never,
+      assets: {} as never,
+      content: { findByType: vi.fn(async () => []) },
+      avatarPointers: avatarPointers(),
+      avatarStorage: avatarStorage(),
+    });
+
+    await identity.updateConfig("org-1", { allowPassword: true });
+
+    expect(upsert).toHaveBeenCalledTimes(1);
+    const written = upsert.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(written).toHaveProperty("auth");
+    // Locale fields are owned by the locale service; the store preserves omitted fields, so an
+    // unrelated auth write cannot persist a synthesized/absent default.
+    expect(written).not.toHaveProperty("locales");
+    expect(written).not.toHaveProperty("defaultLocale");
+    expect(written).not.toHaveProperty("slug");
+  });
 });

@@ -1,12 +1,12 @@
 import {
   applyRichTextEmbedResolution,
   collectRichTextEmbedIds,
+  DEFAULT_CONTENT_LOCALE,
   isRichTextDocument,
   type RichTextDocument,
 } from "@noname/documents";
 import type { AssetDTO, RefsReader, TenantSettingsStore } from "../../../kernel/documents/ports";
 import { resolveDocumentRefs } from "../../../kernel/documents/refs/resolve";
-import { DEFAULT_DEFAULT_LOCALE } from "../tenant/locale-defaults";
 import { type SettingsReader, storageSettingsReader } from "./settings-reader";
 
 type GetAsset = (orgId: string, documentId: string) => Promise<AssetDTO | null>;
@@ -26,7 +26,9 @@ export async function resolveRichTextFieldValue(
   if (ids.size === 0) return value;
 
   const ts = await readSettings(orgId);
-  const defaultLocale = ts?.defaultLocale ?? DEFAULT_DEFAULT_LOCALE;
+  // No implicit en-US: without a configured default, resolve embeds against the requested locale;
+  // the product content locale is only an admin/authoring last resort (`DEFAULT_CONTENT_LOCALE`).
+  const defaultLocale = ts?.defaultLocale ?? locale?.trim() ?? DEFAULT_CONTENT_LOCALE;
   const resolved = await resolveDocumentRefs(
     storage,
     orgId,

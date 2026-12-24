@@ -1,7 +1,9 @@
+import { canonicalSiteLocale } from "@noname/documents";
 import {
   ConflictError,
   NotFoundError,
   ServiceUnavailableError,
+  ValidationError,
 } from "../../../kernel/errors/domain-error";
 import type {
   CreateProvisioningInput,
@@ -61,6 +63,24 @@ export type LayoutDefaultsResult = {
   productDocs: string[];
 };
 
+/** What the `site_locale` step wrote or found: the default and whether this run initialized it. */
+export type SiteLocaleInitialization = {
+  defaultLocale: string;
+  /** True when this call wrote the initial default; false when an explicit default already existed. */
+  initialized: boolean;
+};
+
+/**
+ * Ensures the tenant has an explicit site default before it becomes ready.
+ *
+ * Receives `null` for a legacy/backfilled record with no stored default: the implementation succeeds
+ * only when an explicit default already exists in tenant settings, otherwise it fails the run.
+ */
+export type SiteLocaleInitializerPort = (
+  orgId: string,
+  defaultLocale: string | null,
+) => Promise<SiteLocaleInitialization>;
+
 const now = () => new Date().toISOString();
 
 /**
@@ -106,6 +126,11 @@ export function createTenantProvisioningService(
    * recorded as `unknown` — the same honest treatment `eval_account` gets for rows written before this step.
    */
   ensureLayouts?: (orgId: string) => Promise<LayoutDefaultsResult>,
+  /**
+   * Writes the explicit site default before the directory becomes `ready`. Required for a run to
+   * reach ready: a new tenant must never become servable without an explicit default.
+   */
+  initializeSiteLocale?: SiteLocaleInitializerPort,
 ): ProvisioningService {
   /**
    * Write step keys into the record without touching the ones this call does not name.
@@ -137,6 +162,15 @@ export function createTenantProvisioningService(
 
   return {
     async start(input: CreateProvisioningInput) {
+      // Validate the site default before ensuring the org: an invalid choice must never create an
+      // orphan IdP org (or a record) that a retry would then have to explain.
+      const defaultLocale = canonicalSiteLocale(input.defaultLocale);
+      if (!defaultLocale) {
+        throw new ValidationError(
+          "defaultLocale",
+          "a supported site default language is required to create a tenant",
+        );
+      }
       // A tenant id only exists once the IdP has one: when the caller supplies a slug, the org comes first.
       let resolvedOrgId = input.orgId?.trim();
       if (!resolvedOrgId) {
@@ -146,7 +180,7 @@ export function createTenantProvisioningService(
           );
         resolvedOrgId = (await provisioner.ensureOrg(input.slug)).orgId;
       }
-      const request: CreateProvisioningInput = { ...input, orgId: resolvedOrgId };
+      const request: CreateProvisioningInput = { ...input, orgId: resolvedOrgId, defaultLocale };
       const existing =
         (await store.findByIdempotencyKey(input.idempotencyKey)) ??
         (await store.get(resolvedOrgId));
@@ -232,6 +266,7 @@ export function createTenantProvisioningService(
         await store.mergeSteps(tenant.orgId, {
           directory: { status: "done", at: now() },
           eval_account: { status: "unknown" },
+          site_locale: { status: "unknown" },
         });
         await store.update(tenant.orgId, {
           state: "ready",
@@ -249,18 +284,31 @@ export function createTenantProvisioningService(
         );
       const record = await store.get(orgId);
       if (!record) throw new NotFoundError("Tenant provisioning", orgId);
-      const user = await provisioner.ensureHumanAdmin({ orgId, email });
-      if (recordCredential) {
-        await recordCredential({
-          orgId,
-          accountId: user.userId,
-          accountName: email,
-          roleKey: "ORG_OWNER",
+      try {
+        const user = await provisioner.ensureHumanAdmin({ orgId, email });
+        if (recordCredential) {
+          await recordCredential({
+            orgId,
+            accountId: user.userId,
+            accountName: email,
+            roleKey: "ORG_OWNER",
+          });
+        }
+        // Merged, not re-written: the invite is a second writer to `steps` (the queue's run is the first), and
+        // writing back the snapshot this method read would erase whatever the run recorded in the meantime.
+        return store.mergeStep(orgId, "invite", {
+          status: "done",
+          at: now(),
+          detail: { userId: user.userId, email },
         });
+      } catch (cause) {
+        // Record the failure for the console/signup retry path, then rethrow so the caller knows the
+        // invite did not complete. The tenant itself is never rolled back for an invite failure.
+        const message = describeError(cause);
+        await store.mergeStep(orgId, "invite", { status: "failed", error: message, at: now() });
+        await store.update(orgId, { lastError: message });
+        throw cause;
       }
-      // Merged, not re-written: the invite is a second writer to `steps` (the queue's run is the first), and
-      // writing back the snapshot this method read would erase whatever the run recorded in the meantime.
-      return store.mergeStep(orgId, "invite", { status: "done", at: now() });
     },
 
     run: (orgId) => runWithCompensation(orgId),
@@ -420,6 +468,37 @@ export function createTenantProvisioningService(
       }
     } else {
       await mergeSteps(record, { layouts: { status: "unknown" } });
+    }
+
+    // Step: explicit site default --------------------------------------------
+    // Before the directory/record become ready: a tenant is served only with an explicit default,
+    // and an implicit `en-US` is never synthesized. A legacy record with no stored default succeeds
+    // only when an explicit one is already configured; otherwise the run fails closed.
+    try {
+      if (!initializeSiteLocale) {
+        throw new ServiceUnavailableError(
+          "no site locale initializer configured; cannot make a tenant ready without an explicit default",
+        );
+      }
+      const initialized = await initializeSiteLocale(orgId, record.defaultLocale);
+      await mergeSteps(record, {
+        site_locale: {
+          status: "done",
+          at: now(),
+          detail: {
+            defaultLocale: initialized.defaultLocale,
+            initialized: initialized.initialized,
+          },
+        },
+      });
+    } catch (cause) {
+      const message = describeError(cause);
+      await failRun(
+        record,
+        { site_locale: { status: "failed", error: message, at: now() } },
+        message,
+      );
+      throw cause;
     }
 
     // Step: done ------------------------------------------------------------

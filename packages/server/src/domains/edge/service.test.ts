@@ -14,6 +14,7 @@ import type {
   AudienceMembershipService,
 } from "../audiences/ports";
 import type { FlagService } from "../flags/ports";
+import type { PublicSiteReadiness } from "../tenant-registry/ports";
 import { createEdgeService } from "./service";
 
 const sessionId = "7f9ecf82-e3be-4fca-a3e7-4ccae491a530";
@@ -60,10 +61,15 @@ const dimensions = {
   variantId: "summer-sale",
 };
 
+const readyReadiness: PublicSiteReadiness = {
+  status: vi.fn(async () => ({ ready: true as const })),
+};
+
 function createService(
   analyticsOverride?: Partial<AnalyticsService>,
   layoutContentRef: string | null = null,
   resolution?: RouteResolution,
+  readiness: PublicSiteReadiness = readyReadiness,
 ) {
   const resolvedVariants: string[] = [];
   const resolvedOptions: Array<{ environment?: string } | undefined> = [];
@@ -131,7 +137,16 @@ function createService(
   } as unknown as AnalyticsService;
 
   return {
-    service: createEdgeService(layout, content, tenantSettings, audiences, flags, analytics, pages),
+    service: createEdgeService(
+      layout,
+      content,
+      tenantSettings,
+      audiences,
+      flags,
+      analytics,
+      pages,
+      readiness,
+    ),
     audiences,
     flags,
     analytics,
@@ -601,9 +616,19 @@ function createProjectionService(input: {
     ingestServerEvent: vi.fn(async () => undefined),
   } as unknown as AnalyticsService;
 
-  return createEdgeService(layout, content, tenantSettings, audiences, flags, analytics, pages, {
-    enabledNames: async () => ["commerce"],
-  });
+  return createEdgeService(
+    layout,
+    content,
+    tenantSettings,
+    audiences,
+    flags,
+    analytics,
+    pages,
+    readyReadiness,
+    {
+      enabledNames: async () => ["commerce"],
+    },
+  );
 }
 
 const ADMIN_SHELL = {
@@ -781,5 +806,97 @@ describe("edge projects the shell account nav through the route table", () => {
       result.shell as { elements: Record<string, { props: Record<string, unknown> }> }
     ).elements.shell.props;
     expect(shellProps.accountItems).toBeUndefined();
+  });
+});
+
+describe("public readiness gate", () => {
+  const notReady = (
+    reason: "missing" | "inactive" | "excluded" | "not_ready" | "no_default" = "not_ready",
+  ) => ({
+    status: vi.fn(async () => ({ ready: false as const, reason })),
+  });
+
+  it("answers 404 for a public storefront URL when the tenant is not ready", async () => {
+    const readiness = notReady("not_ready");
+    const { service } = createService(undefined, "content-1", undefined, readiness);
+
+    await expect(service.getSchema("org-1", { url: "/products/sku-1" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      httpStatus: 404,
+    });
+    expect(readiness.status).toHaveBeenCalledWith("org-1");
+  });
+
+  it("answers 404 for a public page when no explicit default is configured", async () => {
+    const readiness = notReady("no_default");
+    const { service } = createService(undefined, null, undefined, readiness);
+    // A template render with no URL is still a public storefront page when the template is `home`.
+    await expect(service.getSchema("org-1", { template: "home" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      httpStatus: 404,
+    });
+  });
+
+  it("keeps login, signup, no_access and account templates reachable while not ready", async () => {
+    const readiness = notReady("not_ready");
+    const { service } = createService(undefined, null, undefined, readiness);
+    for (const template of [
+      "login",
+      "signup",
+      "no_access",
+      "account_security",
+      "account_notifications",
+      "account_communication_preferences",
+    ]) {
+      await expect(service.getSchema("org-1", { template })).resolves.toBeTruthy();
+    }
+    expect(readiness.status).not.toHaveBeenCalled();
+  });
+
+  it("exempts editor, preview and reserved auth/account URL namespaces", async () => {
+    const readiness = notReady("not_ready");
+    const { service } = createService(undefined, null, undefined, readiness);
+    await expect(
+      service.getSchema("org-1", { url: "/products/sku-1", edit: true }),
+    ).resolves.toBeTruthy();
+    await expect(
+      service.getSchema("org-1", { url: "/products/sku-1", previewEnvironment: "preview" }),
+    ).resolves.toBeTruthy();
+    await expect(service.getSchema("org-1", { url: "/login" })).resolves.toBeTruthy();
+    await expect(service.getSchema("org-1", { url: "/account/security" })).resolves.toBeTruthy();
+    await expect(service.getSchema("org-1", { url: "/admin" })).resolves.toBeTruthy();
+    expect(readiness.status).not.toHaveBeenCalled();
+  });
+
+  it("exempts the platform org from the public gate", async () => {
+    const previous = process.env.PLATFORM_ORG_ID;
+    process.env.PLATFORM_ORG_ID = "platform-org";
+    try {
+      const readiness = notReady("not_ready");
+      const { service } = createService(undefined, null, undefined, readiness);
+      await expect(service.getSchema("platform-org", { url: "/" })).resolves.toBeTruthy();
+      expect(readiness.status).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.PLATFORM_ORG_ID;
+      else process.env.PLATFORM_ORG_ID = previous;
+    }
+  });
+
+  it("serves a ready tenant with a non-English default unprefixed in that locale", async () => {
+    const { service } = createService(undefined, null, {
+      kind: "route",
+      route: {
+        routeId: "route-fr",
+        path: "/",
+        layoutRef: "home",
+        contentRef: null,
+        locale: "fr-CA",
+      },
+      locale: "fr-CA",
+      path: "/",
+      canonicalUrl: "/",
+    });
+    const result = await service.getSchema("org-1", { url: "/" });
+    expect(result.requestContext.locale).toBe("fr-CA");
   });
 });

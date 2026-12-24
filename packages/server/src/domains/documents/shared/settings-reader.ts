@@ -7,9 +7,9 @@ import type { TenantSettingsStore } from "../../../kernel/documents/ports";
  * tests and for code that genuinely has only a storage handle.
  */
 export type SettingsReader = (orgId: string) => Promise<{
-  locales?: string[];
-  defaultLocale?: string;
-  missingLocalePolicy?: MissingLocalePolicy;
+  locales?: string[] | null;
+  defaultLocale?: string | null;
+  missingLocalePolicy?: MissingLocalePolicy | null;
 } | null>;
 
 export const storageSettingsReader =

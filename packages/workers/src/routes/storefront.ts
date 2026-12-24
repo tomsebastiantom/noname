@@ -22,6 +22,26 @@ const INDEX_HTML_KEY = "_assets/index.html";
 const SCHEMA_TIMEOUT_MS = 4_000;
 const BOT_SCHEMA_CACHE_TTL = 300;
 
+/**
+ * Namespaces that are not tenant public storefront content and therefore stay reachable while a
+ * tenant is not publicly ready: authentication, signup (platform surface), the account pages and
+ * the embedded form endpoint. `/api` and `/_assets` are handled before this point.
+ */
+const READINESS_EXEMPT_PREFIXES = [
+  "/login",
+  "/signup",
+  "/auth",
+  "/admin",
+  "/account",
+  "/f",
+] as const;
+
+function isReadinessExemptPath(pathname: string): boolean {
+  return READINESS_EXEMPT_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
 type StorefrontSchema =
   | { kind: "ok"; payload: EdgeSchemaResponse }
   | { kind: "missing" }
@@ -33,6 +53,11 @@ async function fetchStorefrontSchema(
   siteId: string,
   pathname: string,
 ): Promise<StorefrontSchema> {
+  // Readiness note: this bot schema cache has a bounded `BOT_SCHEMA_CACHE_TTL` (5 min). A completed
+  // schema is cached only after the origin's edge gate let it through; a 404 is never cached, so a
+  // tenant that becomes ready is served on the next bot request. A tenant that turns not-ready can
+  // have a cached schema served for at most that TTL; the human path re-checks readiness per request
+  // (and a positive slug resolution is also bounded by `SLUG_CACHE_TTL`).
   // Hashed, normalized key: no request text in the key space (WRK-03).
   const cacheKey = await botSchemaCacheKey(siteId, pathname);
   try {
@@ -165,6 +190,23 @@ export function createStorefrontRoutes() {
     }
 
     const userAgent = c.req.header("User-Agent");
+
+    // Public HTML readiness gate: a tenant that is not ready (or has no explicit site default) answers
+    // a real 404 for humans and crawlers instead of serving the SPA shell. The exempt namespaces stay
+    // reachable so login, admin, account and the form embed keep working. `resolveSite` never caches
+    // a non-servable answer, so a tenant that becomes ready is served on the next request.
+    if (!isReadinessExemptPath(pathname)) {
+      const resolution = await resolveSite(c.env, siteId);
+      if (resolution.kind === "unavailable") {
+        return upstreamUnavailableResponse(
+          resolution.failure,
+          "Storefront temporarily unavailable",
+        );
+      }
+      if (resolution.kind === "missing" || !resolution.servable) {
+        return c.text("No storefront at this address", 404);
+      }
+    }
 
     // F4 D7: a published redirect answers before the storefront/schema fallback, so an old path never resolves to a
     // page that happens to share it. Bot and human both get the 301/308 — a crawler is exactly who needs it — and a

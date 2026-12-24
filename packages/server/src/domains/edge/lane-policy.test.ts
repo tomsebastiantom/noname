@@ -100,7 +100,9 @@ function createService(opts: {
     ingestServerEvent: vi.fn(async () => undefined),
   } as unknown as AnalyticsService;
 
-  return createEdgeService(layout, content, tenantSettings, audiences, flags, analytics, pages);
+  return createEdgeService(layout, content, tenantSettings, audiences, flags, analytics, pages, {
+    status: vi.fn(async () => ({ ready: true as const })),
+  });
 }
 
 describe("branding is a visitor overlay, not authored content", () => {

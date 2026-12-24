@@ -9,17 +9,22 @@ import type {
 } from "@noname/contracts";
 import {
   canonicalLocaleTag,
+  canonicalSiteLocale,
+  isSupportedSiteLocale,
   localePrefixOwner,
   localeUrlPrefix,
   localizedRouteUrl,
   MISSING_LOCALE_POLICIES,
+  type MissingLocalePolicy,
   normalizeLocalizedPath,
   parseLocaleList,
   pathConflictsWithLocalePrefix,
-  resolveSiteLocaleConfig,
+  resolveConfiguredSiteLocales,
+  type SiteLocaleConfig,
 } from "@noname/documents";
 import type {
   RouteDocumentStore,
+  SiteLocaleInitializeInput,
   SiteLocaleSettingsService,
   TenantSettingsService,
 } from "../../../kernel/documents/ports";
@@ -42,7 +47,7 @@ function isLivePublicCandidate(row: RouteRow): boolean {
   return row.status !== "archived" && row.environment === "live";
 }
 
-/** Describe every normalization the read-side total function had to perform on a stored row. */
+/** Describe every normalization the configured function performed on a stored row. */
 function localeConfigRepairNotes(raw: Awaited<ReturnType<TenantSettingsService["get"]>>): string[] {
   const notes: string[] = [];
   const parsed = parseLocaleList(raw.locales ?? []);
@@ -57,11 +62,13 @@ function localeConfigRepairNotes(raw: Awaited<ReturnType<TenantSettingsService["
   }
   const canonicalDefault = canonicalLocaleTag(raw.defaultLocale);
   if (!canonicalDefault) {
-    notes.push(
-      `The stored default locale was invalid; ${resolveSiteLocaleConfig(raw).defaultLocale} is used instead.`,
-    );
+    if (typeof raw.defaultLocale === "string" && raw.defaultLocale.trim() !== "") {
+      notes.push("The stored default locale was invalid; no default is configured.");
+    }
   } else if (!parsed.locales.includes(canonicalDefault)) {
-    notes.push(`The default locale ${canonicalDefault} was not enabled and has been added.`);
+    notes.push(
+      `The stored default locale ${canonicalDefault} was not enabled; no default is configured.`,
+    );
   }
   const rawPolicy = raw.missingLocalePolicy as string | undefined;
   if (
@@ -69,17 +76,34 @@ function localeConfigRepairNotes(raw: Awaited<ReturnType<TenantSettingsService["
     !(MISSING_LOCALE_POLICIES as readonly string[]).includes(rawPolicy)
   ) {
     notes.push(
-      `An unknown missing-page policy was replaced by ${resolveSiteLocaleConfig(raw).missingLocalePolicy}.`,
+      `An unknown missing-page policy was replaced by ${resolveConfiguredSiteLocales(raw).missingLocalePolicy}.`,
     );
   }
   return notes;
 }
 
-function validateLocaleUpdate(
-  input: SiteLocaleSettingsUpdate,
-  currentDefaultLocale: string,
-): SiteLocaleSettingsUpdate {
-  const parsed = parseLocaleList(input.locales);
+function validatePolicy(policy: string | undefined): MissingLocalePolicy | undefined {
+  if (policy === undefined) return undefined;
+  if (!MISSING_LOCALE_POLICIES.includes(policy as MissingLocalePolicy)) {
+    throw new ValidationError(
+      "missingLocalePolicy",
+      "missingLocalePolicy must be 'redirect' or 'not_found'",
+    );
+  }
+  return policy as MissingLocalePolicy;
+}
+
+/**
+ * Validate a site-locale list for a write.
+ *
+ * New choices must be supported site locales; a tag that is already stored keeps working (P2: old
+ * rows stay readable and keepable, no backfill). Returns canonical unique tags in input order.
+ */
+function validateLocaleList(
+  values: readonly string[],
+  storedCanonical: readonly string[],
+): string[] {
+  const parsed = parseLocaleList(values);
   if (parsed.invalid.length > 0) {
     throw new ValidationError(
       "locales",
@@ -89,31 +113,71 @@ function validateLocaleUpdate(
   if (parsed.locales.length === 0) {
     throw new ValidationError("locales", "at least one locale is required");
   }
-  if (!parsed.locales.includes(currentDefaultLocale)) {
+  for (const locale of parsed.locales) {
+    if (!isSupportedSiteLocale(locale) && !storedCanonical.includes(locale)) {
+      throw new ValidationError(
+        "locales",
+        `locale '${locale}' is not a supported site language; choose a supported site locale`,
+      );
+    }
+  }
+  return parsed.locales;
+}
+
+function validateInitialSet(
+  input: SiteLocaleInitializeInput,
+  storedCanonical: readonly string[],
+): { locales: string[]; defaultLocale: string; missingLocalePolicy: MissingLocalePolicy } {
+  const defaultLocale = canonicalSiteLocale(input.defaultLocale);
+  if (!defaultLocale) {
+    throw new ValidationError(
+      "defaultLocale",
+      "choose a supported site default language to initialize this site",
+    );
+  }
+  const missingLocalePolicy = validatePolicy(input.missingLocalePolicy);
+  let locales: string[];
+  if (input.locales !== undefined) {
+    locales = validateLocaleList(input.locales, storedCanonical);
+    if (!locales.includes(defaultLocale)) {
+      throw new ValidationError(
+        "locales",
+        "the default locale must be included in the enabled locales",
+      );
+    }
+  } else {
+    // Provisioning/seed path: keep any stored locales and add the explicit default.
+    locales = [...storedCanonical];
+    if (!locales.includes(defaultLocale)) locales.push(defaultLocale);
+  }
+  return {
+    locales,
+    defaultLocale,
+    missingLocalePolicy: missingLocalePolicy ?? "not_found",
+  };
+}
+
+function validateConfiguredUpdate(
+  input: SiteLocaleSettingsUpdate,
+  currentDefaultLocale: string,
+  storedCanonical: readonly string[],
+): { locales: string[]; missingLocalePolicy?: MissingLocalePolicy } {
+  const locales = validateLocaleList(input.locales, storedCanonical);
+  if (!locales.includes(currentDefaultLocale)) {
     throw new ValidationError(
       "locales",
       "the default locale cannot be removed — change the default through the guided migration first",
     );
   }
-  if (
-    input.missingLocalePolicy !== undefined &&
-    !MISSING_LOCALE_POLICIES.includes(input.missingLocalePolicy)
-  ) {
-    throw new ValidationError(
-      "missingLocalePolicy",
-      "missingLocalePolicy must be 'redirect' or 'not_found'",
-    );
-  }
+  const missingLocalePolicy = validatePolicy(input.missingLocalePolicy);
   return {
-    locales: parsed.locales,
-    ...(input.missingLocalePolicy !== undefined
-      ? { missingLocalePolicy: input.missingLocalePolicy }
-      : {}),
+    locales,
+    ...(missingLocalePolicy !== undefined ? { missingLocalePolicy } : {}),
   };
 }
 
 function digestOf(
-  config: ReturnType<typeof resolveSiteLocaleConfig>,
+  config: SiteLocaleConfig,
   targetDefaultLocale: string,
   rows: readonly RouteRow[],
 ): string {
@@ -195,7 +259,11 @@ export function createSiteLocaleSettingsService(
 
   async function toDto(
     orgId: string,
-    config: ReturnType<typeof resolveSiteLocaleConfig>,
+    config: {
+      locales: string[];
+      defaultLocale: string | null;
+      missingLocalePolicy: MissingLocalePolicy;
+    },
     repairNotes: string[] = [],
   ): Promise<SiteLocaleSettingsDto> {
     return {
@@ -209,7 +277,7 @@ export function createSiteLocaleSettingsService(
 
   async function readCurrent(orgId: string): Promise<SiteLocaleSettingsDto> {
     const value = await settings.get(orgId);
-    return toDto(orgId, resolveSiteLocaleConfig(value), localeConfigRepairNotes(value));
+    return toDto(orgId, resolveConfiguredSiteLocales(value), localeConfigRepairNotes(value));
   }
 
   async function upsertConfiguration(
@@ -225,8 +293,29 @@ export function createSiteLocaleSettingsService(
       defaultLocale: next.defaultLocale,
       missingLocalePolicy: next.missingLocalePolicy,
     });
-    const config = resolveSiteLocaleConfig(saved);
+    const config = resolveConfiguredSiteLocales(saved);
     return toDto(orgId, config);
+  }
+
+  /** The shared prefix-conflict check: default-locale route paths may not collide with an enabled locale prefix. */
+  async function prefixConflicts(orgId: string, defaultLocale: string, enabled: readonly string[]) {
+    const rows = (await allRouteRows(orgId)).filter(isLivePublicCandidate);
+    return rows.flatMap((row) => {
+      if (canonicalLocaleTag(String(row.data.locale)) !== defaultLocale) return [];
+      const path = routePath(row);
+      if (!path) return [];
+      const conflict = enabled.find((locale) => pathConflictsWithLocalePrefix(path, locale));
+      return conflict
+        ? [
+            {
+              routeId: row.id,
+              path,
+              locale: String(row.data.locale),
+              prefix: localeUrlPrefix(conflict),
+            },
+          ]
+        : [];
+    });
   }
 
   async function buildPreview(
@@ -234,12 +323,23 @@ export function createSiteLocaleSettingsService(
     targetDefaultLocaleInput: string,
   ): Promise<SiteLocaleMigrationPreviewDto> {
     const current = await readFresh(orgId);
-    const config = resolveSiteLocaleConfig(current);
-    const targetDefaultLocale = canonicalLocaleTag(targetDefaultLocaleInput);
+    const configured = resolveConfiguredSiteLocales(current);
+    if (!configured.defaultLocale) {
+      throw new ValidationError(
+        "defaultLocale",
+        "no default locale is configured yet; initialize the site default before changing it",
+      );
+    }
+    const config: SiteLocaleConfig = {
+      locales: configured.locales,
+      defaultLocale: configured.defaultLocale,
+      missingLocalePolicy: configured.missingLocalePolicy,
+    };
+    const targetDefaultLocale = canonicalSiteLocale(targetDefaultLocaleInput);
     if (!targetDefaultLocale) {
       throw new ValidationError(
         "defaultLocale",
-        `'${targetDefaultLocaleInput}' is not a valid locale`,
+        `'${targetDefaultLocaleInput}' is not a supported site language`,
       );
     }
     if (!config.locales.includes(targetDefaultLocale)) {
@@ -343,27 +443,73 @@ export function createSiteLocaleSettingsService(
       return readCurrent(orgId);
     },
 
+    async initialize(orgId, input) {
+      const current = await readFresh(orgId);
+      const configured = resolveConfiguredSiteLocales(current);
+      // Idempotent and never overwriting: an explicit default already exists, so return it untouched.
+      if (configured.defaultLocale) {
+        return {
+          settings: await toDto(orgId, configured, localeConfigRepairNotes(current)),
+          initialized: false,
+        };
+      }
+      const next = validateInitialSet(input, configured.locales);
+      return { settings: await upsertConfiguration(orgId, next), initialized: true };
+    },
+
     async update(orgId, input) {
       const current = await readFresh(orgId);
-      const config = resolveSiteLocaleConfig(current);
-      const next = validateLocaleUpdate(input, config.defaultLocale);
-      const rows = (await allRouteRows(orgId)).filter(isLivePublicCandidate);
-      const conflicts = rows.flatMap((row) => {
-        if (canonicalLocaleTag(String(row.data.locale)) !== config.defaultLocale) return [];
-        const path = routePath(row);
-        if (!path) return [];
-        const conflict = next.locales.find((locale) => pathConflictsWithLocalePrefix(path, locale));
-        return conflict
-          ? [
-              {
-                routeId: row.id,
-                path,
-                locale: String(row.data.locale),
-                prefix: localeUrlPrefix(conflict),
-              },
-            ]
-          : [];
-      });
+      const configured = resolveConfiguredSiteLocales(current);
+
+      if (!configured.defaultLocale) {
+        // Initial set through the locale endpoint: unset-only, exactly like `initialize`.
+        if (input.defaultLocale === undefined) {
+          throw new ValidationError(
+            "defaultLocale",
+            "no default locale is configured yet; choose a default locale to initialize this site",
+          );
+        }
+        const next = validateInitialSet(
+          {
+            defaultLocale: input.defaultLocale,
+            locales: input.locales,
+            ...(input.missingLocalePolicy !== undefined
+              ? { missingLocalePolicy: input.missingLocalePolicy }
+              : {}),
+          },
+          configured.locales,
+        );
+        const conflicts = await prefixConflicts(orgId, next.defaultLocale, next.locales);
+        if (conflicts.length > 0) {
+          throw new ConflictError(
+            `Cannot enable locale prefix(es): ${conflicts.length} default-locale route path(s) start with a reserved prefix`,
+            { conflicts },
+          );
+        }
+        return upsertConfiguration(orgId, next);
+      }
+
+      // A configured default only moves through preview/confirm migration. Re-sending the current
+      // value is allowed (idempotent); a legacy stored default stays keepable even if unsupported.
+      if (input.defaultLocale !== undefined) {
+        const rawCanonical = canonicalLocaleTag(input.defaultLocale);
+        const requested = canonicalSiteLocale(input.defaultLocale);
+        if (rawCanonical !== configured.defaultLocale) {
+          if (!requested) {
+            throw new ValidationError(
+              "defaultLocale",
+              "choose a supported site default language; changing the default requires the guided migration",
+            );
+          }
+          throw new ValidationError(
+            "defaultLocale",
+            "Changing the default locale requires the guided migration endpoint (preview + confirm)",
+          );
+        }
+      }
+
+      const next = validateConfiguredUpdate(input, configured.defaultLocale, configured.locales);
+      const conflicts = await prefixConflicts(orgId, configured.defaultLocale, next.locales);
       if (conflicts.length > 0) {
         throw new ConflictError(
           `Cannot enable locale prefix(es): ${conflicts.length} default-locale route path(s) start with a reserved prefix`,
@@ -372,8 +518,8 @@ export function createSiteLocaleSettingsService(
       }
       return upsertConfiguration(orgId, {
         locales: next.locales,
-        defaultLocale: config.defaultLocale,
-        missingLocalePolicy: next.missingLocalePolicy ?? config.missingLocalePolicy,
+        defaultLocale: configured.defaultLocale,
+        missingLocalePolicy: next.missingLocalePolicy ?? configured.missingLocalePolicy,
       });
     },
 
@@ -396,11 +542,17 @@ export function createSiteLocaleSettingsService(
         );
       }
       const current = await readFresh(orgId);
-      const config = resolveSiteLocaleConfig(current);
+      const configured = resolveConfiguredSiteLocales(current);
+      if (!configured.defaultLocale) {
+        throw new ValidationError(
+          "defaultLocale",
+          "no default locale is configured yet; initialize the site default before changing it",
+        );
+      }
       return upsertConfiguration(orgId, {
-        locales: config.locales,
+        locales: configured.locales,
         defaultLocale: preview.targetDefaultLocale,
-        missingLocalePolicy: config.missingLocalePolicy,
+        missingLocalePolicy: configured.missingLocalePolicy,
       });
     },
   };

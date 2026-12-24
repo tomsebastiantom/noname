@@ -77,10 +77,7 @@ export function storeOriginTemplate(env: NodeJS.ProcessEnv = process.env): strin
  * reported as `delivered: false` and logged by the caller — a mail transport that is down must not turn a recorded
  * signup into a 500, and the response must not change either way.
  */
-function createSignupMailer(
-  notifications: NotificationsService | undefined,
-  log: (event: string, details?: Record<string, unknown>) => void,
-): {
+export type PlatformMailer = {
   configured: boolean;
   sendVerification(input: {
     to: string;
@@ -88,9 +85,28 @@ function createSignupMailer(
     url: string;
   }): Promise<{ delivered: boolean }>;
   sendAlreadyRegistered(input: { to: string; loginUrl: string }): Promise<{ delivered: boolean }>;
-} {
+  /**
+   * The optional first-admin invite for a platform-created tenant (D18): the tenant login URL plus
+   * "set your password" guidance. The invited human has no password yet (provisioning creates the
+   * ORG_OWNER without one), so the login page's "Forgot password" flow is the set-password path.
+   */
+  sendFirstAdminInvite(input: {
+    to: string;
+    slug: string;
+    loginUrl: string;
+  }): Promise<{ delivered: boolean }>;
+};
+
+export function createSignupMailer(
+  notifications: NotificationsService | undefined,
+  log: (event: string, details?: Record<string, unknown>) => void,
+): PlatformMailer {
   const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
   const logLink = process.env.SIGNUP_VERIFICATION_LINK_LOG === "1";
+  // Development affordance for the first-admin invite, off by default and never in production: the
+  // invited human needs the login URL, and a local stack without SMTP has only logs to show it.
+  const logInviteLink =
+    process.env.ONBOARDING_INVITE_LINK_LOG === "1" && process.env.NODE_ENV !== "production";
   const configured = Boolean(notifications && platformOrgId);
 
   async function send(to: string, subject: string, html: string, text: string): Promise<boolean> {
@@ -129,6 +145,19 @@ function createSignupMailer(
       );
       return { delivered };
     },
+
+    async sendFirstAdminInvite({ to, slug, loginUrl }) {
+      if (logInviteLink) {
+        log("onboarding.invite_link", { slug, url: loginUrl });
+      }
+      const delivered = await send(
+        to,
+        `You're invited to manage ${slug}`,
+        `<p>An admin account has been created for you on <strong>${escapeHtml(slug)}</strong>.</p><p><a href="${escapeHtml(loginUrl)}">Sign in to your admin dashboard</a>. If you do not have a password yet, use “Forgot password” on the sign-in page to set one.</p>`,
+        `An admin account has been created for you on ${slug}.\n\nSign in to your admin dashboard: ${loginUrl}\n\nIf you do not have a password yet, use "Forgot password" on the sign-in page to set one.`,
+      );
+      return { delivered };
+    },
   };
 }
 
@@ -164,6 +193,7 @@ export function mountSignupSurface(
     provisioning: {
       start(input: {
         slug: string;
+        defaultLocale: string;
         idempotencyKey: string;
         requestedBy: string;
       }): Promise<{ record: { orgId: string }; created: boolean }>;

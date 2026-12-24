@@ -1,4 +1,5 @@
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
+import type { PublicSiteReadiness } from "../../../tenant-registry/ports";
 import type { CatalogBundleStorage } from "../../adapters/r2";
 import type { ClientBundleResolver, TenantCatalogService } from "../../ports";
 import type { SiteDomainService } from "../../site-domain";
@@ -13,4 +14,9 @@ export interface TenantRouteDeps {
   clientBundle?: ClientBundleResolver;
   /** The site's public identity: read/change, with validation, uniqueness and the edge cache purge. */
   siteDomain?: SiteDomainService;
+  /**
+   * Public-site readiness for the slug resolution payload's `servable` flag. Org resolution itself
+   * never depends on it; absent means "cannot assert ready" (fail closed for `servable`).
+   */
+  readiness?: PublicSiteReadiness;
 }

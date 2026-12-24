@@ -24,6 +24,7 @@ import type {
 import { redactAuthProviderSecrets } from "../documents";
 import { routePathFromUrl } from "../documents/services/routes.service";
 import type { FlagService } from "../flags/ports";
+import type { PublicSiteReadiness } from "../tenant-registry/ports";
 import { type DroppedBlock, filterSpecForPermissions } from "./filter-spec";
 import { evaluationsToFlagMap } from "./flags-map";
 import type {
@@ -40,6 +41,57 @@ const VISUAL_EDITOR_SHELL_REF = "visual_editor";
 const NO_ACCESS_TEMPLATE = "no_access";
 const DEFAULT_LAYOUT_VARIANT = "default";
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * Product auth/account/admin templates that stay reachable for a tenant that is not publicly ready.
+ *
+ * Login, signup and the account pages are how a tenant's people get in; the admin surface resolves
+ * from the signed-in manifest, not this service. None of these is tenant public content, so gating
+ * them on readiness would lock an operator out of a tenant they are still provisioning.
+ */
+const READINESS_EXEMPT_TEMPLATES: ReadonlySet<string> = new Set([
+  "login",
+  "signup",
+  "no_access",
+  "admin_shell",
+  "visual_editor",
+  "account_security",
+  "account_notifications",
+  "account_communication_preferences",
+]);
+
+/** Reserved platform/auth URL namespaces: never tenant public content, so readiness does not gate them. */
+const READINESS_EXEMPT_URL_PREFIXES = ["/login", "/signup", "/auth", "/admin", "/account"] as const;
+
+function pathnameOf(url: string): string {
+  const raw = url.split("?")[0]?.split("#")[0] ?? "/";
+  return raw.startsWith("/") ? raw : `/${raw}`;
+}
+
+/**
+ * Whether this schema request is outside the public-storefront readiness gate.
+ *
+ * Exempt: the platform org (caller checks that before asking), preview/edit lanes (editor, signed
+ * preview environment, admin QA override, signed page draft), and the product auth/account templates
+ * or their reserved URL namespaces. Everything else (a `url` storefront request, `home`, `form_page`
+ * or any tenant-owned page template) is gated on the readiness authority.
+ */
+function isReadinessExempt(options: GetSchemaOptions): boolean {
+  if (options.edit || options.previewEnvironment || options.preview || options.previewPageDraft) {
+    return true;
+  }
+  if (options.url) {
+    const path = pathnameOf(options.url);
+    if (
+      READINESS_EXEMPT_URL_PREFIXES.some(
+        (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+      )
+    ) {
+      return true;
+    }
+  }
+  return Boolean(options.template && READINESS_EXEMPT_TEMPLATES.has(options.template));
+}
 
 /**
  * Tenant settings → branding patch.
@@ -144,6 +196,7 @@ export function createEdgeService(
   flagService: FlagService,
   analytics: AnalyticsService,
   routes: RouteService,
+  publicReadiness: PublicSiteReadiness,
   extensionInstalls?: { enabledNames(orgId: string): Promise<string[]> },
 ): EdgeService {
   // Read once at construction: the surface decision is configuration, not request state, and resolving it here
@@ -156,6 +209,16 @@ export function createEdgeService(
   return {
     async getSchema(siteId, options: GetSchemaOptions = {}) {
       const surface = surfaceFor(siteId);
+      // Public readiness gate. The platform org and the auth/account/preview lanes are exempt; every
+      // other request is a public storefront render and is refused until the directory is active and
+      // ready AND an explicit default locale is configured. 404 is the documented answer: no
+      // implicit `en-US`, no setup page, no language.
+      if (surface !== "platform" && !isReadinessExempt(options)) {
+        const readiness = await publicReadiness.status(siteId);
+        if (!readiness.ready) {
+          throw new NotFoundError("Page", options.url ?? options.template ?? "home");
+        }
+      }
       // One settings read per request. Route resolution, the content merge and the login overlay all need it; the
       // service caches, but the request should not depend on that cache for its shape.
       let settingsPromise: Promise<TenantSettingsView> | null = null;
@@ -349,7 +412,13 @@ export function createEdgeService(
           preview: null,
           previewMode: options.previewEnvironment ?? null,
           contentRef: effectiveContentRef,
-          state: await listStateForRepeat(siteId, layoutSpec, content, locale),
+          state: await listStateForRepeat(
+            siteId,
+            layoutSpec,
+            content,
+            locale,
+            (await settings()).defaultLocale,
+          ),
           dropped: [],
         });
       }
@@ -407,7 +476,13 @@ export function createEdgeService(
         preview,
         previewMode: options.previewEnvironment ?? null,
         contentRef: effectiveContentRef,
-        state: await listStateForRepeat(siteId, layoutSpec, content, locale),
+        state: await listStateForRepeat(
+          siteId,
+          layoutSpec,
+          content,
+          locale,
+          (await settings()).defaultLocale,
+        ),
         dropped,
       });
     },
@@ -707,7 +782,9 @@ async function resolvePageRequest(
   let draftPage: GetSchemaOptions["previewPageDraft"] | null = null;
   if (options.url || options.previewPageDraft) {
     const requestSettings = await settings();
-    locale = canonicalLocale(locale ?? requestSettings.defaultLocale ?? "en-US") ?? "en-US";
+    // The configured default, never a synthesized `en-US`. The readiness gate above refuses a public
+    // request with no configured default; a draft/preview lane may carry its own explicit locale.
+    locale = canonicalLocale(locale ?? requestSettings.defaultLocale);
     if (
       options.previewPageDraft &&
       options.url &&
@@ -755,7 +832,7 @@ async function resolvePageRequest(
           kind: "render",
           template,
           contentRef,
-          locale: canonicalLocale(resolved.locale) ?? requestSettings.defaultLocale ?? "en-US",
+          locale: canonicalLocale(resolved.locale) ?? requestSettings.defaultLocale,
           pageKey: normalizePageKey(options.url, template),
           previewDraftPage: false,
           previewDraftContent: false,
@@ -850,12 +927,16 @@ async function listStateForRepeat(
   spec: Record<string, unknown> | null,
   content: ContentDocumentService,
   locale: string | null,
+  defaultLocale: string | null,
 ): Promise<Record<string, unknown> | null> {
   const paths = repeatPaths(spec);
   if (!paths.some((path) => path === "/products" || path.startsWith("/products/"))) return null;
+  const resolvedLocale = locale ?? defaultLocale;
+  // No configured language: nothing localized can be listed. Public requests were gated before here.
+  if (!resolvedLocale) return null;
   // Public storefront state: compose only published slices; the admin list (findByType) would leak drafts.
   const entries = await content.listPublished(orgId, "product", {
-    locale: locale ?? "en-US",
+    locale: resolvedLocale,
     limit: STOREFRONT_PRODUCT_LIMIT,
   });
   const products = entries.flatMap((entry) => {
@@ -901,7 +982,10 @@ async function mergeContentIntoSpec(
   if (!parsed) return spec;
 
   const requestSettings = await ctx.settings();
-  const locale = ctx.locale ?? requestSettings.defaultLocale ?? "en-US";
+  // No implicit en-US: without a configured default there is no language to resolve localizable
+  // content in. Public serving was gated before this; an exempt auth template has no content to merge.
+  const locale = ctx.locale ?? requestSettings.defaultLocale;
+  if (!locale) return spec;
   const stateModel = await ctx.content.resolve(orgId, parsed.type, parsed.id, locale, {
     ...(ctx.preview ?? {}),
     ...(ctx.source ? { source: ctx.source } : {}),

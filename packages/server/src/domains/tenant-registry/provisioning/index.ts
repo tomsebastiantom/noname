@@ -1,12 +1,16 @@
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./http/api";
-import type { ProvisioningService, ProvisioningStore } from "./ports";
-import type { DirectoryPort, LayoutDefaultsResult } from "./service";
+import type { ProvisioningInviteMailer, ProvisioningService, ProvisioningStore } from "./ports";
+import type { DirectoryPort, LayoutDefaultsResult, SiteLocaleInitializerPort } from "./service";
 import { createTenantProvisioningService } from "./service";
 
 export type { ProvisioningRecord, ProvisioningStore } from "./ports";
 export { PROVISIONING_STATES, type ProvisioningState } from "./schema";
-export type { LayoutDefaultsResult } from "./service";
+export type {
+  LayoutDefaultsResult,
+  SiteLocaleInitialization,
+  SiteLocaleInitializerPort,
+} from "./service";
 
 export function createTenantProvisioningDomain(deps: {
   /** Built by the composition root (`bootstrap.ts`). */
@@ -15,9 +19,15 @@ export function createTenantProvisioningDomain(deps: {
   provisioner?: import("./service").ProvisionerPort;
   /** Materializes tenant-owned catalogue keys for a new org; omit only in tests. */
   ensureLayouts?: (orgId: string) => Promise<LayoutDefaultsResult>;
+  /** Writes/verifies the explicit site default in the `site_locale` step. */
+  initializeSiteLocale?: SiteLocaleInitializerPort;
+  /** Sends the optional first-admin invite email when a platform create names an invitee. */
+  inviteMailer?: ProvisioningInviteMailer;
   audit?: (input: {
     action: string;
     actorId: string;
+    /** The tenant the action concerns; defaults to the historical `backfill` subject. */
+    subjectId?: string;
     metadata?: Record<string, unknown>;
   }) => Promise<void>;
   /** Queue handoff for a provisioning run; omit only in tests. */
@@ -38,11 +48,12 @@ export function createTenantProvisioningDomain(deps: {
     deps.enqueue,
     deps.recordCredential,
     deps.ensureLayouts,
+    deps.initializeSiteLocale,
   );
   return {
     store,
     service,
-    routes: createTenantProvisioningRoutes(service, deps.audit),
+    routes: createTenantProvisioningRoutes(service, deps.audit, deps.inviteMailer),
     operatorRoutes: createPlatformOperatorRoutes({
       invite: async ({ email }) => {
         const orgId = process.env.PLATFORM_ORG_ID?.trim();

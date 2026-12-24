@@ -315,8 +315,17 @@ export type SiteLocaleUsage = z.infer<typeof siteLocaleUsageSchema>;
 
 /** The locale configuration a tenant or platform admin reads and writes. */
 export const siteLocaleSettingsDtoSchema = z.object({
+  /** Enabled site locales in stored order. Empty when the tenant has not configured any yet. */
   locales: z.array(z.string()),
-  defaultLocale: z.string(),
+  /**
+   * The explicit default site locale, or `null` when none is configured yet.
+   *
+   * `null` is a real answer, not an error: a tenant created before explicit defaults existed (or one
+   * whose provisioning has not written one yet) has no default and serves no public site. The form
+   * offers initial-set in that state; once configured, the default only moves through the guided
+   * migration.
+   */
+  defaultLocale: z.string().nullable(),
   missingLocalePolicy: missingLocalePolicySchema,
   /** Per-enabled-locale impact, used by the disable confirmation. */
   usage: z.record(z.string(), siteLocaleUsageSchema).optional(),
@@ -328,10 +337,15 @@ export const siteLocaleSettingsDtoSchema = z.object({
 });
 export type SiteLocaleSettingsDto = z.infer<typeof siteLocaleSettingsDtoSchema>;
 
-/** Editing locales/policy never changes the default; that is the separate guided migration below. */
+/**
+ * Editing locales/policy never changes a configured default; that is the separate guided migration
+ * below. `defaultLocale` is accepted **only** for initial set (a tenant with no configured default
+ * yet); with a configured default, a different value is refused and the migration is the path.
+ */
 export const siteLocaleSettingsUpdateSchema = z
   .object({
     locales: z.array(z.string()),
+    defaultLocale: z.string().optional(),
     missingLocalePolicy: missingLocalePolicySchema.optional(),
   })
   .strict();
@@ -399,12 +413,19 @@ export type SiteLocaleMigrationRequest = z.infer<typeof siteLocaleMigrationReque
  * the wire declares them as records rather than restating those models here.
  */
 export const tenantSettingsDtoSchema = z.object({
-  /** Null when the org has never saved settings: the read synthesises defaults and creates no row. */
+  /** Null when the org has never saved settings: the read returns defaults and creates no row. */
   id: z.string().nullable(),
   orgId: z.string(),
   slug: z.string().nullable(),
+  /** Enabled site locales; empty when none has been configured (never synthesised on read). */
   locales: z.array(z.string()),
-  defaultLocale: z.string(),
+  /**
+   * The explicit default site locale, or `null` when none is configured.
+   *
+   * The read never invents a default: a tenant without one is not served publicly until an explicit
+   * default exists in its stored locales.
+   */
+  defaultLocale: z.string().nullable(),
   /** Optional on old rows: absent means the platform default (`not_found`). */
   missingLocalePolicy: missingLocalePolicySchema.optional(),
   seo: z.record(z.string(), z.unknown()),

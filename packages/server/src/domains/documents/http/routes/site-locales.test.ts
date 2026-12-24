@@ -88,6 +88,25 @@ describe("tenant locale routes", () => {
     expect(locales.update).not.toHaveBeenCalled();
   });
 
+  it("forwards an initial-set defaultLocale to the locale service", async () => {
+    const locales = service();
+    const response = await app(locales).request("/tenant_settings/locales", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        locales: ["fr-CA"],
+        defaultLocale: "fr-CA",
+        missingLocalePolicy: "not_found",
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect(locales.update).toHaveBeenCalledWith("org-1", {
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
+    });
+  });
+
   it("previews and applies the guided default-locale migration", async () => {
     const locales = service();
     const routes = app(locales);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cursorPageSchema, pageQueryFields } from "./pagination";
+import { siteLocaleTagSchema } from "./site-locales";
 
 /**
  * The tenant's public boot surface (CON-01): the slug→org resolution and the boot document the browser loads.
@@ -35,11 +36,17 @@ export const tenantBootstrapSchema = tenantManifestSchema.extend({
   publishableKey: z.string().nullable(),
 });
 
-/** Resolving a host to a tenant: the platform host answers `platform: true`, a tenant answers `orgId`/`slug`. */
+/**
+ * Resolving a host to a tenant: the platform host answers `platform: true`, a tenant answers
+ * `orgId`/`slug`. `servable` is the public-site readiness decision (directory ready + explicit site
+ * default); `orgId` resolution itself never depends on it, so admin/login/proxy keep working while a
+ * tenant is not ready. The platform host is always servable.
+ */
 export const tenantResolveSchema = z.object({
   orgId: z.string(),
   slug: z.string(),
   platform: z.boolean().optional(),
+  servable: z.boolean(),
 });
 
 /**
@@ -137,6 +144,7 @@ export const slugCachePurgeServiceIdentity = { orgId: "internal", userId: "api" 
  * needs one list, and a list that drifts is worse than none:
  *
  * - `SIGNUP_INVALID_EMAIL`, `SIGNUP_INVALID_SLUG`, `SIGNUP_SLUG_RESERVED` — the caller's own input, fixable;
+ * - `SIGNUP_INVALID_LOCALE` — the chosen site default is missing or not a supported site locale (`details.field = "defaultLocale"`);
  * - `SIGNUP_SLUG_TAKEN` — a resource that is public anyway (a slug is a hostname);
  * - `SIGNUP_RATE_LIMITED` — actionable ("wait"), with `details.retryAfterSeconds` and a `Retry-After` header;
  * - `SIGNUP_INVALID_TOKEN` — an unknown, expired or already-spent verification link (one answer for all three;
@@ -167,14 +175,23 @@ export const signupStatusSchema = z.enum(SIGNUP_STATUSES);
 
 /** One line of provisioning progress, safe to show: the step name and whether it is done. */
 export const signupProvisioningStepSchema = z.object({
-  name: z.enum(["directory", "identity", "eval_account", "layouts", "invite"]),
+  name: z.enum(["directory", "identity", "eval_account", "layouts", "site_locale", "invite"]),
   status: z.enum(["pending", "done", "failed", "unknown"]),
 });
 
-export const signupRequestSchema = z.object({
-  email: z.string().trim().email(),
-  slug: z.string().trim().min(1).max(63),
-});
+/**
+ * The self-serve signup body. `defaultLocale` is the tenant's explicit public-site default: it is a
+ * supported site locale (canonicalized here) and is required — a tenant is never created with an
+ * implicit `en-US`. Unknown extra keys are refused so a caller cannot smuggle an org id or locale
+ * alias past the contract.
+ */
+export const signupRequestSchema = z
+  .object({
+    email: z.string().trim().email(),
+    slug: z.string().trim().min(1).max(63),
+    defaultLocale: siteLocaleTagSchema,
+  })
+  .strict();
 
 /** Constant on purpose — see the note above the statuses. */
 export const signupRequestResultSchema = z.object({

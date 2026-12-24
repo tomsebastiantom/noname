@@ -40,7 +40,7 @@ import { capabilityEntries, createCapabilityRegistry } from "./domains/capabilit
 import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
 import { createPostgresOrderRowSource } from "./domains/commerce/read-order-rows";
-import { createContentTeamScope, createStorefrontContentRoutes } from "./domains/documents";
+import { createContentTeamScope } from "./domains/documents";
 import { createPostgresContentAdminSearchStore } from "./domains/documents/adapters/content-admin";
 import { listTenantSettingsSlugs } from "./domains/documents/adapters/content-scope";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
@@ -141,6 +141,7 @@ import { mountNotificationRoutes } from "./routes/notifications";
 import { mountPlatformAdminRoutes } from "./routes/platform-admin";
 import { createPlatformCredentials, mountPlatformAuditRoutes } from "./routes/platform-audit";
 import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
+import { mountPublicStorefront } from "./routes/public-storefront";
 import { createSchedules } from "./routes/schedules";
 import { createTenantDirectory } from "./routes/tenant-directory";
 import { createTenantProvisioning } from "./routes/tenant-provisioning";
@@ -451,14 +452,7 @@ export async function createApp(): Promise<Hono> {
 
   const webhooks = mountWebhookRoutes(app, { db, secrets: secrets.service }, eventBus.subscribe);
 
-  app.route(
-    "/api/storefront/content",
-    createStorefrontContentRoutes({
-      contentTypes: docs.service.contentTypes,
-      storage,
-      tenantSettings: docs.service.tenantSettings,
-    }),
-  );
+  const publicReadiness = mountPublicStorefront(app, { db, storage, documents: docs });
 
   const collab = createCollabDomain({
     storage,
@@ -605,6 +599,7 @@ export async function createApp(): Promise<Hono> {
     audiences: audiences.service,
     flags: flags.service,
     analytics: analytics.service,
+    publicReadiness,
     extensionInstalls,
   });
 
@@ -714,6 +709,7 @@ export async function createApp(): Promise<Hono> {
     tenantSettings: docs.service.tenantSettings,
     siteDomain: siteDomains,
     clientBundle: (orgId) => releaseDomain.pointer.clientBundle(orgId),
+    readiness: publicReadiness,
   });
   app.route("/api/tenants", tenant.routes);
   const extensionRoutes = new Hono();
@@ -727,6 +723,8 @@ export async function createApp(): Promise<Hono> {
     platformCredentials,
     ensureLayouts: (orgId) => ensureLayoutDefaults(docs.service.layout, orgId, "tenant"),
     directoryStore: tenantDirectoryStore,
+    siteLocales: docs.service.siteLocales,
+    notifications: notifications.service,
   });
   // G3/L32 — self-serve signup: the public acquisition path drives the *same* provisioning pipeline above.
   mountSignupSurface(app, {

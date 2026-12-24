@@ -88,7 +88,7 @@ describe("POST /api/signup", () => {
     const response = await app.request("/api/signup", {
       method: "POST",
       headers: { "content-type": "application/json", "x-client-address": "203.0.113.9" },
-      body: JSON.stringify({ email: "a@b.test", slug: "acme" }),
+      body: JSON.stringify({ email: "a@b.test", slug: "acme", defaultLocale: "en-US" }),
     });
 
     expect(response.status).toBe(202);
@@ -103,10 +103,48 @@ describe("POST /api/signup", () => {
     const response = await app.request("/api/signup", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "not-an-email", slug: "acme" }),
+      body: JSON.stringify({ email: "not-an-email", slug: "acme", defaultLocale: "en-US" }),
     });
     expect(response.status).toBe(400);
     expect(await body(response)).toMatchObject({ code: "SIGNUP_INVALID_REQUEST" });
+  });
+
+  it("refuses a missing or unsupported site default with SIGNUP_INVALID_LOCALE and the field name", async () => {
+    for (const bodyValue of [
+      { email: "a@b.test", slug: "acme" },
+      { email: "a@b.test", slug: "acme", defaultLocale: "sv-SE" },
+      { email: "a@b.test", slug: "acme", defaultLocale: "en" },
+      { email: "a@b.test", slug: "acme", defaultLocale: "not a locale" },
+    ]) {
+      const app = appWith(stub());
+      const response = await app.request("/api/signup", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(bodyValue),
+      });
+      expect(response.status).toBe(400);
+      expect(await body(response)).toMatchObject({
+        code: "SIGNUP_INVALID_LOCALE",
+        details: { field: "defaultLocale" },
+      });
+    }
+  });
+
+  it("canonicalizes and passes the chosen default to the service", async () => {
+    const service = stub();
+    const app = appWith(service);
+    const response = await app.request("/api/signup", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-client-address": "198.51.100.4" },
+      body: JSON.stringify({ email: "a@b.test", slug: "acme", defaultLocale: "fr-ca" }),
+    });
+    expect(response.status).toBe(202);
+    expect(service.request).toHaveBeenCalledWith({
+      email: "a@b.test",
+      slug: "acme",
+      defaultLocale: "fr-CA",
+      address: "198.51.100.4",
+    });
   });
 
   it("passes the edge-stamped address to the service, not the proxy chain", async () => {
@@ -119,11 +157,12 @@ describe("POST /api/signup", () => {
         "x-client-address": "198.51.100.4",
         "x-forwarded-for": "10.0.0.1, 10.0.0.2",
       },
-      body: JSON.stringify({ email: "a@b.test", slug: "acme" }),
+      body: JSON.stringify({ email: "a@b.test", slug: "acme", defaultLocale: "fr-CA" }),
     });
     expect(service.request).toHaveBeenCalledWith({
       email: "a@b.test",
       slug: "acme",
+      defaultLocale: "fr-CA",
       address: "198.51.100.4",
     });
   });
@@ -139,7 +178,7 @@ describe("POST /api/signup", () => {
     const response = await app.request("/api/signup", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "a@b.test", slug: "acme" }),
+      body: JSON.stringify({ email: "a@b.test", slug: "acme", defaultLocale: "en-US" }),
     });
     expect(response.status).toBe(429);
     // The header is what a browser or a retrying client honours; the old code promised it in a comment and did not set it.

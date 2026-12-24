@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
  * LAY-06: the recorded precedence for the tenant-owned `home` layout.
  *
  * Both writing profiles use the constant (the guard in `server/src/home-layout-key-guard.test.ts` enforces that for every layout key), and the
- * seed order is read from `cli.ts` rather than restated here: for profile `all`, platform runs before commerce — which is what makes commerce
+ * seed order is read from `seed-steps.ts` (extracted from `cli.ts` so the order is testable) rather than restated here: for profile `full`, platform runs before commerce — which is what makes commerce
  * the owner of `home`.
  *
  * What this cannot show is the database outcome; the fixture-store assertion in the plan would need the profiles' HTTP client to be injectable,
@@ -27,9 +27,9 @@ describe("home layout precedence", () => {
   });
 
   it("runs the platform demo before commerce in the seed order", () => {
-    const cli = read("packages/seeding/src/cli.ts");
-    const platformAt = cli.indexOf('{ id: "platform"');
-    const commerceAt = cli.indexOf('{ id: "commerce"');
+    const steps = read("packages/seeding/src/seed-steps.ts");
+    const platformAt = steps.indexOf('id: "platform"');
+    const commerceAt = steps.indexOf('id: "commerce"');
 
     expect(platformAt).toBeGreaterThan(-1);
     expect(commerceAt).toBeGreaterThan(platformAt);

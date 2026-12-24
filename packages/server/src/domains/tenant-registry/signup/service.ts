@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { canonicalSiteLocale } from "@noname/documents";
 import { isReservedStoreSlug, isValidStoreSlug } from "@noname/shared";
 import { ContractError } from "../../../kernel/errors/domain-error";
 import {
@@ -7,6 +8,7 @@ import {
 } from "../../../kernel/errors/postgres-errors";
 import {
   invalidEmail,
+  invalidLocale,
   invalidSlug,
   invalidToken,
   notRetryable,
@@ -70,7 +72,14 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 320;
 
 /** Ordered so the progress screen always lists the same steps, whether or not they ran yet. */
-const STEP_ORDER = ["directory", "identity", "eval_account", "layouts", "invite"] as const;
+const STEP_ORDER = [
+  "directory",
+  "identity",
+  "eval_account",
+  "layouts",
+  "site_locale",
+  "invite",
+] as const;
 
 export function normalizeEmail(input: string): string {
   return input.trim().toLowerCase();
@@ -316,6 +325,20 @@ export function createSignupService(deps: SignupServiceDeps) {
     if (!row.verifiedAt) throw notVerified();
     if (row.orgId) return row;
 
+    // Fail closed for a legacy row verified without a stored default: inventing `en-US` here is the
+    // implicit default this flow exists to remove. The row is released so the person can start again
+    // and choose a language.
+    const defaultLocale = canonicalSiteLocale(row.defaultLocale);
+    if (!defaultLocale) {
+      log("signup.default_locale_missing", { signupId: row.id });
+      await deps.store.update(row.id, {
+        status: "failed",
+        failureCode: SIGNUP_FAILURE_CODE,
+        lastError: "the signup row has no stored default site locale",
+      });
+      throw invalidLocale("This signup has no saved site language. Start again to choose one.");
+    }
+
     if (!(await slugIsFree(row.slug, row.id))) {
       // The claim was lost between request and verification (an operator created the slug, or another signup
       // expired back into the pool). Marking the row failed releases its reservations so the person can start
@@ -333,6 +356,7 @@ export function createSignupService(deps: SignupServiceDeps) {
     try {
       const started = await deps.provisioning.start({
         slug: row.slug,
+        defaultLocale,
         idempotencyKey: `signup:${row.id}`,
         requestedBy: "signup",
       });
@@ -418,9 +442,16 @@ export function createSignupService(deps: SignupServiceDeps) {
     async request(input: {
       email: string;
       slug: string;
+      /** The chosen public-site default; a supported site locale (canonicalized here). */
+      defaultLocale: string;
       address: string | null;
     }): Promise<SignupRequestResult> {
       const at = now();
+      // Validate the caller's own language choice before the limiter and before any decision that
+      // could reveal whether an address or slug exists: a bad locale spends no rate-limit budget and
+      // can never create a row or tenant.
+      const defaultLocale = canonicalSiteLocale(input.defaultLocale);
+      if (!defaultLocale) throw invalidLocale();
       const email = normalizeEmail(input.email);
       const slug = input.slug.trim().toLowerCase();
 
@@ -469,6 +500,7 @@ export function createSignupService(deps: SignupServiceDeps) {
         const token = newSecret();
         const updated = await deps.store.update(existing.id, {
           slug,
+          defaultLocale,
           status: "pending_email",
           verificationTokenHash: hash(token),
           verificationSentAt: at,
@@ -487,6 +519,7 @@ export function createSignupService(deps: SignupServiceDeps) {
           id: newId(),
           email,
           slug,
+          defaultLocale,
           verificationTokenHash: hash(token),
           verificationExpiresAt: new Date(at.getTime() + limits.verificationTtlMs),
           now: at,

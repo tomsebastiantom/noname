@@ -89,12 +89,26 @@ export function createSignupRoutes(service: SignupService) {
   routes.post("/", async (c) => {
     const parsed = signupRequestSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
+      // A missing/unsupported site language is the caller's own fixable input and gets its own code
+      // (details.field = defaultLocale) so the form can point at the selector instead of showing a
+      // generic invalid-request message.
+      if (parsed.error.issues.some((issue) => issue.path[0] === "defaultLocale")) {
+        return c.json(
+          {
+            error: "Choose a supported site language.",
+            code: "SIGNUP_INVALID_LOCALE",
+            details: { field: "defaultLocale" },
+          },
+          400,
+        );
+      }
       return c.json({ error: "Invalid signup request", code: "SIGNUP_INVALID_REQUEST" }, 400);
     }
     try {
       await service.request({
         email: parsed.data.email,
         slug: parsed.data.slug,
+        defaultLocale: parsed.data.defaultLocale,
         address: callerAddress(c.req.raw.headers),
       });
     } catch (cause) {

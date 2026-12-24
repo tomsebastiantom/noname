@@ -15,6 +15,7 @@ import { DomainError } from "../../../kernel/errors/domain-error";
 export type SignupErrorCode =
   | "SIGNUP_INVALID_EMAIL"
   | "SIGNUP_INVALID_SLUG"
+  | "SIGNUP_INVALID_LOCALE"
   | "SIGNUP_SLUG_RESERVED"
   | "SIGNUP_SLUG_TAKEN"
   | "SIGNUP_RATE_LIMITED"
@@ -56,6 +57,16 @@ export function slugReserved(slug: string): SignupError {
     400,
     { field: "slug", reason: "reserved" },
   );
+}
+
+/**
+ * The chosen site default is missing, not a locale tag, or not a supported site locale.
+ *
+ * Also reached by a legacy signup row that was verified without a stored default: the flow fails
+ * closed instead of inventing `en-US`, and the person starts again to choose one.
+ */
+export function invalidLocale(message = "Choose a supported site language."): SignupError {
+  return new SignupError("SIGNUP_INVALID_LOCALE", message, 400, { field: "defaultLocale" });
 }
 
 export function slugTaken(slug: string): SignupError {

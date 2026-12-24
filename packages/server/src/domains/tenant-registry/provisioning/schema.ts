@@ -15,6 +15,8 @@ export type ProvisioningSteps = {
   eval_account?: ProvisioningStepState;
   /** Tenant-owned catalogue keys materialized into the new org (RFC 2026-11-16). */
   layouts?: ProvisioningStepState;
+  /** The explicit site default written before the directory becomes `ready` (no implicit en-US). */
+  site_locale?: ProvisioningStepState;
   invite?: ProvisioningStepState;
   offboard?: ProvisioningStepState;
   audit?: ProvisioningStepState;
@@ -39,6 +41,13 @@ export const tenantProvisioning = pgTable(
      * "e2e". A value that matters must be stored, not inferred from a string another party controls.
      */
     slug: text("slug").notNull().default(""),
+    /**
+     * The explicit public-site default this run writes in the `site_locale` step.
+     *
+     * Nullable for rows created before explicit defaults existed (legacy/backfill): the run then only
+     * succeeds when an explicit default is already stored, and otherwise fails closed.
+     */
+    defaultLocale: text("default_locale"),
     idempotencyKey: text("idempotency_key").notNull(),
     state: text("state").notNull().default("pending"),
     steps: jsonb("steps").$type<ProvisioningSteps>().notNull().default({}),

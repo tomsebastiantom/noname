@@ -6,7 +6,11 @@ describe("resolveProxyOrg", () => {
   const env = {} as Parameters<typeof resolveProxyOrg>[0];
 
   it("prefers path slug over JWT org", async () => {
-    vi.spyOn(slug, "resolveSite").mockResolvedValue({ kind: "found", orgId: "tenant-from-path" });
+    vi.spyOn(slug, "resolveSite").mockResolvedValue({
+      kind: "found",
+      orgId: "tenant-from-path",
+      servable: true,
+    });
     const resolution = await resolveProxyOrg(
       env,
       "/api/auth/yogastore/config",
@@ -19,7 +23,11 @@ describe("resolveProxyOrg", () => {
   });
 
   it("prefers Host slug over JWT org for slug-less routes", async () => {
-    vi.spyOn(slug, "resolveSite").mockResolvedValue({ kind: "found", orgId: "tenant-from-host" });
+    vi.spyOn(slug, "resolveSite").mockResolvedValue({
+      kind: "found",
+      orgId: "tenant-from-host",
+      servable: true,
+    });
     const resolution = await resolveProxyOrg(
       env,
       "/api/documents/content-types",
@@ -71,6 +79,25 @@ describe("resolveProxyOrg", () => {
       undefined,
     );
     expect(resolution).toEqual({ kind: "missing" });
+    vi.restoreAllMocks();
+  });
+
+  it("keeps resolving the org for a tenant that is not publicly ready (proxy/admin keep working)", async () => {
+    // Readiness gates public HTML, never org resolution: the admin API on a provisioning tenant must
+    // still reach the origin through the proxy.
+    vi.spyOn(slug, "resolveSite").mockResolvedValue({
+      kind: "found",
+      orgId: "tenant-not-ready",
+      servable: false,
+    });
+    const resolution = await resolveProxyOrg(
+      env,
+      "/api/documents/content-types",
+      "yogastore.localhost:5173",
+      "zitadel-org-wrong",
+      undefined,
+    );
+    expect(resolution).toEqual({ kind: "resolved", orgId: "tenant-not-ready" });
     vi.restoreAllMocks();
   });
 });

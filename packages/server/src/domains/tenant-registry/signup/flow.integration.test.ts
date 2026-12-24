@@ -99,6 +99,12 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       undefined,
       // Stubbed on purpose (see the file comment): the documents domain owns materializing `home`.
       async () => ({ created: ["home"], present: [], conflicts: [], missing: [], productDocs: [] }),
+      // Stubbed like the layout materializer: the documents service owns writing the settings row;
+      // this proves the run calls it with the carried default and never reaches ready without one.
+      async (_orgId: string, defaultLocale: string | null) => {
+        if (!defaultLocale) throw new Error("no stored site default");
+        return { defaultLocale, initialized: true };
+      },
     );
     return { provisioning: service, provisioner, enqueued };
   }
@@ -161,6 +167,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       id: `signup-${RUN}-a`,
       email,
       slug: `unique-${RUN}`,
+      defaultLocale: "en-US",
       verificationTokenHash: `hash-${RUN}-a`,
       verificationExpiresAt: new Date(Date.now() + 60_000),
       now: new Date(),
@@ -173,6 +180,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
         id: `signup-${RUN}-b`,
         email,
         slug: `other-${RUN}`,
+        defaultLocale: "en-US",
         verificationTokenHash: `hash-${RUN}-b`,
         verificationExpiresAt: new Date(Date.now() + 60_000),
         now: new Date(),
@@ -183,6 +191,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
         id: `signup-${RUN}-c`,
         email: `other@${RUN}.test`,
         slug: `unique-${RUN}`,
+        defaultLocale: "en-US",
         verificationTokenHash: `hash-${RUN}-c`,
         verificationExpiresAt: new Date(Date.now() + 60_000),
         now: new Date(),
@@ -197,6 +206,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       id: `signup-${RUN}-d`,
       email,
       slug: `unique-${RUN}`,
+      defaultLocale: "en-US",
       verificationTokenHash: `hash-${RUN}-d`,
       verificationExpiresAt: new Date(Date.now() + 60_000),
       now: new Date(),
@@ -209,6 +219,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       id: `signup-${RUN}-once`,
       email: `once@${RUN}.test`,
       slug: `once-${RUN}`,
+      defaultLocale: "en-US",
       verificationTokenHash: `hash-once-${RUN}`,
       verificationExpiresAt: new Date(Date.now() + 60_000),
       now: new Date(),
@@ -238,6 +249,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       id: `signup-${RUN}-stale`,
       email: `stale@${RUN}.test`,
       slug: `stale-${RUN}`,
+      defaultLocale: "en-US",
       verificationTokenHash: `hash-stale-${RUN}`,
       verificationExpiresAt: new Date("2026-12-01T00:00:00Z"),
       now: new Date("2026-11-30T00:00:00Z"),
@@ -276,6 +288,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
     const slug = `merge-${RUN}`;
     await stack.provisioning.start({
       slug,
+      defaultLocale: "en-US",
       idempotencyKey: `merge:${RUN}`,
       requestedBy: "test",
     });
@@ -305,7 +318,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
     const email = `owner@${RUN}.test`;
     const slug = `flow-${RUN}`;
 
-    await service.request({ email, slug, address: "198.51.100.7" });
+    await service.request({ email, slug, defaultLocale: "fr-CA", address: "198.51.100.7" });
     const token = new URL(sent[0]?.url as string).searchParams.get("token") as string;
 
     const verified = await service.verify({ token, address: "198.51.100.7" });
@@ -323,6 +336,11 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
     const record = await stack.provisioning.run(`org-${slug}`);
     expect(record.state).toBe("ready");
     expect(record.steps.layouts?.status).toBe("done");
+    expect(record.defaultLocale).toBe("fr-CA");
+    expect(record.steps.site_locale).toMatchObject({
+      status: "done",
+      detail: { defaultLocale: "fr-CA" },
+    });
 
     const status = await service.status({ statusToken: verified.statusToken });
     expect(status.status).toBe("ready");
@@ -332,6 +350,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       { name: "identity", status: "done" },
       { name: "eval_account", status: "done" },
       { name: "layouts", status: "done" },
+      { name: "site_locale", status: "done" },
       { name: "invite", status: "done" },
     ]);
     const entry = await directory.get(`org-${slug}`);

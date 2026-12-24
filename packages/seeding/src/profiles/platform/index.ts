@@ -17,6 +17,7 @@ import {
   loginWithCredentials,
   upsertUserProjectRoles,
 } from "../../../../server/src/seed";
+import { DEMO_SITE_DEFAULT_LOCALE, demoLocaleInitialSet } from "../../demo-locale";
 import { ensure } from "../../ensure";
 import { existingIconDocumentId } from "../../idempotency";
 import { SEED_API_BASE as API_BASE, resolveSeedIdentity } from "../../identity";
@@ -308,15 +309,6 @@ async function runPlatformSeed(context: SeedContext) {
   await ensureDemoForm();
   await ensureWorkflowFlow();
 
-  const { data: schema } = await api<{ data: { layout: unknown } }>(
-    "GET",
-    `/api/edge/schema/${storeSlug}?url=${encodeURIComponent("/")}`,
-  );
-
-  if (!schema.layout) {
-    throw new Error("Seed succeeded but edge schema returned no layout");
-  }
-
   await syncKetoOrgEditorAccess();
 
   if (seedAdminToken) {
@@ -589,6 +581,73 @@ async function ensureHomeRoute(): Promise<void> {
     await api("POST", "/api/documents/routes", body);
   }
   console.log("Home route seeded (route / en-US → home layout).");
+}
+
+interface DemoSiteLocaleData {
+  locales: string[];
+  defaultLocale: string | null;
+  missingLocalePolicy: string;
+}
+
+/**
+ * `demo-locale` seed step: give the demo tenant its explicit site default.
+ *
+ * A separate step (not part of `platform`) because the ledger skips a completed `platform` step on a
+ * re-run — an existing dev DB would otherwise never receive the explicit default. Initial-set
+ * semantics: an already-configured tenant is left untouched; only an unconfigured one is written, and
+ * the write is read back so a silent no-op cannot pass the seed.
+ */
+export async function runDemoLocaleSeed(): Promise<void> {
+  reloadSeedEnv();
+  if (!seedAdminToken) await obtainSeedAdminToken();
+  const before = await api<{ data: DemoSiteLocaleData }>(
+    "GET",
+    "/api/documents/tenant_settings/locales",
+  );
+  if (before.data.defaultLocale) {
+    console.log(
+      `Demo site default already configured (${before.data.defaultLocale}) — skipping initial set.`,
+    );
+    return;
+  }
+  await api("PUT", "/api/documents/tenant_settings/locales", demoLocaleInitialSet());
+  const after = await api<{ data: DemoSiteLocaleData }>(
+    "GET",
+    "/api/documents/tenant_settings/locales",
+  );
+  if (after.data.defaultLocale !== DEMO_SITE_DEFAULT_LOCALE) {
+    throw new Error(
+      `Demo locale seed did not persist an explicit default (got ${String(after.data.defaultLocale)})`,
+    );
+  }
+  console.log(
+    `Demo site default: ${after.data.defaultLocale} (locales: ${after.data.locales.join(", ")})`,
+  );
+}
+
+/**
+ * `demo-verify` seed step: assert the demo storefront's edge schema renders after the directory row
+ * and the explicit default exist.
+ *
+ * This used to live at the end of the `platform` step, which now runs before readiness is satisfied
+ * (no directory row / no explicit default yet) — the public readiness gate would correctly answer
+ * 404. Moving the assertion after `demo-directory` makes it prove the whole public-serving path:
+ * readiness gate passes, route resolves, layout renders, and the unprefixed URL serves the explicit
+ * default.
+ */
+export async function runDemoSchemaCheck(context: SeedContext): Promise<void> {
+  reloadSeedEnv();
+  const identity = resolveSeedIdentity();
+  const storeSlug = context.storeSlug?.trim() || identity.storeSlug;
+  const { data: schema } = await api<{
+    data: { layout: unknown; requestContext?: { locale?: string | null } };
+  }>("GET", `/api/edge/schema/${storeSlug}?url=${encodeURIComponent("/")}`);
+  if (!schema.layout) {
+    throw new Error("Seed succeeded but edge schema returned no layout");
+  }
+  console.log(
+    `Edge schema renders for ${storeSlug} at "${schema.requestContext?.locale ?? "?"}" (readiness + explicit default verified).`,
+  );
 }
 
 export { runPlatformSeed };

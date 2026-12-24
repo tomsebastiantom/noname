@@ -47,6 +47,7 @@ function localePort(): OrgLocaleSettingsPort {
   };
   return {
     read: vi.fn(async () => settings),
+    initialize: vi.fn(async () => ({ settings, initialized: false })),
     update: vi.fn(async () => settings),
     previewDefaultLocale: vi.fn(async () => ({
       currentDefaultLocale: "en-US",
@@ -272,6 +273,28 @@ describe("platform locale settings override", () => {
     expect(locales.migrateDefaultLocale).toHaveBeenCalledWith("org-2", {
       defaultLocale: "fr-CA",
       digest: "digest",
+    });
+  });
+
+  it("forwards an initial-set defaultLocale through the same locale update", async () => {
+    const locales = localePort();
+    const routes = app(undefined, locales);
+
+    const update = await routes.request("/api/platform/tenants/org-2/locales", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        locales: ["fr-CA"],
+        defaultLocale: "fr-CA",
+        missingLocalePolicy: "not_found",
+      }),
+    });
+
+    expect(update.status).toBe(200);
+    expect(locales.update).toHaveBeenCalledWith("org-2", {
+      locales: ["fr-CA"],
+      defaultLocale: "fr-CA",
+      missingLocalePolicy: "not_found",
     });
   });
 

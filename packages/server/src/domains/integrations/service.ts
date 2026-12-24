@@ -163,8 +163,7 @@ export function createIntegrationsService(deps: {
 
       const current = await tenantSettings.get(orgId);
       await tenantSettings.upsert(orgId, {
-        locales: current.locales,
-        defaultLocale: current.defaultLocale,
+        // Locale fields are owned by the locale service; omitted, the store preserves the stored values.
         seo: current.seo,
         auth: current.auth,
         integrations: {
@@ -249,8 +248,7 @@ export function createIntegrationsService(deps: {
       connections[integrationId] = { connectionId };
 
       await tenantSettings.upsert(orgId, {
-        locales: current.locales,
-        defaultLocale: current.defaultLocale,
+        // Locale fields are owned by the locale service; omitted, the store preserves the stored values.
         seo: current.seo,
         auth: current.auth,
         integrations: {

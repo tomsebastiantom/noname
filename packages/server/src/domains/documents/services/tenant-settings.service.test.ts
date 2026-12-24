@@ -126,7 +126,10 @@ describe("tenant settings caching", () => {
     expect(settings.orgId).toBe(ORG);
     expect(settings.slug).toBeNull();
     expect(settings.publishableKey).toBeNull();
-    expect(settings.defaultLocale).toBe("en-US");
+    // Honest defaults: no synthesized `en-US` and no invented locale list. Public serving refuses a
+    // tenant with no explicit default; the creation paths write one.
+    expect(settings.defaultLocale).toBeNull();
+    expect(settings.locales).toEqual([]);
   });
 
   it("caches a miss too, so a tenant without settings is not re-queried per request", async () => {

@@ -1,14 +1,17 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProvisioningService } from "../ports";
+import type { ProvisioningInviteMailer, ProvisioningRecord, ProvisioningService } from "../ports";
 import { createTenantProvisioningRoutes } from "./api";
 
 /**
- * Creation must not accept a slug the settings write will refuse.
+ * Creation must not accept a slug the settings write will refuse, and it must not accept a tenant
+ * without an explicit site default.
  *
  * The old local regex here was a second spelling of the shape rule (it allowed `a--b`), and it never
  * checked the reserved vocabulary at all — so `admin` could be provisioned and then fail to save. The
- * route now applies the shared shape rule and the shared reservation check.
+ * route now applies the shared shape rule and the shared reservation check, and requires a supported
+ * `defaultLocale`; both are validated before `start` ever runs (so no IdP org is created on a bad
+ * request).
  */
 const { requirePlatformOperatorMock } = vi.hoisted(() => ({
   requirePlatformOperatorMock: vi.fn(),
@@ -21,22 +24,65 @@ vi.mock("../../../auth/http/middleware", async () => {
   return { ...actual, requirePlatformOperator: requirePlatformOperatorMock };
 });
 
-function app() {
-  const start = vi.fn(async () => ({
-    record: { orgId: "org-1", state: "provisioning", steps: [] },
-    created: true,
-  }));
-  const provisioning = { start } as unknown as ProvisioningService;
+function record(overrides: Partial<ProvisioningRecord> = {}): ProvisioningRecord {
+  return {
+    orgId: "org-1",
+    slug: "yogastore",
+    defaultLocale: "en-US",
+    idempotencyKey: "idem-12345678",
+    state: "pending",
+    steps: { directory: { status: "pending" } },
+    requestedBy: "operator-1",
+    attempts: 0,
+    lastError: null,
+    createdAt: new Date("2026-12-24T00:00:00Z"),
+    updatedAt: new Date("2026-12-24T00:00:00Z"),
+    finishedAt: null,
+    ...overrides,
+  };
+}
+
+function mailer(): ProvisioningInviteMailer & { sendFirstAdminInvite: ReturnType<typeof vi.fn> } {
+  return {
+    loginUrl: (slug) => `https://${slug}.example.test/login`,
+    sendFirstAdminInvite: vi.fn(async () => ({ delivered: true })),
+  };
+}
+
+function app(
+  options: {
+    start?: ReturnType<typeof vi.fn>;
+    invite?: ReturnType<typeof vi.fn>;
+    get?: ReturnType<typeof vi.fn>;
+    audit?: ReturnType<typeof vi.fn>;
+    inviteMailer?: ProvisioningInviteMailer;
+  } = {},
+) {
+  const start = options.start ?? vi.fn(async () => ({ record: record(), created: true }));
+  const invite =
+    options.invite ??
+    vi.fn(async (orgId: string, email: string) =>
+      record({
+        orgId,
+        steps: {
+          directory: { status: "done" },
+          invite: { status: "done", detail: { userId: "owner-1", email } },
+        },
+      }),
+    );
+  const get = options.get ?? vi.fn(async () => record());
+  const audit = options.audit ?? vi.fn(async () => undefined);
+  const provisioning = { start, invite, get } as unknown as ProvisioningService;
   const root = new Hono();
   root.route(
     "/api/platform/tenants",
-    createTenantProvisioningRoutes(provisioning, async () => undefined),
+    createTenantProvisioningRoutes(provisioning, audit, options.inviteMailer),
   );
-  return { root, start };
+  return { root, start, invite, get, audit };
 }
 
-function post(root: Hono, body: unknown) {
-  return root.request("/api/platform/tenants", {
+function post(root: Hono, body: unknown, path = "/api/platform/tenants") {
+  return root.request(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -61,22 +107,205 @@ describe("tenant provisioning slug rules", () => {
   ])("refuses %s (%s) instead of creating a tenant that cannot save", async (slug) => {
     const { root, start } = app();
 
-    const response = await post(root, { slug, idempotencyKey: "idem-12345678" });
+    const response = await post(root, {
+      slug,
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+    });
 
     expect(response.status).toBe(400);
     expect(start).not.toHaveBeenCalled();
   });
 
-  it("still creates an ordinary tenant", async () => {
+  it("requires a supported site default before creating anything", async () => {
+    const { root, start } = app();
+    for (const body of [
+      { slug: "yogastore", idempotencyKey: "idem-12345678" },
+      { slug: "yogastore", defaultLocale: "sv-SE", idempotencyKey: "idem-12345678" },
+      { slug: "yogastore", defaultLocale: "en", idempotencyKey: "idem-12345678" },
+      // The dead `seed` flag was removed; strict parsing refuses it instead of silently ignoring it.
+      { slug: "yogastore", defaultLocale: "en-US", idempotencyKey: "idem-12345678", seed: true },
+      {
+        slug: "yogastore",
+        defaultLocale: "en-US",
+        idempotencyKey: "idem-12345678",
+        inviteeEmail: "not-an-email",
+      },
+    ]) {
+      const response = await post(root, body);
+      expect(response.status).toBe(400);
+    }
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("still creates an ordinary tenant with the explicit default and a typed 202 result", async () => {
     const { root, start } = app();
 
-    const response = await post(root, { slug: "yogastore", idempotencyKey: "idem-12345678" });
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "fr-ca",
+      idempotencyKey: "idem-12345678",
+    });
 
     expect(response.status).toBe(202);
+    const payload = (await response.json()) as { data: Record<string, unknown> };
+    expect(payload.data).toMatchObject({
+      orgId: "org-1",
+      state: "pending",
+      steps: { directory: { status: "pending" } },
+    });
+    expect(payload.data).not.toHaveProperty("invite");
     expect(start).toHaveBeenCalledWith({
       slug: "yogastore",
+      defaultLocale: "fr-CA",
       idempotencyKey: "idem-12345678",
       requestedBy: "operator-1",
     });
+  });
+
+  it("answers 200 on an idempotent replay", async () => {
+    const { root } = app({
+      start: vi.fn(async () => ({ record: record({ state: "ready" }), created: false })),
+    });
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+    });
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { data: { state: string } }).data.state).toBe("ready");
+  });
+});
+
+describe("platform onboarding invitee", () => {
+  beforeEach(() => {
+    requirePlatformOperatorMock.mockReset();
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: ["releases:platform_write"],
+    });
+  });
+
+  it("invites the optional first admin, sends the invite email, and reports the result", async () => {
+    const inviteMail = mailer();
+    const { root, invite, audit } = app({ inviteMailer: inviteMail });
+
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "fr-CA",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "Owner@Example.test",
+    });
+
+    expect(response.status).toBe(202);
+    expect(invite).toHaveBeenCalledWith("org-1", "Owner@Example.test");
+    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledWith({
+      to: "Owner@Example.test",
+      slug: "yogastore",
+      loginUrl: "https://yogastore.example.test/login",
+    });
+    const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
+    expect(payload.data.invite).toEqual({
+      email: "Owner@Example.test",
+      status: "invited",
+      userId: "owner-1",
+      emailDelivered: true,
+    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "platform.tenant.invited",
+        actorId: "operator-1",
+        subjectId: "org-1",
+      }),
+    );
+  });
+
+  it("reports a failed invite without losing the tenant", async () => {
+    const inviteMail = mailer();
+    const { root, start, invite } = app({
+      invite: vi.fn(async () => {
+        throw new Error("IdP user create failed");
+      }),
+      inviteMailer: inviteMail,
+    });
+
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "owner@example.test",
+    });
+
+    expect(response.status).toBe(202);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(invite).toHaveBeenCalledTimes(1);
+    // No mail is attempted when the account itself could not be ensured.
+    expect(inviteMail.sendFirstAdminInvite).not.toHaveBeenCalled();
+    const payload = (await response.json()) as { data: { orgId: string; invite: unknown } };
+    expect(payload.data.orgId).toBe("org-1");
+    expect(payload.data.invite).toEqual({ email: "owner@example.test", status: "failed" });
+  });
+
+  it("does not resend the invite mail on an idempotent replay that already invited the same address", async () => {
+    const inviteMail = mailer();
+    const { root, invite } = app({
+      start: vi.fn(async () => ({
+        record: record({
+          state: "ready",
+          steps: {
+            directory: { status: "done" },
+            invite: { status: "done", detail: { userId: "owner-1", email: "owner@example.test" } },
+          },
+        }),
+        created: false,
+      })),
+      inviteMailer: inviteMail,
+    });
+
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "owner@example.test",
+    });
+
+    expect(response.status).toBe(200);
+    expect(invite).not.toHaveBeenCalled();
+    expect(inviteMail.sendFirstAdminInvite).not.toHaveBeenCalled();
+    const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
+    expect(payload.data.invite).toEqual({
+      email: "owner@example.test",
+      status: "invited",
+      userId: "owner-1",
+    });
+  });
+
+  it("answers the invite result from the separate invite route and 404s for an unknown tenant", async () => {
+    const inviteMail = mailer();
+    const { root } = app({ inviteMailer: inviteMail });
+
+    const invited = await post(
+      root,
+      { email: "owner@example.test" },
+      "/api/platform/tenants/org-1/invite",
+    );
+    expect(invited.status).toBe(200);
+    expect(await invited.json()).toMatchObject({
+      data: {
+        email: "owner@example.test",
+        status: "invited",
+        userId: "owner-1",
+        emailDelivered: true,
+      },
+    });
+
+    const missing = app({ get: vi.fn(async () => null) });
+    const notFound = await post(
+      missing.root,
+      { email: "owner@example.test" },
+      "/api/platform/tenants/org-1/invite",
+    );
+    expect(notFound.status).toBe(404);
   });
 });

@@ -93,3 +93,27 @@ export type TenantSiteDomainPort = {
  * prefix conflicts and the migration digest are the same code the org admin uses.
  */
 export type OrgLocaleSettingsPort = SiteLocaleSettingsService;
+
+/** Why a tenant's public site may not be served. */
+export type PublicSiteReadinessReason =
+  | "missing"
+  | "inactive"
+  | "excluded"
+  | "not_ready"
+  | "no_default";
+
+export type PublicSiteReadinessDecision =
+  | { ready: true }
+  | { ready: false; reason: PublicSiteReadinessReason };
+
+/**
+ * The public-site readiness authority: may this org serve its public storefront?
+ *
+ * Ready means: a directory row exists, is `active`, not excluded, `provisioningState === "ready"`,
+ * and an explicit canonical default locale is stored in its enabled locales. The platform org is
+ * exempt (it is the operator console, not a customer site). Org resolution, login, admin, account,
+ * API and bootstrap never consult this — only public serving does.
+ */
+export interface PublicSiteReadiness {
+  status(orgId: string): Promise<PublicSiteReadinessDecision>;
+}

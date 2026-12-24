@@ -4,6 +4,8 @@ export type ProvisioningRecord = {
   orgId: string;
   /** The tenant slug as stored when provisioning started. */
   slug: string;
+  /** The explicit site default carried into the `site_locale` step; null on legacy/backfilled rows. */
+  defaultLocale: string | null;
   idempotencyKey: string;
   state: ProvisioningState;
   steps: ProvisioningSteps;
@@ -19,10 +21,29 @@ export type CreateProvisioningInput = {
   /** Omitted → the ZITADEL org is created from the slug and becomes the tenant id. */
   orgId?: string;
   slug: string;
+  /**
+   * The explicit public-site default. Required by `start` for new creation (validated before any org
+   * is ensured); optional in the store input only because backfill/legacy rows predate the column.
+   */
+  defaultLocale?: string;
   idempotencyKey: string;
   requestedBy: string;
-  /** Optional steps requested by the caller; today only the directory step is implemented. */
-  seed?: boolean;
+};
+
+/**
+ * Sends the optional first-admin invite email for a platform-created tenant.
+ *
+ * Best-effort by contract: the invite (the ORG_OWNER human) is the authoritative effect; a mail
+ * transport that is down reports `delivered: false` and never loses the tenant.
+ */
+export type ProvisioningInviteMailer = {
+  /** The tenant's own login URL; composition owns the deployment host template. */
+  loginUrl(slug: string): string;
+  sendFirstAdminInvite(input: {
+    to: string;
+    slug: string;
+    loginUrl: string;
+  }): Promise<{ delivered: boolean }>;
 };
 
 export type ProvisioningStore = {
