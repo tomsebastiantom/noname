@@ -15,7 +15,7 @@ import {
 import { flushEvents } from "../../platform/aggregate-root";
 import { noteSwallowed } from "../../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../../platform/worker-runtime";
-import { LLM_CHANNELS, type LlmRunSelection, type ModelReference } from "../llm";
+import { LLM_CHANNELS, type LlmRunSelection, type ModelReference, runTokenCeilingOf } from "../llm";
 import type { AgentRegistryStorage } from "./adapters/registry-postgres";
 import { inferAgentFailurePhase } from "./agent-failure-phase";
 import { humanizeAgentTaskErrorFromUnknown } from "./agent-task-error";
@@ -356,6 +356,30 @@ export async function failRunBeforeClaim(input: {
   return { written: Boolean(saved), message, outcome };
 }
 
+/**
+ * Attribution attached by the executor to a failed run (the winning/last provider attempt, not the
+ * creation-time selection). A failure before any attempt carries none and the selected row values
+ * stay. Shape-checked because it crosses a DomainError detail boundary.
+ */
+function failedAttributionOf(err: unknown): {
+  providerId: string | null;
+  credentialId: string | null;
+  funding: AgentTaskDTO["funding"];
+  model?: string;
+} | null {
+  if (!(err instanceof DomainError)) return null;
+  const raw = err.details?.attribution;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const providerId = typeof record.providerId === "string" ? record.providerId : null;
+  const credentialId = typeof record.credentialId === "string" ? record.credentialId : null;
+  const funding =
+    record.funding === "platform" || record.funding === "tenant" ? record.funding : null;
+  const model = typeof record.model === "string" && record.model ? record.model : undefined;
+  if (!providerId && !credentialId && !funding && model === undefined) return null;
+  return { providerId, credentialId, funding, ...(model ? { model } : {}) };
+}
+
 export function startAgentWorker(
   storage: AgentTaskStorage,
   executor: AgentExecutor,
@@ -440,9 +464,10 @@ export function startAgentWorker(
               (initial.providerId && initial.model
                 ? { providerId: initial.providerId, modelId: initial.model }
                 : null);
-            const requestedCredentialId =
-              pinnedCredentialId(initial.input ?? {}) ??
-              (initial.funding === "tenant" ? initial.credentialId : null);
+            // Only an explicit BYOK credential is pinned as `requestedCredentialId` (→ no candidate
+            // fallback). A stored default credential stays a default in both preflight and the
+            // executor, so the two cannot disagree about fallback (review round 1 P2-8).
+            const requestedCredentialId = pinnedCredentialId(initial.input ?? {});
             let selection: LlmRunSelection | null = null;
             if (deps.llm) {
               try {
@@ -631,6 +656,22 @@ export function startAgentWorker(
                     executorInput = { ...executorInput, agentType, agentSlug: agentType };
                   }
                 }
+                // Pin the selection admitted at run start on the executor input: the legacy direct
+                // generation executors and tool-called generation resolve under the same model/
+                // credential/funding/channel scope as preflight (review round 1 P1-4).
+                if (selection) {
+                  executorInput = {
+                    ...executorInput,
+                    model: selection.model,
+                    funding: selection.funding,
+                    runTokensLimit: runTokenCeilingOf(selection.limits),
+                  };
+                  if (selection.explicitCredentialId) {
+                    executorInput.credentialId = selection.explicitCredentialId;
+                  } else {
+                    delete executorInput.credentialId;
+                  }
+                }
 
                 const result = await executor.execute(orgId, type, prompt, executorInput, {
                   onProgress: async (partialOutput) => {
@@ -781,10 +822,24 @@ export function startAgentWorker(
                   __agentOutcome: outcome,
                 };
                 entity.fail(humanized);
+                const failedAttribution = failedAttributionOf(err);
                 const saved = await storage.updateRunning(orgId, taskId, {
                   status: "failed",
                   error: entity.error,
                   output: entity.output,
+                  // A mid-run budget/token stop is recorded the same way as a completion stop
+                  // (review round 1 P2-9: consistent `usageBudgetState` for mid-run budget stops).
+                  ...(outcome.code === "budget_exhausted" ? { usageBudgetState: "stopped" } : {}),
+                  // Failure path records the winning/last attempt's attribution, not the
+                  // creation-time selection (review round 1 P2-10).
+                  ...(failedAttribution
+                    ? {
+                        providerId: failedAttribution.providerId,
+                        credentialId: failedAttribution.credentialId,
+                        funding: failedAttribution.funding,
+                        ...(failedAttribution.model ? { model: failedAttribution.model } : {}),
+                      }
+                    : {}),
                 });
                 if (!saved) {
                   span.setAttribute("agent.skipped_status", "not-running");

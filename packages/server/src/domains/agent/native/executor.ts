@@ -679,14 +679,32 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         });
 
         const stopCause = result.stopCause;
+        // Winning/last provider attempt attribution. Success reports it on the result; failure
+        // attaches it to the thrown DomainError so the worker records the actual payer/key even on
+        // the failure path (review round 1 P2-10).
+        const attributionAttempt =
+          [...result.attempts].reverse().find((attempt) => attempt.status === "ok") ??
+          result.attempts[result.attempts.length - 1];
+        const failureAttribution = attributionAttempt
+          ? {
+              attribution: {
+                providerId: attributionAttempt.providerId,
+                credentialId: attributionAttempt.credentialId,
+                funding: attributionAttempt.funding,
+                model: attributionAttempt.modelId,
+              },
+            }
+          : {};
         if (stopCause === "cancelled") {
           if (result.reason?.startsWith("kill_switch")) {
             throw new DomainError("Agent run was stopped by the kill switch", "AGENT_KILLED", 409, {
               stopCause: "cancelled",
+              ...failureAttribution,
             });
           }
           throw new DomainError("Agent run was cancelled", "AGENT_CANCELLED", 409, {
             stopCause: "cancelled",
+            ...failureAttribution,
           });
         }
         if (stopCause === "approval_required") {
@@ -734,6 +752,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
             {
               field: "budget",
               stopCause: "budget_exhausted",
+              ...failureAttribution,
             },
           );
         }
@@ -751,6 +770,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
             throw llmError(errorType as LlmErrorCode, result.reason ?? "The LLM run failed", {
               stopCause,
               cause: errorType,
+              ...failureAttribution,
             });
           }
           const code = stopCause === "invalid_output" ? "AGENT_INVALID_OUTPUT" : "AGENT_RUN_FAILED";
@@ -765,6 +785,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
               stopCause,
               ...(result.error ? { cause: result.error.type } : {}),
               ...(result.error?.type === "hook_blocked" ? { blockedBy: "hook" } : {}),
+              ...failureAttribution,
             },
           );
         }
@@ -779,6 +800,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
                 stopCause: "stop_condition",
                 ...(blocked ? { blockedBy: "hook" } : {}),
                 ...(result.reason ? { reason: result.reason } : {}),
+                ...failureAttribution,
               },
             );
           }
@@ -795,9 +817,6 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         }));
         const pipelineTokens = tokens.total();
         const totalTokens = result.chargedTokens + pipelineTokens;
-        const attributionAttempt =
-          [...result.attempts].reverse().find((attempt) => attempt.status === "ok") ??
-          result.attempts[result.attempts.length - 1];
         // `agent_tasks.model` carries the model id; `provider_id`/`credential_id`/`funding` come from
         // the winning provider attempt so the run row records who actually paid (RFC §5.4/§6.4).
         const model = attributionAttempt ? attributionAttempt.modelId : resolvedModel.modelId;

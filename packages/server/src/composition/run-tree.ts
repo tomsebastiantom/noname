@@ -9,7 +9,7 @@ import {
   combineCapabilityRegistries,
 } from "../domains/capabilities/registry";
 import { capabilityRunAuthority } from "../domains/capabilities/run-authority";
-import type { LlmDomain } from "../domains/llm";
+import { type LlmDomain, runTokenCeilingOf } from "../domains/llm";
 import { createHandlerRunTree, type HandlerRunTree } from "../domains/run-tree/handler";
 import type { RunAuthorityInput, RunChannel } from "../domains/run-tree/types";
 import type { Database } from "../drizzle";
@@ -27,7 +27,7 @@ import type { Database } from "../drizzle";
 export function createCapabilityHandlerRunTree(input: {
   db: Database;
   registry: CapabilityRegistry;
-  llm: Pick<LlmDomain, "service">;
+  llm: Pick<LlmDomain, "selection">;
   /**
    * AR-B2: the internal-only agent capability metadata registry. Combined with the global
    * registry to derive agent run snapshots; never passed to the HTTP/MCP routes. Workflow runs
@@ -56,23 +56,16 @@ export function createCapabilityHandlerRunTree(input: {
           }),
     budget: async ({ orgId, kind, agentType, userId }) => {
       // Workflow runs (and agent runs that did not pass a resolved selection ceiling) take the
-      // `llm` per-run token limit for their channel/agent scope. Which funding path? Platform-only
-      // orgs use the platform path; BYOK orgs use the tenant-owned path (platform caps never apply
-      // to BYOK); an override forcing platform selects the platform path. No usable path → no cap.
-      const dto = await input.llm.service.getEffectivePolicy({
+      // `llm` per-run token limit for their channel/agent/user scope from the SAME active-path
+      // resolution the limiter/generation helpers use (`activeFundingPath`: forced platform → BYOK
+      // with a valid default → platform when allowed; no usable path → uncapped).
+      const resolved = await input.llm.selection.resolveActivePathLimits({
         orgId,
         userId: userId ?? null,
         ...(kind === "agent" && agentType ? { agentType } : {}),
         channel: kind === "workflow" ? "workflow" : "worker",
       });
-      const path = dto.platformForced
-        ? dto.platform
-        : dto.byok.available
-          ? dto.byok
-          : dto.platform.available
-            ? dto.platform
-            : null;
-      const runTokens = path?.limits.runTokens ?? null;
+      const runTokens = runTokenCeilingOf({ user: resolved.user });
       return { tokenLimit: runTokens ?? UNCAPPED_RUN_TOKEN_LIMIT };
     },
   });

@@ -11,6 +11,7 @@ import {
 } from "../../llm/runtime";
 import { argsHashOf, argsPreviewOf } from "../approval-call";
 import { effectPolicyForToolCall } from "../effect-policy";
+import { isAgentRunFatalError } from "../run-fatal";
 import { executeResumedParkedBatch } from "./resume-batch";
 import {
   cloneTranscript,
@@ -1347,6 +1348,22 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         try {
           outcome = await tool.execute(validatedArgs.value);
         } catch (cause) {
+          // I/O/accounting/policy failures inside a tool-called model call fail the RUN closed; only
+          // ordinary tool errors become a model-visible `tool_execution_failed` (review round 1 P1-3).
+          if (isAgentRunFatalError(cause)) {
+            const inner = cause.cause;
+            if (inner instanceof DomainError) {
+              throw new LoopStopError(
+                inner.code === "LLM_LIMIT_EXCEEDED" ? "budget_exhausted" : "failed",
+                inner.message,
+                { type: inner.code, message: inner.message },
+              );
+            }
+            throw new LoopStopError("failed", cause.message, {
+              type: cause.code,
+              message: cause.message,
+            });
+          }
           noteSwallowed("agent.native.loop#tool-execution", cause);
           outcome = {
             kind: "error",

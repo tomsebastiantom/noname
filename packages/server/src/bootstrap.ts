@@ -560,7 +560,8 @@ export async function createApp(): Promise<Hono> {
   const agentRegistryStorage = createAgentRegistryStorage(db);
   const agent = createAgentDomain({
     registryStorage: agentRegistryStorage,
-    // The spend guard reads the tenant's own policy and records its warning once per period (SRV-EX-09).
+    // Tenant settings provide the per-agent action ceiling (actionsPerRun) and default locale;
+    // token/rate/concurrency/model limits live in the `llm` domain.
     tenantSettings: docs.service.tenantSettings,
     evidence: { audit: (input) => evidence.service.audit(input) },
     taskStorage: agentTaskStorage,

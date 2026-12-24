@@ -40,8 +40,8 @@ const mintLimiter = createFixedWindowLimiter();
 /**
  * Fixed-window, per-agent limiter for minting delegated tokens.
  *
- * The window itself is `rate-limit.ts` — the same implementation F4's per-agent `runsPerMinute` draws from, so the
- * two caps cannot drift in shape (a token storm and a run storm are the same failure).
+ * The window itself is `rate-limit.ts`. Per-agent run/rate limits now live in the `llm` policy and
+ * the shared Redis limiter; this fixed window only protects delegated-token minting.
  */
 function assertAgentTokenRateLimit(orgId: string, agentId: string): void {
   const limit = Number(process.env.AGENT_TOKEN_RATE_LIMIT_PER_MINUTE ?? 30);

@@ -4,6 +4,7 @@ import { noteSwallowed } from "../../../platform/swallowed";
 import { invokeCapabilityForRun } from "../../capabilities";
 import { type FirstSliceAgentToolId, firstSliceCatalogueForRun } from "../capabilities/first-slice";
 import type { AgentCapabilityRuntime } from "../capabilities/runtime";
+import { isAgentRunFatalError } from "../run-fatal";
 import type { AgentToolDeps, AgentToolScope } from "../tool-deps";
 import { defineAgentTool, formatIssueMessage } from "./definition";
 
@@ -146,6 +147,9 @@ export async function executeCapabilityTool(input: {
       runtime,
     );
   } catch (cause) {
+    // I/O/accounting/policy failures from a tool-called model call fail the run closed; never
+    // redact them into a model-visible tool error (review round 1 P1-3).
+    if (isAgentRunFatalError(cause)) throw cause;
     // A handler failure is a tool execution error: fixed/redacted, never the raw provider or
     // storage message. Authority failures were returned as denials above, not thrown.
     return {

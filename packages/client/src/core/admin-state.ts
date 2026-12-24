@@ -315,7 +315,6 @@ export const ADMIN_STATE = {
     error: "/admin/agents/error",
     mintedToken: "/admin/agents/mintedToken",
     mintedTokenExpiresAt: "/admin/agents/mintedTokenExpiresAt",
-    /** The org spend policy the agents panel edits (SRV-EX-09), and whether the last save succeeded. */
   },
   /**
    * The reviewer queue (`/admin/settings/agents/review`): open review requests filtered by the viewer's gate.

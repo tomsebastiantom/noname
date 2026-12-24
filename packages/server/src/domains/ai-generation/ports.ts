@@ -1,4 +1,4 @@
-import type { FormDefinitionDto } from "@noname/contracts";
+import type { FormDefinitionDto, LlmFunding, LlmModelRef } from "@noname/contracts";
 import type { FormPatchDto } from "@noname/contracts/ai";
 import type { FormFieldType } from "@noname/documents";
 import type { AIGenerationTarget } from "./targets";
@@ -183,9 +183,16 @@ export interface AgentGenerationActor {
   taskId?: string | null;
   /** Tokens already charged to the run, for the per-run ceiling check on the next attempt. */
   runTokensUsed?: number;
+  /**
+   * Pinned run selection from the agent task (LLM RFC §6.4): the model/credential/funding resolved at
+   * task creation. Absent = resolve the default selection under `channel`/`userId`/`agentType`.
+   */
+  model?: LlmModelRef;
+  credentialId?: string | null;
+  funding?: LlmFunding | null;
 }
 
-/** Per-call context for a draft-producing generation (`generateDraft`). */
+/** Per-call context for any generation call (draft tools and the legacy task executors). */
 export interface AgentGenerationOptions {
   actor?: AgentGenerationActor;
 }
@@ -211,17 +218,20 @@ export interface AIPipeline {
     orgId: string,
     prompt: string,
     context: Record<string, unknown>,
+    options?: AgentGenerationOptions,
   ): Promise<AISpecDTO>;
   generateContent(
     orgId: string,
     contentType: string,
     prompt: string,
     locale?: string,
+    options?: AgentGenerationOptions,
   ): Promise<AISpecDTO>;
   generateAggregateType(
     orgId: string,
     aggregateType: string,
     description: string,
+    options?: AgentGenerationOptions,
   ): Promise<AISpecDTO>;
   generateForm(orgId: string, input: FormGenerationInput): Promise<FormGenerationResult>;
   /**

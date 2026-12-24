@@ -1,27 +1,16 @@
 import type { LlmEffectiveLimits } from "@noname/contracts";
 import type { ResolvedRuntimeLimits, RuntimeTierLimits } from "../../kernel/runtime/redis-limiter";
-import type { LlmPathLimits, LlmRunSelection } from "../llm";
+import { type LlmPathLimits, type LlmRunSelection, runTokenCeilingOf } from "../llm";
 
 /**
  * Map the `llm`-resolved run limits onto the agent runtime's mechanisms.
  *
  * The `llm` domain is the single limit authority (RFC §6.3); the run-tree envelope and the Redis
- * limiter are the mechanisms that execute its values. These two mappings are the only join, so the
- * worker's admission check, the envelope ceiling and the limiter cannot disagree.
+ * limiter are the mechanisms that execute its values. This module only maps shapes:
+ * - the org limiter tier is the selection's un-narrowed `orgLimits` (org/platform layers only) so an
+ *   agent/channel override narrows `scope` (and `user`), never unrelated org runs;
+ * - the run-tree ceiling uses the one shared `runTokenCeilingOf` helper (`min(user, credential)`).
  */
-
-/**
- * The per-run token ceiling: `min(user.runTokens, credential.runTokens)` when a credential is
- * selected (the key's run cap is also bounded by the acting user's/member's run cap), else the
- * user/org run ceiling. Mirrors `evaluateLimitAdmission`'s run-scope rule.
- */
-export function runTokenCeilingOf(limits: LlmPathLimits): number | null {
-  const user = limits.user.runTokens;
-  const credential = limits.credential.runTokens;
-  if (user === null) return credential;
-  if (credential === null) return user;
-  return Math.min(user, credential);
-}
 
 /**
  * The run-tree envelope's `token_limit` is a non-null bigint. An uncapped llm policy maps to the
@@ -39,15 +28,19 @@ function tierOf(limits: LlmEffectiveLimits): RuntimeTierLimits {
 }
 
 /**
- * Build the limiter's tier set from the selected run: org aggregate (which already includes
- * agent/channel narrowing), the acting user's/member's ceiling, and the selected credential's own
- * ceiling. `null` (uncapped) tiers contribute no Redis keys.
+ * Build the limiter's tier set from the selected run:
+ * - `org`: org/platform layers only (shared org aggregate bucket/lease);
+ * - `scope`: org + agent-type/channel layers;
+ * - `user`: org + agent/channel + user/member layers (when a user acts);
+ * - `credential`: org/agent/channel layers + the selected key's own cap.
+ * `null` (uncapped) tiers contribute no Redis keys.
  */
 export function runtimeLimitsFromSelection(selection: LlmRunSelection): ResolvedRuntimeLimits {
-  const org = tierOf(selection.limits.org);
+  const org = tierOf(selection.orgLimits);
+  const scope = tierOf(selection.limits.org);
   return {
     org,
-    scope: org,
+    scope,
     ...(selection.userId ? { user: tierOf(selection.limits.user) } : {}),
     credential: tierOf(selection.limits.credential),
   };

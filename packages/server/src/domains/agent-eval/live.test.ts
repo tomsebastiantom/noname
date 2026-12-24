@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type ModelCallInput,
   type ModelGateway,
@@ -225,6 +225,66 @@ describe("AR-C2 live agent-eval adapter", () => {
       userId: "user-1",
       channel: "agent_eval",
     });
+  });
+
+  it("forwards the production per-attempt admission/usage hooks to the native evaluator", async () => {
+    const tenant = FIRST_SLICE_SUITE.tenants[0]!;
+    const caseDefinition = FIRST_SLICE_SUITE.cases.find(
+      (entry) => entry.id === "site-builder.golden",
+    )!;
+    const runtime = createFixtureTenantRuntime(tenant);
+    const assertAttemptAdmission = vi.fn(async () => {});
+    const recordUsage = vi.fn(async () => {});
+    const adapter = createLiveEval({
+      model: LIVE_MODEL,
+      gateway: gatewayReturningText(),
+      channel: "agent_eval",
+      assertAttemptAdmission,
+      recordUsage,
+    });
+    await adapter.createDriver().execute({
+      caseId: caseDefinition.id,
+      agentType: caseDefinition.agentType,
+      prompt: caseDefinition.prompt,
+      input: caseDefinition.input ?? {},
+      fixture: caseDefinition.fixture,
+      tenant,
+      runtime,
+    });
+    // Both hooks reach the executor: the live driver enforces llm admission and records attributed
+    // usage the same way a worker run does (review round 1 P2-12).
+    expect(assertAttemptAdmission).toHaveBeenCalledTimes(1);
+    expect(assertAttemptAdmission).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: expect.stringMatching(/first-slice/),
+        agentType: caseDefinition.agentType,
+        channel: "agent_eval",
+        model: LIVE_MODEL,
+        credentialId: "cred-live",
+        funding: "tenant",
+      }),
+    );
+    expect(recordUsage).toHaveBeenCalledTimes(1);
+    expect(recordUsage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: expect.stringMatching(/first-slice/),
+        agentType: caseDefinition.agentType,
+        credentialId: "cred-live",
+        providerId: "prov-openai",
+        funding: "tenant",
+        model: "live-test",
+        tokensIn: 3,
+        tokensOut: 2,
+        tokensTotal: 5,
+      }),
+    );
+    const call = recordUsage.mock.calls[0]?.[0] as {
+      runId?: string | null;
+      taskId?: string | null;
+      userId?: string | null;
+    };
+    expect(call.runId).toBeTruthy();
+    expect(call.taskId).toBe(call.runId);
   });
 
   it("propagates a provider failure as an error, not as a fake fixture observation", async () => {

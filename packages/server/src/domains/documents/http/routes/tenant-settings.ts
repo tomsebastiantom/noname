@@ -22,7 +22,7 @@ type StoredAgentPolicies = NonNullable<
  * Merge per-agent policies without losing what the caller did not mention (F4 D5).
  *
  * The shape is a map of maps, so a one-level spread would replace a whole agent's entry: an operator saving
- * `{ analyst: { runsPerMinute: 2 } }` from a partial panel would drop that agent's budget, and a panel that renders one
+ * `{ analyst: { actionsPerRun: 2 } }` from a partial panel would drop that agent's other fields, and a panel that renders one
  * type would drop every other type. Merging both levels is the only shape where "save what I changed" is true.
  */
 export function mergeAgentPolicies(

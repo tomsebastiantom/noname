@@ -46,14 +46,18 @@ const PERMISSIONS_GRANTED = [PERMISSIONS.RUNTIME_READ, PERMISSIONS.CONTENT_DRAFT
 const tenantSettingsStub = {
   get: async () => ({ agentPolicies: null }),
 } as never;
-/** The llm effective-policy port: the run-tree budget callback takes the run-token limit from it. */
+/** The llm active-path-limits port: the run-tree budget callback takes the run-token limit from it. */
 const llmStub = {
-  service: {
-    getEffectivePolicy: async () => ({
-      platformForced: false,
-      byok: { available: false, limits: { runTokens: 1234 } },
-      platform: { available: true, limits: { runTokens: 1234 } },
-    }),
+  selection: {
+    resolveActivePathLimits: async () => {
+      const tier = {
+        monthlyTokens: null,
+        runTokens: 1234,
+        ratePerMinute: null,
+        concurrency: null,
+      };
+      return { path: "platform", org: tier, scope: tier, user: tier };
+    },
   },
 } as never;
 

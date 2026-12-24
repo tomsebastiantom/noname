@@ -3,6 +3,7 @@ import {
   FIRST_SLICE_AGENT_TOOL_IDS,
   firstSliceCapabilityNamesForToolIds,
 } from "../agent/capabilities/first-slice";
+import type { AgentLlmRuntime } from "../agent/llm-runtime";
 import { createNativeAgentExecutor } from "../agent/native/executor";
 import type { AgentLoopHooks, LoopBudget } from "../agent/native/loop";
 import { parseOrchestrateOutput } from "../agent/orchestrate-output";
@@ -64,6 +65,9 @@ export interface NativeEvalDriverOptions {
   model?: ModelReference;
   /** Live mode: resolve the model + pinned selection context per run through `llm` selection. */
   resolveRunSelection?: LlmAgentRunSelectionResolver;
+  /** Live mode: per-attempt llm admission/usage hooks from the production composition. */
+  assertAttemptAdmission?: AgentLlmRuntime["assertAttemptAdmission"];
+  recordUsage?: AgentLlmRuntime["recordUsage"];
   /** Static-seam selection context (when `resolveRunSelection` is absent): funding/credential/user/channel. */
   funding?: LlmFunding;
   credentialId?: string;
@@ -391,6 +395,10 @@ export function createNativeEvalDriver(options: NativeEvalDriverOptions): AgentE
         ...(options.credentialId ? { credentialId: options.credentialId } : {}),
         ...(options.userId !== undefined ? { userId: options.userId } : {}),
         ...(options.channel !== undefined ? { channel: options.channel } : {}),
+        ...(options.assertAttemptAdmission
+          ? { assertAttemptAdmission: options.assertAttemptAdmission }
+          : {}),
+        ...(options.recordUsage ? { recordUsage: options.recordUsage } : {}),
         // The eval's fixture budget expectation is the static per-run ceiling for static-model
         // cases; production reads the ceiling from the llm selection (`runTokensLimit`).
         runTokensLimit: policy.runCeiling,

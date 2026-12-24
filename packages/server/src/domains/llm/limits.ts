@@ -71,6 +71,28 @@ export interface LlmPathLimits {
 }
 
 /**
+ * The one per-run token ceiling rule: `min(user.runTokens, credential.runTokens)` when a credential
+ * is selected, else the user/org run ceiling (`null` = uncapped). Shared by admission, the run-tree
+ * envelope, the executor completion check and the limiter/run-tree composition so the four cannot
+ * drift (review round 1 P2-7).
+ */
+export function minRunTokenCeiling(
+  user: Pick<LlmEffectiveLimits, "runTokens">,
+  credential?: Pick<LlmEffectiveLimits, "runTokens"> | null,
+): number | null {
+  return minNullable(user.runTokens, credential?.runTokens ?? null);
+}
+
+/** `minRunTokenCeiling` for a resolved `LlmPathLimits` (user + selected credential scopes). */
+export function runTokenCeilingOf(
+  limits:
+    | Pick<LlmPathLimits, "user" | "credential">
+    | { user: LlmEffectiveLimits; credential?: LlmEffectiveLimits | null },
+): number | null {
+  return minRunTokenCeiling(limits.user, limits.credential ?? null);
+}
+
+/**
  * Resolve the three scopes in one call. `userLayers` are the layers that only apply when a concrete
  * user is acting (platform user defaults, per-user limits in an override, org user defaults, member
  * policy). `credentialLimits` is the selected credential's own cap. The key scope (`credential`) is

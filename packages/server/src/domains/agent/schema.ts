@@ -60,8 +60,9 @@ export const agentTasks = pgTable(
      */
     heartbeatAt: timestamp("heartbeat_at"),
     /**
-     * How the spend policy judged this run (SRV-EX-09). Null on rows that predate the column or never ran; the admin shows the mapped state rather than
-     * recomputing a period total per row.
+     * Run budget state fact: `blocked` when llm admission refused before claim, `stopped` when a
+     * token/action ceiling stopped the run. Null before it ran; the old org-budget projection was
+     * deleted with the old limit authority.
      */
     usageBudgetState: text("usage_budget_state"),
     /**
@@ -92,7 +93,7 @@ export const agentTasks = pgTable(
     /** "which runs have gone quiet" is the reclaim query. */
     index("agent_tasks_status_heartbeat").on(t.status, t.heartbeatAt),
     index("agent_tasks_tenant_type").on(t.orgId, t.type),
-    /** The spend aggregate: sum(tokens) for one org since a period start (SRV-EX-09). */
+    /** Task-history range scan; the llm usage ledger (`llm_usage`) is the spend record of truth. */
     index("agent_tasks_org_created").on(t.orgId, t.created_at),
     // Converted agent-task list keysets: (org_id, optional filter, created_at DESC, id DESC).
     index("agent_tasks_org_created_id_idx").on(t.orgId, t.created_at.desc(), t.id.desc()),

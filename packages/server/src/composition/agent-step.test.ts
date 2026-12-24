@@ -130,12 +130,6 @@ function memoryStorage(): MemoryStorage {
       rows.set(id, next);
       return { ...next };
     },
-    async sumTokensSince() {
-      return 0;
-    },
-    async sumTokensSinceForAgentType() {
-      return 0;
-    },
   } as unknown as MemoryStorage;
 }
 
@@ -179,14 +173,9 @@ function request(overrides: Partial<AgentStepStartInput> = {}): AgentStepStartIn
 function setup() {
   const storage = memoryStorage();
   const createdTree: HandlerRunInput[] = [];
-  const taskService = createAgentService(
-    storage,
-    undefined,
-    () => new Date("2026-12-20T00:00:00.000Z"),
-    undefined,
-    undefined,
-    { runTree: recordingTree(createdTree) },
-  );
+  const taskService = createAgentService(storage, {
+    runDeps: { runTree: recordingTree(createdTree) },
+  });
   const drafts = {
     listAllForTask: vi.fn(async (_orgId: string, taskId: string) =>
       taskId === CHILD ? [{ id: "33333333-3333-4333-8333-333333333333" }] : [],
@@ -382,20 +371,15 @@ describe("AR-D1 production agent-step adapter", () => {
 
   it("refuses before writing the task when the run-tree child (authority/envelope) is refused", async () => {
     const storage = memoryStorage();
-    const taskService = createAgentService(
-      storage,
-      undefined,
-      () => new Date("2026-12-20T00:00:00.000Z"),
-      undefined,
-      undefined,
-      {
+    const taskService = createAgentService(storage, {
+      runDeps: {
         runTree: {
           async create() {
             throw new Error("RUN_TREE_PARENT_SNAPSHOT_MISSING");
           },
         },
       },
-    );
+    });
     const handler = createWorkflowAgentStep({
       db: {} as never,
       taskService,
@@ -420,14 +404,9 @@ describe("AR-D1 production agent-step adapter", () => {
       }
       return originalCreate(orgId, input);
     };
-    const taskService = createAgentService(
-      storage,
-      undefined,
-      () => new Date("2026-12-20T00:00:00.000Z"),
-      undefined,
-      undefined,
-      { runTree: recordingTree(createdTree) },
-    );
+    const taskService = createAgentService(storage, {
+      runDeps: { runTree: recordingTree(createdTree) },
+    });
     const handler = createWorkflowAgentStep({
       db: {} as never,
       taskService,
@@ -496,20 +475,15 @@ describe("AR-D1 production agent-step adapter", () => {
         },
         now: () => NOW,
       });
-      return { llm, runAdmission: createLlmRunAdmission(llm, { now: () => NOW }) };
+      return { llm, runAdmission: createLlmRunAdmission(llm) };
     }
 
     function childStep(runAdmission: ReturnType<typeof createLlmRunAdmission>) {
       const storage = memoryStorage();
       const createdTree: HandlerRunInput[] = [];
-      const taskService = createAgentService(
-        storage,
-        undefined,
-        () => new Date("2026-12-20T00:00:00.000Z"),
-        undefined,
-        undefined,
-        { runTree: recordingTree(createdTree), llm: runAdmission },
-      );
+      const taskService = createAgentService(storage, {
+        runDeps: { runTree: recordingTree(createdTree), llm: runAdmission },
+      });
       const handler = createWorkflowAgentStep({
         db: {} as never,
         taskService,
@@ -522,7 +496,19 @@ describe("AR-D1 production agent-step adapter", () => {
     it("inherits the parent starter's user so the member cap cannot be escaped, and pins the resolved selection", async () => {
       const { runAdmission } = llmWithUserUsage(0);
       const { storage, createdTree, handler } = childStep(runAdmission);
-      await handler.start(request());
+      await handler.start(
+        request({
+          input: {
+            targetLocale: "en",
+            // A workflow definition cannot smuggle a run choice/ceiling into the child: these keys
+            // are reserved and the child resolves its own selection under the inherited user.
+            model: { providerId: "prov-evil", modelId: "evil-model" },
+            credentialId: "cred-evil",
+            funding: "platform",
+            runTokensLimit: 1,
+          },
+        }),
+      );
       const task = storage.created[0];
       // The child is resolved under the parent's starter user/org/agent context, so the member
       // policy narrows it exactly as it narrows the parent's actor.
@@ -533,6 +519,9 @@ describe("AR-D1 production agent-step adapter", () => {
         funding: "tenant",
       });
       expect(task?.input.model).toEqual(GPT_A);
+      expect(task?.input).not.toHaveProperty("credentialId");
+      expect(task?.input).not.toHaveProperty("funding");
+      expect(task?.input).not.toHaveProperty("runTokensLimit");
       // Run-tree envelope gets the llm run-token ceiling: min(member run 20, key run 15) = 15.
       expect(createdTree[0]?.tokenLimit).toBe(15);
       expect(createdTree[0]?.actor.userId).toBe("user-1");

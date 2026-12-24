@@ -42,6 +42,8 @@ const SELECTION: LlmRunSelection = {
     user: { monthlyTokens: null, runTokens: 90, ratePerMinute: 30, concurrency: 2 },
     credential: { monthlyTokens: null, runTokens: 80, ratePerMinute: 20, concurrency: 1 },
   },
+  orgLimits: { monthlyTokens: null, runTokens: 110, ratePerMinute: 70, concurrency: 12 },
+  usage: { org: 0, user: 0, credential: 0 },
   policy: {} as never,
   override: {} as never,
   alert: { notify: false, percentUsed: null, thresholdPercent: null },
@@ -49,7 +51,8 @@ const SELECTION: LlmRunSelection = {
 
 /** The limiter tiers the worker derives from the llm selection (org/user/credential). */
 const TIERS = {
-  org: { ratePerMinute: 60, concurrency: 10 },
+  // Org tier = un-narrowed orgLimits; scope = agent/channel-narrowed limits.org.
+  org: { ratePerMinute: 70, concurrency: 12 },
   scope: { ratePerMinute: 60, concurrency: 10 },
   user: { ratePerMinute: 30, concurrency: 2 },
   credential: { ratePerMinute: 20, concurrency: 1 },
@@ -112,7 +115,6 @@ function memoryStorage(initial: AgentTaskDTO) {
       row = { ...row, ...patch };
       return { ...row };
     }),
-    sumTokensSince: vi.fn(async () => 0),
   };
 }
 
@@ -282,6 +284,43 @@ describe("AR-F1 agent worker permit / deny / release", () => {
     });
     await processor?.(makeJob(), "token-1");
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a stored default credential as a default (not an explicit pin) and pins only an explicit BYOK choice", async () => {
+    const modelRef = { providerId: "prov-openai", modelId: "gpt-a" };
+    const defaultKey = wire({
+      initial: {
+        model: "gpt-a",
+        providerId: "prov-openai",
+        credentialId: "cred-a",
+        funding: "tenant",
+        input: { model: modelRef },
+      },
+    });
+    await processor?.(makeJob(), "token-1");
+    expect(defaultKey.assertRunAdmission).toHaveBeenCalledWith({
+      orgId: "org-1",
+      userId: "user-1",
+      agentType: "site_builder",
+      channel: "worker",
+      model: modelRef,
+      // No explicit pin: the stored default key stays a default so selection can fall through.
+      credentialId: null,
+    });
+
+    const explicitKey = wire({
+      initial: {
+        model: "gpt-a",
+        providerId: "prov-openai",
+        credentialId: "cred-a",
+        funding: "tenant",
+        input: { model: modelRef, credentialId: "cred-a" },
+      },
+    });
+    await processor?.(makeJob(), "token-1");
+    expect(explicitKey.assertRunAdmission).toHaveBeenCalledWith(
+      expect.objectContaining({ model: modelRef, credentialId: "cred-a" }),
+    );
   });
 
   it("blocks before claim and never acquires when llm admission refuses", async () => {

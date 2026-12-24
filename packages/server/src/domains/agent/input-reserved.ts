@@ -13,6 +13,9 @@ export const RESERVED_AGENT_INPUT_KEYS = new Set([
   // service writes the resolved/pinned choice into the stored input itself.
   "model",
   "credentialId",
+  // Pinned funding/ceiling context: written by the run service/worker, never by client or workflow input.
+  "funding",
+  "runTokensLimit",
   "maxSteps",
   "onBehalfOf",
   "registeredAgentId",

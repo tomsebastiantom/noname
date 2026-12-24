@@ -58,7 +58,11 @@ export const agentTaskDtoSchema = z.object({
   tokens: z.number().int().nullable(),
   /** When the current run last reported progress (SRV-EX-01); null before it starts. */
   heartbeatAt: z.coerce.date().nullable().optional(),
-  /** How the spend policy judged this run (SRV-EX-09); null before it ran. */
+  /**
+   * Run budget state fact: `blocked` when llm admission refused before claim, `stopped` when a
+   * token/action ceiling stopped the run; null before it ran (the old org-budget projection was
+   * deleted with the old limit authority; llm usage is the ledger of record).
+   */
   usageBudgetState: z.enum(["ok", "warned", "blocked", "stopped"]).nullable().optional(),
   /**
    * Which kill switch stopped this run before it started (F2), if any.

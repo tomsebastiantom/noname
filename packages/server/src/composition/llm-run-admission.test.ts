@@ -8,6 +8,7 @@ import {
   model,
   NOW,
   orgPolicy,
+  platformOrgPolicy,
   platformPolicy,
   provider,
   ref,
@@ -53,7 +54,7 @@ function admission(seed: Parameters<typeof createMemoryLlmStorage>[0] = {}) {
     },
     now: () => NOW,
   });
-  return { llm, storage, run: createLlmRunAdmission(llm, { now: () => NOW }) };
+  return { llm, storage, run: createLlmRunAdmission(llm) };
 }
 
 async function rejection(promise: Promise<unknown>): Promise<Record<string, unknown>> {
@@ -330,6 +331,101 @@ describe("BYOK path isolation and cross-model platform fallback (RFC §8)", () =
     // platform path (never reuses the explicit BYOK credential for the platform fallback).
     expect(selectedOn.fallbackModels).toEqual([{ ...GPT_B, funding: "platform" }]);
     expect(selectedOn.runTokensLimit).toBeNull();
+  });
+
+  it("keeps a BYOK default a default: a revoked default key falls through to the next key, while an explicit revoked key fails closed", async () => {
+    const { run, llm, storage } = admission({
+      orgPolicy: orgPolicy({ defaultModel: GPT_A, allowPlatformFallback: false }),
+      credentials: [
+        credential({ id: "cred-p1", providerId: "prov-openai", limits: {} }),
+        byokCredential({
+          id: "cred-a",
+          providerId: "prov-openai",
+          defaultModel: GPT_A,
+          limits: {},
+          createdAt: new Date(T0.getTime()),
+        }),
+        byokCredential({
+          id: "cred-b",
+          providerId: "prov-openai",
+          defaultModel: GPT_A,
+          limits: {},
+          createdAt: new Date(T0.getTime() + 1000),
+        }),
+      ],
+    });
+    const before = await run.assertRunAdmission({ orgId: "org-1", userId: "user-1" });
+    expect(before.defaultCredentialId).toBe("cred-a");
+    // Revoke the default key between run creation and claim.
+    const record = storage.state.credentials.get("cred-a");
+    if (!record) throw new Error("fixture missing cred-a");
+    record.status = "revoked";
+    // Default selection falls through to the still-active BYOK key (the preflight and executor
+    // both treat the stored default as a default, not as an explicit pin).
+    const after = await run.assertRunAdmission({ orgId: "org-1", userId: "user-1" });
+    expect(after.defaultCredentialId).toBe("cred-b");
+    // An explicit choice of the revoked key fails closed with its typed state error.
+    await expect(
+      run.assertRunAdmission({ orgId: "org-1", userId: "user-1", credentialId: "cred-a" }),
+    ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_REVOKED" });
+    // The per-attempt check for the revoked key also fails closed; the surviving key passes.
+    await expect(
+      run.assertAttemptAdmission({
+        orgId: "org-1",
+        userId: "user-1",
+        model: GPT_A,
+        providerId: "prov-openai",
+        credentialId: "cred-a",
+        funding: "tenant",
+        runTokensUsed: 0,
+        attempt: 1,
+      }),
+    ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_REVOKED" });
+    await expect(
+      run.assertAttemptAdmission({
+        orgId: "org-1",
+        userId: "user-1",
+        model: GPT_A,
+        providerId: "prov-openai",
+        credentialId: "cred-b",
+        funding: "tenant",
+        runTokensUsed: 0,
+        attempt: 1,
+      }),
+    ).resolves.toBeUndefined();
+    // The ledger still reads the same usage path (no storage access leaked into composition).
+    expect(llm.service).toBeDefined();
+  });
+});
+
+describe("override expiry through the run path", () => {
+  it("refuses an expired override's model with LLM_OVERRIDE_EXPIRED and ignores its limits", async () => {
+    const { run } = admission({
+      platformPolicy: platformPolicy({
+        defaultModel: GPT_B,
+        allowedModels: [GPT_B],
+        limitDefaults: { monthlyTokens: 1000 },
+        hardCaps: { monthlyTokens: 1000 },
+      }),
+      platformOrgPolicy: platformOrgPolicy({
+        allowedModels: [GPT_A],
+        defaultModel: GPT_A,
+        limits: { monthlyTokens: 5000 },
+        expiresAt: new Date(NOW.getTime() - 1_000),
+      }),
+    });
+    // The override that allowed GPT_A has expired: the model is not silently allowed.
+    await expect(
+      run.assertRunAdmission({ orgId: "org-1", userId: "user-1", model: GPT_A }),
+    ).rejects.toMatchObject({ code: "LLM_OVERRIDE_EXPIRED", httpStatus: 409 });
+    // The still-valid platform default resolves under platform limits, not the expired override's.
+    const selection = await run.assertRunAdmission({
+      orgId: "org-1",
+      userId: "user-1",
+      model: GPT_B,
+    });
+    expect(selection.model).toEqual(GPT_B);
+    expect(selection.limits.user.monthlyTokens).toBe(1000);
   });
 });
 

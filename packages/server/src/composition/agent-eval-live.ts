@@ -60,6 +60,8 @@ export function createLiveEvalRuntime(
     gateway,
     resolveRunSelection: (request) =>
       selection({ ...request, ...(requested ? { requestedModel: requested } : {}) }),
+    assertAttemptAdmission: composition.agentLlm.assertAttemptAdmission,
+    recordUsage: composition.agentLlm.recordUsage,
     async close() {
       const client = (db as unknown as { $client?: { end?: () => Promise<void> } }).$client;
       try {

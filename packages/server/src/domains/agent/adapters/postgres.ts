@@ -1,16 +1,4 @@
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  getTableColumns,
-  gte,
-  inArray,
-  isNull,
-  lt,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import {
   ConflictError,
@@ -246,33 +234,6 @@ export function createPostgresAgentTaskStorage(db: Database): AgentDomainStorage
         .update(agentTasks)
         .set({ heartbeatAt: new Date(), updated_at: new Date() })
         .where(and(eq(agentTasks.orgId, orgId), eq(agentTasks.id, id)));
-    },
-
-    async sumTokensSince(orgId, since) {
-      const [row] = await db
-        .select({ total: sql<string | null>`sum(${agentTasks.tokens})` })
-        .from(agentTasks)
-        .where(and(eq(agentTasks.orgId, orgId), gte(agentTasks.created_at, since)));
-      // No rows means no spend; sum() answers null and Number(null) is 0.
-      return Number(row?.total ?? 0);
-    },
-
-    async sumTokensSinceForAgentType(orgId, since, agentType) {
-      // The type is the registration's, so the join is the truth: a task row never carries a type of its own and a
-      // second copy could disagree. An unregistered/legacy run contributes to no type, which is the honest answer.
-      const [row] = await db
-        .select({ total: sql<string | null>`sum(${agentTasks.tokens})` })
-        .from(agentTasks)
-        .innerJoin(registeredAgents, eq(registeredAgents.id, agentTasks.registeredAgentId))
-        .where(
-          and(
-            eq(agentTasks.orgId, orgId),
-            gte(agentTasks.created_at, since),
-            eq(registeredAgents.orgId, orgId),
-            eq(registeredAgents.agentType, agentType),
-          ),
-        );
-      return Number(row?.total ?? 0);
     },
 
     async parkForApproval(orgId, taskId, park: ApprovalParkInput) {

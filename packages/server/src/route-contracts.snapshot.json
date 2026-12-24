@@ -25,9 +25,9 @@
     "parsed": 5
   },
   "packages/server/src/domains/agent/http/routes/tasks.ts": {
-    "routes": 8,
-    "responders": 9,
-    "parsed": 9
+    "routes": 7,
+    "responders": 8,
+    "parsed": 8
   },
   "packages/server/src/domains/ai-generation/http/routes.ts": {
     "routes": 2,

@@ -1,9 +1,9 @@
 import type { LlmFunding, LlmModelRef } from "@noname/contracts";
 import type {
   LlmAgentRunSelectionResolver,
+  LlmAttemptAdmissionInput,
   LlmRunSelection,
   ModelCredentialResolver,
-  ModelReference,
 } from "../llm";
 
 /**
@@ -27,17 +27,8 @@ export interface RunAdmissionArgs {
 }
 
 /** One provider attempt chosen by the gateway: re-check org/user/key caps for THAT credential. */
-export interface AttemptAdmissionArgs {
-  orgId: string;
-  userId?: string | null;
-  agentType?: string | null;
-  channel?: string | null;
-  model: ModelReference;
+export interface AttemptAdmissionArgs extends LlmAttemptAdmissionInput {
   providerId: string;
-  credentialId: string;
-  funding: LlmFunding;
-  /** Tokens already charged to this run (the llm per-run token ceiling is checked here). */
-  runTokensUsed: number;
   /** 1-based attempt index within the gateway's retry loop. */
   attempt: number;
 }
@@ -74,11 +65,12 @@ export interface AgentLlmRuntime {
    * Re-check admission for the concrete credential the gateway is about to call. The first candidate
    * was checked by `assertRunAdmission`; a fallback model or a second credential in the ordered
    * candidate list has its own per-key cap (and possibly a different funding path), so it must be
-   * checked before the provider call.
+   * checked before the provider call. Required on the production composition: a missing hook fails
+   * typecheck rather than silently skipping the per-attempt cap (review round 1 P2-6).
    */
-  assertAttemptAdmission?(input: AttemptAdmissionArgs): Promise<void>;
+  assertAttemptAdmission(input: AttemptAdmissionArgs): Promise<void>;
   /** Write one `llm_usage` row per committed provider attempt (attribution, RFC 5.4). */
-  recordUsage?(input: AttemptUsageInput): Promise<void>;
+  recordUsage(input: AttemptUsageInput): Promise<void>;
 }
 
 /** Narrower seam the agent service/worker need (selection + admission only). */

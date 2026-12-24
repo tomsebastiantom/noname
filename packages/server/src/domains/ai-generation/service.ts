@@ -438,20 +438,28 @@ export function createAIPipeline(
   }
 
   return {
-    async generateLayout(orgId, prompt, context) {
-      return (await callLLM(orgId, prompt, "layout", context)).spec;
+    async generateLayout(orgId, prompt, context, options) {
+      return (await callLLM(orgId, prompt, "layout", context, undefined, options?.actor)).spec;
     },
 
-    async generateContent(orgId, contentType, prompt, locale) {
+    async generateContent(orgId, contentType, prompt, locale, options) {
       // The locale is context for the model, not part of the prompt: the same sentence asked for `fr-CA` must produce
       // French copy, and the draft payload carries the locale the tool was called with (F4 §5.6).
       return (
-        await callLLM(orgId, prompt, "content", locale ? { locale, contentType } : { contentType })
+        await callLLM(
+          orgId,
+          prompt,
+          "content",
+          locale ? { locale, contentType } : { contentType },
+          undefined,
+          options?.actor,
+        )
       ).spec;
     },
 
-    async generateAggregateType(orgId, _aggregateType, description) {
-      return (await callLLM(orgId, description, "aggregate_type", {})).spec;
+    async generateAggregateType(orgId, _aggregateType, description, options) {
+      return (await callLLM(orgId, description, "aggregate_type", {}, undefined, options?.actor))
+        .spec;
     },
 
     generateForm,

@@ -218,18 +218,15 @@ export function createAgentDomain(deps: AgentDomainDeps) {
     agentTypeOf,
     ...(deps.runtimeLimits ? { runtime: deps.runtimeLimits } : {}),
   };
-  const taskService = createAgentService(
-    taskStorage,
+  const taskService = createAgentService(taskStorage, {
     policyDeps,
-    () => new Date(),
     killSwitch,
-    undefined,
-    {
+    runDeps: {
       ...(deps.runTree ? { runTree: deps.runTree, runToolsOf } : {}),
       agentTypeOf,
       ...(deps.llm ? { llm: deps.llm } : {}),
     },
-  );
+  });
   const registry = createAgentRegistryService({
     storage: registryStorage,
     authorization: deps.authorization,

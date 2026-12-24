@@ -92,7 +92,6 @@ function memoryStorage(initial: AgentTaskDTO) {
       row = { ...row, ...patch };
       return { ...row };
     }),
-    sumTokensSince: vi.fn(async () => 0),
   };
 }
 
@@ -396,6 +395,73 @@ describe("agent worker run plan", () => {
     } finally {
       publish.mockRestore();
     }
+  });
+
+  it("records the last attempt's attribution and a stopped budget state on a mid-run budget failure", async () => {
+    const { storage } = wire({
+      agent: registeredAgent(),
+      execute: async () => {
+        throw new DomainError(
+          "The run's token limit is exhausted (12 of 10 tokens used; 0 requested)",
+          "VALIDATION_ERROR",
+          400,
+          {
+            field: "budget",
+            stopCause: "budget_exhausted",
+            attribution: {
+              providerId: "prov-fallback",
+              credentialId: "cred-fallback",
+              funding: "tenant",
+              model: "gpt-fallback",
+            },
+          },
+        );
+      },
+      initial: {
+        model: "gpt-created",
+        providerId: "prov-created",
+        credentialId: "cred-created",
+        funding: "platform",
+      },
+    });
+    await processor?.(job);
+    expect(storage.row.status).toBe("failed");
+    // Failure path records the winning/last attempt's attribution, not the creation-time selection.
+    expect(storage.row).toMatchObject({
+      providerId: "prov-fallback",
+      credentialId: "cred-fallback",
+      funding: "tenant",
+      model: "gpt-fallback",
+      // A mid-run budget stop is recorded like a completion-time ceiling stop.
+      usageBudgetState: "stopped",
+    });
+    expect(storage.row.output?.__agentOutcome).toMatchObject({
+      status: "failed",
+      code: "budget_exhausted",
+    });
+  });
+
+  it("keeps the creation-time selection attribution for a legacy result with no provider metadata", async () => {
+    const { storage } = wire({
+      agent: null,
+      execute: async () => ({ output: { type: "container" }, model: "gpt-legacy", tokens: 9 }),
+      initial: {
+        type: "generate_layout",
+        model: "gpt-a",
+        providerId: "prov-openai",
+        credentialId: "cred-byok",
+        funding: "tenant",
+      },
+    });
+    await processor?.(job);
+    expect(storage.row.status).toBe("completed");
+    expect(storage.row).toMatchObject({
+      model: "gpt-legacy",
+      providerId: "prov-openai",
+      credentialId: "cred-byok",
+      funding: "tenant",
+      tokens: 9,
+    });
   });
 
   it("does not notify when a kill-switch stop loses its active-status CAS", async () => {

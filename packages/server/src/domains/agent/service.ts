@@ -93,18 +93,19 @@ export interface AgentRunDeps {
 
 export function createAgentService(
   storage: AgentTaskStorage,
-  policyDeps?: AgentRunPolicyDeps,
-  /** Kept as a positional no-op: the old org-budget period clock was deleted with the limit authority. */
-  _now: () => Date = () => new Date(),
-  killSwitch?: AgentKillSwitchGuard,
-  /** Shared opaque cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
-  cursorCodec?: CursorCodec,
-  /**
-   * AR-B1: the shared run-tree writer and catalogue-type resolver. Composition wires the real
-   * capability authority + LLM-backed token ceiling; absent keeps unit-test/legacy behaviour.
-   */
-  runDeps?: AgentRunDeps,
+  options: {
+    policyDeps?: AgentRunPolicyDeps;
+    killSwitch?: AgentKillSwitchGuard;
+    /** Shared opaque cursor codec; absent, the lazy env-configured codec is resolved when a cursor is emitted. */
+    cursorCodec?: CursorCodec;
+    /**
+     * AR-B1: the shared run-tree writer and catalogue-type resolver. Composition wires the real
+     * capability authority + LLM-backed token ceiling; absent keeps unit-test/legacy behaviour.
+     */
+    runDeps?: AgentRunDeps;
+  } = {},
 ): AgentService {
+  const { policyDeps, killSwitch, cursorCodec, runDeps } = options;
   return {
     async create(orgId, input, audit) {
       const registeredAgentId = input.registeredAgentId ?? null;

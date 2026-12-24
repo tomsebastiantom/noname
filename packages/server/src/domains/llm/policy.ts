@@ -1,5 +1,6 @@
 import type {
   LlmEffectiveAlertThresholds,
+  LlmEffectiveLimits,
   LlmErrorCode,
   LlmFunding,
   LlmLimits,
@@ -114,6 +115,12 @@ export interface ResolvedPathPolicy {
   defaultIssue: LlmDefaultIssue | null;
   defaultCredentialId: string | null;
   limits: LlmPathLimits;
+  /**
+   * Org/platform layers only — no agent-type/channel narrowing and no user/member layers. This is the
+   * org aggregate tier the shared Redis limiter keys as `rate:org`/`lease:org`; an agent or channel
+   * override belongs in the `scope`/`user` tiers and must not narrow unrelated runs.
+   */
+  orgLimits: LlmEffectiveLimits;
   alertThresholds: LlmEffectiveAlertThresholds | null;
   override: LlmOverrideState;
   /** Eligible credentials for this path, default credential first. */
@@ -529,18 +536,20 @@ function limitLayers(
   ctx: LlmPolicyContext,
   path: LlmFunding,
   override: LlmOverrideState,
+  options: { scoped?: boolean } = {},
 ): {
   orgLayers: Parameters<typeof resolvePathLimits>[0]["orgLayers"];
   userLayers: NonNullable<Parameters<typeof resolvePathLimits>[0]["userLayers"]>;
   alertThresholds: LlmEffectiveAlertThresholds | null;
 } {
+  const scoped = options.scoped ?? true;
   const platform = platformPolicyOf(ctx);
   const org = orgPolicyOf(ctx);
   const member = ctx.memberPolicy;
   const agent = agentOverrideOf(ctx);
   const channel = channelOverrideOf(ctx);
   const userLayers = [];
-  if (ctx.userId) {
+  if (scoped && ctx.userId) {
     userLayers.push(member?.limits ?? null);
     userLayers.push(org.userDefaults);
     if (path === "platform") {
@@ -564,8 +573,7 @@ function limitLayers(
       platform.hardCaps,
       platformDefaults,
       org.limits,
-      agent?.limits ?? null,
-      channel?.limits ?? null,
+      ...(scoped ? [agent?.limits ?? null, channel?.limits ?? null] : []),
     ];
     return {
       orgLayers,
@@ -578,7 +586,7 @@ function limitLayers(
     };
   }
   return {
-    orgLayers: [org.limits, agent?.limits ?? null, channel?.limits ?? null],
+    orgLayers: [org.limits, ...(scoped ? [agent?.limits ?? null, channel?.limits ?? null] : [])],
     userLayers,
     alertThresholds: resolveAlertThresholds([
       org.alertThresholds,
@@ -610,6 +618,10 @@ function resolvePath(
     orgLayers: layers.orgLayers,
     userLayers: layers.userLayers,
   });
+  // Un-narrowed org tier: platform/org layers only, no agent/channel/user/member narrowing.
+  const orgLimits = resolvePathLimits({
+    orgLayers: limitLayers(ctx, path, override, { scoped: false }).orgLayers,
+  }).org;
   const defaultCredential = defaultCredentialForPath(ctx, path, override, effectivePool);
 
   let available = effectivePool.length > 0;
@@ -645,6 +657,7 @@ function resolvePath(
     defaultIssue: resolvedDefault.defaultIssue,
     defaultCredentialId: defaultCredential?.credential.id ?? null,
     limits,
+    orgLimits,
     alertThresholds: layers.alertThresholds,
     override,
     credentials: effectivePool,
@@ -667,6 +680,99 @@ export function resolveEffectivePolicy(ctx: LlmPolicyContext): LlmEffectivePolic
     fundingOverride,
     platformForced: fundingOverride === "platform",
   };
+}
+
+/**
+ * A fallback model the agent/generation gateway may try after the primary model's candidates
+ * exhaust retryable attempts. `funding` pins the payer for that fallback (cross-model platform
+ * fallback after a BYOK model fails), so the gateway's call-time re-resolution uses that path.
+ */
+export interface LlmModelFallback extends LlmModelRef {
+  funding?: LlmFunding;
+}
+
+/** The limiter/run-tree tiers resolved from the active funding path's policy. */
+export interface LlmActivePathLimits {
+  /** `null` when no path is usable (no eligible credential / blocked default path). */
+  path: LlmFunding | null;
+  /** Org/platform layers only (the shared org limiter tier / workflow envelope). */
+  org: LlmEffectiveLimits;
+  /** Org + agent-type/channel layers (the limiter scope tier). */
+  scope: LlmEffectiveLimits;
+  /** Org + agent/channel + user/member layers (the limiter user tier). */
+  user: LlmEffectiveLimits;
+}
+
+const UNLIMITED_EFFECTIVE: LlmEffectiveLimits = {
+  monthlyTokens: null,
+  runTokens: null,
+  ratePerMinute: null,
+  concurrency: null,
+};
+
+/**
+ * Which funding path an org would use by default, mirroring `chooseDefault`:
+ * - a forced-platform override → platform (when available);
+ * - BYOK available with a valid default → BYOK;
+ * - BYOK available with an invalid/missing default → platform only when `allowPlatformFallback`
+ *   and platform is available, else no path (blocked default);
+ * - no BYOK → platform when available.
+ *
+ * One source for the limiter/run-tree/generation helpers so they cannot diverge from selection
+ * (e.g. BYOK present without a valid default + fallback allowed → selection uses platform).
+ */
+export function activeFundingPath(policy: LlmEffectivePolicy): LlmFunding | null {
+  if (policy.platformForced) return policy.platform.available ? "platform" : null;
+  if (policy.byok.available) {
+    if (policy.byok.defaultIssue || !policy.byok.defaultModel) {
+      return policy.allowPlatformFallback && policy.platform.available ? "platform" : null;
+    }
+    return "tenant";
+  }
+  return policy.platform.available ? "platform" : null;
+}
+
+/** Active path + its org/scope/user limit tiers (org tier is un-narrowed). */
+export function activePathLimits(policy: LlmEffectivePolicy): LlmActivePathLimits {
+  const path = activeFundingPath(policy);
+  if (path === null) {
+    return {
+      path: null,
+      org: UNLIMITED_EFFECTIVE,
+      scope: UNLIMITED_EFFECTIVE,
+      user: UNLIMITED_EFFECTIVE,
+    };
+  }
+  const pathPolicy = path === "platform" ? policy.platform : policy.byok;
+  return {
+    path,
+    org: pathPolicy.orgLimits,
+    scope: pathPolicy.limits.org,
+    user: pathPolicy.limits.user,
+  };
+}
+
+/**
+ * Cross-model platform fallback candidates (RFC §8): the platform path's default model, tried after
+ * a BYOK model fails, only when the org allows platform fallback, platform is available and the
+ * default differs from the selected model. Never a silent fallback: the platform default is already
+ * in the platform allowlist by construction.
+ */
+export function platformFallbackModels(
+  policy: LlmEffectivePolicy,
+  input: { funding: LlmFunding; model: LlmModelRef },
+): LlmModelFallback[] {
+  const platformDefault = policy.platform.defaultModel;
+  if (
+    input.funding !== "tenant" ||
+    !policy.allowPlatformFallback ||
+    !policy.platform.available ||
+    !platformDefault ||
+    modelRefEquals(platformDefault, input.model)
+  ) {
+    return [];
+  }
+  return [{ ...platformDefault, funding: "platform" }];
 }
 
 // `resolvePath` takes the wire funding value; the BYOK path is keyed `"byok"` on the policy object.

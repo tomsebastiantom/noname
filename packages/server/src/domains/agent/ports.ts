@@ -79,7 +79,7 @@ export interface AgentTaskDTO {
   updatedAt: Date;
   /** When the current run last reported progress (SRV-EX-01); null before it starts. */
   heartbeatAt: Date | null;
-  /** How the spend policy judged this run (SRV-EX-09); null before it runs. */
+  /** Run budget state fact: `blocked` (admission refused before claim) or `stopped` (token/action ceiling). */
   usageBudgetState?: "ok" | "warned" | "blocked" | "stopped" | null;
   /** The kill switch that stopped the run before it started (F2); null when nothing stopped it. */
   killSwitch?: "tenant" | "agent" | null;
@@ -314,16 +314,6 @@ export interface AgentTaskStorage {
    * the backlog is a separate act from reclaiming a live claim.
    */
   reclaimStale(olderThan: Date, limit?: number): Promise<AgentTaskDTO[]>;
-  /** Tokens this org spent since an instant (SRV-EX-09's period aggregate). */
-  sumTokensSince(orgId: string, since: Date): Promise<number>;
-  /**
-   * Tokens this org spent on runs of one **catalogue type** since an instant (F4 §5.4).
-   *
-   * A per-agent monthly budget needs a per-agent spend. Reading the org aggregate and calling it "this agent's spend"
-   * would let one chatty automation exhaust an analyst's budget — the exact failure the per-agent policy exists to
-   * prevent. The type is a property of the registration, so this is one join, not a stored duplicate.
-   */
-  sumTokensSinceForAgentType(orgId: string, since: Date, agentType: string): Promise<number>;
   /**
    * Park a running run and store one approval request with one item per concrete guarded call
    * (AR-AA1). CAS `running → awaiting_approval` first, then insert the request and its items in

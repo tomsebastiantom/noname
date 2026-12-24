@@ -9,12 +9,7 @@
  * options and retry/timeout knobs stay in `composition/agent-executors.ts`.
  */
 
-import {
-  AGENT_CATALOGUE,
-  type AgentPolicies,
-  type AgentPolicy,
-  DEFAULT_ACTIONS_PER_RUN,
-} from "@noname/contracts";
+import { type AgentPolicies, type AgentPolicy, DEFAULT_ACTIONS_PER_RUN } from "@noname/contracts";
 
 export { type AgentPolicies, type AgentPolicy, DEFAULT_ACTIONS_PER_RUN } from "@noname/contracts";
 
@@ -40,22 +35,6 @@ export function resolveAgentPolicy(input: {
   return {
     actionsPerRun: own?.actionsPerRun ?? input.defaults?.actionsPerRun ?? DEFAULT_ACTIONS_PER_RUN,
   };
-}
-
-/** Every catalogue type's effective action ceiling, in catalogue order. */
-export function resolveAgentPolicies(input: {
-  stored?: AgentPolicies | null;
-  defaults?: { actionsPerRun?: number };
-}): Record<string, ResolvedAgentPolicy> {
-  const resolved: Record<string, ResolvedAgentPolicy> = {};
-  for (const entry of AGENT_CATALOGUE) {
-    resolved[entry.type] = resolveAgentPolicy({
-      agentType: entry.type,
-      stored: input.stored ?? null,
-      ...(input.defaults ? { defaults: input.defaults } : {}),
-    });
-  }
-  return resolved;
 }
 
 /** Whether a run has used up its action allowance (F4 §5.4). The 25th tool call of a 24-call cap does not happen. */

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TenantSettingsStore, TenantSettingsUpsert } from "../../../../kernel/documents/ports";
-import { mergeTenantSettingsData } from "../../adapters/postgres";
+import { mergeTenantSettingsData, readAgentPolicies } from "../../adapters/postgres";
 import {
   createTenantSettingsService,
   resetTenantSettingsCacheForTests,
@@ -68,7 +68,10 @@ function siteDomain(current: Record<string, unknown> = {}) {
 function realTenantSettings(overrides: Record<string, unknown> = {}) {
   let stored = storedSettings(overrides) as unknown as Record<string, unknown>;
   const store: TenantSettingsStore = {
-    getTenantSettings: async () => stored as never,
+    // The real adapter projects the stored jsonb through `readAgentPolicies` on read; the fake
+    // store does the same so the route tests pin the old-field reset at this boundary too.
+    getTenantSettings: async () =>
+      ({ ...stored, agentPolicies: readAgentPolicies(stored.agentPolicies) }) as never,
     upsertTenantSettings: async (orgId, data: TenantSettingsUpsert) => {
       const merged = mergeTenantSettingsData(stored, data);
       stored = { id: "settings-1", orgId, ...merged };
@@ -431,7 +434,8 @@ describe("deleted old limit authority in tenant settings", () => {
     const readBody = (await read.json()) as { data: Record<string, unknown> };
     expect(readBody.data).not.toHaveProperty("agentBudget");
     expect(readBody.data).not.toHaveProperty("agentRuntimePolicy");
-    expect(readBody.data.agentPolicies).toEqual({ analyst: {}, ops: { actionsPerRun: 6 } });
+    // Old-only entries are dropped on read (`analyst` had no actionsPerRun); valid overrides survive.
+    expect(readBody.data.agentPolicies).toEqual({ ops: { actionsPerRun: 6 } });
 
     // A write sending only old limit fields stores no action-ceiling override: the old keys are gone.
     const oldWrite = await put(routes, {

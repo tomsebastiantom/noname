@@ -7,12 +7,7 @@ vi.mock("./queue", () => ({ enqueueAgentTask: vi.fn(async () => {}) }));
 import { type LlmRunSelection, llmError } from "../llm";
 import type { AgentTaskStorage } from "./ports";
 import { createAgentService } from "./service";
-import {
-  DEFAULT_ACTIONS_PER_RUN,
-  exceedsActionCeiling,
-  resolveAgentPolicies,
-  resolveAgentPolicy,
-} from "./spend";
+import { DEFAULT_ACTIONS_PER_RUN, exceedsActionCeiling, resolveAgentPolicy } from "./spend";
 import { resolveRunStartPolicy } from "./worker";
 
 /**
@@ -40,6 +35,8 @@ function selection(overrides: Partial<LlmRunSelection> = {}): LlmRunSelection {
       user: { monthlyTokens: 800, runTokens: 700, ratePerMinute: 4, concurrency: 2 },
       credential: { monthlyTokens: 600, runTokens: 900, ratePerMinute: 3, concurrency: 1 },
     },
+    orgLimits: { monthlyTokens: 1200, runTokens: 600, ratePerMinute: 8, concurrency: 4 },
+    usage: { org: 0, user: 0, credential: 0 },
     policy: {} as never,
     override: {} as never,
     alert: { notify: false, percentUsed: null, thresholdPercent: null },
@@ -66,15 +63,12 @@ describe("resolveAgentPolicy (actionsPerRun only)", () => {
     ).toEqual({ actionsPerRun: 6 });
   });
 
-  it("does not let one type's entry affect another, and resolves every catalogue type", () => {
-    const policies = resolveAgentPolicies({ stored: { analyst: { actionsPerRun: 1 } } });
-    expect(policies.analyst?.actionsPerRun).toBe(1);
+  it("does not let one type's entry affect another", () => {
+    const stored = { analyst: { actionsPerRun: 1 } };
     for (const entry of AGENT_CATALOGUE) {
-      if (entry.type !== "analyst") {
-        expect(policies[entry.type]?.actionsPerRun).toBe(DEFAULT_ACTIONS_PER_RUN);
-      }
+      const resolved = resolveAgentPolicy({ agentType: entry.type, stored });
+      expect(resolved.actionsPerRun).toBe(entry.type === "analyst" ? 1 : DEFAULT_ACTIONS_PER_RUN);
     }
-    expect(Object.keys(policies).sort()).toEqual(AGENT_CATALOGUE.map((e) => e.type).sort());
   });
 });
 
@@ -90,8 +84,6 @@ describe("the action ceiling", () => {
 describe("enforcement point 1: create (pre-enqueue)", () => {
   function storageSpy(overrides: Record<string, unknown> = {}) {
     return {
-      sumTokensSince: vi.fn(async () => 0),
-      sumTokensSinceForAgentType: vi.fn(async () => 0),
       create: vi.fn(async () => ({})),
       ...overrides,
     } as unknown as AgentTaskStorage & Record<string, ReturnType<typeof vi.fn>>;
@@ -121,14 +113,10 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
       reason: "rate" as const,
       retryAfterMs: 2_500,
     }));
-    const service = createAgentService(
-      storage,
-      policyDeps({ runtime: { checkRate } }),
-      () => new Date(),
-      undefined,
-      undefined,
-      runDeps(),
-    );
+    const service = createAgentService(storage, {
+      policyDeps: policyDeps({ runtime: { checkRate } }),
+      runDeps: runDeps(),
+    });
     await expect(
       service.create("org-1", {
         type: "orchestrate",
@@ -151,7 +139,8 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
         userId: "user-1",
         credentialId: "22222222-2222-4222-8222-222222222222",
         limits: {
-          org: { ratePerMinute: 6, concurrency: 2 },
+          // org tier is the un-narrowed orgLimits (8/4); scope is the agent/channel-narrowed 6/2.
+          org: { ratePerMinute: 8, concurrency: 4 },
           scope: { ratePerMinute: 6, concurrency: 2 },
           user: { ratePerMinute: 4, concurrency: 2 },
           credential: { ratePerMinute: 3, concurrency: 1 },
@@ -168,14 +157,10 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
         model: { providerId: "p", modelId: "model-x" },
       });
     });
-    const service = createAgentService(
-      storage,
-      policyDeps(),
-      () => new Date(),
-      undefined,
-      undefined,
-      runDeps({ llm: { assertRunAdmission } }),
-    );
+    const service = createAgentService(storage, {
+      policyDeps: policyDeps(),
+      runDeps: runDeps({ llm: { assertRunAdmission } }),
+    });
     await expect(
       service.create("org-1", {
         type: "orchestrate",
@@ -201,17 +186,13 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
     const storage = storageSpy();
     const runTree = { create: vi.fn(async () => ({})) };
     const checkRate = vi.fn(async () => ({ ok: true as const }));
-    const service = createAgentService(
-      storage,
-      policyDeps({ runtime: { checkRate } }),
-      () => new Date(),
-      undefined,
-      undefined,
-      runDeps({
+    const service = createAgentService(storage, {
+      policyDeps: policyDeps({ runtime: { checkRate } }),
+      runDeps: runDeps({
         runTree,
         runToolsOf: async () => ["readDocument"],
       }),
-    );
+    });
     await service.create(
       "org-1",
       {

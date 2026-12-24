@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createLlmDomain, type ModelGateway, normalizeProviderUsage } from "../domains/llm";
+import {
+  createLlmDomain,
+  type ModelGateway,
+  normalizeProviderUsage,
+  platformFallbackModels,
+} from "../domains/llm";
 import {
   byokCredential,
   createMemoryLlmStorage,
@@ -13,7 +18,7 @@ import {
   ref,
   usageRow,
 } from "../domains/llm/testing/fixtures";
-import { createLlmGenerationRuntime, platformFallbacksFor } from "./llm-generation";
+import { createLlmGenerationRuntime } from "./llm-generation";
 import { createLlmRunAdmission } from "./llm-run-admission";
 
 /**
@@ -80,7 +85,7 @@ function runtime(input: {
     },
     now: () => NOW,
   });
-  const runAdmission = createLlmRunAdmission(llm, { now: () => NOW });
+  const runAdmission = createLlmRunAdmission(llm);
   const gateway: ModelGateway = {
     async generate() {
       throw new Error("the gateway must not be called by these tests");
@@ -120,7 +125,13 @@ describe("tool-called generation inherits the run actor (LLM RFC §6.3)", () => 
     expect(selection.lifecycle).toBeDefined();
     await expect(
       selection.lifecycle?.beforeAttempt?.(attemptContext() as never),
-    ).rejects.toMatchObject({
+    ).rejects.toMatchObject({ name: "AgentRunFatalError", code: "LLM_LIMIT_EXCEEDED" });
+    const userError = await selection.lifecycle
+      ?.beforeAttempt?.(attemptContext() as never)
+      .catch((cause: { name?: string; code?: string; cause?: unknown }) => cause);
+    // The lifecycle marks the typed refusal fatal for the loop; the original LlmError (code +
+    // details) travels as the cause so the run fails with the typed code.
+    expect(userError?.cause).toMatchObject({
       code: "LLM_LIMIT_EXCEEDED",
       details: { scope: "user" },
     });
@@ -135,7 +146,11 @@ describe("tool-called generation inherits the run actor (LLM RFC §6.3)", () => 
     });
     await expect(
       selection.lifecycle?.beforeAttempt?.(attemptContext() as never),
-    ).rejects.toMatchObject({
+    ).rejects.toMatchObject({ name: "AgentRunFatalError", code: "LLM_LIMIT_EXCEEDED" });
+    const runError = await selection.lifecycle
+      ?.beforeAttempt?.(attemptContext() as never)
+      .catch((cause: { cause?: unknown }) => cause);
+    expect(runError?.cause).toMatchObject({
       code: "LLM_LIMIT_EXCEEDED",
       details: { scope: "run", limit: 20 },
     });
@@ -204,14 +219,24 @@ describe("cross-model platform fallback for generation", () => {
       orgId: "org-1",
       model: GPT_A,
     });
-    expect(platformFallbacksFor(offSelection)).toEqual([]);
+    expect(
+      platformFallbackModels(offSelection.policy, {
+        funding: offSelection.funding,
+        model: offSelection.model,
+      }),
+    ).toEqual([]);
 
     const on = runtime({ allowPlatformFallback: true });
     const onSelection = await on.llm.selection.resolveRunSelection({
       orgId: "org-1",
       model: GPT_A,
     });
-    expect(platformFallbacksFor(onSelection)).toEqual([{ ...GPT_B, funding: "platform" }]);
+    expect(
+      platformFallbackModels(onSelection.policy, {
+        funding: onSelection.funding,
+        model: onSelection.model,
+      }),
+    ).toEqual([{ ...GPT_B, funding: "platform" }]);
     const resolved = await on.generation.resolveModel({ orgId: "org-1", actor: ACTOR });
     expect(resolved.fallbackModels).toEqual([{ ...GPT_B, funding: "platform" }]);
   });

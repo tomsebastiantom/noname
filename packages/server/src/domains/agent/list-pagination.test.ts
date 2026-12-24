@@ -118,13 +118,9 @@ describe("agent list cursor pages", () => {
       _filters: unknown,
       page: AgentListPageQuery,
     ): Promise<AgentTaskListRow[]> => sliceRows(rows, page);
-    const service = createAgentService(
-      { list } as unknown as AgentTaskStorage,
-      undefined,
-      () => new Date(),
-      undefined,
-      CODEC,
-    );
+    const service = createAgentService({ list } as unknown as AgentTaskStorage, {
+      cursorCodec: CODEC,
+    });
 
     const seen: string[] = [];
     let position: AgentListCursorPosition | null = null;
@@ -159,10 +155,7 @@ describe("agent list cursor pages", () => {
       {
         list: async () => [],
       } as unknown as AgentTaskStorage,
-      undefined,
-      () => new Date(),
-      undefined,
-      CODEC,
+      { cursorCodec: CODEC },
     );
     await expect(
       service.list("org-1", {}, { limit: 1, position: ["nope", "nope"] as never }),

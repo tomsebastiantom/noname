@@ -1,11 +1,11 @@
+import { AgentRunFatalError } from "../domains/agent/run-fatal";
 import type { LlmGenerationRuntime, LlmGenerationSelection } from "../domains/ai-generation";
 import {
   LLM_CHANNELS,
   type LlmDomain,
-  type LlmModelFallback,
-  type LlmRunSelection,
   type ModelAttemptLifecycle,
   type ModelGateway,
+  platformFallbackModels,
   tokensFromProviderUsage,
 } from "../domains/llm";
 import type { LlmRunAdmission } from "./llm-run-admission";
@@ -21,21 +21,6 @@ import type { LlmRunAdmission } from "./llm-run-admission";
  * its usage to that run/task. A plain HTTP generation call has no actor (org-level selection,
  * null run attribution).
  */
-export function platformFallbacksFor(selection: LlmRunSelection): LlmModelFallback[] {
-  const platformDefault = selection.policy.platform.defaultModel;
-  if (
-    selection.funding !== "tenant" ||
-    !selection.policy.allowPlatformFallback ||
-    !selection.policy.platform.available ||
-    !platformDefault ||
-    (platformDefault.providerId === selection.model.providerId &&
-      platformDefault.modelId === selection.model.modelId)
-  ) {
-    return [];
-  }
-  return [{ ...platformDefault, funding: "platform" }];
-}
-
 export function createLlmGenerationRuntime(input: {
   llm: Pick<LlmDomain, "selection">;
   runAdmission: LlmRunAdmission;
@@ -56,36 +41,54 @@ export function createLlmGenerationRuntime(input: {
   ): ModelAttemptLifecycle {
     return {
       async beforeAttempt(context) {
-        await runAdmission.assertAttemptAdmission({
-          orgId,
-          userId: actor?.userId ?? null,
-          agentType: actor?.agentType ?? null,
-          channel: actor?.channel ?? LLM_CHANNELS.aiGeneration,
-          model: { providerId: context.providerId, modelId: context.modelId },
-          providerId: context.providerId,
-          credentialId: context.credentialId,
-          funding: context.funding,
-          runTokensUsed: actor?.runTokensUsed ?? 0,
-          attempt: context.attempt,
-        });
+        try {
+          await runAdmission.assertAttemptAdmission({
+            orgId,
+            userId: actor?.userId ?? null,
+            agentType: actor?.agentType ?? null,
+            channel: actor?.channel ?? LLM_CHANNELS.aiGeneration,
+            model: { providerId: context.providerId, modelId: context.modelId },
+            providerId: context.providerId,
+            credentialId: context.credentialId,
+            funding: context.funding,
+            runTokensUsed: actor?.runTokensUsed ?? 0,
+            attempt: context.attempt,
+          });
+        } catch (cause) {
+          // A typed LLM refusal keeps its code; an I/O failure checking admission fails closed too.
+          throw new AgentRunFatalError(
+            cause,
+            cause instanceof Error && "code" in cause ? String(cause.code) : "limit_check_failed",
+            cause instanceof Error ? cause.message : "The run's LLM limit could not be checked",
+          );
+        }
       },
       async afterAttempt(outcome) {
         if (outcome.status !== "ok" && outcome.reachedModel !== true) return;
         const mapped = tokensFromProviderUsage(outcome.usage);
-        await runAdmission.recordUsage({
-          orgId,
-          userId: actor?.userId ?? null,
-          agentType: actor?.agentType ?? null,
-          runId: actor?.runId ?? null,
-          taskId: actor?.taskId ?? null,
-          credentialId: outcome.credentialId,
-          providerId: outcome.providerId,
-          funding: outcome.funding,
-          model: outcome.modelId,
-          tokensIn: mapped.tokensIn,
-          tokensOut: mapped.tokensOut,
-          tokensTotal: mapped.tokensTotal,
-        });
+        try {
+          await runAdmission.recordUsage({
+            orgId,
+            userId: actor?.userId ?? null,
+            agentType: actor?.agentType ?? null,
+            runId: actor?.runId ?? null,
+            taskId: actor?.taskId ?? null,
+            credentialId: outcome.credentialId,
+            providerId: outcome.providerId,
+            funding: outcome.funding,
+            model: outcome.modelId,
+            tokensIn: mapped.tokensIn,
+            tokensOut: mapped.tokensOut,
+            tokensTotal: mapped.tokensTotal,
+          });
+        } catch (cause) {
+          // Losing a usage row/tokens must fail the run closed, never complete silently.
+          throw new AgentRunFatalError(
+            cause,
+            "usage_accounting_failed",
+            "The run's LLM usage could not be recorded",
+          );
+        }
       },
     };
   }
@@ -98,8 +101,14 @@ export function createLlmGenerationRuntime(input: {
         ...(actor?.userId ? { userId: actor.userId } : {}),
         ...(actor?.agentType ? { agentType: actor.agentType } : {}),
         channel: actor?.channel ?? LLM_CHANNELS.aiGeneration,
+        ...(actor?.model ? { model: actor.model } : {}),
+        ...(actor?.credentialId ? { credentialId: actor.credentialId } : {}),
+        ...(actor?.funding ? { funding: actor.funding } : {}),
       });
-      const fallbackModels = platformFallbacksFor(selection);
+      const fallbackModels = platformFallbackModels(selection.policy, {
+        funding: selection.funding,
+        model: selection.model,
+      });
       return {
         model: selection.model,
         ...(fallbackModels.length > 0 ? { fallbackModels } : {}),

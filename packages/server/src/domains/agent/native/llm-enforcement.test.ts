@@ -1,6 +1,9 @@
 import { PERMISSIONS } from "@noname/auth";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createLlmGenerationRuntime } from "../../../composition/llm-generation";
 import { createLlmRunAdmission } from "../../../composition/llm-run-admission";
+import { createLlmProvider } from "../../ai-generation/providers";
+import { createAIPipeline } from "../../ai-generation/service";
 import {
   createAgentRunSelectionResolver,
   createLlmDomain,
@@ -79,6 +82,27 @@ async function harness(input: {
   transport: ModelTransport;
   vaultGet?: (path: string) => Promise<{ apiKey: string } | null>;
   aiPipeline?: Record<string, unknown>;
+  /** Override the executor's usage-attribution port (planner usage-write failure test). */
+  recordUsage?: (input: {
+    orgId: string;
+    userId: string | null;
+    agentType: string | null;
+    runId: string | null;
+    taskId: string | null;
+    credentialId: string;
+    providerId: string;
+    funding: "platform" | "tenant";
+    model: string;
+    tokensIn: number;
+    tokensOut: number;
+    tokensTotal: number;
+  }) => Promise<void>;
+  /** Build an agent tool pipeline over this harness's llm/gateway/runAdmission (for tool-called runs). */
+  buildPipeline?: (ctx: {
+    llm: ReturnType<typeof createLlmDomain>;
+    runAdmission: ReturnType<typeof createLlmRunAdmission>;
+    gateway: ReturnType<typeof createModelGateway>;
+  }) => Record<string, unknown>;
 }) {
   const storage = createMemoryLlmStorage({
     providers: [OPENAI],
@@ -98,7 +122,7 @@ async function harness(input: {
     },
     now: () => NOW,
   });
-  const runAdmission = createLlmRunAdmission(llm, { now: () => NOW });
+  const runAdmission = createLlmRunAdmission(llm);
   const gateway = createModelGateway({
     transport: input.transport,
     resolveCredentials: llm.credentialResolver,
@@ -108,12 +132,14 @@ async function harness(input: {
   const resolveRunSelection = createAgentRunSelectionResolver(llm.selection, {
     channel: "worker",
   });
+  const aiPipeline =
+    input.buildPipeline?.({ llm, runAdmission, gateway }) ?? input.aiPipeline ?? {};
   const executor = createNativeAgentExecutor({
     authorization: {},
     documents: {},
     analytics: {},
     integrations: {},
-    aiPipeline: input.aiPipeline ?? {},
+    aiPipeline,
     layout: {},
     content: {},
     runtime: {},
@@ -121,7 +147,7 @@ async function harness(input: {
     gateway,
     resolveRunSelection,
     assertAttemptAdmission: runAdmission.assertAttemptAdmission,
-    recordUsage: runAdmission.recordUsage,
+    recordUsage: input.recordUsage ?? runAdmission.recordUsage,
   } as never);
   return { llm, storage, runAdmission, gateway, executor };
 }
@@ -443,6 +469,25 @@ describe("agent run path: attribution rows + task result", () => {
     const rows = await llm.service.listUsage({ orgId: "org-1", period: "2026-12" });
     expect(rows).toHaveLength(0);
   });
+
+  it("fails the run closed when the planner attempt's usage row cannot be recorded", async () => {
+    const transport = scriptedTransport(() =>
+      reply("done", { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 }),
+    );
+    const { executor } = await harness({
+      transport,
+      recordUsage: async () => {
+        throw new Error("usage ledger down");
+      },
+    });
+    const error = await rejection(executor.execute("org-1", "orchestrate", "build it", RUN_INPUT));
+    expect(error).toMatchObject({
+      code: "AGENT_RUN_FAILED",
+      details: { cause: "usage_accounting_failed", stopCause: "failed" },
+    });
+    // The provider attempt happened once; the run fails closed rather than completing without the row.
+    expect(transport.requests).toHaveLength(1);
+  });
 });
 
 describe("tool-called generation inherits the run actor (LLM RFC §6.3)", () => {
@@ -508,5 +553,131 @@ describe("tool-called generation inherits the run actor (LLM RFC §6.3)", () => 
         },
       },
     });
+  });
+});
+
+describe("tool-called generation failures fail the run closed (review round 1 P1-3)", () => {
+  function toolCallReply(usage = { prompt_tokens: 10, completion_tokens: 0, total_tokens: 10 }) {
+    return {
+      message: {
+        role: "assistant" as const,
+        content: [
+          {
+            type: "tool_call" as const,
+            toolCallId: "call-1",
+            toolName: "generateStateMachineDraft",
+            args: { stateMachineType: "receipt", description: "a receipt flow" },
+          },
+        ],
+      },
+      finishReason: "tool-calls",
+      usage,
+    };
+  }
+  const TOOL_INPUT = {
+    ...RUN_INPUT,
+    agentType: null,
+    allowedTools: ["generateStateMachineDraft"],
+    actorGrant: { permissions: [PERMISSIONS.RUNTIME_DEFINE] },
+  };
+  const TOOL_OPTIONS = { onDraft: async () => ({ id: "draft-1" }) };
+
+  function pipelineWith(
+    ctx: {
+      llm: ReturnType<typeof createLlmDomain>;
+      runAdmission: ReturnType<typeof createLlmRunAdmission>;
+      gateway: ReturnType<typeof createModelGateway>;
+    },
+    runAdmissionOverride?: ReturnType<typeof createLlmRunAdmission>,
+  ) {
+    const generation = createLlmGenerationRuntime({
+      llm: ctx.llm,
+      runAdmission: runAdmissionOverride ?? ctx.runAdmission,
+      gateway: ctx.gateway,
+    });
+    return createAIPipeline({
+      resolveProvider: async (orgId, actor) => createLlmProvider(orgId, generation, actor),
+    });
+  }
+
+  it("fails the run when the generation attempt's usage row cannot be recorded", async () => {
+    const transport = scriptedTransport((_request, index) =>
+      index === 0
+        ? toolCallReply()
+        : reply('{"name":"receipt"}', { prompt_tokens: 5, completion_tokens: 0, total_tokens: 5 }),
+    );
+    const { executor } = await harness({
+      transport,
+      buildPipeline: (ctx) =>
+        pipelineWith(ctx, {
+          ...ctx.runAdmission,
+          recordUsage: vi.fn(async () => {
+            throw new Error("usage ledger down");
+          }),
+        }),
+    });
+    const error = await rejection(
+      executor.execute("org-1", "orchestrate", "build it", TOOL_INPUT, TOOL_OPTIONS),
+    );
+    // The run fails with the accounting code instead of completing while losing the usage row/tokens.
+    expect(error).toMatchObject({
+      code: "AGENT_RUN_FAILED",
+      details: { cause: "usage_accounting_failed", stopCause: "failed" },
+    });
+    // Planner attempt + one generation provider attempt; the second planner turn never ran.
+    expect(transport.requests).toHaveLength(2);
+  });
+
+  it("propagates a per-run admission refusal from a generation tool as a budget stop (no second provider call)", async () => {
+    const transport = scriptedTransport((_request, index) =>
+      index === 0 ? toolCallReply() : reply('{"name":"receipt"}'),
+    );
+    const { executor } = await harness({
+      seed: {
+        orgPolicy: orgPolicy({ defaultModel: GPT_A, allowPlatformFallback: false }),
+        credentials: [
+          byokCredential({
+            id: "cred-byok",
+            providerId: "prov-openai",
+            defaultModel: GPT_A,
+            // Per-key run cap 9: the planner's 10-token call fits no further tool-side attempt.
+            limits: { runTokens: 9 },
+          }),
+        ],
+      },
+      transport,
+      buildPipeline: (ctx) => pipelineWith(ctx),
+    });
+    const error = await rejection(
+      executor.execute("org-1", "orchestrate", "build it", TOOL_INPUT, TOOL_OPTIONS),
+    );
+    expect(error).toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "budget", stopCause: "budget_exhausted" },
+    });
+    // Only the planner provider request was made; the generation provider was refused before its call.
+    expect(transport.requests).toHaveLength(1);
+  });
+
+  it("propagates a Vault outage inside a generation tool with its typed LLM code", async () => {
+    let vaultCalls = 0;
+    const transport = scriptedTransport((_request, index) =>
+      index === 0 ? toolCallReply() : reply('{"name":"receipt"}'),
+    );
+    const { executor } = await harness({
+      transport,
+      vaultGet: async () => {
+        vaultCalls += 1;
+        if (vaultCalls >= 2) throw llmError("LLM_VAULT_UNAVAILABLE", "Vault is unreachable");
+        return { apiKey: "platform-key" };
+      },
+      buildPipeline: (ctx) => pipelineWith(ctx),
+    });
+    const error = await rejection(
+      executor.execute("org-1", "orchestrate", "build it", TOOL_INPUT, TOOL_OPTIONS),
+    );
+    expect(error).toMatchObject({ code: "LLM_VAULT_UNAVAILABLE", httpStatus: 503 });
+    // The planner's provider request succeeded; the generation tool's Vault resolution failed closed.
+    expect(transport.requests).toHaveLength(1);
   });
 });
