@@ -41,15 +41,6 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../auth/agents", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../../auth/agents")>();
-  return {
-    ...actual,
-    loadAgentBudget: async () => null,
-    saveAgentBudget: async () => undefined,
-  };
-});
-
 vi.mock("../../../auth/document-scope", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../auth/document-scope")>();
   return { ...actual, fetchScopeCollections: async () => ({ items: [], nextCursor: null }) };
@@ -65,16 +56,6 @@ const LABELS = {
   tasksForbiddenLabel:
     "Run history requires store admin or ownership of the agent linked to the run.",
   emptyTasksMessage: "No agent tasks yet.",
-  budgetSectionTitle: "Budget",
-  budgetSpendLabel: "Spend",
-  budgetBudgetLabel: "Monthly budget",
-  budgetRunCeilingLabel: "Run ceiling",
-  budgetWarnLabel: "Warn at percent",
-  budgetInflightLabel: "In-flight runs",
-  budgetInflightStopLabel: "Stop",
-  budgetInflightFinishLabel: "Finish",
-  budgetSaveLabel: "Save budget",
-  budgetSavedLabel: "Saved",
 } as unknown as AgentsAdminLabels;
 
 let container: HTMLDivElement;

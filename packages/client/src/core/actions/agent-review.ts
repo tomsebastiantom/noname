@@ -4,7 +4,6 @@ import {
   fetchAgentKillSwitches,
   fetchAgentPolicies,
   fetchRegisteredAgents,
-  loadAgentBudget,
   setAgentKillSwitch as putAgentKillSwitch,
   saveAgentPolicies,
 } from "../../auth/agents";
@@ -46,29 +45,22 @@ export function resetAgentReviewPagersForTests(): void {
 }
 
 /**
- * Re-read both halves of the policy surface after a write: the stored overrides (`tenant_settings.agentPolicies`) and
- * the effective map the guard enforces (`GET /api/agents/budget`).
+ * Re-read the stored per-agent action ceilings (`tenant_settings.agentPolicies`) after a write.
  *
- * The table is rendered from these two reads, so the row an operator sees is what the server would answer the next
- * reader — not an echo of the request. `stored` is the read that must succeed (the write just needed the same guard);
- * the effective map is a second read of the same tenant, and a failure there keeps the previous numbers rather than
- * failing a write that already committed — the next mount re-reads it.
+ * The table is rendered from this read, so the row an operator sees is what the server would answer
+ * the next reader — not an echo of the request. Token/rate/concurrency/model limits live in the
+ * `llm` policy surface, not here.
  */
 async function refreshPolicy(setState: CatalogSetState): Promise<void> {
   const stored = await fetchAgentPolicies();
   setState(ADMIN_STATE.agentPolicy.storedPolicies, stored);
-  try {
-    setState(ADMIN_STATE.agentPolicy.budget, await loadAgentBudget());
-  } catch {
-    // Deliberate: a committed write must not be reported as failed because the follow-up read was refused.
-  }
 }
 
 export const agentReviewActions = {
   /**
-   * Policy is three reads with different guards: the budget (task-list access), the stored overrides (settings read) and
-   * the switches (`agent:manage`). Each is tolerated separately so a reviewer who may not toggle a switch still sees
-   * the numbers the guard enforces.
+   * Policy is two reads with different guards: the stored action ceilings (settings read) and the
+   * switches (`agent:manage`). Each is tolerated separately so a reviewer who may not toggle a
+   * switch still sees the action ceilings.
    */
   loadAgentPolicy: (async (_params, setState) => {
     setState(ADMIN_STATE.agentPolicy.loading, true);
@@ -76,22 +68,17 @@ export const agentReviewActions = {
     setState(ADMIN_STATE.agentPolicy.killSwitchesError, null);
     const killSwitchesPager = agentKillSwitchesPager.attach(setState, {});
     try {
-      const [budget, stored, switches, registry] = await Promise.allSettled([
-        loadAgentBudget(),
+      const [stored, switches, registry] = await Promise.allSettled([
         fetchAgentPolicies(),
         applyPagerQuery(killSwitchesPager, {}),
         fetchRegisteredAgents(100),
       ]);
-      if (budget.status === "fulfilled") {
-        setState(ADMIN_STATE.agentPolicy.budget, budget.value);
+      if (stored.status === "fulfilled") {
+        setState(ADMIN_STATE.agentPolicy.storedPolicies, stored.value);
       } else {
-        setState(ADMIN_STATE.agentPolicy.budget, null);
-        setState(ADMIN_STATE.agentPolicy.error, message(budget.reason));
+        setState(ADMIN_STATE.agentPolicy.storedPolicies, {});
+        setState(ADMIN_STATE.agentPolicy.error, message(stored.reason));
       }
-      setState(
-        ADMIN_STATE.agentPolicy.storedPolicies,
-        stored.status === "fulfilled" ? stored.value : {},
-      );
       // The switch page mirrors itself through `agentKillSwitchesPager` (items, history, loading, error);
       // a refusal or navigation failure keeps the current rows and exposes its own recoverable error.
       void switches;

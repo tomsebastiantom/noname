@@ -46,10 +46,23 @@ export const agentTaskDtoSchema = z.object({
   output: z.record(z.string(), z.unknown()).nullable(),
   error: z.string().nullable(),
   model: z.string().nullable(),
+  /**
+   * LLM run attribution (RFC-LLM-PROVIDER-KEYS-MODELS-AND-LIMITS §5.4, §6.4): the provider row and
+   * funding source that paid for the run, plus the selected credential id. A platform-funded run's
+   * credential id is internal routing state and is redacted to null on tenant-facing records; a BYOK
+   * run exposes the org's own credential id.
+   */
+  providerId: z.string().nullable(),
+  credentialId: z.string().nullable(),
+  funding: z.enum(["platform", "tenant"]).nullable(),
   tokens: z.number().int().nullable(),
   /** When the current run last reported progress (SRV-EX-01); null before it starts. */
   heartbeatAt: z.coerce.date().nullable().optional(),
-  /** How the spend policy judged this run (SRV-EX-09); null before it ran. */
+  /**
+   * Run budget state fact: `blocked` when llm admission refused before claim, `stopped` when a
+   * token/action ceiling stopped the run; null before it ran (the old org-budget projection was
+   * deleted with the old limit authority; llm usage is the ledger of record).
+   */
   usageBudgetState: z.enum(["ok", "warned", "blocked", "stopped"]).nullable().optional(),
   /**
    * Which kill switch stopped this run before it started (F2), if any.
@@ -391,62 +404,21 @@ export const agentKillSwitchListQuerySchema = z.strictObject({
 });
 
 /**
- * The runtime half of a tenant/agent policy (AR-F1): rate, concurrency and the model/provider ceiling.
- *
- * Every field is optional so an overlapping layer (org, agent, channel, enterprise) can name only what it changes;
- * the resolver in `kernel/runtime/runtime-policy.ts` merges field by field. A missing list means "no extra ceiling",
- * never "allow nothing" — the shipped default allows every model the deployment gateway already allows.
+ * Shipped default for the per-run tool-call ceiling (`actionsPerRun`). Token/rate/concurrency limits
+ * are owned by the `llm` domain (RFC-LLM-PROVIDER-KEYS-MODELS-AND-LIMITS §6.3); `actionsPerRun` and
+ * `maxSteps` remain agent mechanics.
  */
-export const agentRuntimeOverridesSchema = z.object({
-  /** Concurrent runs/advances allowed in this scope. The org's value is a hard ceiling; scope values nest inside it. */
-  maxConcurrentRuns: z.number().int().positive().optional(),
-  /** Sustained new runs per minute. */
-  runsPerMinute: z.number().int().positive().optional(),
-  /** Bucket capacity; omitted means `runsPerMinute` (the old fixed-window allowance as a burst). */
-  burst: z.number().int().positive().optional(),
-  /** `provider/model` specs allowed to run in this scope; omitted means the deployment allowlist is the only limit. */
-  allowedModels: z.array(z.string().trim().min(1)).min(1).optional(),
-  /** Model provider names allowed in this scope. */
-  allowedProviders: z.array(z.string().trim().min(1)).min(1).optional(),
-});
-
-export type AgentRuntimeOverrides = z.infer<typeof agentRuntimeOverridesSchema>;
+export const DEFAULT_ACTIONS_PER_RUN = 24;
 
 /**
- * The tenant's org-wide runtime policy, plus optional per-channel overrides (`worker`, `workflow`, `mcp`).
- *
- * Stored in `tenant_settings.agentRuntimePolicy`. Per-agent overrides live beside the existing budget caps in
- * `agentPolicies`; the enterprise/operator override is deployment env, never tenant-editable.
- */
-export const agentRuntimePolicySchema = agentRuntimeOverridesSchema.extend({
-  channels: z.record(z.string().trim().min(1), agentRuntimeOverridesSchema).optional(),
-});
-
-export type AgentRuntimePolicy = z.infer<typeof agentRuntimePolicySchema>;
-
-/**
- * The PUT body shape for the runtime-policy block. The whole block may be explicitly `null` to
- * clear it (the route applies `.nullable()`), and individual per-channel entries may be `null` to
- * clear that channel; root fields themselves are not nullable. An omitted block preserves the
- * stored policy. Validating before the merge is what keeps an invalid value from being persisted
- * and failing the response.
- */
-export const agentRuntimePolicyUpdateSchema = agentRuntimeOverridesSchema.extend({
-  channels: z.record(z.string().trim().min(1), agentRuntimeOverridesSchema.nullable()).optional(),
-});
-
-/**
- * One agent's own policy, over and above the tenant's org-wide one (F4 D5), plus the AR-F1 runtime fields.
+ * One agent's own policy, over and above the tenant's org-wide one (F4 D5).
  *
  * Stored in `tenant_settings.agentPolicies`, keyed by catalogue type — `tenant_settings` is a documents row, so a
- * policy is tenant configuration, not a schema change (**no migration**). Every field is optional: an omitted field
- * falls back, it does not disable the ceiling or the runtime limit.
+ * policy is tenant configuration, not a schema change (**no migration**). Only `actionsPerRun` remains here: token
+ * budgets, model allowlists and rate/concurrency limits moved to the `llm` policy (the old tenant-settings limit
+ * authority was deleted, not kept as a second source of truth).
  */
-export const agentPolicySchema = agentRuntimeOverridesSchema.extend({
-  /** Tokens allowed for one run of this agent type. Falls back to the tenant's `agentBudget.runCeiling`. */
-  runCeiling: z.number().int().positive().optional(),
-  /** Tokens per period for runs of this type. Falls back to the tenant's `agentBudget.monthlyBudget`. */
-  monthlyBudget: z.number().int().positive().optional(),
+export const agentPolicySchema = z.object({
   /** Tool calls one run of this type may execute; crossing it stops the run with `action_ceiling`. */
   actionsPerRun: z.number().int().positive().optional(),
 });
@@ -463,21 +435,6 @@ export const agentPoliciesUpdateSchema = z.record(
 export const agentPoliciesSchema = z.record(z.string(), agentPolicySchema);
 
 export type AgentPolicies = z.infer<typeof agentPoliciesSchema>;
-
-/**
- * One type's policy **resolved**: every field present.
- *
- * The API exposes this resolved form (not the stored one) so the console and the guard cannot disagree about what
- * "the ceiling for `analyst`" means — the same reason `spend.ts` exists at all (F4 §5.4).
- */
-export const resolvedAgentPolicySchema = z.object({
-  runCeiling: z.number().int().positive(),
-  monthlyBudget: z.number().int().positive(),
-  actionsPerRun: z.number().int().positive(),
-  runsPerMinute: z.number().int().positive(),
-});
-
-export type ResolvedAgentPolicy = z.infer<typeof resolvedAgentPolicySchema>;
 
 /** The agents API (mounted at `/api/agents`), as descriptors. */
 /**
@@ -725,24 +682,6 @@ export const agentReviewQueueDtoSchema = z.object({
 });
 export type AgentReviewQueueDto = z.infer<typeof agentReviewQueueDtoSchema>;
 
-/** The tenant's spend situation for the current period (SRV-EX-09). */
-export const agentBudgetStatusDtoSchema = z.object({
-  spend: z.number().int().nonnegative(),
-  periodStart: z.coerce.date(),
-  state: z.enum(["ok", "warned", "blocked", "stopped"]),
-  policy: z.object({
-    runCeiling: z.number().int().positive(),
-    monthlyBudget: z.number().int().positive(),
-    warnAtPercent: z.number().int().min(1).max(100),
-    inflightOnExhaustion: z.enum(["stop", "finish"]),
-  }),
-  /**
-   * The effective policy per catalogue type (F4 §5.4), resolved field by field over `policy` and the platform
-   * defaults. Present so an operator reading the budget route sees exactly the numbers the guard enforces.
-   */
-  agentPolicies: z.record(z.string(), resolvedAgentPolicySchema),
-});
-
 export const agentRouteTable = {
   registry: {
     method: "GET",
@@ -756,11 +695,6 @@ export const agentRouteTable = {
     response: registeredAgentDtoSchema,
   },
   deleteAgent: { method: "DELETE", path: "/api/agents/registry/:id", response: agentOkDtoSchema },
-  budget: {
-    method: "GET",
-    path: "/api/agents/budget",
-    response: agentBudgetStatusDtoSchema,
-  },
   // AR-AA1: effect approvals bound to a concrete call (RFC §8.2).
   approvalRequests: {
     method: "GET",

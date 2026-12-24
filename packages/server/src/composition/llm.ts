@@ -1,4 +1,5 @@
-import { createLlmGenerationResolver, type LlmGenerationRuntime } from "../domains/ai-generation";
+import type { AgentLlmRuntime, RunAdmissionArgs } from "../domains/agent/llm-runtime";
+import { createLlmGenerationResolver } from "../domains/ai-generation";
 import {
   createAgentRunSelectionResolver,
   createAiSdkTransport,
@@ -6,26 +7,37 @@ import {
   createLlmVaultFromEnv,
   createModelGateway,
   LLM_CHANNELS,
-  type LlmAgentRunSelectionResolver,
   type LlmDomain,
+  type LlmRunSelection,
   type ModelGateway,
   vaultConfigFromEnv,
 } from "../domains/llm";
 import { createPostgresLlmStorage } from "../domains/llm/adapters/postgres";
 import type { Database } from "../drizzle";
-import type { AgentLlmRuntime } from "./agent-executors";
+import { createLlmGenerationRuntime } from "./llm-generation";
+import { createLlmRunAdmission } from "./llm-run-admission";
 
 /**
  * LLM composition root (extracted from `bootstrap.ts` for the bootstrap-size ratchet).
  *
  * Builds the `llm` domain over Postgres storage + the Vault adapter and the two gateway flavours:
  * - generation gateway: one provider attempt per call (the AI pipeline owns its bounded retry);
- * - agent runtime seams: the credential resolver plus the run-selection resolver (the agent executor
- *   composes its own gateway with the `AGENT_MODEL_*` retry mechanics).
+ * - agent runtime seams: the credential resolver, the run-selection resolver (the agent executor
+ *   composes its own gateway with the `AGENT_MODEL_*` retry mechanics), and the admission/usage
+ *   ports the agent run path calls.
  *
  * There is no env key/base URL/model configuration here: only the Vault bootstrap settings
  * (`VAULT_ADDR`/`VAULT_TOKEN`/...). A missing Vault config fails closed at credential resolution with
  * the typed `LLM_VAULT_UNCONFIGURED` error.
+ *
+ * Limit enforcement seams (LLM RFC 6.3-6.4):
+ * - `assertRunAdmission`: pre-run org/user/key monthly admission (`llm.service.assertRunAdmission`),
+ *   used at task creation and again by the worker before claim;
+ * - `assertAttemptAdmission`: per-attempt re-check for the concrete credential/model the gateway is
+ *   about to call (fallback model/key), using the same llm limits + usage ledger;
+ * - `recordUsage`: one `llm_usage` row per committed provider attempt, attributed to run/task/user/
+ *   key/funding. Wired for both agent-loop and generation attempts (tool-called runs inherit the
+ *   starter's user/org/run context so they cannot escape user/key caps).
  */
 export interface LlmComposition {
   llm: LlmDomain;
@@ -33,10 +45,12 @@ export interface LlmComposition {
   /** Per-org provider resolver for the AI pipeline (`AIPipelineDomainDeps.resolveProvider`). */
   generationProviderResolver: ReturnType<typeof createLlmGenerationResolver>;
   /** Worker-channel run-selection resolver (the executor-facing adapter). */
-  resolveRunSelection: LlmAgentRunSelectionResolver;
+  resolveRunSelection: LlmAgentRuntimeSelectionResolver;
   /** The agent executor's LLM seams (`AgentExecutorCompositionDeps.llm`). */
   agentLlm: AgentLlmRuntime;
 }
+
+type LlmAgentRuntimeSelectionResolver = ReturnType<typeof createAgentRunSelectionResolver>;
 
 export function createLlmComposition(input: {
   db: Database;
@@ -50,37 +64,39 @@ export function createLlmComposition(input: {
     ...(vaultConfig?.pathPrefix ? { vaultPathPrefix: vaultConfig.pathPrefix } : {}),
   });
 
+  const runAdmission = createLlmRunAdmission(llm);
+
   const generationGateway = createModelGateway({
     transport: createAiSdkTransport(),
     resolveCredentials: llm.credentialResolver,
     retry: { maxAttempts: 1, attemptTimeoutMs: 60_000, totalDeadlineMs: 120_000 },
   });
-  const generationRuntime: LlmGenerationRuntime = {
+
+  const generationRuntime = createLlmGenerationRuntime({
+    llm,
+    runAdmission,
     gateway: generationGateway,
-    async resolveModel({ orgId }) {
-      const selection = await llm.selection.resolveRunSelection({
-        orgId,
-        channel: LLM_CHANNELS.aiGeneration,
-      });
-      return {
-        model: selection.model,
-        credentialId: selection.explicitCredentialId,
-        funding: selection.funding,
-        userId: selection.userId,
-        agentType: selection.agentType,
-        channel: selection.channel,
-      };
-    },
-  };
+  });
   const generationProviderResolver = createLlmGenerationResolver(generationRuntime);
   const resolveRunSelection = createAgentRunSelectionResolver(llm.selection, {
     channel: LLM_CHANNELS.worker,
   });
+
+  const agentLlm: AgentLlmRuntime = {
+    credentialResolver: llm.credentialResolver,
+    resolveRunSelection,
+    async assertRunAdmission(input: RunAdmissionArgs): Promise<LlmRunSelection> {
+      return runAdmission.assertRunAdmission(input);
+    },
+    assertAttemptAdmission: runAdmission.assertAttemptAdmission,
+    recordUsage: runAdmission.recordUsage,
+  };
+
   return {
     llm,
     generationGateway,
     generationProviderResolver,
     resolveRunSelection,
-    agentLlm: { credentialResolver: llm.credentialResolver, resolveRunSelection },
+    agentLlm,
   };
 }

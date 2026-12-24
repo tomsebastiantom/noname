@@ -8,7 +8,7 @@ import type { AgentApprovalRequestDTO, AgentTaskDTO } from "../../ports";
 import { registerAgentTaskRoutes } from "./tasks";
 
 /**
- * AR-AA1: request/decision API + per-item trace spans (RFC §8.2, I8). A decision batch runs through
+ * AR-AA1: request/decision API + per-item trace spans (RFC 8.2, I8). A decision batch runs through
  * one `decideApprovalRequest` transaction; the route enqueues on the single resume CAS and emits
  * one span per newly decided item with the item UUID and real provider toolCallId. Replays emit
  * nothing.
@@ -76,6 +76,9 @@ function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
     output: null,
     error: "Awaiting approval for: patchLayoutDraft, updateDraftField",
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: null,
     createdBy: {

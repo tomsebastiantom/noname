@@ -9,6 +9,13 @@ export const RESERVED_AGENT_INPUT_KEYS = new Set([
   "agentSlug",
   "agentType",
   "allowedTools",
+  // LLM run choice (RFC §6.4): a client sends `{model, credentialId}` at the top level; the agent
+  // service writes the resolved/pinned choice into the stored input itself.
+  "model",
+  "credentialId",
+  // Pinned funding/ceiling context: written by the run service/worker, never by client or workflow input.
+  "funding",
+  "runTokensLimit",
   "maxSteps",
   "onBehalfOf",
   "registeredAgentId",

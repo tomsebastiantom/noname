@@ -44,16 +44,6 @@ export type AgentsAdminLabels = {
   reviewedByColumnHeader: string;
   tasksForbiddenLabel: string;
   viewTaskLabel: string;
-  budgetSectionTitle: string;
-  budgetSpendLabel: string;
-  budgetBudgetLabel: string;
-  budgetRunCeilingLabel: string;
-  budgetWarnLabel: string;
-  budgetInflightLabel: string;
-  budgetInflightStopLabel: string;
-  budgetInflightFinishLabel: string;
-  budgetSaveLabel: string;
-  budgetSavedLabel: string;
   reviewPanelLinkLabel: string;
   policyPanelLinkLabel: string;
   /** Behaviour, not copy: the sibling panels' URLs come from the layout spec like every other navigation target. */

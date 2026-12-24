@@ -4,6 +4,14 @@ export interface AgentToolResult {
   output: Record<string, unknown>;
   model: string;
   tokens: number;
+  /**
+   * Attribution of the winning provider attempt (LLM RFC §6.4). Optional so legacy/unit executors
+   * that never call a model need not invent it; a run that called a model reports provider, credential
+   * and funding so the task row records who paid.
+   */
+  providerId?: string | null;
+  credentialId?: string | null;
+  funding?: "platform" | "tenant" | null;
 }
 
 /** The sink a generation tool reports a proposed change to; the worker persists it as an `agent_drafts` row. */

@@ -1,10 +1,9 @@
 /**
- * Fixed-window limiters for the agent domain (F4 §5.4).
+ * Fixed-window limiter used by the delegated-token mint path (`registry-service.ts`).
  *
- * There were two copies of this shape waiting to be written — the token-mint limiter in `registry-service.ts` and the
- * per-agent `runsPerMinute` F4 adds — so it lives here once and both callers take a slot from it. Process-local by
- * design: a shared (Redis) limiter is only needed once there is more than one replica, and turning a per-tenant cap
- * into a distributed one is a separate decision with its own failure modes (a Redis outage must not become "no limit").
+ * Per-agent run rate/concurrency limits moved to the `llm` policy and the shared Redis limiter
+ * (`kernel/runtime/redis-limiter.ts`, RFC-LLM-PROVIDER-KEYS-MODELS-AND-LIMITS 6.3); this
+ * process-local window remains only for token minting, where a per-replica cap is sufficient.
  */
 
 /** The outcome of taking a slot: allowed, or refused with how long the caller must wait. */

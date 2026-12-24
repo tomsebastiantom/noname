@@ -1,5 +1,6 @@
+import { type AgentPolicies, DEFAULT_ACTIONS_PER_RUN } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
-import type { AgentBudgetStatus, AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
+import type { AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
 import {
   agentKillState,
   agentSwitchRows,
@@ -13,32 +14,13 @@ import {
 } from "./agent-policy-model";
 
 /**
- * F4 D5 on the client: policy is a two-level merge (agent type, then field) stored in `tenant_settings.agentPolicies`,
- * and the panel must show the *resolved* numbers while editing only what the tenant overrode. These cases pin the
- * inherit-vs-override distinction and the refusal of a typo'd cap.
+ * F4 D5 on the client: only `actionsPerRun` remains an agent policy. Token/rate/concurrency/model
+ * limits live in the `llm` policy surface; the old tenant-settings limit authority was deleted.
+ * These cases pin the inherit-vs-override distinction and the refusal of a typo'd cap.
  */
 
-function budget(overrides: Partial<AgentBudgetStatus> = {}): AgentBudgetStatus {
-  return {
-    spend: 1200,
-    periodStart: new Date("2026-12-01T00:00:00.000Z"),
-    state: "ok",
-    policy: {
-      runCeiling: 150_000,
-      monthlyBudget: 5_000_000,
-      warnAtPercent: 80,
-      inflightOnExhaustion: "stop",
-    },
-    agentPolicies: {
-      analyst: {
-        runCeiling: 150_000,
-        monthlyBudget: 50_000,
-        actionsPerRun: 24,
-        runsPerMinute: 2,
-      },
-    },
-    ...overrides,
-  };
+function storedPolicies(overrides: AgentPolicies = {}): AgentPolicies {
+  return { analyst: { actionsPerRun: 24 }, ...overrides };
 }
 
 function agent(overrides: Partial<RegisteredAgent> = {}): RegisteredAgent {
@@ -71,24 +53,14 @@ function killSwitch(overrides: Partial<AgentKillSwitch> = {}): AgentKillSwitch {
 
 describe("policyFormValues / policyHasOverride", () => {
   it("starts blank when the tenant has no override (blank means inherit, field by field)", () => {
-    expect(policyFormValues(null)).toEqual({
-      runCeiling: "",
-      monthlyBudget: "",
-      actionsPerRun: "",
-      runsPerMinute: "",
-    });
+    expect(policyFormValues(null)).toEqual({ actionsPerRun: "" });
     expect(policyHasOverride(null)).toBe(false);
     expect(policyHasOverride({})).toBe(false);
-    expect(policyHasOverride({ runsPerMinute: 2 })).toBe(true);
+    expect(policyHasOverride({ actionsPerRun: 2 })).toBe(true);
   });
 
   it("starts from the stored override, not the resolved number", () => {
-    expect(policyFormValues({ monthlyBudget: 50_000, runsPerMinute: 2 })).toEqual({
-      runCeiling: "",
-      monthlyBudget: "50000",
-      actionsPerRun: "",
-      runsPerMinute: "2",
-    });
+    expect(policyFormValues({ actionsPerRun: 6 })).toEqual({ actionsPerRun: "6" });
   });
 });
 
@@ -104,46 +76,31 @@ describe("parsePolicyNumber", () => {
 
 describe("policyDraftFromForm", () => {
   it("omits blank fields so they keep inheriting", () => {
-    expect(
-      policyDraftFromForm({
-        runCeiling: "",
-        monthlyBudget: "50000",
-        actionsPerRun: "",
-        runsPerMinute: "2",
-      }),
-    ).toEqual({ policy: { monthlyBudget: 50_000, runsPerMinute: 2 }, invalid: [] });
+    expect(policyDraftFromForm({ actionsPerRun: "8" })).toEqual({
+      policy: { actionsPerRun: 8 },
+      invalid: [],
+    });
   });
 
   it("treats all-blank as a clear, not as an empty override", () => {
-    expect(
-      policyDraftFromForm({
-        runCeiling: "",
-        monthlyBudget: "",
-        actionsPerRun: "",
-        runsPerMinute: "",
-      }),
-    ).toEqual({ policy: null, invalid: [] });
+    expect(policyDraftFromForm({ actionsPerRun: "" })).toEqual({ policy: null, invalid: [] });
   });
 
   it("reports the invalid fields and saves nothing", () => {
-    expect(
-      policyDraftFromForm({
-        runCeiling: "0",
-        monthlyBudget: "",
-        actionsPerRun: "x",
-        runsPerMinute: "",
-      }),
-    ).toEqual({ policy: null, invalid: ["runCeiling", "actionsPerRun"] });
+    expect(policyDraftFromForm({ actionsPerRun: "x" })).toEqual({
+      policy: null,
+      invalid: ["actionsPerRun"],
+    });
   });
 });
 
 describe("policyWriteFromForm", () => {
-  const BLANK = { runCeiling: "", monthlyBudget: "", actionsPerRun: "", runsPerMinute: "" };
+  const BLANK = { actionsPerRun: "" };
 
   it("turns an override into a save command carrying the policy", () => {
-    expect(policyWriteFromForm({ ...BLANK, runsPerMinute: "8" })).toEqual({
+    expect(policyWriteFromForm({ ...BLANK, actionsPerRun: "8" })).toEqual({
       kind: "save",
-      policy: { runsPerMinute: 8 },
+      policy: { actionsPerRun: 8 },
     });
   });
 
@@ -154,23 +111,22 @@ describe("policyWriteFromForm", () => {
   });
 
   it("refuses an invalid entry instead of turning it into a removal", () => {
-    expect(policyWriteFromForm({ ...BLANK, runsPerMinute: "0" })).toEqual({
+    expect(policyWriteFromForm({ ...BLANK, actionsPerRun: "0" })).toEqual({
       kind: "invalid",
-      fields: ["runsPerMinute"],
+      fields: ["actionsPerRun"],
     });
   });
 });
 
 describe("effectivePolicy", () => {
-  it("reads the resolved map L36 publishes, and answers null when the type has no entry", () => {
-    expect(effectivePolicy(budget(), "analyst")).toEqual({
-      runCeiling: 150_000,
-      monthlyBudget: 50_000,
-      actionsPerRun: 24,
-      runsPerMinute: 2,
+  it("resolves the stored override over the shipped default", () => {
+    expect(effectivePolicy(storedPolicies(), "analyst")).toEqual({ actionsPerRun: 24 });
+    expect(effectivePolicy(storedPolicies({ ops: { actionsPerRun: 6 } }), "ops")).toEqual({
+      actionsPerRun: 6,
     });
-    expect(effectivePolicy(budget(), "ops")).toBeNull();
-    expect(effectivePolicy(null, "analyst")).toBeNull();
+    expect(effectivePolicy(null, "analyst")).toEqual({
+      actionsPerRun: DEFAULT_ACTIONS_PER_RUN,
+    });
   });
 });
 

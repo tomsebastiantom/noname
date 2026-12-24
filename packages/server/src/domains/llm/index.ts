@@ -88,7 +88,13 @@ export {
   last4Of,
   PLATFORM_POLICY_ID,
 } from "./entity";
-export { isLlmError, LLM_ERROR_HTTP_STATUS, LlmError, llmError } from "./errors";
+export {
+  isLlmError,
+  LLM_ERROR_HTTP_STATUS,
+  LlmError,
+  LlmUsageAccountingError,
+  llmError,
+} from "./errors";
 export {
   assertLimitAdmission,
   evaluateAlertThresholds,
@@ -99,17 +105,24 @@ export {
   type LlmMonthlyUsage,
   type LlmPathLimits,
   minLimits,
+  minRunTokenCeiling,
   monthlyRemaining,
   resolvePathLimits,
+  runTokenCeilingOf,
   UNLIMITED_LIMITS,
   withLimits,
 } from "./limits";
 export {
+  activeFundingPath,
+  activePathLimits,
+  type LlmActivePathLimits,
   type LlmCredentialCandidate,
   type LlmEffectivePolicy,
+  type LlmModelFallback,
   type LlmPolicyContext,
   modelRefEquals,
   modelRefsEqual,
+  platformFallbackModels,
   type ResolvedPathPolicy,
   resolveEffectivePolicy,
   resolveOverrideState,
@@ -153,6 +166,7 @@ export {
   type ModelCredentialResolution,
   type ModelCredentialResolver,
   type ModelCredentialResolverInput,
+  type ModelFallbackReference,
   type ModelGateway,
   type ModelGatewayConfig,
   ModelGatewayError,
@@ -186,6 +200,7 @@ export {
   type LlmAgentRunSelection,
   type LlmAgentRunSelectionInput,
   type LlmAgentRunSelectionResolver,
+  type LlmAttemptAdmissionInput,
   type LlmRunSelection,
   type LlmRunSelectionInput,
   type LlmScopeInput,

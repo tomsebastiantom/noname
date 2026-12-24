@@ -52,6 +52,9 @@ function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
     output: null,
     error: null,
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: "agent-1",
     createdBy: {
@@ -78,6 +81,7 @@ function app(storage: Record<string, unknown>) {
   registerAgentTaskRoutes(routes, {
     service: {
       get: vi.fn(async () => task()),
+      approve: vi.fn(async () => task({ status: "approved" })),
       reject: vi.fn(async () => task({ status: "rejected" })),
     } as never,
     taskStorage: {
@@ -117,5 +121,92 @@ describe("reject a run", () => {
       body: JSON.stringify({ reason: "not what we asked for" }),
     });
     expect(response.status).toBe(200);
+  });
+
+  it("redacts a platform-funded credential id on GET, approve and reject, and exposes a BYOK one", async () => {
+    authState.permissions = ["agent:manage"];
+    const platformTask = task({
+      funding: "platform",
+      providerId: "prov-openai",
+      credentialId: "cred-plat",
+      model: "gpt-a",
+    });
+    const byokTask = task({
+      id: "task-2",
+      funding: "tenant",
+      providerId: "prov-openai",
+      credentialId: "cred-byok",
+      model: "gpt-a",
+    });
+    const routes = new Hono();
+    routes.use("*", async (c, next) => {
+      c.set(ORG_ID_KEY, "org-1");
+      await next();
+    });
+    const get = vi.fn(async (_orgId: string, id: string) =>
+      id === "task-2" ? byokTask : platformTask,
+    );
+    registerAgentTaskRoutes(routes, {
+      service: {
+        get,
+        approve: vi.fn(async (_orgId: string, id: string) => ({
+          ...(id === "task-2" ? byokTask : platformTask),
+          status: "approved",
+        })),
+        reject: vi.fn(async (_orgId: string, id: string) => ({
+          ...(id === "task-2" ? byokTask : platformTask),
+          status: "rejected",
+        })),
+      } as never,
+      taskStorage: {
+        resolveReviewRequestsForRun: vi.fn(async () => 0),
+      } as never,
+      registryStorage: {
+        findById: vi.fn(async () => ({
+          id: "agent-1",
+          orgId: "org-1",
+          slug: "site-builder",
+          label: "Site builder",
+          ownerUserId: "user-1",
+          zitadelAgentUserId: null,
+          allowedTools: [],
+          agentType: "site_builder",
+          createdAt: new Date("2026-12-05T00:00:00Z"),
+        })),
+      } as never,
+      drafts: { rejectForTask: vi.fn(async () => 1) } as never,
+    });
+    routes.onError((error, c) => {
+      if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);
+      throw error;
+    });
+
+    const getPlatform = (await (await routes.request("/tasks/task-1")).json()) as {
+      data: { credentialId: string | null; funding: string | null };
+    };
+    expect(getPlatform.data).toMatchObject({ credentialId: null, funding: "platform" });
+    const getByok = (await (await routes.request("/tasks/task-2")).json()) as {
+      data: { credentialId: string | null };
+    };
+    expect(getByok.data.credentialId).toBe("cred-byok");
+
+    const approved = (await (
+      await routes.request("/tasks/task-1/approve", { method: "PUT" })
+    ).json()) as { data: { credentialId: string | null; funding: string | null } };
+    expect(approved.data).toMatchObject({ credentialId: null, funding: "platform" });
+    const approvedByok = (await (
+      await routes.request("/tasks/task-2/approve", { method: "PUT" })
+    ).json()) as { data: { credentialId: string | null } };
+    expect(approvedByok.data.credentialId).toBe("cred-byok");
+
+    const rejected = (await (
+      await routes.request("/tasks/task-1/reject", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reason: "no" }),
+      })
+    ).json()) as { data: { credentialId: string | null; funding: string | null } };
+    expect(rejected.data).toMatchObject({ credentialId: null, funding: "platform" });
+    expect(get).toHaveBeenCalled();
   });
 });

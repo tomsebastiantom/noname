@@ -2,7 +2,7 @@ import { labelOf } from "@noname/documents";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
-import { agentExecutorBudget, createAgentExecutorsForServer } from "./composition/agent-executors";
+import { createAgentExecutorsForServer } from "./composition/agent-executors";
 import { createAgentHooks } from "./composition/agent-hooks";
 import { createWorkflowAgentStep } from "./composition/agent-step";
 import { warmBootCaches } from "./composition/boot-warm";
@@ -425,10 +425,11 @@ export async function createApp(): Promise<Hono> {
     evidence: evidence.service,
   });
   const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
+  const llmComposition = createLlmComposition({ db });
   const handlerRunTree = createCapabilityHandlerRunTree({
     db,
     registry: capabilities,
-    tenantSettings: docs.service.tenantSettings,
+    llm: llmComposition.llm,
   });
   const capabilityWiring = createAgentCapabilityWiring(db, evidence.service, isExtensionInstalled);
   const externalConnections = mountExternalConnections(app, {
@@ -482,8 +483,6 @@ export async function createApp(): Promise<Hono> {
 
   app.route("/api/runtime", runtime.routes);
 
-  // LLM domain + gateways (composition/llm.ts); no env key/base URL/model fallback.
-  const llmComposition = createLlmComposition({ db });
   const aiPipeline = createAIPipelineDomain({
     storage: createAIGenerationStorage(db),
     resolveProvider: llmComposition.generationProviderResolver,
@@ -504,7 +503,7 @@ export async function createApp(): Promise<Hono> {
   // One storage instance serves the agent domain and the executor's approval gate (SRV-EX-08).
   const agentTaskStorage = createPostgresAgentTaskStorage(db);
   const traceStore = createTraceStoreForServer();
-  const runtimeLimits = createRuntimeLimits(docs.service.tenantSettings);
+  const runtimeLimits = createRuntimeLimits(llmComposition.llm);
   registerShutdownTask("runtime-limits", () => runtimeLimits.close());
 
   // The tenant extension aggregate is also part of the layout generator's surface vocabulary, so create it
@@ -529,7 +528,6 @@ export async function createApp(): Promise<Hono> {
     db,
     taskStorage: agentTaskStorage,
     llm: llmComposition.agentLlm,
-    budget: agentExecutorBudget(docs.service.tenantSettings, agentTaskStorage),
     ...(traceStore ? { trace: traceStore } : {}),
     toolDeps: {
       authorization,
@@ -561,7 +559,8 @@ export async function createApp(): Promise<Hono> {
   const agentRegistryStorage = createAgentRegistryStorage(db);
   const agent = createAgentDomain({
     registryStorage: agentRegistryStorage,
-    // The spend guard reads the tenant's own policy and records its warning once per period (SRV-EX-09).
+    // Tenant settings provide the per-agent action ceiling (actionsPerRun) and default locale;
+    // token/rate/concurrency/model limits live in the `llm` domain.
     tenantSettings: docs.service.tenantSettings,
     evidence: { audit: (input) => evidence.service.audit(input) },
     taskStorage: agentTaskStorage,
@@ -570,6 +569,8 @@ export async function createApp(): Promise<Hono> {
     // resolved here, once, instead of at module import (audit: provisioning bound env/fs at module scope).
     provisioner: createZitadelAgentProvisioner({ issuer: zitadelIssuer }),
     executor: agentExecutor,
+    // LLM RFC: the run path's selection/admission seam (the `llm` domain is the limit authority).
+    llm: llmComposition.agentLlm,
     layoutCollabRooms: collab.rooms,
     // F1: apply writes through the same domains the human routes use; the document check is the shared auth rule.
     ...createAgentDocumentDeps(docs.service),

@@ -20,6 +20,7 @@ import {
 } from "./form-generation";
 import { applyFormPatch, deriveFormPatch } from "./form-patch";
 import type {
+  AgentGenerationActor,
   AIGenerationCapabilities,
   AIPipeline,
   AISpecDTO,
@@ -171,15 +172,15 @@ export function createAIPipeline(
      * fallback: with neither wired, generation fails with `AI_PROVIDER_UNAVAILABLE` (503).
      */
     provider?: LLMProvider;
-    resolveProvider?: (orgId: string) => Promise<LLMProvider>;
+    resolveProvider?: (orgId: string, actor?: AgentGenerationActor) => Promise<LLMProvider>;
     /** The deployment's truth for availability predicates; see `AIGenerationCapabilities`. */
     capabilities?: AIGenerationCapabilities;
   } = {},
 ): AIPipeline {
   const storage = deps.storage;
 
-  async function providerFor(orgId: string): Promise<LLMProvider> {
-    if (deps.resolveProvider) return deps.resolveProvider(orgId);
+  async function providerFor(orgId: string, actor?: AgentGenerationActor): Promise<LLMProvider> {
+    if (deps.resolveProvider) return deps.resolveProvider(orgId, actor);
     if (deps.provider) return deps.provider;
     throw new AIProviderUnavailableError("No LLM provider is configured for generation");
   }
@@ -190,6 +191,7 @@ export function createAIPipeline(
     targetType: AIGenerationTarget,
     context: Record<string, unknown>,
     systemPrompt?: string,
+    actor?: AgentGenerationActor,
   ): Promise<GenerationCall> {
     return tracer.startActiveSpan(`ai.${targetType}`, async (span) => {
       try {
@@ -198,7 +200,7 @@ export function createAIPipeline(
         span.setAttribute("ai.prompt_length", prompt.length);
 
         const id = crypto.randomUUID();
-        const provider = await providerFor(orgId);
+        const provider = await providerFor(orgId, actor);
         const mode: "live" | "mock" = provider.kind === "mock" ? "mock" : "live";
         const result = await provider.generate({
           prompt,
@@ -436,20 +438,28 @@ export function createAIPipeline(
   }
 
   return {
-    async generateLayout(orgId, prompt, context) {
-      return (await callLLM(orgId, prompt, "layout", context)).spec;
+    async generateLayout(orgId, prompt, context, options) {
+      return (await callLLM(orgId, prompt, "layout", context, undefined, options?.actor)).spec;
     },
 
-    async generateContent(orgId, contentType, prompt, locale) {
+    async generateContent(orgId, contentType, prompt, locale, options) {
       // The locale is context for the model, not part of the prompt: the same sentence asked for `fr-CA` must produce
       // French copy, and the draft payload carries the locale the tool was called with (F4 §5.6).
       return (
-        await callLLM(orgId, prompt, "content", locale ? { locale, contentType } : { contentType })
+        await callLLM(
+          orgId,
+          prompt,
+          "content",
+          locale ? { locale, contentType } : { contentType },
+          undefined,
+          options?.actor,
+        )
       ).spec;
     },
 
-    async generateAggregateType(orgId, _aggregateType, description) {
-      return (await callLLM(orgId, description, "aggregate_type", {})).spec;
+    async generateAggregateType(orgId, _aggregateType, description, options) {
+      return (await callLLM(orgId, description, "aggregate_type", {}, undefined, options?.actor))
+        .spec;
     },
 
     generateForm,
@@ -463,7 +473,7 @@ export function createAIPipeline(
      * `ContentParseError` and a failed verdict are retryable, and a second refusal refuses the proposal. Nothing is
      * ever returned unvalidated — that is what keeps a reviewer from being handed output that cannot apply.
      */
-    async generateDraft(orgId, target, input) {
+    async generateDraft(orgId, target, input, options) {
       let tokens = 0;
       let lastProblems: string[] = [];
       let lastAttempt = 0;
@@ -483,6 +493,7 @@ export function createAIPipeline(
             target,
             { ...(input.context ?? {}), attempt },
             input.systemPrompt,
+            options?.actor,
           );
         } catch (error) {
           // Same classification as the form target: a provider failure is not retryable, model output is.

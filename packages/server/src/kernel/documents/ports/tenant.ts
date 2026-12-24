@@ -1,4 +1,4 @@
-import type { AgentRuntimePolicy, CommsProviderName } from "@noname/contracts";
+import type { CommsProviderName } from "@noname/contracts";
 import type { MissingLocalePolicy } from "@noname/documents";
 import type { MediaRef } from "../refs";
 
@@ -105,40 +105,18 @@ export interface TenantSettingsDTO {
   auth: TenantAuthConfig;
   branding: TenantBrandingConfig;
   /**
-   * The tenant's agent spend policy (SRV-EX-09). Null means "use the platform defaults"; a partial object overrides field by field, so a tenant can raise its budget
-   * without also restating its run ceiling.
-   */
-  agentBudget?: {
-    runCeiling?: number;
-    monthlyBudget?: number;
-    warnAtPercent?: number;
-    inflightOnExhaustion?: "stop" | "finish";
-  } | null;
-  /**
    * Per-agent-type policy, keyed by the catalogue type (F4 D5).
    *
    * It lives in this document's jsonb rather than in columns on `registered_agents`, so F4 needs **no migration**: a
    * policy is a property of the agent *shape*, the tenant owns it, and the resolver merges it field by field over
-   * `agentBudget` (so naming only `runsPerMinute` does not silently drop the run ceiling).
+   * the default action ceiling. Only `actionsPerRun` remains: token/rate/concurrency/model limits are owned by the
+   * `llm` policy, and stored dev documents with the old limit fields are ignored/reset.
    */
   agentPolicies?: {
     [agentType: string]: {
-      runCeiling?: number;
-      monthlyBudget?: number;
       actionsPerRun?: number;
-      runsPerMinute?: number;
-      maxConcurrentRuns?: number;
-      burst?: number;
-      allowedModels?: string[];
-      allowedProviders?: string[];
     };
   } | null;
-  /**
-   * AR-F1: the tenant's org-wide runtime limits and optional per-channel overrides, stored in the same
-   * `tenant_settings` jsonb as the budget (no migration, one read path). Resolved with the per-agent
-   * `agentPolicies` runtime fields and the deployment's enterprise override by the runtime policy resolver.
-   */
-  agentRuntimePolicy?: AgentRuntimePolicy | null;
   /**
    * Enabled first-party extension bundles (e.g. "commerce"). This is tenant configuration, not a
    * deployment artifact: the client mounts these at boot and the server uses them for extension

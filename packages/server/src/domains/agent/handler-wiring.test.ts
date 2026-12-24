@@ -18,25 +18,9 @@ const permissions = [
 ];
 const expectedPermissions = [PERMISSIONS.CONTENT_DRAFT_WRITE, COMMERCE_PERMISSION_KEYS.ORDERS_VIEW];
 
-function policy() {
+function policyDeps() {
   return {
-    runCeiling: 1000,
-    monthlyBudget: 100_000,
-    warnAtPercent: 80,
-    inflightOnExhaustion: "stop" as const,
-  };
-}
-
-function budgetDeps() {
-  return {
-    policy: vi.fn(async () => policy()),
-    warn: vi.fn(async () => {}),
-    policyForAgentType: vi.fn(async () => ({
-      runCeiling: 500,
-      monthlyBudget: 100_000,
-      actionsPerRun: 24,
-      runsPerMinute: 6,
-    })),
+    policyForAgentType: vi.fn(async () => ({ actionsPerRun: 24 })),
   };
 }
 
@@ -51,6 +35,9 @@ function storageWith(create: ReturnType<typeof vi.fn>): AgentTaskStorage {
     output: null,
     error: null,
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: null,
     createdBy: null,
@@ -66,8 +53,6 @@ function storageWith(create: ReturnType<typeof vi.fn>): AgentTaskStorage {
       await create(orgId, dto);
       return row(dto as Partial<AgentTaskDTO>);
     }),
-    sumTokensSince: vi.fn(async () => 0),
-    sumTokensSinceForAgentType: vi.fn(async () => 0),
   } as unknown as AgentTaskStorage;
 }
 
@@ -89,18 +74,14 @@ describe("agent task run-tree wiring (AR-B1)", () => {
     const created: HandlerRunInput[] = [];
     const create = vi.fn(async () => {});
     const storage = storageWith(create);
-    const service = createAgentService(
-      storage,
-      budgetDeps(),
-      () => new Date("2026-12-19T12:00:00.000Z"),
-      undefined,
-      undefined,
-      {
+    const service = createAgentService(storage, {
+      policyDeps: policyDeps(),
+      runDeps: {
         runTree: recordingRunTree(created),
         agentTypeOf: async () => "site_builder",
         runToolsOf: async () => ["readDocument"],
       },
-    );
+    });
 
     const task = await service.create(
       ORG,
@@ -136,13 +117,9 @@ describe("agent task run-tree wiring (AR-B1)", () => {
   it("refuses the task before writing or enqueueing it when the run tree fails", async () => {
     const create = vi.fn(async () => {});
     const storage = storageWith(create);
-    const service = createAgentService(
-      storage,
-      budgetDeps(),
-      () => new Date("2026-12-19T12:00:00.000Z"),
-      undefined,
-      undefined,
-      {
+    const service = createAgentService(storage, {
+      policyDeps: policyDeps(),
+      runDeps: {
         runTree: {
           async create() {
             throw new Error("run authority refused the task");
@@ -150,7 +127,7 @@ describe("agent task run-tree wiring (AR-B1)", () => {
         },
         agentTypeOf: async () => "site_builder",
       },
-    );
+    });
 
     await expect(
       service.create(
@@ -171,14 +148,9 @@ describe("agent task run-tree wiring (AR-B1)", () => {
   it("resolves the catalogue agent type for the run tree without a budget guard", async () => {
     const created: HandlerRunInput[] = [];
     const storage = storageWith(vi.fn(async () => {}));
-    const service = createAgentService(
-      storage,
-      undefined,
-      () => new Date("2026-12-19T12:00:00.000Z"),
-      undefined,
-      undefined,
-      { runTree: recordingRunTree(created), agentTypeOf: async () => "site_builder" },
-    );
+    const service = createAgentService(storage, {
+      runDeps: { runTree: recordingRunTree(created), agentTypeOf: async () => "site_builder" },
+    });
 
     await service.create(
       ORG,

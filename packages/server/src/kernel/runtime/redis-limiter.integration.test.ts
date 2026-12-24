@@ -4,7 +4,9 @@ import { getRedisConnection } from "./redis";
 import {
   createTenantRuntimeLimiter,
   type LimiterRedis,
+  type ResolvedRuntimeLimits,
   RUNTIME_LIMITER_PREFIX,
+  type RuntimeTierLimits,
   type TenantRuntimeLimiter,
 } from "./redis-limiter";
 
@@ -17,7 +19,13 @@ const redisUrl = process.env.REDIS_URL;
 const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const prefix = `test:${RUNTIME_LIMITER_PREFIX}:${runId}`;
 
-const HIGH_RATE = { runsPerMinute: 6000, burst: 6000 };
+const HIGH_RATE = { runsPerMinute: 6000 };
+
+interface TestPolicy {
+  runsPerMinute?: number;
+  maxConcurrentRuns?: number;
+  channels?: Record<string, { runsPerMinute?: number; maxConcurrentRuns?: number }>;
+}
 
 describe.skipIf(!redisUrl)("shared Redis tenant limiter (integration)", () => {
   let raw: Redis;
@@ -39,22 +47,24 @@ describe.skipIf(!redisUrl)("shared Redis tenant limiter (integration)", () => {
     await raw.quit();
   });
 
-  function limiter(policy: Record<string, unknown>): TenantRuntimeLimiter {
+  function limiter(policy: TestPolicy): TenantRuntimeLimiter {
+    const base: RuntimeTierLimits = {
+      ratePerMinute: policy.runsPerMinute ?? 6000,
+      concurrency: policy.maxConcurrentRuns ?? 100,
+    };
     return createTenantRuntimeLimiter({
       redis,
       clock: () => clock,
       prefix,
-      settings: {
-        get: async () => ({
-          agentRuntimePolicy: policy as never,
-        }),
-      },
-      defaults: {
-        maxConcurrentRuns: 100,
-        runsPerMinute: 6000,
-        burst: 6000,
-        allowedModels: null,
-        allowedProviders: null,
+      resolveLimits: async (input): Promise<ResolvedRuntimeLimits> => {
+        const override = input.channel ? policy.channels?.[input.channel] : undefined;
+        const scope = override
+          ? {
+              ratePerMinute: override.runsPerMinute ?? base.ratePerMinute,
+              concurrency: override.maxConcurrentRuns ?? base.concurrency,
+            }
+          : base;
+        return { org: base, scope };
       },
     });
   }
@@ -82,7 +92,7 @@ describe.skipIf(!redisUrl)("shared Redis tenant limiter (integration)", () => {
 
   it("refills a token bucket at runsPerMinute with the configured burst", async () => {
     clock += 1_000;
-    const limit = limiter({ ...HIGH_RATE, runsPerMinute: 2, burst: 2 });
+    const limit = limiter({ ...HIGH_RATE, runsPerMinute: 2 });
     const acquire = () =>
       limit.acquire({ orgId: "org-rate", channel: "worker", scope: "test" }).then((result) => {
         if (result.ok) void result.lease.release();
@@ -192,7 +202,7 @@ describe.skipIf(!redisUrl)("shared Redis tenant limiter (integration)", () => {
 
   it("does not consume a token on checkRate", async () => {
     clock += 1_000;
-    const limit = limiter({ ...HIGH_RATE, runsPerMinute: 1, burst: 1 });
+    const limit = limiter({ ...HIGH_RATE, runsPerMinute: 1 });
     expect(await limit.checkRate({ orgId: "org-check", channel: "worker", scope: "test" })).toEqual(
       { ok: true },
     );

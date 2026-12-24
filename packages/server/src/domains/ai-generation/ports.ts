@@ -1,4 +1,4 @@
-import type { FormDefinitionDto } from "@noname/contracts";
+import type { FormDefinitionDto, LlmFunding, LlmModelRef } from "@noname/contracts";
 import type { FormPatchDto } from "@noname/contracts/ai";
 import type { FormFieldType } from "@noname/documents";
 import type { AIGenerationTarget } from "./targets";
@@ -170,6 +170,34 @@ export interface AgentGenerationInput {
 }
 
 /**
+ * The run context a tool-side generation inherits from the agent run that called it (LLM RFC §6.3:
+ * workflow children and tool-called runs inherit the starter's user/org context and cannot escape
+ * user/key limits). The composition binds it to `llm` selection, admission and usage attribution;
+ * HTTP generation calls omit it (org-level selection, usage rows with null run attribution).
+ */
+export interface AgentGenerationActor {
+  userId?: string | null;
+  agentType?: string | null;
+  channel?: string | null;
+  runId?: string | null;
+  taskId?: string | null;
+  /** Tokens already charged to the run, for the per-run ceiling check on the next attempt. */
+  runTokensUsed?: number;
+  /**
+   * Pinned run selection from the agent task (LLM RFC §6.4): the model/credential/funding resolved at
+   * task creation. Absent = resolve the default selection under `channel`/`userId`/`agentType`.
+   */
+  model?: LlmModelRef;
+  credentialId?: string | null;
+  funding?: LlmFunding | null;
+}
+
+/** Per-call context for any generation call (draft tools and the legacy task executors). */
+export interface AgentGenerationOptions {
+  actor?: AgentGenerationActor;
+}
+
+/**
  * What an agent generation returns: the validated proposal, and what it cost.
  *
  * `attempts` and `tokens` cover **every** attempt, so a retry's cost is visible rather than folded into a success that
@@ -190,17 +218,20 @@ export interface AIPipeline {
     orgId: string,
     prompt: string,
     context: Record<string, unknown>,
+    options?: AgentGenerationOptions,
   ): Promise<AISpecDTO>;
   generateContent(
     orgId: string,
     contentType: string,
     prompt: string,
     locale?: string,
+    options?: AgentGenerationOptions,
   ): Promise<AISpecDTO>;
   generateAggregateType(
     orgId: string,
     aggregateType: string,
     description: string,
+    options?: AgentGenerationOptions,
   ): Promise<AISpecDTO>;
   generateForm(orgId: string, input: FormGenerationInput): Promise<FormGenerationResult>;
   /**
@@ -221,6 +252,7 @@ export interface AIPipeline {
     orgId: string,
     target: AgentGenerationTarget,
     input: AgentGenerationInput,
+    options?: AgentGenerationOptions,
   ): Promise<AgentGenerationResult>;
 }
 

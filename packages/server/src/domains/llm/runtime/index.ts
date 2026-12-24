@@ -28,6 +28,7 @@ export {
   type ModelCredentialResolution,
   type ModelCredentialResolver,
   type ModelCredentialResolverInput,
+  type ModelFallbackReference,
   type ModelGateway,
   ModelGatewayError,
   type ModelOutput,

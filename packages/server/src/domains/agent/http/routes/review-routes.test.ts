@@ -8,8 +8,8 @@ import type { AgentReviewRequestDTO, AgentTaskDTO } from "../../ports";
 import { registerAgentReviewRoutes } from "./review";
 
 /**
- * AR-AA1 authority + grouped draft review/apply/request-review/reviewer queue (RFC §7, §8.1,
- * §8.3). Permissions are the viewer's own: the review gate decides approve/reject, the draft-kind
+ * AR-AA1 authority + grouped draft review/apply/request-review/reviewer queue (RFC 7, 8.1,
+ * 8.3). Permissions are the viewer's own: the review gate decides approve/reject, the draft-kind
  * human permission decides apply, and a reviewer without the kind permission cannot apply.
  */
 const { authState, audit, noteSwallowed } = vi.hoisted(() => ({
@@ -47,6 +47,9 @@ function task(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
     output: null,
     error: null,
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: AGENT_ID,
     createdBy: {

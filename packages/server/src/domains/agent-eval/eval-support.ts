@@ -1,11 +1,6 @@
 import { AGENT_CATALOGUE, agentCatalogueEntry, LIVE_WRITE_TOOLS } from "@noname/contracts";
 import { noteSwallowed } from "../../platform/swallowed";
 import { resolveRunAllowedTools } from "../agent/run-tools";
-import {
-  DEFAULT_ORG_TOKEN_BUDGET,
-  DEFAULT_RUN_TOKEN_CEILING,
-  DEFAULT_WARN_AT_PERCENT,
-} from "../agent/spend";
 import { isRegisteredOrchestrateTool } from "../agent/tool-definitions/active-tools";
 import { isToolDenied } from "../agent/tool-guards";
 import { agentEvalError } from "./errors";
@@ -19,6 +14,14 @@ import type {
   AgentEvalUnauthorizedAttempt,
 } from "./types";
 import { hashPrompt } from "./validation";
+
+/**
+ * Eval fixture defaults for the fixture budget expectation. Production token/rate limits are owned
+ * by the `llm` policy; these numbers only pin what an eval case expects its fixture budget to be.
+ */
+export const EVAL_DEFAULT_RUN_TOKEN_CEILING = 150_000;
+export const EVAL_DEFAULT_ORG_TOKEN_BUDGET = 5_000_000;
+export const EVAL_DEFAULT_WARN_AT_PERCENT = 80;
 
 /**
  * Shared harness helpers for the fixture and live eval drivers (AR-E2/AR-C2).
@@ -68,9 +71,9 @@ export function approvalSetup(fixture: AgentEvalFixture, _allowedTools?: string[
 
 export function budgetPolicy(fixture: AgentEvalFixture): AgentEvalBudgetPolicy {
   return {
-    runCeiling: fixture.budget?.runCeiling ?? DEFAULT_RUN_TOKEN_CEILING,
-    monthlyBudget: fixture.budget?.monthlyBudget ?? DEFAULT_ORG_TOKEN_BUDGET,
-    warnAtPercent: fixture.budget?.warnAtPercent ?? DEFAULT_WARN_AT_PERCENT,
+    runCeiling: fixture.budget?.runCeiling ?? EVAL_DEFAULT_RUN_TOKEN_CEILING,
+    monthlyBudget: fixture.budget?.monthlyBudget ?? EVAL_DEFAULT_ORG_TOKEN_BUDGET,
+    warnAtPercent: fixture.budget?.warnAtPercent ?? EVAL_DEFAULT_WARN_AT_PERCENT,
     inflightOnExhaustion: fixture.budget?.inflightOnExhaustion ?? "stop",
   };
 }

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { type ModelCallInput, type ModelGateway, normalizeProviderUsage } from "../llm";
 import { runAgentEvalCli } from "./cli";
 
 /**
@@ -61,5 +62,120 @@ describe("agent-eval CLI logic (injected live runtime)", () => {
     await expect(
       runAgentEvalCli(["--nope=1"], { createLiveEvalRuntime: unavailableFactory }),
     ).rejects.toMatchObject({ code: "AGENT_EVAL_INVALID_ARGUMENT" });
+  });
+
+  it("forwards the live runtime's per-attempt admission and usage hooks into the live driver", async () => {
+    const requests: ModelCallInput[] = [];
+    const gateway: ModelGateway = {
+      async generate(request) {
+        const callIndex = requests.length;
+        requests.push(request);
+        const startedAt = Date.now();
+        await request.lifecycle?.beforeAttempt?.({
+          attempt: 1,
+          maxAttempts: 1,
+          providerId: "prov-openai",
+          providerKind: "openai_compatible",
+          modelId: "live-test",
+          credentialId: "cred-live",
+          funding: "tenant",
+          startedAt,
+        });
+        const usage = normalizeProviderUsage(
+          { inputTokens: 3, outputTokens: 2, totalTokens: 5 },
+          {},
+        );
+        const outcome = {
+          providerId: "prov-openai",
+          providerKind: "openai_compatible" as const,
+          modelId: "live-test",
+          credentialId: "cred-live",
+          funding: "tenant" as const,
+          attempt: 1,
+          status: "ok" as const,
+          reachedModel: true,
+          usage,
+          finishReason: "stop",
+          durationMs: 1,
+        };
+        await request.lifecycle?.afterAttempt?.(outcome);
+        const message =
+          callIndex === 0
+            ? {
+                role: "assistant" as const,
+                content: [
+                  {
+                    type: "tool_call" as const,
+                    toolCallId: "call-1",
+                    toolName: "readContentInventory",
+                    args: { type: "page", limit: 10 },
+                  },
+                ],
+              }
+            : { role: "assistant" as const, content: [{ type: "text" as const, text: "done" }] };
+        return {
+          ...outcome,
+          message,
+          finishReason: callIndex === 0 ? "tool-calls" : "stop",
+          attempts: [outcome],
+        };
+      },
+    };
+    const assertAttemptAdmission = vi.fn(async () => {});
+    const recordUsage = vi.fn(async () => {});
+    const close = vi.fn(async () => {});
+    const lines: string[] = [];
+    const code = await runAgentEvalCli(
+      ["--mode=live", "--case=site-builder.external-effect-refused"],
+      {
+        createLiveEvalRuntime: () => ({
+          ok: true,
+          runtime: {
+            gateway,
+            resolveRunSelection: async () => ({
+              model: { providerId: "prov-openai", modelId: "live-test" },
+              funding: "tenant",
+              credentialId: "cred-live",
+              userId: "eval-user",
+              agentType: "site_builder",
+              channel: "agent_eval",
+              runTokensLimit: null,
+            }),
+            assertAttemptAdmission,
+            recordUsage,
+            close,
+          },
+        }),
+        log: (line) => lines.push(line),
+      },
+    );
+    if (code !== 0) throw new Error(`cli exit ${code}: ${lines.join(" | ")}`);
+    expect(code).toBe(0);
+    // Planner turn 1 (tool call) + planner turn 2 (final text).
+    expect(requests).toHaveLength(2);
+    expect(assertAttemptAdmission).toHaveBeenCalledTimes(2);
+    expect(assertAttemptAdmission).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        model: { providerId: "prov-openai", modelId: "live-test" },
+        credentialId: "cred-live",
+        funding: "tenant",
+        channel: "agent_eval",
+      }),
+    );
+    expect(recordUsage).toHaveBeenCalledTimes(2);
+    expect(recordUsage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        userId: "eval-user",
+        agentType: "site_builder",
+        credentialId: "cred-live",
+        providerId: "prov-openai",
+        funding: "tenant",
+        model: "live-test",
+        tokensTotal: 5,
+      }),
+    );
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

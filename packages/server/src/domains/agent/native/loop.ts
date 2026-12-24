@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { agentToolEffect } from "@noname/contracts";
 import type { z } from "zod";
+import { DomainError } from "../../../kernel/errors/domain-error";
 import { noteSwallowed } from "../../../platform/swallowed";
 import {
   chargeableTokens,
@@ -10,6 +11,7 @@ import {
 } from "../../llm/runtime";
 import { argsHashOf, argsPreviewOf } from "../approval-call";
 import { effectPolicyForToolCall } from "../effect-policy";
+import { isAgentRunFatalError } from "../run-fatal";
 import { executeResumedParkedBatch } from "./resume-batch";
 import {
   cloneTranscript,
@@ -324,6 +326,41 @@ export interface AgentLoopOptions {
   checkKillSwitch?: () => Promise<{ stop: boolean; reason?: string } | null | undefined>;
   checkGrant?: () => Promise<{ ok: boolean; reason?: string }>;
   budget?: LoopBudget;
+  /**
+   * LLM RFC §6.3: per-attempt admission re-check for the concrete credential the gateway is about
+   * to call. The run's first candidate was admitted before the run started; a fallback credential
+   * (or a fallback model on another funding path) has its own per-key cap, so its admission is
+   * checked before the provider call. A refusal throws before any request leaves the process.
+   */
+  admitAttempt?: (input: {
+    attempt: number;
+    providerId: string;
+    modelId: string;
+    credentialId: string;
+    funding: NonNullable<ModelCallInput["funding"]>;
+    runTokensUsed: number;
+  }) => Promise<void>;
+  /**
+   * LLM RFC §5.4: attribution hook for every committed provider attempt (a call that reached the
+   * model, whether it succeeded or failed). The executor maps the provider usage and attributes the
+   * row to the run/task/user/key/funding.
+   */
+  recordAttemptUsage?: (input: {
+    attempt: number;
+    providerId: string;
+    modelId: string;
+    credentialId: string;
+    funding: NonNullable<ModelCallInput["funding"]>;
+    status: "ok" | "error";
+    usage: TokenUsage;
+  }) => Promise<void>;
+  /**
+   * Called whenever the loop's charged-token total changes: known usage charges the actual
+   * chargeable tokens; a reached-but-unknown-usage attempt charges the reserved estimate (or 0 when
+   * never reached). Tool-called generation reads this so its per-attempt run-ceiling check sees the
+   * same total the run will report, including reserved estimates (review round 2 P2-4).
+   */
+  onChargedTokens?: (tokens: number) => void;
   /** AR-AA1 resume: the parked model batch (last assistant message's tool_calls) to execute now. */
   resumedToolCalls?: readonly ToolCall[];
   /** AR-AA1 resume: persisted decisions bound to this batch's provider toolCallIds. */
@@ -717,6 +754,15 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
       runError = cause.info;
       return;
     }
+    // A typed domain failure (e.g. the `llm` resolver's LLM_VAULT_UNAVAILABLE / revoked-credential
+    // error thrown out of the gateway) keeps its code on the run error so the executor can rethrow
+    // the typed failure instead of flattening it to a generic run failure.
+    if (cause instanceof DomainError) {
+      stopCause = cause.code === "LLM_LIMIT_EXCEEDED" ? "budget_exhausted" : "failed";
+      stopReason = cause.message;
+      runError = { type: cause.code, message: cause.message };
+      return;
+    }
     if (cause instanceof ModelGatewayError) {
       stopCause = cause.info.cancelled ? "cancelled" : "failed";
       stopReason = cause.message;
@@ -802,6 +848,35 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
   const lifecycle: ModelAttemptLifecycle = {
     async beforeAttempt(context) {
       await guardBeforeCall();
+      // LLM RFC §6.3: the credential this attempt will use may be a fallback candidate (its own
+      // per-key cap) or a fallback model on another funding path. Re-check admission BEFORE the
+      // budget reservation and before any provider request.
+      if (options.admitAttempt) {
+        try {
+          await options.admitAttempt({
+            attempt: context.attempt,
+            providerId: context.providerId,
+            modelId: context.modelId,
+            credentialId: context.credentialId,
+            funding: context.funding,
+            runTokensUsed: chargedTotal,
+          });
+        } catch (cause) {
+          if (cause instanceof LoopStopError) throw cause;
+          if (cause instanceof DomainError) {
+            throw new LoopStopError(
+              cause.code === "LLM_LIMIT_EXCEEDED" ? "budget_exhausted" : "failed",
+              cause.message,
+              { type: cause.code, message: cause.message },
+            );
+          }
+          noteSwallowed("agent.native.loop#attempt-admission", cause);
+          throw new LoopStopError("failed", "The run's LLM limit could not be checked", {
+            type: "limit_check_failed",
+            message: "The run's LLM limit could not be checked",
+          });
+        }
+      }
       let reservationId: string | undefined;
       let reservedTokens: number | undefined;
       if (options.budget) {
@@ -897,8 +972,41 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         },
         "agent.native.loop#model-span-end",
       );
+      // LLM RFC §5.4: one usage row per committed provider attempt (an attempt that reached the
+      // model, whether it succeeded or failed). Never-reached attempts spent nothing and are not
+      // committed. A usage-accounting failure fails the run closed rather than undercounting spend.
+      const committed = outcome.status === "ok" || outcome.reachedModel === true;
+      if (committed && options.recordAttemptUsage) {
+        try {
+          await options.recordAttemptUsage({
+            attempt: outcome.attempt,
+            providerId: outcome.providerId,
+            modelId: outcome.modelId,
+            credentialId: outcome.credentialId,
+            funding: outcome.funding,
+            status: outcome.status,
+            usage: outcome.usage,
+          });
+        } catch (cause) {
+          if (pending?.reservationId && options.budget) {
+            await releaseHold(
+              pending.reservationId,
+              "agent.native.loop#budget-release-after-usage-error",
+            );
+          }
+          noteSwallowed("agent.native.loop#usage-record", cause);
+          throw new LoopStopError("failed", "The run's LLM usage could not be recorded", {
+            type: "usage_accounting_failed",
+            message: "The run's LLM usage could not be recorded",
+          });
+        }
+      }
       if (!pending?.reservationId || !options.budget) {
-        chargedTotal += chargeableTokens(outcome.usage);
+        // No envelope ledger: still charge the same amount as with one (actual usage, else the
+        // reserved estimate for a reached-but-unknown attempt, else 0) so `chargedTokens` and the
+        // tool actor's run-tokens-so-far never under-report.
+        chargedTotal += tokensToCharge;
+        options.onChargedTokens?.(chargedTotal);
         return;
       }
       try {
@@ -920,6 +1028,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             throw budgetStopFor(settled.reason, settled.message);
           }
           chargedTotal += tokensToCharge;
+          options.onChargedTokens?.(chargedTotal);
         } else {
           await releaseHold(pending.reservationId, "agent.native.loop#budget-release");
         }
@@ -1251,6 +1360,22 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         try {
           outcome = await tool.execute(validatedArgs.value);
         } catch (cause) {
+          // I/O/accounting/policy failures inside a tool-called model call fail the RUN closed; only
+          // ordinary tool errors become a model-visible `tool_execution_failed` (review round 1 P1-3).
+          if (isAgentRunFatalError(cause)) {
+            const inner = cause.cause;
+            if (inner instanceof DomainError) {
+              throw new LoopStopError(
+                inner.code === "LLM_LIMIT_EXCEEDED" ? "budget_exhausted" : "failed",
+                inner.message,
+                { type: inner.code, message: inner.message },
+              );
+            }
+            throw new LoopStopError("failed", cause.message, {
+              type: cause.code,
+              message: cause.message,
+            });
+          }
           noteSwallowed("agent.native.loop#tool-execution", cause);
           outcome = {
             kind: "error",

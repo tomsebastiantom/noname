@@ -10,6 +10,7 @@ import { executeCapabilityTool } from "../tool-definitions/capability";
 import { type AgentToolDefinition, formatIssueMessage } from "../tool-definitions/definition";
 import type { AgentToolDeps, AgentToolScope } from "../tool-deps";
 import "../tool-definitions/modules";
+import { isAgentRunFatalError } from "../run-fatal";
 import { buildRunToolDefinitions } from "../tool-definitions/registry";
 import { requiresHumanApproval } from "../tool-guards";
 import type { LoopTool, LoopToolEffect, LoopToolOutcome } from "./loop";
@@ -138,6 +139,9 @@ function toNativeLegacyTool(definition: AgentToolDefinition): LoopTool {
         const result = await definition.execute(args);
         return { kind: "result", result };
       } catch (cause) {
+        // Accounting/I/O/policy failures inside tool-called model calls fail the run closed; they are
+        // never redacted into a model-visible tool error (review round 1 P1-3).
+        if (isAgentRunFatalError(cause)) throw cause;
         // Handler failure is a fixed/redacted model-visible tool error; the native loop never
         // forwards raw provider/storage messages to the model.
         return {

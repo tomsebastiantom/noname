@@ -8,10 +8,11 @@ import {
   createRedisLimiterClient,
   createTenantRuntimeLimiter,
   type LimiterRedisClient,
+  type ResolvedRuntimeLimits,
+  type RuntimeLimitsResolver,
   runtimeLimiterKeys,
   type TenantRuntimeLimiter,
 } from "../../../kernel/runtime/redis-limiter";
-import { defaultRuntimePolicy } from "../../../kernel/runtime/runtime-policy";
 import { noteSwallowed } from "../../../platform/swallowed";
 import { createWorkflowService } from "../service";
 import { createWorkflowPostgresStore } from "../store";
@@ -94,6 +95,17 @@ export interface ArF1LoadResult {
 }
 
 const ACTOR = { kind: "human" as const, id: "ar-f1-load" };
+const DEFAULT_LOAD_TIER = { ratePerMinute: 6000, concurrency: 100 };
+
+/** Fixed tier map → the limiter's `llm`-limit resolver port (mechanics-only harness). */
+function resolverFromTiers(
+  tiers: Map<string, { ratePerMinute: number; concurrency: number }>,
+): RuntimeLimitsResolver {
+  return async (input): Promise<ResolvedRuntimeLimits> => {
+    const tier = tiers.get(input.orgId) ?? DEFAULT_LOAD_TIER;
+    return { org: tier, scope: tier };
+  };
+}
 const WAITING_DOCUMENT = {
   name: "ar-f1-load-waiting",
   trigger: { event: "ar.f1.load" },
@@ -192,25 +204,20 @@ async function runLimiterLoad(input: {
   redis: LimiterRedisClient;
 }): Promise<ArF1LoadResult["limiter"]> {
   const { runId, heavyOrg, lightOrgIds, tasksPerOrg, concurrency, holdMs, redis } = input;
-  const policies = new Map<string, Record<string, unknown>>([
-    [heavyOrg, { maxConcurrentRuns: 2, runsPerMinute: 60, burst: 20 }],
+  const policies = new Map<string, { ratePerMinute: number; concurrency: number }>([
+    [heavyOrg, { ratePerMinute: 60, concurrency: 2 }],
     ...lightOrgIds.map(
       (orgId) =>
-        [orgId, { maxConcurrentRuns: 8, runsPerMinute: 120, burst: 40 }] as [
+        [orgId, { ratePerMinute: 120, concurrency: 8 }] as [
           string,
-          Record<string, unknown>,
+          { ratePerMinute: number; concurrency: number },
         ],
     ),
   ]);
   const limiter = createTenantRuntimeLimiter({
     redis,
     prefix: `ar-f1-load:${runId}`,
-    settings: {
-      get: async (orgId) => ({
-        agentRuntimePolicy: (policies.get(orgId) ?? null) as never,
-      }),
-    },
-    defaults: defaultRuntimePolicy(),
+    resolveLimits: resolverFromTiers(policies),
   });
   const orgs = [heavyOrg, ...lightOrgIds];
   const tasks: Array<{ orgId: string }> = [];
@@ -259,12 +266,7 @@ async function runLimiterLoad(input: {
   const crashLimiter: TenantRuntimeLimiter = createTenantRuntimeLimiter({
     redis,
     prefix: `ar-f1-load:${runId}`,
-    settings: {
-      get: async () => ({
-        agentRuntimePolicy: { maxConcurrentRuns: 1, runsPerMinute: 600 } as never,
-      }),
-    },
-    defaults: defaultRuntimePolicy(),
+    resolveLimits: resolverFromTiers(new Map([[crashOrg, { ratePerMinute: 600, concurrency: 1 }]])),
   });
   const held = await crashLimiter.acquire({
     orgId: crashOrg,
@@ -291,12 +293,9 @@ async function runLimiterLoad(input: {
   const idemLimiter: TenantRuntimeLimiter = createTenantRuntimeLimiter({
     redis,
     prefix: `ar-f1-load:${runId}`,
-    settings: {
-      get: async () => ({
-        agentRuntimePolicy: { maxConcurrentRuns: 1, runsPerMinute: 600 } as never,
-      }),
-    },
-    defaults: defaultRuntimePolicy(),
+    resolveLimits: resolverFromTiers(
+      new Map([[idempotentOrg, { ratePerMinute: 600, concurrency: 1 }]]),
+    ),
   });
   const idem = await idemLimiter.acquire({
     orgId: idempotentOrg,
@@ -435,13 +434,13 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
     // One wall clock for the workflow rows and the workflow limiter; no synthetic-date/real-clock mix.
     const T0 = new Date();
     let harnessNow = T0;
-    const sweepPolicies = new Map<string, Record<string, unknown>>([
-      [heavyOrg, { maxConcurrentRuns: 2, runsPerMinute: 6, burst: 2 }],
+    const sweepPolicies = new Map<string, { ratePerMinute: number; concurrency: number }>([
+      [heavyOrg, { ratePerMinute: 6, concurrency: 2 }],
       ...lightOrgs.map(
         (orgId) =>
-          [orgId, { maxConcurrentRuns: 4, runsPerMinute: 120, burst: 40 }] as [
+          [orgId, { ratePerMinute: 120, concurrency: 4 }] as [
             string,
-            Record<string, unknown>,
+            { ratePerMinute: number; concurrency: number },
           ],
       ),
     ]);
@@ -449,12 +448,7 @@ export async function runArF1LoadHarness(options: ArF1LoadOptions): Promise<ArF1
       redis: limiterRedisClient,
       clock: () => harnessNow.getTime(),
       prefix: `ar-f1-load:${runId}:workflow`,
-      settings: {
-        get: async (orgId) => ({
-          agentRuntimePolicy: (sweepPolicies.get(orgId) ?? null) as never,
-        }),
-      },
-      defaults: defaultRuntimePolicy(),
+      resolveLimits: resolverFromTiers(sweepPolicies),
     });
     const service = createWorkflowService({
       store,

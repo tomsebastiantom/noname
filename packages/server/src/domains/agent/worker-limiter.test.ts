@@ -1,6 +1,7 @@
 import { DelayedError } from "bullmq";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TenantRuntimeLimiter } from "../../kernel/runtime/redis-limiter";
+import { type LlmRunSelection, llmError } from "../llm";
 import type { AgentTaskDTO } from "./ports";
 import { startAgentWorker } from "./worker";
 
@@ -24,14 +25,40 @@ vi.mock("../../platform/worker-runtime", () => ({
   workerConcurrency: () => 1,
 }));
 
-const POLICY = {
-  maxConcurrentRuns: 1,
-  runsPerMinute: 60,
-  burst: 60,
-  allowedModels: null,
-  allowedProviders: null,
+const SELECTION: LlmRunSelection = {
+  orgId: "org-1",
+  userId: "user-1",
+  agentType: "site_builder",
+  channel: "worker",
+  model: { providerId: "prov-1", modelId: "model-1" },
+  modelSource: "org",
+  funding: "platform",
+  path: "platform",
+  explicitCredentialId: null,
+  defaultCredentialId: "cred-1",
+  credentials: [],
+  limits: {
+    org: { monthlyTokens: null, runTokens: 100, ratePerMinute: 60, concurrency: 10 },
+    user: { monthlyTokens: null, runTokens: 90, ratePerMinute: 30, concurrency: 2 },
+    credential: { monthlyTokens: null, runTokens: 80, ratePerMinute: 20, concurrency: 1 },
+  },
+  orgLimits: { monthlyTokens: null, runTokens: 110, ratePerMinute: 70, concurrency: 12 },
+  userLimits: { monthlyTokens: null, runTokens: 95, ratePerMinute: 40, concurrency: 5 },
+  credentialLimits: { monthlyTokens: null, runTokens: 85, ratePerMinute: 25, concurrency: 3 },
+  usage: { org: 0, user: 0, credential: 0 },
+  policy: {} as never,
+  override: {} as never,
+  alert: { notify: false, percentUsed: null, thresholdPercent: null },
 };
-const LIMITS = { org: { ...POLICY, maxConcurrentRuns: 10 }, scope: POLICY };
+
+/** The limiter tiers the worker derives from the llm selection (org/user/credential). */
+const TIERS = {
+  // org/user/credential tiers are un-narrowed shared tiers; only scope is agent/channel-narrowed.
+  org: { ratePerMinute: 70, concurrency: 12 },
+  scope: { ratePerMinute: 60, concurrency: 10 },
+  user: { ratePerMinute: 40, concurrency: 5 },
+  credential: { ratePerMinute: 25, concurrency: 3 },
+};
 
 function taskRow(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
   return {
@@ -44,6 +71,9 @@ function taskRow(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
     output: null,
     error: null,
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: "agent-1",
     createdBy: {
@@ -87,7 +117,6 @@ function memoryStorage(initial: AgentTaskDTO) {
       row = { ...row, ...patch };
       return { ...row };
     }),
-    sumTokensSince: vi.fn(async () => 0),
   };
 }
 
@@ -101,8 +130,10 @@ function makeJob() {
 
 function wire(input: {
   execute?: () => Promise<{ output: Record<string, unknown>; model: string; tokens: number }>;
-  runtime?: Partial<Pick<TenantRuntimeLimiter, "resolveLimits" | "acquire">>;
+  runtime?: Partial<Pick<TenantRuntimeLimiter, "acquire">>;
   initial?: Partial<AgentTaskDTO>;
+  /** Override the llm admission preflight (default: admits with SELECTION). */
+  assertRunAdmission?: ReturnType<typeof vi.fn>;
   /** Legacy/unknown deps passed through: regression pins for removed env/model gating. */
   extraDeps?: Record<string, unknown>;
 }) {
@@ -114,13 +145,12 @@ function wire(input: {
     vi.fn(async () => ({
       ok: true as const,
       lease: { id: "lease-1", release, renew },
-      limits: LIMITS,
-      policy: POLICY,
+      limits: TIERS,
     }));
   const runtime = {
-    resolveLimits: input.runtime?.resolveLimits ?? vi.fn(async () => LIMITS),
     acquire,
   };
+  const assertRunAdmission = input.assertRunAdmission ?? vi.fn(async () => ({ ...SELECTION }));
   startAgentWorker(
     storage as never,
     {
@@ -145,10 +175,11 @@ function wire(input: {
       killSwitch: { check: vi.fn(async () => null), auditBlocked: vi.fn(async () => {}) },
       drafts: { create: vi.fn(async () => ({ id: "draft-1" })) } as never,
       runtime: runtime as never,
+      llm: { assertRunAdmission } as never,
       ...(input.extraDeps ?? {}),
     },
   );
-  return { storage, release, acquire, runtime };
+  return { storage, release, acquire, runtime, assertRunAdmission };
 }
 
 beforeEach(() => {
@@ -157,13 +188,17 @@ beforeEach(() => {
 
 describe("AR-F1 agent worker permit / deny / release", () => {
   it("acquires the org+agent lease before claiming and releases it after completion", async () => {
-    const { storage, release, acquire, runtime } = wire({});
+    const { storage, release, acquire, assertRunAdmission } = wire({});
     const job = makeJob();
     await processor?.(job, "token-1");
-    expect(runtime.resolveLimits).toHaveBeenCalledWith({
+    // LLM admission runs before the limiter/claim, with the run's actor and pinned choice.
+    expect(assertRunAdmission).toHaveBeenCalledWith({
       orgId: "org-1",
+      userId: "user-1",
       agentType: "site_builder",
       channel: "worker",
+      model: null,
+      credentialId: null,
     });
     expect(acquire).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -171,7 +206,9 @@ describe("AR-F1 agent worker permit / deny / release", () => {
         agentType: "site_builder",
         channel: "worker",
         scope: "agent_worker",
-        limits: LIMITS,
+        userId: "user-1",
+        credentialId: "cred-1",
+        limits: TIERS,
       }),
     );
     expect(storage.row.status).toBe("completed");
@@ -251,6 +288,77 @@ describe("AR-F1 agent worker permit / deny / release", () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it("treats a stored default credential as a default (not an explicit pin) and pins only an explicit BYOK choice", async () => {
+    const modelRef = { providerId: "prov-openai", modelId: "gpt-a" };
+    const defaultKey = wire({
+      initial: {
+        model: "gpt-a",
+        providerId: "prov-openai",
+        credentialId: "cred-a",
+        funding: "tenant",
+        input: { model: modelRef },
+      },
+    });
+    await processor?.(makeJob(), "token-1");
+    expect(defaultKey.assertRunAdmission).toHaveBeenCalledWith({
+      orgId: "org-1",
+      userId: "user-1",
+      agentType: "site_builder",
+      channel: "worker",
+      model: modelRef,
+      // No explicit pin: the stored default key stays a default so selection can fall through.
+      credentialId: null,
+    });
+
+    const explicitKey = wire({
+      initial: {
+        model: "gpt-a",
+        providerId: "prov-openai",
+        credentialId: "cred-a",
+        funding: "tenant",
+        input: { model: modelRef, credentialId: "cred-a" },
+      },
+    });
+    await processor?.(makeJob(), "token-1");
+    expect(explicitKey.assertRunAdmission).toHaveBeenCalledWith(
+      expect.objectContaining({ model: modelRef, credentialId: "cred-a" }),
+    );
+  });
+
+  it("blocks before claim and never acquires when llm admission refuses", async () => {
+    const assertRunAdmission = vi.fn(async () => {
+      throw llmError("LLM_CREDENTIAL_REVOKED", "The LLM credential has been revoked", {
+        credentialId: "cred-1",
+      });
+    });
+    const { storage, acquire, release } = wire({ assertRunAdmission });
+    await processor?.(makeJob(), "token-1");
+    // Terminal failed row with the typed reason; nothing claimed or called.
+    expect(storage.row.status).toBe("failed");
+    expect(storage.row.error).toContain("revoked");
+    expect(storage.row.output?.__agentOutcome).toMatchObject({ status: "failed", code: "failed" });
+    expect(acquire).not.toHaveBeenCalled();
+    expect(storage.claimPending).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("maps an llm cap refusal to budget_exhausted and records the blocked state", async () => {
+    const assertRunAdmission = vi.fn(async () => {
+      throw llmError("LLM_LIMIT_EXCEEDED", "The monthly token limit is exhausted", {
+        scope: "user",
+      });
+    });
+    const { storage, acquire } = wire({ assertRunAdmission });
+    await processor?.(makeJob(), "token-1");
+    expect(storage.row.status).toBe("failed");
+    expect(storage.row.usageBudgetState).toBe("blocked");
+    expect(storage.row.output?.__agentOutcome).toMatchObject({
+      status: "failed",
+      code: "budget_exhausted",
+    });
+    expect(acquire).not.toHaveBeenCalled();
+  });
+
   it("releases the lease when a run parks awaiting approval", async () => {
     const { storage, release } = wire({
       execute: async () => {
@@ -268,8 +376,7 @@ describe("AR-F1 agent worker permit / deny / release", () => {
     const acquire = vi.fn(async () => ({
       ok: true as const,
       lease: { id: "lease-1", release: vi.fn(async () => {}), renew },
-      limits: LIMITS,
-      policy: POLICY,
+      limits: TIERS,
     }));
     let options: { onProgress?: (output: Record<string, unknown>) => Promise<void> } | undefined;
     const storage = memoryStorage(taskRow());
@@ -288,9 +395,9 @@ describe("AR-F1 agent worker permit / deny / release", () => {
         killSwitch: { check: vi.fn(async () => null), auditBlocked: vi.fn(async () => {}) },
         drafts: { create: vi.fn() } as never,
         runtime: {
-          resolveLimits: vi.fn(async () => LIMITS),
           acquire,
         } as never,
+        llm: { assertRunAdmission: vi.fn(async () => ({ ...SELECTION })) } as never,
       },
     );
     await processor?.(makeJob(), "token-1");

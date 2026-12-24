@@ -79,6 +79,31 @@ function publishedByActor(payload: unknown): string | null {
 }
 
 /**
+ * Project the stored per-agent policy onto what still belongs to `agent` mechanics: `actionsPerRun`.
+ *
+ * The old limit authority (`agentBudget`, `agentRuntimePolicy`, and the token/rate/model fields of
+ * `agentPolicies`) was deleted with the LLM RFC; a stored dev document that still carries those keys
+ * is ignored/reset on read (fixed target, no second source of truth). The row is jsonb, so this is
+ * the validator between a hand-edited document and the action-ceiling resolver.
+ */
+export function readAgentPolicies(value: unknown): TenantSettingsDTO["agentPolicies"] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const result: NonNullable<TenantSettingsDTO["agentPolicies"]> = {};
+  for (const [type, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const actionsPerRun = (raw as Record<string, unknown>).actionsPerRun;
+    if (
+      typeof actionsPerRun === "number" &&
+      Number.isSafeInteger(actionsPerRun) &&
+      actionsPerRun > 0
+    ) {
+      result[type] = { actionsPerRun };
+    }
+  }
+  return result;
+}
+
+/**
  * The one merge rule for a tenant-settings write, extracted so it is testable without a database.
  *
  * `slug` is the field with a **single writer** (the site-domain service): every other writer omits it,
@@ -118,17 +143,9 @@ export function mergeTenantSettingsData(
     auth: data.auth ??
       (existingData.auth as TenantSettingsDTO["auth"] | undefined) ?? { ...DEFAULT_TENANT_AUTH },
     branding: data.branding ?? existingData.branding ?? {},
-    // Omitted preserves the stored policy, like every other settings field (SRV-EX-09).
-    agentBudget: data.agentBudget ?? existingData.agentBudget ?? null,
-    // Same rule as `agentBudget` (F4 D5): an unrelated settings write that omits the key must not delete a tenant's
-    // per-agent caps. Stored in this document's jsonb — no migration.
+    // Omitted preserves the stored per-agent action ceilings (F4 D5): an unrelated settings write
+    // must not delete a tenant's overrides. Stored in this document's jsonb — no migration.
     agentPolicies: data.agentPolicies ?? existingData.agentPolicies ?? null,
-    // AR-F1: omitted preserves; an explicit null is the clear primitive and must not fall back to the
-    // stored row (the route's PUT null means "clear", not "unchanged").
-    agentRuntimePolicy:
-      data.agentRuntimePolicy === undefined
-        ? (existingData.agentRuntimePolicy ?? null)
-        : data.agentRuntimePolicy,
     // Same preserve rule as the key: an unrelated writer (auth, branding, integrations) that
     // omits `extensions` must not silently disable the tenant's extensions.
     extensions: data.extensions ?? existingData.extensions ?? [],
@@ -1618,26 +1635,11 @@ function toTenantSettings(row: DocumentRow): TenantSettingsDTO {
       data.branding && typeof data.branding === "object" && !Array.isArray(data.branding)
         ? (data.branding as TenantSettingsDTO["branding"])
         : {},
-    agentBudget:
-      data.agentBudget && typeof data.agentBudget === "object" && !Array.isArray(data.agentBudget)
-        ? (data.agentBudget as TenantSettingsDTO["agentBudget"])
-        : null,
-    // Read defensively for the same reason as `agentBudget`: the column is jsonb, so the row is the only validator
-    // between a hand-edited document and the policy resolver.
-    agentPolicies:
-      data.agentPolicies &&
-      typeof data.agentPolicies === "object" &&
-      !Array.isArray(data.agentPolicies)
-        ? (data.agentPolicies as TenantSettingsDTO["agentPolicies"])
-        : null,
-    // Read defensively like `agentPolicies`: a hand-edited jsonb row is the only validator between the
-    // document and the policy resolver.
-    agentRuntimePolicy:
-      data.agentRuntimePolicy &&
-      typeof data.agentRuntimePolicy === "object" &&
-      !Array.isArray(data.agentRuntimePolicy)
-        ? (data.agentRuntimePolicy as TenantSettingsDTO["agentRuntimePolicy"])
-        : null,
+    // Read defensively: the column is jsonb, so the row is the only validator between a hand-edited
+    // document and the action-ceiling resolver. Only `actionsPerRun` survives; stored dev documents
+    // with the deleted limit authority (`agentBudget`, `agentRuntimePolicy`, old `agentPolicies` limit
+    // fields) are ignored/reset on read rather than kept as a second authority.
+    agentPolicies: readAgentPolicies(data.agentPolicies),
     extensions: Array.isArray(data.extensions)
       ? data.extensions.filter((value): value is string => typeof value === "string")
       : [],

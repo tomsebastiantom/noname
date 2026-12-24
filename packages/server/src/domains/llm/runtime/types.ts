@@ -131,12 +131,22 @@ export interface ModelCredentialResolver {
   resolve(request: ModelCredentialResolverInput): Promise<ModelCredentialResolution>;
 }
 
+/**
+ * A fallback model tried after the primary model exhausts retryable attempts. `funding` pins the
+ * payer for that fallback: cross-model platform fallback after a BYOK model fails sets
+ * `funding: "platform"` so the resolver re-resolves on the platform path (and drops any explicit
+ * BYOK credential from the primary attempt).
+ */
+export interface ModelFallbackReference extends ModelReference {
+  funding?: LlmFunding;
+}
+
 export interface ModelCallInput {
   orgId: string;
   /** Structured model reference; the gateway validates it against the resolver's answer. */
   model: ModelReference;
   /** Ordered fallback models tried after the primary exhausts retryable attempts. */
-  fallbackModels?: readonly ModelReference[];
+  fallbackModels?: readonly ModelFallbackReference[];
   /** Explicit tenant credential choice (BYOK only). */
   credentialId?: string;
   funding?: LlmFunding;

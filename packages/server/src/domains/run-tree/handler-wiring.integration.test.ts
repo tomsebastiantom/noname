@@ -44,10 +44,21 @@ const OTHER_ORG = `e2e-handler-wiring-other-${randomUUID()}`;
 const ACTOR = { kind: "human" as const, id: "user-1" };
 const PERMISSIONS_GRANTED = [PERMISSIONS.RUNTIME_READ, PERMISSIONS.CONTENT_DRAFT_WRITE];
 const tenantSettingsStub = {
-  get: async () => ({
-    agentBudget: { runCeiling: 1234 },
-    agentPolicies: { site_builder: { runCeiling: 777 } },
-  }),
+  get: async () => ({ agentPolicies: null }),
+} as never;
+/** The llm active-path-limits port: the run-tree budget callback takes the run-token limit from it. */
+const llmStub = {
+  selection: {
+    resolveActivePathLimits: async () => {
+      const tier = {
+        monthlyTokens: null,
+        runTokens: 1234,
+        ratePerMinute: null,
+        concurrency: null,
+      };
+      return { path: "platform", org: tier, scope: tier, user: tier };
+    },
+  },
 } as never;
 
 function ports() {
@@ -86,7 +97,7 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
     handlerRunTree = createCapabilityHandlerRunTree({
       db,
       registry,
-      tenantSettings: tenantSettingsStub,
+      llm: llmStub,
     });
     store = createWorkflowPostgresStore(db);
   });
@@ -318,7 +329,8 @@ describe.skipIf(!databaseUrl)("AR-B1 handler run-tree wiring against a real data
       effectiveCaps: ["a.read"],
     });
     const envelope = await getBudgetEnvelope(db, { orgId: ORG, runId: task.id });
-    expect(envelope?.tokenLimit).toBe(777);
+    // The run-tree token ceiling is the llm per-run limit (the old per-agent runCeiling is gone).
+    expect(envelope?.tokenLimit).toBe(1234);
   });
 
   it("clamps a child envelope to the parent's stored token and cost limits", async () => {

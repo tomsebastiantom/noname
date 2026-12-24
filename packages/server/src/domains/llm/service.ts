@@ -62,7 +62,9 @@ import {
   assertLimitAdmission,
   evaluateLimitAdmission,
   type LlmLimitAdmission,
+  type LlmMonthlyUsage,
   type LlmPathLimits,
+  withLimits,
 } from "./limits";
 import { type LlmEffectivePolicy, resolveEffectivePolicy } from "./policy";
 import type {
@@ -76,6 +78,7 @@ import type {
 } from "./ports";
 import { normalizeProviderBaseUrl } from "./provider-url";
 import {
+  type LlmAttemptAdmissionInput,
   type LlmRunSelection,
   type LlmRunSelectionInput,
   type LlmScopeInput,
@@ -87,7 +90,6 @@ import {
   type LlmUsageListInput,
   listUsagePage as listUsagePageRows,
   listUsage as listUsageRows,
-  monthlyUsageByScope,
   recordUsage as recordUsageRow,
   summarizeUsage,
   usagePeriodOf,
@@ -1348,15 +1350,9 @@ export function createLlmService(deps: LlmServiceDeps) {
     limits: LlmPathLimits;
   }> {
     const selection = await resolveRunSelection(request);
-    const current = now();
-    const period = usagePeriodOf(current);
-    const usage = await monthlyUsageByScope(storage, {
-      orgId: request.orgId,
-      period,
-      funding: selection.funding,
-      userId: request.userId ?? null,
-      credentialId: selection.defaultCredentialId,
-    });
+    // Reuse the usage selection already read for this path (org/user/first credential) — no second
+    // round of monthly aggregate queries (review round 1 P2-6).
+    const usage = selection.usage;
     const admission = evaluateLimitAdmission({
       limits: selection.limits,
       usage,
@@ -1374,6 +1370,124 @@ export function createLlmService(deps: LlmServiceDeps) {
     const result = await evaluateRunAdmission(request);
     assertLimitAdmission(result.admission);
     return result;
+  }
+
+  /**
+   * Per-attempt admission for the concrete credential/model/funding the gateway is about to call
+   * (LLM RFC §6.3; review round 1 P2-6 moved this from composition into the `llm` service).
+   *
+   * The run's first candidate was admitted by `assertRunAdmission`; a fallback key or cross-model
+   * platform fallback has its own per-key cap. This resolves the path for the attempted model +
+   * funding, validates the attempted credential against the resolved candidates (state/funding/
+   * provider/model allowlist), layers that key's own caps over the path's org layers, and checks
+   * org/user/key monthly + the per-run ceiling. Org/user usage is reused from the selection; only a
+   * fallback key's own spend needs one compact `sumUsage` read.
+   */
+  async function assertAttemptAdmission(input: LlmAttemptAdmissionInput): Promise<void> {
+    const selection = await resolveRunSelection({
+      orgId: input.orgId,
+      ...(input.userId !== undefined ? { userId: input.userId } : {}),
+      ...(input.agentType !== undefined ? { agentType: input.agentType } : {}),
+      ...(input.channel !== undefined ? { channel: input.channel } : {}),
+      model: input.model,
+      funding: input.funding,
+    });
+    const candidate = selection.credentials.find(
+      (entry) => entry.credential.id === input.credentialId,
+    );
+    if (!candidate) {
+      // Fail closed with the most specific typed reason available for the attempted key. The
+      // selection already re-checked policy/allowlists; a key that is not in its candidate list is
+      // revoked/disabled/expired, on another funding path/provider, or not allowed for this model.
+      const record = await storage.getCredential(input.credentialId);
+      if (!record) {
+        throw llmError("LLM_CREDENTIAL_NOT_FOUND", "The attempted LLM credential was not found", {
+          credentialId: input.credentialId,
+        });
+      }
+      const stateError = credentialStateError(record, now());
+      if (stateError) throw stateError;
+      if (record.funding !== input.funding) {
+        throw llmError(
+          "LLM_INVALID_SELECTION",
+          "The attempted credential's funding does not match the attempt's funding path",
+          { credentialId: input.credentialId, funding: input.funding },
+        );
+      }
+      const provider = await storage.getProvider(record.providerId);
+      if (!provider) {
+        throw llmError(
+          "LLM_PROVIDER_NOT_FOUND",
+          "The attempted credential's provider was not found",
+          { providerId: record.providerId },
+        );
+      }
+      if (provider.status !== "active") {
+        throw llmError("LLM_PROVIDER_DISABLED", "The attempted credential's provider is disabled", {
+          providerId: provider.id,
+        });
+      }
+      if (input.providerId && input.providerId !== record.providerId) {
+        throw llmError(
+          "LLM_INVALID_SELECTION",
+          "The attempted credential/model does not match the resolved route",
+          { credentialId: input.credentialId, providerId: input.providerId },
+        );
+      }
+      throw llmError(
+        "LLM_NO_ELIGIBLE_CREDENTIAL",
+        "The attempted credential is not eligible for this model/funding path",
+        { credentialId: input.credentialId, model: input.model, funding: input.funding },
+      );
+    }
+    if (
+      candidate.credential.funding !== input.funding ||
+      (input.providerId && candidate.provider.id !== input.providerId)
+    ) {
+      throw llmError(
+        "LLM_INVALID_SELECTION",
+        "The attempted credential/model does not match the resolved funding path",
+        {
+          credentialId: input.credentialId,
+          ...(input.providerId ? { providerId: input.providerId } : {}),
+          funding: input.funding,
+        },
+      );
+    }
+    const limits: LlmPathLimits = {
+      org: selection.limits.org,
+      user: selection.limits.user,
+      credential: withLimits(selection.limits.org, candidate.credential.limits),
+    };
+    let usage: LlmMonthlyUsage;
+    if (candidate.credential.id === selection.defaultCredentialId) {
+      usage = selection.usage;
+    } else {
+      // Org/user totals are path aggregates (same for every key on the path); only the fallback
+      // key's own monthly spend differs, so one compact sum replaces a full scope aggregation.
+      const period = usagePeriodOf(now());
+      const sum = await storage.sumUsage({
+        orgId: input.orgId,
+        period,
+        funding: input.funding,
+        credentialId: candidate.credential.id,
+      });
+      usage = {
+        org: selection.usage.org,
+        user: selection.usage.user,
+        credential: sum.tokensTotal,
+      };
+    }
+    assertLimitAdmission(
+      evaluateLimitAdmission({
+        limits,
+        usage,
+        ...(input.userId !== undefined ? { userId: input.userId } : {}),
+        credentialId: candidate.credential.id,
+        ...(input.runTokensUsed !== undefined ? { runTokensUsed: input.runTokensUsed } : {}),
+        ...(input.upcomingTokens !== undefined ? { upcomingTokens: input.upcomingTokens } : {}),
+      }),
+    );
   }
 
   async function getEffectivePolicy(input: LlmScopeInput) {
@@ -1473,6 +1587,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     resolveRunSelection,
     evaluateRunAdmission,
     assertRunAdmission,
+    assertAttemptAdmission,
     getEffectivePolicy,
     getComposerEligibility,
     recordUsage,

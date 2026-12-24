@@ -3,10 +3,24 @@ import { agentCatalogueEntry } from "@noname/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTaskDTO, AgentTaskStorage } from "../domains/agent/ports";
 import { createAgentService } from "../domains/agent/service";
+import { createLlmDomain } from "../domains/llm";
+import {
+  byokCredential,
+  createMemoryLlmStorage,
+  memberPolicy,
+  model,
+  NOW,
+  orgPolicy,
+  platformPolicy,
+  provider,
+  ref,
+  usageRow,
+} from "../domains/llm/testing/fixtures";
 import type { HandlerRunInput, HandlerRunTree, RunRefRow } from "../domains/run-tree";
 import { agentStepChildRunId } from "../domains/workflows/agent-step";
 import type { AgentStepStartInput } from "../domains/workflows/ports";
 import { createWorkflowAgentStep } from "./agent-step";
+import { createLlmRunAdmission } from "./llm-run-admission";
 
 const h = vi.hoisted(() => ({
   refs: new Map<string, Record<string, unknown>>(),
@@ -116,12 +130,6 @@ function memoryStorage(): MemoryStorage {
       rows.set(id, next);
       return { ...next };
     },
-    async sumTokensSince() {
-      return 0;
-    },
-    async sumTokensSinceForAgentType() {
-      return 0;
-    },
   } as unknown as MemoryStorage;
 }
 
@@ -165,14 +173,9 @@ function request(overrides: Partial<AgentStepStartInput> = {}): AgentStepStartIn
 function setup() {
   const storage = memoryStorage();
   const createdTree: HandlerRunInput[] = [];
-  const taskService = createAgentService(
-    storage,
-    undefined,
-    () => new Date("2026-12-20T00:00:00.000Z"),
-    undefined,
-    undefined,
-    { runTree: recordingTree(createdTree) },
-  );
+  const taskService = createAgentService(storage, {
+    runDeps: { runTree: recordingTree(createdTree) },
+  });
   const drafts = {
     listAllForTask: vi.fn(async (_orgId: string, taskId: string) =>
       taskId === CHILD ? [{ id: "33333333-3333-4333-8333-333333333333" }] : [],
@@ -368,20 +371,15 @@ describe("AR-D1 production agent-step adapter", () => {
 
   it("refuses before writing the task when the run-tree child (authority/envelope) is refused", async () => {
     const storage = memoryStorage();
-    const taskService = createAgentService(
-      storage,
-      undefined,
-      () => new Date("2026-12-20T00:00:00.000Z"),
-      undefined,
-      undefined,
-      {
+    const taskService = createAgentService(storage, {
+      runDeps: {
         runTree: {
           async create() {
             throw new Error("RUN_TREE_PARENT_SNAPSHOT_MISSING");
           },
         },
       },
-    );
+    });
     const handler = createWorkflowAgentStep({
       db: {} as never,
       taskService,
@@ -406,14 +404,9 @@ describe("AR-D1 production agent-step adapter", () => {
       }
       return originalCreate(orgId, input);
     };
-    const taskService = createAgentService(
-      storage,
-      undefined,
-      () => new Date("2026-12-20T00:00:00.000Z"),
-      undefined,
-      undefined,
-      { runTree: recordingTree(createdTree) },
-    );
+    const taskService = createAgentService(storage, {
+      runDeps: { runTree: recordingTree(createdTree) },
+    });
     const handler = createWorkflowAgentStep({
       db: {} as never,
       taskService,
@@ -429,5 +422,133 @@ describe("AR-D1 production agent-step adapter", () => {
     expect(child.runId).toBe(CHILD);
     expect(createdTree).toHaveLength(1);
     expect(storage.created).toHaveLength(1);
+  });
+
+  describe("LLM RFC: workflow-child inheritance", () => {
+    const GPT_A = ref("prov-openai", "gpt-a");
+
+    function llmWithUserUsage(userTokens: number) {
+      const storage = createMemoryLlmStorage({
+        providers: [provider({ id: "prov-openai", name: "OpenAI" })],
+        models: [model("prov-openai", "gpt-a"), model("prov-openai", "gpt-b")],
+        platformPolicy: platformPolicy({
+          defaultModel: GPT_A,
+          limitDefaults: { monthlyTokens: 1000, runTokens: 100 },
+          hardCaps: { monthlyTokens: 1000, runTokens: 100 },
+        }),
+        orgPolicy: orgPolicy({
+          defaultModel: GPT_A,
+          limits: { monthlyTokens: 1000 },
+        }),
+        memberPolicy: memberPolicy({
+          userId: "user-1",
+          limits: { monthlyTokens: 50, runTokens: 20 },
+        }),
+        credentials: [
+          byokCredential({
+            id: "cred-byok",
+            providerId: "prov-openai",
+            limits: { runTokens: 15 },
+          }),
+        ],
+        usage:
+          userTokens > 0
+            ? [
+                usageRow({
+                  orgId: ORG,
+                  userId: "user-1",
+                  credentialId: "cred-byok",
+                  model: "gpt-a",
+                  funding: "tenant",
+                  tokensIn: userTokens,
+                  tokensOut: 0,
+                }),
+              ]
+            : [],
+      });
+      const llm = createLlmDomain({
+        storage,
+        vault: {
+          get: async () => ({ apiKey: "byok-key" }),
+          put: async () => {},
+          retire: async () => {},
+        },
+        now: () => NOW,
+      });
+      return { llm, runAdmission: createLlmRunAdmission(llm) };
+    }
+
+    function childStep(runAdmission: ReturnType<typeof createLlmRunAdmission>) {
+      const storage = memoryStorage();
+      const createdTree: HandlerRunInput[] = [];
+      const taskService = createAgentService(storage, {
+        runDeps: { runTree: recordingTree(createdTree), llm: runAdmission },
+      });
+      const handler = createWorkflowAgentStep({
+        db: {} as never,
+        taskService,
+        taskStorage: storage,
+        drafts: { listAllForTask: vi.fn(async () => []) } as never,
+      });
+      return { storage, createdTree, handler };
+    }
+
+    it("inherits the parent starter's user so the member cap cannot be escaped, and pins the resolved selection", async () => {
+      const { runAdmission } = llmWithUserUsage(0);
+      const { storage, createdTree, handler } = childStep(runAdmission);
+      await handler.start(
+        request({
+          input: {
+            targetLocale: "en",
+            // A workflow definition cannot smuggle a run choice/ceiling into the child: these keys
+            // are reserved and the child resolves its own selection under the inherited user.
+            model: { providerId: "prov-evil", modelId: "evil-model" },
+            credentialId: "cred-evil",
+            funding: "platform",
+            runTokensLimit: 1,
+          },
+        }),
+      );
+      const task = storage.created[0];
+      // The child is resolved under the parent's starter user/org/agent context, so the member
+      // policy narrows it exactly as it narrows the parent's actor.
+      expect(task).toMatchObject({
+        model: "gpt-a",
+        providerId: "prov-openai",
+        credentialId: "cred-byok",
+        funding: "tenant",
+      });
+      expect(task?.input.model).toEqual(GPT_A);
+      expect(task?.input).not.toHaveProperty("credentialId");
+      expect(task?.input).not.toHaveProperty("funding");
+      expect(task?.input).not.toHaveProperty("runTokensLimit");
+      // Run-tree envelope gets the llm run-token ceiling: min(member run 20, key run 15) = 15.
+      expect(createdTree[0]?.tokenLimit).toBe(15);
+      expect(createdTree[0]?.actor.userId).toBe("user-1");
+    });
+
+    it("refuses the child before writing/queueing when the inherited user's monthly cap is exhausted", async () => {
+      // user-1 already spent 51 of their 50-token member cap; a workflow child started by user-1
+      // cannot escape that cap.
+      const { runAdmission } = llmWithUserUsage(51);
+      const { storage, handler } = childStep(runAdmission);
+      await expect(handler.start(request())).rejects.toMatchObject({
+        code: "LLM_LIMIT_EXCEEDED",
+        details: { scope: "user" },
+      });
+      expect(storage.created).toHaveLength(0);
+      expect(h.enqueueCalls).toHaveLength(0);
+    });
+
+    it("takes the user scope from the parent actor (a null parent user adds no user)", async () => {
+      h.refs.set(PARENT, parentRef({ actorUserId: null }));
+      const { runAdmission } = llmWithUserUsage(51);
+      const { storage, handler } = childStep(runAdmission);
+      // No inherited user → no member policy scope; the org/key path still applies (usage 51 is on
+      // user-1 but is attributed to the same org BYOK aggregate, whose cap is 1000).
+      await handler.start(request());
+      expect(storage.created).toHaveLength(1);
+      expect(storage.created[0]?.funding).toBe("tenant");
+    });
   });
 });

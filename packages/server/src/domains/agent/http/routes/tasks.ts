@@ -12,6 +12,7 @@ import {
   agentRouteTable,
   agentTaskListQuerySchema,
   agentTaskRejectionDtoSchema,
+  llmRunInputSchema,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import {
@@ -50,13 +51,23 @@ import { boundPrompt } from "../../prompt-bounds";
 import { enqueueAgentTask } from "../../queue";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
 import { resolveRunAllowedTools } from "../../run-tools";
-import { budgetStateFor, periodStart } from "../../spend";
 import {
   canReviewAgentTask,
   isRegisteredAgentOwner,
   isStoreAgentAdmin,
 } from "../../task-review-guard";
 import type { AgentRouteDeps } from "./deps";
+
+/**
+ * Tenant-facing projection of a run (RFC §6.4): a platform-funded run records the internal routing
+ * credential on the row/ledger, but the tenant never sees a platform credential id — BYOK runs
+ * expose the tenant's own credential id.
+ */
+function wireTask(task: AgentTaskDTO): AgentTaskDTO {
+  return task.funding === "platform" && task.credentialId !== null
+    ? { ...task, credentialId: null }
+    : task;
+}
 
 type TaskRouteAuth = {
   userId: string;
@@ -115,7 +126,6 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     registryStorage,
     layoutPatchRevert,
     taskStorage,
-    budget,
     drafts,
     pagePublisher,
     documentAccess,
@@ -124,29 +134,6 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
   if (!registryStorage) {
     throw new ServiceUnavailableError("Agent task routes require registryStorage");
   }
-
-  routes.get("/budget", async (c) => {
-    const auth = await requireTaskListAccess(c);
-    if (auth instanceof Response) return auth;
-    const orgId = getOrgId(c);
-    if (!budget) {
-      return c.json({ error: "Agent budget is not configured on this deployment" }, 503);
-    }
-    const policy = await budget.policy(orgId);
-    const since = periodStart(now());
-    const spend = await taskStorage.sumTokensSince(orgId, since);
-    // F4 §5.4: the effective per-type policy travels with the org policy, so an operator reads the numbers the guard
-    // enforces rather than a second, console-side interpretation of the stored overrides.
-    const agentPolicies = budget.agentPolicies ? await budget.agentPolicies(orgId) : {};
-    return ok(
-      c,
-      parseWire(
-        agentRouteTable.budget.response,
-        { spend, periodStart: since, state: budgetStateFor(spend, policy), policy, agentPolicies },
-        "agent budget",
-      ),
-    );
-  });
 
   routes.post("/tasks", async (c) => {
     const auth = await requireTaskActorAccess(c);
@@ -157,7 +144,28 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       prompt: string;
       input?: Record<string, unknown>;
       registeredAgentId?: string | null;
+      /** Per-run model choice (RFC §6.4): `{ providerId, modelId }`. Validated against the effective policy. */
+      model?: unknown;
+      /** Optional explicit BYOK credential choice; platform credentials are routed, never named. */
+      credentialId?: unknown;
     }>();
+    let requestedModel: { providerId: string; modelId: string } | null = null;
+    let requestedCredentialId: string | null = null;
+    if (body.model !== undefined || body.credentialId !== undefined) {
+      const parsedRun = llmRunInputSchema.safeParse({
+        model: body.model,
+        ...(body.credentialId !== undefined ? { credentialId: body.credentialId } : {}),
+      });
+      if (!parsedRun.success) {
+        const issue = parsedRun.error.issues[0];
+        throw new ValidationError(
+          issue?.path.join(".") || "model",
+          issue?.message ?? "Invalid model selection",
+        );
+      }
+      requestedModel = parsedRun.data.model;
+      requestedCredentialId = parsedRun.data.credentialId ?? null;
+    }
     const registeredAgentId = body.registeredAgentId ?? null;
     let registeredAgentType: string | null = null;
     if (registeredAgentId) {
@@ -277,10 +285,14 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
           },
         },
         registeredAgentId,
+        requestedModel,
+        requestedCredentialId,
+        // The authenticated human is the user/member policy scope for the run (never taken from the body).
+        starterUserId: auth.userId,
       },
       audit,
     );
-    return created(c, parseWire(agentRouteTable.createTask.response, task, "agent task"));
+    return created(c, parseWire(agentRouteTable.createTask.response, wireTask(task), "agent task"));
   });
 
   routes.get("/tasks", async (c) => {
@@ -331,7 +343,14 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       };
     }
     const page = await service.list(orgId, filters, pageRequest);
-    return ok(c, parseWire(agentRouteTable.tasks.response, page, "agent tasks"));
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.tasks.response,
+        { ...page, items: page.items.map(wireTask) },
+        "agent tasks",
+      ),
+    );
   });
 
   routes.get("/tasks/:id", async (c) => {
@@ -348,7 +367,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       auth.permissions,
     );
     if (!allowed) return c.json({ error: "Forbidden" }, 403);
-    return ok(c, parseWire(agentRouteTable.task.response, task, "agent task"));
+    return ok(c, parseWire(agentRouteTable.task.response, wireTask(task), "agent task"));
   });
 
   routes.put("/tasks/:id/approve", async (c) => {
@@ -371,7 +390,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       permissions: auth.permissions,
     });
     const approved = await service.approve(orgId, c.req.param("id"), audit);
-    return ok(c, parseWire(agentRouteTable.approveTask.response, approved, "agent task"));
+    return ok(c, parseWire(agentRouteTable.approveTask.response, wireTask(approved), "agent task"));
   });
 
   const auditApproval = async (input: {
@@ -668,7 +687,7 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         c,
         parseWire(
           agentTaskRejectionDtoSchema,
-          { ...rejected, revertedLayouts },
+          { ...wireTask(rejected), revertedLayouts },
           "agent task rejection",
         ),
       );
@@ -678,6 +697,6 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     await taskStorage.resolveReviewRequestsForRun(orgId, task.id).catch((cause) => {
       noteSwallowed("agent.review.resolve-after-task-reject", cause);
     });
-    return ok(c, parseWire(agentRouteTable.rejectTask.response, rejected, "agent task"));
+    return ok(c, parseWire(agentRouteTable.rejectTask.response, wireTask(rejected), "agent task"));
   });
 }

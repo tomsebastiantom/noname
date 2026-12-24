@@ -37,14 +37,29 @@ vi.mock("../../run-tree/service", async (importOriginal) => {
  */
 const ORG = "org-1";
 
+/** The llm active-path-limits port the run-tree budget callback reads (run-token ceiling). */
+function llmStub() {
+  return {
+    selection: {
+      resolveActivePathLimits: async () => {
+        const tier = {
+          monthlyTokens: null,
+          runTokens: 1000,
+          ratePerMinute: null,
+          concurrency: null,
+        };
+        return { path: "platform", org: tier, scope: tier, user: tier };
+      },
+    },
+  } as never;
+}
+
 function storage(): AgentTaskStorage {
   return {
     create: vi.fn(async (_orgId: string, dto: Record<string, unknown>) => ({
       ...dto,
       id: "task-1",
     })),
-    sumTokensSince: vi.fn(async () => 0),
-    sumTokensSinceForAgentType: vi.fn(async () => 0),
   } as unknown as AgentTaskStorage;
 }
 
@@ -66,22 +81,15 @@ describe("AR-B2 run authority wiring through the real handler tree", () => {
     const runTree = createCapabilityHandlerRunTree({
       db: {} as never,
       registry,
-      tenantSettings: {
-        get: async () => ({ agentBudget: { runCeiling: 1000 }, agentPolicies: null }),
-      } as never,
+      llm: llmStub(),
     });
-    const service = createAgentService(
-      storage(),
-      undefined,
-      () => new Date("2026-12-20T00:00:00.000Z"),
-      undefined,
-      undefined,
-      {
+    const service = createAgentService(storage(), {
+      runDeps: {
         runTree,
         agentTypeOf: async () => "site_builder",
         runToolsOf: async () => ["readDocument", "generateContentDraft"],
       },
-    );
+    });
 
     await service.create(
       ORG,
@@ -132,22 +140,15 @@ describe("AR-B2 run authority wiring through the real handler tree", () => {
     const runTree = createCapabilityHandlerRunTree({
       db: {} as never,
       registry,
-      tenantSettings: {
-        get: async () => ({ agentBudget: { runCeiling: 1000 }, agentPolicies: null }),
-      } as never,
+      llm: llmStub(),
     });
-    const service = createAgentService(
-      storage(),
-      undefined,
-      () => new Date("2026-12-20T00:00:00.000Z"),
-      undefined,
-      undefined,
-      {
+    const service = createAgentService(storage(), {
+      runDeps: {
         runTree,
         agentTypeOf: async () => "site_builder",
         runToolsOf: async () => [],
       },
-    );
+    });
 
     await service.create(
       ORG,

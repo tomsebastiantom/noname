@@ -22,6 +22,9 @@ function taskRow(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {
     output: null,
     error: null,
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: null,
     createdBy: null,
@@ -42,7 +45,6 @@ function storage(): AgentTaskStorage & { create: ReturnType<typeof vi.fn> } {
     update: vi.fn(async () => taskRow()),
     heartbeat: vi.fn(async () => {}),
     reclaimStale: vi.fn(async () => []),
-    sumTokensSince: vi.fn(async () => 0),
     parkForApproval: vi.fn(async () => true),
   } as unknown as AgentTaskStorage & { create: ReturnType<typeof vi.fn> };
 }
@@ -53,9 +55,8 @@ describe("createAgentService kill switch", () => {
   it("refuses before writing when the tenant switch is on, and audits the refusal", async () => {
     const db = storage();
     const auditBlocked = vi.fn(async () => {});
-    const service = createAgentService(db, undefined, () => new Date(), {
-      check: vi.fn(async () => TENANT_STOP),
-      auditBlocked,
+    const service = createAgentService(db, {
+      killSwitch: { check: vi.fn(async () => TENANT_STOP), auditBlocked },
     });
 
     await expect(
@@ -77,9 +78,8 @@ describe("createAgentService kill switch", () => {
         ? { scope: "agent" as const, agentId: "agent-1", reason: "bad tool use" }
         : null,
     );
-    const service = createAgentService(db, undefined, () => new Date(), {
-      check,
-      auditBlocked: vi.fn(async () => {}),
+    const service = createAgentService(db, {
+      killSwitch: { check, auditBlocked: vi.fn(async () => {}) },
     });
 
     await expect(
@@ -101,11 +101,13 @@ describe("createAgentService kill switch", () => {
   it("fails closed when the switch cannot be read: no row, no queue, 503", async () => {
     const db = storage();
     const auditBlocked = vi.fn(async () => {});
-    const service = createAgentService(db, undefined, () => new Date(), {
-      check: vi.fn(async () => {
-        throw new Error("db down");
-      }),
-      auditBlocked,
+    const service = createAgentService(db, {
+      killSwitch: {
+        check: vi.fn(async () => {
+          throw new Error("db down");
+        }),
+        auditBlocked,
+      },
     });
 
     await expect(
@@ -126,9 +128,11 @@ describe("createAgentService kill switch", () => {
 
   it("keeps the current behaviour when no switch exists", async () => {
     const db = storage();
-    const service = createAgentService(db, undefined, () => new Date(), {
-      check: vi.fn(async () => null),
-      auditBlocked: vi.fn(async () => {}),
+    const service = createAgentService(db, {
+      killSwitch: {
+        check: vi.fn(async () => null),
+        auditBlocked: vi.fn(async () => {}),
+      },
     });
 
     const created = await service.create("org-1", {

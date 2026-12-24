@@ -7,22 +7,17 @@ import type { AgentExecutorLifecycleDeps } from "../domains/agent/executor-deps"
 import type { AgentKillSwitchStorage } from "../domains/agent/kill-switch/ports";
 import { createAgentKillSwitchService } from "../domains/agent/kill-switch/service";
 import { createLegacyAgentExecutor } from "../domains/agent/legacy-executor";
+import type { AgentLlmRuntime } from "../domains/agent/llm-runtime";
 import { createNativeAgentExecutor } from "../domains/agent/native/executor";
 import type { LoopBudget } from "../domains/agent/native/loop";
 import type { AgentTaskStorage } from "../domains/agent/ports";
-import { type AgentBudgetPolicy, resolveBudgetPolicy } from "../domains/agent/spend";
 import type { AgentExecutor } from "../domains/agent/tools";
 import {
   type CapabilityInvocationDeps,
   capabilityLiveCheck,
   projectAuthorizationPermissions,
 } from "../domains/capabilities";
-import {
-  createAiSdkTransport,
-  createModelGateway,
-  type LlmAgentRunSelectionResolver,
-  type ModelCredentialResolver,
-} from "../domains/llm";
+import { createAiSdkTransport, createModelGateway } from "../domains/llm";
 import {
   budgetReservations,
   checkRunCapability,
@@ -43,16 +38,6 @@ function envPositive(env: NodeJS.ProcessEnv, key: string, fallback: number): num
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }
 
-/**
- * The `llm` runtime seams the agent executor consumes: the model gateway (transport + credential
- * resolver) and per-run selection of the structured model reference/BYOK credential.
- */
-export interface AgentLlmRuntime {
-  /** The `llm` credential-resolver port (selection + Vault); the gateway is built here with agent retry knobs. */
-  credentialResolver: ModelCredentialResolver;
-  resolveRunSelection: LlmAgentRunSelectionResolver;
-}
-
 export interface AgentExecutorCompositionDeps {
   db: Database;
   taskStorage: AgentTaskStorage & AgentKillSwitchStorage;
@@ -60,44 +45,8 @@ export interface AgentExecutorCompositionDeps {
   llm: AgentLlmRuntime;
   /** The deployment tool deps the native executor receives (B2 run-local capabilities included). */
   toolDeps: AgentExecutorLifecycleDeps;
-  /** The tenant's spend policy, resolved by composition and passed to the native executor. */
-  budget?: AgentExecutorBudgetDeps;
   trace?: TraceStore;
   env?: NodeJS.ProcessEnv;
-}
-
-export interface AgentExecutorBudgetDeps {
-  policy(orgId: string): Promise<AgentBudgetPolicy>;
-  spendSince?(orgId: string, since: Date): Promise<number>;
-}
-
-/** Resolve the tenant's agent budget from tenant settings for the executors' run-ceiling checks. */
-export function createAgentBudgetExecutorDeps(input: {
-  tenantSettings?: {
-    get(orgId: string): Promise<{ agentBudget?: Partial<AgentBudgetPolicy> | null } | null>;
-  };
-  taskStorage?: Pick<AgentTaskStorage, "sumTokensSince">;
-}): AgentExecutorBudgetDeps {
-  return {
-    async policy(orgId) {
-      const settings = await input.tenantSettings?.get(orgId);
-      return resolveBudgetPolicy(settings?.agentBudget ?? null);
-    },
-    ...(input.taskStorage
-      ? {
-          spendSince: (orgId: string, since: Date) =>
-            input.taskStorage ? input.taskStorage.sumTokensSince(orgId, since) : Promise.resolve(0),
-        }
-      : {}),
-  };
-}
-
-/** Positional wrapper for the composition root; keeps the bootstrap call on one line. */
-export function agentExecutorBudget(
-  tenantSettings: Parameters<typeof createAgentBudgetExecutorDeps>[0]["tenantSettings"],
-  taskStorage: Parameters<typeof createAgentBudgetExecutorDeps>[0]["taskStorage"],
-): AgentExecutorBudgetDeps {
-  return createAgentBudgetExecutorDeps({ tenantSettings, taskStorage });
 }
 
 /**
@@ -110,7 +59,6 @@ export function agentExecutorBudget(
  */
 export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps): AgentExecutor {
   const env = deps.env ?? process.env;
-  const executorBudget = deps.budget ?? deps.toolDeps.budget;
   // The gateway is the `llm` runtime gateway (structured model reference + resolver port); only the
   // retry/timeout *mechanics* are agent knobs, and env carries no model/credential/allowlist.
   const gateway = createModelGateway({
@@ -127,11 +75,14 @@ export function createAgentExecutorsForServer(deps: AgentExecutorCompositionDeps
 
   const native = createNativeAgentExecutor({
     ...deps.toolDeps,
-    ...(executorBudget ? { budget: executorBudget } : {}),
     approvals: deps.taskStorage,
     taskStatus: deps.taskStorage,
     gateway,
     resolveRunSelection: deps.llm.resolveRunSelection,
+    ...(deps.llm.assertAttemptAdmission
+      ? { assertAttemptAdmission: deps.llm.assertAttemptAdmission }
+      : {}),
+    ...(deps.llm.recordUsage ? { recordUsage: deps.llm.recordUsage } : {}),
     budgetLedger: createRunTreeBudgetLedger(deps.db),
     killSwitch,
     checkGrant: createRunGrantCheck(deps.db),

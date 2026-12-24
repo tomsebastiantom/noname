@@ -625,16 +625,6 @@ export const adminComponentSchemas = {
       reviewedByColumnHeader: z.string(),
       tasksForbiddenLabel: z.string(),
       viewTaskLabel: z.string(),
-      budgetSectionTitle: z.string(),
-      budgetSpendLabel: z.string(),
-      budgetBudgetLabel: z.string(),
-      budgetRunCeilingLabel: z.string(),
-      budgetWarnLabel: z.string(),
-      budgetInflightLabel: z.string(),
-      budgetInflightStopLabel: z.string(),
-      budgetInflightFinishLabel: z.string(),
-      budgetSaveLabel: z.string(),
-      budgetSavedLabel: z.string(),
       reviewPanelLinkLabel: z.string(),
       policyPanelLinkLabel: z.string(),
       reviewPanelHref: z.string(),
@@ -817,7 +807,7 @@ export const adminComponentSchemas = {
     description:
       "Reviewer queue filtered by the viewer's review/apply gates, with grouped draft review",
   },
-  /** F4 G5/G7 — per-agent budget/rate policy plus the two kill switches, read from the routes that enforce them. */
+  /** F4 G5/G7 — per-agent action ceiling (`actionsPerRun`) plus the two kill switches. Token, rate and model limits live in AI & LLM. */
   AgentPolicyForm: {
     props: z.object({
       ...panelLabels,
@@ -825,10 +815,6 @@ export const adminComponentSchemas = {
       nextLabel: z.string(),
       loadingLabel: z.string(),
       forbiddenLabel: z.string(),
-      spendSectionTitle: z.string(),
-      spendLabel: z.string(),
-      budgetStateLabel: z.string(),
-      periodStartLabel: z.string(),
       policySectionTitle: z.string(),
       policySectionDescription: z.string(),
       agentColumnHeader: z.string(),
@@ -836,10 +822,7 @@ export const adminComponentSchemas = {
       draftKindsColumnHeader: z.string(),
       noDraftKindsLabel: z.string(),
       toolsColumnHeader: z.string(),
-      runCeilingColumnHeader: z.string(),
-      monthlyBudgetColumnHeader: z.string(),
       actionsPerRunColumnHeader: z.string(),
-      runsPerMinuteColumnHeader: z.string(),
       overrideColumnHeader: z.string(),
       overrideOnLabel: z.string(),
       overrideOffLabel: z.string(),

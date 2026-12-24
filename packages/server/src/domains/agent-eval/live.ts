@@ -1,3 +1,4 @@
+import type { AgentLlmRuntime } from "../agent/llm-runtime";
 import type {
   LlmAgentRunSelectionResolver,
   LlmFunding,
@@ -30,6 +31,9 @@ export interface AgentEvalLiveAdapter {
 export interface AgentEvalLiveRuntime {
   gateway: ModelGateway;
   resolveRunSelection: LlmAgentRunSelectionResolver;
+  /** Production composition's per-attempt admission/usage hooks (forwarded to the executor). */
+  assertAttemptAdmission?: AgentLlmRuntime["assertAttemptAdmission"];
+  recordUsage?: AgentLlmRuntime["recordUsage"];
   close(): Promise<void>;
 }
 
@@ -54,6 +58,9 @@ export interface LiveAgentEvalOptions {
    * over the static `model` reference.
    */
   resolveRunSelection?: LlmAgentRunSelectionResolver;
+  /** Production composition's per-attempt admission/usage hooks (optional for static seam tests). */
+  assertAttemptAdmission?: AgentLlmRuntime["assertAttemptAdmission"];
+  recordUsage?: AgentLlmRuntime["recordUsage"];
   /**
    * Static-seam selection context (test/eval callers that pass `model` instead of the resolver):
    * pinned funding path, explicit BYOK credential, user and channel forwarded to every model call.
@@ -109,6 +116,10 @@ export function createLiveEval(options: LiveAgentEvalOptions = {}): AgentEvalLiv
         ...(options.resolveRunSelection
           ? { resolveRunSelection: options.resolveRunSelection }
           : {}),
+        ...(options.assertAttemptAdmission
+          ? { assertAttemptAdmission: options.assertAttemptAdmission }
+          : {}),
+        ...(options.recordUsage ? { recordUsage: options.recordUsage } : {}),
         ...(options.funding ? { funding: options.funding } : {}),
         ...(options.credentialId ? { credentialId: options.credentialId } : {}),
         ...(options.userId !== undefined ? { userId: options.userId } : {}),

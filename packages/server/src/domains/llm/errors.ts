@@ -68,4 +68,23 @@ export function isLlmError(cause: unknown): cause is LlmError {
   return cause instanceof LlmError;
 }
 
+/**
+ * A reached provider attempt could not be recorded in `llm_usage` (the accounting/ledger write
+ * failed). This is not an `LlmErrorCode` (nothing about the model, key or policy is invalid): plain
+ * HTTP generation surfaces answer 500, while agent run adapters treat it as fatal so the run fails
+ * closed rather than completing while losing the usage row/tokens (review P1-3 / round 2 P1-1).
+ *
+ * It stays a `DomainError` so the HTTP error handler maps it as a domain failure (not a generic
+ * unhandled error) and the loop's `failFill` / `failureOutcome` keep the stable
+ * `usage_accounting_failed` code in the run error details.
+ */
+export class LlmUsageAccountingError extends DomainError {
+  constructor(public readonly cause: unknown) {
+    super("The run's LLM usage could not be recorded", "usage_accounting_failed", 500, {
+      cause: "usage_accounting_failed",
+    });
+    this.name = "LlmUsageAccountingError";
+  }
+}
+
 export { HTTP_STATUS as LLM_ERROR_HTTP_STATUS };

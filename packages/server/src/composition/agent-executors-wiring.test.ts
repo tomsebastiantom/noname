@@ -16,38 +16,43 @@ vi.mock("../domains/agent/composite-executor", () => ({
   createCompositeAgentExecutor: mocks.createCompositeAgentExecutor,
 }));
 
-import { createAgentBudgetExecutorDeps, createAgentExecutorsForServer } from "./agent-executors";
+import { createAgentExecutorsForServer } from "./agent-executors";
 
-describe("AR-C1/AR-C2 executor composition wiring", () => {
-  it("wire the native executor as the only orchestrate path with the tenant budget policy", () => {
-    const budget = {
-      policy: vi.fn(async () => ({
-        runCeiling: 1234,
-        monthlyBudget: 5000,
-        warnAtPercent: 80,
-        inflightOnExhaustion: "stop" as const,
-      })),
-      spendSince: vi.fn(async () => 0),
-    };
+describe("AR-C1/AR-C2 executor composition wiring (LLM RFC)", () => {
+  it("wires the native executor with the llm runtime seams and no old budget authority", () => {
+    const credentialResolver = { resolve: async () => ({ ok: true as const, credentials: [] }) };
+    const resolveRunSelection = async () => ({
+      model: { providerId: "prov-1", modelId: "model-1" },
+      credentialId: null,
+      funding: "platform" as const,
+    });
+    const assertAttemptAdmission = vi.fn(async () => undefined);
+    const recordUsage = vi.fn(async () => undefined);
     const llm = {
-      credentialResolver: { resolve: async () => ({ ok: true as const, credentials: [] }) },
-      resolveRunSelection: async () => ({
-        model: { providerId: "prov-1", modelId: "model-1" },
-        credentialId: null,
-        funding: "platform" as const,
-      }),
+      credentialResolver,
+      resolveRunSelection,
+      assertAttemptAdmission,
+      recordUsage,
     };
     createAgentExecutorsForServer({
       db: {} as never,
       taskStorage: {} as never,
-      llm,
+      llm: llm as never,
       toolDeps: {} as never,
-      budget,
       env: {},
     });
-    expect(mocks.createNativeAgentExecutor).toHaveBeenCalledWith(
-      expect.objectContaining({ budget }),
+    const deps = mocks.createNativeAgentExecutor.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(deps).toEqual(
+      expect.objectContaining({
+        gateway: expect.any(Object),
+        resolveRunSelection,
+        assertAttemptAdmission,
+        recordUsage,
+        budgetLedger: expect.any(Object),
+      }),
     );
+    // The old tenant-settings budget policy deps are gone from the native executor.
+    expect(deps).not.toHaveProperty("budget");
     expect(mocks.createCompositeAgentExecutor).toHaveBeenCalledWith(
       expect.objectContaining({
         legacy: expect.any(Object),
@@ -59,18 +64,5 @@ describe("AR-C1/AR-C2 executor composition wiring", () => {
       unknown
     >;
     expect(Object.keys(compositeDeps).sort()).toEqual(["legacy", "native"]);
-  });
-
-  it("resolves the tenant budget policy and spend reader for the executor", async () => {
-    const settings = {
-      get: vi.fn(async () => ({ agentBudget: { runCeiling: 4321, monthlyBudget: 9000 } })),
-    };
-    const taskStorage = { sumTokensSince: vi.fn(async () => 12) };
-    const deps = createAgentBudgetExecutorDeps({ tenantSettings: settings, taskStorage });
-    const policy = await deps.policy("org-1");
-    expect(policy.runCeiling).toBe(4321);
-    expect(policy.monthlyBudget).toBe(9000);
-    expect(await deps.spendSince?.("org-1", new Date(0))).toBe(12);
-    expect(taskStorage.sumTokensSince).toHaveBeenCalledWith("org-1", new Date(0));
   });
 });

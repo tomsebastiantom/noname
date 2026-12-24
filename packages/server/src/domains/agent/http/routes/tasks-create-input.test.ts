@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
 import { ORG_ID_KEY } from "../../../../platform/org";
 import { requireActorPermission } from "../../../auth/http/middleware";
+import { llmError } from "../../../llm";
 import type { AgentTaskDTO } from "../../ports";
 import { registerAgentTaskRoutes } from "./tasks";
 
@@ -39,6 +40,9 @@ function createdTask(
     output: null,
     error: null,
     model: null,
+    providerId: null,
+    credentialId: null,
+    funding: null,
     tokens: null,
     registeredAgentId: "agent-1",
     createdBy: null,
@@ -127,6 +131,9 @@ describe("POST /tasks input trust boundary (AR-D1)", () => {
           output: null,
           error: null,
           model: null,
+          providerId: null,
+          credentialId: null,
+          funding: null,
           tokens: null,
           registeredAgentId: null,
           createdBy: null,
@@ -211,6 +218,9 @@ describe("POST /tasks input trust boundary (AR-D1)", () => {
           output: null,
           error: null,
           model: null,
+          providerId: null,
+          credentialId: null,
+          funding: null,
           tokens: null,
           registeredAgentId: "agent-1",
           createdBy: null,
@@ -357,5 +367,167 @@ describe("POST /tasks input trust boundary (AR-D1)", () => {
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({ code: "target_layout_not_found" });
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /tasks LLM run choice (RFC §6.4)", () => {
+  function adminRoutes(create: ReturnType<typeof vi.fn>) {
+    const routes = new Hono();
+    routes.use("*", async (c, next) => {
+      c.set(ORG_ID_KEY, "org-1");
+      await next();
+    });
+    registerAgentTaskRoutes(routes, {
+      service: { create, get: vi.fn(), reject: vi.fn() } as never,
+      taskStorage: {} as never,
+      registryStorage: { findById: vi.fn(async () => null) } as never,
+      drafts: { rejectForTask: vi.fn() } as never,
+    });
+    routes.onError((error, c) => {
+      if (error instanceof DomainError) {
+        return c.json({ error: error.message, code: error.code }, error.httpStatus);
+      }
+      throw error;
+    });
+    return routes;
+  }
+
+  it("refuses a malformed model reference with a typed 400 before creating anything", async () => {
+    const create = vi.fn(async (_orgId: string, input: Record<string, unknown>) =>
+      createdTask(input),
+    );
+    const routes = adminRoutes(create);
+    const response = await routes.request("/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "generate_layout",
+        prompt: "Draft it",
+        model: "openai/gpt-4o-mini",
+      }),
+    });
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a credential choice without a model with a typed 400", async () => {
+    const create = vi.fn(async (_orgId: string, input: Record<string, unknown>) =>
+      createdTask(input),
+    );
+    const routes = adminRoutes(create);
+    const response = await routes.request("/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "generate_layout",
+        prompt: "Draft it",
+        credentialId: "cred-byok",
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("passes the validated {model, credentialId} and the starter user to the service, never trusting input", async () => {
+    const create = vi.fn(async (_orgId: string, input: Record<string, unknown>) =>
+      createdTask(input),
+    );
+    const routes = adminRoutes(create);
+    const response = await routes.request("/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "generate_layout",
+        prompt: "Draft it",
+        model: { providerId: "prov-openai", modelId: "gpt-a" },
+        credentialId: "cred-byok",
+        // A client cannot smuggle a different run choice through the free-form input.
+        input: {
+          model: { providerId: "prov-evil", modelId: "evil-model" },
+          credentialId: "cred-evil",
+          targetLayoutDocumentId: "layout-1",
+        },
+      }),
+    });
+    expect(response.status).toBe(201);
+    const [, created] = create.mock.calls[0] as [string, Record<string, unknown>];
+    expect(created).toMatchObject({
+      requestedModel: { providerId: "prov-openai", modelId: "gpt-a" },
+      requestedCredentialId: "cred-byok",
+      starterUserId: "user-1",
+    });
+    expect(created.input).toEqual({
+      actorGrant: { permissions: [PERMISSIONS.AGENT_MANAGE], verticalPermissions: [] },
+      targetLayoutDocumentId: "layout-1",
+    });
+  });
+
+  it("maps an llm policy refusal (model outside the allowlist) to its typed 400", async () => {
+    const create = vi.fn(async () => {
+      throw llmError("LLM_MODEL_NOT_ALLOWED", "Model gpt-x is not in the effective allowlist", {
+        model: { providerId: "prov-openai", modelId: "gpt-x" },
+      });
+    });
+    const routes = adminRoutes(create);
+    const response = await routes.request("/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        type: "generate_layout",
+        prompt: "Draft it",
+        model: { providerId: "prov-openai", modelId: "gpt-x" },
+      }),
+    });
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "LLM_MODEL_NOT_ALLOWED",
+    });
+  });
+
+  it("redacts a platform-funded credential id on the response and exposes a BYOK one", async () => {
+    const platformCreate = vi.fn(async (_orgId: string, input: Record<string, unknown>) =>
+      createdTask(input, {
+        funding: "platform",
+        credentialId: "cred-plat",
+        providerId: "prov-openai",
+        model: "gpt-a",
+      }),
+    );
+    const platformRoutes = adminRoutes(platformCreate);
+    const platformResponse = await platformRoutes.request("/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "generate_layout", prompt: "Draft it" }),
+    });
+    expect(platformResponse.status).toBe(201);
+    const platformBody = (await platformResponse.json()) as {
+      data: { credentialId: string | null; funding: string | null; providerId: string | null };
+    };
+    expect(platformBody.data).toMatchObject({
+      credentialId: null,
+      funding: "platform",
+      providerId: "prov-openai",
+    });
+
+    const byokCreate = vi.fn(async (_orgId: string, input: Record<string, unknown>) =>
+      createdTask(input, {
+        funding: "tenant",
+        credentialId: "cred-byok",
+        providerId: "prov-openai",
+        model: "gpt-a",
+      }),
+    );
+    const byokRoutes = adminRoutes(byokCreate);
+    const byokResponse = await byokRoutes.request("/tasks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "generate_layout", prompt: "Draft it" }),
+    });
+    expect(byokResponse.status).toBe(201);
+    const byokBody = (await byokResponse.json()) as {
+      data: { credentialId: string | null; funding: string | null };
+    };
+    expect(byokBody.data).toMatchObject({ credentialId: "cred-byok", funding: "tenant" });
   });
 });

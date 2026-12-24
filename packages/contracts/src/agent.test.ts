@@ -5,7 +5,6 @@ import {
   AGENT_TOOL_GUARDS,
   APPROVAL_GUARDED_TOOLS,
   AUTO_GUARDED_TOOLS,
-  agentBudgetStatusDtoSchema,
   agentCatalogueDtoSchema,
   agentDraftDiffDtoSchema,
   agentDraftDtoSchema,
@@ -22,9 +21,9 @@ import {
   agentTaskPageSchema,
   agentTaskRejectionDtoSchema,
   agentToolGuard,
+  DEFAULT_ACTIONS_PER_RUN,
   LIVE_WRITE_TOOLS,
   registeredAgentDtoSchema,
-  resolvedAgentPolicySchema,
 } from "./agent";
 
 /**
@@ -44,6 +43,9 @@ const TASK = {
   output: { layoutDocumentId: "doc-1" },
   error: null,
   model: "model-1",
+  providerId: "provider-1",
+  credentialId: null,
+  funding: "platform",
   tokens: 120,
   registeredAgentId: "agent-1",
   createdBy: {
@@ -221,51 +223,22 @@ describe("agent wire shapes", () => {
     );
   });
 
-  it("accepts a per-agent policy and resolves it without inventing fields", () => {
+  it("accepts a per-agent actionsPerRun policy and no longer carries limit fields", () => {
     const stored = agentPoliciesSchema.safeParse({
-      analyst: { monthlyBudget: 50_000, runsPerMinute: 2 },
       ops: { actionsPerRun: 4 },
     });
     expect(stored.success).toBe(true);
-    expect(agentPolicySchema.safeParse({ monthlyBudget: -1 }).success).toBe(false);
-    expect(
-      resolvedAgentPolicySchema.safeParse({
-        runCeiling: 1,
-        monthlyBudget: 1,
-        actionsPerRun: 1,
-        runsPerMinute: 1,
-      }).success,
-    ).toBe(true);
-    // A resolved policy needs every field: the API's promise is "the numbers the guard enforces".
-    expect(resolvedAgentPolicySchema.safeParse({ runCeiling: 1, monthlyBudget: 1 }).success).toBe(
-      false,
-    );
-  });
-
-  it("carries the effective per-type policy on the budget status", () => {
-    const status = {
-      spend: 10,
-      periodStart: "2026-12-01T00:00:00.000Z",
-      state: "ok",
-      policy: {
-        runCeiling: 150_000,
-        monthlyBudget: 5_000_000,
-        warnAtPercent: 80,
-        inflightOnExhaustion: "stop",
-      },
-      agentPolicies: {
-        analyst: {
-          runCeiling: 150_000,
-          monthlyBudget: 50_000,
-          actionsPerRun: 24,
-          runsPerMinute: 6,
-        },
-      },
-    };
-    expect(agentBudgetStatusDtoSchema.safeParse(status).success).toBe(true);
-    // F4 §5.4: the projection is not optional — a console cannot enforce a cap the API does not publish.
-    const { agentPolicies: _omitted, ...withoutPolicies } = status;
-    expect(agentBudgetStatusDtoSchema.safeParse(withoutPolicies).success).toBe(false);
+    expect(agentPolicySchema.safeParse({ actionsPerRun: -1 }).success).toBe(false);
+    // The old tenant-settings limit fields were deleted, not kept as a second authority: they are
+    // stripped by the object schema (so a stored legacy document is ignored/reset), never parsed as
+    // a limit the runtime would enforce.
+    const legacy = agentPoliciesSchema.safeParse({
+      analyst: { monthlyBudget: 50_000, runsPerMinute: 2 },
+    });
+    expect(legacy.success).toBe(true);
+    if (legacy.success) expect(legacy.data.analyst).toEqual({});
+    expect(agentRouteTable).not.toHaveProperty("budget");
+    expect(DEFAULT_ACTIONS_PER_RUN).toBe(24);
   });
 
   it("accepts a draft with its diff and rejects an unknown kind", () => {

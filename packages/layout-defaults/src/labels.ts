@@ -1559,16 +1559,6 @@ export const agentsAdminLabels = {
   tasksForbiddenLabel:
     "Run history requires store admin or ownership of the agent linked to the run.",
   viewTaskLabel: "Open run",
-  budgetSectionTitle: "Agent spend",
-  budgetSpendLabel: "Spent this period",
-  budgetBudgetLabel: "Monthly budget (tokens)",
-  budgetRunCeilingLabel: "Per-run ceiling (tokens)",
-  budgetWarnLabel: "Warn at (%)",
-  budgetInflightLabel: "When the budget runs out mid-run",
-  budgetInflightStopLabel: "Stop the run",
-  budgetInflightFinishLabel: "Let it finish",
-  budgetSaveLabel: "Save budget",
-  budgetSavedLabel: "Budget saved",
   // F4 G7: the two sibling panels under this surface. They are linked from here because neither is its own sidebar
   // item (the nav id stays `agents`) — a URL-only panel nobody can reach is not a review surface.
   reviewPanelLinkLabel: "Review queue →",
@@ -2350,27 +2340,20 @@ export const agentReviewQueueLabels = {
 export const agentPolicyAdminLabels = {
   title: "Agent policy",
   description:
-    "The numbers the guard enforces for each agent type, its stored overrides, and the stop switches. Policy is tenant configuration, not a schema change.",
+    "The per-run action ceiling for each agent type, its stored overrides, and the stop switches. Token, rate, concurrency and model limits live in AI & LLM settings.",
   loadingLabel: "Loading agent policy…",
   forbiddenLabel: "Agent policy requires auth or agent management access.",
-  spendSectionTitle: "Spend this period",
-  spendLabel: "Tokens spent / monthly budget",
-  budgetStateLabel: "Budget state",
-  periodStartLabel: "Period started",
   previousLabel: "Previous",
   nextLabel: "Next",
-  policySectionTitle: "Effective policy per agent",
+  policySectionTitle: "Action ceiling per agent",
   policySectionDescription:
-    "A blank field inherits: the org policy for budget and ceiling, the platform default for actions and rate. An override names only the caps it changes.",
+    "A blank field inherits the shipped default (24 tool calls per run). An override names only the ceiling it changes.",
   agentColumnHeader: "Agent",
   typeColumnHeader: "Catalogue type",
   draftKindsColumnHeader: "May propose",
   noDraftKindsLabel: "Read-only",
   toolsColumnHeader: "Effective tools",
-  runCeilingColumnHeader: "Run ceiling (tokens)",
-  monthlyBudgetColumnHeader: "Monthly budget (tokens)",
   actionsPerRunColumnHeader: "Actions per run",
-  runsPerMinuteColumnHeader: "Runs per minute",
   overrideColumnHeader: "Override",
   overrideOnLabel: "Overridden",
   overrideOffLabel: "Inherited",
@@ -2385,8 +2368,8 @@ export const agentPolicyAdminLabels = {
   clearOverrideLabel: "Clear override",
   invalidPolicyNumberLabel: "Each filled cap must be a positive whole number; nothing was saved.",
   policySavedMessage:
-    "Policy override saved. The effective map below is what the guard now enforces.",
-  overrideClearedMessage: "Override cleared; this agent type falls back to the org policy.",
+    "Action ceiling saved. The effective value above is what the executor now enforces.",
+  overrideClearedMessage: "Override cleared; this agent type falls back to the shipped default.",
   policyForbiddenLabel:
     "Editing policy requires auth management access; the numbers are read-only here.",
   killSwitchesSectionTitle: "Kill switches",

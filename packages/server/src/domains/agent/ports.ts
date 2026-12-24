@@ -1,5 +1,5 @@
 import type { ActorType, WriteAudit } from "@noname/auth";
-import type { CursorPage } from "@noname/contracts";
+import type { CursorPage, LlmFunding, LlmModelRef } from "@noname/contracts";
 import type { ServiceAccountKey } from "../../kernel/auth/zitadel-token";
 import type { TraceContext } from "../traces";
 import type { CanonicalMessage } from "./native/types";
@@ -61,6 +61,15 @@ export interface AgentTaskDTO {
   output: Record<string, unknown> | null;
   error: string | null;
   model: string | null;
+  /**
+   * LLM attribution (RFC-LLM-PROVIDER-KEYS-MODELS-AND-LIMITS §5.4, §6.4): the provider row, credential
+   * and funding source that paid for the run. `model` is the model id; the three columns are persisted
+   * at run creation from the resolved selection and updated to the winning attempt's attribution at
+   * completion. Tenant-facing routes redact a platform-funded credential id (routing state).
+   */
+  providerId: string | null;
+  credentialId: string | null;
+  funding: LlmFunding | null;
   tokens: number | null;
   registeredAgentId: string | null;
   createdBy: TaskAuditRecord | null;
@@ -70,7 +79,7 @@ export interface AgentTaskDTO {
   updatedAt: Date;
   /** When the current run last reported progress (SRV-EX-01); null before it starts. */
   heartbeatAt: Date | null;
-  /** How the spend policy judged this run (SRV-EX-09); null before it runs. */
+  /** Run budget state fact: `blocked` (admission refused before claim) or `stopped` (token/action ceiling). */
   usageBudgetState?: "ok" | "warned" | "blocked" | "stopped" | null;
   /** The kill switch that stopped the run before it started (F2); null when nothing stopped it. */
   killSwitch?: "tenant" | "agent" | null;
@@ -81,6 +90,20 @@ export interface CreateAgentTaskInput {
   prompt: string;
   input?: Record<string, unknown>;
   registeredAgentId?: string | null;
+  /**
+   * The composer's explicit run choice (LLM RFC §6.4): a structured model reference and an optional
+   * BYOK credential id, already shape-validated at the route. The service resolves it through `llm`
+   * selection against the effective policy (typed 400/409/429 on refusal) and pins the result on the
+   * run.
+   */
+  requestedModel?: LlmModelRef | null;
+  requestedCredentialId?: string | null;
+  /**
+   * The acting human the run is attributed to (user/member policy scope). The route passes the
+   * authenticated starter; a workflow child inherits its parent run's actor user. Null for an
+   * engine/service-started run with no user context.
+   */
+  starterUserId?: string | null;
   /**
    * AR-D1: a workflow agent-step child is created with a deterministic id so a retried dispatch
    * finds the same child instead of creating a second one.
@@ -291,16 +314,6 @@ export interface AgentTaskStorage {
    * the backlog is a separate act from reclaiming a live claim.
    */
   reclaimStale(olderThan: Date, limit?: number): Promise<AgentTaskDTO[]>;
-  /** Tokens this org spent since an instant (SRV-EX-09's period aggregate). */
-  sumTokensSince(orgId: string, since: Date): Promise<number>;
-  /**
-   * Tokens this org spent on runs of one **catalogue type** since an instant (F4 §5.4).
-   *
-   * A per-agent monthly budget needs a per-agent spend. Reading the org aggregate and calling it "this agent's spend"
-   * would let one chatty automation exhaust an analyst's budget — the exact failure the per-agent policy exists to
-   * prevent. The type is a property of the registration, so this is one join, not a stored duplicate.
-   */
-  sumTokensSinceForAgentType(orgId: string, since: Date, agentType: string): Promise<number>;
   /**
    * Park a running run and store one approval request with one item per concrete guarded call
    * (AR-AA1). CAS `running → awaiting_approval` first, then insert the request and its items in

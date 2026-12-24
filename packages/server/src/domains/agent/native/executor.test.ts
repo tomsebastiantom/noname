@@ -1292,18 +1292,13 @@ describe("AR-C1 native executor", () => {
     expect(gateway.requests).toHaveLength(0);
   });
 
-  it("reports a total-token run over the tenant ceiling as token_ceiling/budget_exhausted", async () => {
+  it("reports a total-token run over the llm per-run ceiling as token_ceiling/budget_exhausted", async () => {
     const executor = createNativeAgentExecutor(
       deps({
         gateway: gatewayReturning("done", { input: 4, output: 3, total: 7 }),
-        budget: {
-          policy: async () => ({
-            runCeiling: 5,
-            monthlyBudget: 100,
-            warnAtPercent: 80,
-            inflightOnExhaustion: "stop",
-          }),
-        },
+        // The llm per-run token ceiling (min(user.runTokens, credential.runTokens)) feeds the
+        // run-tree envelope and is checked against tool-side tokens at completion.
+        runTokensLimit: 5,
       }),
     );
     const result = await executor.execute("org-1", "orchestrate", "build it", runInput());
@@ -1333,14 +1328,7 @@ describe("AR-C1 native executor", () => {
             throw new AgentGenerationInvalidError("aggregate_type", ["refused"], 2, 11);
           },
         },
-        budget: {
-          policy: async () => ({
-            runCeiling: 10,
-            monthlyBudget: 100,
-            warnAtPercent: 80,
-            inflightOnExhaustion: "stop",
-          }),
-        },
+        runTokensLimit: 10,
       }),
     );
 

@@ -2,6 +2,7 @@ import type {
   LlmComposerCredentialChoice,
   LlmComposerEligibilityDto,
   LlmComposerModel,
+  LlmEffectiveLimits,
   LlmEffectivePolicyDto,
   LlmErrorCode,
   LlmFunding,
@@ -24,17 +25,22 @@ import {
   type LlmLimitAdmission,
   type LlmPathLimits,
   monthlyRemaining,
+  runTokenCeilingOf,
   withLimits,
 } from "./limits";
 import {
+  activePathLimits,
   emptyPolicyContext,
+  type LlmActivePathLimits,
   type LlmCredentialCandidate,
   type LlmEffectivePolicy,
+  type LlmModelFallback,
   type LlmPolicyContext,
   modelNotAllowedError,
   modelRefEquals,
   modelWouldNeedExpiredOverride,
   orgPolicyOf,
+  platformFallbackModels,
   platformPolicyOf,
   resolveEffectivePolicy,
   resolveOverrideState,
@@ -73,6 +79,25 @@ export interface LlmRunSelectionInput extends LlmScopeInput {
   funding?: LlmFunding | null;
 }
 
+/**
+ * Per-attempt admission input: the concrete credential/model/funding the gateway is about to call.
+ * The run's first candidate was admitted by `assertRunAdmission`; a fallback key or cross-model
+ * platform fallback has its own per-key cap and must be checked before its provider request.
+ */
+export interface LlmAttemptAdmissionInput {
+  orgId: string;
+  userId?: string | null;
+  agentType?: string | null;
+  channel?: string | null;
+  model: LlmModelRef;
+  funding: LlmFunding;
+  credentialId: string;
+  /** When supplied, must match the resolved candidate's provider (fail closed on a mismatched route). */
+  providerId?: string | null;
+  runTokensUsed?: number;
+  upcomingTokens?: number;
+}
+
 export interface LlmRunSelection {
   orgId: string;
   userId: string | null;
@@ -89,6 +114,14 @@ export interface LlmRunSelection {
   /** Ordered fallback candidates (credential + provider rows, money-free). */
   credentials: readonly LlmCredentialCandidate[];
   limits: LlmPathLimits;
+  /** Org/platform layers only (no agent/channel/user/member narrowing): the shared org limiter tier. */
+  orgLimits: LlmEffectiveLimits;
+  /** Org/platform + member/userDefaults layers, no agent/channel narrowing: the shared user tier. */
+  userLimits: LlmEffectiveLimits;
+  /** Org/platform layers + selected key caps, no agent/channel narrowing: the shared key tier. */
+  credentialLimits: LlmEffectiveLimits;
+  /** Monthly spend resolved with the selection (org/user/first credential). */
+  usage: { org: number; user: number | null; credential: number | null };
   policy: LlmEffectivePolicy;
   override: LlmOverrideState;
   alert: { notify: boolean; percentUsed: number | null; thresholdPercent: number | null };
@@ -108,15 +141,23 @@ export interface LlmAgentRunSelectionInput {
   requestedCredentialId?: string | null;
 }
 
+export type { LlmModelFallback } from "./policy";
+
 export interface LlmAgentRunSelection {
   model: LlmModelRef;
-  fallbackModels?: readonly LlmModelRef[];
+  fallbackModels?: readonly LlmModelFallback[];
   credentialId?: string | null;
   /** Pinned funding path from selection (forwarded to the gateway's call-time re-resolution). */
   funding?: LlmFunding;
   userId?: string | null;
   agentType?: string | null;
   channel?: string | null;
+  /**
+   * The llm per-run token ceiling this selection resolves to: `min(user.runTokens, credential.runTokens)`
+   * when a credential is selected, else the user/org run cap (`null` when uncapped). The agent run
+   * path feeds it into the run-tree envelope and checks tool-side tokens against it at completion.
+   */
+  runTokensLimit?: number | null;
 }
 
 export type LlmAgentRunSelectionResolver = (
@@ -137,14 +178,20 @@ export function createAgentRunSelectionResolver(
       ...(input.requestedModel ? { model: input.requestedModel } : {}),
       ...(input.requestedCredentialId ? { credentialId: input.requestedCredentialId } : {}),
     });
+    const runTokensLimit = runTokenCeilingOf(resolved.limits);
+    const fallbackModels: LlmModelFallback[] = platformFallbackModels(resolved.policy, {
+      funding: resolved.funding,
+      model: resolved.model,
+    });
     return {
       model: resolved.model,
-      fallbackModels: [],
+      fallbackModels,
       credentialId: resolved.explicitCredentialId,
       funding: resolved.funding,
       userId: resolved.userId,
       agentType: resolved.agentType,
       channel: resolved.channel,
+      runTokensLimit,
     };
   };
 }
@@ -975,10 +1022,26 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
       defaultCredentialId: first.credential.id,
       credentials: candidates,
       limits,
+      orgLimits: pathPolicy.orgLimits,
+      userLimits: pathPolicy.userLimits,
+      // Un-narrowed shared key tier for the SELECTED key (explicit or default), not just the policy's
+      // default credential: org/platform layers + that key's own caps, no agent/channel narrowing.
+      credentialLimits: withLimits(pathPolicy.orgLimits, first.credential.limits),
+      usage: { org: usage.org, user: usage.user, credential: usage.credential },
       policy,
       override: policy.override,
       alert,
     };
+  }
+
+  /**
+   * Active funding path + limiter/run-tree tiers (org tier un-narrowed by agent/channel/user layers).
+   * One source for `composition/runtime-limits.ts`, `composition/run-tree.ts` and callers that need
+   * org/channel limits without resolving a concrete model.
+   */
+  async function resolveActivePathLimits(input: LlmScopeInput): Promise<LlmActivePathLimits> {
+    const ctx = await loadPolicyContext(storage, { ...input, now: now() });
+    return activePathLimits(resolveEffectivePolicy(ctx));
   }
 
   async function getEffectivePolicy(input: LlmScopeInput): Promise<LlmEffectivePolicyDto> {
@@ -1129,7 +1192,12 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
     };
   }
 
-  return { resolveRunSelection, getEffectivePolicy, getComposerEligibility };
+  return {
+    resolveRunSelection,
+    resolveActivePathLimits,
+    getEffectivePolicy,
+    getComposerEligibility,
+  };
 }
 
 export type LlmSelectionService = ReturnType<typeof createLlmSelection>;

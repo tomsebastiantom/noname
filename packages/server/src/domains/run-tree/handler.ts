@@ -32,6 +32,12 @@ export interface HandlerRunInput {
   registeredAgentId?: string | null;
   /** AR-B2: the resolved tool allowlist for an agent run (catalogue ∩ registration). */
   allowedTools?: readonly string[];
+  /**
+   * Resolved per-run token ceiling (the `llm` per-run limit: `min(user.runTokens, credential.runTokens)`
+   * when a credential is selected). When present it is the run's policy budget; an agent child still
+   * clamps to its parent's envelope. Absent, the composition's budget resolver decides (workflow runs).
+   */
+  tokenLimit?: number;
 }
 
 export interface HandlerRunTreeDeps {
@@ -52,6 +58,8 @@ export interface HandlerRunTreeDeps {
     kind: HandlerRunKind;
     agentType?: string | null;
     parentRunId?: string | null;
+    /** The run's acting user (inherited on children); used for user/member policy scope. */
+    userId?: string | null;
   }) => Promise<RunBudgetInput>;
 }
 
@@ -71,12 +79,16 @@ export function createHandlerRunTree(deps: HandlerRunTreeDeps): HandlerRunTree {
           ? { allowedTools: input.allowedTools }
           : {}),
       });
-      const policyBudget = await deps.budget({
-        orgId: input.orgId,
-        kind: input.kind,
-        ...(input.agentType ? { agentType: input.agentType } : {}),
-        ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
-      });
+      const policyBudget: RunBudgetInput =
+        input.tokenLimit !== undefined
+          ? { tokenLimit: input.tokenLimit }
+          : await deps.budget({
+              orgId: input.orgId,
+              kind: input.kind,
+              ...(input.agentType ? { agentType: input.agentType } : {}),
+              ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
+              userId: input.actor.userId ?? null,
+            });
       let budget: RunBudgetInput = policyBudget;
       if (input.parentRunId) {
         // A child envelope can never be larger than its parent's; clamp to the parent's stored
