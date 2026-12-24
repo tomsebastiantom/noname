@@ -1775,6 +1775,7 @@ export const platformOnboardingLabels = {
   firstAdminEmailHint:
     "Optional. Invites the first tenant admin; use their email, not the operator's.",
   firstAdminEmailSelfMessage: "Use the first tenant admin's email, not your own.",
+  firstAdminEmailInvalidMessage: "Enter a valid first-admin email address.",
   createLabel: "Create tenant",
   creatingLabel: "Creating…",
   noPermissionMessage: "You do not have permission to create tenants.",
@@ -1789,6 +1790,8 @@ export const platformOnboardingLabels = {
   resultStepsLabel: "Provisioning steps",
   provisioningReadFailedMessage:
     "The latest provisioning record could not be read; showing the create response and the language you submitted.",
+  defaultLocaleUnconfirmedMessage:
+    "Provisioning has not confirmed the site default yet; showing the language you submitted.",
   statePendingLabel: "Pending",
   stateInProgressLabel: "In progress",
   stateReadyLabel: "Ready",

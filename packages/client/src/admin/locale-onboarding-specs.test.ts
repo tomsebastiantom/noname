@@ -18,6 +18,7 @@ import {
   validateCatalogElement,
 } from "@noname/catalog";
 import { SITE_LOCALES } from "@noname/documents";
+import { siteLocalesLabels } from "@noname/layout-defaults";
 import {
   adminPlatformOnboardingSpec,
   adminPlatformSpec,
@@ -86,6 +87,47 @@ const PARITY: Array<{
 ];
 
 describe("locale onboarding admin specs", () => {
+  it("keeps the seven new SiteLocalesForm labels optional so an older published panel still validates", () => {
+    // The component falls back to the shipped copy; the schema must not reject an old panel that
+    // predates these labels (it would log `props did not match the catalogue` and fail write-gates).
+    const {
+      addLocaleNoneAvailable: _addLocaleNoneAvailable,
+      unconfiguredTitle: _unconfiguredTitle,
+      unconfiguredHelp: _unconfiguredHelp,
+      initialDefaultLabel: _initialDefaultLabel,
+      initialDefaultPlaceholder: _initialDefaultPlaceholder,
+      initialDefaultRequired: _initialDefaultRequired,
+      initialSaveLabel: _initialSaveLabel,
+      ...oldPanelProps
+    } = siteLocalesLabels;
+    expect(validateCatalogElement({ type: "SiteLocalesForm", props: oldPanelProps })).toEqual({
+      ok: true,
+    });
+    // The current seed (all seven present) still validates too.
+    const seeded = specElement(adminSiteLocalesSpec, "SiteLocalesForm")?.props ?? {};
+    expect(validateCatalogElement({ type: "SiteLocalesForm", props: seeded })).toEqual({
+      ok: true,
+    });
+    for (const key of [
+      "addLocaleNoneAvailable",
+      "unconfiguredTitle",
+      "unconfiguredHelp",
+      "initialDefaultLabel",
+      "initialDefaultPlaceholder",
+      "initialDefaultRequired",
+      "initialSaveLabel",
+    ]) {
+      expect(
+        (
+          adminComponentSchemas.SiteLocalesForm as unknown as {
+            props: { shape: Record<string, { isOptional(): boolean }> };
+          }
+        ).props.shape[key]?.isOptional(),
+        key,
+      ).toBe(true);
+    }
+  });
+
   it("validates the onboarding, platform console and Languages panels against the catalogue", () => {
     const failures: string[] = [];
     for (const [key, spec] of [

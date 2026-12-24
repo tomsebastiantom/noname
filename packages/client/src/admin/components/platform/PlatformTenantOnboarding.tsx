@@ -96,20 +96,35 @@ function stepLabel(props: PlatformTenantOnboardingProps, key: string): string {
   return found && typeof props[found.label] === "string" ? String(props[found.label]) : key;
 }
 
+const BASE_STEP_KEYS = ["directory", "identity", "eval_account", "layouts", "site_locale"] as const;
+
 /**
- * Canonical step order (`directory, identity, eval_account, layouts, site_locale, invite`): a step
- * absent from the record still renders as pending, and an unknown future step is appended after the
- * known ones rather than dropped.
+ * Canonical step order (`directory, identity, eval_account, layouts, site_locale`, then `invite`):
+ * a step absent from the record still renders as pending, and an unknown future step is appended
+ * after the known ones rather than dropped.
+ *
+ * The `invite` row is only rendered when an invite actually exists (a recorded `steps.invite` or an
+ * `invite` result from the create): a tenant onboarded without an invitee must not show
+ * "Inviting the first admin — Waiting". When the record has no invite step but the create carries an
+ * invite result, its outcome (invited → done, failed → failed) is the honest status.
  */
 function orderedSteps(
   steps: PlatformOnboardingResult["steps"],
+  invite: PlatformOnboardingResult["invite"],
 ): Array<{ name: string; status: string }> {
-  const knownKeys = new Set(STEP_LABELS.map((entry) => entry.key));
+  const knownKeys = new Set<string>([...BASE_STEP_KEYS, "invite"]);
+  const base = BASE_STEP_KEYS.map((name) => ({
+    name,
+    status: steps[name]?.status ?? "pending",
+  }));
+  const inviteStep = steps.invite
+    ? [{ name: "invite", status: steps.invite.status }]
+    : invite
+      ? [{ name: "invite", status: invite.status === "failed" ? "failed" : "done" }]
+      : [];
   return [
-    ...STEP_LABELS.map((entry) => ({
-      name: entry.key,
-      status: steps[entry.key]?.status ?? "pending",
-    })),
+    ...base,
+    ...inviteStep,
     ...Object.entries(steps)
       .filter(([name]) => !knownKeys.has(name))
       .map(([name, step]) => ({ name, status: step.status })),
@@ -189,6 +204,12 @@ export function PlatformTenantOnboarding({
       return;
     }
     const email = inviteeEmail.trim();
+    // `noValidate` means the browser no longer blocks a malformed optional email; check it here so
+    // the operator gets the field copy instead of a server shape error (the server still validates).
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setValidation(props.firstAdminEmailInvalidMessage);
+      return;
+    }
     // Best-effort client mirror of the server's self-invite refusal (D18): the invitee is someone
     // else, not the operator. The server remains the authority (it resolves the operator email too).
     if (email && operatorEmail && email.toLowerCase() === operatorEmail) {
@@ -343,6 +364,12 @@ export function PlatformTenantOnboarding({
             <p role="status" className="text-xs text-muted-foreground">
               {props.provisioningReadFailedMessage}
             </p>
+          ) : !result.defaultLocaleConfirmed ? (
+            // The read succeeded but a legacy/partial record has no confirmed default: say which
+            // locale is being shown instead of presenting the submitted one as confirmed.
+            <p role="status" className="text-xs text-muted-foreground">
+              {props.defaultLocaleUnconfirmedMessage}
+            </p>
           ) : null}
           <dl className="grid gap-2 text-sm sm:grid-cols-2">
             <div>
@@ -367,7 +394,7 @@ export function PlatformTenantOnboarding({
           <div className="space-y-1">
             <h3 className="text-xs font-medium">{props.resultStepsLabel}</h3>
             <ul className="space-y-1 text-sm">
-              {orderedSteps(result.steps).map((step) => (
+              {orderedSteps(result.steps, result.invite).map((step) => (
                 <li key={step.name} className="flex items-center justify-between gap-2">
                   <span>{stepLabel(props, step.name)}</span>
                   <span className="text-muted-foreground">
