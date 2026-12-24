@@ -2,8 +2,11 @@
 
 **Date:** 2026-12-23 · **Status:** L87 and its P2 follow-up are merged into main at `ce84af17` on top of
 the L85 merge (`54f2d98f`). The focused integration gates and typechecks are green; full `pnpm test` is
-intentionally skipped at the owner's request; the combined live walk is deferred and planned in
-`docs/2026-12-23/LIVE-WALK-PAGE-FLOW.md`.
+intentionally skipped at the owner's request; the combined live walk was **executed 2026-12-24** (results,
+findings F1-F5 and unverified items in `docs/2026-12-23/LIVE-WALK-PAGE-FLOW.md`; evidence in
+`docs/2026-12-23/walk-evidence-l87/`). Open findings: D-027 (content-draft non-UUID ref -> raw DB error,
+P2), D-028 (first apply/publish ~10 s vs 10 s edge budget + stale page until Refresh, P2), D-029 (fresh
+demo has no `page` content type, P2), D-030 (Live page copy, P3).
 **Lane:** L87 · **Branch:** merged into `main` (`lane/L87`, `lane/L87-p2`)
 
 ## Context
@@ -110,6 +113,8 @@ resolving the applied refs.
   a child still cannot preview or publish without an address.
 - `runId` is carried in the otherwise generic preview session contract because a page-draft preview is a
   run-scoped proof; this is a deliberate contract choice.
-- The two seeded admin panels were republished after the merge (revision 4 each), but the browser live
-  walk is deferred by the owner to the combined walk after L85/other routing work and a stack rebuild.
-  The scenario plan and evidence checklist are in `docs/2026-12-23/LIVE-WALK-PAGE-FLOW.md`.
+- The two seeded admin panels were republished after the merge (revision 4 each); on the fresh reset + seed
+  of the 2026-12-24 walk they were current at version 1 from `seed:admin-registry`. The browser live walk
+  was executed 2026-12-24: composer, propose-only run, apply, private preview, one-action publish,
+  duplicate/conflict and cleanup all behaved as designed; findings F1-F5 (D-027-D-030) are recorded in
+  `docs/2026-12-23/LIVE-WALK-PAGE-FLOW.md` and remain open (walk-only; not fixed).
