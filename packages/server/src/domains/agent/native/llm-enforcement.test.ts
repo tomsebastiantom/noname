@@ -680,4 +680,37 @@ describe("tool-called generation failures fail the run closed (review round 1 P1
     // The planner's provider request succeeded; the generation tool's Vault resolution failed closed.
     expect(transport.requests).toHaveLength(1);
   });
+
+  it("counts the planner's reserved estimate (unknown usage) toward the tool attempt's run ceiling", async () => {
+    // Planner reaches the model but reports no usage: the loop charges the reserved estimate
+    // (4096). The generation tool's per-attempt run-ceiling check must see that estimate, not 0
+    // (review round 2 P2-4), and refuse before the generation provider call.
+    const transport = scriptedTransport((_request, index) =>
+      index === 0 ? toolCallReply({}) : reply('{"name":"receipt"}'),
+    );
+    const { executor } = await harness({
+      seed: {
+        orgPolicy: orgPolicy({ defaultModel: GPT_A, allowPlatformFallback: false }),
+        credentials: [
+          byokCredential({
+            id: "cred-byok",
+            providerId: "prov-openai",
+            defaultModel: GPT_A,
+            limits: { runTokens: 1000 },
+          }),
+        ],
+      },
+      transport,
+      buildPipeline: (ctx) => pipelineWith(ctx),
+    });
+    const error = await rejection(
+      executor.execute("org-1", "orchestrate", "build it", TOOL_INPUT, TOOL_OPTIONS),
+    );
+    expect(error).toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: { field: "budget", stopCause: "budget_exhausted" },
+    });
+    // Only the planner request happened; the tool generation attempt was refused before its call.
+    expect(transport.requests).toHaveLength(1);
+  });
 });

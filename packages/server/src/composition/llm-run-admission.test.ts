@@ -334,7 +334,7 @@ describe("BYOK path isolation and cross-model platform fallback (RFC §8)", () =
   });
 
   it("keeps a BYOK default a default: a revoked default key falls through to the next key, while an explicit revoked key fails closed", async () => {
-    const { run, llm, storage } = admission({
+    const { run, storage } = admission({
       orgPolicy: orgPolicy({ defaultModel: GPT_A, allowPlatformFallback: false }),
       credentials: [
         credential({ id: "cred-p1", providerId: "prov-openai", limits: {} }),
@@ -393,8 +393,6 @@ describe("BYOK path isolation and cross-model platform fallback (RFC §8)", () =
         attempt: 1,
       }),
     ).resolves.toBeUndefined();
-    // The ledger still reads the same usage path (no storage access leaked into composition).
-    expect(llm.service).toBeDefined();
   });
 });
 

@@ -9,7 +9,6 @@ import { agentSystemPrompt } from "../../ai-generation/prompts/agent-system";
 import { orchestrateSystemPrompt } from "../../ai-generation/prompts/orchestrate-system";
 import { resolveTenantVocabulary } from "../../ai-generation/prompts/tenant-vocabulary";
 import {
-  chargeableTokens,
   LLM_CHANNELS,
   type LlmAgentRunSelection,
   type LlmAgentRunSelectionResolver,
@@ -386,9 +385,10 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
 
       const artifacts = createArtifactCollector();
       const tokens = createTokenAccumulator();
-      // Planner (loop) tokens are accumulated here too so tool-side generation admission sees the
-      // run's total spend so far; `pipelineTokens` stays tool-only for the final total.
-      const plannerTokens = createTokenAccumulator();
+      // The loop's charged-total mirror (actual usage, else the reserved estimate for a
+      // reached-but-unknown planner attempt). Tool-side generation admission reads this plus the
+      // tool tokens so its per-run ceiling check sees the same spend the run will report (P2-4).
+      let loopChargedTokens = 0;
       const collabRuntime = createAgentCollabRuntime();
       const scope = {
         orgId,
@@ -409,7 +409,7 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           channel: resolvedChannel ?? LLM_CHANNELS.worker,
           runId: taskId,
           taskId,
-          runTokensUsed: plannerTokens.total() + tokens.total(),
+          runTokensUsed: loopChargedTokens + tokens.total(),
         })),
       };
       const toolset = createNativeTools({
@@ -555,7 +555,8 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
         });
         // The A1 envelope reserves/charges gateway (planner) attempts only. Tool-side generation
         // tokens are counted in the run's total below and checked against the llm per-run ceiling at
-        // completion; they are not retro-reserved on the parent envelope (recorded boundary).
+        // completion; they are not retro-reserved on the parent envelope (recorded boundary). The
+        // tool actor's run-tokens-so-far DOES include the loop's charged actual-or-reserved total.
         const boundAdmitAttempt = deps.assertAttemptAdmission
           ? async (attemptInput: {
               attempt: number;
@@ -590,7 +591,6 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
               usage: TokenUsage;
             }) => {
               const mapped = tokensFromProviderUsage(usageInput.usage);
-              plannerTokens.add(chargeableTokens(usageInput.usage));
               await deps.recordUsage?.({
                 orgId,
                 userId: actorUserId,
@@ -653,6 +653,9 @@ export function createNativeAgentExecutor(deps: NativeAgentExecutorDeps): AgentE
           ...(deps.budgetLedger ? { budget: deps.budgetLedger } : {}),
           ...(boundAdmitAttempt ? { admitAttempt: boundAdmitAttempt } : {}),
           ...(boundRecordUsage ? { recordAttemptUsage: boundRecordUsage } : {}),
+          onChargedTokens: (charged) => {
+            loopChargedTokens = charged;
+          },
           ...(deps.killSwitch
             ? {
                 checkKillSwitch: async () => {

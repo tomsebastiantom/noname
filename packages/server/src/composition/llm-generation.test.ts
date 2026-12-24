@@ -123,16 +123,13 @@ describe("tool-called generation inherits the run actor (LLM RFC §6.3)", () => 
     const selection = await generation.resolveModel({ orgId: "org-1", actor: ACTOR });
     expect(selection.funding).toBe("tenant");
     expect(selection.lifecycle).toBeDefined();
+    // Shared generation lifecycle rethrows the typed LlmError untouched (no agent marker): plain
+    // HTTP callers must receive the 429, and the agent adapters wrap it as fatal for the loop.
     await expect(
       selection.lifecycle?.beforeAttempt?.(attemptContext() as never),
-    ).rejects.toMatchObject({ name: "AgentRunFatalError", code: "LLM_LIMIT_EXCEEDED" });
-    const userError = await selection.lifecycle
-      ?.beforeAttempt?.(attemptContext() as never)
-      .catch((cause: { name?: string; code?: string; cause?: unknown }) => cause);
-    // The lifecycle marks the typed refusal fatal for the loop; the original LlmError (code +
-    // details) travels as the cause so the run fails with the typed code.
-    expect(userError?.cause).toMatchObject({
+    ).rejects.toMatchObject({
       code: "LLM_LIMIT_EXCEEDED",
+      httpStatus: 429,
       details: { scope: "user" },
     });
   });
@@ -146,12 +143,9 @@ describe("tool-called generation inherits the run actor (LLM RFC §6.3)", () => 
     });
     await expect(
       selection.lifecycle?.beforeAttempt?.(attemptContext() as never),
-    ).rejects.toMatchObject({ name: "AgentRunFatalError", code: "LLM_LIMIT_EXCEEDED" });
-    const runError = await selection.lifecycle
-      ?.beforeAttempt?.(attemptContext() as never)
-      .catch((cause: { cause?: unknown }) => cause);
-    expect(runError?.cause).toMatchObject({
+    ).rejects.toMatchObject({
       code: "LLM_LIMIT_EXCEEDED",
+      httpStatus: 429,
       details: { scope: "run", limit: 20 },
     });
   });

@@ -36,6 +36,8 @@ function selection(overrides: Partial<LlmRunSelection> = {}): LlmRunSelection {
       credential: { monthlyTokens: 600, runTokens: 900, ratePerMinute: 3, concurrency: 1 },
     },
     orgLimits: { monthlyTokens: 1200, runTokens: 600, ratePerMinute: 8, concurrency: 4 },
+    userLimits: { monthlyTokens: 900, runTokens: 750, ratePerMinute: 5, concurrency: 3 },
+    credentialLimits: { monthlyTokens: 700, runTokens: 850, ratePerMinute: 7, concurrency: 2 },
     usage: { org: 0, user: 0, credential: 0 },
     policy: {} as never,
     override: {} as never,
@@ -139,11 +141,11 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
         userId: "user-1",
         credentialId: "22222222-2222-4222-8222-222222222222",
         limits: {
-          // org tier is the un-narrowed orgLimits (8/4); scope is the agent/channel-narrowed 6/2.
+          // org/user/credential tiers are the un-narrowed shared tiers; only scope is narrowed.
           org: { ratePerMinute: 8, concurrency: 4 },
           scope: { ratePerMinute: 6, concurrency: 2 },
-          user: { ratePerMinute: 4, concurrency: 2 },
-          credential: { ratePerMinute: 3, concurrency: 1 },
+          user: { ratePerMinute: 5, concurrency: 3 },
+          credential: { ratePerMinute: 7, concurrency: 2 },
         },
       }),
     );
@@ -180,6 +182,37 @@ describe("enforcement point 1: create (pre-enqueue)", () => {
       }),
     );
     expect(storage.create).not.toHaveBeenCalled();
+  });
+
+  it("creates a non-LLM analyze_analytics task without LLM admission, selection or pre-enqueue limiter", async () => {
+    const storage = storageSpy();
+    const assertRunAdmission = vi.fn(async () => {
+      throw llmError("LLM_NO_DEFAULT_MODEL", "No default model is configured");
+    });
+    const checkRate = vi.fn(async () => ({
+      ok: false as const,
+      reason: "unavailable" as const,
+      retryAfterMs: 1,
+    }));
+    const service = createAgentService(storage, {
+      policyDeps: policyDeps({ runtime: { checkRate } }),
+      runDeps: runDeps({ llm: { assertRunAdmission } }),
+    });
+    await service.create("org-1", {
+      type: "analyze_analytics",
+      prompt: "events last week",
+      starterUserId: "user-1",
+    });
+    expect(assertRunAdmission).not.toHaveBeenCalled();
+    expect(checkRate).not.toHaveBeenCalled();
+    expect(storage.create).toHaveBeenCalledTimes(1);
+    const created = storage.create.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(created).toMatchObject({
+      model: null,
+      providerId: null,
+      credentialId: null,
+      funding: null,
+    });
   });
 
   it("pins the resolved selection on the task row/input and feeds the run-token ceiling into the envelope", async () => {

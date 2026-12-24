@@ -27,7 +27,7 @@ import type { AgentRunLlm } from "./llm-runtime";
 import { mergeOrchestrateProgress } from "./orchestrate-progress";
 import type { AgentTaskDTO, AgentTaskOutcome, AgentTaskStorage } from "./ports";
 import type { AgentJobData } from "./queue";
-import { runtimeLimitsFromSelection } from "./run-limits";
+import { isNonLlmAgentTaskType, runtimeLimitsFromSelection } from "./run-limits";
 import { resolveRunAllowedTools } from "./run-tools";
 import type { AgentKillSwitchGuard } from "./service";
 import type { ResolvedAgentPolicy } from "./spend";
@@ -458,6 +458,9 @@ export function startAgentWorker(
             // admission **before** claiming or calling any provider. A refusal is terminal and
             // written on the run row; it never reaches the limiter or the executor, so no provider
             // call happens when the model/credential is not eligible or a cap is exhausted.
+            // Non-LLM task types (`analyze_analytics`) skip selection, admission and the LLM
+            // limiter: they make no model call and must run even with no credential/cap available.
+            const nonLlmTask = isNonLlmAgentTaskType(initial.type);
             const starterUserId = starterUserIdOf(initial, registeredAgent);
             const requestedModel =
               readPinnedModel(initial.input ?? {}) ??
@@ -469,7 +472,7 @@ export function startAgentWorker(
             // executor, so the two cannot disagree about fallback (review round 1 P2-8).
             const requestedCredentialId = pinnedCredentialId(initial.input ?? {});
             let selection: LlmRunSelection | null = null;
-            if (deps.llm) {
+            if (deps.llm && !nonLlmTask) {
               try {
                 selection = await deps.llm.assertRunAdmission({
                   orgId,
@@ -502,7 +505,7 @@ export function startAgentWorker(
             // **before** claiming. A denied job is delayed with bounded backoff and never claims
             // the task; the lease is released in `finally` on every exit below.
             let lease: RuntimeLease | null = null;
-            if (deps.runtime) {
+            if (deps.runtime && !nonLlmTask) {
               const acquired = await deps.runtime.acquire({
                 orgId,
                 agentType,

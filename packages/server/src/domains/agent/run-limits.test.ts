@@ -49,6 +49,9 @@ function selection(overrides: Partial<LlmRunSelection> = {}): LlmRunSelection {
     },
     // Un-narrowed org/platform layers: concurrency 4 / rate 8, run 600.
     orgLimits: limits({ runTokens: 600, ratePerMinute: 8, concurrency: 4 }),
+    // Un-narrowed shared user/key tiers (org + member/userDefaults / org + key cap, no agent/channel).
+    userLimits: limits({ runTokens: 750, ratePerMinute: 5, concurrency: 2 }),
+    credentialLimits: limits({ runTokens: 850, ratePerMinute: 7, concurrency: 3 }),
     usage: { org: 0, user: 0, credential: 0 },
     policy: {} as never,
     override: {} as never,
@@ -92,14 +95,14 @@ describe("runTreeTokenLimit (one shared min-of-caps rule)", () => {
   });
 });
 
-describe("runtimeLimitsFromSelection (org tier is un-narrowed)", () => {
-  it("puts org/platform limits in the org tier and agent/channel narrowing in scope/user", () => {
+describe("runtimeLimitsFromSelection (only the scope tier is agent/channel-narrowed)", () => {
+  it("maps un-narrowed org/user/credential tiers and narrows only scope", () => {
     const tiers = runtimeLimitsFromSelection(selection());
     expect(tiers).toEqual({
       org: { ratePerMinute: 8, concurrency: 4 },
       scope: { ratePerMinute: 6, concurrency: 1 },
-      user: { ratePerMinute: 4, concurrency: 1 },
-      credential: { ratePerMinute: 3, concurrency: 1 },
+      user: { ratePerMinute: 5, concurrency: 2 },
+      credential: { ratePerMinute: 7, concurrency: 3 },
     });
   });
 
@@ -110,7 +113,7 @@ describe("runtimeLimitsFromSelection (org tier is un-narrowed)", () => {
     expect(tiers.scope).toEqual({ ratePerMinute: 6, concurrency: 1 });
   });
 
-  it("passes the un-narrowed org lease limit, not the agent override, to the shared org key", async () => {
+  it("passes un-narrowed org/user/key lease limits, not the agent override, to the shared keys", async () => {
     const evalMock = vi.fn(async () => [1, 0, 0]);
     const limiter = createTenantRuntimeLimiter({
       redis: { eval: evalMock } as LimiterRedis,
@@ -151,10 +154,11 @@ describe("runtimeLimitsFromSelection (org tier is un-narrowed)", () => {
     const bucketCount = rest[8 + 4] as number;
     expect(bucketCount).toBe(4);
     const bucketPairs = rest.slice(8 + 5, 8 + 5 + 8);
-    // Burst = per-minute rate; org uses 8 (un-narrowed), scope uses 6 (agent override), user 4, key 3.
-    expect(bucketPairs.filter((_, index) => index % 2 === 1)).toEqual([8, 6, 4, 3]);
+    // Burst = per-minute rate; org/user/key use the un-narrowed shared tiers (8/5/7), scope uses 6.
+    expect(bucketPairs.filter((_, index) => index % 2 === 1)).toEqual([8, 6, 5, 7]);
     const leaseCountIndex = 8 + 5 + 8;
     expect(rest[leaseCountIndex]).toBe(4);
-    expect(rest.slice(leaseCountIndex + 1, leaseCountIndex + 5)).toEqual([4, 1, 1, 1]);
+    // Lease limits: org 4, scope 1 (agent override), shared user 2, shared key 3.
+    expect(rest.slice(leaseCountIndex + 1, leaseCountIndex + 5)).toEqual([4, 1, 2, 3]);
   });
 });

@@ -19,7 +19,7 @@ import {
 } from "./pagination";
 import type { AgentService, AgentTaskStorage } from "./ports";
 import { enqueueAgentTask } from "./queue";
-import { runTreeTokenLimit, runtimeLimitsFromSelection } from "./run-limits";
+import { isNonLlmAgentTaskType, runTreeTokenLimit, runtimeLimitsFromSelection } from "./run-limits";
 import type { ResolvedAgentPolicy } from "./spend";
 import { requireAgentTask, requireCompletedTask } from "./task-guards";
 
@@ -162,9 +162,11 @@ export function createAgentService(
       // LLM RFC §6.1–6.4: resolve the run's model/credential/funding against the effective policy
       // and enforce org/user/key monthly admission BEFORE the run exists. A model outside the
       // allowlist, a revoked/disabled/expired credential, no eligible credential or an exhausted
-      // cap throws a typed LlmError (400/409/429) and no row/queue item is created.
+      // cap throws a typed LlmError (400/409/429) and no row/queue item is created. A non-LLM task
+      // type (`analyze_analytics`) makes no model call and skips selection/admission/limiter.
+      const nonLlmTask = isNonLlmAgentTaskType(input.type);
       let selection: LlmRunSelection | null = null;
-      if (runDeps?.llm) {
+      if (runDeps?.llm && !nonLlmTask) {
         selection = await runDeps.llm.assertRunAdmission({
           orgId,
           userId: starterUserId,
@@ -176,7 +178,7 @@ export function createAgentService(
       }
 
       // Pre-enqueue rate admission signal (read-only; the worker's acquire is the single consumption).
-      if (policyDeps?.runtime) {
+      if (policyDeps?.runtime && !nonLlmTask) {
         const verdict = await policyDeps.runtime.checkRate({
           orgId,
           agentType,

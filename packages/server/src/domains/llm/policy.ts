@@ -121,6 +121,19 @@ export interface ResolvedPathPolicy {
    * override belongs in the `scope`/`user` tiers and must not narrow unrelated runs.
    */
   orgLimits: LlmEffectiveLimits;
+  /**
+   * Un-narrowed per-user tier: org/platform layers + member/userDefaults (and platform user defaults /
+   * active-override user caps) without agent-type/channel narrowing. Shared `rate:user:<id>` /
+   * `lease:user:<id>` keys use this tier so an agent/channel override cannot narrow other agents'
+   * runs for the same user (review round 2 P1-2).
+   */
+  userLimits: LlmEffectiveLimits;
+  /**
+   * Un-narrowed per-key tier: org/platform layers + the selected credential's own caps, without
+   * agent-type/channel narrowing. Shared `rate:credential:<key>` / `lease:credential:<key>` keys use
+   * this tier so one agent's override cannot narrow another agent's runs on the same key.
+   */
+  credentialLimits: LlmEffectiveLimits;
   alertThresholds: LlmEffectiveAlertThresholds | null;
   override: LlmOverrideState;
   /** Eligible credentials for this path, default credential first. */
@@ -549,7 +562,7 @@ function limitLayers(
   const agent = agentOverrideOf(ctx);
   const channel = channelOverrideOf(ctx);
   const userLayers = [];
-  if (scoped && ctx.userId) {
+  if (ctx.userId) {
     userLayers.push(member?.limits ?? null);
     userLayers.push(org.userDefaults);
     if (path === "platform") {
@@ -618,11 +631,20 @@ function resolvePath(
     orgLayers: layers.orgLayers,
     userLayers: layers.userLayers,
   });
-  // Un-narrowed org tier: platform/org layers only, no agent/channel/user/member narrowing.
-  const orgLimits = resolvePathLimits({
-    orgLayers: limitLayers(ctx, path, override, { scoped: false }).orgLayers,
-  }).org;
   const defaultCredential = defaultCredentialForPath(ctx, path, override, effectivePool);
+  // Un-narrowed shared tiers: platform/org layers only (org), + user/member layers (user) and + the
+  // selected key's own caps (credential), WITHOUT agent-type/channel narrowing. Agent/channel
+  // narrowing stays in `limits` (scope + per-run admission).
+  const unscoped = limitLayers(ctx, path, override, { scoped: false });
+  const orgLimits = resolvePathLimits({ orgLayers: unscoped.orgLayers }).org;
+  const userLimits = resolvePathLimits({
+    orgLayers: unscoped.orgLayers,
+    userLayers: unscoped.userLayers,
+  }).user;
+  const credentialLimits = resolvePathLimits({
+    orgLayers: unscoped.orgLayers,
+    credentialLimits: defaultCredential?.credential.limits,
+  }).credential;
 
   let available = effectivePool.length > 0;
   let unavailableCode: LlmErrorCode | null = null;
@@ -658,6 +680,8 @@ function resolvePath(
     defaultCredentialId: defaultCredential?.credential.id ?? null,
     limits,
     orgLimits,
+    userLimits,
+    credentialLimits,
     alertThresholds: layers.alertThresholds,
     override,
     credentials: effectivePool,
@@ -699,8 +723,10 @@ export interface LlmActivePathLimits {
   org: LlmEffectiveLimits;
   /** Org + agent-type/channel layers (the limiter scope tier). */
   scope: LlmEffectiveLimits;
-  /** Org + agent/channel + user/member layers (the limiter user tier). */
+  /** Org/platform + user/member layers, WITHOUT agent/channel narrowing (shared user tier). */
   user: LlmEffectiveLimits;
+  /** Org/platform layers + selected key's own caps, WITHOUT agent/channel narrowing (shared key tier). */
+  credential: LlmEffectiveLimits;
 }
 
 const UNLIMITED_EFFECTIVE: LlmEffectiveLimits = {
@@ -741,6 +767,7 @@ export function activePathLimits(policy: LlmEffectivePolicy): LlmActivePathLimit
       org: UNLIMITED_EFFECTIVE,
       scope: UNLIMITED_EFFECTIVE,
       user: UNLIMITED_EFFECTIVE,
+      credential: UNLIMITED_EFFECTIVE,
     };
   }
   const pathPolicy = path === "platform" ? policy.platform : policy.byok;
@@ -748,7 +775,8 @@ export function activePathLimits(policy: LlmEffectivePolicy): LlmActivePathLimit
     path,
     org: pathPolicy.orgLimits,
     scope: pathPolicy.limits.org,
-    user: pathPolicy.limits.user,
+    user: pathPolicy.userLimits,
+    credential: pathPolicy.credentialLimits,
   };
 }
 

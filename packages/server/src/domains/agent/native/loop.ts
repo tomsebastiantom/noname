@@ -354,6 +354,13 @@ export interface AgentLoopOptions {
     status: "ok" | "error";
     usage: TokenUsage;
   }) => Promise<void>;
+  /**
+   * Called whenever the loop's charged-token total changes: known usage charges the actual
+   * chargeable tokens; a reached-but-unknown-usage attempt charges the reserved estimate (or 0 when
+   * never reached). Tool-called generation reads this so its per-attempt run-ceiling check sees the
+   * same total the run will report, including reserved estimates (review round 2 P2-4).
+   */
+  onChargedTokens?: (tokens: number) => void;
   /** AR-AA1 resume: the parked model batch (last assistant message's tool_calls) to execute now. */
   resumedToolCalls?: readonly ToolCall[];
   /** AR-AA1 resume: persisted decisions bound to this batch's provider toolCallIds. */
@@ -995,7 +1002,11 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
         }
       }
       if (!pending?.reservationId || !options.budget) {
-        chargedTotal += chargeableTokens(outcome.usage);
+        // No envelope ledger: still charge the same amount as with one (actual usage, else the
+        // reserved estimate for a reached-but-unknown attempt, else 0) so `chargedTokens` and the
+        // tool actor's run-tokens-so-far never under-report.
+        chargedTotal += tokensToCharge;
+        options.onChargedTokens?.(chargedTotal);
         return;
       }
       try {
@@ -1017,6 +1028,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
             throw budgetStopFor(settled.reason, settled.message);
           }
           chargedTotal += tokensToCharge;
+          options.onChargedTokens?.(chargedTotal);
         } else {
           await releaseHold(pending.reservationId, "agent.native.loop#budget-release");
         }

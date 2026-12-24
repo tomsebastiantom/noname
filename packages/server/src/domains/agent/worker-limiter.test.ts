@@ -43,6 +43,8 @@ const SELECTION: LlmRunSelection = {
     credential: { monthlyTokens: null, runTokens: 80, ratePerMinute: 20, concurrency: 1 },
   },
   orgLimits: { monthlyTokens: null, runTokens: 110, ratePerMinute: 70, concurrency: 12 },
+  userLimits: { monthlyTokens: null, runTokens: 95, ratePerMinute: 40, concurrency: 5 },
+  credentialLimits: { monthlyTokens: null, runTokens: 85, ratePerMinute: 25, concurrency: 3 },
   usage: { org: 0, user: 0, credential: 0 },
   policy: {} as never,
   override: {} as never,
@@ -51,11 +53,11 @@ const SELECTION: LlmRunSelection = {
 
 /** The limiter tiers the worker derives from the llm selection (org/user/credential). */
 const TIERS = {
-  // Org tier = un-narrowed orgLimits; scope = agent/channel-narrowed limits.org.
+  // org/user/credential tiers are un-narrowed shared tiers; only scope is agent/channel-narrowed.
   org: { ratePerMinute: 70, concurrency: 12 },
   scope: { ratePerMinute: 60, concurrency: 10 },
-  user: { ratePerMinute: 30, concurrency: 2 },
-  credential: { ratePerMinute: 20, concurrency: 1 },
+  user: { ratePerMinute: 40, concurrency: 5 },
+  credential: { ratePerMinute: 25, concurrency: 3 },
 };
 
 function taskRow(overrides: Partial<AgentTaskDTO> = {}): AgentTaskDTO {

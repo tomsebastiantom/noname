@@ -124,6 +124,7 @@ function wire(input: {
   initial?: Partial<AgentTaskDTO>;
   budget?: Record<string, unknown>;
   llm?: Record<string, unknown>;
+  runtime?: Record<string, unknown>;
   killSwitch?: {
     check: () => Promise<unknown>;
     auditBlocked: () => Promise<unknown>;
@@ -149,6 +150,7 @@ function wire(input: {
       ...(input.onTaskTerminal ? { onTaskTerminal: input.onTaskTerminal } : {}),
       ...(input.budget ? { budget: input.budget as never } : {}),
       ...(input.llm ? { llm: input.llm as never } : {}),
+      ...(input.runtime ? { runtime: input.runtime as never } : {}),
     },
   );
   return { storage, drafts };
@@ -462,6 +464,33 @@ describe("agent worker run plan", () => {
       funding: "tenant",
       tokens: 9,
     });
+  });
+
+  it("runs a non-LLM analyze_analytics task without LLM admission or limiter acquisition", async () => {
+    const assertRunAdmission = vi.fn(async () => {
+      throw new Error("LLM admission must not run for a non-LLM task");
+    });
+    const acquire = vi.fn(async () => {
+      throw new Error("LLM limiter must not be acquired for a non-LLM task");
+    });
+    const { storage } = wire({
+      agent: null,
+      initial: { type: "analyze_analytics" },
+      execute: async () => ({
+        output: { query: "p", eventCount: 0, events: [], aggregates: [] },
+        model: "analytics",
+        tokens: 0,
+      }),
+      llm: { assertRunAdmission },
+      runtime: { acquire, checkRate: vi.fn(async () => ({ ok: true })) },
+    });
+    await processor?.({
+      data: { taskId: "task-1", orgId: "org-1", type: "analyze_analytics", prompt: "p" },
+    });
+    expect(assertRunAdmission).not.toHaveBeenCalled();
+    expect(acquire).not.toHaveBeenCalled();
+    expect(storage.row.status).toBe("completed");
+    expect(storage.row).toMatchObject({ model: "analytics", tokens: 0 });
   });
 
   it("does not notify when a kill-switch stop loses its active-status CAS", async () => {

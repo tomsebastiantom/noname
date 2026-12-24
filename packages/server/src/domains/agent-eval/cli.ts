@@ -183,6 +183,12 @@ export async function runAgentEvalCli(
     liveAdapter = createLiveEval({
       gateway: liveRuntime.gateway,
       resolveRunSelection: liveRuntime.resolveRunSelection,
+      // Production per-attempt admission + usage attribution hooks: the live driver must enforce
+      // the same caps and record attributed rows as a worker run (review round 2 P2-3).
+      ...(liveRuntime.assertAttemptAdmission
+        ? { assertAttemptAdmission: liveRuntime.assertAttemptAdmission }
+        : {}),
+      ...(liveRuntime.recordUsage ? { recordUsage: liveRuntime.recordUsage } : {}),
       ...(args.maxOutputTokens !== null ? { maxOutputTokens: args.maxOutputTokens } : {}),
       ...(args.maxSteps !== null ? { maxSteps: args.maxSteps } : {}),
       telemetry: (entry) => telemetry.push(entry),

@@ -1,8 +1,8 @@
-import { AgentRunFatalError } from "../domains/agent/run-fatal";
 import type { LlmGenerationRuntime, LlmGenerationSelection } from "../domains/ai-generation";
 import {
   LLM_CHANNELS,
   type LlmDomain,
+  LlmUsageAccountingError,
   type ModelAttemptLifecycle,
   type ModelGateway,
   platformFallbackModels,
@@ -41,27 +41,22 @@ export function createLlmGenerationRuntime(input: {
   ): ModelAttemptLifecycle {
     return {
       async beforeAttempt(context) {
-        try {
-          await runAdmission.assertAttemptAdmission({
-            orgId,
-            userId: actor?.userId ?? null,
-            agentType: actor?.agentType ?? null,
-            channel: actor?.channel ?? LLM_CHANNELS.aiGeneration,
-            model: { providerId: context.providerId, modelId: context.modelId },
-            providerId: context.providerId,
-            credentialId: context.credentialId,
-            funding: context.funding,
-            runTokensUsed: actor?.runTokensUsed ?? 0,
-            attempt: context.attempt,
-          });
-        } catch (cause) {
-          // A typed LLM refusal keeps its code; an I/O failure checking admission fails closed too.
-          throw new AgentRunFatalError(
-            cause,
-            cause instanceof Error && "code" in cause ? String(cause.code) : "limit_check_failed",
-            cause instanceof Error ? cause.message : "The run's LLM limit could not be checked",
-          );
-        }
+        // Do NOT wrap here: a typed `LlmError` (limit/state/allowlist/Vault) must reach plain-HTTP
+        // callers with its status (429/409/503, RFC 6.2/10), and the agent run adapters
+        // (`run-generation.ts` / legacy executor) wrap it as fatal for the loop. Shared generation
+        // code stays free of the agent marker (review round 2 P1-1).
+        await runAdmission.assertAttemptAdmission({
+          orgId,
+          userId: actor?.userId ?? null,
+          agentType: actor?.agentType ?? null,
+          channel: actor?.channel ?? LLM_CHANNELS.aiGeneration,
+          model: { providerId: context.providerId, modelId: context.modelId },
+          providerId: context.providerId,
+          credentialId: context.credentialId,
+          funding: context.funding,
+          runTokensUsed: actor?.runTokensUsed ?? 0,
+          attempt: context.attempt,
+        });
       },
       async afterAttempt(outcome) {
         if (outcome.status !== "ok" && outcome.reachedModel !== true) return;
@@ -82,12 +77,9 @@ export function createLlmGenerationRuntime(input: {
             tokensTotal: mapped.tokensTotal,
           });
         } catch (cause) {
-          // Losing a usage row/tokens must fail the run closed, never complete silently.
-          throw new AgentRunFatalError(
-            cause,
-            "usage_accounting_failed",
-            "The run's LLM usage could not be recorded",
-          );
+          // Domain-level accounting failure (500 for HTTP; agent adapters mark it fatal so the run
+          // fails closed instead of completing while losing the usage row/tokens).
+          throw new LlmUsageAccountingError(cause);
         }
       },
     };

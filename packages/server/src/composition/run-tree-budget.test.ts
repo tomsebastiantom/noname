@@ -33,9 +33,10 @@ import { createCapabilityHandlerRunTree } from "./run-tree";
 /**
  * Run-tree envelope ceilings come from the same `llm` active-path limit resolution as the limiter and
  * generation helpers (review round 1 P1-2 / P2-7):
- * - workflow runs take the active path's run-token limit for their channel/user;
+ * - workflow runs take the active path's run-token limit for their user tier (org + user/member;
+ *   agent/channel overrides do NOT narrow the shared run-tree ceiling);
  * - agent runs use the resolved selection ceiling passed by the service (`tokenLimit`);
- * - an agent run without one uses the active path's agent/channel/user limit;
+ * - an agent run without one uses the active path's user-tier limit;
  * - uncapped → the envelope sentinel.
  */
 
@@ -82,7 +83,7 @@ function tree(llm: ReturnType<typeof llmWith>) {
 const ACTOR = { userId: "user-1", channel: "internal" as const };
 
 describe("run-tree envelope budget from llm active-path limits", () => {
-  it("takes the workflow channel's user-tier run limit for a workflow run", async () => {
+  it("takes the org/user run limit for a workflow run (channel override does not narrow it)", async () => {
     captured.length = 0;
     const llm = llmWith();
     await tree(llm).create({
@@ -92,7 +93,8 @@ describe("run-tree envelope budget from llm active-path limits", () => {
       actor: ACTOR,
       permissions: [],
     });
-    expect(captured[0]?.budget).toEqual({ tokenLimit: 30 });
+    // org runTokens 40; workflow channel override 30 narrows scope/admission, not the shared ceiling.
+    expect(captured[0]?.budget).toEqual({ tokenLimit: 40 });
   });
 
   it("uses the resolved selection ceiling for an agent run when the service provides it", async () => {
@@ -110,7 +112,7 @@ describe("run-tree envelope budget from llm active-path limits", () => {
     expect(captured[0]?.budget).toEqual({ tokenLimit: 700 });
   });
 
-  it("falls back to the active path's agent/channel/user limit when no selection ceiling is passed", async () => {
+  it("falls back to the un-narrowed user-tier limit when no selection ceiling is passed", async () => {
     captured.length = 0;
     const llm = llmWith();
     await tree(llm).create({
@@ -121,8 +123,8 @@ describe("run-tree envelope budget from llm active-path limits", () => {
       actor: ACTOR,
       permissions: [],
     });
-    // agent override runTokens 25 narrows the agent run's active-path user tier; the org tier stays 40.
-    expect(captured[0]?.budget).toEqual({ tokenLimit: 25 });
+    // agent override runTokens 25 narrows scope/admission, not the shared run-tree user tier (40).
+    expect(captured[0]?.budget).toEqual({ tokenLimit: 40 });
   });
 
   it("maps an uncapped active path to the envelope sentinel", async () => {

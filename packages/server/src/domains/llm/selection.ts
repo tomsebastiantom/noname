@@ -116,6 +116,10 @@ export interface LlmRunSelection {
   limits: LlmPathLimits;
   /** Org/platform layers only (no agent/channel/user/member narrowing): the shared org limiter tier. */
   orgLimits: LlmEffectiveLimits;
+  /** Org/platform + member/userDefaults layers, no agent/channel narrowing: the shared user tier. */
+  userLimits: LlmEffectiveLimits;
+  /** Org/platform layers + selected key caps, no agent/channel narrowing: the shared key tier. */
+  credentialLimits: LlmEffectiveLimits;
   /** Monthly spend resolved with the selection (org/user/first credential). */
   usage: { org: number; user: number | null; credential: number | null };
   policy: LlmEffectivePolicy;
@@ -1019,6 +1023,10 @@ export function createLlmSelection(deps: LlmSelectionDeps) {
       credentials: candidates,
       limits,
       orgLimits: pathPolicy.orgLimits,
+      userLimits: pathPolicy.userLimits,
+      // Un-narrowed shared key tier for the SELECTED key (explicit or default), not just the policy's
+      // default credential: org/platform layers + that key's own caps, no agent/channel narrowing.
+      credentialLimits: withLimits(pathPolicy.orgLimits, first.credential.limits),
       usage: { org: usage.org, user: usage.user, credential: usage.credential },
       policy,
       override: policy.override,

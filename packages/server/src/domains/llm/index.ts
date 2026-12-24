@@ -88,7 +88,13 @@ export {
   last4Of,
   PLATFORM_POLICY_ID,
 } from "./entity";
-export { isLlmError, LLM_ERROR_HTTP_STATUS, LlmError, llmError } from "./errors";
+export {
+  isLlmError,
+  LLM_ERROR_HTTP_STATUS,
+  LlmError,
+  LlmUsageAccountingError,
+  llmError,
+} from "./errors";
 export {
   assertLimitAdmission,
   evaluateAlertThresholds,

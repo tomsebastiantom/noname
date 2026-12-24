@@ -188,7 +188,17 @@ export function createLegacyAgentExecutor(deps: LegacyAgentExecutorDeps): AgentE
         }
       } catch (cause) {
         if (cause instanceof AgentRunFatalError || isAgentRunFatalError(cause)) unwrapFatal(cause);
-        throw cause;
+        // A typed DomainError (LlmError refusal, LlmUsageAccountingError, validation) keeps its
+        // code/status; any non-domain I/O failure still fails the run closed as AGENT_RUN_FAILED.
+        if (cause instanceof DomainError) throw cause;
+        throw new DomainError(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : "The run's model call did not complete",
+          "AGENT_RUN_FAILED",
+          500,
+          { cause: "generation_failed" },
+        );
       }
     },
   };
