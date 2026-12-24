@@ -1,7 +1,31 @@
 export {
+  type AdminLanguageManifestPanelInput,
+  type AdminLanguageManifestRouteInput,
+  type AdminLanguagePackRecord,
+  AdminLanguagePackValidationError,
+  type AdminLanguagePackValidationIssue,
+  type AdminLanguagePropKind,
+  type AdminLanguageResolutionInput,
+  type AdminLanguageService,
+  type AdminLanguageServiceDeps,
+  type AdminLanguageStore,
+  type AdminLanguageVocabulary,
+  adminLanguageAutonym,
+  adminLanguageOptions,
+  adminLanguagePackIssues,
+  applyAdminLanguageToManifest,
+  createAdminLanguageService,
+  type ResolvedAdminLanguage,
+  type ResolvedAdminLanguageLayer,
+  resolveAdminLanguage,
+  validateAdminLanguagePack,
+} from "./admin-language";
+export { createPostgresAdminLanguageStore } from "./admin-language-store";
+export {
   type AdminManifestRouteOptions,
   createAdminManifestRoutes,
   createPlatformAdminRoutes,
+  type PlatformAdminRouteOptions,
 } from "./http/routes";
 export {
   ADMIN_PANEL_CAPABILITIES,

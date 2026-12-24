@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateSessionSnapshot } from "../auth/session-snapshot";
 import type { AuthSessionStatus } from "../auth/team-users";
+import { notifyAdminLanguageChanged } from "./admin-language-refresh";
 import { resetAdminManifest } from "./admin-manifest";
 import type { AppPageLoader } from "./use-app-page-loader";
 import { useAppPageLoader } from "./use-app-page-loader";
@@ -29,6 +30,7 @@ const hoisted = vi.hoisted(() => ({
   }>,
   schemaRequests: [] as Array<{ url: string; resolve: (response: Response) => void }>,
   manifestPayload: null as unknown,
+  manifestReads: 0,
   redirect: vi.fn(),
   loadCatalogs: vi.fn(async () => ({ registry: {}, actionHandlerFactories: [] })),
 }));
@@ -90,6 +92,7 @@ vi.mock("@noname/http", async (importOriginal) => {
     fetchWithTimeout: (url: string) =>
       new Promise<Response>((resolve) => {
         if (url.includes("/api/admin/manifest")) {
+          hoisted.manifestReads += 1;
           resolve(
             new Response(JSON.stringify({ data: hoisted.manifestPayload }), {
               status: 200,
@@ -213,6 +216,7 @@ beforeEach(() => {
   hoisted.sessionReads = [];
   hoisted.schemaRequests = [];
   hoisted.manifestPayload = null;
+  hoisted.manifestReads = 0;
   hoisted.redirect.mockClear();
   hoisted.loadCatalogs.mockClear();
   latest = null;
@@ -352,5 +356,75 @@ describe("useAppPageLoader platform-operator boot", () => {
     expect(latest?.adminBaseShellProps).toBeNull();
     expect(latest?.adminPanelSpec).toBeNull();
     expect(latest?.spec).toBeNull();
+  });
+
+  it("re-fetches the manifest and overlays resolved shell labels when an admin language change is announced", async () => {
+    const panelId = "11111111-1111-4111-8111-111111111111";
+    const manifest = (shellTitle: string, routeTitle: string, content: string) => ({
+      generatedAt: "2026-12-24T00:00:00.000Z",
+      orgType: "platform",
+      effectiveAdminLocale: shellTitle === "Admin" ? "en-US" : "fr-CA",
+      shell: { title: shellTitle },
+      routes: [
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          revision: 2,
+          path: "/admin/platform",
+          panelRef: panelId,
+          title: routeTitle,
+          section: "Platform",
+          order: 10,
+          icon: null,
+          surface: "platform",
+          requiredPermissions: [],
+          system: true,
+        },
+      ],
+      panels: [
+        {
+          id: panelId,
+          revision: 2,
+          title: routeTitle,
+          description: null,
+          renderMode: "spec",
+          spec: {
+            root: "panel",
+            elements: { panel: { type: "TextBase", props: { content } } },
+          },
+          contentRefs: [],
+        },
+      ],
+    });
+    hoisted.manifestPayload = manifest("Admin", "Tenants", "Tenants");
+    await renderProbe("/admin/platform", "storefront", true);
+    await resolveSession(0, PLATFORM_OPERATOR_SESSION);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await flush();
+    });
+    expect(hoisted.manifestReads).toBe(1);
+    // The manifest's resolved shell labels are overlaid onto the base shell layout props.
+    expect(latest?.adminBaseShellProps?.title).toBe("Admin");
+    expect(JSON.stringify(latest?.adminPanelSpec)).toContain("Tenants");
+
+    // A preference/fallback save emits the refresh event: the loader forgets the session snapshot,
+    // drops the shell/panel/manifest caches and reloads the current page with the new labels.
+    hoisted.manifestPayload = manifest("Administration", "Locataires", "Locataires");
+    await act(async () => {
+      notifyAdminLanguageChanged();
+      await flush();
+    });
+    expect(hoisted.sessionReads).toHaveLength(2);
+    await resolveSession(1, PLATFORM_OPERATOR_SESSION);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await flush();
+    });
+
+    expect(hoisted.manifestReads).toBe(2);
+    expect(hoisted.schemaRequests).toHaveLength(0);
+    expect(latest?.adminBaseShellProps?.title).toBe("Administration");
+    expect(JSON.stringify(latest?.adminPanelSpec)).toContain("Locataires");
+    expect(latest?.error).toBeNull();
   });
 });

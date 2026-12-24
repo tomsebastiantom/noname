@@ -1,3 +1,4 @@
+import { adminLanguageActions } from "./admin-language";
 import { agentReviewActions } from "./agent-review";
 import { agentWorkspaceActions } from "./agent-workspace";
 import { agentActions } from "./agents";
@@ -41,6 +42,7 @@ export const coreActionHandlers = {
   ...scopeActions,
   ...signupActions,
   ...siteLocaleActions,
+  ...adminLanguageActions,
   ...routingActions,
   ...replayActions,
   ...analyticsActions,

@@ -5,7 +5,9 @@ import {
   accountNotificationsLabels,
   accountSecurityLabels,
   adminAccountLabels,
+  adminLanguageLabels,
   adminOverviewLabels,
+  adminShellLabels,
   agentCreateLabels,
   agentLauncherLabels,
   agentPolicyAdminLabels,
@@ -30,6 +32,7 @@ import {
   loginBrandingLabels,
   loginViewLabels,
   pageEntryAdminLabels,
+  platformAdminFallbackLabels,
   platformLlmAdminLabels,
   platformOnboardingLabels,
   platformTenantsAdminLabels,
@@ -165,17 +168,11 @@ export const adminShellSpec = {
           storefrontHref: "/",
         },
         {
-          title: "Admin",
+          // Base shell copy lives in `labels.ts` (`adminShellLabels`) so the label-pack validator has
+          // one typed shell vocabulary and the manifest can carry resolved shell labels. Only the
+          // dynamic configuration and the null description stay here.
+          ...adminShellLabels,
           description: null,
-          sidebarTitle: "Admin",
-          productName: "Noname",
-          settingsSectionLabel: "",
-          observabilitySectionLabel: "",
-          accountSectionLabel: "",
-          accountSecurity: "",
-          storefront: "← Site",
-          signOut: "Sign out",
-          signIn: "Sign in",
           nav: {},
           settings: {},
           observability: {},
@@ -914,6 +911,77 @@ export const adminSiteLocalesSpec = adminPanelSpec(["siteLocales"], {
     ),
   },
 });
+
+/**
+ * Tenant admin-UI language preference (M3, `/admin/settings/account/language`).
+ *
+ * A separate Account-section panel, not a structural edit to the published account panel. It edits
+ * only the caller's own profile preference; the selector lists all seeded admin packs and never the
+ * tenant's site languages. The load action runs through a `MountAction`, and the component reads the
+ * loaded state from `ADMIN_STATE.adminLanguage`.
+ */
+export const adminAccountLanguageSpec = adminPanelSpec(["loadAdminLanguage", "adminLanguage"], {
+  loadAdminLanguage: {
+    type: "MountAction",
+    props: specProps({ action: "loadAdminLanguage" }, {}),
+  },
+  adminLanguage: {
+    type: "AdminLanguageForm",
+    props: panelProps(
+      {},
+      "Admin language",
+      "This changes only the language of your admin interface. It does not change the public site.",
+      adminLanguageLabels,
+    ),
+  },
+});
+
+/**
+ * Platform console admin-UI language preference (`/admin/platform/language`).
+ *
+ * Same component and self-only behaviour as the tenant panel; only the surface copy differs. The
+ * route is platform-surface/`READ_PLATFORM`, so it never appears in a tenant manifest.
+ */
+export const adminPlatformLanguageSpec = adminPanelSpec(["loadAdminLanguage", "adminLanguage"], {
+  loadAdminLanguage: {
+    type: "MountAction",
+    props: specProps({ action: "loadAdminLanguage" }, {}),
+  },
+  adminLanguage: {
+    type: "AdminLanguageForm",
+    props: panelProps(
+      {},
+      "Admin language",
+      "Choose the language of your platform console. This changes only your admin interface; it never changes a tenant's site languages, default language or public content.",
+      adminLanguageLabels,
+    ),
+  },
+});
+
+/**
+ * Platform admin fallback language setting (`/admin/platform/language-fallback`).
+ *
+ * A platform-admin setting, not a tenant setting: it selects one seeded admin pack as the fallback
+ * for admin labels on both admin surfaces and never applies to site content.
+ */
+export const adminPlatformLanguageSettingsSpec = adminPanelSpec(
+  ["loadPlatformAdminLanguage", "platformLanguage"],
+  {
+    loadPlatformAdminLanguage: {
+      type: "MountAction",
+      props: specProps({ action: "loadPlatformAdminLanguage" }, {}),
+    },
+    platformLanguage: {
+      type: "PlatformAdminFallbackForm",
+      props: panelProps(
+        {},
+        "Admin fallback language",
+        "The fallback language for admin UI labels on both admin surfaces. It never changes site content, site defaults or tenant languages.",
+        platformAdminFallbackLabels,
+      ),
+    },
+  },
+);
 
 export const adminWorkflowsSpec = adminPanelSpec(["loadWorkflows", "workflowsAdmin"], {
   loadWorkflows: {

@@ -169,6 +169,22 @@ describe("permissions", () => {
     expect(SERVICE_ROLE_PERMISSIONS.eval_reader).not.toContain(permission);
   });
 
+  it("keeps admin-UI fallback management platform-only and grants it to existing platform operators", () => {
+    // RFC-LOCALE D16/§9: the platform admin-UI fallback language is platform-owned; a tenant role
+    // must never be able to set it, and an existing platform_operator gains it without re-provisioning.
+    const permission = PERMISSIONS.PLATFORM_ADMIN_LANGUAGE_MANAGE;
+    expect(permission).toBe("platform:admin_language_manage");
+    expect(PLATFORM_ONLY_PERMISSIONS.has(permission)).toBe(true);
+    expect(TENANT_GRANTABLE_PERMISSIONS.has(permission)).toBe(false);
+    expect(ROLE_PERMISSIONS.admin).not.toContain(permission);
+    for (const role of STAFF_ROLES) {
+      expect(ROLE_PERMISSIONS[role]).not.toContain(permission);
+    }
+    expect(SERVICE_ROLE_PERMISSIONS.platform_operator).toContain(permission);
+    expect(SERVICE_ROLE_PERMISSIONS.eval_operator).not.toContain(permission);
+    expect(SERVICE_ROLE_PERMISSIONS.eval_reader).not.toContain(permission);
+  });
+
   it("treats an unlisted permission as platform-only, so a new capability fails closed (AUTH-02)", () => {
     // The model is additive now: the grant list decides what a tenant role may hold, and anything absent from it is
     // platform-only. A permission added to the catalogue without a deliberate grant therefore cannot reach a tenant.
@@ -189,6 +205,7 @@ describe("permissions", () => {
       PERMISSIONS.PLATFORM_AUDIT_READ,
       PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE,
       PERMISSIONS.PLATFORM_ADMIN_CONTENT_MANAGE,
+      PERMISSIONS.PLATFORM_ADMIN_LANGUAGE_MANAGE,
       PERMISSIONS.PLATFORM_LLM_MANAGE,
     ];
 

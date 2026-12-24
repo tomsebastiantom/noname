@@ -261,6 +261,18 @@ export const ADMIN_STATE = {
     loading: "/admin/routing/locales/loading",
     error: "/admin/routing/locales/error",
   },
+  /** The signed-in caller's own admin-UI language preference + effective locale + seeded packs (M3). */
+  adminLanguage: {
+    loaded: "/admin/admin-language/loaded",
+    loading: "/admin/admin-language/loading",
+    error: "/admin/admin-language/error",
+  },
+  /** The platform-wide admin-UI fallback language + seeded packs (platform console, M3). */
+  platformLanguage: {
+    loaded: "/admin/platform-language/loaded",
+    loading: "/admin/platform-language/loading",
+    error: "/admin/platform-language/error",
+  },
   integrations: {
     llm: {
       loaded: "/admin/integrations/llm/loaded",

@@ -275,9 +275,9 @@
     "parsed": 1
   },
   "packages/server/src/domains/platform-admin/http/routes.ts": {
-    "routes": 15,
-    "responders": 15,
-    "parsed": 15
+    "routes": 19,
+    "responders": 19,
+    "parsed": 19
   },
   "packages/server/src/domains/preview/http/routes.ts": {
     "routes": 13,

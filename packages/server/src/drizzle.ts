@@ -15,6 +15,7 @@ import * as formsSchema from "./domains/forms/schema";
 import * as providerEventSchema from "./domains/integrations/provider-event-schema";
 import * as llmSchema from "./domains/llm/schema";
 import * as notificationsSchema from "./domains/notifications/schema";
+import * as platformAdminSchema from "./domains/platform-admin/schema";
 import * as previewSchema from "./domains/preview/schema";
 import * as releaseSchema from "./domains/release/schema";
 import * as reportsSchema from "./domains/reports/schema";
@@ -49,6 +50,7 @@ export function createDatabase(connectionString: string, maxConnections = 10) {
       ...aiPipelineSchema,
       ...audienceSchema,
       ...notificationsSchema,
+      ...platformAdminSchema,
       ...previewSchema,
       ...providerEventSchema,
       ...webhooksSchema,

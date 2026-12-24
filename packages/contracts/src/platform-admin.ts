@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { adminManifestLanguageSchema, adminManifestShellSchema } from "./admin-language";
 import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
@@ -463,6 +464,15 @@ export const adminManifestSchema = z.strictObject({
    * `/session` projection does not carry platform grants). Optional for older servers/fixtures.
    */
   permissions: z.array(adminPermissionKeySchema).optional(),
+  /**
+   * The resolved admin-UI language for this caller (preference → platform fallback → base).
+   * Optional for older servers/fixtures; when present, `shell` carries the base shell labels with
+   * the effective pack's overrides applied, and route `title`/`section` and panel flat props are
+   * already localized server-side.
+   */
+  effectiveAdminLocale: z.string().min(2).max(64).optional(),
+  adminLanguage: adminManifestLanguageSchema.optional(),
+  shell: adminManifestShellSchema.optional(),
   routes: z.array(adminManifestRouteSchema),
   panels: z.array(adminManifestPanelSchema),
 });

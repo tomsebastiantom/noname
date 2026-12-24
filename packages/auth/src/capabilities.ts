@@ -57,6 +57,9 @@ const MANAGE_SCOPE_OR_AUTH: PermissionRule = {
 const MANAGE_PLATFORM_LLM: PermissionRule = {
   all: [PERMISSIONS.PLATFORM_LLM_MANAGE],
 };
+const MANAGE_PLATFORM_LANGUAGE: PermissionRule = {
+  all: [PERMISSIONS.PLATFORM_ADMIN_LANGUAGE_MANAGE],
+};
 
 /**
  * Admin catalog components → the capability a session needs to receive them in a spec.
@@ -76,6 +79,14 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
    * request). Its data calls are still guarded server-side.
    */
   AccountAdminForm: {},
+  /**
+   * The caller's own admin-UI language preference (M3). Self-service like `AccountAdminForm`: the
+   * component only reads/saves the signed-in caller's own preference through self-only endpoints, so
+   * the component is public; the tenant route `account_language` is the staff-only gate (RFC §9
+   * "staff member") and the platform route `platform_language` is `READ_PLATFORM` on the platform
+   * surface. The option list always names every seeded admin pack, never site locales.
+   */
+  AdminLanguageForm: {},
   NoAccessPanel: {},
 
   // dashboard
@@ -162,6 +173,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   AdminRoutesManager: MANAGE_PLATFORM_ADMIN_REGISTRY,
   /** Platform-only `Platform LLM` console (`/admin/platform/llm`). */
   PlatformLlmAdmin: MANAGE_PLATFORM_LLM,
+  /** Platform-only admin fallback language setting (`/admin/platform/language-fallback`). */
+  PlatformAdminFallbackForm: MANAGE_PLATFORM_LANGUAGE,
 };
 
 /**
@@ -195,6 +208,22 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   platform_onboarding: WRITE_PLATFORM,
   /** Platform-only LLM console nav/route (`/admin/platform/llm`); never tenant-grantable. */
   platform_llm: MANAGE_PLATFORM_LLM,
+  /**
+   * Self admin-UI language preference (`/admin/settings/account/language`): staff-only. The API
+   * route is self-only for any authenticated human; the panel is withheld from a storefront-only
+   * customer who has no admin surface to localize.
+   */
+  account_language: { any: STAFF_PERMISSION_ANY },
+  /**
+   * Platform console self preference (`/admin/platform/language`): same self-service preference,
+   * but on the platform surface — readable by the platform console role (`READ_PLATFORM`).
+   */
+  platform_language: READ_PLATFORM,
+  /**
+   * Platform fallback language setting (`/admin/platform/language-fallback`): platform-only write
+   * permission; never tenant-grantable and never self-service.
+   */
+  platform_language_settings: MANAGE_PLATFORM_LANGUAGE,
   /**
    * The dashboard shortcut to identity-provider entries. Letting a storefront-only customer see it was one of the
    * "unlisted = public" holes (AUTH nav completeness): the entry is content an editor may author, and auth-sensitive,
@@ -271,6 +300,14 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   updateTeamUserProfile: MANAGE_SCOPE_OR_AUTH,
   /** Self-service: the account page's own display-name edit, like Account security. */
   updateOwnProfile: {},
+  /**
+   * Self admin-UI language preference (M3). Self-only like `updateOwnProfile`: the self route never
+   * accepts a target user id and requires only an authenticated human. The panels that expose it are
+   * gated by their routes (`account_language` staff-only, `platform_language` `READ_PLATFORM`).
+   */
+  saveAdminLanguage: {},
+  /** Platform fallback language write: platform-only, never self-service. */
+  savePlatformAdminLanguage: MANAGE_PLATFORM_LANGUAGE,
 
   // tenant AI & LLM console (LLM RFC §6.4/§8/§10): keys/providers/models need integrations:manage;
   // policy/member policy writes need an agent-policy permission.

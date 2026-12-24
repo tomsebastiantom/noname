@@ -53,6 +53,7 @@ import {
   type TimestampIdCursorPosition,
 } from "../documents/pagination";
 import { filterSpecForPermissions, type Spec as RenderSpec } from "../edge/filter-spec";
+import { applyAdminLanguageToManifest } from "./admin-language";
 import {
   isAdminPanelCapabilityAllowedOnSurface,
   isRegisteredAdminPanelCapability,
@@ -346,8 +347,13 @@ function assertSpecLimits(spec: unknown): void {
   visit(spec, 0);
 }
 
-type LiveRoute = { revision: number; data: AdminRouteData };
-type LivePanel = { revision: number; data: AdminPanelData };
+/**
+ * A live admin definition plus its internal seed identity (`documents.key`, e.g.
+ * `admin_route.home` / `admin_panel.admin_account`). The key is used only for label-pack lookup and
+ * is never serialized into the manifest (`seedKey` must not appear in manifest JSON).
+ */
+type LiveRoute = { revision: number; data: AdminRouteData; seedKey: string | null };
+type LivePanel = { revision: number; data: AdminPanelData; seedKey: string | null };
 type OperatorVisibleRoute = { id: string; data: AdminRouteData };
 
 /**
@@ -426,6 +432,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       result.set(row.id, {
         revision: snapshot.revision,
         data: snapshotRouteData(snapshot),
+        seedKey: row.key ?? null,
       });
     }
     return result;
@@ -450,6 +457,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       result.set(row.id, {
         revision: snapshot.revision,
         data: snapshotPanelData(snapshot),
+        seedKey: row.key ?? null,
       });
     }
     return result;
@@ -1205,9 +1213,12 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         }
       }
       const granted = new Set(input.permissions);
-      const routes: AdminManifestRoute[] = [];
+      let routes: AdminManifestRoute[] = [];
       const panels = new Map<string, AdminManifestPanel>();
       const projectedPanels = new Map<string, AdminManifestPanel | null>();
+      /** Internal seed identity per projected route/panel; label-pack lookup only, never serialized. */
+      const routeSeedKeys = new Map<string, string | null>();
+      const panelSeedKeys = new Map<string, string | null>();
       let enabledExtensions: Promise<Set<string>> | null = null;
       const installedExtensions = () => {
         enabledExtensions ??= deps.extensionInstalls
@@ -1280,7 +1291,49 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         const projectedPanel = projectPanel(data.panelRef, panel);
         if (!projectedPanel) continue;
         routes.push({ id, revision: route.revision, ...data });
+        routeSeedKeys.set(id, route.seedKey);
         panels.set(data.panelRef, projectedPanel);
+        panelSeedKeys.set(data.panelRef, panel.seedKey);
+      }
+      // Admin-UI language (M3, D8): resolve the caller's effective locale and apply pack overrides to
+      // the ALREADY-PROJECTED routes/panels. A pack key for a projected-away element/panel is skipped
+      // (never resurrected); the internal seed keys above are not copied into the manifest.
+      let languageFields: {
+        effectiveAdminLocale?: string;
+        adminLanguage?: {
+          preference: string | null;
+          fallbackLocale: string | null;
+          baseLocale: string;
+        };
+        shell?: Record<string, string>;
+      } = {};
+      if (deps.adminLanguage) {
+        const resolved = await deps.adminLanguage.resolveForManifest({
+          userId: input.userId ?? null,
+        });
+        const merged = applyAdminLanguageToManifest({
+          routes: routes.map((route) => ({
+            seedKey: routeSeedKeys.get(route.id) ?? null,
+            route,
+          })),
+          panels: [...panels.values()].map((panel) => ({
+            seedKey: panelSeedKeys.get(panel.id) ?? null,
+            panel,
+          })),
+          resolved,
+        });
+        routes = merged.routes;
+        panels.clear();
+        for (const panel of merged.panels) panels.set(panel.id, panel);
+        languageFields = {
+          effectiveAdminLocale: resolved.effectiveLocale,
+          adminLanguage: {
+            preference: resolved.preference,
+            fallbackLocale: resolved.fallbackLocale,
+            baseLocale: resolved.baseLocale,
+          },
+          shell: resolved.shell,
+        };
       }
       routes.sort((a, b) => {
         if (a.section !== b.section) return a.section < b.section ? -1 : 1;
@@ -1295,6 +1348,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         generatedAt: new Date().toISOString(),
         orgType,
         permissions: [...granted].sort(),
+        ...languageFields,
         routes,
         panels: panelList,
       };

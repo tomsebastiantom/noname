@@ -1,0 +1,594 @@
+{
+  "locale": "fr-CA",
+  "shell": {
+    "title": "Administration",
+    "sidebarTitle": "Administration",
+    "productName": "Noname",
+    "settingsSectionLabel": "Paramètres",
+    "observabilitySectionLabel": "Observabilité",
+    "accountSectionLabel": "Compte",
+    "accountSecurity": "Sécurité du compte",
+    "storefront": "← Site",
+    "signOut": "Se déconnecter",
+    "signIn": "Se connecter"
+  },
+  "routes": {
+    "admin_route.home": {
+      "title": "Tableau de bord",
+      "section": "Navigation"
+    },
+    "admin_route.routes": {
+      "title": "Routes",
+      "section": "Navigation"
+    },
+    "admin_route.routes.detail": {
+      "title": "Routes",
+      "section": "Navigation"
+    },
+    "admin_route.content": {
+      "title": "Contenu",
+      "section": "Navigation"
+    },
+    "admin_route.content.detail": {
+      "title": "Contenu",
+      "section": "Navigation"
+    },
+    "admin_route.forms": {
+      "title": "Formulaires",
+      "section": "Navigation"
+    },
+    "admin_route.workflows": {
+      "title": "Flux de travail",
+      "section": "Navigation"
+    },
+    "admin_route.workflows.editor": {
+      "title": "Flux de travail",
+      "section": "Navigation"
+    },
+    "admin_route.layout": {
+      "title": "Mises en page",
+      "section": "Navigation"
+    },
+    "admin_route.layout.detail": {
+      "title": "Mises en page",
+      "section": "Navigation"
+    },
+    "admin_route.orders": {
+      "title": "Commandes",
+      "section": "Navigation"
+    },
+    "admin_route.orders.detail": {
+      "title": "Commandes",
+      "section": "Navigation"
+    },
+    "admin_route.auth": {
+      "title": "Paramètres d'authentification",
+      "section": "Paramètres"
+    },
+    "admin_route.auth.login": {
+      "title": "Paramètres d'authentification",
+      "section": "Paramètres"
+    },
+    "admin_route.domain": {
+      "title": "Domaine du site",
+      "section": "Paramètres"
+    },
+    "admin_route.languages": {
+      "title": "Langues",
+      "section": "Paramètres"
+    },
+    "admin_route.integrations": {
+      "title": "Intégrations",
+      "section": "Paramètres"
+    },
+    "admin_route.users": {
+      "title": "Membres de l'équipe",
+      "section": "Paramètres"
+    },
+    "admin_route.scope": {
+      "title": "Accès au contenu",
+      "section": "Paramètres"
+    },
+    "admin_route.agents": {
+      "title": "Agents",
+      "section": "Paramètres"
+    },
+    "admin_route.agents.review": {
+      "title": "Agents",
+      "section": "Paramètres"
+    },
+    "admin_route.agents.policy": {
+      "title": "Agents",
+      "section": "Paramètres"
+    },
+    "admin_route.agents.create": {
+      "title": "Créer avec l'IA",
+      "section": "Paramètres"
+    },
+    "admin_route.agents.run": {
+      "title": "Exécution d'agent",
+      "section": "Paramètres"
+    },
+    "admin_route.audiences": {
+      "title": "Audiences",
+      "section": "Paramètres"
+    },
+    "admin_route.analytics": {
+      "title": "Analytique",
+      "section": "Observabilité"
+    },
+    "admin_route.flags": {
+      "title": "Indicateurs de fonctionnalité",
+      "section": "Observabilité"
+    },
+    "admin_route.replay": {
+      "title": "Relecture de session",
+      "section": "Observabilité"
+    },
+    "admin_route.traces": {
+      "title": "Traces",
+      "section": "Observabilité"
+    },
+    "admin_route.account": {
+      "title": "Mon compte",
+      "section": "Compte"
+    },
+    "admin_route.account.security": {
+      "title": "Mon compte",
+      "section": "Compte"
+    },
+    "admin_route.account.language": {
+      "title": "Langue de l'administration",
+      "section": "Compte"
+    },
+    "admin_route.platform.home": {
+      "title": "Console de la plateforme",
+      "section": "Plateforme"
+    },
+    "admin_route.platform.legacy": {
+      "title": "Locataires",
+      "section": "Plateforme"
+    },
+    "admin_route.platform.onboarding": {
+      "title": "Intégrer un locataire",
+      "section": "Plateforme"
+    },
+    "admin_route.platform.admin-routes": {
+      "title": "Panneaux et routes d'administration",
+      "section": "Plateforme"
+    },
+    "admin_route.platform.llm": {
+      "title": "Plateforme LLM",
+      "section": "Plateforme"
+    },
+    "admin_route.platform.language": {
+      "title": "Langue de l'administration",
+      "section": "Plateforme"
+    },
+    "admin_route.platform.language-fallback": {
+      "title": "Langue de secours de l'administration",
+      "section": "Plateforme"
+    }
+  },
+  "panels": {
+    "admin_panel.admin_home": {
+      "home": {
+        "title": "Tableau de bord",
+        "loadingLabel": "Vérification de ce qui nécessite votre attention…",
+        "refreshLabel": "Actualiser",
+        "refreshingLabel": "Actualisation…",
+        "errorLabel": "Certaines vérifications n'ont pas pu aboutir.",
+        "retryLabel": "Réessayer",
+        "attentionTitle": "Nécessite votre attention",
+        "attentionDescription": "Éléments ouverts dans les commandes, livraisons, workflows, agents et formulaires.",
+        "attentionEmptyLabel": "Rien ne nécessite votre attention pour le moment.",
+        "itemOpenLabel": "Ouvrir",
+        "setupTitle": "Configuration",
+        "setupDescription": "Terminez ces étapes pour que cet espace d'administration soit prêt.",
+        "setupDoneLabel": "Terminé",
+        "setupTodoLabel": "À faire",
+        "metricsTitle": "Indicateurs",
+        "metricsDescription": "Chiffres clés de ce site.",
+        "activityTitle": "Activité récente",
+        "activityEmptyLabel": "Aucune activité récente.",
+        "backlogTitle": "Exécutions de workflow en attente",
+        "backlogDescription": "Exécutions qui attendent une approbation ou une ressource.",
+        "backlogEmptyLabel": "Aucune exécution en attente.",
+        "statusTitle": "État des services",
+        "statusDescription": "État des composants de la plateforme pour ce site."
+      }
+    },
+    "admin_panel.admin_account": {
+      "accountAdmin": {
+        "title": "Mon compte",
+        "description": "Votre identité, votre rôle, vos espaces d'administration, votre mot de passe et l'authentification à deux facteurs.",
+        "loadingLabel": "Chargement de votre compte…",
+        "identitySectionTitle": "Vous",
+        "emailLabel": "E-mail",
+        "emailMissingLabel": "Aucune adresse e-mail enregistrée",
+        "storeLabel": "Site",
+        "storeUnknownLabel": "Ce site",
+        "roleLabel": "Rôle",
+        "roleFallbackLabel": "Aucun rôle d'équipe",
+        "abilitiesSectionTitle": "Ce que vous pouvez ouvrir",
+        "abilitiesEmptyLabel": "Aucun espace d'administration pour le moment — demandez l'accès à un administrateur du site.",
+        "abilitiesHint": "Chaque espace listé ici est un espace que le serveur autorise cette session à ouvrir.",
+        "notificationPreferencesSectionTitle": "Préférences de notification",
+        "notificationPreferencesDescription": "Choisissez les e-mails et messages intégrés que ce site vous envoie, y compris les demandes de révision d'agents.",
+        "mfaSectionTitle": "Authentification à deux facteurs",
+        "mfaEnabledLabel": "Activée",
+        "mfaOffLabel": "Désactivée",
+        "passwordSectionTitle": "Mot de passe",
+        "profileSectionTitle": "Nom affiché",
+        "displayNameLabel": "Nom affiché",
+        "displayNameMissingLabel": "Aucun nom affiché",
+        "displayNamePlaceholder": "Votre nom",
+        "saveDisplayNameLabel": "Enregistrer le nom",
+        "savingLabel": "Enregistrement…",
+        "displayNameSavedMessage": "Nom affiché enregistré.",
+        "passwordResetLabel": "Envoyer une réinitialisation du mot de passe",
+        "passwordResetSendingLabel": "Envoi…",
+        "passwordResetSentMessage": "E-mail de réinitialisation du mot de passe envoyé.",
+        "avatarSectionTitle": "Photo de profil",
+        "uploadAvatarLabel": "Téléverser une photo",
+        "replaceAvatarLabel": "Remplacer la photo",
+        "removeAvatarLabel": "Retirer la photo",
+        "avatarUploadingLabel": "Téléversement…",
+        "avatarRemovingLabel": "Retrait…",
+        "avatarHint": "JPEG, PNG ou WebP, jusqu'à 5 Mo.",
+        "avatarHintTeam": "Votre photo est montrée aux membres connectés de ce site.",
+        "avatarHintPublic": "Votre photo est publique : toute personne disposant du lien peut la charger.",
+        "avatarUpdatedMessage": "Photo de profil mise à jour.",
+        "avatarRemovedMessage": "Photo de profil retirée.",
+        "avatarTooLargeLabel": "Cette image dépasse 5 Mo. Choisissez une image plus petite.",
+        "avatarUnsupportedTypeLabel": "Choisissez une image JPEG, PNG ou WebP.",
+        "avatarUnavailableLabel": "Impossible de vérifier votre photo actuelle. Reconnectez-vous et réessayez.",
+        "avatarRetryLabel": "Réessayer"
+      }
+    },
+    "admin_panel.admin_routes": {
+      "pagesAdmin": {
+        "title": "Routes",
+        "description": "Chemins publics et langues, chacun rendu par une mise en page et une entrée de contenu facultative.",
+        "saveLabel": "Enregistrer",
+        "savingLabel": "Enregistrement…",
+        "createLabel": "Créer",
+        "creatingLabel": "Création…",
+        "loadingLabel": "Chargement…",
+        "forbiddenLabel": "Accès refusé",
+        "newRouteLinkLabel": "Nouvelle route",
+        "allRoutesLinkLabel": "Toutes les routes",
+        "emptyListMessage": "Aucune route pour le moment.",
+        "noMatchesMessage": "Aucune route ne correspond.",
+        "searchLabel": "Rechercher",
+        "searchPlaceholder": "Rechercher des routes",
+        "statusFilterLabel": "Statut",
+        "allStatusesOptionLabel": "Tous les statuts",
+        "applyFiltersLabel": "Appliquer les filtres",
+        "clearFiltersLabel": "Effacer les filtres",
+        "previousLabel": "Précédent",
+        "nextLabel": "Suivant",
+        "retryLabel": "Réessayer"
+      }
+    },
+    "admin_panel.admin_content": {
+      "contentAdmin": {
+        "title": "Entrées de contenu",
+        "description": "Créez et publiez le contenu que vos mises en page affichent.",
+        "saveLabel": "Enregistrer",
+        "savingLabel": "Enregistrement…",
+        "publishLabel": "Publier",
+        "publishingLabel": "Publication…",
+        "clearLabel": "Effacer",
+        "emptyLabel": "Aucune entrée pour le moment.",
+        "newEntryLabel": "Nouvelle entrée",
+        "cancelLabel": "Annuler",
+        "deleteLabel": "Supprimer",
+        "deletingLabel": "Suppression…",
+        "loadingLabel": "Chargement…",
+        "entriesEmptyMessage": "Aucune entrée pour le moment.",
+        "noContentTypesLabel": "Aucun type de contenu.",
+        "saveDraftLabel": "Enregistrer le brouillon",
+        "retryLabel": "Réessayer",
+        "forbiddenLabel": "Accès refusé"
+      }
+    },
+    "admin_panel.admin_forms": {
+      "formsAdmin": {
+        "title": "Formulaires",
+        "description": "Créez un formulaire, publiez-le et lisez ce qui a été renvoyé. Un formulaire publié conserve son propre contrat de champs : le modifier ne réinterprète jamais une réponse déjà donnée.",
+        "empty": "Aucun formulaire pour le moment.",
+        "newFormLabel": "Nouveau formulaire",
+        "createLabel": "Créer",
+        "saveLabel": "Enregistrer",
+        "savingLabel": "Enregistrement…",
+        "publishLabel": "Publier",
+        "publishingLabel": "Publication…",
+        "archiveLabel": "Archiver",
+        "submissionsLabel": "Réponses",
+        "exportLabel": "Exporter",
+        "deleteLabel": "Supprimer",
+        "backLabel": "Retour",
+        "addFieldLabel": "Ajouter un champ",
+        "removeLabel": "Retirer",
+        "moveUpLabel": "Monter",
+        "moveDownLabel": "Descendre",
+        "fieldLabelLabel": "Étiquette",
+        "fieldKeyLabel": "Clé",
+        "fieldTypeLabel": "Type",
+        "fieldRequiredLabel": "Obligatoire",
+        "optionsLabel": "Options",
+        "noSubmissionsLabel": "Aucune réponse pour le moment."
+      }
+    },
+    "admin_panel.admin_users": {
+      "usersAdmin": {
+        "title": "Membres de l'équipe",
+        "loadingLabel": "Chargement…",
+        "previousLabel": "Précédent",
+        "nextLabel": "Suivant",
+        "inviteSectionTitle": "Inviter un membre",
+        "inviteSectionDescription": "Ajoutez une personne à ce site et choisissez son rôle.",
+        "inviteLabel": "Inviter",
+        "invitingLabel": "Envoi…",
+        "inviteEmailLabel": "E-mail",
+        "inviteGivenNameLabel": "Prénom",
+        "inviteFamilyNameLabel": "Nom",
+        "inviteRoleLabel": "Rôle",
+        "inviteSuccessMessage": "Invitation envoyée.",
+        "roleUpdatedMessage": "Rôle mis à jour.",
+        "emptyTableMessage": "Aucun membre pour le moment.",
+        "emailColumnHeader": "E-mail",
+        "roleColumnHeader": "Rôle",
+        "mfaColumnHeader": "A2F",
+        "statusColumnHeader": "Statut",
+        "mfaEnabledLabel": "Activée",
+        "mfaOffLabel": "Désactivée",
+        "manageRowLabel": "Gérer",
+        "youBadgeLabel": "Vous",
+        "memberDetailTitle": "Détails du membre",
+        "identitySectionTitle": "Identité",
+        "accessSectionTitle": "Accès",
+        "actionsSectionTitle": "Actions",
+        "roleLabel": "Rôle",
+        "stateLabel": "État",
+        "closeLabel": "Fermer",
+        "displayNameLabel": "Nom affiché",
+        "saveDisplayNameLabel": "Enregistrer le nom",
+        "savingLabel": "Enregistrement…",
+        "displayNameSavedMessage": "Nom affiché enregistré.",
+        "deactivateLabel": "Désactiver",
+        "reactivateLabel": "Réactiver",
+        "resetMfaLabel": "Réinitialiser l'A2F",
+        "sendPasswordResetLabel": "Envoyer une réinitialisation du mot de passe"
+      }
+    },
+    "admin_panel.admin_platform": {
+      "platformTenants": {
+        "title": "Locataires",
+        "loadingLabel": "Chargement…",
+        "emptyLabel": "Aucun locataire pour le moment.",
+        "releaseIdLabel": "ID de version",
+        "backfillLabel": "Rattraper l'existant",
+        "refreshLabel": "Actualiser",
+        "refreshingLabel": "Actualisation…",
+        "slugColumnHeader": "Slug",
+        "statusColumnHeader": "Statut",
+        "provisioningColumnHeader": "Provisionnement",
+        "purgeColumnHeader": "Purge",
+        "verdictColumnHeader": "Verdict",
+        "releaseColumnHeader": "Version",
+        "inviteAdminColumnHeader": "Inviter l'administrateur",
+        "pendingValueLabel": "…",
+        "acknowledgeLabel": "Prendre acte",
+        "promoteLabel": "Promouvoir",
+        "rollbackLabel": "Revenir à la version précédente",
+        "historyLabel": "Historique",
+        "domainLabel": "Domaine",
+        "languagesLabel": "Langues",
+        "purgeLabel": "Purger",
+        "deleteLabel": "Supprimer",
+        "inviteLabel": "Inviter",
+        "loadFailedMessage": "Échec du chargement des locataires",
+        "inviteFailedMessage": "Échec de l'invitation",
+        "promoteFailedMessage": "Échec de la promotion",
+        "deleteFailedMessage": "Échec de la suppression",
+        "purgeFailedMessage": "Échec de la purge",
+        "rollbackFailedMessage": "Échec du retour à la version précédente",
+        "onboardingLinkLabel": "Intégrer un locataire",
+        "inviteFailedNoticeTemplate": "Échec de l'invitation pour {email}. Le locataire n'a pas été modifié."
+      }
+    },
+    "admin_panel.admin_platform_onboarding": {
+      "platformOnboarding": {
+        "title": "Intégrer un locataire",
+        "description": "Créez un locataire avec une langue de site par défaut explicite et, si vous le souhaitez, invitez son premier administrateur.",
+        "slugLabel": "Identifiant du locataire",
+        "slugPlaceholder": "yogastore",
+        "slugHint": "Lettres minuscules, chiffres et tirets simples.",
+        "slugRequired": "Saisissez un identifiant de locataire.",
+        "defaultLocaleLabel": "Langue par défaut du site",
+        "defaultLocalePlaceholder": "Choisir une langue",
+        "defaultLocaleHint": "Toutes les langues de site prises en charge sont admissibles. Vous pourrez ajouter d'autres langues plus tard dans Langues.",
+        "defaultLocaleRequired": "Choisissez une langue par défaut du site.",
+        "firstAdminEmailLabel": "Courriel du premier administrateur",
+        "firstAdminEmailPlaceholder": "admin@example.com",
+        "firstAdminEmailHint": "Facultatif. Invite le premier administrateur du locataire ; utilisez son courriel, pas celui de l'opérateur.",
+        "firstAdminEmailSelfMessage": "Utilisez le courriel du premier administrateur du locataire, pas le vôtre.",
+        "firstAdminEmailInvalidMessage": "Saisissez une adresse courriel valide pour le premier administrateur.",
+        "createLabel": "Créer le locataire",
+        "creatingLabel": "Création…",
+        "noPermissionMessage": "Vous n'avez pas la permission de créer des locataires.",
+        "createFailedMessage": "Impossible de créer le locataire.",
+        "requiredFieldsMessage": "Saisissez un identifiant de locataire et choisissez une langue par défaut du site.",
+        "resultTitle": "Résultat de l'intégration du locataire",
+        "resultDescription": "Le locataire a été accepté. Le provisionnement se poursuit en arrière-plan.",
+        "resultSlugLabel": "Identifiant du locataire",
+        "resultOrgIdLabel": "Identifiant de l'organisation",
+        "resultDefaultLocaleLabel": "Langue par défaut du site",
+        "resultStateLabel": "État du provisionnement",
+        "resultStepsLabel": "Étapes du provisionnement",
+        "provisioningReadFailedMessage": "Le dernier enregistrement de provisionnement n'a pas pu être lu ; l'affichage utilise la réponse de création et la langue que vous avez soumise.",
+        "defaultLocaleUnconfirmedMessage": "Le provisionnement n'a pas encore confirmé la langue par défaut du site ; l'affichage utilise la langue que vous avez soumise.",
+        "statePendingLabel": "En attente",
+        "stateInProgressLabel": "En cours",
+        "stateReadyLabel": "Prêt",
+        "stateFailedLabel": "Échoué",
+        "stepPendingLabel": "En attente",
+        "stepDoneLabel": "Terminé",
+        "stepFailedLabel": "Échoué",
+        "stepUnknownLabel": "Non applicable",
+        "stepDirectoryLabel": "Enregistrement du locataire",
+        "stepIdentityLabel": "Création de l'identité",
+        "stepEvalAccountLabel": "Préparation de l'espace de travail",
+        "stepLayoutsLabel": "Création des premières pages",
+        "stepSiteLocaleLabel": "Définition de la langue par défaut",
+        "stepInviteLabel": "Invitation du premier administrateur",
+        "inviteResultTitle": "Invitation du premier administrateur",
+        "inviteInvitedTemplate": "{email} a été invité.",
+        "inviteFailedTemplate": "Échec de l'invitation pour {email}. Le locataire a tout de même été créé.",
+        "inviteEmailDeliveredLabel": "Courriel d'invitation livré.",
+        "inviteEmailNotDeliveredMessage": "Le courriel d'invitation n'a pas été livré.",
+        "tenantListLinkLabel": "Retour aux locataires",
+        "tenantLanguagesLinkLabel": "Ouvrir Langues pour ce locataire"
+      }
+    },
+    "admin_panel.admin_platform_llm": {
+      "platformLlm": {
+        "title": "Plateforme LLM",
+        "description": "Fournisseurs, identifiants, modèles, politique et utilisation LLM détenus par la plateforme.",
+        "loadingLabel": "Chargement de la console LLM de la plateforme…",
+        "errorLabel": "Impossible de charger la console LLM de la plateforme.",
+        "retryLabel": "Réessayer",
+        "refreshLabel": "Actualiser",
+        "refreshingLabel": "Actualisation…",
+        "providersTitle": "Fournisseurs de la plateforme",
+        "providersDescription": "Fournisseurs et points de terminaison configurés au niveau de la plateforme.",
+        "credentialsTitle": "Identifiants de la plateforme",
+        "credentialsDescription": "Clés API stockées dans Vault et détenues par la plateforme.",
+        "modelsTitle": "Modèles",
+        "modelsDescription": "Modèles disponibles par fournisseur.",
+        "policyTitle": "Politique de la plateforme",
+        "policyDescription": "Modèle par défaut, listes autorisées et plafonds appliqués à tous.",
+        "orgPolicyTitle": "Remplacements par organisation",
+        "orgPolicyDescription": "Assouplissements ou restrictions pour une seule organisation.",
+        "orgEffectiveTitle": "Politique effective",
+        "orgEffectiveDescription": "Ce qu'une organisation reçoit réellement après application des plafonds.",
+        "orgUsageTitle": "Utilisation",
+        "orgUsageDescription": "Consommation de jetons financée par la plateforme.",
+        "orgSelectLabel": "Organisation",
+        "providersEmptyLabel": "Aucun fournisseur de plateforme pour le moment.",
+        "credentialsEmptyLabel": "Aucun identifiant de plateforme pour le moment.",
+        "modelsEmptyLabel": "Aucun modèle pour le moment.",
+        "yesLabel": "Oui",
+        "noLabel": "Non",
+        "noneLabel": "Aucun",
+        "policySaveLabel": "Enregistrer la politique",
+        "policySavingLabel": "Enregistrement…",
+        "orgPolicySaveLabel": "Enregistrer le remplacement",
+        "orgPolicySavingLabel": "Enregistrement…",
+        "orgPolicyDeleteLabel": "Supprimer le remplacement"
+      }
+    },
+    "admin_panel.admin_site_locales": {
+      "siteLocales": {
+        "title": "Langues",
+        "description": "Choisissez les langues dans lesquelles ce site publie. La langue par défaut n'a pas de préfixe d'URL ; chaque autre langue utilise /<locale>/…. Changer la langue par défaut est une migration d'URL guidée.",
+        "loadingLabel": "Chargement des langues…",
+        "saveLabel": "Enregistrer les langues",
+        "savingLabel": "Enregistrement…",
+        "savedMessage": "Langues enregistrées.",
+        "addLocaleLabel": "Ajouter une langue",
+        "addLocaleButtonLabel": "Ajouter",
+        "enabledLocalesLabel": "Langues activées",
+        "defaultBadgeLabel": "Par défaut",
+        "removeLabel": "Retirer",
+        "defaultLocaleCannotRemoveLabel": "La langue par défaut ne peut pas être retirée.",
+        "defaultLocaleLabel": "Langue par défaut",
+        "defaultChangeTitle": "Changer la langue par défaut",
+        "defaultChangeDescription": "Changer la langue par défaut déplace chaque URL sans préfixe vers la nouvelle langue. Vérifiez les URL concernées avant de confirmer.",
+        "defaultChangeSelectLabel": "Nouvelle langue par défaut",
+        "defaultChangeReviewLabel": "Vérifier les changements d'URL",
+        "defaultChangeReviewingLabel": "Vérification…",
+        "defaultChangeNoTargetLabel": "Ajoutez une autre langue avant de changer la langue par défaut.",
+        "saveBeforeMigrationLabel": "Enregistrez la liste des langues et la politique des pages manquantes avant de changer la langue par défaut.",
+        "migrationNoChangesLabel": "Aucune URL de route ne change.",
+        "migrationConflictsHelp": "Renommez ces chemins de route avant de changer la langue par défaut.",
+        "migrationChangesHeading": "Changements d'URL",
+        "migrationConfirmLabel": "Changer la langue par défaut",
+        "migrationConfirmingLabel": "Changement…",
+        "migrationConfirmHint": "Cela change la langue servie par chaque URL sans préfixe. L'ancienne langue par défaut devient préfixée.",
+        "migrationCancelLabel": "Annuler",
+        "migrationStaleLabel": "Les langues ou les routes ont changé après cet aperçu. Vérifiez à nouveau les changements d'URL.",
+        "policyTitle": "Page localisée manquante",
+        "policyRedirectLabel": "Rediriger vers la page en langue par défaut",
+        "policyRedirectHint": "Un visiteur d'une traduction manquante est envoyé vers l'URL correspondante dans la langue par défaut. S'il n'existe aucune page correspondante, il reçoit une 404.",
+        "policyNotFoundLabel": "Afficher introuvable (404)",
+        "policyNotFoundHint": "Une traduction manquante répond 404 ; la langue par défaut n'est jamais servie à l'URL localisée. C'est le comportement par défaut, et un administrateur peut le remplacer par une redirection.",
+        "addLocalePlaceholder": "Choisir une langue",
+        "addLocaleNoneAvailable": "Toutes les langues de site prises en charge sont déjà activées.",
+        "unconfiguredTitle": "Aucune langue par défaut",
+        "unconfiguredHelp": "Ce site n'a pas de langue par défaut ; ses pages publiques ne sont donc pas encore servies. Choisissez une langue par défaut et enregistrez pour commencer à servir le site. Vous pourrez ajouter d'autres langues plus tard.",
+        "initialDefaultLabel": "Langue par défaut du site",
+        "initialDefaultPlaceholder": "Choisir une langue",
+        "initialDefaultRequired": "Choisissez une langue par défaut du site.",
+        "initialSaveLabel": "Définir la langue par défaut"
+      }
+    },
+    "admin_panel.admin_account_language": {
+      "adminLanguage": {
+        "title": "Langue de l'administration",
+        "description": "Modifie uniquement la langue de votre interface d'administration. Le site public n'est pas modifié.",
+        "loadingLabel": "Chargement de la langue d'administration…",
+        "preferenceLabel": "Votre langue d'administration",
+        "usePlatformDefaultLabel": "Utiliser la langue par défaut de la plateforme",
+        "optionsHint": "Les langues disponibles proviennent des packs de langue d'administration chargés.",
+        "effectiveTemplate": "Affichage actuel : {language} ({source}).",
+        "sourcePreferenceLabel": "votre préférence",
+        "sourceFallbackLabel": "langue de secours de la plateforme",
+        "sourceBaseLabel": "langue de base",
+        "fallbackNoteTemplate": "La langue de secours de la plateforme est {language}.",
+        "singlePackHint": "Un seul pack de langue d'administration est chargé. La langue affichée ci-dessus est utilisée ; chargez d'autres packs pour en choisir une autre.",
+        "saveLabel": "Enregistrer la langue",
+        "savingLabel": "Enregistrement…",
+        "savedMessage": "Langue d'administration enregistrée."
+      }
+    },
+    "admin_panel.admin_platform_language": {
+      "adminLanguage": {
+        "title": "Langue de l'administration",
+        "description": "Choisissez la langue de votre console de plateforme. Cela ne modifie que votre interface d'administration ; les langues de site, la langue par défaut et le contenu public des locataires ne changent pas.",
+        "loadingLabel": "Chargement de la langue d'administration…",
+        "preferenceLabel": "Votre langue d'administration",
+        "usePlatformDefaultLabel": "Utiliser la langue par défaut de la plateforme",
+        "optionsHint": "Les langues disponibles proviennent des packs de langue d'administration chargés.",
+        "effectiveTemplate": "Affichage actuel : {language} ({source}).",
+        "sourcePreferenceLabel": "votre préférence",
+        "sourceFallbackLabel": "langue de secours de la plateforme",
+        "sourceBaseLabel": "langue de base",
+        "fallbackNoteTemplate": "La langue de secours de la plateforme est {language}.",
+        "singlePackHint": "Un seul pack de langue d'administration est chargé. La langue affichée ci-dessus est utilisée ; chargez d'autres packs pour en choisir une autre.",
+        "saveLabel": "Enregistrer la langue",
+        "savingLabel": "Enregistrement…",
+        "savedMessage": "Langue d'administration enregistrée."
+      }
+    },
+    "admin_panel.admin_platform_language_settings": {
+      "platformLanguage": {
+        "title": "Langue de secours de l'administration",
+        "description": "Langue de secours des libellés de l'interface d'administration sur les deux surfaces d'administration. Elle ne modifie jamais le contenu du site, les langues par défaut ni les langues des locataires.",
+        "loadingLabel": "Chargement de la langue de secours…",
+        "fallbackLabel": "Langue de secours de la plateforme",
+        "useBaseLabel": "Aucune langue de secours (langue de base)",
+        "optionsHint": "Les langues disponibles proviennent des packs de langue d'administration chargés. La langue de secours s'applique aux libellés d'administration sur les deux surfaces et jamais au contenu du site.",
+        "effectiveTemplate": "Langue de secours effective : {language}.",
+        "effectiveNoneLabel": "Aucune langue de secours — la langue d'administration de base est utilisée.",
+        "singlePackHint": "Un seul pack de langue d'administration est chargé. Chargez un autre pack pour définir une langue de secours.",
+        "refreshNote": "L'enregistrement actualise vos libellés d'administration maintenant. Les autres utilisateurs connectés verront le changement au prochain chargement de leur page d'administration.",
+        "saveLabel": "Enregistrer la langue de secours",
+        "savingLabel": "Enregistrement…",
+        "savedMessage": "Langue de secours de la plateforme enregistrée."
+      }
+    }
+  }
+}

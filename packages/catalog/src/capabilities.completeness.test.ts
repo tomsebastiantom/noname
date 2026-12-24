@@ -39,6 +39,9 @@ describe("admin capability classification", () => {
       "AccountSecurityForm",
       // L59: the caller's own account page — self-service, like Account security.
       "AccountAdminForm",
+      // M3: the caller's own admin-UI language preference — self-service (self-only endpoints);
+      // the tenant route is the staff-only gate and the platform route is platform-surface.
+      "AdminLanguageForm",
       "NoAccessPanel",
     ]);
     const publicComponents = components.filter((type) => {
