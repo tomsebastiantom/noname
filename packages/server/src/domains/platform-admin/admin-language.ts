@@ -9,10 +9,10 @@ import {
   type AdminManifestRoute,
   adminLanguagePackSchema,
   type PlatformAdminLanguageDto,
+  siteLocaleAutonym,
 } from "@noname/contracts";
 import { adminShellLabels } from "@noname/layout-defaults";
 import { ValidationError } from "../../kernel/errors/domain-error";
-import { noteSwallowed } from "../../platform/swallowed";
 
 /**
  * Admin-UI language: pure resolver, pack validator, manifest merge and the storage-facing service
@@ -31,39 +31,14 @@ import { noteSwallowed } from "../../platform/swallowed";
 const BASE_SHELL_LABELS: Readonly<Record<string, string>> = adminShellLabels;
 
 /**
- * Autonyms for the curated supported site-locale registry (plan P1). Kept in step with the shared
- * registry in `@noname/contracts`; unknown tags fall back to `Intl.DisplayNames` so an owner-added
- * pack outside the curated list still has a readable option label.
+ * The locale's autonym from the shared supported-site-locale registry (`@noname/contracts`
+ * `siteLocaleAutonym`: explicit registry name, then `Intl.DisplayNames`, then the tag itself). Admin
+ * packs are independent of site-locale enablement (D9), but the display vocabulary is shared so an
+ * admin option and a signup/Languages option name a locale the same way. Empty input (impossible for
+ * a schema-validated pack locale) falls back to the raw tag rather than an empty label.
  */
-const ADMIN_LANGUAGE_AUTONYMS: Readonly<Record<string, string>> = {
-  "en-US": "English (United States)",
-  "en-GB": "English (United Kingdom)",
-  "fr-CA": "Français (Canada)",
-  "fr-FR": "Français (France)",
-  "de-DE": "Deutsch (Deutschland)",
-  "es-ES": "Español (España)",
-  "es-MX": "Español (México)",
-  "it-IT": "Italiano (Italia)",
-  "pt-BR": "Português (Brasil)",
-  "pt-PT": "Português (Portugal)",
-  "nl-NL": "Nederlands (Nederland)",
-  "ja-JP": "日本語 (日本)",
-  "zh-Hans-CN": "简体中文 (中国)",
-};
-
-/** The locale's autonym: the shared registry's explicit name, else `Intl.DisplayNames`. */
 export function adminLanguageAutonym(locale: string): string {
-  const explicit = ADMIN_LANGUAGE_AUTONYMS[locale];
-  if (explicit) return explicit;
-  try {
-    const name = new Intl.DisplayNames([locale], { type: "language" }).of(locale);
-    if (name?.trim()) return name;
-  } catch (cause) {
-    // An unparseable tag has no Intl name; count the swallowed lookup and use the tag itself as
-    // the honest label (never a silent empty option).
-    noteSwallowed("platform-admin.admin-language#autonym", cause);
-  }
-  return locale;
+  return siteLocaleAutonym(locale) || locale;
 }
 
 // ---------------------------------------------------------------------------------------------

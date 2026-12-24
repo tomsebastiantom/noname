@@ -183,6 +183,13 @@
       "when": 1798109760108,
       "tag": "0025_tenant_locale_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798113487892,
+      "tag": "0026_admin_language",
+      "breakpoints": true
     }
   ]
 }
