@@ -201,6 +201,102 @@ async function ensureRoles(pat: string, orgId: string, projectId: string): Promi
 }
 
 /**
+ * The platform console is its own OIDC application on the platform project: a platform operator's
+ * token must belong to the platform org, or `platform_operator` cannot be resolved from its grants.
+ * The console serves on `platform.localhost` (the reserved `platform` slug); the dev client file is
+ * written from the live issuer/client id so the browser and the API agree after a ZITADEL rebuild.
+ */
+async function ensurePlatformOidcApp(
+  pat: string,
+  orgId: string,
+  projectId: string,
+): Promise<void> {
+  const appName = "noname-platform-console";
+  const redirectUris = [
+    "http://platform.localhost:5173/auth/callback",
+    "http://noname-platform.localhost:5173/auth/callback",
+  ];
+  const postLogoutRedirectUris = [
+    "http://platform.localhost:5173/login",
+    "http://noname-platform.localhost:5173/login",
+  ];
+  const search = await api<{
+    result?: Array<{ id: string; name?: string; oidcConfig?: { clientId?: string } }>;
+  }>(
+    pat,
+    "POST",
+    `/management/v1/projects/${projectId}/apps/_search`,
+    { queries: [], limit: 100, offset: 0 },
+    orgId,
+  );
+  const existing = search.result?.find((entry) => entry.name === appName);
+  let appId = existing?.id;
+  let clientId = existing?.oidcConfig?.clientId;
+  if (appId && clientId) {
+    await api(
+      pat,
+      "POST",
+      "/zitadel.application.v2.ApplicationService/UpdateApplication",
+      {
+        applicationId: appId,
+        projectId,
+        oidcConfiguration: {
+          redirectUris,
+          postLogoutRedirectUris,
+          accessTokenType: "OIDC_TOKEN_TYPE_JWT",
+          accessTokenRoleAssertion: true,
+          idTokenRoleAssertion: true,
+        },
+      },
+      orgId,
+    );
+  } else {
+    const created = await api<{ appId?: string; oidcConfiguration?: { clientId?: string } }>(
+      pat,
+      "POST",
+      "/zitadel.application.v2.ApplicationService/CreateApplication",
+      {
+        projectId,
+        name: appName,
+        oidcConfiguration: {
+          redirectUris,
+          responseTypes: ["OIDC_RESPONSE_TYPE_CODE"],
+          grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"],
+          applicationType: "OIDC_APPLICATION_TYPE_USER_AGENT",
+          authMethodType: "OIDC_AUTH_METHOD_TYPE_NONE",
+          postLogoutRedirectUris,
+          version: "OIDC_VERSION_1_0",
+          developmentMode: true,
+          accessTokenType: "OIDC_TOKEN_TYPE_JWT",
+          accessTokenRoleAssertion: true,
+          idTokenRoleAssertion: true,
+        },
+      },
+      orgId,
+    );
+    appId = created.appId;
+    clientId = created.oidcConfiguration?.clientId;
+  }
+  if (!clientId) throw new Error("Platform OIDC application has no clientId");
+  const target = join(ROOT, "packages/client/public/oidc-platform.json");
+  writeFileSync(
+    target,
+    `${JSON.stringify(
+      {
+        issuer: ISSUER,
+        clientId,
+        redirectUri: "http://platform.localhost:5173/auth/callback",
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  console.log(
+    `Platform console OIDC app: ${appId ?? "existing"} (client ${clientId}) → oidc-platform.json`,
+  );
+}
+
+/**
  * The human platform operator.
  *
  * `requirePlatformOperator` demands two things that a service account cannot provide: a *user* token in the platform org, and the
@@ -515,6 +611,7 @@ async function main(): Promise<void> {
   const orgId = await ensurePlatformOrg(pat);
   const projectId = await ensurePlatformProject(pat, orgId);
   await ensureRoles(pat, orgId, projectId);
+  await ensurePlatformOidcApp(pat, orgId, projectId);
 
   const provisionerWasPresent = existsSync(
     join(ROOT, process.env.PROVISIONER_KEY_PATH?.trim() ?? "zitadel_keys/provisioner-sa.json"),

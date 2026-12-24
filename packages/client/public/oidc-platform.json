@@ -1,5 +1,5 @@
 {
-  "issuer": "http://localhost:8080",
-  "clientId": "399599961710264429",
+  "issuer": "http://192.168.2.16:30080",
+  "clientId": "405381532564324469",
   "redirectUri": "http://platform.localhost:5173/auth/callback"
 }
