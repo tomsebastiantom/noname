@@ -1400,7 +1400,7 @@ o-zitadel-email guard widened to non-test packages/+scripts/; contract comment; 
   **P0** colon-bearing scope slugs (contracts allow any string; scopedId treats any : id as scoped,
   so a slug can address another org's Keto object) and **P1** permission-check paths still pass bare
   Collection/Document ids while tuples are org-scoped, so a binding can save/list and still deny the
-  non-admin editor. See \docs/2026-12-25/ACCESS-SCOPE-AUTHORIZATION-P0-P1.md\ and discoveries D-036/D-037.
+  non-admin editor. See \docs/2026-12-25/ACCESS-SCOPE-AUTHORIZATION-P0-P1.md\ and discoveries D-038/D-037.
 - The candidate scoped-id work on \lane/L95-scope-bindings\ (\3498b2ee\) is **NOT merged** — alone it
   would make bindings appear saved while checks still fail. Follow-up owner: coordinator; target: next
   auth-scope lane, with real Keto allow/deny tests; do not advertise Folder-access writes before then.

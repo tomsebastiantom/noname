@@ -119,7 +119,7 @@ any stale error from before a reset can be misread as a main defect.
 (`pnpm --filter @noname/browser-sdk build`) or reports it as environment; the coordinator verifies every
 "pre-existing on main" claim on `main` before acting on it. Class **environment/tooling**, P2, closed.
 
-## D-036 — access scope authorization check paths still use unscoped ids (P1, pre-existing)
+## D-038 — access scope authorization check paths still use unscoped ids (P1, pre-existing)
 
 Found while validating L93 Access: collection-team bind/read, team membership, and the content/agent
 permission checks use different Keto id shapes. The check paths (`kernel/auth/document-edit.ts`,
