@@ -178,6 +178,7 @@ describe("admin registry seed", () => {
       "/admin/settings/users",
       "/admin/settings/scope",
       "/admin/settings/agents",
+      "/admin/settings/ai",
       "/admin/settings/agents/review",
       "/admin/settings/agents/policy",
       "/admin/agents/create",
@@ -220,6 +221,24 @@ describe("admin registry seed", () => {
     expect(detail?.data.section).toBe("Navigation");
     const orders = routes.find((route) => route.data.path === "/admin/orders");
     expect(orders?.data.requiredExtension).toBe("commerce");
+    // AI is its own sidebar section: the LLM console + Agents; Integrations keeps a titled tab strip
+    // and no longer borrows the first AI section's title for its page chrome.
+    const aiRoute = routes.find((route) => route.data.path === "/admin/settings/ai");
+    expect(aiRoute?.data).toMatchObject({
+      title: "AI & LLM",
+      section: "AI",
+      order: 170,
+      surface: "tenant",
+      requiredPermissions: [PERMISSIONS.INTEGRATIONS_MANAGE],
+    });
+    expect(aiRoute?.data.panelRef).toBe(adminSeedUuid(ORG, "admin_panel.admin_ai"));
+    const agentsRoute = routes.find((route) => route.data.path === "/admin/settings/agents");
+    expect(agentsRoute?.data.section).toBe("AI");
+    const integrationsPanel = panels.find(
+      (panel) => panel.id === adminSeedUuid(ORG, "admin_panel.admin_integrations"),
+    );
+    expect(integrationsPanel?.data.title).toBe("Integrations");
+    expect(integrationsPanel?.data.description).toContain("AI providers");
     const review = routes.find((route) => route.data.path === "/admin/settings/agents/review");
     expect(review?.data.nav).toBe(false);
     expect(review?.data.requiredAnyPermissions).toEqual(

@@ -27,6 +27,7 @@ import {
   llmPlatformOrgPolicyInputSchema,
   llmPlatformPolicyInputSchema,
   llmProviderCreateInputSchema,
+  llmProviderModelPreviewInputSchema,
   llmProviderUpdateInputSchema,
   missingLocalePolicySchema,
   platformAdminLanguageUpdateSchema,
@@ -742,7 +743,7 @@ export const adminActionSchemas = {
     params: z.object({ audienceKey: z.string().min(1) }),
     description: "Load optional aggregate-only audience outcome metrics",
   },
-  // Tenant `AI & LLM` console (`/admin/settings/integrations`, LLM RFC §6.4/§8/§10).
+  // Tenant `AI & LLM` console (`/admin/settings/ai`, LLM RFC §6.4/§8/§10).
   // `clear` names top-level nullable fields that must be sent as explicit `null` (json-render maps a
   // top-level `null` action param to `undefined`, which JSON.stringify drops); nested `null`s inside
   // `patch` — limits dimensions, per-provider/scoped entries — pass through and clear as usual.
@@ -763,8 +764,20 @@ export const adminActionSchemas = {
     description: "Update an organization-owned LLM provider",
   },
   createLlmCredential: {
-    params: llmOrgCredentialCreateInputSchema,
-    description: "Create a BYOK API key (key stored in Vault; strict org wire)",
+    // `importModels` is client-action orchestration only: the handler adds these fetched models to
+    // the org provider's catalogue first, then builds the strict server wire body without it.
+    params: llmOrgCredentialCreateInputSchema.extend({
+      importModels: z
+        .array(
+          z.object({
+            modelId: z.string().trim().min(1),
+            displayName: z.string().nullable().optional(),
+          }),
+        )
+        .optional(),
+    }),
+    description:
+      "Create a BYOK API key after adding any fetched model rows it references in the catalogue",
   },
   updateLlmCredential: {
     params: z.object({
@@ -800,6 +813,11 @@ export const adminActionSchemas = {
       apiKey: z.string().optional(),
     }),
     description: "Test a stored BYOK key against its provider endpoint",
+  },
+  previewLlmProviderModels: {
+    params: llmProviderModelPreviewInputSchema.extend({ providerId: z.string().min(1) }),
+    description:
+      "Preview the models a provider lists for a draft key (read-only; stores neither key nor models)",
   },
   refreshLlmCredentialModels: {
     params: z.object({ credentialId: z.string().min(1) }),

@@ -369,6 +369,21 @@ export const llmCredentialTestInputSchema = z
   .strict();
 export type LlmCredentialTestInput = z.infer<typeof llmCredentialTestInputSchema>;
 
+/**
+ * Preview the models a provider would list for a draft key **before a credential is saved**.
+ *
+ * This is a read-only discovery operation (Open WebUI's "Verify connection" → `/models`): the key is
+ * sent to the provider endpoint and never stored, and the model rows are not persisted. The create flow
+ * uses it so an admin can choose a subset of the provider's models first; the organization-owned
+ * catalogue is imported only when the key is saved (existing `models:refresh`).
+ */
+export const llmProviderModelPreviewInputSchema = z
+  .object({
+    apiKey: z.string().trim().min(LLM_API_KEY_MIN_LENGTH).max(LLM_API_KEY_MAX_LENGTH),
+  })
+  .strict();
+export type LlmProviderModelPreviewInput = z.infer<typeof llmProviderModelPreviewInputSchema>;
+
 // ---------------------------------------------------------------------------
 // Models
 // ---------------------------------------------------------------------------
@@ -956,6 +971,11 @@ export const llmOrgRouteTable = {
     method: "PATCH",
     path: "/api/integrations/:orgId/llm/providers/:providerId",
     response: llmProviderDtoSchema,
+  },
+  previewProviderModels: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/providers/:providerId/models:preview",
+    response: llmProviderTestResultSchema,
   },
   credentials: {
     method: "GET",

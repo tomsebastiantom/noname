@@ -108,11 +108,11 @@ async function assertReachedHandler(response: Response, label: string): Promise<
 }
 
 describe("LLM route tables ↔ mounted routers", () => {
-  it("mounts exactly the 23 org-table routes (and no extra route) under /api/integrations", async () => {
+  it("mounts exactly the 24 org-table routes (and no extra route) under /api/integrations", async () => {
     const expected = Object.values(llmOrgRouteTable)
       .map((route) => `${route.method} ${route.path}`)
       .sort();
-    expect(expected).toHaveLength(23);
+    expect(expected).toHaveLength(24);
 
     const h = createOrgHarness();
     expect(actualRoutes(h.app)).toEqual(expected);

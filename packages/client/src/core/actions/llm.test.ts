@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   rotateLlmCredential: vi.fn(),
   setLlmCredentialLifecycle: vi.fn(),
   testLlmCredential: vi.fn(),
+  previewLlmProviderModels: vi.fn(),
   refreshLlmCredentialModels: vi.fn(),
   addLlmModel: vi.fn(),
   setLlmModelAvailability: vi.fn(),
@@ -68,6 +69,7 @@ vi.mock("../../auth/llm-settings", async (importOriginal) => {
     rotateLlmCredential: mocks.rotateLlmCredential,
     setLlmCredentialLifecycle: mocks.setLlmCredentialLifecycle,
     testLlmCredential: mocks.testLlmCredential,
+    previewLlmProviderModels: mocks.previewLlmProviderModels,
     refreshLlmCredentialModels: mocks.refreshLlmCredentialModels,
     addLlmModel: mocks.addLlmModel,
     setLlmModelAvailability: mocks.setLlmModelAvailability,
@@ -424,6 +426,82 @@ describe("tenant AI & LLM actions", () => {
       latencyMs: 42,
       modelCount: 1,
     });
+  });
+
+  it("stores a read-only provider model preview and sends the draft key", async () => {
+    const { state, setState } = harness();
+    mocks.previewLlmProviderModels.mockResolvedValueOnce({
+      ok: true,
+      providerId: "prov-1",
+      providerKind: "openai_compatible",
+      baseUrl: null,
+      latencyMs: 17,
+      models: [{ modelId: "m1", displayName: "M1" }],
+    });
+    await llmActions.previewLlmProviderModels(
+      { providerId: "prov-1", apiKey: "sk-draft-12345" },
+      setState,
+    );
+    expect(mocks.previewLlmProviderModels).toHaveBeenCalledWith("prov-1", "sk-draft-12345");
+    expect(state[STATE.modelPreview]).toMatchObject({
+      providerId: "prov-1",
+      models: [{ modelId: "m1", displayName: "M1" }],
+      latencyMs: 17,
+    });
+  });
+
+  it("adds fetched models to the organization catalogue before creating the key", async () => {
+    const { state, setState } = harness();
+    mocks.addLlmModel.mockResolvedValueOnce({ id: "model-fetched-one" });
+    mocks.createLlmCredential.mockResolvedValueOnce({ id: "cred-new" });
+    await llmActions.createLlmCredential(
+      {
+        providerId: "prov-1",
+        label: "New key",
+        apiKey: "sk-draft-12345",
+        importModels: [{ modelId: "fetched-one", displayName: "Fetched One" }],
+        modelAllowlist: [{ providerId: "prov-1", modelId: "fetched-one" }],
+        defaultModel: { providerId: "prov-1", modelId: "fetched-one" },
+      },
+      setState,
+    );
+    expect(mocks.addLlmModel).toHaveBeenCalledWith({
+      providerId: "prov-1",
+      modelId: "fetched-one",
+      displayName: "Fetched One",
+    });
+    // The catalogue rows exist before the create body is validated, and every selected ref is sent
+    // in that one create call (no post-create refresh/PATCH window).
+    expect(mocks.createLlmCredential).toHaveBeenCalledWith({
+      providerId: "prov-1",
+      label: "New key",
+      apiKey: "sk-draft-12345",
+      modelAllowlist: [{ providerId: "prov-1", modelId: "fetched-one" }],
+      defaultModel: { providerId: "prov-1", modelId: "fetched-one" },
+    });
+    expect(mocks.refreshLlmCredentialModels).not.toHaveBeenCalled();
+    expect(mocks.updateLlmCredential).not.toHaveBeenCalled();
+    expect(state[STATE.notice]).toEqual({ kind: "credentialCreated" });
+  });
+
+  it("leaves no credential behind when a fetched model cannot be added to the catalogue", async () => {
+    const { setState } = harness();
+    mocks.addLlmModel.mockRejectedValueOnce(
+      new ApiFailureError("not owned", "LLM_PROVIDER_NOT_FOUND", 404),
+    );
+    await expect(
+      llmActions.createLlmCredential(
+        {
+          providerId: "prov-1",
+          label: "New key",
+          apiKey: "sk-draft-12345",
+          importModels: [{ modelId: "fetched-one", displayName: "Fetched One" }],
+          modelAllowlist: [{ providerId: "prov-1", modelId: "fetched-one" }],
+        },
+        setState,
+      ),
+    ).rejects.toThrow("LLM_PROVIDER_NOT_FOUND: not owned");
+    expect(mocks.createLlmCredential).not.toHaveBeenCalled();
   });
 });
 

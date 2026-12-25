@@ -23,7 +23,9 @@ export type LlmAuditEvent = {
 export type LlmAuditSink = (event: LlmAuditEvent) => Promise<unknown>;
 
 /**
- * Write one audit row for a mutation that has already committed.
+ * Write one audit row. Most calls record a mutation that has already committed; the tenant model
+ * preview is a read-only discovery whose audit row is intentional (a draft key was sent to a
+ * provider endpoint).
  *
  * A failed audit write is reported through `noteSwallowed` (never silently dropped) and does not
  * turn an applied mutation into an error response: the row is already committed. This mirrors the

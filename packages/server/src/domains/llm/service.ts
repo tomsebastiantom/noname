@@ -22,6 +22,7 @@ import type {
   LlmProviderCreateInput,
   LlmProviderDto,
   LlmProviderKind,
+  LlmProviderModelPreviewInput,
   LlmProviderTestResult,
   LlmProviderUpdateInput,
   LlmScope,
@@ -876,6 +877,42 @@ export function createLlmService(deps: LlmServiceDeps) {
     };
   }
 
+  /**
+   * Preview the models a provider would list for a draft key, without storing the key or any model rows.
+   * The provider is resolved through the same visibility rule as the other reads; the endpoint client
+   * still re-validates the base URL so a preview cannot be steered at an internal address.
+   */
+  async function previewProviderModels(input: {
+    orgId: string;
+    providerId: string;
+    body: LlmProviderModelPreviewInput;
+  }): Promise<LlmProviderTestResult> {
+    // Tenant-only discovery; the platform console uses its stored-key test/refresh path.
+    const ref: ScopeRef = { scope: "org", orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const provider = requireProviderVisible(catalog, input.providerId, ref);
+    const listing = await endpoint.listModels({
+      providerId: provider.id,
+      providerScope: provider.scope,
+      kind: provider.kind,
+      baseUrl: provider.baseUrl,
+      apiKey: input.body.apiKey.trim(),
+    });
+    return {
+      ok: true,
+      providerId: provider.id,
+      providerKind: provider.kind,
+      // An org-facing preview never exposes a platform provider's internal endpoint; the route
+      // therefore needs no second provider read.
+      baseUrl: provider.scope === "platform" ? null : provider.baseUrl,
+      latencyMs: listing.latencyMs,
+      models: listing.models.map((model) => ({
+        modelId: model.modelId,
+        displayName: model.displayName ?? null,
+      })),
+    };
+  }
+
   async function refreshModels(input: {
     scope: LlmScope;
     orgId: string | null;
@@ -1568,6 +1605,7 @@ export function createLlmService(deps: LlmServiceDeps) {
       actorId: string | null;
     }) => setCredentialStatus({ ...input, status: "revoked" }),
     testCredential,
+    previewProviderModels,
     refreshModels,
     // models
     listModels,

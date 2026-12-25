@@ -235,6 +235,22 @@ export async function testLlmCredential(
   );
 }
 
+/**
+ * Read-only provider+key model discovery for the Add API key flow. The key is sent to the provider
+ * through the server and is never stored by this call; the route returns the same model-list shape
+ * as a stored-credential test.
+ */
+export async function previewLlmProviderModels(
+  providerId: string,
+  apiKey: string,
+): Promise<LlmProviderTestResult> {
+  return apiFetchDataParsed(
+    orgPath(llmOrgRouteTable.previewProviderModels, { providerId }),
+    llmProviderTestResultSchema,
+    jsonInit("POST", { apiKey: apiKey.trim() }),
+  );
+}
+
 export async function refreshLlmCredentialModels(
   credentialId: string,
 ): Promise<LlmModelRefreshResult> {

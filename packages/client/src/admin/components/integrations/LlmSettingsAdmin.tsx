@@ -6,7 +6,7 @@ import type {
   LlmOrgPolicyDto,
   LlmProviderDto,
 } from "@noname/contracts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
 import { sessionHasPermission } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -24,6 +24,7 @@ import type {
   LlmConsoleLoaded,
   LlmKeySummaryView,
   LlmMemberPolicyView,
+  LlmModelPreviewView,
   LlmNotice,
   LlmTestResultView,
   LlmUsageView,
@@ -32,6 +33,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { TabList } from "../shared/TabList";
 import {
   credentialRemainingFromSummary,
   EMPTY_LIMIT_INPUTS,
@@ -47,6 +49,7 @@ import {
   parseAlertPercent,
   parseJsonObject,
   parseModelKey,
+  providerModelChoices,
   providerNameFor,
 } from "./llm-admin-model";
 import {
@@ -55,6 +58,8 @@ import {
   EffectivePathView,
   LimitsFields,
   limitsSummary,
+  MODEL_TABLE_PAGE_SIZE,
+  ModelPager,
   ModelPicker,
   ModelRefSelect,
   modelRefsKey,
@@ -64,15 +69,16 @@ import {
 } from "./llm-admin-widgets";
 
 /**
- * Tenant `Admin → Settings → Integrations → AI & LLM` console (LLM RFC §6.4/§8/§10).
+ * Tenant `AI → AI & LLM` console (LLM RFC §6.4/§8/§10).
  *
  * Spec-driven: the component carries no copy and calls no API — every string is a flat label prop
  * from the layout seed (the label type is derived from the catalog schema) and every request goes
  * through catalog actions in `core/actions/llm.ts`. `:orgId` on the LLM routes is the store slug
  * (`requireStoreSlug()` inside the data layer).
  *
- * Sections: providers, BYOK credentials, models, org policy + alert thresholds, per-member policy,
- * effective policy and usage. Editable drafts are keyed by `loaded.loadedAt`, so a mutation reload
+ * Tabs: providers, BYOK credentials, models, policy (org + member + effective) and usage. Inactive
+ * panels stay mounted (hidden) so a loaded list and an in-progress edit survive a tab switch.
+ * Editable drafts are keyed by `loaded.loadedAt`, so a mutation reload
  * re-seeds every form from the server's answer. Key remaining comes from an unfiltered org-scope
  * summary, never from the filtered usage page.
  */
@@ -300,13 +306,129 @@ function ProviderForm({
 function ProvidersSection({
   labels,
   providers,
+  credentials,
+  effective,
   loadedAt,
 }: {
   labels: Labels;
   providers: LlmProviderDto[];
+  credentials: LlmCredentialDto[];
+  effective: LlmConsoleLoaded["effective"];
   loadedAt: number;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
+  // "Active" is the only key lifecycle that can currently serve a run. Disabled/revoked keys still
+  // mean a key exists, so the card says "Key attached but inactive" instead of "No key yet".
+  const keyedProviderIds = new Set(credentials.map((credential) => credential.providerId));
+  const activeKeyedProviderIds = new Set(
+    credentials
+      .filter((credential) => credential.status === "active")
+      .map((credential) => credential.providerId),
+  );
+  const platformAllowedProviderIds = new Set([
+    ...effective.platform.allowedModels.map((ref) => ref.providerId),
+    ...(effective.platform.defaultModel ? [effective.platform.defaultModel.providerId] : []),
+  ]);
+  const platformAvailable = effective.platform.available;
+  const defaultProviderId = platformAvailable
+    ? (effective.platform.defaultModel?.providerId ?? null)
+    : null;
+  const platformProviders = providers
+    .filter((provider) => provider.scope === "platform")
+    .sort((left, right) => {
+      const rank = (provider: LlmProviderDto) =>
+        provider.id === defaultProviderId
+          ? 0
+          : platformAvailable && platformAllowedProviderIds.has(provider.id)
+            ? 1
+            : activeKeyedProviderIds.has(provider.id)
+              ? 2
+              : 3;
+      return rank(left) - rank(right) || left.name.localeCompare(right.name);
+    });
+  const orgProviders = providers
+    .filter((provider) => provider.scope === "org")
+    .sort((left, right) => {
+      const rank = (provider: LlmProviderDto) =>
+        activeKeyedProviderIds.has(provider.id) ? 0 : keyedProviderIds.has(provider.id) ? 1 : 2;
+      return rank(left) - rank(right) || left.name.localeCompare(right.name);
+    });
+  const renderProvider = (provider: LlmProviderDto) => (
+    <li key={provider.id} className="rounded-md border p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{provider.name}</span>
+            <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+              {labels.providerKindLabels[provider.kind] ?? provider.kind}
+            </span>
+            <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+              {labels.providerScopeLabels[provider.scope] ?? provider.scope}
+            </span>
+            <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+              {labels.providerStatusLabels[provider.status] ?? provider.status}
+            </span>
+            {provider.scope === "platform" ? (
+              <>
+                {defaultProviderId === provider.id ? (
+                  <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs">
+                    {labels.providerPlatformDefaultLabel}
+                  </span>
+                ) : null}
+                {platformAvailable && platformAllowedProviderIds.has(provider.id) ? (
+                  <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs">
+                    {labels.providerPlatformFundedLabel}
+                  </span>
+                ) : (
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                    {labels.providerNoPlatformFundingLabel}
+                  </span>
+                )}
+              </>
+            ) : null}
+            {activeKeyedProviderIds.has(provider.id) ? (
+              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs">
+                {labels.providerOwnKeyLabel}
+              </span>
+            ) : keyedProviderIds.has(provider.id) ? (
+              <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                {labels.providerInactiveKeyLabel}
+              </span>
+            ) : provider.scope === "org" ? (
+              <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                {labels.providerNoKeyLabel}
+              </span>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {provider.scope === "platform"
+              ? labels.providerPlatformManagedLabel
+              : (provider.baseUrl ?? labels.providerDefaultEndpointLabel)}
+          </p>
+        </div>
+        {provider.scope === "org" ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setEditingId(provider.id)}
+          >
+            {labels.providerEditLabel}
+          </Button>
+        ) : null}
+      </div>
+      {editingId === provider.id && provider.scope === "org" ? (
+        <div className="mt-3">
+          <ProviderForm
+            key={`${provider.id}:${loadedAt}`}
+            labels={labels}
+            provider={provider}
+            onDone={() => setEditingId(null)}
+          />
+        </div>
+      ) : null}
+    </li>
+  );
   return (
     <Card>
       <CardHeader>
@@ -317,53 +439,28 @@ function ProvidersSection({
         {providers.length === 0 ? (
           <p className="text-sm text-muted-foreground">{labels.providersEmptyLabel}</p>
         ) : (
-          <ul className="space-y-2">
-            {providers.map((provider) => (
-              <li key={provider.id} className="rounded-md border p-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{provider.name}</span>
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                        {labels.providerKindLabels[provider.kind] ?? provider.kind}
-                      </span>
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                        {labels.providerScopeLabels[provider.scope] ?? provider.scope}
-                      </span>
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                        {labels.providerStatusLabels[provider.status] ?? provider.status}
-                      </span>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {provider.scope === "platform"
-                        ? labels.providerPlatformManagedLabel
-                        : (provider.baseUrl ?? labels.providerDefaultEndpointLabel)}
-                    </p>
-                  </div>
-                  {provider.scope === "org" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setEditingId(provider.id)}
-                    >
-                      {labels.providerEditLabel}
-                    </Button>
-                  ) : null}
+          <div className="space-y-4">
+            {platformProviders.length > 0 ? (
+              <div className="space-y-2">
+                <div>
+                  <p className="text-sm font-medium">{labels.platformProvidersTitle}</p>
+                  <p className="text-xs text-muted-foreground">{labels.platformProvidersHelper}</p>
                 </div>
-                {editingId === provider.id && provider.scope === "org" ? (
-                  <div className="mt-3">
-                    <ProviderForm
-                      key={`${provider.id}:${loadedAt}`}
-                      labels={labels}
-                      provider={provider}
-                      onDone={() => setEditingId(null)}
-                    />
-                  </div>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+                <ul className="space-y-2">{platformProviders.map(renderProvider)}</ul>
+              </div>
+            ) : null}
+            {orgProviders.length > 0 ? (
+              <div className="space-y-2">
+                <div>
+                  <p className="text-sm font-medium">{labels.organizationProvidersTitle}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {labels.organizationProvidersHelper}
+                  </p>
+                </div>
+                <ul className="space-y-2">{orgProviders.map(renderProvider)}</ul>
+              </div>
+            ) : null}
+          </div>
         )}
         <ProviderForm
           key={`new:${loadedAt}`}
@@ -390,6 +487,7 @@ function CredentialCreateForm({
   models: LlmModelDto[];
 }) {
   const catalog = useCatalogSubmit();
+  const preview = useStateValue(STATE.modelPreview) as LlmModelPreviewView | null | undefined;
   const [providerId, setProviderId] = useState("");
   const [label, setLabel] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -398,6 +496,50 @@ function CredentialCreateForm({
   const [selected, setSelected] = useState<string[]>([]);
   const [limits, setLimits] = useState<LimitInputs>(EMPTY_LIMIT_INPUTS);
   const [formError, setFormError] = useState<string | null>(null);
+  // The key value the preview was fetched with: a later edit makes that preview stale even though
+  // the server-side state still holds it. The key itself is never copied into state.
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const selectedProvider = providers.find((provider) => provider.id === providerId) ?? null;
+  const providerCatalogue = models.filter((model) => model.providerId === providerId);
+  const availableCatalogue = providerCatalogue.filter((model) => model.available);
+  const availableCatalogueIds = new Set(availableCatalogue.map((model) => model.modelId));
+  const unavailableCatalogueIds = new Set(
+    providerCatalogue.filter((model) => !model.available).map((model) => model.modelId),
+  );
+  const previewValid = Boolean(
+    selectedProvider &&
+      preview &&
+      preview.providerId === providerId &&
+      previewKey !== null &&
+      previewKey === apiKey.trim(),
+  );
+  const previewModels = previewValid && preview ? preview.models : [];
+  // A live list does not override an administrator's disabled catalogue row: that row is enabled
+  // from the Models tab, not silently re-enabled by selecting it here.
+  const freshPreviewModels = previewModels.filter(
+    (model) => !unavailableCatalogueIds.has(model.modelId),
+  );
+  // A platform provider's catalogue belongs to the platform, so only its available catalogue rows
+  // can be allowed. An organization provider may also pick a model the draft key just reported;
+  // selected fetched models not in the catalogue are added before the credential is created.
+  const selectableModels = selectedProvider
+    ? selectedProvider.scope === "org"
+      ? providerModelChoices(providerId, availableCatalogue, freshPreviewModels)
+      : availableCatalogue
+    : [];
+  const fetchModels = () => {
+    if (!providerId || !isValidApiKey(apiKey)) return;
+    // Any earlier preview is now questionable: a failed re-fetch must not leave its old model list
+    // and selections active under the new attempt.
+    setPreviewKey(null);
+    setDefaultModelKey("");
+    setSelected([]);
+    void catalog.submit({
+      action: "previewLlmProviderModels",
+      params: { providerId, apiKey: apiKey.trim() },
+      onSuccess: () => setPreviewKey(apiKey.trim()),
+    });
+  };
   const submit = () => {
     setFormError(null);
     if (!isValidApiKey(apiKey)) {
@@ -410,12 +552,46 @@ function CredentialCreateForm({
       return;
     }
     const defaultModel = defaultModelKey ? parseModelKey(defaultModelKey) : null;
+    const selectedRefs = restrict
+      ? selected.flatMap((key) => {
+          const ref = parseModelKey(key);
+          return ref ? [ref] : [];
+        })
+      : [];
+    const chosenRefs = [...selectedRefs, ...(defaultModel ? [defaultModel] : [])];
+    const previewById = new Map(freshPreviewModels.map((model) => [model.modelId, model]));
+    // Only a fetched preview proves the provider's model endpoint works, and only an
+    // organization-owned catalogue may gain rows. Add the chosen preview models that are not
+    // available catalogue rows before creating the credential, so its allowlist/default resolve
+    // and a failed add leaves no active key behind.
+    const importModels =
+      selectedProvider?.scope === "org" && previewValid
+        ? [
+            ...new Map(
+              chosenRefs
+                .filter(
+                  (ref) =>
+                    ref.providerId === providerId &&
+                    !availableCatalogueIds.has(ref.modelId) &&
+                    previewById.has(ref.modelId),
+                )
+                .map((ref) => [
+                  ref.modelId,
+                  {
+                    modelId: ref.modelId,
+                    displayName: previewById.get(ref.modelId)?.displayName ?? null,
+                  },
+                ]),
+            ).values(),
+          ]
+        : [];
     void catalog.submit({
       action: "createLlmCredential",
       params: {
         providerId,
         label: label.trim(),
         apiKey: apiKey.trim(),
+        ...(importModels.length > 0 ? { importModels } : {}),
         ...(defaultModel ? { defaultModel } : {}),
         ...(restrict ? { modelAllowlist: selected.map(parseModelKey).filter(Boolean) } : {}),
         ...(hasAnyCap(limits) ? { limits: parsed.value } : {}),
@@ -427,6 +603,7 @@ function CredentialCreateForm({
         setRestrict(false);
         setSelected([]);
         setLimits(EMPTY_LIMIT_INPUTS);
+        setPreviewKey(null);
       },
     });
   };
@@ -451,7 +628,12 @@ function CredentialCreateForm({
             id="llm-credential-create-provider"
             className={SELECT_CLASS}
             value={providerId}
-            onChange={(event) => setProviderId(event.target.value)}
+            onChange={(event) => {
+              setProviderId(event.target.value);
+              setPreviewKey(null);
+              setDefaultModelKey("");
+              setSelected([]);
+            }}
           >
             <option value="">{labels.credentialProviderPlaceholder}</option>
             {providers.map((provider) => (
@@ -478,16 +660,54 @@ function CredentialCreateForm({
             autoComplete="off"
             value={apiKey}
             placeholder={labels.credentialApiKeyPlaceholder}
-            onChange={(event) => setApiKey(event.target.value)}
+            onChange={(event) => {
+              setApiKey(event.target.value);
+              // A different key means the preview no longer describes this credential: clear the
+              // fetched choices so a ref from the old fetch cannot be submitted.
+              setPreviewKey(null);
+              setDefaultModelKey("");
+              setSelected([]);
+            }}
           />
           <p className="text-xs text-muted-foreground">{labels.credentialApiKeyHelper}</p>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={catalog.pending || !providerId || !isValidApiKey(apiKey)}
+              onClick={fetchModels}
+            >
+              {catalog.pending
+                ? labels.credentialFetchingModelsLabel
+                : labels.credentialFetchModelsLabel}
+            </Button>
+            {selectedProvider?.scope === "platform" ? (
+              <span className="text-xs text-muted-foreground">
+                {labels.credentialModelPreviewPlatformHint}
+              </span>
+            ) : null}
+          </div>
+          {previewValid && preview ? (
+            <div className="space-y-1 rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
+              <p>
+                {fillTemplate(labels.credentialTestOkTemplate, {
+                  count: formatCount(previewModels.length),
+                  latency: formatCount(preview.latencyMs),
+                })}
+              </p>
+              {selectedProvider?.scope === "org" ? (
+                <p>{labels.credentialModelPreviewHint}</p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         <div className="space-y-1">
           <Label>{labels.credentialDefaultModelLabel}</Label>
           <ModelRefSelect
             id="llm-credential-create-default-model"
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             value={defaultModelKey}
             onChange={setDefaultModelKey}
@@ -517,8 +737,9 @@ function CredentialCreateForm({
         <p className="text-xs text-muted-foreground">{labels.credentialAllowlistHelper}</p>
         {restrict ? (
           <ModelPicker
+            key={`credential-picker:${providerId}`}
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             selected={selected}
             onChange={setSelected}
@@ -975,8 +1196,39 @@ function ModelsSection({
   const [providerId, setProviderId] = useState("");
   const [modelId, setModelId] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [search, setSearch] = useState("");
+  const [providerFilter, setProviderFilter] = useState("");
+  const [page, setPage] = useState(0);
   const orgProviders = providers.filter((provider) => provider.scope === "org");
   const orgProviderIds = new Set(orgProviders.map((provider) => provider.id));
+  const providersWithModels = providers.filter((provider) =>
+    models.some((model) => model.providerId === provider.id),
+  );
+  // If a reload removes the selected provider's last model, the old filter must not keep hiding
+  // the whole table behind a select that already displays "All providers".
+  const effectiveProviderFilter = providersWithModels.some(
+    (provider) => provider.id === providerFilter,
+  )
+    ? providerFilter
+    : "";
+  useEffect(() => {
+    if (providerFilter && effectiveProviderFilter === "") setProviderFilter("");
+  }, [effectiveProviderFilter, providerFilter]);
+  const query = search.trim().toLowerCase();
+  const filtered = models.filter((model) => {
+    if (effectiveProviderFilter && model.providerId !== effectiveProviderFilter) return false;
+    if (!query) return true;
+    return [model.modelId, model.displayName ?? "", providerNameFor(model.providerId, providers)]
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+  });
+  const pageCount = Math.ceil(filtered.length / MODEL_TABLE_PAGE_SIZE);
+  const safePage = Math.min(page, Math.max(0, pageCount - 1));
+  const visible = filtered.slice(
+    safePage * MODEL_TABLE_PAGE_SIZE,
+    safePage * MODEL_TABLE_PAGE_SIZE + MODEL_TABLE_PAGE_SIZE,
+  );
   const submit = () => {
     void catalog.submit({
       action: "addLlmModel",
@@ -1006,66 +1258,105 @@ function ModelsSection({
         {models.length === 0 ? (
           <p className="text-sm text-muted-foreground">{labels.modelsEmptyLabel}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="py-1 pr-2">{labels.modelProviderLabel}</th>
-                  <th className="py-1 pr-2">{labels.modelIdLabel}</th>
-                  <th className="py-1 pr-2">{labels.modelDisplayNameLabel}</th>
-                  <th className="py-1 pr-2">{labels.modelSourceLabel}</th>
-                  <th className="py-1 pr-2">{labels.modelAvailabilityLabel}</th>
-                  <th className="py-1" />
-                </tr>
-              </thead>
-              <tbody>
-                {models.map((model) => {
-                  const orgOwned = orgProviderIds.has(model.providerId);
-                  return (
-                    <tr key={model.id} className="border-b">
-                      <td className="py-1 pr-2">{providerNameFor(model.providerId, providers)}</td>
-                      <td className="py-1 pr-2 font-mono text-xs">{model.modelId}</td>
-                      <td className="py-1 pr-2">{model.displayName ?? ""}</td>
-                      <td className="py-1 pr-2">
-                        {labels.modelSourceLabels[model.source] ?? model.source}
-                      </td>
-                      <td className="py-1 pr-2">
-                        {model.available
-                          ? labels.modelAvailableLabel
-                          : labels.modelUnavailableLabel}
-                      </td>
-                      <td className="py-1 text-right">
-                        {orgOwned ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={catalog.pending}
-                            onClick={() =>
-                              void catalog.submit({
-                                action: "setLlmModelAvailability",
-                                params: {
-                                  providerId: model.providerId,
-                                  modelId: model.modelId,
-                                  available: !model.available,
-                                },
-                              })
-                            }
-                          >
-                            {model.available ? labels.modelDisableLabel : labels.modelEnableLabel}
-                          </Button>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">
-                            {labels.modelPlatformReadOnlyLabel}
-                          </span>
-                        )}
-                      </td>
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-label={labels.modelSearchPlaceholder}
+                placeholder={labels.modelSearchPlaceholder}
+                value={search}
+                className="h-8 max-w-xs"
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(0);
+                }}
+              />
+              <select
+                aria-label={labels.modelProviderLabel}
+                className={`${SELECT_CLASS} max-w-xs`}
+                value={effectiveProviderFilter}
+                onChange={(event) => {
+                  setProviderFilter(event.target.value);
+                  setPage(0);
+                }}
+              >
+                <option value="">{labels.modelFilterAllProvidersLabel}</option>
+                {providersWithModels.map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {filtered.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{labels.modelsNoMatchesLabel}</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-xs text-muted-foreground">
+                      <th className="py-1 pr-2">{labels.modelProviderLabel}</th>
+                      <th className="py-1 pr-2">{labels.modelIdLabel}</th>
+                      <th className="py-1 pr-2">{labels.modelDisplayNameLabel}</th>
+                      <th className="py-1 pr-2">{labels.modelSourceLabel}</th>
+                      <th className="py-1 pr-2">{labels.modelAvailabilityLabel}</th>
+                      <th className="py-1" />
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {visible.map((model) => {
+                      const orgOwned = orgProviderIds.has(model.providerId);
+                      return (
+                        <tr key={model.id} className="border-b">
+                          <td className="py-1 pr-2">
+                            {providerNameFor(model.providerId, providers)}
+                          </td>
+                          <td className="py-1 pr-2 font-mono text-xs">{model.modelId}</td>
+                          <td className="py-1 pr-2">{model.displayName ?? ""}</td>
+                          <td className="py-1 pr-2">
+                            {labels.modelSourceLabels[model.source] ?? model.source}
+                          </td>
+                          <td className="py-1 pr-2">
+                            {model.available
+                              ? labels.modelAvailableLabel
+                              : labels.modelUnavailableLabel}
+                          </td>
+                          <td className="py-1 text-right">
+                            {orgOwned ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={catalog.pending}
+                                onClick={() =>
+                                  void catalog.submit({
+                                    action: "setLlmModelAvailability",
+                                    params: {
+                                      providerId: model.providerId,
+                                      modelId: model.modelId,
+                                      available: !model.available,
+                                    },
+                                  })
+                                }
+                              >
+                                {model.available
+                                  ? labels.modelDisableLabel
+                                  : labels.modelEnableLabel}
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">
+                                {labels.modelPlatformReadOnlyLabel}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <ModelPager labels={labels} page={safePage} pageCount={pageCount} onPage={setPage} />
+          </>
         )}
         {orgProviders.length > 0 ? (
           <form
@@ -1990,6 +2281,16 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
   const keySummary = useStateValue(STATE.keySummary) as LlmKeySummaryView | null | undefined;
   const keySummaryError = useStateValue(STATE.keySummaryError) as string | null | undefined;
   const loadingRefreshing = useStateValue(STATE.loading) as boolean | undefined;
+  const [tab, setTab] = useState<"providers" | "credentials" | "models" | "policy" | "usage">(
+    "providers",
+  );
+  const tabs = [
+    { id: "providers", label: labels.providersTitle },
+    { id: "credentials", label: labels.credentialsTitle },
+    { id: "models", label: labels.modelsTitle },
+    { id: "policy", label: labels.policyTitle },
+    { id: "usage", label: labels.usageTitle },
+  ] as const;
   const refresh = () => {
     // Re-issue the current usage filter so Refresh does not silently reset the page to org/all.
     void execute({
@@ -2048,57 +2349,106 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
                 {loadingRefreshing ? labels.refreshingLabel : labels.refreshLabel}
               </Button>
             </div>
-            <ProvidersSection
-              labels={labels}
-              providers={loaded.providers}
-              loadedAt={loaded.loadedAt}
+            <TabList
+              idPrefix="llm"
+              ariaLabel={labels.tabsAriaLabel}
+              tabs={tabs.map(({ id, label }) => ({ id, label }))}
+              active={tab}
+              onChange={(id) => {
+                const next = tabs.find((entry) => entry.id === id);
+                if (next) setTab(next.id);
+              }}
             />
-            <CredentialsSection
-              labels={labels}
-              providers={loaded.providers}
-              credentials={loaded.credentials}
-              models={loaded.models}
-              policy={loaded.policy}
-              keySummary={keySummary}
-              keySummaryError={keySummaryError}
-              loadedAt={loaded.loadedAt}
-            />
-            <ModelsSection
-              labels={labels}
-              providers={loaded.providers}
-              models={loaded.models}
-              loadedAt={loaded.loadedAt}
-            />
-            <PolicySection
-              labels={labels}
-              policy={loaded.policy}
-              providers={loaded.providers}
-              credentials={loaded.credentials}
-              models={loaded.models}
-              canManagePolicy={canManagePolicy}
-              loadedAt={loaded.loadedAt}
-            />
-            <MemberPolicySection
-              labels={labels}
-              members={loaded.members}
-              membersError={loaded.membersError}
-              membersTruncated={loaded.membersTruncated}
-              canManagePolicy={canManagePolicy}
-              providers={loaded.providers}
-              credentials={loaded.credentials}
-              models={loaded.models}
-            />
-            <EffectiveSection
-              labels={labels}
-              effective={loaded.effective}
-              providers={loaded.providers}
-            />
-            <UsageSection
-              labels={labels}
-              usage={usage}
-              credentials={loaded.credentials}
-              providers={loaded.providers}
-            />
+            <div
+              role="tabpanel"
+              id="llm-panel-providers"
+              aria-labelledby="llm-tab-providers"
+              hidden={tab !== "providers"}
+            >
+              <ProvidersSection
+                labels={labels}
+                providers={loaded.providers}
+                credentials={loaded.credentials}
+                effective={loaded.effective}
+                loadedAt={loaded.loadedAt}
+              />
+            </div>
+            <div
+              role="tabpanel"
+              id="llm-panel-credentials"
+              aria-labelledby="llm-tab-credentials"
+              hidden={tab !== "credentials"}
+            >
+              <CredentialsSection
+                labels={labels}
+                providers={loaded.providers}
+                credentials={loaded.credentials}
+                models={loaded.models}
+                policy={loaded.policy}
+                keySummary={keySummary}
+                keySummaryError={keySummaryError}
+                loadedAt={loaded.loadedAt}
+              />
+            </div>
+            <div
+              role="tabpanel"
+              id="llm-panel-models"
+              aria-labelledby="llm-tab-models"
+              hidden={tab !== "models"}
+            >
+              <ModelsSection
+                labels={labels}
+                providers={loaded.providers}
+                models={loaded.models}
+                loadedAt={loaded.loadedAt}
+              />
+            </div>
+            <div
+              role="tabpanel"
+              id="llm-panel-policy"
+              aria-labelledby="llm-tab-policy"
+              hidden={tab !== "policy"}
+            >
+              <div className="space-y-6">
+                <PolicySection
+                  labels={labels}
+                  policy={loaded.policy}
+                  providers={loaded.providers}
+                  credentials={loaded.credentials}
+                  models={loaded.models}
+                  canManagePolicy={canManagePolicy}
+                  loadedAt={loaded.loadedAt}
+                />
+                <MemberPolicySection
+                  labels={labels}
+                  members={loaded.members}
+                  membersError={loaded.membersError}
+                  membersTruncated={loaded.membersTruncated}
+                  canManagePolicy={canManagePolicy}
+                  providers={loaded.providers}
+                  credentials={loaded.credentials}
+                  models={loaded.models}
+                />
+                <EffectiveSection
+                  labels={labels}
+                  effective={loaded.effective}
+                  providers={loaded.providers}
+                />
+              </div>
+            </div>
+            <div
+              role="tabpanel"
+              id="llm-panel-usage"
+              aria-labelledby="llm-tab-usage"
+              hidden={tab !== "usage"}
+            >
+              <UsageSection
+                labels={labels}
+                usage={usage}
+                credentials={loaded.credentials}
+                providers={loaded.providers}
+              />
+            </div>
           </>
         ) : null}
       </CardContent>
@@ -2107,7 +2457,7 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
 }
 
 export function LlmSettingsAdmin(props: ComponentCtx<LlmSettingsAdminLabels>) {
-  const write = useAdminRouteState("integrations");
+  const write = useAdminRouteState("ai");
   return (
     <AdminWriteScope state={write.state} onRetry={write.retry}>
       <LlmSettingsAdminBody {...props} />

@@ -65,7 +65,7 @@ const MANAGE_PLATFORM_LANGUAGE: PermissionRule = {
  * Admin catalog components → the capability a session needs to receive them in a spec.
  *
  * Every entry of `adminComponentSchemas` must appear here (enforced by the catalog completeness test). Structural
- * components (`AdminShell`, `AdminCollapsibleSection`) and self-service surfaces (`AccountSecurityForm`) are classified
+ * components (`AdminShell`, the tab containers/gates) and self-service surfaces (`AccountSecurityForm`) are classified
  * as public because they carry no cross-tenant data of their own — their data calls are still guarded server-side.
  */
 export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
@@ -73,7 +73,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   AdminShell: {},
   AccessAdmin: {},
   AccessTab: {},
-  AdminCollapsibleSection: {},
+  IntegrationsTabs: {},
+  AdminTab: {},
   AccountSecurityForm: {},
   /** The personal account page container: it carries no data of its own; the shell renders its chrome. */
   AccountPage: {},
@@ -196,6 +197,8 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   auth: { all: [PERMISSIONS.AUTH_MANAGE] },
   login: { all: [PERMISSIONS.AUTH_MANAGE] },
   integrations: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  /** Tenant AI settings surface (`/admin/settings/ai`); same capability as the former AI section in Integrations. */
+  ai: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   access: MANAGE_SCOPE_OR_AUTH,
   users: MANAGE_SCOPE_OR_AUTH,
   scope: MANAGE_SCOPE_OR_AUTH,
@@ -320,6 +323,7 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   enableLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   revokeLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   testLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  previewLlmProviderModels: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   refreshLlmCredentialModels: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   addLlmModel: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   setLlmModelAvailability: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },

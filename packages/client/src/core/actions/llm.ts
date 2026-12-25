@@ -24,6 +24,7 @@ import {
   fetchLlmOrgPolicy,
   fetchLlmProviders,
   fetchLlmUsage,
+  previewLlmProviderModels,
   refreshLlmCredentialModels,
   rotateLlmCredential,
   saveLlmMemberPolicy,
@@ -39,7 +40,7 @@ import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 /**
- * Tenant AI & LLM console actions (`/admin/settings/integrations`).
+ * Tenant AI & LLM console actions (`/admin/settings/ai`).
  *
  * Components never fetch: every request is an action here, written to `$state` under
  * `ADMIN_STATE.integrations.llm`. Successes are stored as a structured `notice` (the component maps
@@ -113,6 +114,14 @@ export type LlmTestResultView = {
   latencyMs: number | null;
   modelCount: number;
   error: string | null;
+  loadedAt: number;
+};
+
+/** Read-only provider+key model discovery for the Add API key form (never stores the key). */
+export type LlmModelPreviewView = {
+  providerId: string;
+  models: Array<{ modelId: string; displayName: string | null }>;
+  latencyMs: number;
   loadedAt: number;
 };
 
@@ -412,8 +421,27 @@ export const llmActions = guardedActions({
 
   createLlmCredential: (async (params, setState) => {
     const input = asRecord(params);
+    const providerId = String(input.providerId ?? "").trim();
+    // Models the form fetched from this organization-owned provider that are not yet catalogue
+    // rows. Add them before the credential: the credential's allowlist/default must reference
+    // catalogue models, and a failed model add must leave no active, unrestricted key behind.
+    const imports = Array.isArray(input.importModels) ? input.importModels : [];
+    for (const raw of imports) {
+      const model = asRecord(raw);
+      const modelId = String(model.modelId ?? "").trim();
+      if (!modelId) continue;
+      const displayName =
+        typeof model.displayName === "string" && model.displayName.trim()
+          ? model.displayName.trim()
+          : undefined;
+      await addLlmModel({
+        providerId,
+        modelId,
+        ...(displayName ? { displayName } : {}),
+      });
+    }
     const body = {
-      providerId: String(input.providerId ?? ""),
+      providerId,
       label: String(input.label ?? "").trim(),
       apiKey: String(input.apiKey ?? "").trim(),
       ...(input.modelAllowlist !== undefined ? { modelAllowlist: input.modelAllowlist } : {}),
@@ -500,6 +528,18 @@ export const llmActions = guardedActions({
         loadedAt: Date.now(),
       } satisfies LlmTestResultView);
     }
+  }) satisfies CatalogActionHandler,
+
+  previewLlmProviderModels: (async (params, setState) => {
+    const input = asRecord(params);
+    const providerId = String(input.providerId ?? "");
+    const result = await previewLlmProviderModels(providerId, String(input.apiKey ?? ""));
+    setState(STATE.modelPreview, {
+      providerId,
+      models: result.models,
+      latencyMs: result.latencyMs,
+      loadedAt: Date.now(),
+    } satisfies LlmModelPreviewView);
   }) satisfies CatalogActionHandler,
 
   refreshLlmCredentialModels: (async (params, setState) => {

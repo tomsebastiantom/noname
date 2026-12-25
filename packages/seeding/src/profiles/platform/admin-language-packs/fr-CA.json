@@ -85,6 +85,10 @@
       "title": "Intégrations",
       "section": "Paramètres"
     },
+    "admin_route.ai": {
+      "title": "IA et LLM",
+      "section": "IA"
+    },
     "admin_route.users": {
       "title": "Accès",
       "section": "Paramètres"
@@ -95,23 +99,23 @@
     },
     "admin_route.agents": {
       "title": "Agents",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.agents.review": {
       "title": "Agents",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.agents.policy": {
       "title": "Agents",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.agents.create": {
       "title": "Créer avec l'IA",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.agents.run": {
       "title": "Exécution d'agent",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.audiences": {
       "title": "Audiences",
@@ -183,6 +187,21 @@
     }
   },
   "panels": {
+    "admin_panel.admin_integrations": {
+      "integrationsTabs": {
+        "title": "Intégrations",
+        "description": "Courriel et livraison, aperçu de la boîte de réception de la personne connectée, webhooks sortants et OAuth externe. Les fournisseurs d'IA, les clés, les modèles et les limites se trouvent dans IA.",
+        "tabsAriaLabel": "Sections d'intégrations",
+        "emailTabLabel": "Courriel et livraison",
+        "emailTabDescription": "Fournisseur de courriel transactionnel, journal des livraisons et nouvelles tentatives.",
+        "inboxTabLabel": "Boîte de réception dans l'application",
+        "inboxTabDescription": "Aperçu de la boîte de réception de la personne connectée (identique à Compte → Notifications).",
+        "webhooksTabLabel": "Webhooks",
+        "webhooksTabDescription": "Abonnements HTTPS sortants et journal des livraisons.",
+        "oauthTabLabel": "OAuth externe",
+        "oauthTabDescription": "Connexions tierces via Nango (si activé sur le serveur)."
+      }
+    },
     "admin_panel.admin_home": {
       "home": {
         "title": "Tableau de bord",

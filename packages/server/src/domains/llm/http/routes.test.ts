@@ -189,7 +189,7 @@ describe("org LLM routes — authorization", () => {
     // exercised separately below with its default `scope=own`.
     const allowedToEditor = new Set(["composerEligibility"]);
     const calls = orgTableCalls();
-    expect(calls).toHaveLength(23);
+    expect(calls).toHaveLength(24);
     for (const call of calls) {
       const res = await h.app.request(call.path, {
         method: call.method,
@@ -831,6 +831,77 @@ describe("org LLM routes — credentials", () => {
     expect(raw).not.toContain(PRIVATE_CAPABILITY_MARKER);
     expect(raw).not.toContain("privateProxy");
     expect(raw).not.toContain(PRIVATE_CREATOR);
+    expect(scripted.calls[0]?.url).toBe(`${PRIVATE_PLATFORM_URL}/models`);
+  });
+
+  it("previews provider models with a draft key without storing the key or any model rows", async () => {
+    const scripted = scriptedModelFetch(["org-m", "org-new"]);
+    const h = createOrgHarness({ fetch: scripted.fetch });
+    const beforeModels = h.storage.state.models.size;
+
+    const res = await h.app.request(url("/providers/prov-org/models:preview"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ apiKey: DRAFT_SECRET }),
+    });
+    expect(res.status).toBe(200);
+    const raw = await res.text();
+    expect(JSON.parse(raw).data).toMatchObject({
+      ok: true,
+      providerId: "prov-org",
+      baseUrl: "https://org.example/v1",
+      models: [{ modelId: "org-m" }, { modelId: "org-new" }],
+    });
+    expect(raw).not.toContain(DRAFT_SECRET);
+    expect(scripted.calls[0]).toMatchObject({
+      url: "https://org.example/v1/models",
+      authorization: `Bearer ${DRAFT_SECRET}`,
+    });
+    expect(h.storage.state.models.size).toBe(beforeModels);
+    expect(h.storage.state.credentials.size).toBe(0);
+    expect(h.auditEvents.map((event) => event.action)).toEqual(["llm.provider.models_previewed"]);
+    expect(JSON.stringify(h.auditEvents)).not.toContain(DRAFT_SECRET);
+
+    // The draft key is required: no body is a typed validation failure, not a stored-key fallback.
+    const missing = await h.app.request(url("/providers/prov-org/models:preview"), {
+      method: "POST",
+    });
+    expect(missing.status).toBe(400);
+    const invalid = await h.app.request(url("/providers/prov-org/models:preview"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ apiKey: "short" }),
+    });
+    expect(invalid.status).toBe(400);
+    const foreign = await h.app.request(url("/providers/prov-org-two/models:preview"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ apiKey: DRAFT_SECRET }),
+    });
+    expect(foreign.status).toBe(404);
+    expect((await readJson(foreign)).code).toBe("LLM_PROVIDER_NOT_FOUND");
+    expect(scripted.calls).toHaveLength(1);
+    expect(h.auditEvents).toHaveLength(1);
+  });
+
+  it("redacts a platform provider's base URL from the preview result", async () => {
+    const scripted = scriptedModelFetch(["gpt-a"]);
+    const h = privatePlatformHarness({ fetch: scripted.fetch });
+    const res = await h.app.request(url("/providers/prov-platform/models:preview"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ apiKey: DRAFT_SECRET }),
+    });
+    expect(res.status).toBe(200);
+    const raw = await res.text();
+    expect(JSON.parse(raw).data).toMatchObject({
+      ok: true,
+      providerId: "prov-platform",
+      baseUrl: null,
+      models: [{ modelId: "gpt-a", displayName: null }],
+    });
+    expect(raw).not.toContain(PRIVATE_PLATFORM_URL);
+    expect(raw).not.toContain(DRAFT_SECRET);
     expect(scripted.calls[0]?.url).toBe(`${PRIVATE_PLATFORM_URL}/models`);
   });
 

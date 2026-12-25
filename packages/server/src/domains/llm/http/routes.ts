@@ -17,6 +17,7 @@ import {
   llmOrgUsageQuerySchema,
   llmPolicyScopeQuerySchema,
   llmProviderCreateInputSchema,
+  llmProviderModelPreviewInputSchema,
   llmProviderUpdateInputSchema,
 } from "@noname/contracts";
 import { type Context, Hono } from "hono";
@@ -430,6 +431,42 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
     return ok(
       c,
       parseWire(llmOrgRouteTable.testCredential.response, projected, "llm credential test"),
+    );
+  });
+
+  routes.post(`${ORG_PREFIX}/providers/:providerId/models:preview`, async (c) => {
+    const target = await routeOrg(c);
+    if (target instanceof Response) return target;
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
+    if (auth instanceof Response) return auth;
+    const body = parseBody(
+      llmProviderModelPreviewInputSchema.safeParse(await readOptionalJson(c)),
+      "llm provider model preview",
+    );
+    const providerId = c.req.param("providerId");
+    const result = await service.previewProviderModels({
+      orgId: target.orgId,
+      providerId,
+      body,
+    });
+    // The service already projects a platform provider's base URL to null for an org caller; no
+    // credential or model row is written by a preview.
+    await writeLlmAudit(audit, {
+      orgId: target.orgId,
+      action: "llm.provider.models_previewed",
+      actorType: "user",
+      actorId: auth.userId,
+      subjectType: "llm.provider",
+      subjectId: providerId,
+      metadata: { providerId, modelCount: result.models.length },
+    });
+    return ok(
+      c,
+      parseWire(
+        llmOrgRouteTable.previewProviderModels.response,
+        result,
+        "llm provider model preview",
+      ),
     );
   });
 

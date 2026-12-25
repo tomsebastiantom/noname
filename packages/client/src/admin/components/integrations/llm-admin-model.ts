@@ -118,8 +118,39 @@ export function sameModelRef(
   return left.providerId === right.providerId && left.modelId === right.modelId;
 }
 
-export function modelLabel(model: LlmModelDto, fallback: string): string {
+export function modelLabel(
+  model: Pick<LlmModelDto, "modelId" | "displayName">,
+  fallback: string,
+): string {
   return model.displayName || model.modelId || fallback;
+}
+
+/** The fields the model pickers and default selects actually read from a catalogue row. */
+export type ModelChoice = Pick<LlmModelDto, "providerId" | "modelId" | "displayName">;
+
+/**
+ * Provider-scoped choices for the Add API key form: the provider's live catalogue plus the models a
+ * draft key just reported. A provider can rename a model or return a model the catalogue has not
+ * fetched yet; the picker must show what the key can actually use, not only the catalogue's stale
+ * rows. Catalogue rows win on a model-id collision (they carry the stored display name).
+ */
+export function providerModelChoices(
+  providerId: string,
+  catalogue: ReadonlyArray<LlmModelDto>,
+  fetched: ReadonlyArray<{ modelId: string; displayName: string | null }>,
+): ModelChoice[] {
+  const seen = new Set(catalogue.map((model) => model.modelId));
+  const rows: ModelChoice[] = catalogue.map((model) => ({
+    providerId: model.providerId,
+    modelId: model.modelId,
+    displayName: model.displayName,
+  }));
+  for (const model of fetched) {
+    if (seen.has(model.modelId)) continue;
+    seen.add(model.modelId);
+    rows.push({ providerId, modelId: model.modelId, displayName: model.displayName });
+  }
+  return rows;
 }
 
 export type CredentialRemaining =
