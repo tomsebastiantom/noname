@@ -1,6 +1,6 @@
 # agent-slug-display — agent slug scoping and tenant-local display
 
-**Status:** committed, merged to `main` and pushed as `df3f43bd`; scoped gates green.
+**Status:** committed, merged to `main` and pushed as `df3f43bd`; scoped gates green; **live verified 2026-12-25**.
 **Owner:** lead · **Scope:** one change set in `packages/server`, `packages/contracts`, `packages/client`.
 
 ## What this lane did
@@ -57,6 +57,25 @@ the display identity and the server defaulted labels to that full key.
 
 ## Resume
 
-Next action: live-check the agents panel plus a bare-slug registration after the running dev stack picks up
-`df3f43bd` (restart with `pnpm dev:stack` if it does not). The sidebar browser guest connection errored during this
-round, so the live walk is still owed.
+Nothing pending in this lane. The dev stack is running locally from `main`; details and evidence are in
+`docs/2026-12-25/evidence/agent-slug-live-walk.txt`.
+
+## Live verification — 2026-12-25
+
+- **Infra:** `pnpm infra wait` was blocked by six old failed `s3-mirror` CronJob pods (`Error`, 35 h / 11 h); all
+  12 service probes were reachable per `pnpm infra status`, so the local stack was started directly with
+  `pnpm dev:stack` (took over an old pid, ready in 46.3 s). The failed backup pods were not deleted.
+- **Surface:** signed in as `admin@zitadel.localhost` at
+  `http://yogastore.localhost:5173/admin/settings/agents`. The registry started empty.
+- **Registration from the card (bare slug):** filled `live-verify-agent`, label `Live Verify Agent`, type
+  `site_builder`, clicked **Register agent** -> success banner **Agent registered.**
+- **Table/picker:** row shows `Slug = live-verify-agent`, `Name = Live Verify Agent`, `Agent type = site_builder`,
+  owner `ZITADEL Admin` (`admin@zitadel.localhost`); picker shows `Live Verify Agent (live-verify-agent)`. No
+  `404294781938761764:` prefix is rendered.
+- **Stored identity:** `GET /api/agents/registry` returned
+  `{"slug":"404294781938761764:live-verify-agent","label":"Live Verify Agent","agentType":"site_builder"}` —
+  the server canonicalized the bare UI input with the authenticated org.
+- **Delete:** confirm text was `Delete agent Live Verify Agent? This revokes all folder access.`; after confirming,
+  the row disappeared (`No agents yet...`) and the API list returned `[]`.
+- **Evidence note:** a PNG capture was refused because the DSH window was covered ("does not paint"); the URL,
+  snapshot text and API payload are recorded in `docs/2026-12-25/evidence/agent-slug-live-walk.txt`.

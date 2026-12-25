@@ -1,0 +1,32 @@
+Agent slug scoping/display — live walk, 2026-12-25
+
+Source: main @ df3f43bd (+ ledger commits), local dev stack started with `pnpm dev:stack`
+URL: http://yogastore.localhost:5173/admin/settings/agents
+User: admin@zitadel.localhost
+
+1. Registry initial state: empty ("No agents yet — register one above.").
+
+2. Registration from the card:
+   slug = live-verify-agent
+   display name = Live Verify Agent
+   agent type = site_builder
+   Result: "Agent registered."
+
+3. Table after registration:
+   Slug          = live-verify-agent
+   Name          = Live Verify Agent
+   Agent type    = site_builder
+   Owner         = ZITADEL Admin / admin@zitadel.localhost
+   Picker        = Live Verify Agent (live-verify-agent)
+   No `404294781938761764:` prefix rendered.
+
+4. Stored identity from the authenticated page:
+   GET /api/agents/registry?limit=20
+   -> [{"slug":"404294781938761764:live-verify-agent","label":"Live Verify Agent","agentType":"site_builder"}]
+
+5. Delete:
+   Dialog text = "Delete agent Live Verify Agent? This revokes all folder access."
+   After confirm: row gone, "No agents yet — register one above.", API list -> [].
+
+Environment note: `pnpm infra wait` stayed blocked on six old failed s3-mirror CronJob pods; `pnpm infra status`
+showed all 12 service probes reachable, so the stack was started directly.

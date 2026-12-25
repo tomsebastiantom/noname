@@ -52,3 +52,8 @@ covered behaviours: the server refuses a bare `probe`, and the registry table/la
 
 Scoped tests are green. A full-suite run hit two unrelated 15 s load timeouts in untouched suites; both files
 pass alone (6/6), and the changed areas were rerun after the final edit.
+
+**Live verification (2026-12-25):** registered `live-verify-agent` from the admin agents card with a bare slug,
+observed the table/picker show `live-verify-agent` / `Live Verify Agent` with no org prefix while the API stored
+`404294781938761764:live-verify-agent`, then deleted it and saw the human-label confirm prompt. Transcript:
+`docs/2026-12-25/evidence/agent-slug-live-walk.txt`.
