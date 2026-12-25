@@ -1083,7 +1083,50 @@ describe("tenant AI & LLM console", () => {
     expect(text).toContain("No key yet — add one on API keys");
   });
 
-  it("fetches models from a draft key, shows the fetched choice, then imports before applying the allowlist", async () => {
+  it("distinguishes an inactive key from no key on organization providers", async () => {
+    await renderTenant({
+      loaded: {
+        providers: [ORG_PROVIDER],
+        credentials: [orgCredential({ id: "cred-disabled", status: "disabled" })],
+      },
+    });
+    const text = container.textContent ?? "";
+    expect(text).toContain("Key attached but inactive");
+    expect(text).not.toContain("No key yet — add one on API keys");
+  });
+
+  it("does not offer unavailable catalogue rows in the Add API key picker", async () => {
+    await renderTenant({
+      loaded: {
+        models: [
+          ORG_MODEL,
+          {
+            ...ORG_MODEL,
+            id: "model-2",
+            modelId: "gpt-unavailable",
+            displayName: "GPT Unavailable",
+            available: false,
+          },
+        ],
+      },
+    });
+    await setSelectValue(
+      container.querySelector("#llm-credential-create-provider") as HTMLSelectElement,
+      "prov-org",
+    );
+    const restrict = container.querySelector("#llm-credential-create-restrict") as HTMLInputElement;
+    await act(async () => {
+      restrict.click();
+    });
+    await settle();
+    const rows = [...container.querySelectorAll("[data-model-picker] label")].map(
+      (label) => label.textContent ?? "",
+    );
+    expect(rows.some((text) => text.includes("GPT X"))).toBe(true);
+    expect(rows.some((text) => text.includes("GPT Unavailable"))).toBe(false);
+  });
+
+  it("fetches models from a draft key, then adds the missing model before creating the key with the allowlist", async () => {
     const calls = await renderTenant();
     await setSelectValue(
       container.querySelector("#llm-credential-create-provider") as HTMLSelectElement,
@@ -1129,6 +1172,14 @@ describe("tenant AI & LLM console", () => {
     });
     calls.length = 0;
     await click("Add API key");
+    const modelAddCall = calls.find(
+      (call) => call.method === "POST" && call.url.endsWith("/api/integrations/acme/llm/models"),
+    );
+    expect(modelAddCall?.body).toEqual({
+      providerId: "prov-org",
+      modelId: "fetched-one",
+      displayName: "Fetched One",
+    });
     const createCall = calls.find(
       (call) =>
         call.method === "POST" && call.url.endsWith("/api/integrations/acme/llm/credentials"),
@@ -1137,22 +1188,25 @@ describe("tenant AI & LLM console", () => {
       providerId: "prov-org",
       label: "Fetched key",
       apiKey: "sk-draft-12345",
+      modelAllowlist: [{ providerId: "prov-org", modelId: "fetched-one" }],
     });
+    expect(calls.indexOf(modelAddCall as ApiCall)).toBeLessThan(
+      calls.indexOf(createCall as ApiCall),
+    );
     expect(
       calls.some(
         (call) =>
           call.method === "POST" &&
           call.url.endsWith("/api/integrations/acme/llm/credentials/cred-1/models:refresh"),
       ),
-    ).toBe(true);
-    const updateCall = calls.find(
-      (call) =>
-        call.method === "PATCH" &&
-        call.url.endsWith("/api/integrations/acme/llm/credentials/cred-1"),
-    );
-    expect(updateCall?.body).toEqual({
-      modelAllowlist: [{ providerId: "prov-org", modelId: "fetched-one" }],
-    });
+    ).toBe(false);
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "PATCH" &&
+          call.url.endsWith("/api/integrations/acme/llm/credentials/cred-1"),
+      ),
+    ).toBe(false);
     await waitFor(() => container.textContent?.includes("API key added.") ?? false);
   });
 
@@ -1204,8 +1258,20 @@ describe("tenant AI & LLM console", () => {
       modelId: `long-${String(index).padStart(2, "0")}`,
       displayName: `Long ${index}`,
     }));
-    await renderTenant({ loaded: { models: many, providers: [ORG_PROVIDER] } });
-    const panel = container.querySelector("#llm-tabpanel-models") as HTMLElement;
+    const platformModels = Array.from({ length: 5 }, (_, index) => ({
+      ...ORG_MODEL,
+      id: `plat-model-${index}`,
+      providerId: "prov-plat",
+      modelId: `plat-${index}`,
+      displayName: `Plat ${index}`,
+    }));
+    await renderTenant({
+      loaded: {
+        models: [...many, ...platformModels],
+        providers: [ORG_PROVIDER, TENANT_PLATFORM_PROVIDER],
+      },
+    });
+    const panel = container.querySelector("#llm-panel-models") as HTMLElement;
     expect(panel.querySelectorAll("tbody tr")).toHaveLength(25);
     expect(panel.textContent).toContain("Page 1 of 2");
     const next = [...panel.querySelectorAll("button")].find(
@@ -1215,8 +1281,17 @@ describe("tenant AI & LLM console", () => {
       next?.click();
     });
     await settle();
-    expect(panel.querySelectorAll("tbody tr")).toHaveLength(5);
+    expect(panel.querySelectorAll("tbody tr")).toHaveLength(10);
     expect(panel.textContent).toContain("Page 2 of 2");
+    const providerFilter = panel.querySelector(
+      'select[aria-label="Provider"]',
+    ) as HTMLSelectElement;
+    expect(providerFilter).not.toBeNull();
+    await setSelectValue(providerFilter, "prov-plat");
+    expect(panel.querySelectorAll("tbody tr")).toHaveLength(5);
+    expect(panel.textContent).toContain("plat-0");
+    expect(panel.textContent).not.toContain("Page 1 of 2");
+    await setSelectValue(providerFilter, "");
     const search = panel.querySelector(
       'input[aria-label="Search models or providers"]',
     ) as HTMLInputElement;

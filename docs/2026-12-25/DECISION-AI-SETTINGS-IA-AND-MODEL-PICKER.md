@@ -55,37 +55,61 @@ LibreChat, Langfuse, Portkey, Vercel AI Gateway, OpenRouter, Ollama; primary doc
 
 **Information architecture.** Add a top-level **AI** sidebar section with two entries: **AI & LLM**
 (`/admin/settings/ai`, new panel `admin_ai`) and **Agents** (`/admin/settings/agents`, moved from Settings). The
-existing Integrations panel keeps only Email & delivery, In-app inbox, Webhooks and External OAuth. A generic
-`AdminTabs`/`AdminTab` pair gives Integrations a titled tab strip (the title also fixes page chrome) and lazily
-hides inactive groups without losing their state. The AI console uses five tabs — Providers, API keys, Models,
-Policy (org + member + effective), Usage — so the page answers one question at a time and every resource is
-addressable by URL through the new route/nav item. Agents remains its own page (with its existing deep-link
-children). Platform LLM stays under Platform.
+existing Integrations panel keeps only Email & delivery, In-app inbox, Webhooks and External OAuth.
+`IntegrationsTabs` + `AdminTab` give Integrations a titled tab strip (the title also fixes page chrome) and hide
+inactive groups without losing their state. The tab labels/descriptions are flat string props, so the admin
+language-pack vocabulary can translate them; the strip and the AI console share one keyboard-complete `TabList`
+(roving tabindex, ArrowLeft/Right, Home/End). The AI console uses five tabs — Providers, API keys, Models, Policy
+(org + member + effective), Usage — so the page answers one question at a time and every resource is addressable
+by URL through the new route/nav item. Agents remains its own page (with its existing deep-link children).
+Platform LLM stays under Platform.
 
 **Provider cards.** Split the provider list into **Platform providers** and **Organization providers**. Platform
-cards say exactly one of "Platform default route", "Platform-funded models available" or "No platform-funded
-models"; an active organization key adds "Your key attached". Organization cards show the endpoint and either
-"Your key attached" or "No key yet — add one on API keys". This removes the ambiguity where the provider that
-carries the platform default looked identical to a provider with no platform key.
+cards show their role: "Platform default route" when they carry it, plus "Platform-funded models available" or
+"No platform-funded models" (a default provider may carry both). An active organization key adds "Your key
+attached", an inactive one "Key attached but inactive". Organization cards show the endpoint and one of "Your key
+attached", "Key attached but inactive" or "No key yet — add one on API keys". This removes the ambiguity where the
+provider that carries the platform default looked identical to a provider with no platform key.
 
 **Model chooser.** Replace the unbounded `ModelPicker` with a searchable, paged multi-select (20 per page,
 First/Previous/Page N of Y/Next/Last, selected count preserved across pages and search, stored refs not in the
-catalogue stay selected). Use the same controls for the Models table (search + provider filter + 25 per page) and
-the policy/member allowlists. No selection is silently dropped by paging or search.
+catalogue stay selected). Use the same controls for the tenant Models table (search + provider filter + 25 per
+page) and the policy/member allowlists. No selection is silently dropped by paging or search. The platform
+console's Models table stays a recorded follow-up (operator-only); its shared picker still gains search/paging.
 
 **Fetch and choose before save.** Add one read-only org route
 `POST /api/integrations/:orgId/llm/providers/:providerId/models:preview` with body `{apiKey}` → the provider's
 model list. It never stores the key or the models and never substitutes an env/mock fallback. The Add API key form
-shows a **Fetch models** button; the fetched models populate the same searchable checkbox picker used for the
-allowlist. When the form fetched models, saving an organization-owned provider key refreshes its catalogue (the existing
-`models:refresh` write path) and then applies the chosen allowlist/default model; a platform-owned provider's
-catalogue remains platform-owned and only catalogue models can be enabled (the form says so). This mirrors Open
-WebUI's Verify Connection + Model IDs and LibreChat's fetch-with-manual-fallback without inventing a second model
-store. Manual model IDs remain available on the Models tab.
+shows a **Fetch models** button; after ticking "Restrict this key to selected models", the fetched models populate
+the same searchable checkbox picker used for the allowlist. Selected models that are not already available in an
+organization-owned provider's catalogue are added to that catalogue as rows **before** the credential is created;
+the credential is then created in one call with its allowlist/default. A failed add leaves no active key behind and
+the form keeps its error; there is no post-create refresh/PATCH window. A platform-owned provider's catalogue
+remains platform-owned and only its available catalogue models can be enabled (the form says so). Unavailable
+catalogue rows are not offered. The key card's existing Refresh models action still imports the full provider
+catalogue when wanted. This mirrors Open WebUI's Verify Connection + Model IDs and LibreChat's
+fetch-with-manual-fallback without inventing a second model store. Manual model IDs remain available on the Models
+tab.
 
 **Kept, not changed.** LLM persistence, policy resolution, credential ownership, Vault handling, cap enforcement
 and the platform console's API remain untouched. The platform console shares the upgraded picker but not the
-tenant preview route; its existing Test + Refresh models actions still fetch through a stored credential.
+tenant preview route or the Models-table search/paging; its existing Test + Refresh models actions still fetch
+through a stored credential.
+
+## Existing databases (upgrade step)
+
+`seed:admin-registry` is deliberately non-destructive: it creates the new `admin_ai` panel and `ai` route, but it
+does not rewrite the already-published `admin_integrations` panel (old `sectionLlm` mega-page) or the published
+`agents*` routes still under Settings. On an existing database the old AI section therefore stays visible beside
+the new AI item until the operator either:
+
+1. **republishes `admin_integrations` from the new seed spec** (new `IntegrationsTabs` structure; old section
+   elements removed) and **updates/publishes the five `agents*` routes** to section `AI`/orders 180–184 (via
+   `/admin/platform/admin-routes` or the platform-admin service), or
+2. **resets the admin registry / dev DB** and runs the fresh seed. This is the release path used for the live walk.
+
+No schema migration is needed. This matches the L4/L93 seed-cutover precedent; a fresh walk does not prove the
+upgrade path by itself.
 
 ## Rejected alternatives
 
@@ -100,7 +124,8 @@ tenant preview route; its existing Test + Refresh models actions still fetch thr
 
 - Parent-failing tests for: provider grouping/status labels; search/pagination/selection persistence in the
   picker; Models table search/provider filter/page; preview route success + platform baseUrl projection + typed
-  bad body; auto-import + allowlist after an organization-provider key create; new admin route/nav and Agents move;
-  Integrations title/tabs; fr-CA route/section coverage.
+  bad body; adding a fetched model before creating the key, with the create body carrying the allowlist and a
+  failed model add leaving no credential; new admin route/nav and Agents move; Integrations title/tabs and
+  keyboard tab movement; fr-CA route/section and flat Integrations-tab coverage.
 - Full `pnpm verify`, `pnpm -r build`, `pnpm check:surface`; fresh reset + seed; live walk at 1440/375 for the new
   nav, Integrations tabs, AI tabs, provider badges, model search/paging, fetch-and-select, and Agents page.

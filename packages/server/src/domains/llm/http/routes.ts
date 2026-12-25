@@ -445,17 +445,12 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
     );
     const providerId = c.req.param("providerId");
     const result = await service.previewProviderModels({
-      scope: "org",
       orgId: target.orgId,
       providerId,
       body,
     });
-    // A platform provider's base URL is a platform internal: the tenant sees the model list and
-    // latency, never the endpoint. No credential or model row is written by a preview.
-    const providers = await service.listProviders({ scope: "org", orgId: target.orgId });
-    const provider = providers.find((entry) => entry.id === result.providerId);
-    const projected: LlmProviderTestResult =
-      provider?.scope === "platform" ? { ...result, baseUrl: null } : result;
+    // The service already projects a platform provider's base URL to null for an org caller; no
+    // credential or model row is written by a preview.
     await writeLlmAudit(audit, {
       orgId: target.orgId,
       action: "llm.provider.models_previewed",
@@ -463,13 +458,13 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
       actorId: auth.userId,
       subjectType: "llm.provider",
       subjectId: providerId,
-      metadata: { providerId, modelCount: projected.models.length },
+      metadata: { providerId, modelCount: result.models.length },
     });
     return ok(
       c,
       parseWire(
         llmOrgRouteTable.previewProviderModels.response,
-        projected,
+        result,
         "llm provider model preview",
       ),
     );

@@ -75,6 +75,7 @@ const WRITE_LLM_ACTIONS = [
   "enableLlmCredential",
   "revokeLlmCredential",
   "testLlmCredential",
+  "previewLlmProviderModels",
   "refreshLlmCredentialModels",
   "addLlmModel",
   "setLlmModelAvailability",
@@ -140,6 +141,11 @@ describe("LLM admin specs", () => {
     expect(failures).toEqual([]);
   });
 
+  it("refuses an Integrations tab gate whose id has no tab", () => {
+    const validation = validateCatalogElement({ type: "AdminTab", props: { tab: "typo" } });
+    expect(validation.ok).toBe(false);
+  });
+
   it("keeps the layout seed, catalog schema and component sources in exact label parity", () => {
     // Compile-time: the component label types are the schema's own output types (derived, not
     // hand-copied). Runtime: schema keys == seed keys, and every schema key is referenced by the
@@ -175,33 +181,31 @@ describe("LLM admin specs", () => {
 
     const ai = specElements(adminAiSpec).map((element) => element.type);
     expect(ai).toContain("LlmSettingsAdmin");
-    expect(ai).not.toContain("AdminCollapsibleSection");
     // The Integration panel keeps only email/comms, inbox, webhooks and OAuth; the AI console moved
     // out and Agents is its own AI-section route (seeded outside this spec).
     const integrations = specElements(adminIntegrationsSpec).map((element) => element.type);
-    expect(integrations).toContain("AdminTabs");
+    expect(integrations).toContain("IntegrationsTabs");
+    expect(integrations).not.toContain("AdminTabs");
     expect(integrations).not.toContain("LlmSettingsAdmin");
     expect(integrations).not.toContain("IntegrationsLlmForm");
     const tabs = specElements(adminIntegrationsSpec).find(
-      (element) => element.type === "AdminTabs",
+      (element) => element.type === "IntegrationsTabs",
     );
     // The first titled element owns the page chrome, so the Integrations header no longer says
-    // "AI & LLM" (the old first collapsible section's title).
+    // "AI & LLM" (the old first collapsible section's title). Tab copy is flat string props so the
+    // admin language-pack vocabulary can translate it.
     expect(tabs?.props?.title).toBe("Integrations");
+    expect(tabs?.props).toMatchObject({
+      emailTabLabel: "Email & delivery",
+      inboxTabLabel: "In-app inbox",
+      webhooksTabLabel: "Webhooks",
+      oauthTabLabel: "External OAuth",
+    });
     expect(
-      ((tabs?.props?.tabs as Array<{ id: string; label: string }>) ?? []).map((tab) => [
-        tab.id,
-        tab.label,
-      ]),
-    ).toEqual([
-      ["email", "Email & delivery"],
-      ["inbox", "In-app inbox"],
-      ["webhooks", "Webhooks"],
-      ["oauth", "External OAuth"],
-    ]);
-    expect(
-      specElements(adminIntegrationsSpec).filter((element) => element.type === "AdminTab"),
-    ).toHaveLength(4);
+      specElements(adminIntegrationsSpec)
+        .filter((element) => element.type === "AdminTab")
+        .map((element) => element.props?.tab),
+    ).toEqual(["email", "inbox", "webhooks", "oauth"]);
     const aiElement = specElements(adminAiSpec).find(
       (element) => element.type === "LlmSettingsAdmin",
     );
@@ -296,6 +300,9 @@ describe("LLM admin specs", () => {
     expect(matchesPermissionRule(ACTION_PERMISSIONS.createLlmCredential, integrationsOnly)).toBe(
       true,
     );
+    expect(ACTION_PERMISSIONS.previewLlmProviderModels).toEqual({
+      all: [PERMISSIONS.INTEGRATIONS_MANAGE],
+    });
   });
 
   it("gates the platform console on platform:llm_manage, platform-only by construction", () => {

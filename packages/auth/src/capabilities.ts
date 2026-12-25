@@ -65,7 +65,7 @@ const MANAGE_PLATFORM_LANGUAGE: PermissionRule = {
  * Admin catalog components → the capability a session needs to receive them in a spec.
  *
  * Every entry of `adminComponentSchemas` must appear here (enforced by the catalog completeness test). Structural
- * components (`AdminShell`, `AdminCollapsibleSection`) and self-service surfaces (`AccountSecurityForm`) are classified
+ * components (`AdminShell`, the tab containers/gates) and self-service surfaces (`AccountSecurityForm`) are classified
  * as public because they carry no cross-tenant data of their own — their data calls are still guarded server-side.
  */
 export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
@@ -73,9 +73,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   AdminShell: {},
   AccessAdmin: {},
   AccessTab: {},
-  AdminTabs: {},
+  IntegrationsTabs: {},
   AdminTab: {},
-  AdminCollapsibleSection: {},
   AccountSecurityForm: {},
   /** The personal account page container: it carries no data of its own; the shell renders its chrome. */
   AccountPage: {},

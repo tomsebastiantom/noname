@@ -32,8 +32,7 @@ import { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 import { SchedulesAdmin } from "./components/schedules/SchedulesAdmin";
 import { SiteDomainForm } from "./components/settings/SiteDomainForm";
 import { SiteLocalesForm } from "./components/settings/SiteLocalesForm";
-import { AdminCollapsibleSection } from "./components/shared/AdminCollapsibleSection";
-import { AdminTab, AdminTabs } from "./components/shared/AdminTabs";
+import { AdminTab, IntegrationsTabs } from "./components/shared/IntegrationsTabs";
 import { NoAccessPanel } from "./components/shared/NoAccessPanel";
 import { AdminHome } from "./components/shell/AdminHome";
 import { AdminShell } from "./components/shell/AdminShell";
@@ -76,8 +75,7 @@ export { PlatformTenantOnboarding } from "./components/platform/PlatformTenantOn
 export { SessionReplayAdmin } from "./components/replay/SessionReplayAdmin";
 export { SiteDomainForm } from "./components/settings/SiteDomainForm";
 export { SiteLocalesForm } from "./components/settings/SiteLocalesForm";
-export { AdminCollapsibleSection } from "./components/shared/AdminCollapsibleSection";
-export { AdminTab, AdminTabs } from "./components/shared/AdminTabs";
+export { AdminTab, IntegrationsTabs } from "./components/shared/IntegrationsTabs";
 export { AdminHome } from "./components/shell/AdminHome";
 export { AdminNav } from "./components/shell/AdminNav";
 export { AdminPageHeader } from "./components/shell/AdminPageHeader";
@@ -95,9 +93,8 @@ export const adminComponents = {
   AdminShell,
   AccessAdmin,
   AccessTab,
-  AdminTabs,
+  IntegrationsTabs,
   AdminTab,
-  AdminCollapsibleSection,
   NoAccessPanel,
   AuthSettingsForm,
   IntegrationsCommsForm,

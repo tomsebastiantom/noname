@@ -867,6 +867,20 @@ describe("org LLM routes — credentials", () => {
       method: "POST",
     });
     expect(missing.status).toBe(400);
+    const invalid = await h.app.request(url("/providers/prov-org/models:preview"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ apiKey: "short" }),
+    });
+    expect(invalid.status).toBe(400);
+    const foreign = await h.app.request(url("/providers/prov-org-two/models:preview"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ apiKey: DRAFT_SECRET }),
+    });
+    expect(foreign.status).toBe(404);
+    expect((await readJson(foreign)).code).toBe("LLM_PROVIDER_NOT_FOUND");
+    expect(scripted.calls).toHaveLength(1);
     expect(h.auditEvents).toHaveLength(1);
   });
 

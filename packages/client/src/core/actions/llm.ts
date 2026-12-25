@@ -421,46 +421,35 @@ export const llmActions = guardedActions({
 
   createLlmCredential: (async (params, setState) => {
     const input = asRecord(params);
-    const importModels = input.importModels === true;
+    const providerId = String(input.providerId ?? "").trim();
+    // Models the form fetched from this organization-owned provider that are not yet catalogue
+    // rows. Add them before the credential: the credential's allowlist/default must reference
+    // catalogue models, and a failed model add must leave no active, unrestricted key behind.
+    const imports = Array.isArray(input.importModels) ? input.importModels : [];
+    for (const raw of imports) {
+      const model = asRecord(raw);
+      const modelId = String(model.modelId ?? "").trim();
+      if (!modelId) continue;
+      const displayName =
+        typeof model.displayName === "string" && model.displayName.trim()
+          ? model.displayName.trim()
+          : undefined;
+      await addLlmModel({
+        providerId,
+        modelId,
+        ...(displayName ? { displayName } : {}),
+      });
+    }
     const body = {
-      providerId: String(input.providerId ?? ""),
+      providerId,
       label: String(input.label ?? "").trim(),
       apiKey: String(input.apiKey ?? "").trim(),
-      // A selected allowlist/default may name a model the provider only just reported; for an
-      // organization-owned provider the catalogue import (refresh below) must land before they are
-      // validated by the server. A platform provider's catalogue is platform-owned, so the body
-      // carries them directly against that catalogue.
-      ...(!importModels && input.modelAllowlist !== undefined
-        ? { modelAllowlist: input.modelAllowlist }
-        : {}),
-      ...(!importModels && input.defaultModel !== undefined
-        ? { defaultModel: input.defaultModel }
-        : {}),
+      ...(input.modelAllowlist !== undefined ? { modelAllowlist: input.modelAllowlist } : {}),
+      ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
       ...(input.limits !== undefined ? { limits: input.limits } : {}),
     } as LlmOrgCredentialCreateInput;
-    const created = await createLlmCredential(body);
-    if (!importModels) {
-      await refreshConsole(setState);
-      success(setState, { kind: "credentialCreated" });
-      return;
-    }
-    // Import the provider's catalogue through the stored key (the existing refresh write path), then
-    // apply the chosen subset. A refresh/update failure is surfaced, never swallowed; the console is
-    // reloaded first so the newly created key is visible for a retry.
-    let applyError: unknown = null;
-    try {
-      await refreshLlmCredentialModels(created.id);
-      const patch: Record<string, unknown> = {};
-      if (input.modelAllowlist !== undefined) patch.modelAllowlist = input.modelAllowlist;
-      if (input.defaultModel !== undefined) patch.defaultModel = input.defaultModel;
-      if (Object.keys(patch).length > 0) {
-        await updateLlmCredential(created.id, patch as never);
-      }
-    } catch (error) {
-      applyError = error;
-    }
+    await createLlmCredential(body);
     await refreshConsole(setState);
-    if (applyError) throw applyError;
     success(setState, { kind: "credentialCreated" });
   }) satisfies CatalogActionHandler,
 

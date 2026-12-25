@@ -883,12 +883,12 @@ export function createLlmService(deps: LlmServiceDeps) {
    * still re-validates the base URL so a preview cannot be steered at an internal address.
    */
   async function previewProviderModels(input: {
-    scope: LlmScope;
-    orgId: string | null;
+    orgId: string;
     providerId: string;
     body: LlmProviderModelPreviewInput;
   }): Promise<LlmProviderTestResult> {
-    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    // Tenant-only discovery; the platform console uses its stored-key test/refresh path.
+    const ref: ScopeRef = { scope: "org", orgId: input.orgId };
     const catalog = await loadCatalog(ref);
     const provider = requireProviderVisible(catalog, input.providerId, ref);
     const listing = await endpoint.listModels({
@@ -902,7 +902,9 @@ export function createLlmService(deps: LlmServiceDeps) {
       ok: true,
       providerId: provider.id,
       providerKind: provider.kind,
-      baseUrl: provider.baseUrl,
+      // An org-facing preview never exposes a platform provider's internal endpoint; the route
+      // therefore needs no second provider read.
+      baseUrl: provider.scope === "platform" ? null : provider.baseUrl,
       latencyMs: listing.latencyMs,
       models: listing.models.map((model) => ({
         modelId: model.modelId,

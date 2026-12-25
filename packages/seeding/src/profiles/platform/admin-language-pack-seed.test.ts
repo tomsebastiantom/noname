@@ -192,12 +192,19 @@ describe("shipped admin language packs", () => {
       "admin_routes",
       "admin_content",
       "admin_forms",
+      "admin_integrations",
     ]) {
       expect(
         panels[`admin_panel.${key}`],
         `panel ${key} is not translated by the pilot`,
       ).toBeDefined();
     }
+    // The Integrations tab strip is flat string copy (not a nested config array), so the pilot
+    // pack can translate its labels/descriptions like every other panel.
+    const integrationsTabs = panels["admin_panel.admin_integrations"]?.integrationsTabs ?? {};
+    expect(integrationsTabs.emailTabLabel).toBe("Courriel et livraison");
+    expect(integrationsTabs.webhooksTabLabel).toBe("Webhooks");
+    expect(String(integrationsTabs.oauthTabDescription)).toContain("Nango");
     // The onboarding route (L2) is translated and keeps the Platform section consistent.
     expect(pilot.routes?.["admin_route.platform.onboarding"]).toEqual({
       title: "Intégrer un locataire",

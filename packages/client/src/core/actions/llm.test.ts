@@ -450,40 +450,58 @@ describe("tenant AI & LLM actions", () => {
     });
   });
 
-  it("imports an organization provider's catalogue before applying the chosen allowlist and default", async () => {
+  it("adds fetched models to the organization catalogue before creating the key", async () => {
     const { state, setState } = harness();
+    mocks.addLlmModel.mockResolvedValueOnce({ id: "model-fetched-one" });
     mocks.createLlmCredential.mockResolvedValueOnce({ id: "cred-new" });
-    mocks.refreshLlmCredentialModels.mockResolvedValueOnce({
-      providerId: "prov-1",
-      credentialId: "cred-new",
-      models: [],
-      fetched: 2,
-      markedUnavailable: 0,
-    });
-    mocks.updateLlmCredential.mockResolvedValueOnce({ id: "cred-new" });
     await llmActions.createLlmCredential(
       {
         providerId: "prov-1",
         label: "New key",
         apiKey: "sk-draft-12345",
-        importModels: true,
+        importModels: [{ modelId: "fetched-one", displayName: "Fetched One" }],
         modelAllowlist: [{ providerId: "prov-1", modelId: "fetched-one" }],
         defaultModel: { providerId: "prov-1", modelId: "fetched-one" },
       },
       setState,
     );
-    // The allowlist/default are validated after the catalogue import, so the create body omits them.
+    expect(mocks.addLlmModel).toHaveBeenCalledWith({
+      providerId: "prov-1",
+      modelId: "fetched-one",
+      displayName: "Fetched One",
+    });
+    // The catalogue rows exist before the create body is validated, and every selected ref is sent
+    // in that one create call (no post-create refresh/PATCH window).
     expect(mocks.createLlmCredential).toHaveBeenCalledWith({
       providerId: "prov-1",
       label: "New key",
       apiKey: "sk-draft-12345",
-    });
-    expect(mocks.refreshLlmCredentialModels).toHaveBeenCalledWith("cred-new");
-    expect(mocks.updateLlmCredential).toHaveBeenCalledWith("cred-new", {
       modelAllowlist: [{ providerId: "prov-1", modelId: "fetched-one" }],
       defaultModel: { providerId: "prov-1", modelId: "fetched-one" },
     });
+    expect(mocks.refreshLlmCredentialModels).not.toHaveBeenCalled();
+    expect(mocks.updateLlmCredential).not.toHaveBeenCalled();
     expect(state[STATE.notice]).toEqual({ kind: "credentialCreated" });
+  });
+
+  it("leaves no credential behind when a fetched model cannot be added to the catalogue", async () => {
+    const { setState } = harness();
+    mocks.addLlmModel.mockRejectedValueOnce(
+      new ApiFailureError("not owned", "LLM_PROVIDER_NOT_FOUND", 404),
+    );
+    await expect(
+      llmActions.createLlmCredential(
+        {
+          providerId: "prov-1",
+          label: "New key",
+          apiKey: "sk-draft-12345",
+          importModels: [{ modelId: "fetched-one", displayName: "Fetched One" }],
+          modelAllowlist: [{ providerId: "prov-1", modelId: "fetched-one" }],
+        },
+        setState,
+      ),
+    ).rejects.toThrow("LLM_PROVIDER_NOT_FOUND: not owned");
+    expect(mocks.createLlmCredential).not.toHaveBeenCalled();
   });
 });
 

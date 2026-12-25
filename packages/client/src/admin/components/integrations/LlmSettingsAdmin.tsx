@@ -33,6 +33,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
+import { TabList } from "../shared/TabList";
 import {
   credentialRemainingFromSummary,
   EMPTY_LIMIT_INPUTS,
@@ -68,7 +69,7 @@ import {
 } from "./llm-admin-widgets";
 
 /**
- * Tenant `Admin → Settings → AI → AI & LLM` console (LLM RFC §6.4/§8/§10).
+ * Tenant `AI → AI & LLM` console (LLM RFC §6.4/§8/§10).
  *
  * Spec-driven: the component carries no copy and calls no API — every string is a flat label prop
  * from the layout seed (the label type is derived from the catalog schema) and every request goes
@@ -316,10 +317,13 @@ function ProvidersSection({
   loadedAt: number;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
-  // "Active" is the only key lifecycle that can currently serve a run; disabled/revoked keys do not
-  // make a provider look attached.
-  const keyedProviderIds = new Set(
-    credentials.filter((credential) => credential.status === "active").map((c) => c.providerId),
+  // "Active" is the only key lifecycle that can currently serve a run. Disabled/revoked keys still
+  // mean a key exists, so the card says "Key attached but inactive" instead of "No key yet".
+  const keyedProviderIds = new Set(credentials.map((credential) => credential.providerId));
+  const activeKeyedProviderIds = new Set(
+    credentials
+      .filter((credential) => credential.status === "active")
+      .map((credential) => credential.providerId),
   );
   const platformAllowedProviderIds = new Set([
     ...effective.platform.allowedModels.map((ref) => ref.providerId),
@@ -337,7 +341,7 @@ function ProvidersSection({
           ? 0
           : platformAvailable && platformAllowedProviderIds.has(provider.id)
             ? 1
-            : keyedProviderIds.has(provider.id)
+            : activeKeyedProviderIds.has(provider.id)
               ? 2
               : 3;
       return rank(left) - rank(right) || left.name.localeCompare(right.name);
@@ -345,7 +349,8 @@ function ProvidersSection({
   const orgProviders = providers
     .filter((provider) => provider.scope === "org")
     .sort((left, right) => {
-      const rank = (provider: LlmProviderDto) => (keyedProviderIds.has(provider.id) ? 0 : 1);
+      const rank = (provider: LlmProviderDto) =>
+        activeKeyedProviderIds.has(provider.id) ? 0 : keyedProviderIds.has(provider.id) ? 1 : 2;
       return rank(left) - rank(right) || left.name.localeCompare(right.name);
     });
   const renderProvider = (provider: LlmProviderDto) => (
@@ -381,9 +386,13 @@ function ProvidersSection({
                 )}
               </>
             ) : null}
-            {keyedProviderIds.has(provider.id) ? (
+            {activeKeyedProviderIds.has(provider.id) ? (
               <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs">
                 {labels.providerOwnKeyLabel}
+              </span>
+            ) : keyedProviderIds.has(provider.id) ? (
+              <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
+                {labels.providerInactiveKeyLabel}
               </span>
             ) : provider.scope === "org" ? (
               <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
@@ -492,6 +501,8 @@ function CredentialCreateForm({
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const selectedProvider = providers.find((provider) => provider.id === providerId) ?? null;
   const providerCatalogue = models.filter((model) => model.providerId === providerId);
+  const availableCatalogue = providerCatalogue.filter((model) => model.available);
+  const availableCatalogueIds = new Set(availableCatalogue.map((model) => model.modelId));
   const previewValid = Boolean(
     selectedProvider &&
       preview &&
@@ -500,15 +511,21 @@ function CredentialCreateForm({
       previewKey === apiKey.trim(),
   );
   const previewModels = previewValid && preview ? preview.models : [];
-  // A platform provider's catalogue belongs to the platform, so only catalogue rows can be allowed.
-  // An organization provider's catalogue is imported on save, so its fetched models are selectable too.
+  // A platform provider's catalogue belongs to the platform, so only its available catalogue rows
+  // can be allowed. An organization provider may also pick a model the draft key just reported;
+  // selected fetched models not in the catalogue are added before the credential is created.
   const selectableModels = selectedProvider
     ? selectedProvider.scope === "org"
-      ? providerModelChoices(providerId, providerCatalogue, previewModels)
-      : providerCatalogue
+      ? providerModelChoices(providerId, availableCatalogue, previewModels)
+      : availableCatalogue
     : [];
   const fetchModels = () => {
     if (!providerId || !isValidApiKey(apiKey)) return;
+    // Any earlier preview is now questionable: a failed re-fetch must not leave its old model list
+    // and selections active under the new attempt.
+    setPreviewKey(null);
+    setDefaultModelKey("");
+    setSelected([]);
     void catalog.submit({
       action: "previewLlmProviderModels",
       params: { providerId, apiKey: apiKey.trim() },
@@ -527,17 +544,46 @@ function CredentialCreateForm({
       return;
     }
     const defaultModel = defaultModelKey ? parseModelKey(defaultModelKey) : null;
-    // Only a fetched preview proves the provider's model endpoint works. An organization provider
-    // fetched here gets its catalogue through the existing refresh path before the selected
-    // allowlist/default is applied; a platform provider's catalogue is read-only.
-    const importModels = selectedProvider?.scope === "org" && previewValid;
+    const selectedRefs = restrict
+      ? selected.flatMap((key) => {
+          const ref = parseModelKey(key);
+          return ref ? [ref] : [];
+        })
+      : [];
+    const chosenRefs = [...selectedRefs, ...(defaultModel ? [defaultModel] : [])];
+    const previewById = new Map(previewModels.map((model) => [model.modelId, model]));
+    // Only a fetched preview proves the provider's model endpoint works, and only an
+    // organization-owned catalogue may gain rows. Add the chosen preview models that are not
+    // available catalogue rows before creating the credential, so its allowlist/default resolve
+    // and a failed add leaves no active key behind.
+    const importModels =
+      selectedProvider?.scope === "org" && previewValid
+        ? [
+            ...new Map(
+              chosenRefs
+                .filter(
+                  (ref) =>
+                    ref.providerId === providerId &&
+                    !availableCatalogueIds.has(ref.modelId) &&
+                    previewById.has(ref.modelId),
+                )
+                .map((ref) => [
+                  ref.modelId,
+                  {
+                    modelId: ref.modelId,
+                    displayName: previewById.get(ref.modelId)?.displayName ?? null,
+                  },
+                ]),
+            ).values(),
+          ]
+        : [];
     void catalog.submit({
       action: "createLlmCredential",
       params: {
         providerId,
         label: label.trim(),
         apiKey: apiKey.trim(),
-        ...(importModels ? { importModels: true } : {}),
+        ...(importModels.length > 0 ? { importModels } : {}),
         ...(defaultModel ? { defaultModel } : {}),
         ...(restrict ? { modelAllowlist: selected.map(parseModelKey).filter(Boolean) } : {}),
         ...(hasAnyCap(limits) ? { limits: parsed.value } : {}),
@@ -683,6 +729,7 @@ function CredentialCreateForm({
         <p className="text-xs text-muted-foreground">{labels.credentialAllowlistHelper}</p>
         {restrict ? (
           <ModelPicker
+            key={`credential-picker:${providerId}`}
             labels={labels}
             models={selectableModels}
             providers={providers}
@@ -1149,9 +1196,16 @@ function ModelsSection({
   const providersWithModels = providers.filter((provider) =>
     models.some((model) => model.providerId === provider.id),
   );
+  // If a reload removes the selected provider's last model, the old filter must not keep hiding
+  // the whole table behind a select that already displays "All providers".
+  const effectiveProviderFilter = providersWithModels.some(
+    (provider) => provider.id === providerFilter,
+  )
+    ? providerFilter
+    : "";
   const query = search.trim().toLowerCase();
   const filtered = models.filter((model) => {
-    if (providerFilter && model.providerId !== providerFilter) return false;
+    if (effectiveProviderFilter && model.providerId !== effectiveProviderFilter) return false;
     if (!query) return true;
     return [model.modelId, model.displayName ?? "", providerNameFor(model.providerId, providers)]
       .join(" ")
@@ -1208,7 +1262,7 @@ function ModelsSection({
               <select
                 aria-label={labels.modelProviderLabel}
                 className={`${SELECT_CLASS} max-w-xs`}
-                value={providerFilter}
+                value={effectiveProviderFilter}
                 onChange={(event) => {
                   setProviderFilter(event.target.value);
                   setPage(0);
@@ -2284,33 +2338,16 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
                 {loadingRefreshing ? labels.refreshingLabel : labels.refreshLabel}
               </Button>
             </div>
-            <div
-              role="tablist"
-              aria-label={labels.tabsAriaLabel}
-              className="-mb-px flex gap-1 overflow-x-auto border-b border-border"
-            >
-              {tabs.map((entry) => (
-                <button
-                  key={entry.id}
-                  type="button"
-                  role="tab"
-                  id={`llm-tab-${entry.id}`}
-                  aria-selected={tab === entry.id}
-                  aria-controls={`llm-tabpanel-${entry.id}`}
-                  onClick={() => setTab(entry.id)}
-                  className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${
-                    tab === entry.id
-                      ? "border-primary text-foreground"
-                      : "border-transparent text-muted-foreground hover:border-border hover:text-foreground"
-                  }`}
-                >
-                  {entry.label}
-                </button>
-              ))}
-            </div>
+            <TabList
+              idPrefix="llm"
+              ariaLabel={labels.tabsAriaLabel}
+              tabs={tabs.map(({ id, label }) => ({ id, label }))}
+              active={tab}
+              onChange={(id) => setTab(id as typeof tab)}
+            />
             <div
               role="tabpanel"
-              id="llm-tabpanel-providers"
+              id="llm-panel-providers"
               aria-labelledby="llm-tab-providers"
               hidden={tab !== "providers"}
             >
@@ -2324,7 +2361,7 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
             </div>
             <div
               role="tabpanel"
-              id="llm-tabpanel-credentials"
+              id="llm-panel-credentials"
               aria-labelledby="llm-tab-credentials"
               hidden={tab !== "credentials"}
             >
@@ -2341,7 +2378,7 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
             </div>
             <div
               role="tabpanel"
-              id="llm-tabpanel-models"
+              id="llm-panel-models"
               aria-labelledby="llm-tab-models"
               hidden={tab !== "models"}
             >
@@ -2354,7 +2391,7 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
             </div>
             <div
               role="tabpanel"
-              id="llm-tabpanel-policy"
+              id="llm-panel-policy"
               aria-labelledby="llm-tab-policy"
               hidden={tab !== "policy"}
             >
@@ -2387,7 +2424,7 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
             </div>
             <div
               role="tabpanel"
-              id="llm-tabpanel-usage"
+              id="llm-panel-usage"
               aria-labelledby="llm-tab-usage"
               hidden={tab !== "usage"}
             >

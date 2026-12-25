@@ -158,15 +158,6 @@ const agentRunStatusLabelProps = {
 
 /** Platform admin panels — settings, CMS, routing, team, flags, replay. */
 export const adminComponentSchemas = {
-  AdminCollapsibleSection: {
-    props: z.object({
-      title: z.string(),
-      description: z.string().nullable(),
-      defaultOpen: z.boolean().default(false),
-    }),
-    slots: ["default"],
-    description: "Collapsible admin settings category — first section open by default in seed",
-  },
   AdminShell: {
     props: z.object({
       ...adminShellLabels,
@@ -197,27 +188,28 @@ export const adminComponentSchemas = {
     slots: ["default"],
     description: "Structural tab gate: only the active Access tab's children mount",
   },
-  AdminTabs: {
+  IntegrationsTabs: {
     props: z.object({
       ...panelLabels,
       tabsAriaLabel: z.string(),
-      tabs: z
-        .array(
-          z.object({
-            id: z.string().min(1),
-            label: z.string().min(1),
-            description: z.string().nullable().optional(),
-          }),
-        )
-        .min(1),
+      emailTabLabel: z.string(),
+      emailTabDescription: z.string(),
+      inboxTabLabel: z.string(),
+      inboxTabDescription: z.string(),
+      webhooksTabLabel: z.string(),
+      webhooksTabDescription: z.string(),
+      oauthTabLabel: z.string(),
+      oauthTabDescription: z.string(),
     }),
     slots: ["default"],
-    description: "Titled local tab bar for a panel; the first titled element owns the page chrome",
+    description:
+      "Titled local tab bar for the Integrations groups; all labels/descriptions are flat string props",
   },
   AdminTab: {
-    props: z.object({ tab: z.string().min(1) }),
+    props: z.object({ tab: z.enum(["email", "inbox", "webhooks", "oauth"]) }),
     slots: ["default"],
-    description: "Structural tab gate: children show only while their AdminTabs tab is active",
+    description:
+      "Structural gate for one Integrations tab; the enum keeps tab ids and panels paired",
   },
   AuthSettingsForm: {
     props: z.object({
@@ -435,6 +427,7 @@ export const adminComponentSchemas = {
       providerPlatformFundedLabel: z.string(),
       providerNoPlatformFundingLabel: z.string(),
       providerOwnKeyLabel: z.string(),
+      providerInactiveKeyLabel: z.string(),
       providerNoKeyLabel: z.string(),
       credentialsTitle: z.string(),
       credentialsDescription: z.string(),

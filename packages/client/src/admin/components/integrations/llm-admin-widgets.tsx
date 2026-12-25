@@ -85,7 +85,7 @@ export type PageLabels = Pick<
 export const MODEL_PICKER_PAGE_SIZE = 20;
 export const MODEL_TABLE_PAGE_SIZE = 25;
 
-/** First / Previous / Page N of Y / Next / Last — the same pager shape the replay list uses. */
+/** First / Previous / Page N of Y / Next / Last pager for model pickers and the Models table. */
 export function ModelPager({
   labels,
   page,
@@ -278,11 +278,12 @@ export function ModelPicker({
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const known = new Set(models.map((model) => JSON.stringify([model.providerId, model.modelId])));
+  const selectedKeys = [...new Set(selected)];
   const rows: Array<{ key: string; model: ModelChoice }> = models.map((model) => ({
     key: JSON.stringify([model.providerId, model.modelId]),
     model,
   }));
-  for (const key of selected) {
+  for (const key of selectedKeys) {
     if (known.has(key)) continue;
     const ref = parseModelKey(key);
     rows.push({
@@ -327,7 +328,7 @@ export function ModelPicker({
         />
         <span className="text-xs text-muted-foreground">
           {fillTemplate(labels.modelSelectedCountTemplate, {
-            count: formatCount(selected.length),
+            count: formatCount(selectedKeys.length),
           })}
         </span>
       </div>

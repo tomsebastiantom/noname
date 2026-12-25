@@ -743,7 +743,7 @@ export const adminActionSchemas = {
     params: z.object({ audienceKey: z.string().min(1) }),
     description: "Load optional aggregate-only audience outcome metrics",
   },
-  // Tenant `AI & LLM` console (`/admin/settings/integrations`, LLM RFC §6.4/§8/§10).
+  // Tenant `AI & LLM` console (`/admin/settings/ai`, LLM RFC §6.4/§8/§10).
   // `clear` names top-level nullable fields that must be sent as explicit `null` (json-render maps a
   // top-level `null` action param to `undefined`, which JSON.stringify drops); nested `null`s inside
   // `patch` — limits dimensions, per-provider/scoped entries — pass through and clear as usual.
@@ -764,11 +764,20 @@ export const adminActionSchemas = {
     description: "Update an organization-owned LLM provider",
   },
   createLlmCredential: {
-    // `importModels` is a client-action orchestration flag only: the server wire body never carries
-    // it (the handler strips it); an organization provider's catalogue is imported through refresh.
-    params: llmOrgCredentialCreateInputSchema.extend({ importModels: z.boolean().optional() }),
+    // `importModels` is client-action orchestration only: the handler adds these fetched models to
+    // the org provider's catalogue first, then builds the strict server wire body without it.
+    params: llmOrgCredentialCreateInputSchema.extend({
+      importModels: z
+        .array(
+          z.object({
+            modelId: z.string().trim().min(1),
+            displayName: z.string().nullable().optional(),
+          }),
+        )
+        .optional(),
+    }),
     description:
-      "Create a BYOK API key; when importModels is set the provider's models are fetched and the chosen allowlist/default applied",
+      "Create a BYOK API key after adding any fetched model rows it references in the catalogue",
   },
   updateLlmCredential: {
     params: z.object({

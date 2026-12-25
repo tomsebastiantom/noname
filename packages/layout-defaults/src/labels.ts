@@ -804,6 +804,7 @@ export const llmSettingsLabels = {
   providerPlatformFundedLabel: "Platform-funded models available",
   providerNoPlatformFundingLabel: "No platform-funded models",
   providerOwnKeyLabel: "Your key attached",
+  providerInactiveKeyLabel: "Key attached but inactive",
   providerNoKeyLabel: "No key yet — add one on API keys",
   credentialsEmptyLabel: "No API keys yet. Add one below to bring your own key.",
   credentialCreateTitle: "Add API key (BYOK)",
@@ -839,9 +840,9 @@ export const llmSettingsLabels = {
   credentialFetchModelsLabel: "Fetch models",
   credentialFetchingModelsLabel: "Fetching models…",
   credentialModelPreviewHint:
-    "Fetch models to choose from the provider's list. Saving after a fetch imports the catalogue first, then applies your selection.",
+    'Tick "Restrict this key to selected models" to choose from the provider\'s list; selected models not already in the catalogue are added when you save.',
   credentialModelPreviewPlatformHint:
-    "Platform provider catalogues are managed by the platform. Fetching verifies the key and lists the provider's models; only models already in the platform catalogue can be selected.",
+    "Platform provider catalogues are managed by the platform. Fetching verifies the key and lists the provider's models; only models already available in the platform catalogue can be selected.",
   credentialRefreshModelsLabel: "Refresh models",
   credentialRefreshingLabel: "Refreshing…",
   credentialRevokeConfirmLabel:
