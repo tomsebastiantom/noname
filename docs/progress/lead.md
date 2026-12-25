@@ -668,3 +668,50 @@ Next action: none for Phase 1 — restart the stack with
 the fixed browser SDK. The Rancher Desktop/WSL host remains memory-tight (known E-01/E-02), so if the node goes
 NotReady again restart Rancher Desktop. The queued owner decisions in the earlier Resume (production env
 contract, hardcoded-copy ratchet, spec-authoring syntax) remain unchanged.
+
+---
+
+## 2026-12-23 — AI-native evaluation (read-only, owner request)
+
+Owner asked: evaluate whether Noname is AI-native from the ground up (docs + code, no infra, no test gate). Deliverable written to `docs/2026-12-23/AI-NATIVE-EVALUATION.md` (the folder already existed with only `EVALUATION-LOCALE-ROUTING.md`).
+
+Method: pinned HEAD = `0974e10f` (CI `51136859989` on `e4555fe4` = success). Two verification agents ran: one traced the AI-native vision across 20 documents 2026-05 → 2026-12; one verified the 12-19 build plan's claims against the tree by grep/file reads at HEAD (gateway.ts, native/, run-tree schema, traces ClickHouse migration, agent-eval domain, authority, MCP routes, rate-limit). Cross-checked both against the project's own gate records (`ACCEPTANCE-MATRIX.md` re-checked 12-21, three run-state close snapshots 12-21/12-22, `WALK-UNIFIED-ALL-LANES.md`). The two agree on every row.
+
+Verdict: **Yes on identity and process; yes, as of 2026-12-21/22, substantially on runtime architecture — with named gaps.** Key supports: "AI is Your Team Member" positioning since 2026-05-23 (`PRODUCT.md`); coordinator/lane/reviewer fleet under `AGENT-CONTROL-PLANE.md` + `AGENT-OPERATING-CONTRACT.md`; governed runtime merged and gated (Mastra removed, `git grep @mastra` = 0 hits; single invokeCapability seam; run-tree/budget envelopes mig 0018/0019; traces unified in ClickHouse, 36-span live tree; eval fixture 13/13 + live golden 2/2; approval authority + UI merged `fa1d7491`/`d5d29c1a`; MCP default-deny verified; legacy approvals dropped `ca7bdb6f`). Key gaps recorded, not hidden: AR-F1 fairness SLOs FAIL/unstable (advance p95 2,325 ms vs 25 ms, no scale claim); LLM provider/key/model governance RFC-only (no implementation, no spend attribution); autonomous mode deliberately nonexistent (11-07 migration doc); email notifications env-blocked; chain eval fixture-only; legacy executor remains for non-orchestrate task types; pre-existing `pnpm verify` blockers unchanged. Honest historical note: the Sept-14 authoritative roadmap contained zero agent work — the vision was demoted then re-promoted Nov–Dec and executed.
+
+The stale "nothing implemented" header in `AGENTIC-RUNTIME-BUILD-PLAN.md` (12-19) is superseded by the 12-21 close (`goalComplete: true`, final `c963e3d7`) — noted in the doc.
+
+Checks actually run this session: file reads + `Get-ChildItem` listings + git grep/log via the verification agent's report (all cited inline in the doc); no tests run, no infra touched, no source changed — read-only evaluation as scoped. Known unread ranged middles (declared in doc §8): `AGENT-CONTROL-PLANE.md` L61–189, build-plan L493–548.
+
+## Resume
+
+Evaluation is complete and delivered; no pending work from this request. Next action: none for this task — the owner may review `docs/2026-12-23/AI-NATIVE-EVALUATION.md`; its §7 checklist lists the re-evaluation steps (live golden re-run, AR-F1 load re-run, provider-governance decision, repo-wide `pnpm verify`). Start from HEAD `0974e10f` if picking up follow-ups. The earlier queued owner decisions (production env contract, hardcoded-copy ratchet, spec-authoring syntax) and M3–M7 replay milestones remain unchanged.
+
+---
+
+## 2026-12-24 — People & access width/unification analysis (read-only, owner request)
+
+Owner asked whether Team members and Content access should be unified, why the tables/cards leave
+the right side empty, and whether the fixed widths are the responsive problem. Scope was explicitly
+analysis only, no code. Deliverable: [`docs/2026-12-24/ADMIN-PEOPLE-ACCESS-UX-ANALYSIS.md`](../2026-12-24/ADMIN-PEOPLE-ACCESS-UX-ANALYSIS.md).
+
+Source findings: Team members root `max-w-3xl` at `UsersAdminForm.tsx:141` with invite card
+`max-w-xl` at `:178`; Content access root `max-w-2xl` at `ScopeAdminForm.tsx:302`; shell is a
+non-collapsing `w-56` aside plus fixed `p-8` (`AdminShell.tsx:31-46`). At 1440px the admin content
+area is about 1152px, so those pages leave ~384px / ~480px empty on the right; at 375px the fixed
+sidebar leaves ~87px of content after padding. Table wrappers already scroll (`table.tsx:9-13`),
+so the failure is width choice and shell responsiveness, not clipping.
+
+Verdict recorded: unify the **frame**, not the forms. Recommended one Access area with
+People / Teams / Folder access tabs, shared full-width list container, capped form columns, invite
+as a button/drawer, collapsible sidebar; keep the two authority models and deep links separate.
+Rejected: widening only these two pages, removing every max width, or merging both into one long
+CRUD page. Inner Content-access "Team members" label should be renamed to avoid collision with the
+staff page. OSS precedent checked: Medusa (Users, Invites, Roles separate; row detail and invite
+action), Directus (users vs access control), Grafana ("Users and access" grouped pages), Payload
+(collapsible sidebar for horizontal space).
+
+No tests, builds or live walks were run because no source changed; the browser was signed out, so
+the width numbers are calculated from the layout classes. Next action: owner review of the analysis
+and a decision on the recommended three-tab IA vs the conservative two-route option. Start from
+HEAD `08fa3ea2` if implementing; no implementation was started.
