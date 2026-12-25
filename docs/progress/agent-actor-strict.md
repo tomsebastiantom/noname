@@ -1,7 +1,7 @@
 # agent-actor-strict — remove legacy actor fields and make actor display strict
 
 **State:** merged (live verification delegated to owner)
-**Branch / SHA:** main @ 347a144b (working tree; commit pending)
+**Branch / SHA:** main @ 0fcf8e1c
 **Wave:** —
 **Owns:** `packages/contracts/src/agent.ts`, `packages/server/src/domains/agent/{actor-identity,wire-actors,wire-drafts}.ts`, agent HTTP routes `{api,drafts,kill-switches,review,tasks}.ts`, `packages/server/src/composition/agent-review-notify.ts`, `packages/server/src/domains/agent/review-notify.ts`, agent label/UI files, `packages/catalog/src/admin-components.ts`, `packages/layout-defaults/src/labels.ts`, tests and the two dated docs
 **Updated:** 2026-12-25T16:45-05:00
@@ -19,6 +19,7 @@
 - Live stack is owned by the owner (they said they will run `dev:stack`); I will not start it. At last check ports 3300/5173/8787 were down. Live walk pending when their stack is back.
 - Live verification is delegated to the owner: exact checks and expected results are in
   `docs/2026-12-25/LIVE-VERIFY-AGENT-ACTORS.md` (combined with the authority-line and review surfaces).
+- Committed as `0fcf8e1c`; push pending.
 
 ## In flight
 
@@ -63,4 +64,4 @@
 
 ## Resume here
 
-> Strict actor pass committed on `main` (see commit SHA in the final follow-up). Read `docs/2026-12-25/LIVE-VERIFY-AGENT-ACTORS.md` for the owner's combined live verification. Do NOT start `dev:stack`; the owner runs it.
+> Strict actor pass committed as `0fcf8e1c` on `main` (docs follow-up on top). Read `docs/2026-12-25/LIVE-VERIFY-AGENT-ACTORS.md` for the owner's combined live verification. Do NOT start `dev:stack`; the owner runs it.
