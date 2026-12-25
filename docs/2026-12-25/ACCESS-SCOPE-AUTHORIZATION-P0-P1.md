@@ -1,7 +1,8 @@
 # Access scope authorization — pre-existing P0/P1 found during the L93 walk
 
-**Status:** open, not fixed by L93. Owner: coordinator. Target: the next auth-scope lane, before content
-access writes are advertised as working.
+**Status:** **fixed and merged** in L95, `2cd7df31` (`main`, tag `l95-merged`). The live allow/deny walk is
+owed and combined with the other post-merge walks in
+[`LIVE-VERIFY-AFTER-L95-MERGE.md`](./LIVE-VERIFY-AFTER-L95-MERGE.md). Owner: user for the combined walk.
 **Found during:** L93 (`WALK-ACCESS-UX.md`) while checking whether Folder access could actually show and
 manage the seeded rules.
 
@@ -61,9 +62,34 @@ save while still denying access, and its seed change would break the previously 
 It is therefore **not merged**. The L95 reviews are on that branch. Land P0/P1 together, or land the
 read-only Access UI without claiming content-access writes.
 
+That partial candidate was superseded by the complete L95 fix (`2cd7df31`) in the Resolution section
+below. The partial branch was rebased into the full chain and the combined fix was merged.
+
 ## What L93's live walk actually proves
 
 The Access frame, tabs, old URLs, invite drawer, nav filtering and 1440/375 layout are live-verified.
 Folder-access **listing and bind/unbind** are not proven against the current `main`; the visual tab
 opened, but the scoped check path above blocks the end-to-end access result. The L93 closure should
 not be read as "content access works".
+
+## Resolution — L95 (`2cd7df31`)
+
+- **P0 closed:** `scopedId` moved to `kernel/auth/scoped-id.ts`; it accepts the current org's prefix and
+  rejects any other colon-bearing id. `slugOrThrow` rejects `:` in tenant slugs, so the collection/team
+  create paths cannot manufacture a foreign prefix. The adapter also refuses unscoped check objects and
+  unscoped Collection/Team subjects. Two-org and slug tests are in `tenant-isolation.test.ts` and
+  `authorization-service.test.ts`.
+- **P1 closed:** every Collection/Document permission check now carries `orgId` and scopes its object id:
+  `kernel/auth/document-edit.ts`, `auth/http/deny-unless-document-access.ts`, the documents routes and
+  write guards, `agent/scope.ts` and all tool/capability/draft callers, `agent/registry-service.ts`
+  creator scope and grants, and `collab/{layout,richtext}-access.ts`. Agent registry grants, Collection
+  parent subjects and the seeded Document object use scoped ids; agent snapshot/scope tests pin them.
+- **Seed:** the demo scope fixture writes scoped Collection/Team/Document ids and the new
+  `keto-tuples.test.ts` pins the payloads. The legacy unscoped Store fixture remains a seed-only
+  follow-up; Keto expands the Document Store subject set, so it is not a tenancy break.
+- **Review and gates:** dual review on `a123ea62` was Standards PASS WITH FIXES (P3 only) / Spec PASS;
+  final delta `e65c184d` was PASS/PASS; merges/review files are under `docs/2026-12-25/REVIEW-L95-*`.
+  `pnpm -r build` and `pnpm check:surface` are green; the branch `pnpm verify` passed 1136 of 1137 test
+  files (8409 tests), with the single failure a 15 s timeout in
+  `packages/client/src/core/actions/platform.test.ts` that passes 11/11 alone. A final green full
+  `pnpm verify` and the live allow/deny walk remain in the combined pass.

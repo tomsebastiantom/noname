@@ -127,8 +127,12 @@ permission checks use different Keto id shapes. The check paths (`kernel/auth/do
 `collab/{layout,richtext}-access.ts`) pass bare Collection slugs and Document UUIDs, while the scoped
 namespace contract requires `orgId:id`. A binding can be written and listed yet still deny the
 non-admin editor. Owner: coordinator; target: next auth-scope lane, with a real Keto allow/deny test.
-**OPEN** — the candidate scoped-id fix on `lane/L95-scope-bindings` (`3498b2ee`) is not merged because
-it would make the UI look correct while checks still fail.
+**CLOSED — fixed in `2cd7df31` (L95, tag `l95-merged`).** Every Collection/Document check path now carries
+`orgId` and scopes the object id; the Keto adapter rejects unscoped check objects and unscoped
+Collection/Team subjects; agent registry grants, Collection parent subjects and seeded Document tuples
+are scoped. Dual review PASS (final delta `e65c184d`); `pnpm -r build` and `pnpm check:surface` exit 0;
+`pnpm verify` passed 1136/1137 test files (one load timeout in `platform.test.ts`, passing 11/11 alone).
+The live allow/deny walk is owed in `docs/2026-12-25/LIVE-VERIFY-AFTER-L95-MERGE.md` (Walk A).
 
 ## D-037 — colon-bearing slugs escape the org-scoped Keto namespace (P0, pre-existing)
 
@@ -139,3 +143,8 @@ contracts take `z.string()` (`contracts/src/scope.ts`). A tenant manager can cre
 tenant-isolation invariant. Owner: coordinator; target: next auth-scope lane (reject colon-bearing
 slugs at both creation and scoped-id boundaries, add two-org tenant test). **OPEN — P0, blocks
 advertising content-access write as safe.**
+**CLOSED — fixed in `2cd7df31`.** `scopedId` now lives in `kernel/auth/scoped-id.ts`, accepts only the
+current org's prefix and rejects any other colon-bearing id; `slugOrThrow` rejects `:` in tenant slugs;
+the Keto adapter refuses unscoped Collection/Team subjects. Two-org and slug-boundary tests are in
+`tenant-isolation.test.ts`, `authorization-service.test.ts` and `authorization.test.ts`. The colon-slug
+negative API check is part of Walk A in the combined checklist.

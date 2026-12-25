@@ -1406,3 +1406,30 @@ o-zitadel-email guard widened to non-test packages/+scripts/; contract comment; 
   auth-scope lane, with real Keto allow/deny tests; do not advertise Folder-access writes before then.
 - Access run remains complete; L95 run is blocked/not merged. Stack left running; no further Access UI
   source changes in this follow-up.
+
+---
+
+## 2026-12-25 16:50 — L95 auth-scope fix merged; combined live walk handed to user
+
+- **Merged and pushed:** `main` fast-forwarded `22c7fd91 -> 2cd7df31`; tag `l95-merged` pushed. The L95
+  chain was rebased onto `22c7fd91` (`agent-ui` strict actor pass) first.
+- **P0/P1 fixed:** `scopedId` rejects foreign-org prefixes and tenant slugs reject `:`; every
+  Collection/Document permission-check path now carries `orgId` and scopes its object id; the Keto
+  adapter rejects unscoped check objects and unscoped Collection/Team subjects; agent registry grants,
+  Collection parent subjects and seeded Document tuples are scoped. D-037 and D-038 are
+  **CLOSED**.
+- **Review:** round-2 Standards PASS WITH FIXES (P3 only) + Spec PASS on `a123ea62`; final delta
+  Standards PASS + Spec PASS on `e65c184d`. Evidence `docs/2026-12-25/REVIEW-L95-*`.
+- **Gates:** build and surface exit 0. `pnpm verify` on the rebased branch passed **1136/1137 test
+  files** (8409 tests; 133 skipped), with one 15 s load timeout in
+  `packages/client/src/core/actions/platform.test.ts` that passes 11/11 alone. The earlier 4
+  agent-eval failures were an unscoped fixture, fixed in `5b9e4949`; a final green combined
+  `pnpm verify` is still open.
+- **Live walk:** NOT run by this lane. By direct owner instruction, the owner performs the combined
+  post-merge verification using `docs/2026-12-25/LIVE-VERIFY-AFTER-L95-MERGE.md`: Walk A (Access +
+  marketing allow path + P0 slug rejection), Walk B (owed L94 AI settings walk), Walk C (owed strict
+  agent-actor walk from `LIVE-VERIFY-AGENT-ACTORS.md`).
+- **Shared state:** main is `2cd7df31`; an untracked `docs/2026-12-25/walk-evidence/fresh-reset-seed-ai.txt`
+  belongs to another session and was not committed. Other sessions' uncommitted changes on main were
+  never staged or included. The dev stack/DB were not reset by this lane after the hold; the owner's
+  combined pass owns the fresh reset+seed.
