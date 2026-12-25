@@ -16,6 +16,7 @@ import {
 import { adminActionSchemas, adminComponentSchemas, validateCatalogElement } from "@noname/catalog";
 import {
   adminAgentCreateSpec,
+  adminAiSpec,
   adminIntegrationsSpec,
   adminPlatformLlmSpec,
 } from "@noname/layout-defaults/specs";
@@ -90,7 +91,7 @@ const PARITY: Array<{
   {
     name: "LlmSettingsAdmin",
     component: "LlmSettingsAdmin",
-    spec: adminIntegrationsSpec,
+    spec: adminAiSpec,
     files: [
       "packages/client/src/admin/components/integrations/LlmSettingsAdmin.tsx",
       "packages/client/src/admin/components/integrations/llm-admin-widgets.tsx",
@@ -125,6 +126,7 @@ describe("LLM admin specs", () => {
     const failures: string[] = [];
     for (const [key, spec] of [
       ["admin_integrations", adminIntegrationsSpec],
+      ["admin_ai", adminAiSpec],
       ["admin_platform_llm", adminPlatformLlmSpec],
       ["admin_agents_create", adminAgentCreateSpec],
     ] as const) {
@@ -171,15 +173,44 @@ describe("LLM admin specs", () => {
     expect(adminComponentSchemas).toHaveProperty("LlmSettingsAdmin");
     expect(adminComponentSchemas).toHaveProperty("PlatformLlmAdmin");
 
+    const ai = specElements(adminAiSpec).map((element) => element.type);
+    expect(ai).toContain("LlmSettingsAdmin");
+    expect(ai).not.toContain("AdminCollapsibleSection");
+    // The Integration panel keeps only email/comms, inbox, webhooks and OAuth; the AI console moved
+    // out and Agents is its own AI-section route (seeded outside this spec).
     const integrations = specElements(adminIntegrationsSpec).map((element) => element.type);
-    expect(integrations).toContain("LlmSettingsAdmin");
+    expect(integrations).toContain("AdminTabs");
+    expect(integrations).not.toContain("LlmSettingsAdmin");
     expect(integrations).not.toContain("IntegrationsLlmForm");
-    const llmSection = specElements(adminIntegrationsSpec).find(
-      (element) =>
-        element.type === "AdminCollapsibleSection" && element.props?.title === "AI & LLM",
+    const tabs = specElements(adminIntegrationsSpec).find(
+      (element) => element.type === "AdminTabs",
     );
-    expect(llmSection?.props?.title).toBe("AI & LLM");
-    expect(llmSection?.children).toEqual(["loadLlmSettings", "llmSettings"]);
+    // The first titled element owns the page chrome, so the Integrations header no longer says
+    // "AI & LLM" (the old first collapsible section's title).
+    expect(tabs?.props?.title).toBe("Integrations");
+    expect(
+      ((tabs?.props?.tabs as Array<{ id: string; label: string }>) ?? []).map((tab) => [
+        tab.id,
+        tab.label,
+      ]),
+    ).toEqual([
+      ["email", "Email & delivery"],
+      ["inbox", "In-app inbox"],
+      ["webhooks", "Webhooks"],
+      ["oauth", "External OAuth"],
+    ]);
+    expect(
+      specElements(adminIntegrationsSpec).filter((element) => element.type === "AdminTab"),
+    ).toHaveLength(4);
+    const aiElement = specElements(adminAiSpec).find(
+      (element) => element.type === "LlmSettingsAdmin",
+    );
+    expect(aiElement?.props?.title).toBe("AI & LLM");
+    expect(
+      specElements(adminAiSpec).find((element) => element.id === "loadLlmSettings")?.props,
+    ).toMatchObject({
+      action: "loadLlmSettings",
+    });
 
     const platform = specElements(adminPlatformLlmSpec);
     expect(platform.map((element) => element.type)).toContain("PlatformLlmAdmin");
@@ -228,11 +259,11 @@ describe("LLM admin specs", () => {
   });
 
   it("keeps the tenant console rule coherent with its route and the L2 write split", () => {
-    // The console lives on the `integrations` route: one coherent rule for route, nav and component.
+    // The console lives on the `ai` route: one coherent rule for route, nav and component.
     expect(COMPONENT_PERMISSIONS.LlmSettingsAdmin).toEqual({
       all: [PERMISSIONS.INTEGRATIONS_MANAGE],
     });
-    expect(ADMIN_ROUTE_PERMISSIONS.integrations).toEqual(COMPONENT_PERMISSIONS.LlmSettingsAdmin);
+    expect(ADMIN_ROUTE_PERMISSIONS.ai).toEqual(COMPONENT_PERMISSIONS.LlmSettingsAdmin);
 
     // The reads L2 allows are wider than the console mount, but no standard tenant role holds
     // agent:manage/auth:manage without integrations:manage: admin is the only tenant role with any

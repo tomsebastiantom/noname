@@ -3,16 +3,18 @@ import type {
   LlmEffectiveLimits,
   LlmEffectivePath,
   LlmLimits,
-  LlmModelDto,
   LlmModelRef,
   LlmUsageBucket,
 } from "@noname/contracts";
+import { useState } from "react";
+import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import {
   fillTemplate,
   formatCount,
   type LimitInputs,
+  type ModelChoice,
   modelLabel,
   modelRefLabel,
   parseModelKey,
@@ -61,7 +63,88 @@ export type AlertSummaryLabels = {
 export type ModelOptionLabels = {
   modelOptionTemplate: string;
   modelsEmptyLabel: string;
+  modelSearchPlaceholder: string;
+  modelPageFirstLabel: string;
+  modelPagePreviousLabel: string;
+  modelPageNextLabel: string;
+  modelPageLastLabel: string;
+  modelPageTemplate: string;
+  modelSelectedCountTemplate: string;
+  modelsNoMatchesLabel: string;
 };
+
+export type PageLabels = Pick<
+  ModelOptionLabels,
+  | "modelPageFirstLabel"
+  | "modelPagePreviousLabel"
+  | "modelPageNextLabel"
+  | "modelPageLastLabel"
+  | "modelPageTemplate"
+>;
+
+export const MODEL_PICKER_PAGE_SIZE = 20;
+export const MODEL_TABLE_PAGE_SIZE = 25;
+
+/** First / Previous / Page N of Y / Next / Last — the same pager shape the replay list uses. */
+export function ModelPager({
+  labels,
+  page,
+  pageCount,
+  onPage,
+}: {
+  labels: PageLabels;
+  page: number;
+  pageCount: number;
+  onPage: (page: number) => void;
+}) {
+  if (pageCount <= 1) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={page <= 0}
+        onClick={() => onPage(0)}
+      >
+        {labels.modelPageFirstLabel}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={page <= 0}
+        onClick={() => onPage(page - 1)}
+      >
+        {labels.modelPagePreviousLabel}
+      </Button>
+      <span className="text-xs text-muted-foreground">
+        {fillTemplate(labels.modelPageTemplate, {
+          page: formatCount(page + 1),
+          pages: formatCount(pageCount),
+        })}
+      </span>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={page >= pageCount - 1}
+        onClick={() => onPage(page + 1)}
+      >
+        {labels.modelPageNextLabel}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={page >= pageCount - 1}
+        onClick={() => onPage(pageCount - 1)}
+      >
+        {labels.modelPageLastLabel}
+      </Button>
+    </div>
+  );
+}
 
 export type EffectiveLabels = {
   modelOptionTemplate: string;
@@ -175,8 +258,9 @@ export function LimitsFields({
 }
 
 /**
- * Checkbox list of models. Stored refs that are no longer in the catalogue stay selected (a save
- * must not silently drop them); `models` may already be narrowed to the platform allowlist.
+ * Searchable, paged checkbox list of models. Stored refs that are no longer in the catalogue stay
+ * selected (a save must not silently drop them), and search/page changes never alter the selection;
+ * `models` may already be narrowed to the platform allowlist or a provider's fetched models.
  */
 export function ModelPicker({
   labels,
@@ -186,26 +270,75 @@ export function ModelPicker({
   onChange,
 }: {
   labels: ModelOptionLabels;
-  models: LlmModelDto[];
+  models: ReadonlyArray<ModelChoice>;
   providers: ReadonlyArray<{ id: string; name: string }>;
   selected: string[];
   onChange: (next: string[]) => void;
 }) {
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
   const known = new Set(models.map((model) => JSON.stringify([model.providerId, model.modelId])));
-  const extras = selected.filter((key) => !known.has(key));
+  const rows: Array<{ key: string; model: ModelChoice }> = models.map((model) => ({
+    key: JSON.stringify([model.providerId, model.modelId]),
+    model,
+  }));
+  for (const key of selected) {
+    if (known.has(key)) continue;
+    const ref = parseModelKey(key);
+    rows.push({
+      key,
+      model: ref
+        ? { providerId: ref.providerId, modelId: ref.modelId, displayName: null }
+        : { providerId: "", modelId: key, displayName: null },
+    });
+  }
+  const query = search.trim().toLowerCase();
+  const filtered = query
+    ? rows.filter(({ model }) =>
+        [model.modelId, model.displayName ?? "", providerNameFor(model.providerId, providers)]
+          .join(" ")
+          .toLowerCase()
+          .includes(query),
+      )
+    : rows;
+  const pageCount = Math.ceil(filtered.length / MODEL_PICKER_PAGE_SIZE);
+  const safePage = Math.min(page, Math.max(0, pageCount - 1));
+  const visible = filtered.slice(
+    safePage * MODEL_PICKER_PAGE_SIZE,
+    safePage * MODEL_PICKER_PAGE_SIZE + MODEL_PICKER_PAGE_SIZE,
+  );
   const toggle = (key: string, checked: boolean) => {
     onChange(
       checked ? [...new Set([...selected, key])] : selected.filter((entry) => entry !== key),
     );
   };
   return (
-    <div className="max-h-56 space-y-1 overflow-y-auto rounded-md border p-2">
-      {models.length === 0 ? (
+    <div data-model-picker="" className="space-y-2 rounded-md border p-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Input
+          aria-label={labels.modelSearchPlaceholder}
+          placeholder={labels.modelSearchPlaceholder}
+          value={search}
+          className="h-8 max-w-xs"
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setPage(0);
+          }}
+        />
+        <span className="text-xs text-muted-foreground">
+          {fillTemplate(labels.modelSelectedCountTemplate, {
+            count: formatCount(selected.length),
+          })}
+        </span>
+      </div>
+      {rows.length === 0 ? (
         <p className="text-xs text-muted-foreground">{labels.modelsEmptyLabel}</p>
       ) : null}
-      {models.map((model) => {
-        const key = JSON.stringify([model.providerId, model.modelId]);
-        return (
+      {rows.length > 0 && filtered.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{labels.modelsNoMatchesLabel}</p>
+      ) : null}
+      <div className="space-y-1">
+        {visible.map(({ key, model }) => (
           <label key={key} className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -219,21 +352,9 @@ export function ModelPicker({
               })}
             </span>
           </label>
-        );
-      })}
-      {extras.map((key) => {
-        const ref = parseModelKey(key);
-        return (
-          <label key={key} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked
-              onChange={(event) => toggle(key, event.target.checked)}
-            />
-            <span>{ref ? modelRefLabel(labels.modelOptionTemplate, ref, providers) : key}</span>
-          </label>
-        );
-      })}
+        ))}
+      </div>
+      <ModelPager labels={labels} page={safePage} pageCount={pageCount} onPage={setPage} />
     </div>
   );
 }
@@ -249,7 +370,7 @@ export function ModelRefSelect({
 }: {
   id: string;
   labels: { modelOptionTemplate: string };
-  models: LlmModelDto[];
+  models: ReadonlyArray<ModelChoice>;
   providers: ReadonlyArray<{ id: string; name: string }>;
   value: string;
   onChange: (next: string) => void;

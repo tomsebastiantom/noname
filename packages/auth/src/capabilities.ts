@@ -73,6 +73,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   AdminShell: {},
   AccessAdmin: {},
   AccessTab: {},
+  AdminTabs: {},
+  AdminTab: {},
   AdminCollapsibleSection: {},
   AccountSecurityForm: {},
   /** The personal account page container: it carries no data of its own; the shell renders its chrome. */
@@ -196,6 +198,8 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   auth: { all: [PERMISSIONS.AUTH_MANAGE] },
   login: { all: [PERMISSIONS.AUTH_MANAGE] },
   integrations: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  /** Tenant AI settings surface (`/admin/settings/ai`); same capability as the former AI section in Integrations. */
+  ai: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   access: MANAGE_SCOPE_OR_AUTH,
   users: MANAGE_SCOPE_OR_AUTH,
   scope: MANAGE_SCOPE_OR_AUTH,
@@ -320,6 +324,7 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   enableLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   revokeLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   testLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  previewLlmProviderModels: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   refreshLlmCredentialModels: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   addLlmModel: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   setLlmModelAvailability: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },

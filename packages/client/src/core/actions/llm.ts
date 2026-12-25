@@ -24,6 +24,7 @@ import {
   fetchLlmOrgPolicy,
   fetchLlmProviders,
   fetchLlmUsage,
+  previewLlmProviderModels,
   refreshLlmCredentialModels,
   rotateLlmCredential,
   saveLlmMemberPolicy,
@@ -39,7 +40,7 @@ import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 /**
- * Tenant AI & LLM console actions (`/admin/settings/integrations`).
+ * Tenant AI & LLM console actions (`/admin/settings/ai`).
  *
  * Components never fetch: every request is an action here, written to `$state` under
  * `ADMIN_STATE.integrations.llm`. Successes are stored as a structured `notice` (the component maps
@@ -113,6 +114,14 @@ export type LlmTestResultView = {
   latencyMs: number | null;
   modelCount: number;
   error: string | null;
+  loadedAt: number;
+};
+
+/** Read-only provider+key model discovery for the Add API key form (never stores the key). */
+export type LlmModelPreviewView = {
+  providerId: string;
+  models: Array<{ modelId: string; displayName: string | null }>;
+  latencyMs: number;
   loadedAt: number;
 };
 
@@ -412,16 +421,46 @@ export const llmActions = guardedActions({
 
   createLlmCredential: (async (params, setState) => {
     const input = asRecord(params);
+    const importModels = input.importModels === true;
     const body = {
       providerId: String(input.providerId ?? ""),
       label: String(input.label ?? "").trim(),
       apiKey: String(input.apiKey ?? "").trim(),
-      ...(input.modelAllowlist !== undefined ? { modelAllowlist: input.modelAllowlist } : {}),
-      ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
+      // A selected allowlist/default may name a model the provider only just reported; for an
+      // organization-owned provider the catalogue import (refresh below) must land before they are
+      // validated by the server. A platform provider's catalogue is platform-owned, so the body
+      // carries them directly against that catalogue.
+      ...(!importModels && input.modelAllowlist !== undefined
+        ? { modelAllowlist: input.modelAllowlist }
+        : {}),
+      ...(!importModels && input.defaultModel !== undefined
+        ? { defaultModel: input.defaultModel }
+        : {}),
       ...(input.limits !== undefined ? { limits: input.limits } : {}),
     } as LlmOrgCredentialCreateInput;
-    await createLlmCredential(body);
+    const created = await createLlmCredential(body);
+    if (!importModels) {
+      await refreshConsole(setState);
+      success(setState, { kind: "credentialCreated" });
+      return;
+    }
+    // Import the provider's catalogue through the stored key (the existing refresh write path), then
+    // apply the chosen subset. A refresh/update failure is surfaced, never swallowed; the console is
+    // reloaded first so the newly created key is visible for a retry.
+    let applyError: unknown = null;
+    try {
+      await refreshLlmCredentialModels(created.id);
+      const patch: Record<string, unknown> = {};
+      if (input.modelAllowlist !== undefined) patch.modelAllowlist = input.modelAllowlist;
+      if (input.defaultModel !== undefined) patch.defaultModel = input.defaultModel;
+      if (Object.keys(patch).length > 0) {
+        await updateLlmCredential(created.id, patch as never);
+      }
+    } catch (error) {
+      applyError = error;
+    }
     await refreshConsole(setState);
+    if (applyError) throw applyError;
     success(setState, { kind: "credentialCreated" });
   }) satisfies CatalogActionHandler,
 
@@ -500,6 +539,18 @@ export const llmActions = guardedActions({
         loadedAt: Date.now(),
       } satisfies LlmTestResultView);
     }
+  }) satisfies CatalogActionHandler,
+
+  previewLlmProviderModels: (async (params, setState) => {
+    const input = asRecord(params);
+    const providerId = String(input.providerId ?? "");
+    const result = await previewLlmProviderModels(providerId, String(input.apiKey ?? ""));
+    setState(STATE.modelPreview, {
+      providerId,
+      models: result.models,
+      latencyMs: result.latencyMs,
+      loadedAt: Date.now(),
+    } satisfies LlmModelPreviewView);
   }) satisfies CatalogActionHandler,
 
   refreshLlmCredentialModels: (async (params, setState) => {

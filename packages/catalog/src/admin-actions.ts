@@ -27,6 +27,7 @@ import {
   llmPlatformOrgPolicyInputSchema,
   llmPlatformPolicyInputSchema,
   llmProviderCreateInputSchema,
+  llmProviderModelPreviewInputSchema,
   llmProviderUpdateInputSchema,
   missingLocalePolicySchema,
   platformAdminLanguageUpdateSchema,
@@ -763,8 +764,11 @@ export const adminActionSchemas = {
     description: "Update an organization-owned LLM provider",
   },
   createLlmCredential: {
-    params: llmOrgCredentialCreateInputSchema,
-    description: "Create a BYOK API key (key stored in Vault; strict org wire)",
+    // `importModels` is a client-action orchestration flag only: the server wire body never carries
+    // it (the handler strips it); an organization provider's catalogue is imported through refresh.
+    params: llmOrgCredentialCreateInputSchema.extend({ importModels: z.boolean().optional() }),
+    description:
+      "Create a BYOK API key; when importModels is set the provider's models are fetched and the chosen allowlist/default applied",
   },
   updateLlmCredential: {
     params: z.object({
@@ -800,6 +804,11 @@ export const adminActionSchemas = {
       apiKey: z.string().optional(),
     }),
     description: "Test a stored BYOK key against its provider endpoint",
+  },
+  previewLlmProviderModels: {
+    params: llmProviderModelPreviewInputSchema.extend({ providerId: z.string().min(1) }),
+    description:
+      "Preview the models a provider lists for a draft key (read-only; stores neither key nor models)",
   },
   refreshLlmCredentialModels: {
     params: z.object({ credentialId: z.string().min(1) }),

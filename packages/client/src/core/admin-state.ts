@@ -286,6 +286,8 @@ export const ADMIN_STATE = {
       notice: "/admin/integrations/llm/notice",
       /** Last server-side credential test outcome, keyed by the credential it tested. */
       testResult: "/admin/integrations/llm/testResult",
+      /** Last read-only provider+key model preview (Add API key flow; cleared by the next preview). */
+      modelPreview: "/admin/integrations/llm/modelPreview",
       usage: "/admin/integrations/llm/usage",
       usageLoading: "/admin/integrations/llm/usageLoading",
       usageError: "/admin/integrations/llm/usageError",

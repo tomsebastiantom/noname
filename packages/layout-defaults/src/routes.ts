@@ -17,6 +17,7 @@ export type AdminRouteId =
   | "layout"
   | "auth"
   | "integrations"
+  | "ai"
   | "login"
   | "access"
   | "users"

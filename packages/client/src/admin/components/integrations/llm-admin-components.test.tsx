@@ -5,14 +5,15 @@ import {
   JSONUIProvider,
   type SetState,
 } from "@json-render/react";
-import { adminIntegrationsSpec, adminPlatformLlmSpec } from "@noname/layout-defaults/specs";
-import { act } from "react";
+import { adminAiSpec, adminPlatformLlmSpec } from "@noname/layout-defaults/specs";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { handlers } from "../../../platform/handlers";
 import { PlatformLlmAdmin, type PlatformLlmAdminLabels } from "../platform/PlatformLlmAdmin";
 import { LlmSettingsAdmin, type LlmSettingsAdminLabels } from "./LlmSettingsAdmin";
+import { ModelPicker } from "./llm-admin-widgets";
 
 /**
  * Component tests for the two LLM consoles, rendered in the real JSON-UI provider (the same wiring
@@ -402,7 +403,7 @@ const PLATFORM_USAGE = {
 };
 
 const TENANT_LABELS = (
-  Object.values(adminIntegrationsSpec.elements ?? {}).find(
+  Object.values(adminAiSpec.elements ?? {}).find(
     (element) => element.type === "LlmSettingsAdmin",
   ) as { props: LlmSettingsAdminLabels }
 ).props;
@@ -433,6 +434,19 @@ function defaultResponse(call: ApiCall): StubResponse {
   const { url, method } = call;
   if (method !== "GET") {
     if (method === "DELETE") return ok({ deleted: true });
+    if (url.includes("/models:preview")) {
+      return ok({
+        ok: true,
+        providerId: "prov-org",
+        providerKind: "openai_compatible",
+        baseUrl: "https://llm.acme.example/v1",
+        latencyMs: 17,
+        models: [
+          { modelId: "fetched-one", displayName: "Fetched One" },
+          { modelId: "gpt-x", displayName: "GPT X" },
+        ],
+      });
+    }
     if (url.includes("/credentials/") && url.endsWith("/test")) {
       return ok({
         ok: true,
@@ -754,6 +768,25 @@ async function renderTenant(overrides: Parameters<typeof seedTenant>[1] = {}): P
   return calls;
 }
 
+function ControlledModelPicker({
+  models,
+  providers,
+}: {
+  models: Array<{ providerId: string; modelId: string; displayName: string | null }>;
+  providers: Array<{ id: string; name: string }>;
+}) {
+  const [selected, setSelected] = useState<string[]>([]);
+  return (
+    <ModelPicker
+      labels={TENANT_LABELS}
+      models={models}
+      providers={providers}
+      selected={selected}
+      onChange={setSelected}
+    />
+  );
+}
+
 async function renderPlatform(
   overrides: Parameters<typeof seedPlatform>[1] = {},
   overrideFetch?: (call: ApiCall) => StubResponse | undefined,
@@ -1023,6 +1056,177 @@ describe("tenant AI & LLM console", () => {
     await waitFor(
       () => container.textContent?.includes("Connection test passed — 1 models in 42 ms.") ?? false,
     );
+  });
+
+  it("names provider role and key source instead of showing every platform provider alike", async () => {
+    await renderTenant({
+      loaded: {
+        providers: [
+          TENANT_PLATFORM_PROVIDER,
+          {
+            ...TENANT_PLATFORM_PROVIDER,
+            id: "prov-plat-2",
+            name: "Anthropic platform",
+          },
+          ORG_PROVIDER,
+          ORG_ANTHROPIC_PROVIDER,
+        ],
+      },
+    });
+    const text = container.textContent ?? "";
+    expect(text).toContain("Platform providers");
+    expect(text).toContain("Organization providers");
+    expect(text).toContain("Platform default route");
+    expect(text).toContain("Platform-funded models available");
+    expect(text).toContain("No platform-funded models");
+    expect(text).toContain("Your key attached");
+    expect(text).toContain("No key yet — add one on API keys");
+  });
+
+  it("fetches models from a draft key, shows the fetched choice, then imports before applying the allowlist", async () => {
+    const calls = await renderTenant();
+    await setSelectValue(
+      container.querySelector("#llm-credential-create-provider") as HTMLSelectElement,
+      "prov-org",
+    );
+    await setInputValue(
+      container.querySelector("#llm-credential-create-label") as HTMLInputElement,
+      "Fetched key",
+    );
+    await setInputValue(
+      container.querySelector("#llm-credential-create-api-key") as HTMLInputElement,
+      "sk-draft-12345",
+    );
+    calls.length = 0;
+    await click("Fetch models");
+    await waitFor(
+      () => container.textContent?.includes("Connection test passed — 2 models in 17 ms.") ?? false,
+    );
+    const previewCall = calls.find((call) => call.url.includes("/models:preview"));
+    expect(previewCall?.url).toContain(
+      "/api/integrations/acme/llm/providers/prov-org/models:preview",
+    );
+    expect(previewCall?.body).toEqual({ apiKey: "sk-draft-12345" });
+
+    const restrict = container.querySelector("#llm-credential-create-restrict") as HTMLInputElement;
+    await act(async () => {
+      restrict.click();
+    });
+    await settle();
+    const fetchedRow = [...container.querySelectorAll("[data-model-picker] label")].find((label) =>
+      label.textContent?.includes("Fetched One"),
+    );
+    expect(fetchedRow).toBeTruthy();
+    const fetchedInput = fetchedRow?.querySelector("input");
+    expect(fetchedInput).toBeTruthy();
+    expect(
+      [...container.querySelectorAll("[data-model-picker] label")].some((label) =>
+        label.textContent?.includes("GPT X"),
+      ),
+    ).toBe(true);
+    await act(async () => {
+      (fetchedInput as HTMLInputElement).click();
+    });
+    calls.length = 0;
+    await click("Add API key");
+    const createCall = calls.find(
+      (call) =>
+        call.method === "POST" && call.url.endsWith("/api/integrations/acme/llm/credentials"),
+    );
+    expect(createCall?.body).toEqual({
+      providerId: "prov-org",
+      label: "Fetched key",
+      apiKey: "sk-draft-12345",
+    });
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "POST" &&
+          call.url.endsWith("/api/integrations/acme/llm/credentials/cred-1/models:refresh"),
+      ),
+    ).toBe(true);
+    const updateCall = calls.find(
+      (call) =>
+        call.method === "PATCH" &&
+        call.url.endsWith("/api/integrations/acme/llm/credentials/cred-1"),
+    );
+    expect(updateCall?.body).toEqual({
+      modelAllowlist: [{ providerId: "prov-org", modelId: "fetched-one" }],
+    });
+    await waitFor(() => container.textContent?.includes("API key added.") ?? false);
+  });
+
+  it("pages and searches the model picker without losing the selection", async () => {
+    const models = Array.from({ length: 25 }, (_, index) => ({
+      providerId: "prov-org",
+      modelId: `m-${String(index).padStart(2, "0")}`,
+      displayName: null,
+    }));
+    await renderElement(
+      <ControlledModelPicker
+        models={models}
+        providers={[{ id: "prov-org", name: "Acme gateway" }]}
+      />,
+      () => undefined,
+    );
+    const labels = () => [...container.querySelectorAll("[data-model-picker] label")];
+    expect(labels()).toHaveLength(20);
+    expect(container.textContent).toContain("Page 1 of 2");
+    const first = labels().find((label) => label.textContent?.includes("m-00"));
+    const firstInput = first?.querySelector("input");
+    expect(firstInput).toBeTruthy();
+    await act(async () => {
+      (firstInput as HTMLInputElement).click();
+    });
+    await click("Next");
+    expect(labels()).toHaveLength(5);
+    expect(container.textContent).toContain("Page 2 of 2");
+    expect(container.textContent).toContain("1 selected");
+    expect(container.textContent).not.toContain("m-00 ·");
+    await click("Previous");
+    const back = labels().find((label) => label.textContent?.includes("m-00"));
+    const backInput = back?.querySelector("input") as HTMLInputElement | null;
+    expect(backInput).toBeTruthy();
+    expect(backInput?.checked).toBe(true);
+    await setInputValue(
+      container.querySelector("[data-model-picker] input[aria-label]") as HTMLInputElement,
+      "m-24",
+    );
+    expect(labels()).toHaveLength(1);
+    expect(labels()[0]?.textContent).toContain("m-24");
+    expect(container.textContent).not.toContain("Page 1 of 2");
+  });
+
+  it("searches and pages the model catalogue without losing the search across pages", async () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      ...ORG_MODEL,
+      id: `model-${index}`,
+      modelId: `long-${String(index).padStart(2, "0")}`,
+      displayName: `Long ${index}`,
+    }));
+    await renderTenant({ loaded: { models: many, providers: [ORG_PROVIDER] } });
+    const panel = container.querySelector("#llm-tabpanel-models") as HTMLElement;
+    expect(panel.querySelectorAll("tbody tr")).toHaveLength(25);
+    expect(panel.textContent).toContain("Page 1 of 2");
+    const next = [...panel.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Next",
+    );
+    await act(async () => {
+      next?.click();
+    });
+    await settle();
+    expect(panel.querySelectorAll("tbody tr")).toHaveLength(5);
+    expect(panel.textContent).toContain("Page 2 of 2");
+    const search = panel.querySelector(
+      'input[aria-label="Search models or providers"]',
+    ) as HTMLInputElement;
+    await setInputValue(search, "long-29");
+    expect(panel.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(panel.textContent).toContain("long-29");
+    expect(panel.textContent).not.toContain("Page 1 of 2");
+    // The page-2-only row is found by search, proving the search is not limited to the visible page.
+    await setInputValue(search, "not-a-model");
+    expect(panel.textContent).toContain("No models match this search.");
   });
 
   it("shows the member roster failure and loads a policy through the typed user id fallback", async () => {
@@ -1379,7 +1583,7 @@ describe("platform LLM console", () => {
       restrict.click();
     });
     await settle();
-    const picker = restrict.closest("form")?.querySelector(".max-h-56");
+    const picker = restrict.closest("form")?.querySelector("[data-model-picker]");
     // Only the platform-allowed model (GPT A) is offered; GPT B is not selectable for the org.
     const pickerText = picker?.textContent ?? "";
     expect(pickerText).toContain("GPT A");

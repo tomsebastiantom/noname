@@ -85,6 +85,10 @@
       "title": "Intégrations",
       "section": "Paramètres"
     },
+    "admin_route.ai": {
+      "title": "IA et LLM",
+      "section": "IA"
+    },
     "admin_route.users": {
       "title": "Accès",
       "section": "Paramètres"
@@ -95,23 +99,23 @@
     },
     "admin_route.agents": {
       "title": "Agents",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.agents.review": {
       "title": "Agents",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.agents.policy": {
       "title": "Agents",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.agents.create": {
       "title": "Créer avec l'IA",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.agents.run": {
       "title": "Exécution d'agent",
-      "section": "Paramètres"
+      "section": "IA"
     },
     "admin_route.audiences": {
       "title": "Audiences",

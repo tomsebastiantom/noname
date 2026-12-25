@@ -37,6 +37,8 @@ describe("admin capability classification", () => {
       "AdminShell",
       "AccessAdmin",
       "AccessTab",
+      "AdminTabs",
+      "AdminTab",
       "AdminCollapsibleSection",
       "AccountSecurityForm",
       // L59: the caller's own account page — self-service, like Account security.

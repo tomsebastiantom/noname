@@ -247,171 +247,169 @@ export const adminAuthSpec = adminPanelSpec(["authSettings", "loginBranding"], {
   },
 });
 
-export const adminIntegrationsSpec = adminPanelSpec(
-  ["sectionLlm", "sectionComms", "sectionInbox", "sectionWebhooks", "sectionOAuth"],
-  {
-    sectionLlm: {
-      type: "AdminCollapsibleSection",
-      props: specProps(
-        { defaultOpen: true },
-        {
-          title: "AI & LLM",
-          description:
-            "Providers, API keys, models, limits and usage. Keys are stored in Vault and never returned to the browser.",
-        },
-      ),
-      children: ["loadLlmSettings", "llmSettings"],
-    },
-    sectionComms: {
-      type: "AdminCollapsibleSection",
-      props: specProps(
-        { defaultOpen: false },
-        {
-          title: "Email & delivery",
-          description: "Transactional email provider, delivery log, and retries.",
-        },
-      ),
-      children: [
-        "loadIntegrationsComms",
-        "integrationsComms",
-        "loadCommsDeliveries",
-        "commsDeliveries",
-        "loadCommsContacts",
-        "commsContacts",
-        "loadCommsObserveReport",
-      ],
-    },
-    sectionInbox: {
-      type: "AdminCollapsibleSection",
-      props: specProps(
-        { defaultOpen: false },
-        {
-          title: "In-app inbox",
-          description:
-            "Preview of your signed-in user's inbox feed (same as Account → Notifications).",
-        },
-      ),
-      children: ["loadCommsInbox", "commsInbox"],
-    },
-    sectionWebhooks: {
-      type: "AdminCollapsibleSection",
-      props: specProps(
-        { defaultOpen: false },
-        {
-          title: "Webhooks",
-          description: "Outbound HTTPS subscriptions and delivery log.",
-        },
-      ),
-      children: ["loadWebhookSubscriptions", "webhookSubscriptions"],
-    },
-    sectionOAuth: {
-      type: "AdminCollapsibleSection",
-      props: specProps(
-        { defaultOpen: false },
-        {
-          title: "External OAuth",
-          description: "Third-party connections via Nango (when enabled on server).",
-        },
-      ),
-      children: ["loadIntegrationsOAuth", "integrationsOAuth"],
-    },
-    loadLlmSettings: {
-      type: "MountAction",
-      props: specProps({ action: "loadLlmSettings" }, {}),
-    },
-    llmSettings: {
-      type: "LlmSettingsAdmin",
-      props: panelProps(
-        {},
-        llmSettingsLabels.title,
-        llmSettingsLabels.description,
-        llmSettingsLabels,
-      ),
-    },
-    loadIntegrationsComms: {
-      type: "MountAction",
-      props: specProps({ action: "loadIntegrationsComms" }, {}),
-    },
-    integrationsComms: {
-      type: "IntegrationsCommsForm",
-      props: panelProps(
-        {},
-        "Email / comms",
-        "Configure Resend or Twilio for transactional email. API keys go to Vault; from-address stays in tenant settings.",
-        integrationsCommsLabels,
-      ),
-    },
-    loadCommsDeliveries: {
-      type: "MountAction",
-      props: specProps({ action: "loadCommsDeliveries" }, {}),
-    },
-    commsDeliveries: {
-      type: "CommsDeliveriesAdmin",
-      props: panelProps(
-        {},
-        "Delivery log",
-        "Recent outbound email for this organization. Retry failed deliveries after fixing provider credentials.",
-        integrationsCommsDeliveriesLabels,
-      ),
-    },
-    commsContacts: {
-      type: "CommsContactsAdmin",
-      props: panelProps(
-        {},
-        "People",
-        "Everyone this organization can message, with consent and suppression state. Use “Why send?” to ask the gate.",
-        integrationsCommsContactsLabels,
-      ),
-    },
-    loadCommsContacts: {
-      type: "MountAction",
-      props: specProps({ action: "loadCommsContacts" }, {}),
-    },
-    loadCommsObserveReport: {
-      type: "MountAction",
-      props: specProps({ action: "loadCommsObserveReport" }, {}),
-    },
-    loadCommsInbox: {
-      type: "MountAction",
-      props: specProps({ action: "loadCommsInbox" }, {}),
-    },
-    commsInbox: {
-      type: "CommsInboxAdmin",
-      props: panelProps(
-        {},
-        "In-app inbox",
-        "Your signed-in user's in-app notifications (same feed as Account → Notifications). Org delivery config is above; use the storefront account page for end-customer inbox.",
-        integrationsCommsInboxLabels,
-      ),
-    },
-    loadWebhookSubscriptions: {
-      type: "MountAction",
-      props: specProps({ action: "loadWebhookSubscriptions" }, {}),
-    },
-    webhookSubscriptions: {
-      type: "WebhookSubscriptionsAdmin",
-      props: panelProps(
-        {},
-        "Outbound webhooks",
-        "Register HTTPS endpoints that receive signed JSON events from this organization.",
-        integrationsWebhooksLabels,
-      ),
-    },
-    loadIntegrationsOAuth: {
-      type: "MountAction",
-      props: specProps({ action: "loadIntegrationsOAuth" }, {}),
-    },
-    integrationsOAuth: {
-      type: "IntegrationsOAuthForm",
-      props: panelProps(
-        {},
-        "External integrations",
-        "Connect third-party services for this organization. Available apps and logos are loaded automatically — only connection references are stored here; credentials stay encrypted off-platform.",
-        integrationsOAuthLabels,
-      ),
-    },
+export const adminIntegrationsSpec = adminPanelSpec(["integrationsTabs"], {
+  integrationsTabs: {
+    type: "AdminTabs",
+    props: panelProps(
+      {
+        tabsAriaLabel: "Integrations sections",
+        tabs: [
+          {
+            id: "email",
+            label: "Email & delivery",
+            description: "Transactional email provider, delivery log, and retries.",
+          },
+          {
+            id: "inbox",
+            label: "In-app inbox",
+            description:
+              "Preview of your signed-in user's inbox feed (same as Account → Notifications).",
+          },
+          {
+            id: "webhooks",
+            label: "Webhooks",
+            description: "Outbound HTTPS subscriptions and delivery log.",
+          },
+          {
+            id: "oauth",
+            label: "External OAuth",
+            description: "Third-party connections via Nango (when enabled on server).",
+          },
+        ],
+      },
+      "Integrations",
+      "Email and delivery, the signed-in user's inbox preview, outbound webhooks and external OAuth. AI providers, keys, models and limits live under AI.",
+      {},
+    ),
+    children: ["emailTab", "inboxTab", "webhooksTab", "oauthTab"],
   },
-);
+  emailTab: {
+    type: "AdminTab",
+    props: specProps({ tab: "email" }, {}),
+    children: [
+      "loadIntegrationsComms",
+      "integrationsComms",
+      "loadCommsDeliveries",
+      "commsDeliveries",
+      "loadCommsContacts",
+      "commsContacts",
+      "loadCommsObserveReport",
+    ],
+  },
+  inboxTab: {
+    type: "AdminTab",
+    props: specProps({ tab: "inbox" }, {}),
+    children: ["loadCommsInbox", "commsInbox"],
+  },
+  webhooksTab: {
+    type: "AdminTab",
+    props: specProps({ tab: "webhooks" }, {}),
+    children: ["loadWebhookSubscriptions", "webhookSubscriptions"],
+  },
+  oauthTab: {
+    type: "AdminTab",
+    props: specProps({ tab: "oauth" }, {}),
+    children: ["loadIntegrationsOAuth", "integrationsOAuth"],
+  },
+  loadIntegrationsComms: {
+    type: "MountAction",
+    props: specProps({ action: "loadIntegrationsComms" }, {}),
+  },
+  integrationsComms: {
+    type: "IntegrationsCommsForm",
+    props: panelProps(
+      {},
+      "Email / comms",
+      "Configure Resend or Twilio for transactional email. API keys go to Vault; from-address stays in tenant settings.",
+      integrationsCommsLabels,
+    ),
+  },
+  loadCommsDeliveries: {
+    type: "MountAction",
+    props: specProps({ action: "loadCommsDeliveries" }, {}),
+  },
+  commsDeliveries: {
+    type: "CommsDeliveriesAdmin",
+    props: panelProps(
+      {},
+      "Delivery log",
+      "Recent outbound email for this organization. Retry failed deliveries after fixing provider credentials.",
+      integrationsCommsDeliveriesLabels,
+    ),
+  },
+  commsContacts: {
+    type: "CommsContactsAdmin",
+    props: panelProps(
+      {},
+      "People",
+      "Everyone this organization can message, with consent and suppression state. Use “Why send?” to ask the gate.",
+      integrationsCommsContactsLabels,
+    ),
+  },
+  loadCommsContacts: {
+    type: "MountAction",
+    props: specProps({ action: "loadCommsContacts" }, {}),
+  },
+  loadCommsObserveReport: {
+    type: "MountAction",
+    props: specProps({ action: "loadCommsObserveReport" }, {}),
+  },
+  loadCommsInbox: {
+    type: "MountAction",
+    props: specProps({ action: "loadCommsInbox" }, {}),
+  },
+  commsInbox: {
+    type: "CommsInboxAdmin",
+    props: panelProps(
+      {},
+      "In-app inbox",
+      "Your signed-in user's in-app notifications (same feed as Account → Notifications). Org delivery config is above; use the storefront account page for end-customer inbox.",
+      integrationsCommsInboxLabels,
+    ),
+  },
+  loadWebhookSubscriptions: {
+    type: "MountAction",
+    props: specProps({ action: "loadWebhookSubscriptions" }, {}),
+  },
+  webhookSubscriptions: {
+    type: "WebhookSubscriptionsAdmin",
+    props: panelProps(
+      {},
+      "Outbound webhooks",
+      "Register HTTPS endpoints that receive signed JSON events from this organization.",
+      integrationsWebhooksLabels,
+    ),
+  },
+  loadIntegrationsOAuth: {
+    type: "MountAction",
+    props: specProps({ action: "loadIntegrationsOAuth" }, {}),
+  },
+  integrationsOAuth: {
+    type: "IntegrationsOAuthForm",
+    props: panelProps(
+      {},
+      "External integrations",
+      "Connect third-party services for this organization. Available apps and logos are loaded automatically — only connection references are stored here; credentials stay encrypted off-platform.",
+      integrationsOAuthLabels,
+    ),
+  },
+});
+
+export const adminAiSpec = adminPanelSpec(["loadLlmSettings", "llmSettings"], {
+  loadLlmSettings: {
+    type: "MountAction",
+    props: specProps({ action: "loadLlmSettings" }, {}),
+  },
+  llmSettings: {
+    type: "LlmSettingsAdmin",
+    props: panelProps(
+      {},
+      llmSettingsLabels.title,
+      llmSettingsLabels.description,
+      llmSettingsLabels,
+    ),
+  },
+});
 
 export const adminFlagsSpec = adminPanelSpec(["loadFlags", "flagsAdmin"], {
   loadFlags: {

@@ -17,6 +17,7 @@ import {
   llmOrgUsageQuerySchema,
   llmPolicyScopeQuerySchema,
   llmProviderCreateInputSchema,
+  llmProviderModelPreviewInputSchema,
   llmProviderUpdateInputSchema,
 } from "@noname/contracts";
 import { type Context, Hono } from "hono";
@@ -430,6 +431,47 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
     return ok(
       c,
       parseWire(llmOrgRouteTable.testCredential.response, projected, "llm credential test"),
+    );
+  });
+
+  routes.post(`${ORG_PREFIX}/providers/:providerId/models:preview`, async (c) => {
+    const target = await routeOrg(c);
+    if (target instanceof Response) return target;
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
+    if (auth instanceof Response) return auth;
+    const body = parseBody(
+      llmProviderModelPreviewInputSchema.safeParse(await readOptionalJson(c)),
+      "llm provider model preview",
+    );
+    const providerId = c.req.param("providerId");
+    const result = await service.previewProviderModels({
+      scope: "org",
+      orgId: target.orgId,
+      providerId,
+      body,
+    });
+    // A platform provider's base URL is a platform internal: the tenant sees the model list and
+    // latency, never the endpoint. No credential or model row is written by a preview.
+    const providers = await service.listProviders({ scope: "org", orgId: target.orgId });
+    const provider = providers.find((entry) => entry.id === result.providerId);
+    const projected: LlmProviderTestResult =
+      provider?.scope === "platform" ? { ...result, baseUrl: null } : result;
+    await writeLlmAudit(audit, {
+      orgId: target.orgId,
+      action: "llm.provider.models_previewed",
+      actorType: "user",
+      actorId: auth.userId,
+      subjectType: "llm.provider",
+      subjectId: providerId,
+      metadata: { providerId, modelCount: projected.models.length },
+    });
+    return ok(
+      c,
+      parseWire(
+        llmOrgRouteTable.previewProviderModels.response,
+        projected,
+        "llm provider model preview",
+      ),
     );
   });
 
