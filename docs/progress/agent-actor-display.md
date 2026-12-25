@@ -1,10 +1,10 @@
 # agent-actor-display — D-036 actor identities on agent review surfaces
 
-**State:** gates
-**Branch / SHA:** main @ 5d999e0b (working tree; commit pending)
+**State:** merged
+**Branch / SHA:** main @ e3cf4e11
 **Wave:** —
 **Owns:** `packages/contracts/src/agent.ts`, `packages/server/src/domains/agent/actor-identity.ts`, `packages/server/src/domains/agent/http/{api.ts,routes/{deps,review,tasks}.ts}`, `packages/client/src/admin/components/agents/{AgentReviewQueue.tsx,AgentRunWorkspace.tsx,task-columns.tsx,agent-workspace-model.ts}`, their tests, `docs/2026-12-25/AGENT-ACTOR-IDENTITY-PROJECTION.md`, `docs/2026-12-25/evidence/agent-actor-display-walk.txt`
-**Updated:** 2026-12-25T14:52-05:00
+**Updated:** 2026-12-25T15:00-05:00
 
 ## Done
 
@@ -15,15 +15,16 @@
 - Live walk after the email gate: all three surfaces show `ZITADEL Admin`; API payloads carry `displayName`/`email`; temporary fixtures were deleted and the lists verified empty afterward.
 - Review round resolved: Standards P1 (roster email gate) + P3 batching/fallback consistency; Spec count/ID docs; conditional acceptance and unnamed-actor fallbacks tested; label interpolation single-pass.
 - Tests: focused 11 files / 150 passed (contracts agent, client label-template/workspace/surfaces/task-columns/actions, server review/tasks-list/tasks-reject/tasks-create/tool-approvals).
+- Committed as `e3cf4e11`; D-036 closed in `discoveries.md`.
 
 ## In flight
 
-- none — ready to commit after final `git diff --check`.
+- none — pushed with the docs follow-up; verify `HEAD == origin/main`.
 
 ## Next
 
-1. Run `git diff --check`; commit code+tests+docs, push, verify `HEAD == origin/main`.
-2. Update D-036 to CLOSED in `discoveries.md` with the commit; commit code+tests+docs, push, verify `HEAD == origin/main`; add the final SHA to this ledger.
+1. Verify `git rev-parse HEAD` equals `git rev-parse origin/main` after the push.
+2. If a stack restart is needed, re-walk the three surfaces (fixtures require the platform LLM credential or temporary DB rows).
 
 ## Decisions
 
@@ -44,6 +45,7 @@
 | biome | `pnpm exec biome check --write <changed files>` | 0 | 24 files, fixes applied |
 | broader slice (post-edit) | `pnpm exec vitest run packages/server/src/domains/agent packages/contracts/src packages/client/src/admin/components/agents packages/client/src/core/actions/agent-workspace.test.ts packages/client/src/admin/agent-review-surface.test.ts packages/client/src/auth/agents-pagination.test.ts packages/client/src/lib/label-template.test.ts` | 0 | 133 files passed / 5 skipped; 1163 tests passed / 23 skipped |
 | repo biome | `pnpm check` | 0 | 2973 files, no fixes |
+| workflow tests | `pnpm exec vitest run packages/client/src/admin/components/workflows` | 0 | 7 files, 47 passed |
 
 ## Evidence
 
@@ -56,4 +58,4 @@
 
 ## Resume here
 
-> Working tree on `main`. Read `docs/2026-12-25/AGENT-ACTOR-IDENTITY-PROJECTION.md`. Commit and push, then close D-036 with the commit sha. The dev stack started for the walk is running on 3300/5173/8787; do not start a second `dev:stack` without checking `.dsh/run/dev-stack.pid`.
+> Shipped in `e3cf4e11` with this ledger update on top, on `main`. Read `docs/2026-12-25/AGENT-ACTOR-IDENTITY-PROJECTION.md`. To re-verify: focused test command in Gates; live `http://yogastore.localhost:5173/admin/settings/agents`, `/admin/settings/agents/review`, `/admin/agents/runs/<runId>` (all should show `ZITADEL Admin` when signed in as the demo admin). The dev stack started for the walk is running on 3300/5173/8787; do not start a second `dev:stack` without checking `.dsh/run/dev-stack.pid`.
