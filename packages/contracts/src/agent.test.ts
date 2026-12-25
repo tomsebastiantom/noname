@@ -5,6 +5,7 @@ import {
   AGENT_TOOL_GUARDS,
   APPROVAL_GUARDED_TOOLS,
   AUTO_GUARDED_TOOLS,
+  agentActorLabel,
   agentCatalogueDtoSchema,
   agentDisplayName,
   agentDraftDiffDtoSchema,
@@ -27,6 +28,7 @@ import {
   DEFAULT_ACTIONS_PER_RUN,
   LIVE_WRITE_TOOLS,
   registeredAgentDtoSchema,
+  unresolvedAgentActor,
 } from "./agent";
 
 /**
@@ -197,6 +199,21 @@ describe("agent wire shapes", () => {
     expect(agentOptionLabel({ slug: "org-1:copy-assistant", label: "copy-assistant" })).toBe(
       "copy-assistant",
     );
+  });
+
+  it("labels an actor by display name, then email, then raw id", () => {
+    expect(
+      agentActorLabel({ userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" }),
+    ).toBe("Ada Admin");
+    expect(
+      agentActorLabel({ userId: "user-1", displayName: "  ", email: "ada@example.test" }),
+    ).toBe("ada@example.test");
+    expect(agentActorLabel({ userId: "user-1", displayName: null, email: null })).toBe("user-1");
+    expect(unresolvedAgentActor("user-1")).toEqual({
+      userId: "user-1",
+      displayName: null,
+      email: null,
+    });
   });
 
   it("declares the catalogue in its F4 target state", () => {

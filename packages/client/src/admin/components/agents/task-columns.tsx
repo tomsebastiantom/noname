@@ -1,4 +1,9 @@
-import { mapAgentTaskStatus, type RunStatus } from "@noname/contracts";
+import {
+  agentActorLabel,
+  mapAgentTaskStatus,
+  type RunStatus,
+  unresolvedAgentActor,
+} from "@noname/contracts";
 import type { AgentTask } from "../../../auth/agents";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -20,7 +25,8 @@ export function formatReviewer(task: AgentTask): string | null {
   const record = task.approvedBy ?? task.rejectedBy;
   if (!record) return null;
   const when = new Date(record.at).toLocaleString();
-  return `${record.actorId} · ${when}`;
+  const label = agentActorLabel(record.actor ?? unresolvedAgentActor(record.actorId));
+  return `${label} · ${when}`;
 }
 
 /**

@@ -6,6 +6,7 @@ import { createCursorCodec } from "../../../../kernel/http/pagination";
 import { ORG_ID_KEY } from "../../../../platform/org";
 import { AGENT_TASKS_CURSOR_KIND, agentTasksFingerprint } from "../../pagination";
 import { registerAgentTaskRoutes } from "./tasks";
+import { testIdentityResolver } from "./test-helpers";
 
 const auth = vi.hoisted(() => ({ permissions: [] as PermissionKey[] }));
 
@@ -25,7 +26,7 @@ const TEST_CODEC = createCursorCodec({
   keys: [{ version: "test", secret: "pagination-test-secret-32-characters" }],
 });
 
-function app(list: ReturnType<typeof vi.fn>) {
+function app(list: ReturnType<typeof vi.fn>, identity = testIdentityResolver()) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set(ORG_ID_KEY, "org-1");
@@ -36,6 +37,7 @@ function app(list: ReturnType<typeof vi.fn>) {
     taskStorage: {} as never,
     registryStorage: { list: vi.fn(async () => []) } as never,
     cursorCodec: TEST_CODEC,
+    identity,
   });
   routes.onError((error, c) => {
     if (error instanceof DomainError) {
@@ -160,5 +162,191 @@ describe("GET /tasks pagination", () => {
       { id: "task-p", credentialId: null },
       { id: "task-b", credentialId: "cred-byok" },
     ]);
+  });
+
+  it("resolves the page's human actors once and leaves non-human audit records alone", async () => {
+    auth.permissions = [PERMISSIONS.AGENT_MANAGE, PERMISSIONS.SCOPE_MANAGE];
+    const identity = testIdentityResolver({
+      "user-reviewer": { displayName: "Ada Reviewer", email: "ada@example.test" },
+      "user-starter": { displayName: "Starter Sam", email: "starter@example.test" },
+    });
+    const base = {
+      orgId: "org-1",
+      type: "orchestrate",
+      status: "approved",
+      prompt: "p",
+      input: {},
+      output: null,
+      error: null,
+      model: null,
+      providerId: null,
+      credentialId: null,
+      funding: null,
+      tokens: null,
+      registeredAgentId: "agent-1",
+      createdBy: null,
+      approvedBy: null,
+      rejectedBy: null,
+      createdAt: new Date("2026-12-20T00:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T00:00:00.000Z"),
+      heartbeatAt: null,
+    };
+    const list = vi.fn(async () => ({
+      items: [
+        {
+          ...base,
+          id: "task-1",
+          createdBy: {
+            actorType: "human",
+            actorId: "user-starter",
+            onBehalfOf: null,
+            at: new Date("2026-12-20T00:00:00.000Z"),
+          },
+          approvedBy: {
+            actorType: "human",
+            actorId: "user-reviewer",
+            onBehalfOf: null,
+            at: new Date("2026-12-20T00:00:00.000Z"),
+          },
+        },
+        {
+          ...base,
+          id: "task-2",
+          createdBy: {
+            actorType: "agent",
+            actorId: "agent-xyz",
+            onBehalfOf: null,
+            at: new Date("2026-12-20T00:00:00.000Z"),
+          },
+          rejectedBy: {
+            actorType: "human",
+            actorId: "user-reviewer",
+            onBehalfOf: null,
+            at: new Date("2026-12-20T00:00:00.000Z"),
+          },
+        },
+      ],
+      nextCursor: null,
+    }));
+    const routes = app(list, identity);
+    const response = await routes.request("/tasks");
+    expect(response.status).toBe(200);
+    const body = (await data(response)) as {
+      items: Array<{
+        createdBy: {
+          actorId: string;
+          actor?: { userId: string; displayName: string | null; email: string | null };
+        };
+        approvedBy: {
+          actorId: string;
+          actor?: { userId: string; displayName: string | null; email: string | null };
+        };
+        rejectedBy: {
+          actorId: string;
+          actor?: { userId: string; displayName: string | null; email: string | null };
+        };
+      }>;
+    };
+    expect(body.items[0]?.approvedBy).toMatchObject({
+      actorId: "user-reviewer",
+      actor: {
+        userId: "user-reviewer",
+        displayName: "Ada Reviewer",
+        email: "ada@example.test",
+      },
+    });
+    expect(body.items[0]?.createdBy).toMatchObject({
+      actor: {
+        userId: "user-starter",
+        displayName: "Starter Sam",
+        email: "starter@example.test",
+      },
+    });
+    expect(body.items[1]?.rejectedBy).toMatchObject({
+      actor: {
+        userId: "user-reviewer",
+        displayName: "Ada Reviewer",
+        email: "ada@example.test",
+      },
+    });
+    // Non-human actors are not user-directory lookups and keep no display projection.
+    expect(body.items[1]?.createdBy.actor).toBeUndefined();
+    expect(identity.resolveMany).toHaveBeenCalledTimes(1);
+    expect(identity.resolveMany).toHaveBeenCalledWith("org-1", ["user-starter", "user-reviewer"]);
+    expect(identity.resolve).not.toHaveBeenCalled();
+  });
+
+  it("keeps the viewer's own email but hides other actors' emails without roster access", async () => {
+    auth.permissions = [PERMISSIONS.AGENT_MANAGE];
+    const identity = testIdentityResolver({
+      "user-1": { displayName: "Self User", email: "self@example.test" },
+      "user-reviewer": { displayName: "Ada Reviewer", email: "ada@example.test" },
+      "user-noname": { displayName: null, email: "noname@example.test" },
+    });
+    const base = {
+      id: "task-1",
+      orgId: "org-1",
+      type: "orchestrate",
+      status: "approved",
+      prompt: "p",
+      input: {},
+      output: null,
+      error: null,
+      model: null,
+      providerId: null,
+      credentialId: null,
+      funding: null,
+      tokens: null,
+      registeredAgentId: "agent-1",
+      createdBy: {
+        actorType: "human",
+        actorId: "user-1",
+        onBehalfOf: null,
+        at: new Date("2026-12-20T00:00:00.000Z"),
+      },
+      approvedBy: {
+        actorType: "human",
+        actorId: "user-reviewer",
+        onBehalfOf: null,
+        at: new Date("2026-12-20T00:00:00.000Z"),
+      },
+      rejectedBy: {
+        actorType: "human",
+        actorId: "user-noname",
+        onBehalfOf: null,
+        at: new Date("2026-12-20T00:00:00.000Z"),
+      },
+      createdAt: new Date("2026-12-20T00:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T00:00:00.000Z"),
+      heartbeatAt: null,
+    };
+    const routes = app(
+      vi.fn(async () => ({ items: [base], nextCursor: null })),
+      identity,
+    );
+    const response = await routes.request("/tasks");
+    expect(response.status).toBe(200);
+    const body = (await data(response)) as {
+      items: Array<{
+        createdBy: { actor: { userId: string; displayName: string | null; email: string | null } };
+        approvedBy: { actor: { userId: string; displayName: string | null; email: string | null } };
+        rejectedBy: { actor: { userId: string; displayName: string | null; email: string | null } };
+      }>;
+    };
+    expect(body.items[0]?.createdBy.actor).toEqual({
+      userId: "user-1",
+      displayName: "Self User",
+      email: "self@example.test",
+    });
+    expect(body.items[0]?.approvedBy.actor).toEqual({
+      userId: "user-reviewer",
+      displayName: "Ada Reviewer",
+      email: null,
+    });
+    expect(body.items[0]?.rejectedBy.actor).toEqual({
+      userId: "user-noname",
+      displayName: null,
+      email: null,
+    });
   });
 });

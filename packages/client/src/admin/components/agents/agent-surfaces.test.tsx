@@ -1000,7 +1000,11 @@ describe("agent run workspace", () => {
           requested: true,
           requestId: "review-1",
           status: "open",
-          requestedBy: "reviewer-2",
+          requestedBy: {
+            userId: "reviewer-2",
+            displayName: "Rita Reviewer",
+            email: "rita@example.test",
+          },
           requestedAt: "2026-12-21T10:05:00.000Z",
           note: "Please check the hero copy",
         },
@@ -1009,10 +1013,35 @@ describe("agent run workspace", () => {
     render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
 
     expect(container.textContent).toContain("Review requested");
-    expect(container.textContent).toContain("Requested by reviewer-2");
+    expect(container.textContent).toContain("Requested by Rita Reviewer");
+    expect(container.textContent).not.toContain("Requested by reviewer-2");
     expect(container.textContent).toContain("Please check the hero copy");
     expect(container.textContent).toContain("Awaiting review by someone with layout:draft_write.");
     expect(container.querySelector("#agent-run-review-note")).toBeNull();
+  });
+
+  it("shows the requester's email when no display name was projected", () => {
+    hoisted.state = {
+      ...baseState(),
+      [ADMIN_STATE.agentRun.review]: review({
+        drafts: [draft({ canApply: false, applyPermission: "layout:draft_write" })],
+        review: {
+          requested: true,
+          requestId: "review-1",
+          status: "open",
+          requestedBy: {
+            userId: "reviewer-2",
+            displayName: null,
+            email: "rita@example.test",
+          },
+          requestedAt: "2026-12-21T10:05:00.000Z",
+          note: null,
+        },
+      }),
+    };
+    render(<AgentRunWorkspace props={RUN_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Requested by rita@example.test");
   });
 
   it("opens the review request once the run settles when the composer asked for review", async () => {
@@ -1238,7 +1267,7 @@ describe("reviewer queue", () => {
       id: "review-1",
       runId: "run-1",
       runStatus: "completed",
-      requestedBy: "user-1",
+      requestedBy: { userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" },
       requestedAt: "2026-12-21T10:00:00.000Z",
       note: "Please review",
       drafts: [draft()],
@@ -1270,7 +1299,8 @@ describe("reviewer queue", () => {
     render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
 
     expect(container.textContent).toContain("Review request");
-    expect(container.textContent).toContain("Requested by user-1");
+    expect(container.textContent).toContain("Requested by Ada Admin");
+    expect(container.textContent).not.toContain("Requested by user-1");
     expect(container.textContent).toContain("Please review");
     expect(container.textContent).toContain("You can review these drafts.");
     const openRun = Array.from(container.querySelectorAll("a")).find(
@@ -1293,6 +1323,21 @@ describe("reviewer queue", () => {
     render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
 
     expect(container.textContent).toContain("No open review requests are waiting for you.");
+  });
+
+  it("keeps the raw-id last resort when the requester has neither name nor email", () => {
+    hoisted.state = {
+      [ADMIN_STATE.agentReview.reviews]: [
+        queueEntry({
+          requestedBy: { userId: "user-1", displayName: null, email: null },
+        }),
+      ],
+      [ADMIN_STATE.agentReview.loading]: false,
+      [ADMIN_STATE.agentReview.error]: null,
+    };
+    render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
+
+    expect(container.textContent).toContain("Requested by user-1");
   });
 
   it("shows the apply block when no draft in the request is applyable", () => {

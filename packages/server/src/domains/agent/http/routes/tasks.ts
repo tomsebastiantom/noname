@@ -13,8 +13,10 @@ import {
   agentTaskListQuerySchema,
   agentTaskRejectionDtoSchema,
   llmRunInputSchema,
+  unresolvedAgentActor,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import {
   DomainError,
   ServiceUnavailableError,
@@ -31,6 +33,7 @@ import { recordAgentApprovalDecision } from "../../../../kernel/runtime/metrics"
 import { getOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireActorPermission, requireAuthenticatedActor } from "../../../auth/http/middleware";
+import { type AgentActorViewer, resolveAgentActors } from "../../actor-identity";
 import { emitApprovalDecisionSpans } from "../../approval-park";
 import {
   canDecideApprovalItem,
@@ -46,7 +49,13 @@ import {
   agentTasksFingerprint,
   assertAgentListCursorPosition,
 } from "../../pagination";
-import type { AgentTaskDTO, AgentTaskFilters, AgentTaskStorage, AgentTaskType } from "../../ports";
+import type {
+  AgentTaskDTO,
+  AgentTaskFilters,
+  AgentTaskStorage,
+  AgentTaskType,
+  TaskAuditRecord,
+} from "../../ports";
 import { boundPrompt } from "../../prompt-bounds";
 import { enqueueAgentTask } from "../../queue";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
@@ -63,10 +72,51 @@ import type { AgentRouteDeps } from "./deps";
  * credential on the row/ledger, but the tenant never sees a platform credential id — BYOK runs
  * expose the tenant's own credential id.
  */
-function wireTask(task: AgentTaskDTO): AgentTaskDTO {
-  return task.funding === "platform" && task.credentialId !== null
-    ? { ...task, credentialId: null }
-    : task;
+async function wireTasks(
+  tasks: AgentTaskDTO[],
+  orgId: string,
+  identity: UserIdentityResolver,
+  viewer: AgentActorViewer,
+): Promise<Record<string, unknown>[]> {
+  const auditIds = tasks.flatMap((task) =>
+    [task.createdBy, task.approvedBy, task.rejectedBy]
+      .filter(
+        (record): record is TaskAuditRecord => record !== null && record.actorType === "human",
+      )
+      .map((record) => record.actorId),
+  );
+  const actors = await resolveAgentActors(identity, orgId, auditIds, viewer);
+  const wireAudit = (record: TaskAuditRecord | null): unknown => {
+    if (!record) return null;
+    if (record.actorType !== "human") return record;
+    return {
+      ...record,
+      actor: actors.get(record.actorId) ?? unresolvedAgentActor(record.actorId),
+    };
+  };
+  return tasks.map((task) => {
+    // Tenant-facing projection: a platform-funded run's routing credential never leaves the server.
+    const wired =
+      task.funding === "platform" && task.credentialId !== null
+        ? { ...task, credentialId: null }
+        : task;
+    return {
+      ...wired,
+      createdBy: wireAudit(wired.createdBy),
+      approvedBy: wireAudit(wired.approvedBy),
+      rejectedBy: wireAudit(wired.rejectedBy),
+    };
+  });
+}
+
+async function wireTask(
+  task: AgentTaskDTO,
+  orgId: string,
+  identity: UserIdentityResolver,
+  viewer: AgentActorViewer,
+): Promise<Record<string, unknown>> {
+  const [wired] = await wireTasks([task], orgId, identity, viewer);
+  return wired ?? {};
 }
 
 type TaskRouteAuth = {
@@ -292,7 +342,17 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       },
       audit,
     );
-    return created(c, parseWire(agentRouteTable.createTask.response, wireTask(task), "agent task"));
+    return created(
+      c,
+      parseWire(
+        agentRouteTable.createTask.response,
+        await wireTask(task, orgId, deps.identity, {
+          userId: auth.userId,
+          permissions: auth.permissions,
+        }),
+        "agent task",
+      ),
+    );
   });
 
   routes.get("/tasks", async (c) => {
@@ -347,7 +407,13 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       c,
       parseWire(
         agentRouteTable.tasks.response,
-        { ...page, items: page.items.map(wireTask) },
+        {
+          ...page,
+          items: await wireTasks(page.items, orgId, deps.identity, {
+            userId: auth.userId,
+            permissions: auth.permissions,
+          }),
+        },
         "agent tasks",
       ),
     );
@@ -367,7 +433,17 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       auth.permissions,
     );
     if (!allowed) return c.json({ error: "Forbidden" }, 403);
-    return ok(c, parseWire(agentRouteTable.task.response, wireTask(task), "agent task"));
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.task.response,
+        await wireTask(task, orgId, deps.identity, {
+          userId: auth.userId,
+          permissions: auth.permissions,
+        }),
+        "agent task",
+      ),
+    );
   });
 
   routes.put("/tasks/:id/approve", async (c) => {
@@ -390,7 +466,17 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       permissions: auth.permissions,
     });
     const approved = await service.approve(orgId, c.req.param("id"), audit);
-    return ok(c, parseWire(agentRouteTable.approveTask.response, wireTask(approved), "agent task"));
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.approveTask.response,
+        await wireTask(approved, orgId, deps.identity, {
+          userId: auth.userId,
+          permissions: auth.permissions,
+        }),
+        "agent task",
+      ),
+    );
   });
 
   const auditApproval = async (input: {
@@ -687,7 +773,13 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         c,
         parseWire(
           agentTaskRejectionDtoSchema,
-          { ...wireTask(rejected), revertedLayouts },
+          {
+            ...(await wireTask(rejected, orgId, deps.identity, {
+              userId: auth.userId,
+              permissions: auth.permissions,
+            })),
+            revertedLayouts,
+          },
           "agent task rejection",
         ),
       );
@@ -697,6 +789,16 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
     await taskStorage.resolveReviewRequestsForRun(orgId, task.id).catch((cause) => {
       noteSwallowed("agent.review.resolve-after-task-reject", cause);
     });
-    return ok(c, parseWire(agentRouteTable.rejectTask.response, wireTask(rejected), "agent task"));
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.rejectTask.response,
+        await wireTask(rejected, orgId, deps.identity, {
+          userId: auth.userId,
+          permissions: auth.permissions,
+        }),
+        "agent task",
+      ),
+    );
   });
 }

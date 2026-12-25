@@ -1,5 +1,6 @@
 import { hasPermission } from "@noname/auth";
 import {
+  type AgentActorDto,
   type AgentDraftKind,
   agentAuthorityQuerySchema,
   agentAuthoritySummaryDtoSchema,
@@ -11,6 +12,7 @@ import {
   agentRunDraftApplyResultDtoSchema,
   agentRunReviewDtoSchema,
   agentToolEffect,
+  unresolvedAgentActor,
 } from "@noname/contracts";
 import type { Hono } from "hono";
 import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
@@ -20,6 +22,7 @@ import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireAuthenticatedActor } from "../../../auth/http/middleware";
+import { resolveAgentActor, resolveAgentActors } from "../../actor-identity";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import { resolveRunAuthority } from "../../authority";
 import type { AgentDraftDTO } from "../../draft/ports";
@@ -89,12 +92,12 @@ function iso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
 }
 
-function reviewRequestDto(request: AgentReviewRequestDTO) {
+function reviewRequestDto(request: AgentReviewRequestDTO, requestedBy: AgentActorDto) {
   return {
     id: request.id,
     runId: request.runId,
     draftIds: request.draftIds,
-    requestedBy: request.requestedBy,
+    requestedBy,
     requestedAt: request.requestedAt.toISOString(),
     status: request.status,
     note: request.note,
@@ -234,18 +237,18 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     }
     const canPropose = authority.allowedTools.some((tool) => agentToolEffect(tool) === "propose");
     const orgId = getOrgId(c);
-    // The authority line names the person running the agent, not their opaque IdP id. The resolver
-    // already fails closed (null on an outage). The client picks display name, then email, then id.
-    const actorIdentity = orgId ? await deps.identity.resolve(orgId, actor.userId) : null;
-    const actorDisplayName = actorIdentity?.displayName?.trim() || null;
-    const actorEmail = actorIdentity?.email?.trim() || null;
+    // The authority line names the person running the agent, not their opaque IdP id.
+    const authorityActor = await resolveAgentActor(deps.identity, orgId, actor.userId, {
+      userId: actor.userId,
+      permissions: actor.permissions,
+    });
     return ok(
       c,
       parseWire(
         agentAuthoritySummaryDtoSchema,
         {
           agentType: entry.type,
-          actor: { userId: actor.userId, displayName: actorDisplayName, email: actorEmail },
+          actor: authorityActor,
           allowedTools: authority.allowedTools,
           canPropose,
           canApply,
@@ -301,6 +304,12 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       defaultLocale,
     });
     const open = await taskStorage.findOpenReviewRequest(orgId, task.id);
+    const requestedBy = open
+      ? await resolveAgentActor(deps.identity, orgId, open.requestedBy, {
+          userId: auth.userId,
+          permissions: auth.permissions,
+        })
+      : null;
     return ok(
       c,
       parseWire(
@@ -315,7 +324,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
             requested: open !== null,
             requestId: open?.id ?? null,
             status: open?.status ?? null,
-            requestedBy: open?.requestedBy ?? null,
+            requestedBy,
             requestedAt: iso(open?.requestedAt),
             note: open?.note ?? null,
           },
@@ -524,7 +533,17 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     }
     return ok(
       c,
-      parseWire(agentReviewRequestDtoSchema, reviewRequestDto(request), "review request"),
+      parseWire(
+        agentReviewRequestDtoSchema,
+        reviewRequestDto(
+          request,
+          await resolveAgentActor(deps.identity, orgId, request.requestedBy, {
+            userId: auth.userId,
+            permissions: auth.permissions,
+          }),
+        ),
+        "review request",
+      ),
     );
   });
 
@@ -534,7 +553,7 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     if (auth instanceof Response) return auth;
     const orgId = getOrgId(c);
     const requests = await taskStorage.listOpenReviewRequests(orgId, 50);
-    const reviews = [];
+    const visible = [];
     for (const request of requests) {
       const task = await service.get(orgId, request.runId);
       if (!task) continue;
@@ -557,18 +576,31 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       const applyable = drafts.filter(
         (draft) => draft.status === "draft" || draft.status === "approved",
       );
-      reviews.push({
-        id: request.id,
-        runId: request.runId,
-        runStatus: task.status,
-        requestedBy: request.requestedBy,
-        requestedAt: request.requestedAt.toISOString(),
-        note: request.note,
+      visible.push({
+        request,
+        task,
         drafts,
         canReview,
         canApplyAll: applyable.length > 0 && applyable.every((draft) => draft.canApply),
       });
     }
+    const requesters = await resolveAgentActors(
+      deps.identity,
+      orgId,
+      visible.map((entry) => entry.request.requestedBy),
+      { userId: auth.userId, permissions: auth.permissions },
+    );
+    const reviews = visible.map(({ request, task, drafts, canReview, canApplyAll }) => ({
+      id: request.id,
+      runId: request.runId,
+      runStatus: task.status,
+      requestedBy: requesters.get(request.requestedBy) ?? unresolvedAgentActor(request.requestedBy),
+      requestedAt: request.requestedAt.toISOString(),
+      note: request.note,
+      drafts,
+      canReview,
+      canApplyAll,
+    }));
     return ok(c, parseWire(agentReviewQueueDtoSchema, { reviews }, "review queue"));
   });
 }

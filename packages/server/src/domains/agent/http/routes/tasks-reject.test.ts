@@ -5,6 +5,7 @@ import { DomainError } from "../../../../kernel/errors/domain-error";
 import { ORG_ID_KEY } from "../../../../platform/org";
 import type { AgentTaskDTO } from "../../ports";
 import { registerAgentTaskRoutes } from "./tasks";
+import { testIdentityResolver } from "./test-helpers";
 
 /**
  * The run-rejection route stays a human route (it is not part of the removed per-tool approval adapter).
@@ -102,6 +103,7 @@ function app(storage: Record<string, unknown>) {
       })),
     } as never,
     drafts: { rejectForTask: vi.fn(async () => 1) } as never,
+    identity: testIdentityResolver(),
   });
   routes.onError((error, c) => {
     if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);
@@ -175,6 +177,7 @@ describe("reject a run", () => {
         })),
       } as never,
       drafts: { rejectForTask: vi.fn(async () => 1) } as never,
+      identity: testIdentityResolver(),
     });
     routes.onError((error, c) => {
       if (error instanceof DomainError) return c.json({ error: error.message }, error.httpStatus);

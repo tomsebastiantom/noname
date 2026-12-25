@@ -11,7 +11,7 @@
 - Root cause named: `/api/agents/authority` returned only `actor.userId`; `authorityLine` interpolated it, so the Create with AI card rendered the ZITADEL user id `404321864576401444` as "Running as". Prior slug fix (df3f43bd) never touched this path.
 - Fix: DTO `actor: { userId, displayName: string | null, email: string | null }`; `/authority` resolves the actor through the required `UserIdentityResolver` (`orgId`, `actor.userId`); `authorityActorLabel` renders displayName, then email, then `userId` only when the directory resolved neither. Both dashboard card and composer share `authorityLine`.
 - Tests updated/added: client authority line displayName, whitespace-name→email, unresolved→userId; server displayName+email projection, whitespace→email with `resolve("org-1","user-reviewer")` assertion, unresolved→null; launcher asserts human name and not raw id.
-- Dual review completed: Standards — 4 low findings, all addressed (required identity dep, separate displayName/email fields, resolver-arg + trim tests, parent-failing cases named) or accepted (raw-id outage fallback documented); Spec — card/composer acceptance met, out-of-scope raw ids on other agent surfaces recorded as D-032.
+- Dual review completed: Standards — 4 low findings, all addressed (required identity dep, separate displayName/email fields, resolver-arg + trim tests, parent-failing cases named) or accepted (raw-id outage fallback documented); Spec — card/composer acceptance met, out-of-scope raw ids on other agent surfaces recorded as D-036 (originally D-032).
 - Committed as `dcbc7987`.
 - Docs: `docs/2026-12-25/AGENT-AUTHORITY-ACTOR-NAME.md`, evidence `docs/2026-12-25/evidence/agent-authority-display-walk.txt`.
 - Live walk: `/admin` shows `Running as: ZITADEL Admin`; API returns `actor:{userId:"404321864576401444",displayName:"ZITADEL Admin"}`.
@@ -49,7 +49,7 @@
 - Live URL `http://yogastore.localhost:5173/admin`; snapshot text and API payload in `docs/2026-12-25/evidence/agent-authority-display-walk.txt` (re-checked after the email field: `Running as: ZITADEL Admin`).
 - PNG capture refused by DSH ("window is covered and does not paint"); text evidence recorded instead.
 - Note: `404321864576401444` is the ZITADEL **user** id (`sub`), not the org id; the reported symptom is the raw id on the actor line.
-- Other agent surfaces still render raw `requestedBy`/`actorId` (review queue, run workspace, run-history reviewer): recorded as D-032, out of this card's scope.
+- Other agent surfaces still render raw `requestedBy`/`actorId` (review queue, run workspace, run-history reviewer): recorded as D-036 (originally D-032), out of this card's scope.
 
 ## Blockers
 

@@ -2,6 +2,28 @@ import { z } from "zod";
 import { cursorPageSchema, pageQueryFields } from "./pagination";
 
 /**
+ * An acting user as a tenant UI needs them: the stable IdP id plus the display fields a route resolved
+ * from the identity directory. `userId` stays the ownership/audit key; display fields are presentation
+ * only. A route that could not resolve the user (or a non-human actor) leaves the display fields null.
+ */
+export const agentActorDtoSchema = z.object({
+  userId: z.string(),
+  displayName: z.string().nullable(),
+  email: z.string().nullable(),
+});
+export type AgentActorDto = z.infer<typeof agentActorDtoSchema>;
+
+/** A known actor with no resolved directory fields; the label falls back to the stable id. */
+export function unresolvedAgentActor(userId: string): AgentActorDto {
+  return { userId, displayName: null, email: null };
+}
+
+/** One label rule for every human actor in an agent surface: display name, then email, then the id. */
+export function agentActorLabel(actor: AgentActorDto): string {
+  return actor.displayName?.trim() || actor.email?.trim() || actor.userId;
+}
+
+/**
  * AI agent tasks and registered agents (CON-01).
  *
  * A task is a proposal: status, the prompt, the model's output, and the audit records that say who created, approved or rejected it.
@@ -11,6 +33,11 @@ export const agentTaskAuditDtoSchema = z.object({
   // The same closed vocabulary as `ActorType` in `@noname/auth`, declared here because contracts must not import server identity.
   actorType: z.enum(["human", "agent", "service"]),
   actorId: z.string(),
+  /**
+   * Resolved identity for a human actor, present when the route enriches the task for display. Optional
+   * because draft DTOs and older producers carry the audit fact (`actorId`) without a directory lookup.
+   */
+  actor: agentActorDtoSchema.nullable().optional(),
   onBehalfOf: z.string().nullable(),
   at: z.string(),
 });
@@ -580,13 +607,7 @@ export const agentAuthorityCannotSchema = z.object({
 
 export const agentAuthoritySummaryDtoSchema = z.object({
   agentType: z.string(),
-  actor: z.object({
-    userId: z.string(),
-    /** Directory display name for the acting user; null when unset or unresolved. */
-    displayName: z.string().nullable(),
-    /** Directory email, the client's label fallback before the raw `userId`; null when unset or unresolved. */
-    email: z.string().nullable(),
-  }),
+  actor: agentActorDtoSchema,
   /** Tools inside the actor's I1 ceiling, in catalogue order. Server-computed; never inferred by the client. */
   allowedTools: z.array(z.string()),
   canPropose: z.boolean(),
@@ -624,7 +645,7 @@ export const agentReviewRequestDtoSchema = z.object({
   id: z.string(),
   runId: z.string(),
   draftIds: z.array(z.string()),
-  requestedBy: z.string(),
+  requestedBy: agentActorDtoSchema,
   requestedAt: z.string(),
   status: agentReviewRequestStatusSchema,
   note: z.string().nullable(),
@@ -643,7 +664,7 @@ export const agentRunReviewDtoSchema = z.object({
     requested: z.boolean(),
     requestId: z.string().nullable(),
     status: agentReviewRequestStatusSchema.nullable(),
-    requestedBy: z.string().nullable(),
+    requestedBy: agentActorDtoSchema.nullable(),
     requestedAt: z.string().nullable(),
     note: z.string().nullable(),
   }),
@@ -699,7 +720,7 @@ export const agentReviewQueueEntrySchema = z.object({
   id: z.string(),
   runId: z.string(),
   runStatus: agentTaskStatusSchema.nullable(),
-  requestedBy: z.string(),
+  requestedBy: agentActorDtoSchema,
   requestedAt: z.string(),
   note: z.string().nullable(),
   drafts: z.array(agentRunReviewDraftDtoSchema),
