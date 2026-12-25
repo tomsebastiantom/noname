@@ -21,6 +21,7 @@ export type AdminNavProps = {
   activeNav: string;
   sidebarTitle: string;
   productName: string;
+  navigationLabel?: string;
   /** Manifest-derived sidebar sections. There is no static nav prop/fallback. */
   sections: ManifestNavSection[];
   accountSectionLabel?: string;
@@ -28,6 +29,9 @@ export type AdminNavProps = {
   storefrontHref: string;
   signOutLabel: string;
   signInLabel: string;
+  className?: string;
+  /** Called after an in-app link is activated, so a mobile drawer can close. */
+  onNavigate?: () => void;
 };
 
 function navLinkClass(active: boolean): string {
@@ -59,20 +63,27 @@ function AdminNavLink({
   children,
   className,
   onPrefetch,
+  onNavigate,
 }: {
   href: string;
   active: boolean;
   children: ReactNode;
   className?: string;
   onPrefetch?: () => void;
+  onNavigate?: () => void;
 }) {
+  const spa = useSpaNav(href);
   return (
     <a
       href={href}
       className={className ?? navLinkClass(active)}
       onMouseEnter={onPrefetch}
       onFocus={onPrefetch}
-      {...useSpaNav(href)}
+      {...spa}
+      onClick={(event) => {
+        spa.onClick?.(event);
+        onNavigate?.();
+      }}
     >
       {children}
     </a>
@@ -83,15 +94,22 @@ function AdminNavNode({
   item,
   activeNav,
   prefetch,
+  onNavigate,
 }: {
   item: AdminNavItem;
   activeNav: string;
   prefetch: (href: string) => void;
+  onNavigate?: () => void;
 }) {
   const href = item.href;
   if (!href) return null;
   return (
-    <AdminNavLink href={href} active={activeNav === item.id} onPrefetch={() => prefetch(href)}>
+    <AdminNavLink
+      href={href}
+      active={activeNav === item.id}
+      onPrefetch={() => prefetch(href)}
+      onNavigate={onNavigate}
+    >
       {item.label}
     </AdminNavLink>
   );
@@ -102,11 +120,13 @@ function AdminNavSectionBlock({
   items,
   activeNav,
   prefetch,
+  onNavigate,
 }: {
   label?: string;
   items: AdminNavItem[];
   activeNav: string;
   prefetch: (href: string) => void;
+  onNavigate?: () => void;
 }) {
   const [open, setOpen] = useState(true);
   if (items.length === 0) return null;
@@ -114,7 +134,13 @@ function AdminNavSectionBlock({
     return (
       <>
         {items.map((item) => (
-          <AdminNavNode key={item.id} item={item} activeNav={activeNav} prefetch={prefetch} />
+          <AdminNavNode
+            key={item.id}
+            item={item}
+            activeNav={activeNav}
+            prefetch={prefetch}
+            onNavigate={onNavigate}
+          />
         ))}
       </>
     );
@@ -141,7 +167,13 @@ function AdminNavSectionBlock({
       </button>
       {open
         ? items.map((item) => (
-            <AdminNavNode key={item.id} item={item} activeNav={activeNav} prefetch={prefetch} />
+            <AdminNavNode
+              key={item.id}
+              item={item}
+              activeNav={activeNav}
+              prefetch={prefetch}
+              onNavigate={onNavigate}
+            />
           ))
         : null}
     </>
@@ -159,7 +191,9 @@ export function AdminNav(props: AdminNavProps) {
   };
 
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col overflow-y-auto border-r bg-muted/30">
+    <aside
+      className={`flex h-full shrink-0 flex-col overflow-y-auto border-r bg-muted/30 ${props.className ?? "w-56"}`}
+    >
       <div className="px-4 py-5">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
           {props.sidebarTitle}
@@ -167,7 +201,7 @@ export function AdminNav(props: AdminNavProps) {
         <h1 className="mt-1 text-lg font-semibold">{props.productName}</h1>
       </div>
       <Separator />
-      <nav className="flex flex-1 flex-col gap-1 p-3">
+      <nav aria-label={props.navigationLabel} className="flex flex-1 flex-col gap-1 p-3">
         {props.sections.map((section, index) => (
           <AdminNavSectionBlock
             key={section.label}
@@ -175,12 +209,14 @@ export function AdminNav(props: AdminNavProps) {
             items={section.items}
             activeNav={props.activeNav}
             prefetch={prefetch}
+            onNavigate={props.onNavigate}
           />
         ))}
         <AdminNavLink
           href={props.storefrontHref}
           active={false}
           className="mt-2 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-background/60 hover:text-foreground"
+          onNavigate={props.onNavigate}
         >
           {props.storefrontLabel}
         </AdminNavLink>

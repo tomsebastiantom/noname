@@ -342,8 +342,8 @@ async function runPlatformSeed(context: SeedContext) {
   console.log(`  Routes:  http://yogastore.localhost:5173/admin/routes`);
   console.log(`  Layouts: http://yogastore.localhost:5173/admin/layout`);
   console.log(`  Auth:    http://yogastore.localhost:5173/admin/settings/auth`);
-  console.log(`  Access:  http://yogastore.localhost:5173/admin/settings/scope`);
-  console.log(`  Team:    http://yogastore.localhost:5173/admin/users`);
+  console.log(`  Access:  http://yogastore.localhost:5173/admin/settings/access`);
+  console.log(`  Team:    http://yogastore.localhost:5173/admin/settings/access/teams`);
 }
 
 async function ensureNotificationEmailContentType(): Promise<void> {

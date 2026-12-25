@@ -1,27 +1,19 @@
 import { useActions, useStateValue } from "@json-render/react";
 import type { AdminComponentProps } from "@noname/catalog";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
-import { assignableStaffRoles, type StaffRole, type TeamUser } from "../../../auth/team-users";
+import { assignableStaffRoles, type TeamUser } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../../../components/ui/card";
-import { Input } from "../../../components/ui/input";
-import { Label } from "../../../components/ui/label";
+import { Card, CardContent } from "../../../components/ui/card";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
-import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
 import { PagerButtons } from "../shared/PagerButtons";
 import { useRowDrawer } from "../shared/use-row-drawer";
+import { InviteMemberDrawer } from "./InviteMemberDrawer";
 import { humanizeUserState, TeamMemberDrawer } from "./TeamMemberDrawer";
 
 type UsersAdminProps = AdminComponentProps<"UsersAdminForm">;
@@ -35,9 +27,7 @@ type UsersAdminProps = AdminComponentProps<"UsersAdminForm">;
  */
 export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
   const labels = props;
-  const access = useAdminRouteState("users");
-  const catalog = useCatalogSubmit();
-  const { submit, pending, error, success, reset } = catalog;
+  const access = useAdminRouteState("access");
   const { execute } = useActions();
 
   const users = (useStateValue(ADMIN_STATE.team.users) as TeamUser[] | undefined) ?? [];
@@ -57,38 +47,10 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
   const { selectedId, openRow, closeRow, fallbackRef } = useRowDrawer<HTMLDivElement>();
   /** An outcome that outlives the drawer (remove-from-store closes it). */
   const [panelNotice, setPanelNotice] = useState<string | null>(null);
-
-  const [email, setEmail] = useState("");
-  const [givenName, setGivenName] = useState("");
-  const [familyName, setFamilyName] = useState("");
-  const [role, setRole] = useState<StaffRole>("editor");
-
-  useEffect(() => {
-    if (roleOptions.length > 0 && !roleOptions.includes(role)) {
-      setRole(roleOptions[0] as StaffRole);
-    }
-  }, [role, roleOptions]);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const inviteButtonRef = useRef<HTMLButtonElement>(null);
 
   const selectedUser = users.find((user) => user.userId === selectedId) ?? null;
-
-  async function handleInvite() {
-    await submit({
-      action: "inviteTeamUser",
-      params: {
-        email: email.trim(),
-        givenName: givenName.trim() || undefined,
-        familyName: familyName.trim() || undefined,
-        role,
-      },
-      successMessage: labels.inviteSuccessMessage,
-      onSuccess: () => {
-        setEmail("");
-        setGivenName("");
-        setFamilyName("");
-        setRole(roleOptions[0] ?? "editor");
-      },
-    });
-  }
 
   const columns: DataTableColumn<TeamUser>[] = [
     {
@@ -131,18 +93,30 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
     },
   ];
 
-  const displayError = mergeCatalogError(error, loadError);
+  const displayError = loadError ?? null;
 
   if (loading) {
     return <p className="text-muted-foreground">{labels.loadingLabel}</p>;
   }
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
+    <div className="flex w-full min-w-0 flex-col gap-6">
       <AdminWriteScope state={access.state} onRetry={access.retry}>
         <div className="flex flex-col gap-6">
           <Card ref={fallbackRef} tabIndex={-1}>
             <CardContent className="pt-6">
+              <div className="mb-4 flex justify-end">
+                <Button
+                  ref={inviteButtonRef}
+                  type="button"
+                  onClick={() => {
+                    setPanelNotice(null);
+                    setInviteOpen(true);
+                  }}
+                >
+                  {labels.inviteButtonLabel}
+                </Button>
+              </div>
               <DataTable
                 columns={columns}
                 rows={users}
@@ -174,73 +148,6 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
               </div>
             </CardContent>
           </Card>
-
-          <Card className="max-w-xl">
-            <CardHeader>
-              <CardTitle>{labels.inviteSectionTitle}</CardTitle>
-              <CardDescription>{labels.inviteSectionDescription}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  reset();
-                  void handleInvite();
-                }}
-                className="flex flex-col gap-4"
-              >
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="invite-email">{labels.inviteEmailLabel}</Label>
-                  <Input
-                    id="invite-email"
-                    type="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    required
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="invite-given">{labels.inviteGivenNameLabel}</Label>
-                    <Input
-                      id="invite-given"
-                      value={givenName}
-                      onChange={(event) => setGivenName(event.target.value)}
-                      autoComplete="off"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="invite-family">{labels.inviteFamilyNameLabel}</Label>
-                    <Input
-                      id="invite-family"
-                      value={familyName}
-                      onChange={(event) => setFamilyName(event.target.value)}
-                      autoComplete="off"
-                    />
-                  </div>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="invite-role">{labels.inviteRoleLabel}</Label>
-                  <select
-                    id="invite-role"
-                    className="rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    value={role}
-                    onChange={(event) => setRole(event.target.value as StaffRole)}
-                  >
-                    {roleOptions.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <Button type="submit" disabled={pending}>
-                  {pending ? labels.invitingLabel : labels.inviteLabel}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
         </div>
       </AdminWriteScope>
 
@@ -249,15 +156,24 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
           <AlertDescription>{displayError}</AlertDescription>
         </Alert>
       ) : null}
-      {success ? (
-        <Alert>
-          <AlertDescription>{success}</AlertDescription>
-        </Alert>
-      ) : null}
       {panelNotice ? (
         <Alert>
           <AlertDescription>{panelNotice}</AlertDescription>
         </Alert>
+      ) : null}
+
+      {inviteOpen ? (
+        <InviteMemberDrawer
+          props={labels}
+          roleOptions={roleOptions}
+          writeState={access.state}
+          onRetry={access.retry}
+          onClose={() => setInviteOpen(false)}
+          onInvited={(message) => {
+            setPanelNotice(message);
+            setInviteOpen(false);
+          }}
+        />
       ) : null}
 
       {selectedUser ? (

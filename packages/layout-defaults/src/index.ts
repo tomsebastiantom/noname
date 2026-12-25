@@ -37,6 +37,7 @@ import {
 
 export {
   type AdminShellLabelKey,
+  accessAdminLabels,
   adminShellLabels,
   audiencesAdminLabels,
   authBarLabels,

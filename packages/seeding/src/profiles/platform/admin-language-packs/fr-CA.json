@@ -4,6 +4,9 @@
     "title": "Administration",
     "sidebarTitle": "Administration",
     "productName": "Noname",
+    "navigationLabel": "Navigation de l'administration",
+    "openNavigationLabel": "Ouvrir la navigation",
+    "closeNavigationLabel": "Fermer la navigation",
     "settingsSectionLabel": "Paramètres",
     "observabilitySectionLabel": "Observabilité",
     "accountSectionLabel": "Compte",
@@ -82,11 +85,11 @@
       "section": "Paramètres"
     },
     "admin_route.users": {
-      "title": "Membres de l'équipe",
+      "title": "Accès",
       "section": "Paramètres"
     },
     "admin_route.scope": {
-      "title": "Accès au contenu",
+      "title": "Accès",
       "section": "Paramètres"
     },
     "admin_route.agents": {
@@ -164,6 +167,18 @@
     "admin_route.platform.language-fallback": {
       "title": "Langue de secours de l'administration",
       "section": "Plateforme"
+    },
+    "admin_route.access": {
+      "title": "Accès",
+      "section": "Paramètres"
+    },
+    "admin_route.access.teams": {
+      "title": "Accès",
+      "section": "Paramètres"
+    },
+    "admin_route.access.folder": {
+      "title": "Accès",
+      "section": "Paramètres"
     }
   },
   "panels": {
@@ -332,48 +347,6 @@
         "fieldRequiredLabel": "Obligatoire",
         "optionsLabel": "Options",
         "noSubmissionsLabel": "Aucune réponse pour le moment."
-      }
-    },
-    "admin_panel.admin_users": {
-      "usersAdmin": {
-        "title": "Membres de l'équipe",
-        "loadingLabel": "Chargement…",
-        "previousLabel": "Précédent",
-        "nextLabel": "Suivant",
-        "inviteSectionTitle": "Inviter un membre",
-        "inviteSectionDescription": "Ajoutez une personne à ce site et choisissez son rôle.",
-        "inviteLabel": "Inviter",
-        "invitingLabel": "Envoi…",
-        "inviteEmailLabel": "E-mail",
-        "inviteGivenNameLabel": "Prénom",
-        "inviteFamilyNameLabel": "Nom",
-        "inviteRoleLabel": "Rôle",
-        "inviteSuccessMessage": "Invitation envoyée.",
-        "roleUpdatedMessage": "Rôle mis à jour.",
-        "emptyTableMessage": "Aucun membre pour le moment.",
-        "emailColumnHeader": "E-mail",
-        "roleColumnHeader": "Rôle",
-        "mfaColumnHeader": "A2F",
-        "statusColumnHeader": "Statut",
-        "mfaEnabledLabel": "Activée",
-        "mfaOffLabel": "Désactivée",
-        "manageRowLabel": "Gérer",
-        "youBadgeLabel": "Vous",
-        "memberDetailTitle": "Détails du membre",
-        "identitySectionTitle": "Identité",
-        "accessSectionTitle": "Accès",
-        "actionsSectionTitle": "Actions",
-        "roleLabel": "Rôle",
-        "stateLabel": "État",
-        "closeLabel": "Fermer",
-        "displayNameLabel": "Nom affiché",
-        "saveDisplayNameLabel": "Enregistrer le nom",
-        "savingLabel": "Enregistrement…",
-        "displayNameSavedMessage": "Nom affiché enregistré.",
-        "deactivateLabel": "Désactiver",
-        "reactivateLabel": "Réactiver",
-        "resetMfaLabel": "Réinitialiser l'A2F",
-        "sendPasswordResetLabel": "Envoyer une réinitialisation du mot de passe"
       }
     },
     "admin_panel.admin_platform": {
@@ -678,6 +651,66 @@
         "saveLabel": "Enregistrer la langue de secours",
         "savingLabel": "Enregistrement…",
         "savedMessage": "Langue de secours de la plateforme enregistrée."
+      }
+    },
+    "admin_panel.admin_access": {
+      "access": {
+        "title": "Accès",
+        "description": "Gérez les personnes qui travaillent dans cette organisation, les équipes de contenu et les dossiers qu'elles peuvent modifier ou publier.",
+        "peopleTabLabel": "Personnes",
+        "teamsTabLabel": "Équipes",
+        "folderAccessTabLabel": "Accès aux dossiers",
+        "tabsAriaLabel": "Sections d'accès"
+      },
+      "people": {
+        "title": "Personnes",
+        "loadingLabel": "Chargement…",
+        "previousLabel": "Précédent",
+        "nextLabel": "Suivant",
+        "inviteSectionTitle": "Inviter un membre",
+        "inviteSectionDescription": "Ajoutez une personne à ce site et choisissez son rôle.",
+        "inviteLabel": "Inviter",
+        "invitingLabel": "Envoi…",
+        "inviteEmailLabel": "E-mail",
+        "inviteGivenNameLabel": "Prénom",
+        "inviteFamilyNameLabel": "Nom",
+        "inviteRoleLabel": "Rôle",
+        "inviteSuccessMessage": "Invitation envoyée.",
+        "roleUpdatedMessage": "Rôle mis à jour.",
+        "emptyTableMessage": "Aucun membre pour le moment.",
+        "emailColumnHeader": "E-mail",
+        "roleColumnHeader": "Rôle",
+        "mfaColumnHeader": "A2F",
+        "statusColumnHeader": "Statut",
+        "mfaEnabledLabel": "Activée",
+        "mfaOffLabel": "Désactivée",
+        "manageRowLabel": "Gérer",
+        "youBadgeLabel": "Vous",
+        "memberDetailTitle": "Détails du membre",
+        "identitySectionTitle": "Identité",
+        "accessSectionTitle": "Accès",
+        "actionsSectionTitle": "Actions",
+        "roleLabel": "Rôle",
+        "stateLabel": "État",
+        "closeLabel": "Fermer",
+        "displayNameLabel": "Nom affiché",
+        "saveDisplayNameLabel": "Enregistrer le nom",
+        "savingLabel": "Enregistrement…",
+        "displayNameSavedMessage": "Nom affiché enregistré.",
+        "deactivateLabel": "Désactiver",
+        "reactivateLabel": "Réactiver",
+        "resetMfaLabel": "Réinitialiser l'A2F",
+        "sendPasswordResetLabel": "Envoyer une réinitialisation du mot de passe",
+        "inviteButtonLabel": "Inviter un membre"
+      },
+      "teams": {
+        "title": "Équipes",
+        "teamsHelpText": "Créez une équipe, puis ajoutez les personnes qui travaillent sur ses dossiers comme éditrices ou éditrices de publication. Les rôles de l'organisation contrôlent toujours les sections d'administration accessibles.",
+        "membershipSectionTitle": "Membres de l'équipe"
+      },
+      "folderAccess": {
+        "title": "Accès aux dossiers",
+        "folderAccessHelpText": "Créez des dossiers et associez un dossier à une équipe pour activer l'accès en modification ou en publication. L'accès des agents se gère dans Paramètres → Agents."
       }
     }
   }

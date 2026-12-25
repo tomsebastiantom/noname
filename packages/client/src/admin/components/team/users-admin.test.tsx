@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { adminUsersSpec } from "@noname/layout-defaults/specs";
+import { adminAccessSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,12 +51,12 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
 });
 
 function usersSpecProps(): Record<string, unknown> {
-  const spec = adminUsersSpec as {
+  const spec = adminAccessSpec as {
     root: string;
     elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
   };
   const panel = Object.values(spec.elements).find((element) => element.type === "UsersAdminForm");
-  if (!panel?.props) throw new Error("the admin_users panel element has no props");
+  if (!panel?.props) throw new Error("the admin_access People element has no props");
   return panel.props;
 }
 
@@ -195,6 +195,80 @@ describe("UsersAdminForm page affords the read surface", () => {
   });
 });
 
+describe("UsersAdminForm invite action", () => {
+  it("opens the invite drawer from a button, submits, closes it and reports success on the page", async () => {
+    await renderPanel([member("user-1", "admin")]);
+    await settle(ADMIN_SESSION);
+    const opener = buttonByText("Invite member");
+    expect(opener).toBeTruthy();
+    opener?.focus();
+    await click(opener);
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Invite team member");
+    expect(document.activeElement?.id).toBe("invite-email");
+
+    const email = container.querySelector<HTMLInputElement>("#invite-email");
+    if (!email) throw new Error("the invite email field is missing");
+    await act(async () => {
+      typeInto(email, "new@example.com");
+      await Promise.resolve();
+    });
+    await click(buttonByText("Send invite"));
+
+    expect(hoisted.dispatches).toContainEqual({
+      action: "inviteTeamUser",
+      params: {
+        email: "new@example.com",
+        givenName: undefined,
+        familyName: undefined,
+        role: "editor",
+      },
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain(
+      "Invite sent — they will receive an email to set their password.",
+    );
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("keeps the drawer open and shows a server refusal instead of closing it", async () => {
+    hoisted.execute = async (binding) => {
+      if (binding.action === "inviteTeamUser") throw new Error("User already exists");
+    };
+    await renderPanel([member("user-1", "admin")]);
+    await settle(ADMIN_SESSION);
+    await click(buttonByText("Invite member"));
+    const email = container.querySelector<HTMLInputElement>("#invite-email");
+    if (!email) throw new Error("the invite email field is missing");
+    await act(async () => {
+      typeInto(email, "new@example.com");
+      await Promise.resolve();
+    });
+    await click(buttonByText("Send invite"));
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).toBeTruthy();
+    expect(dialog?.textContent).toContain("User already exists");
+  });
+
+  it("closes the invite drawer with Escape and restores focus to the opener", async () => {
+    await renderPanel([member("user-1", "admin")]);
+    await settle(ADMIN_SESSION);
+    const opener = buttonByText("Invite member");
+    opener?.focus();
+    await click(opener);
+    expect(container.querySelector('[role="dialog"]')).toBeTruthy();
+
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+});
+
 describe("UsersAdminForm detail drawer", () => {
   it("opens on a row click with identity, role, access summary and the deferred-delete notice", async () => {
     await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
@@ -206,7 +280,7 @@ describe("UsersAdminForm detail drawer", () => {
     expect(dialog?.textContent).toContain("E1");
     expect(dialog?.textContent).toContain("e1@example.com");
     expect(dialog?.textContent).toContain("active");
-    expect(dialog?.textContent).toContain("Open Content access");
+    expect(dialog?.textContent).toContain("Open Folder access");
     expect(dialog?.textContent).toContain("Deactivate");
     expect(dialog?.textContent).toContain("Reset MFA");
     expect(dialog?.textContent).toContain("Send password reset");

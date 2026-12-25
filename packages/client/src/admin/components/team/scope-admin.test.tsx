@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { adminScopeSpec } from "@noname/layout-defaults/specs";
+import { adminAccessSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,20 +49,25 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
   };
 });
 
-function scopeSpecProps(): Record<string, unknown> {
-  const spec = adminScopeSpec as {
+function scopeSpecProps(section: "teams" | "folder-access"): Record<string, unknown> {
+  const spec = adminAccessSpec as {
     root: string;
     elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
   };
-  const panel = Object.values(spec.elements).find((element) => element.type === "ScopeAdminForm");
-  if (!panel?.props) throw new Error("the admin_scope panel element has no props");
+  const panel = Object.values(spec.elements).find(
+    (element) => element.type === "ScopeAdminForm" && element.props?.section === section,
+  );
+  if (!panel?.props) throw new Error(`the admin_access ${section} element has no props`);
   return panel.props;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function renderPage(overrides: Record<string, unknown> = {}): Promise<void> {
+async function renderPage(
+  section: "teams" | "folder-access" = "teams",
+  overrides: Record<string, unknown> = {},
+): Promise<void> {
   hoisted.state = {
     "/admin/scope/collections": [],
     "/admin/scope/teams": [],
@@ -74,7 +79,7 @@ async function renderPage(overrides: Record<string, unknown> = {}): Promise<void
     ...overrides,
   };
   await act(async () => {
-    root.render(<ScopeAdminForm props={scopeSpecProps() as never} emit={() => {}} />);
+    root.render(<ScopeAdminForm props={scopeSpecProps(section) as never} emit={() => {}} />);
   });
 }
 
@@ -99,14 +104,14 @@ afterEach(() => {
 
 describe("ScopeAdminForm access split", () => {
   it("renders the page and a retry when the session cannot be verified, not a role message", async () => {
-    await renderPage();
+    await renderPage("teams");
     await act(async () => {
       for (const read of hoisted.reads) read.reject(new Error("HTTP 503"));
       await Promise.resolve();
     });
 
-    expect(container.textContent).toContain("Folders");
     expect(container.textContent).toContain("Teams");
+    expect(container.textContent).toContain("Team membership");
     expect(container.textContent).toContain("We couldn't check your access.");
     expect(container.textContent).toContain("Retry");
     expect(container.textContent).not.toContain(
@@ -116,7 +121,7 @@ describe("ScopeAdminForm access split", () => {
   });
 
   it("keeps the write controls for a session that holds the capability", async () => {
-    await renderPage();
+    await renderPage("teams");
     await act(async () => {
       for (const read of hoisted.reads)
         read.resolve({
@@ -135,6 +140,13 @@ describe("ScopeAdminForm access split", () => {
 
     expect(container.querySelector("fieldset")?.disabled).toBe(false);
     expect(container.textContent).not.toContain("We couldn't check your access.");
+  });
+
+  it("keeps folder creation and folder access off the Teams tab, and membership off Folder access", async () => {
+    await renderPage("folder-access");
+    expect(container.textContent).toContain("Folder access");
+    expect(container.textContent).toContain("Folders");
+    expect(container.textContent).not.toContain("Team membership");
   });
 });
 
@@ -172,7 +184,7 @@ async function click(target: HTMLElement | null): Promise<void> {
 
 describe("ScopeAdminForm roster search and selection safety", () => {
   it("submits the roster search to the server and clears any prior selection", async () => {
-    await renderPage({
+    await renderPage("teams", {
       [ADMIN_STATE.team.users]: [PERSON_ONE, PERSON_TWO],
       [ADMIN_STATE.team.query]: "",
       [ADMIN_STATE.team.nextCursor]: "cursor-2",
@@ -210,7 +222,7 @@ describe("ScopeAdminForm roster search and selection safety", () => {
   });
 
   it("clears the selected ids before moving the roster to another page", async () => {
-    await renderPage({
+    await renderPage("teams", {
       [ADMIN_STATE.team.users]: [PERSON_ONE],
       [ADMIN_STATE.team.query]: "",
       [ADMIN_STATE.team.nextCursor]: "cursor-2",

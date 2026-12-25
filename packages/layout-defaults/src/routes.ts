@@ -18,6 +18,7 @@ export type AdminRouteId =
   | "auth"
   | "integrations"
   | "login"
+  | "access"
   | "users"
   | "scope"
   | "account"

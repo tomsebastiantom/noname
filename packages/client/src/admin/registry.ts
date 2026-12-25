@@ -36,6 +36,7 @@ import { AdminCollapsibleSection } from "./components/shared/AdminCollapsibleSec
 import { NoAccessPanel } from "./components/shared/NoAccessPanel";
 import { AdminHome } from "./components/shell/AdminHome";
 import { AdminShell } from "./components/shell/AdminShell";
+import { AccessAdmin, AccessTab } from "./components/team/AccessAdmin";
 import { AccountSecurityForm } from "./components/team/AccountSecurityForm";
 import { ScopeAdminForm } from "./components/team/ScopeAdminForm";
 import { UsersAdminForm } from "./components/team/UsersAdminForm";
@@ -79,6 +80,7 @@ export { AdminHome } from "./components/shell/AdminHome";
 export { AdminNav } from "./components/shell/AdminNav";
 export { AdminPageHeader } from "./components/shell/AdminPageHeader";
 export { AdminShell } from "./components/shell/AdminShell";
+export { AccessAdmin, AccessTab } from "./components/team/AccessAdmin";
 export { AccountSecurityForm } from "./components/team/AccountSecurityForm";
 export { ScopeAdminForm } from "./components/team/ScopeAdminForm";
 export { UsersAdminForm } from "./components/team/UsersAdminForm";
@@ -89,6 +91,8 @@ export { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 /** json-render component map for platform admin panels. */
 export const adminComponents = {
   AdminShell,
+  AccessAdmin,
+  AccessTab,
   AdminCollapsibleSection,
   NoAccessPanel,
   AuthSettingsForm,

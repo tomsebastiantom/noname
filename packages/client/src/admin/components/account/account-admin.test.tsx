@@ -245,19 +245,17 @@ describe("AccountAdminForm identity", () => {
 describe("AccountAdminForm abilities", () => {
   it("lists the admin areas the session's permissions open, from the shared route table", async () => {
     hoisted.abilities = [
-      { id: "users", label: "Team members", href: "/admin/settings/users" },
-      { id: "scope", label: "Content access", href: "/admin/settings/scope" },
+      { id: "access", label: "Access", href: "/admin/settings/access" },
       { id: "account", label: "My account", href: "/admin/settings/account" },
     ];
     await renderPage();
     await settle(ADMIN);
 
     const abilities = container.querySelector("[data-account-abilities]")?.textContent ?? "";
-    expect(abilities).toContain("Team members");
-    expect(abilities).toContain("Content access");
+    expect(abilities).toContain("Access");
   });
 
-  it("gives an editor Content but not Team members", async () => {
+  it("gives an editor Content but not Access", async () => {
     hoisted.abilities = [
       { id: "content", label: "Content", href: "/admin/content" },
       { id: "account", label: "My account", href: "/admin/settings/account" },
@@ -267,8 +265,7 @@ describe("AccountAdminForm abilities", () => {
 
     const abilities = container.querySelector("[data-account-abilities]")?.textContent ?? "";
     expect(abilities).toContain("Content");
-    expect(abilities).not.toContain("Team members");
-    expect(abilities).not.toContain("Content access");
+    expect(abilities).not.toContain("Access");
   });
 
   it("gives a storefront-only customer only the self-service account page", async () => {
@@ -279,7 +276,7 @@ describe("AccountAdminForm abilities", () => {
     const abilities = container.querySelector("[data-account-abilities]")?.textContent ?? "";
     expect(abilities).toContain("My account");
     expect(abilities).not.toContain("Account security");
-    expect(abilities).not.toContain("Team members");
+    expect(abilities).not.toContain("Access");
   });
 });
 

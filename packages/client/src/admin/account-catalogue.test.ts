@@ -8,12 +8,12 @@ import {
 import { LAYOUT_CATALOGUE, layoutEntry } from "@noname/layout-defaults";
 import {
   accountCommunicationPrefsSpec,
+  adminAccessSpec,
   adminAccountSpec,
-  adminScopeSpec,
-  adminUsersSpec,
 } from "@noname/layout-defaults/specs";
 import { describe, expect, it } from "vitest";
 import { teamActions } from "../core/actions/team";
+import { panelChromeFromSpec } from "../platform/admin-layout";
 import { adminComponents } from "./registry";
 
 /**
@@ -40,8 +40,7 @@ function entrySpec(key: string): {
 } {
   const specs: Record<string, unknown> = {
     admin_account: adminAccountSpec,
-    admin_users: adminUsersSpec,
-    admin_scope: adminScopeSpec,
+    admin_access: adminAccessSpec,
   };
   const spec = specs[key];
   if (!spec) throw new Error(`no seed spec for "${key}"`);
@@ -128,16 +127,24 @@ describe("account page registration", () => {
   });
 });
 
-describe("team panels ship props the catalogue accepts", () => {
-  for (const key of ["admin_users", "admin_scope"]) {
-    it(`${key} spec validates against the catalogue`, () => {
-      const spec = entrySpec(key);
-      for (const element of Object.values(spec.elements)) {
-        const validation = validateCatalogElement(element);
-        expect(validation).toEqual({ ok: true });
-      }
+describe("access panel ships props the catalogue accepts", () => {
+  it("admin_access spec validates against the catalogue", () => {
+    const spec = entrySpec("admin_access");
+    for (const element of Object.values(spec.elements)) {
+      const validation = validateCatalogElement(element);
+      expect(validation).toEqual({ ok: true });
+    }
+  });
+
+  it("owns one Access page heading across all three tabs", () => {
+    expect(
+      panelChromeFromSpec(adminAccessSpec as unknown as Parameters<typeof panelChromeFromSpec>[0]),
+    ).toEqual({
+      title: "Access",
+      description:
+        "Manage who can work in this organization, which content teams they belong to, and which folders they can edit or publish.",
     });
-  }
+  });
 });
 
 describe("team and account actions are declared and implemented", () => {

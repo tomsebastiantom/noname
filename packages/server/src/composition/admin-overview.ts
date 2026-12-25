@@ -365,7 +365,7 @@ export async function buildAdminOverview(input: {
       ? teamOutcome.value.filter((user) => user.state === "USER_STATE_ACTIVE" && !user.mfaEnrolled)
           .length
       : 0,
-    "/admin/settings/users",
+    "/admin/settings/access",
     teamOutcome,
   );
 
@@ -412,8 +412,8 @@ export async function buildAdminOverview(input: {
       (user) => user.state === "USER_STATE_ACTIVE" && !user.mfaEnrolled,
     ).length;
     metrics.push(
-      { id: "team_members", value: teamOutcome.value.length, href: "/admin/settings/users" },
-      { id: "team_mfa_missing", value: missingMfa, href: "/admin/settings/users" },
+      { id: "team_members", value: teamOutcome.value.length, href: "/admin/settings/access" },
+      { id: "team_mfa_missing", value: missingMfa, href: "/admin/settings/access" },
     );
   } else {
     metricOutcomes.push(teamOutcome);

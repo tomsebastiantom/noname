@@ -18,6 +18,9 @@ export const adminShellLabels = {
   title: "Admin",
   sidebarTitle: "Admin",
   productName: "Noname",
+  navigationLabel: "Admin navigation",
+  openNavigationLabel: "Open navigation",
+  closeNavigationLabel: "Close navigation",
   settingsSectionLabel: "",
   observabilitySectionLabel: "",
   accountSectionLabel: "",
@@ -217,7 +220,7 @@ export const documentFolderLabels = {
   folderPlaceholder: "Marketing",
   folderNoneLabel: "No folder",
   folderHint:
-    "One folder per document. Team access is granted on folders in Settings → Content access.",
+    "One folder per document. Team access is granted on folders in Access → Folder access.",
   folderSearchLabel: "Search folders",
   folderSearchPlaceholder: "Search folders by name or slug",
   folderSearchActionLabel: "Search folders",
@@ -1219,6 +1222,7 @@ export const usersAdminLabels = {
   loadingLabel: "Loading team members…",
   previousLabel: "Previous",
   nextLabel: "Next",
+  inviteButtonLabel: "Invite member",
   inviteSectionTitle: "Invite team member",
   inviteSectionDescription: "They receive an email to set their password.",
   inviteLabel: "Send invite",
@@ -1246,13 +1250,13 @@ export const usersAdminLabels = {
   stateLabel: "Status",
   mfaDetailLabel: "MFA",
   objectAccessLabel: "Teams & folders",
-  objectAccessHint: "Object access is managed in Content access.",
+  objectAccessHint: "Object access is managed in Access → Folder access.",
   accessLoadingLabel: "Loading access…",
   accessUnavailableLabel: "Access summary unavailable.",
   accessEmptyLabel: "No team or folder access.",
   accessTeamsLabel: "Teams",
   accessCollectionsLabel: "Folders",
-  openContentAccessLabel: "Open Content access",
+  openContentAccessLabel: "Open Folder access",
   displayNameLabel: "Display name",
   saveDisplayNameLabel: "Save name",
   savingLabel: "Saving…",
@@ -1276,6 +1280,16 @@ export const usersAdminLabels = {
   // server's answer; the second says the re-read failed too, so the operator has to reload to see the truth.
   actionUnconfirmedRefreshedMessage: "Couldn't confirm — list refreshed.",
   actionUnconfirmedReloadMessage: "Couldn't confirm — reload the page.",
+};
+
+export const accessAdminLabels = {
+  title: "Access",
+  description:
+    "Manage who can work in this organization, which content teams they belong to, and which folders they can edit or publish.",
+  peopleTabLabel: "People",
+  teamsTabLabel: "Teams",
+  folderAccessTabLabel: "Folder access",
+  tabsAriaLabel: "Access sections",
 };
 
 export const sessionReplayAdminLabels = {
@@ -2166,13 +2180,15 @@ export const scopeAdminLabels = {
   emptyAgentBindingsMessage:
     "No agents have folder access yet — grant access on Settings → Agents.",
   removeAgentBindingLabel: "Remove",
-  membershipSectionTitle: "Team members",
+  membershipSectionTitle: "Team membership",
   membershipSectionHint:
-    "Pick a team, then add org members. Org role (from Settings → Users) must allow editing or publishing. Editor = draft on folders this team can access; publisher = can go live too.",
+    "Pick a team, then add org members. Org role (from Access → People) must allow editing or publishing. Editor = draft on folders this team can access; publisher = can go live too.",
   emptyFoldersMessage: "No folders yet — create one above or pick a folder when editing content.",
   emptyTeamsMessage: "No teams yet — create one above.",
-  helpText:
-    "1. Create folders and teams. 2. Connect a folder to a team (edit and/or publish). 3. Add people to the team.",
+  teamsHelpText:
+    "Create a team, then add the people who work on its folders as editors or publishers. Org roles still control which admin areas a person can open.",
+  folderAccessHelpText:
+    "Create folders and connect a folder to a team to turn edit or publish access on. Agent access is managed on Settings → Agents.",
   foldersLoadFailedMessage: "Failed to load folders",
   teamsLoadFailedMessage: "Failed to load teams",
   loadFailedMessage: "Failed to load scope",

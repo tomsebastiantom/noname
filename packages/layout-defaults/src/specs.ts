@@ -1,6 +1,7 @@
 import { DEFAULT_LOGIN_FORM_MESSAGES, DEFAULT_SIGNUP_FORM_VIEWS } from "@noname/catalog";
 import { specProps } from "@noname/documents";
 import {
+  accessAdminLabels,
   accountCommunicationPrefsLabels,
   accountNotificationsLabels,
   accountSecurityLabels,
@@ -487,35 +488,60 @@ export const adminAnalyticsSpec = adminPanelSpec(["loadAnalytics", "analyticsAdm
   },
 });
 
-export const adminScopeSpec = adminPanelSpec(["loadScope", "scopeAdmin"], {
-  loadScope: {
+export const adminAccessSpec = adminPanelSpec(["loadAccess", "access"], {
+  loadAccess: {
     type: "MountAction",
+    // The access surface loads the scope lists and the staff roster in one action; all three tabs read from it.
     props: specProps({ action: "loadScopeAdmin" }, {}),
   },
-  scopeAdmin: {
-    type: "ScopeAdminForm",
+  access: {
+    type: "AccessAdmin",
     props: panelProps(
-      {},
-      "Content access",
-      "Control who can edit team-scoped content.",
-      scopeAdminLabels,
+      {
+        peopleHref: "/admin/settings/access",
+        teamsHref: "/admin/settings/access/teams",
+        folderAccessHref: "/admin/settings/access/folder-access",
+      },
+      accessAdminLabels.title,
+      accessAdminLabels.description,
+      accessAdminLabels,
     ),
+    children: ["peopleTab", "teamsTab", "folderAccessTab"],
   },
-});
-
-export const adminUsersSpec = adminPanelSpec(["loadTeam", "usersAdmin"], {
-  loadTeam: {
-    type: "MountAction",
-    props: specProps({ action: "listTeamUsers" }, {}),
+  peopleTab: {
+    type: "AccessTab",
+    props: specProps({ tab: "people" }, {}),
+    children: ["people"],
   },
-  usersAdmin: {
+  people: {
     type: "UsersAdminForm",
     props: panelProps(
-      { scopeHref: "/admin/settings/scope" },
-      "Team members",
-      "Invite staff and assign roles. Open a person to deactivate them, reset MFA or send a password reset. Store admin: any role. Access manager: any staff role except admin.",
+      { scopeHref: "/admin/settings/access/folder-access" },
+      "People",
+      null,
       usersAdminLabels,
     ),
+    children: [],
+  },
+  teamsTab: {
+    type: "AccessTab",
+    props: specProps({ tab: "teams" }, {}),
+    children: ["teams"],
+  },
+  teams: {
+    type: "ScopeAdminForm",
+    props: panelProps({ section: "teams" }, "Teams", null, scopeAdminLabels),
+    children: [],
+  },
+  folderAccessTab: {
+    type: "AccessTab",
+    props: specProps({ tab: "folder-access" }, {}),
+    children: ["folderAccess"],
+  },
+  folderAccess: {
+    type: "ScopeAdminForm",
+    props: panelProps({ section: "folder-access" }, "Folder access", null, scopeAdminLabels),
+    children: [],
   },
 });
 

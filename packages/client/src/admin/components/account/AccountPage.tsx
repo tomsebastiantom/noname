@@ -1,5 +1,6 @@
 import type { AdminComponentProps } from "@noname/catalog";
 import type { ComponentCtx } from "../../../core/components/types";
+import { AdminPage } from "../shared/AdminPage";
 
 type AccountPageProps = AdminComponentProps<"AccountPage">;
 
@@ -12,5 +13,5 @@ type AccountPageProps = AdminComponentProps<"AccountPage">;
  * account cards so adding a card does not create a second `title` that would claim the page chrome.
  */
 export function AccountPage({ children }: ComponentCtx<AccountPageProps>) {
-  return <div className="flex max-w-3xl flex-col gap-6">{children}</div>;
+  return <AdminPage measure="reading">{children}</AdminPage>;
 }

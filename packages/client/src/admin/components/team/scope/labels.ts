@@ -3,6 +3,7 @@ export type ScopeAdminConfig = Record<string, never>;
 export type ScopeAdminLabels = {
   title: string;
   description: string | null;
+  section: "teams" | "folder-access";
   loadingLabel: string;
   previousLabel: string;
   nextLabel: string;
@@ -68,7 +69,8 @@ export type ScopeAdminLabels = {
   membershipSectionHint: string;
   emptyFoldersMessage: string;
   emptyTeamsMessage: string;
-  helpText: string;
+  teamsHelpText: string;
+  folderAccessHelpText: string;
   foldersLoadFailedMessage: string;
   teamsLoadFailedMessage: string;
   loadFailedMessage: string;

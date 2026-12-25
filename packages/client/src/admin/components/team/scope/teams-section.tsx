@@ -47,7 +47,7 @@ export function TeamsSection({
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="scope-new-team">{labels.teamLabel}</Label>
-          <div className="flex gap-2">
+          <div className="flex max-w-xl gap-2">
             <Input
               id="scope-new-team"
               value={newTeamSlug}

@@ -54,7 +54,7 @@ export function FoldersSection({
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="scope-new-folder">{labels.folderLabel}</Label>
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="flex max-w-2xl flex-col gap-2 sm:flex-row">
             <Input
               id="scope-new-folder"
               value={newFolderSlug}

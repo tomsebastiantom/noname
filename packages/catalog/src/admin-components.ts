@@ -28,6 +28,9 @@ const adminShellLabels = {
   ...panelLabels,
   sidebarTitle: z.string(),
   productName: z.string(),
+  navigationLabel: z.string(),
+  openNavigationLabel: z.string(),
+  closeNavigationLabel: z.string(),
   settingsSectionLabel: z.string(),
   observabilitySectionLabel: z.string().optional(),
   nav: z.record(z.string(), z.string()),
@@ -171,6 +174,27 @@ export const adminComponentSchemas = {
     slots: ["default"],
     capabilities: { chrome: true },
     description: "Admin dashboard shell with sidebar navigation",
+  },
+  AccessAdmin: {
+    props: z.object({
+      ...panelLabels,
+      peopleTabLabel: z.string(),
+      peopleHref: z.string(),
+      teamsTabLabel: z.string(),
+      teamsHref: z.string(),
+      folderAccessTabLabel: z.string(),
+      folderAccessHref: z.string(),
+      tabsAriaLabel: z.string(),
+    }),
+    slots: ["default"],
+    description: "Shared Access workspace tabs for People, Teams and Folder access",
+  },
+  AccessTab: {
+    props: z.object({
+      tab: z.enum(["people", "teams", "folder-access"]),
+    }),
+    slots: ["default"],
+    description: "Structural tab gate: only the active Access tab's children mount",
   },
   AuthSettingsForm: {
     props: z.object({
@@ -1023,6 +1047,7 @@ export const adminComponentSchemas = {
       loadingLabel: z.string(),
       previousLabel: z.string(),
       nextLabel: z.string(),
+      inviteButtonLabel: z.string(),
       inviteSectionTitle: z.string(),
       inviteSectionDescription: z.string(),
       inviteLabel: z.string(),
@@ -1380,6 +1405,7 @@ export const adminComponentSchemas = {
   ScopeAdminForm: {
     props: z.object({
       ...panelLabels,
+      section: z.enum(["teams", "folder-access"]).default("folder-access"),
       loadingLabel: z.string(),
       previousLabel: z.string(),
       nextLabel: z.string(),
@@ -1445,7 +1471,8 @@ export const adminComponentSchemas = {
       membershipSectionHint: z.string(),
       emptyFoldersMessage: z.string(),
       emptyTeamsMessage: z.string(),
-      helpText: z.string(),
+      teamsHelpText: z.string(),
+      folderAccessHelpText: z.string(),
       foldersLoadFailedMessage: z.string(),
       teamsLoadFailedMessage: z.string(),
       loadFailedMessage: z.string(),
