@@ -224,7 +224,7 @@ describe("runRepairFirstAdmins — dry run writes nothing", () => {
 });
 
 describe("runRepairFirstAdmins — apply", () => {
-  const initialDeps = () =>
+  const initialDeps = (overrides: Partial<RepairDeps> = {}) =>
     fakeDeps({
       listInitialUsers: vi
         .fn()
@@ -236,6 +236,7 @@ describe("runRepairFirstAdmins — apply", () => {
         steps: { invite: { status: "failed" } },
         lastError: "first-admin invite for legacy@example.com ... USER_STATE_INITIAL ... repair",
       })),
+      ...overrides,
     });
 
   it("expands a narrow grant (--grants-only) and audits the change", async () => {
@@ -313,8 +314,7 @@ describe("runRepairFirstAdmins — apply", () => {
       .fn()
       .mockResolvedValueOnce([...NARROW])
       .mockResolvedValue([...CATALOG]);
-    const { deps, calls } = initialDeps();
-    (deps as { readGrantRoleKeys: typeof readGrantRoleKeys }).readGrantRoleKeys = readGrantRoleKeys;
+    const { deps, calls } = initialDeps({ readGrantRoleKeys });
     const summary = await runRepairFirstAdmins(
       { apply: true, grantsOnly: false, initialOnly: false },
       deps,
@@ -349,10 +349,7 @@ describe("runRepairFirstAdmins — apply", () => {
   });
 
   it("converts a legacy org with no provisioning record through ensureFirstAdmin and skips the step clear", async () => {
-    const { deps, calls } = initialDeps();
-    (deps as { getProvisioning: RepairDeps["getProvisioning"] }).getProvisioning = vi.fn(
-      async () => null,
-    );
+    const { deps, calls } = initialDeps({ getProvisioning: vi.fn(async () => null) });
     const summary = await runRepairFirstAdmins(
       { apply: true, grantsOnly: false, initialOnly: true },
       deps,
@@ -368,14 +365,13 @@ describe("runRepairFirstAdmins — apply", () => {
   });
 
   it("retries a typed stale-INITIAL invite refusal after the delete, then succeeds", async () => {
-    const { deps } = initialDeps();
     const invite = vi
       .fn()
       .mockRejectedValueOnce(
         Object.assign(new Error("still INITIAL"), { code: "FIRST_ADMIN_INITIAL_USER" }),
       )
       .mockResolvedValue({ userId: "active-2" });
-    (deps as { invite: RepairDeps["invite"] }).invite = invite;
+    const { deps } = initialDeps({ invite });
     const summary = await runRepairFirstAdmins(
       { apply: true, grantsOnly: false, initialOnly: true },
       deps,
@@ -387,12 +383,11 @@ describe("runRepairFirstAdmins — apply", () => {
   });
 
   it("reports a failure and audits it when the delete fails, without inviting", async () => {
-    const { deps, calls } = initialDeps();
-    (deps as { deleteInitialUser: RepairDeps["deleteInitialUser"] }).deleteInitialUser = vi.fn(
-      async () => {
+    const { deps, calls } = initialDeps({
+      deleteInitialUser: vi.fn(async () => {
         throw new Error("delete refused");
-      },
-    );
+      }),
+    });
     const summary = await runRepairFirstAdmins(
       { apply: true, grantsOnly: false, initialOnly: true },
       deps,
@@ -407,9 +402,9 @@ describe("runRepairFirstAdmins — apply", () => {
   });
 
   it("reports a mail enqueue failure honestly while keeping the conversion", async () => {
-    const { deps } = initialDeps();
-    (deps as { sendSetPasswordMail: RepairDeps["sendSetPasswordMail"] }).sendSetPasswordMail =
-      vi.fn(async () => ({ queued: false }));
+    const { deps } = initialDeps({
+      sendSetPasswordMail: vi.fn(async () => ({ queued: false })),
+    });
     const summary = await runRepairFirstAdmins(
       { apply: true, grantsOnly: false, initialOnly: true },
       deps,
