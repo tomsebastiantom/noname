@@ -293,8 +293,10 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 
   function openEditor(form: FormAdminRow) {
     setActiveForm(form);
-    setDraft(draftFromRow(form));
     setView("edit");
+    void formPatchDigest(form.definition).then((baseHash) =>
+      setDraft(draftFromRow(form, baseHash)),
+    );
   }
 
   function nextFormsPage(): void {
@@ -398,10 +400,16 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
    */
   useEffect(() => {
     if (!aiApplied) return;
+    let cancelled = false;
     setActiveForm(aiApplied);
-    setDraft(draftFromRow(aiApplied));
     setView("edit");
+    void formPatchDigest(aiApplied.definition).then((baseHash) => {
+      if (!cancelled) setDraft(draftFromRow(aiApplied, baseHash));
+    });
     set(ADMIN_STATE.forms.ai.applied, null);
+    return () => {
+      cancelled = true;
+    };
   }, [aiApplied, set]);
 
   /** Runs one gated transition and reports a refusal where it happened. */
@@ -809,9 +817,10 @@ export function FormsAdmin({ props }: Readonly<ComponentCtx<FormsAdminProps>>) {
 }
 
 /** The editor's draft for a row — one builder, used by the Edit button and by an applied proposal. */
-function draftFromRow(form: FormAdminRow): Draft {
+function draftFromRow(form: FormAdminRow, baseHash: string): Draft {
   return {
     id: form.id,
+    baseHash,
     title: form.definition.title,
     description: form.definition.description ?? "",
     fields: form.definition.fields.map((field) => ({ ...field })),

@@ -199,6 +199,7 @@ type RunHistoryLabelKey =
   | "parkedRetryDelayTemplate"
   | "parkedUntilTemplate"
   | "parkedWaitingLabel"
+  | "parkedSubWorkflowTemplate"
   | "errorNotRecordedLabel"
   | "caughtFailureTemplate"
   | "timedOutWaitingTemplate"

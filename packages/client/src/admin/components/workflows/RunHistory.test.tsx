@@ -10,11 +10,12 @@ import type { WorkflowsAdminLabels } from "./workflows-admin-labels";
 const reactMock = vi.hoisted(() => ({
   execute: vi.fn(async () => undefined),
   setState: vi.fn(),
+  state: {} as Record<string, unknown>,
 }));
 
 vi.mock("@json-render/react", () => ({
   useActions: () => ({ execute: reactMock.execute }),
-  useStateValue: () => undefined,
+  useStateValue: (key: string) => reactMock.state[key],
   useStateStore: () => ({ set: reactMock.setState }),
 }));
 
@@ -68,6 +69,7 @@ let root: Root;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  reactMock.state = {};
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div");
   document.body.append(container);
@@ -169,6 +171,53 @@ describe("RunHistory cursor paging", () => {
     expect(container.textContent).toContain("run-filtered");
     expect(container.textContent).not.toContain("stale-row");
     expect(button(LABELS.previousLabel).disabled).toBe(true);
+  });
+
+  it("links a parked parent run to its child and opens that child (D-018)", async () => {
+    vi.mocked(wire.loadWorkflowRuns).mockResolvedValueOnce({
+      items: [],
+      nextCursor: null,
+    } as never);
+    reactMock.state["/admin/workflows/runDetail"] = {
+      run: {
+        ...run("parent-1"),
+        status: "waiting",
+        currentStep: "call",
+        nextStepAt: null,
+        awaitedEvent: null,
+        facts: {},
+        input: {},
+        parentRunId: null,
+        parentStepId: null,
+      },
+      events: [
+        {
+          id: "e1",
+          runId: "parent-1",
+          seq: 1,
+          stepId: "call",
+          type: "parked",
+          payload: {
+            subWorkflow: { runId: "child-1", name: "child-flow", workflowId: "wf-2" },
+          },
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+    };
+    await render();
+    expect(container.textContent).toContain('waiting for child run "child-1" (child-flow)');
+    await act(async () => {
+      const openButtons = [...container.querySelectorAll("button")].filter(
+        (element) => element.textContent === LABELS.openLabel,
+      );
+      const childLink = openButtons.at(-1);
+      if (!childLink) throw new Error("child run link not found");
+      childLink.click();
+    });
+    expect(reactMock.execute).toHaveBeenCalledWith({
+      action: "loadWorkflowRun",
+      params: { id: "child-1" },
+    });
   });
 
   it("shows a recoverable error and keeps the current rows when navigation fails", async () => {

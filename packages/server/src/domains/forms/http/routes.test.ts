@@ -163,10 +163,11 @@ const json = (body: unknown) => ({
 });
 
 /** A `PUT` body — the form update route takes one, and `json()` above is a POST. */
+const BASE_HASH = "a".repeat(64);
 const put = (body: unknown) => ({
   method: "PUT" as const,
   headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
+  body: JSON.stringify({ baseHash: BASE_HASH, ...(body as Record<string, unknown>) }),
 });
 
 describe("forms admin routes", () => {
@@ -266,6 +267,16 @@ describe("forms admin routes", () => {
 
     const archived = await harness.app.request(`/${FORM_ID}/archive`, { method: "POST" });
     expect(archived.status).toBe(200);
+  });
+
+  it("refuses an update with no baseHash instead of allowing a last-write-wins save (D-014)", async () => {
+    const res = await harness.app.request(`/${FORM_ID}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "No digest" }),
+    });
+    expect(res.status).toBe(400);
+    expect(harness.forms.update).not.toHaveBeenCalled();
   });
 
   it("accepts the §5.3 close conditions (message, cap and date) and refuses a malformed date", async () => {
@@ -516,7 +527,7 @@ describe("forms admin routes", () => {
     const res = await harness.app.request(`/${FORM_ID}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, baseHash: BASE_HASH }),
     });
     expect(res.status).toBe(200);
     expect(harness.forms.update).toHaveBeenCalledWith(
@@ -534,7 +545,7 @@ describe("forms admin routes", () => {
           }),
         ]),
       }),
-      undefined,
+      BASE_HASH,
     );
   });
 
@@ -554,6 +565,7 @@ describe("forms admin routes", () => {
         endings: [],
         computed: [],
         logicTests: [],
+        baseHash: BASE_HASH,
       }),
     });
     expect(res.status).toBe(200);
@@ -561,7 +573,7 @@ describe("forms admin routes", () => {
       "org-1",
       FORM_ID,
       expect.objectContaining({ steps: [], endings: [], computed: [], logicTests: [] }),
-      undefined,
+      BASE_HASH,
     );
   });
 

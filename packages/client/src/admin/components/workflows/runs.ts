@@ -91,6 +91,34 @@ export function describeCompletion(
  * retry names the attempt, and a plain `wait` has only a deadline. A single "parked" would hide which question the
  * operator can answer.
  */
+export interface ParkedSubWorkflow {
+  runId: string;
+  name: string;
+  workflowId: string | null;
+}
+
+function subWorkflowLink(payload: Record<string, unknown>): ParkedSubWorkflow | null {
+  const sub = asObject(payload.subWorkflow);
+  if (!sub || typeof sub.runId !== "string" || sub.runId.length === 0) return null;
+  return {
+    runId: sub.runId,
+    name: typeof sub.name === "string" && sub.name.length > 0 ? sub.name : sub.runId,
+    workflowId: typeof sub.workflowId === "string" ? sub.workflowId : null,
+  };
+}
+
+/** The child run of the latest parked event that names one, or null when the timeline has no such link. */
+export function parkedSubWorkflow(events: WorkflowRunEventDto[]): ParkedSubWorkflow | null {
+  const ordered = [...events].sort((left, right) => left.seq - right.seq);
+  for (let index = ordered.length - 1; index >= 0; index -= 1) {
+    const event = ordered[index];
+    if (event?.type !== "parked") continue;
+    const link = subWorkflowLink(event.payload);
+    if (link) return link;
+  }
+  return null;
+}
+
 function parkedDetail(payload: Record<string, unknown>, labels: RunHistoryLabels): string {
   const awaited = asObject(payload.await);
   if (awaited && typeof awaited.event === "string") {
@@ -110,6 +138,13 @@ function parkedDetail(payload: Record<string, unknown>, labels: RunHistoryLabels
       item: loop.item + 1,
       count: loop.itemCount,
       next,
+    });
+  }
+  const subWorkflow = subWorkflowLink(payload);
+  if (subWorkflow) {
+    return fill(labels.parkedSubWorkflowTemplate, {
+      runId: subWorkflow.runId,
+      name: subWorkflow.name,
     });
   }
   if (typeof payload.retryAttempt === "number") {
@@ -507,6 +542,7 @@ export function parkDescription(
   run: WorkflowRunDto,
   now: Date,
   labels: RunHistoryLabels,
+  events: WorkflowRunEventDto[] = [],
 ): string | null {
   if (run.status !== "waiting") return null;
   const awaited = run.awaitedEvent;
@@ -518,6 +554,10 @@ export function parkDescription(
           relative: formatRelative(until, now, labels),
         });
     return fill(labels.parkedEventTitleTemplate, { event: awaited.event, timeout: relative });
+  }
+  const child = parkedSubWorkflow(events);
+  if (child) {
+    return fill(labels.parkedSubWorkflowTemplate, { runId: child.runId, name: child.name });
   }
   if (!run.nextStepAt) return labels.parkedNoDeadlineLabel;
   const next = new Date(run.nextStepAt);
@@ -584,13 +624,19 @@ export function describeRunEvent(event: WorkflowRunEventDto, labels: RunHistoryL
     case "parked": {
       const next = text(event.payload.nextStepAt);
       const awaitName = asObject(event.payload.await)?.event;
+      const child = subWorkflowLink(event.payload);
       return fill(labels.eventParkedTemplate, {
         step,
         until: next ? fill(labels.eventUntilTemplate, { when: next }) : "",
         awaiting:
           typeof awaitName === "string"
             ? fill(labels.eventAwaitingTemplate, { event: awaitName })
-            : "",
+            : child
+              ? `, ${fill(labels.parkedSubWorkflowTemplate, {
+                  runId: child.runId,
+                  name: child.name,
+                })}`
+              : "",
       });
     }
     case "timed_out": {

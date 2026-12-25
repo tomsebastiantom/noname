@@ -206,11 +206,8 @@ const exportQuerySchema = z.object({
 const qrTargetSchema = z.enum(["canonical", "embed", "popup"]);
 
 const formUpdateSchema = formWriteSchema.partial().extend({
-  /** Digest of the draft this save was derived from; a mismatch is a concurrent edit (409 FORM_PATCH_STALE). */
-  baseHash: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .optional(),
+  /** Digest of the draft this save was derived from; a mismatch is a concurrent edit (409 FORM_PATCH_STALE). Required: an omitted hash would be a last-write-wins bypass. */
+  baseHash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
 type FormWriteBody = z.infer<typeof formWriteSchema>;

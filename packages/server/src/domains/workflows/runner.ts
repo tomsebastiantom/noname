@@ -1200,7 +1200,8 @@ async function executeSend(step: StepOf<"send">, context: StepContext): Promise<
     };
   }
 
-  const userId = firstString(context.input.userId, context.facts.userId);
+  // The step's own `userId` is the explicit recipient; absent, the run's subject is the recipient. D-010.
+  const userId = firstString(step.params.userId, context.input.userId, context.facts.userId);
   const variables = toStringVariables(step.params.variables);
   const channel = step.params.channel ? COMMS_CHANNEL[step.params.channel] : undefined;
   try {

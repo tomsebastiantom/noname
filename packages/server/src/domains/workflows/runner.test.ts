@@ -95,6 +95,38 @@ describe("workflow runner (P1)", () => {
     expect(branch?.payload.branch).toEqual({ "send.deliveryId": { exists: true } });
   });
 
+  it("addresses the recipient named by send.params.userId over the run's subject (D-010)", async () => {
+    const document: WorkflowDocument = {
+      name: "explicit-recipient",
+      trigger: { event: "order.paid" },
+      steps: [
+        {
+          id: "send",
+          kind: "send",
+          params: { trigger: "review.request", userId: "step-user" },
+        },
+        { id: "done", kind: "end", params: {} },
+      ],
+    };
+    const store = createMemoryWorkflowStore();
+    const runner = ports();
+    const run = await start(store, document, {
+      to: "buyer@example.com",
+      userId: "subject-user",
+    });
+
+    await advance(run, definition(document), { store, ports: runner, now: () => T0 });
+
+    expect(runner.notify).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({
+        trigger: "review.request",
+        to: "buyer@example.com",
+        userId: "step-user",
+      }),
+    );
+  });
+
   it("keeps the send idempotency key stable across a retry of the same step", async () => {
     const document: WorkflowDocument = {
       name: "idempotent",

@@ -20,6 +20,7 @@ import {
   describeExportExpiry,
   describeRunEvent,
   parkDescription,
+  parkedSubWorkflow,
   runStatusTone,
   STATUS_TONE_CLASS,
   skippedSends,
@@ -82,6 +83,7 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
   const detail = useStateValue<WorkflowRunViewDto | null>(ADMIN_STATE.workflows.runDetail) ?? null;
   const detailError = useStateValue<string | null>(ADMIN_STATE.workflows.runDetailError) ?? null;
   const detailLoading = useStateValue<boolean>(ADMIN_STATE.workflows.runDetailLoading) ?? false;
+  const parkedChild = detail?.run.status === "waiting" ? parkedSubWorkflow(detail.events) : null;
   const runNotice =
     useStateValue<WorkflowRunNotice | null>(ADMIN_STATE.workflows.runNotice) ?? null;
   const [workflowId, setWorkflowId] = useState("");
@@ -418,9 +420,18 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
             </div>
           </dl>
 
-          {parkDescription(detail.run, now, labels) ? (
+          {parkDescription(detail.run, now, labels, detail.events) ? (
             <p className="rounded border border-amber-600/40 bg-amber-50 px-2 py-1 text-xs">
-              {parkDescription(detail.run, now, labels)}
+              {parkDescription(detail.run, now, labels, detail.events)}
+              {parkedChild ? (
+                <button
+                  type="button"
+                  className="ml-2 underline"
+                  onClick={() => openRun(parkedChild.runId)}
+                >
+                  {labels.openLabel}
+                </button>
+              ) : null}
               {detail.run.nextStepAt ? (
                 <span className="ml-2 text-muted-foreground">
                   {labels.nextStepAtLabel} <code>{detail.run.nextStepAt}</code>

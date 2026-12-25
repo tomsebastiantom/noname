@@ -46,7 +46,7 @@ The platform is not only an API runtime. People need to understand and control w
 packages/client/src/admin
 packages/client/src/editor
 packages/client/src/platform-routes.ts
-packages/client/src/auth/admin-routes.ts
+packages/auth/src/capabilities.ts
 packages/client/src/editor/components/agent
 ```
 

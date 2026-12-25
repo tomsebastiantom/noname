@@ -2466,7 +2466,7 @@ export const workflowsAdminLabels = {
   stepIdLabel: "id",
   stepKindFieldLabel: "kind",
   userIdParamNote:
-    "Stored but not used for routing in this revision — the runner addresses the subject from the run's input/facts (D-010).",
+    "Recipient user id for this send; when empty, the run's input/facts subject is used.",
   nextLabel: "next (optional)",
   followingStepOptionLabel: "(following step)",
   catchLabel: "catch (optional)",
@@ -2691,6 +2691,7 @@ export const workflowsAdminLabels = {
   parkedRetryDelayTemplate: " ({delay} ms)",
   parkedUntilTemplate: "waiting until {when}",
   parkedWaitingLabel: "waiting",
+  parkedSubWorkflowTemplate: 'waiting for child run "{runId}" ({name})',
   errorNotRecordedLabel: "error not recorded",
   caughtFailureTemplate: "caught to {catch} — {error}",
   timedOutWaitingTemplate: 'timed out waiting for "{event}"',

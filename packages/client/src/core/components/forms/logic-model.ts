@@ -459,6 +459,11 @@ export type { FormExpressionDto };
  */
 export interface LogicDraft {
   id: string;
+  /**
+   * Digest of the stored row this draft was opened from (D-014). Sent on save/publish so the server can refuse a
+   * write that would overwrite another editor's save; absent only in model-only callers that never reach the wire.
+   */
+  baseHash?: string;
   title: string;
   description: string;
   fields: FormAdminFieldDto[];
@@ -498,7 +503,13 @@ export function draftDefinition(draft: LogicDraft): FormDefinitionDto {
  */
 export function saveBody(draft: LogicDraft): Record<string, unknown> {
   const { title, description, ...rest } = draftDefinition(draft);
-  return { id: draft.id, title, description, ...rest };
+  return {
+    id: draft.id,
+    title,
+    description,
+    ...rest,
+    ...(draft.baseHash ? { baseHash: draft.baseHash } : {}),
+  };
 }
 
 /**

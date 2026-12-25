@@ -13,6 +13,7 @@ import {
   documentStatusTone,
   formatRelative,
   parkDescription,
+  parkedSubWorkflow,
   runStatusTone,
   skippedSends,
   stepFactRows,
@@ -516,6 +517,25 @@ describe("parking", () => {
     expect(parkDescription(view({ status: "done" }).run, NOW, LABELS)).toBeNull();
     expect(parkDescription(view({ nextStepAt: null }).run, NOW, LABELS)).toBe(
       "Waiting, with no deadline recorded",
+    );
+  });
+
+  it("names and links the child run a parked sub-workflow waits on (D-018)", () => {
+    const events = [
+      event(1, "call", "parked", {
+        subWorkflow: { runId: "child-1", name: "child-flow", workflowId: "wf-2" },
+      }),
+    ];
+    expect(parkedSubWorkflow(events)).toEqual({
+      runId: "child-1",
+      name: "child-flow",
+      workflowId: "wf-2",
+    });
+    expect(parkDescription(view({ nextStepAt: null }).run, NOW, LABELS, events)).toBe(
+      'waiting for child run "child-1" (child-flow)',
+    );
+    expect(describeRunEvent(events[0]!, LABELS)).toBe(
+      'parked (step call), waiting for child run "child-1" (child-flow)',
     );
   });
 

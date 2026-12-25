@@ -95,6 +95,7 @@ function stubWire(definition: FormDefinitionDto = DEFINITION): Call[] {
 function draftOf(id = "form-1"): LogicDraft {
   return {
     id,
+    baseHash: "a".repeat(64),
     title: DEFINITION.title,
     description: "",
     fields: DEFINITION.fields,
@@ -146,7 +147,10 @@ describe("saveFormAdmin", () => {
     await formsAdminActions.saveFormAdmin(saveBody(draftOf()), setState);
 
     expect(calls[0]).toMatchObject({ method: "PUT", url: "/api/forms/form-1" });
-    expect(calls[0]?.body).toMatchObject({ title: "Spring workshop" });
+    expect(calls[0]?.body).toMatchObject({
+      title: "Spring workshop",
+      baseHash: "a".repeat(64),
+    });
     expect(state[STATE.notice]).toBe("saved");
   });
 
@@ -173,6 +177,7 @@ describe("publishFormAdmin", () => {
     await formsAdminActions.publishFormAdmin(saveBody(draftOf()), setState);
 
     expect(calls[0]).toMatchObject({ method: "PUT", url: "/api/forms/form-1" });
+    expect(calls[0]?.body).toMatchObject({ baseHash: "a".repeat(64) });
     expect(calls[1]).toMatchObject({ method: "POST", url: "/api/forms/form-1/publish" });
     expect(state[STATE.notice]).toBe("published");
   });

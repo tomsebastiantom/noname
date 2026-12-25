@@ -361,6 +361,7 @@ export const workflowsAdminLabelsSchema = z.object({
   parkedRetryDelayTemplate: z.string(),
   parkedUntilTemplate: z.string(),
   parkedWaitingLabel: z.string(),
+  parkedSubWorkflowTemplate: z.string(),
   errorNotRecordedLabel: z.string(),
   caughtFailureTemplate: z.string(),
   timedOutWaitingTemplate: z.string(),
