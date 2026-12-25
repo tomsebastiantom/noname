@@ -48,7 +48,7 @@ function config(): AdminConfig {
 
 async function call<T>(
   admin: AdminConfig,
-  method: "GET" | "POST" | "PUT",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   orgId: string | null,
   body?: unknown,
@@ -320,6 +320,93 @@ function readGrantedRoleKeys(grant: ProjectGrantRow | null, orgId: string): stri
     ]);
   }
   return raw as string[];
+}
+
+/** One legacy human first admin found in a tenant org (repair CLI, RFC §6.6). */
+export type InitialTenantUser = { userId: string; email: string };
+
+/** Pages of 500 keep the org-scoped INITIAL scan cheap; the bound stops a misbehaving IdP. */
+const INITIAL_USERS_PAGE = 500;
+const INITIAL_USERS_MAX_PAGES = 50;
+
+/**
+ * Every `USER_STATE_INITIAL` human inside one tenant org, for the legacy repair CLI.
+ *
+ * Management v1 with `x-zitadel-orgid` is org-scoped (live probe 2026-12-24); `POST /v2/users` with the
+ * admin PAT is instance-wide, so it must never be used here (a list would carry other tenants' users).
+ */
+export async function listInitialTenantUsers(orgId: string): Promise<InitialTenantUser[]> {
+  const admin = config();
+  const users: InitialTenantUser[] = [];
+  for (let page = 0; page < INITIAL_USERS_MAX_PAGES; page += 1) {
+    const offset = page * INITIAL_USERS_PAGE;
+    const response = await call<{
+      result?: Array<{
+        id?: string;
+        state?: string;
+        userName?: string;
+        human?: { email?: { email?: string } };
+      }>;
+      details?: { totalResult?: string | number };
+    }>(admin, "POST", "/management/v1/users/_search", orgId, {
+      queries: [{ stateQuery: { state: "USER_STATE_INITIAL" } }],
+      limit: INITIAL_USERS_PAGE,
+      offset,
+    });
+    const rows = response.result ?? [];
+    for (const row of rows) {
+      // Defensive: the server already filtered to INITIAL, but never report a user the row itself does not
+      // classify as INITIAL — the repair must not delete a user that can sign in.
+      if (row.state !== "USER_STATE_INITIAL") continue;
+      const userId = row.id?.trim();
+      const email = (row.human?.email?.email ?? row.userName ?? "").trim();
+      if (userId && email) users.push({ userId, email });
+    }
+    if (rows.length < INITIAL_USERS_PAGE) break;
+    const total = Number(response.details?.totalResult);
+    if (Number.isFinite(total) && offset + rows.length >= total) break;
+  }
+  return users;
+}
+
+/**
+ * User ids that hold the ZITADEL org role `ORG_OWNER` in this tenant org, for the legacy repair CLI.
+ *
+ * Members are read org-scoped (`x-zitadel-orgid`). A member row without a readable roles list is skipped
+ * rather than guessed; the provisioning-step reference still finds a referenced INITIAL user.
+ */
+export async function listOrgOwnerUserIds(orgId: string): Promise<string[]> {
+  const admin = config();
+  const response = await call<{ result?: Array<{ userId?: string; roles?: unknown }> }>(
+    admin,
+    "POST",
+    "/management/v1/orgs/me/members/_search",
+    orgId,
+    { queries: [] },
+  );
+  const ids: string[] = [];
+  for (const member of response.result ?? []) {
+    const userId = member.userId?.trim();
+    if (!userId) continue;
+    if (Array.isArray(member.roles) && member.roles.includes(ORG_OWNER_ROLE)) ids.push(userId);
+  }
+  return ids;
+}
+
+/**
+ * Delete a never-initialized legacy user (repair only). `DELETE /v2/users/{id}` with the tenant org header
+ * was verified live (2026-12-24, HTTP 200); the caller confirms the target is INITIAL first.
+ */
+export async function deleteTenantUser(orgId: string, userId: string): Promise<void> {
+  const admin = config();
+  await call(admin, "DELETE", `/v2/users/${encodeURIComponent(userId)}`, orgId);
+}
+
+/** The tenant project grant's current role keys, for the repair CLI's dry-run plan/apply diff. */
+export async function readTenantGrantRoleKeys(orgId: string): Promise<string[]> {
+  const admin = config();
+  const grant = await findTenantGrant(admin, orgId, GRANT_SEARCH_PAGE);
+  return readGrantedRoleKeys(grant, orgId);
 }
 
 async function findOrgMember(

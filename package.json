@@ -33,6 +33,7 @@
     "deploy:client-r2": "tsx scripts/deploy/client-r2.ts",
     "init:zitadel": "tsx scripts/init/zitadel-oidc.ts",
     "init:platform-accounts": "tsx scripts/init/platform-accounts.ts",
+    "platform:repair-first-admins": "tsx scripts/repair-first-admins.mts",
     "rancher": "node scripts/rancher.mjs",
     "infra": "node scripts/remote-infra.mjs",
     "init:nango:connect": "tsx scripts/init/nango-connect.ts",
