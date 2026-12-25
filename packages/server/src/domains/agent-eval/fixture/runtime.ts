@@ -481,7 +481,11 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
         // Default-deny, grant-aware: only view checks on an explicitly viewable (or
         // fixture-created/updated) document are allowed; edit/publish and collections deny.
         if (input.permission !== "view" || input.namespace !== "Document") return false;
-        return viewable.has(input.objectId) || mutatedIds.has(input.objectId);
+        const prefix = `${tenant.orgId}:`;
+        const localId = input.objectId.startsWith(prefix)
+          ? input.objectId.slice(prefix.length)
+          : input.objectId;
+        return viewable.has(localId) || mutatedIds.has(localId);
       },
       async grant() {
         return;
