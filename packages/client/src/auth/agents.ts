@@ -62,13 +62,6 @@ export interface OrchestrateOutput {
   stoppedReason: "completed" | "max_steps" | "error" | "denied";
 }
 
-export interface TaskAuditRecord {
-  actorType: string;
-  actorId: string;
-  onBehalfOf: string | null;
-  at: string;
-}
-
 export type AgentTask = AgentTaskDto;
 
 /** Epoch seconds on the wire; the interface that said `string` here was wrong (CON-01). */

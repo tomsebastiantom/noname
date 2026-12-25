@@ -7,6 +7,7 @@ import { requireActorPermission } from "../../../auth/http/middleware";
 import { llmError } from "../../../llm";
 import type { AgentTaskDTO } from "../../ports";
 import { registerAgentTaskRoutes } from "./tasks";
+import { testIdentityResolver } from "./test-helpers";
 
 vi.mock("../../../auth/http/middleware", () => ({
   requireActorPermission: vi.fn(async () => ({
@@ -25,6 +26,8 @@ vi.mock("../../../auth/http/middleware", () => ({
 }));
 
 vi.mock("../../queue", () => ({ enqueueAgentTask: vi.fn(async () => {}) }));
+
+const identity = testIdentityResolver();
 
 function createdTask(
   input: Record<string, unknown>,
@@ -97,6 +100,7 @@ function taskRoutes(
     taskStorage: {} as never,
     registryStorage: { findById: vi.fn(async () => SITE_BUILDER_AGENT) } as never,
     drafts: { rejectForTask: vi.fn() } as never,
+    identity,
     ...(pagePublisher ? { pagePublisher } : {}),
     documentAccess:
       documentAccess ??
@@ -158,6 +162,7 @@ describe("POST /tasks input trust boundary (AR-D1)", () => {
       taskStorage: {} as never,
       registryStorage: { findById: vi.fn(async () => null) } as never,
       drafts: { rejectForTask: vi.fn() } as never,
+      identity,
     });
 
     const response = await routes.request("/tasks", {
@@ -245,6 +250,7 @@ describe("POST /tasks input trust boundary (AR-D1)", () => {
       taskStorage: {} as never,
       registryStorage: { findById: vi.fn(async () => null) } as never,
       drafts: { rejectForTask: vi.fn() } as never,
+      identity,
       pagePublisher: { checkPageAddress } as never,
     });
 
@@ -382,6 +388,7 @@ describe("POST /tasks LLM run choice (RFC §6.4)", () => {
       taskStorage: {} as never,
       registryStorage: { findById: vi.fn(async () => null) } as never,
       drafts: { rejectForTask: vi.fn() } as never,
+      identity,
     });
     routes.onError((error, c) => {
       if (error instanceof DomainError) {

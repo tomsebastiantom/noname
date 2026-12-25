@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import type { UserIdentityResolver } from "../../../kernel/auth/user-identity";
 import type { AgentRouteDeps } from "./routes/deps";
 import { registerAgentDraftRoutes } from "./routes/drafts";
 import { registerAgentKillSwitchRoutes } from "./routes/kill-switches";
@@ -8,7 +7,7 @@ import { registerAgentRegistryRoutes } from "./routes/registry";
 import { registerAgentReviewRoutes } from "./routes/review";
 import { registerAgentTaskRoutes } from "./routes/tasks";
 
-export function createAgentRoutes(deps: AgentRouteDeps & { identity: UserIdentityResolver }) {
+export function createAgentRoutes(deps: AgentRouteDeps) {
   const routes = new Hono();
 
   registerAgentTaskRoutes(routes, {
@@ -23,6 +22,7 @@ export function createAgentRoutes(deps: AgentRouteDeps & { identity: UserIdentit
     ...(deps.audit ? { audit: deps.audit } : {}),
     ...(deps.traces ? { traces: deps.traces } : {}),
     cursorCodec: deps.cursorCodec,
+    identity: deps.identity,
   });
   if (deps.registry) {
     registerAgentRegistryRoutes(routes, deps.registry, deps.killSwitches, {

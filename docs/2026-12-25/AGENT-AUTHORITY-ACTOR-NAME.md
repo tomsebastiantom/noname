@@ -51,7 +51,7 @@ implemented in `kernel/auth/user-identity.ts`, not a new identity seam.
   launcher/composer label prop and a republished admin-home layout; that is a product-copy decision, not needed
   for the reported symptom. The fallback is pinned by tests.
 
-Out-of-scope finding (recorded as `D-032` in `docs/progress/discoveries.md`): other agent surfaces still render
+Out-of-scope finding (recorded as `D-036`, originally `D-032`, in `docs/progress/discoveries.md`): other agent surfaces still render
 raw `requestedBy` / `record.actorId` ids (review queue, run workspace, run-history reviewer column). They are
 separate DTO projections and are not part of the Create with AI card.
 

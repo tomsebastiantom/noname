@@ -4,9 +4,11 @@ import {
   type AgentDraftStatus,
   type AgentRunReviewDraftDto,
   type AgentTaskStatusDto,
+  agentActorLabel,
   mapAgentTaskStatus,
 } from "@noname/contracts";
 import type { AgentStartBlockCode } from "../../../components/agents/agent-start-block";
+import { fillLabelTemplate } from "../../../lib/label-template";
 
 /** The draft-kind vocabulary as a person reads it (the raw kind stays the secondary API word). */
 export type AgentDraftKindLabels = {
@@ -152,21 +154,13 @@ export function authorityLine(
       ? labels.authorityCanApplyTemplate.replace("{kinds}", applyKinds.join(", "))
       : labels.authorityCannotApplyLabel;
   return [
-    labels.authorityRunningAsTemplate.replace("{actor}", authorityActorLabel(authority)),
+    fillLabelTemplate(labels.authorityRunningAsTemplate, {
+      actor: agentActorLabel(authority.actor),
+    }),
     runMode,
     applyLine,
     labels.authorityCannotPublishLabel,
   ].join(" · ");
-}
-
-/**
- * The actor's human label as the server resolved it. The raw IdP user id is an implementation key,
- * not a tenant-facing name; it is only shown when the identity provider could not resolve anything.
- */
-function authorityActorLabel(authority: AgentAuthoritySummaryDto): string {
-  return (
-    authority.actor.displayName?.trim() || authority.actor.email?.trim() || authority.actor.userId
-  );
 }
 
 /** Why the starter cannot use this agent type according to the server's own authority summary. */

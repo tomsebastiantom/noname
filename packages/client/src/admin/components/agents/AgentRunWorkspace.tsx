@@ -5,7 +5,7 @@ import type {
   AgentRunReviewDto,
   AgentTaskDto,
 } from "@noname/contracts";
-import { agentPageAddressSchema } from "@noname/contracts";
+import { agentActorLabel, agentPageAddressSchema } from "@noname/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parseOrchestrateOutput } from "../../../auth/agents";
 import { EffectApprovalCard } from "../../../components/agents/effect-approval-card";
@@ -29,6 +29,7 @@ import { resolvePageAddress } from "../../../data/page-address";
 import { savePreviewSession } from "../../../data/preview-session";
 import { formatRouteLocaleOption, routePreviewHref } from "../../../data/routing-entries";
 import { formatApiError } from "../../../lib/api";
+import { fillLabelTemplate } from "../../../lib/label-template";
 import { useAdminManifest } from "../../../platform/admin-manifest";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AgentDraftReview } from "./AgentDraftReview";
@@ -631,14 +632,14 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
               <div className="space-y-1 text-sm">
                 <p className="font-medium">{props.requestReviewRequestedTitle}</p>
                 <p className="text-muted-foreground">
-                  {props.requestReviewRequestedByTemplate
-                    .replace("{actor}", review.review.requestedBy ?? "")
-                    .replace(
-                      "{when}",
-                      review.review.requestedAt
-                        ? new Date(review.review.requestedAt).toLocaleString()
-                        : "",
-                    )}
+                  {fillLabelTemplate(props.requestReviewRequestedByTemplate, {
+                    actor: review.review.requestedBy
+                      ? agentActorLabel(review.review.requestedBy)
+                      : "",
+                    when: review.review.requestedAt
+                      ? new Date(review.review.requestedAt).toLocaleString()
+                      : "",
+                  })}
                 </p>
                 {review.review.note ? (
                   <p className="text-muted-foreground">{review.review.note}</p>

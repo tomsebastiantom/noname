@@ -1,5 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import type { AgentReviewQueueEntry } from "@noname/contracts";
+import { type AgentReviewQueueEntry, agentActorLabel } from "@noname/contracts";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
+import { fillLabelTemplate } from "../../../lib/label-template";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AgentDraftReview } from "./AgentDraftReview";
 import type { AgentReviewQueueLabels } from "./agent-review-queue-labels";
@@ -97,7 +98,9 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
                   <Badge title={review.runStatus}>{runStatusLabel(review.runStatus, props)}</Badge>
                 ) : null}
                 <Badge variant="outline">
-                  {props.requestedByTemplate.replace("{actor}", review.requestedBy)}
+                  {fillLabelTemplate(props.requestedByTemplate, {
+                    actor: agentActorLabel(review.requestedBy),
+                  })}
                 </Badge>
               </div>
             </div>

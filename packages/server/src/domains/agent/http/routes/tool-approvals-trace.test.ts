@@ -6,6 +6,7 @@ import { ORG_ID_KEY } from "../../../../platform/org";
 import { createTraceStore, type TraceObservation } from "../../../traces";
 import type { AgentApprovalRequestDTO, AgentTaskDTO } from "../../ports";
 import { registerAgentTaskRoutes } from "./tasks";
+import { testIdentityResolver } from "./test-helpers";
 
 /**
  * AR-AA1: request/decision API + per-item trace spans (RFC 8.2, I8). A decision batch runs through
@@ -190,6 +191,7 @@ function app(
       findByZitadelAgentUserId: vi.fn(async () => null),
     } as never,
     drafts: { rejectForTask: vi.fn(async () => 0) } as never,
+    identity: testIdentityResolver(),
     ...(options.traces ? { traces: options.traces } : {}),
   });
   routes.onError((error, c) => {

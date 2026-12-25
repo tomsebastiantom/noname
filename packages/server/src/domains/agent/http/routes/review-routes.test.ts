@@ -7,6 +7,7 @@ import { ORG_ID_KEY } from "../../../../platform/org";
 import type { AgentDraftDTO } from "../../draft/ports";
 import type { AgentReviewRequestDTO, AgentTaskDTO } from "../../ports";
 import { registerAgentReviewRoutes } from "./review";
+import { testIdentityResolver } from "./test-helpers";
 
 /**
  * AR-AA1 authority + grouped draft review/apply/request-review/reviewer queue (RFC 7, 8.1,
@@ -116,7 +117,7 @@ function app(
     onReviewRequested?: (event: unknown) => Promise<void>;
     pagePublishEnabled?: boolean;
     tenantSettings?: { get(orgId: string): Promise<{ defaultLocale?: string } | null> };
-    identity?: Pick<UserIdentityResolver, "resolve">;
+    identity?: UserIdentityResolver;
   } = {},
 ) {
   const drafts = options.drafts ?? [
@@ -197,13 +198,12 @@ function app(
     audit,
     identity:
       options.identity ??
-      ({
-        resolve: vi.fn(async () => ({
-          userId: "user-reviewer",
-          email: "reviewer@example.test",
-          displayName: "Ada Reviewer",
-        })),
-      } as Pick<UserIdentityResolver, "resolve">),
+      testIdentityResolver({
+        "user-reviewer": { displayName: "Ada Reviewer", email: "reviewer@example.test" },
+        "user-starter": { displayName: "Starter Sam", email: "starter@example.test" },
+        "user-admin": { displayName: "Ada Admin", email: "admin@example.test" },
+        "user-outsider": { displayName: "Outsider", email: "outsider@example.test" },
+      }),
     ...(options.pagePublishEnabled ? { pagePublishEnabled: true } : {}),
     ...(options.tenantSettings ? { tenantSettings: options.tenantSettings } : {}),
     ...(options.onReviewRequested ? { onReviewRequested: options.onReviewRequested } : {}),
@@ -252,14 +252,10 @@ describe("AR-AA1 GET /authority", () => {
 
   it("uses the directory email when the user has no display name and null when unresolved", async () => {
     authState.permissions = [PERMISSIONS.STOREFRONT_VIEW];
-    const resolveByEmail = vi.fn(async () => ({
-      userId: "user-reviewer",
-      email: "reviewer@example.test",
-      displayName: "   ",
-    }));
-    const byEmail = app({
-      identity: { resolve: resolveByEmail },
+    const byEmailIdentity = testIdentityResolver({
+      "user-reviewer": { displayName: "   ", email: "reviewer@example.test" },
     });
+    const byEmail = app({ identity: byEmailIdentity });
     const emailBody = (await (
       await byEmail.routes.request("/authority?agentType=site_builder")
     ).json()) as {
@@ -270,9 +266,9 @@ describe("AR-AA1 GET /authority", () => {
       displayName: null,
       email: "reviewer@example.test",
     });
-    expect(resolveByEmail).toHaveBeenCalledWith("org-1", "user-reviewer");
+    expect(byEmailIdentity.resolve).toHaveBeenCalledWith("org-1", "user-reviewer");
 
-    const unresolved = app({ identity: { resolve: async () => null } });
+    const unresolved = app({ identity: testIdentityResolver() });
     const unresolvedBody = (await (
       await unresolved.routes.request("/authority?agentType=site_builder")
     ).json()) as {
@@ -360,6 +356,94 @@ describe("AR-AA1 grouped run review", () => {
     expect(body.data.canPublishPage).toBe(false);
     expect(body.data.canPreviewPage).toBe(false);
     expect(body.data.review.requested).toBe(false);
+  });
+
+  it("resolves the requester's name on the run review and the reviewer queue", async () => {
+    authState.permissions = [
+      "agent:manage",
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+      PERMISSIONS.SCOPE_MANAGE,
+    ];
+    const identity = testIdentityResolver({
+      "user-starter": { displayName: "Starter Sam", email: "starter@example.test" },
+    });
+    const { routes } = app({
+      identity,
+      storage: {
+        findOpenReviewRequest: vi.fn(async () => reviewRequest()),
+        listOpenReviewRequests: vi.fn(async () => [reviewRequest()]),
+      },
+    });
+    const expected = {
+      userId: "user-starter",
+      displayName: "Starter Sam",
+      email: "starter@example.test",
+    };
+
+    const runResponse = await routes.request(`/runs/${RUN_ID}/review`);
+    expect(runResponse.status).toBe(200);
+    const runBody = (await runResponse.json()) as {
+      data: { review: { requestedBy: typeof expected | null } };
+    };
+    expect(runBody.data.review.requestedBy).toEqual(expected);
+
+    const queueResponse = await routes.request("/reviews");
+    expect(queueResponse.status).toBe(200);
+    const queueBody = (await queueResponse.json()) as {
+      data: { reviews: Array<{ requestedBy: typeof expected }> };
+    };
+    expect(queueBody.data.reviews[0]?.requestedBy).toEqual(expected);
+    expect(identity.resolve).toHaveBeenCalledWith("org-1", "user-starter");
+    expect(identity.resolveMany).toHaveBeenCalledWith("org-1", ["user-starter"]);
+  });
+
+  it("shows the requester's display name but hides their email without roster access", async () => {
+    authState.permissions = [
+      "agent:manage",
+      PERMISSIONS.LAYOUT_DRAFT_WRITE,
+      PERMISSIONS.CONTENT_DRAFT_WRITE,
+    ];
+    const identity = testIdentityResolver({
+      "user-starter": { displayName: "Starter Sam", email: "starter@example.test" },
+    });
+    const { routes } = app({
+      identity,
+      storage: {
+        findOpenReviewRequest: vi.fn(async () => reviewRequest()),
+        listOpenReviewRequests: vi.fn(async () => [reviewRequest()]),
+      },
+    });
+    const expected = { userId: "user-starter", displayName: "Starter Sam", email: null };
+
+    const runBody = (await (await routes.request(`/runs/${RUN_ID}/review`)).json()) as {
+      data: { review: { requestedBy: typeof expected } };
+    };
+    expect(runBody.data.review.requestedBy).toEqual(expected);
+    const queueBody = (await (await routes.request("/reviews")).json()) as {
+      data: { reviews: Array<{ requestedBy: typeof expected }> };
+    };
+    expect(queueBody.data.reviews[0]?.requestedBy).toEqual(expected);
+
+    // With no display name and no visible email, the client's last resort is the stable id.
+    const unnamed = app({
+      identity: testIdentityResolver({
+        "user-starter": { displayName: null, email: "starter@example.test" },
+      }),
+      storage: {
+        findOpenReviewRequest: vi.fn(async () => reviewRequest()),
+        listOpenReviewRequests: vi.fn(async () => [reviewRequest()]),
+      },
+    });
+    const unnamedExpected = { userId: "user-starter", displayName: null, email: null };
+    const unnamedRun = (await (await unnamed.routes.request(`/runs/${RUN_ID}/review`)).json()) as {
+      data: { review: { requestedBy: typeof unnamedExpected } };
+    };
+    expect(unnamedRun.data.review.requestedBy).toEqual(unnamedExpected);
+    const unnamedQueue = (await (await unnamed.routes.request("/reviews")).json()) as {
+      data: { reviews: Array<{ requestedBy: typeof unnamedExpected }> };
+    };
+    expect(unnamedQueue.data.reviews[0]?.requestedBy).toEqual(unnamedExpected);
   });
 
   it("projects canPublishPage from the run's address, applied drafts and publish permissions", async () => {
@@ -646,10 +730,18 @@ describe("AR-AA1 request-review and reviewer queue", () => {
     });
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
-      data: { requestedBy: string; note: string; status: string };
+      data: {
+        requestedBy: { userId: string; displayName: string | null; email: string | null };
+        note: string;
+        status: string;
+      };
     };
     expect(body.data).toMatchObject({
-      requestedBy: "user-starter",
+      requestedBy: {
+        userId: "user-starter",
+        displayName: "Starter Sam",
+        email: "starter@example.test",
+      },
       note: "needs a content reviewer",
       status: "open",
     });

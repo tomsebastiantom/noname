@@ -1,4 +1,5 @@
 import type { AdminComponentProps } from "@noname/catalog";
+import { fillLabelTemplate } from "../../../lib/label-template";
 
 /**
  * The workflow admin panel's flattened copy props.
@@ -262,7 +263,5 @@ export function fillWorkflowLabel(
   template: string,
   values: Record<string, string | number>,
 ): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
-    key in values ? String(values[key]) : match,
-  );
+  return fillLabelTemplate(template, values);
 }

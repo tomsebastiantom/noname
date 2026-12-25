@@ -1,0 +1,43 @@
+D-036 actor display — live walk (2026-12-25)
+
+Surface: DSH sidebar browser (existing admin session)
+URLs:
+  http://yogastore.localhost:5173/admin/settings/agents
+  http://yogastore.localhost:5173/admin/settings/agents/review
+  http://yogastore.localhost:5173/admin/agents/runs/55a4bcb3-ee51-4cd3-8bc2-64f5ceb080c1
+Stack: local dev stack started from C:\Workspace\noname (API 3300, edge 8787, client 5173)
+Observed at: 2026-12-25 ~14:49 America/New_York (after the roster email gate + label-template fixes)
+
+1. Agent settings run history (`/admin/settings/agents`)
+   Row text: "orchestrate | succeeded | D-036 live walk history fixture | ZITADEL Admin · 12/25/2026, 2:47:37 PM | Open run"
+   The reviewer column no longer renders "404321864576401444".
+   API GET /api/agents/tasks?limit=5 (current admin has roster access) returned:
+     "approvedBy":{"actorId":"404321864576401444","actorType":"human",
+       "actor":{"userId":"404321864576401444","displayName":"ZITADEL Admin","email":"admin@zitadel.localhost"},
+       "onBehalfOf":null,"at":"2026-12-25T19:47:37.227Z"}
+
+2. Review queue (`/admin/settings/agents/review`)
+   Row text: "Requested by ZITADEL Admin", "Note: D-036 live walk".
+   API GET /api/agents/reviews returned:
+     "requestedBy":{"userId":"404321864576401444","displayName":"ZITADEL Admin","email":"admin@zitadel.localhost"}
+
+3. Run workspace (`/admin/agents/runs/55a4bcb3-ee51-4cd3-8bc2-64f5ceb080c1`)
+   Text: "Review requested", "Requested by ZITADEL Admin · 12/25/2026, 2:47:37 PM".
+   API GET /api/agents/runs/55a4bcb3-ee51-4cd3-8bc2-64f5ceb080c1/review returned:
+     "review":{"requested":true,"status":"open",
+       "requestedBy":{"userId":"404321864576401444","displayName":"ZITADEL Admin","email":"admin@zitadel.localhost"}}
+
+Email-gate check (unit tests, profile `agent:manage` only, no scope/auth manage):
+  - other actor's email is null while display name stays visible;
+  - own email stays visible;
+  - unnamed other actor with no visible email is the raw-id last resort.
+  See packages/server/src/domains/agent/http/routes/{review-routes,tasks-list}.test.ts.
+
+Fixture note: the dev stack reports "No active platform credential is available" for new LLM-backed runs, so
+two temporary agent_tasks rows (one approved, one completed, registeredAgentId null) and one open
+agent_review_requests row were inserted directly in Postgres with the current admin identity, then read through
+the real API and browser. After the walk the review request and both task rows were deleted.
+Post-cleanup GETs: /api/agents/tasks?limit=5 -> items [], /api/agents/reviews -> reviews [],
+/api/agents/registry?limit=5 -> items [].
+
+A PNG capture was not taken; the URL, snapshot text and API payloads above are the evidence of record.

@@ -1,3 +1,4 @@
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import type { DocumentStorage } from "../../../../kernel/documents/ports";
 import type { CursorCodec } from "../../../../kernel/http/pagination";
 import type { TraceStore } from "../../../traces";
@@ -52,4 +53,6 @@ export interface AgentRouteDeps {
   killSwitches?: AgentKillSwitchService;
   /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */
   cursorCodec?: CursorCodec;
+  /** Resolves human actors to display fields on the wire; required so no route can silently omit names. */
+  identity: UserIdentityResolver;
 }
