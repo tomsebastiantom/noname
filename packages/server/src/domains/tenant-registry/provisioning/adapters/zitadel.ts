@@ -338,6 +338,7 @@ const INITIAL_USERS_MAX_PAGES = 50;
 export async function listInitialTenantUsers(orgId: string): Promise<InitialTenantUser[]> {
   const admin = config();
   const users: InitialTenantUser[] = [];
+  let complete = false;
   for (let page = 0; page < INITIAL_USERS_MAX_PAGES; page += 1) {
     const offset = page * INITIAL_USERS_PAGE;
     const response = await call<{
@@ -362,9 +363,22 @@ export async function listInitialTenantUsers(orgId: string): Promise<InitialTena
       const email = (row.human?.email?.email ?? row.userName ?? "").trim();
       if (userId && email) users.push({ userId, email });
     }
-    if (rows.length < INITIAL_USERS_PAGE) break;
+    if (rows.length < INITIAL_USERS_PAGE) {
+      complete = true;
+      break;
+    }
     const total = Number(response.details?.totalResult);
-    if (Number.isFinite(total) && offset + rows.length >= total) break;
+    if (Number.isFinite(total) && offset + rows.length >= total) {
+      complete = true;
+      break;
+    }
+  }
+  if (!complete) {
+    // Never return a partial INITIAL list: a repair that misses an owner would report success while leaving
+    // a legacy INITIAL account untouched. Fail loudly instead (the caller can inspect/raise the bound).
+    throw new ContractError(`INITIAL users for ${orgId}`, [
+      `INITIAL user scan exceeded ${INITIAL_USERS_MAX_PAGES} pages of ${INITIAL_USERS_PAGE}; refusing a partial repair`,
+    ]);
   }
   return users;
 }
@@ -377,15 +391,21 @@ export async function listInitialTenantUsers(orgId: string): Promise<InitialTena
  */
 export async function listOrgOwnerUserIds(orgId: string): Promise<string[]> {
   const admin = config();
-  const response = await call<{ result?: Array<{ userId?: string; roles?: unknown }> }>(
-    admin,
-    "POST",
-    "/management/v1/orgs/me/members/_search",
-    orgId,
-    { queries: [] },
-  );
+  const response = await call<{
+    result?: Array<{ userId?: string; roles?: unknown }>;
+    details?: { totalResult?: string | number };
+  }>(admin, "POST", "/management/v1/orgs/me/members/_search", orgId, { queries: [] });
+  const rows = response.result ?? [];
+  const total = Number(response.details?.totalResult);
+  if (Number.isFinite(total) && rows.length < total) {
+    // Members search ignores limit/offset in this ZITADEL build (live probe 2026-12-24) but reports the
+    // total; a short page means truncation, which could hide a legacy INITIAL ORG_OWNER. Fail loudly.
+    throw new ContractError(`org members for ${orgId}`, [
+      `members search returned ${rows.length} of ${total}; refusing a partial ORG_OWNER scan`,
+    ]);
+  }
   const ids: string[] = [];
-  for (const member of response.result ?? []) {
+  for (const member of rows) {
     const userId = member.userId?.trim();
     if (!userId) continue;
     if (Array.isArray(member.roles) && member.roles.includes(ORG_OWNER_ROLE)) ids.push(userId);
@@ -394,10 +414,21 @@ export async function listOrgOwnerUserIds(orgId: string): Promise<string[]> {
 }
 
 /**
- * Delete a never-initialized legacy user (repair only). `DELETE /v2/users/{id}` with the tenant org header
- * was verified live (2026-12-24, HTTP 200); the caller confirms the target is INITIAL first.
+ * Delete a never-initialized legacy user (repair only).
+ *
+ * The destructive invariant is enforced here, not by caller trust: immediately before `DELETE`, the
+ * user must still be in this org's org-scoped `USER_STATE_INITIAL` list. A discovered candidate that
+ * transitioned to ACTIVE in the meantime is refused typed (no delete). ZITADEL has no conditional
+ * delete, so a read→delete TOCTOU window remains and is recorded as a residual.
  */
 export async function deleteTenantUser(orgId: string, userId: string): Promise<void> {
+  const stillInitial = await listInitialTenantUsers(orgId);
+  if (!stillInitial.some((user) => user.userId === userId)) {
+    throw new ConflictError(
+      `refusing to delete user ${userId} in org ${orgId}: it is not USER_STATE_INITIAL`,
+      { orgId, userId, reason: "NOT_INITIAL" },
+    );
+  }
   const admin = config();
   await call(admin, "DELETE", `/v2/users/${encodeURIComponent(userId)}`, orgId);
 }

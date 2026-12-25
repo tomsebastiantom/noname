@@ -96,24 +96,71 @@ describe("repair adapter reads (org-scoped)", () => {
     await expect(listOrgOwnerUserIds("org-1")).resolves.toEqual(["owner-1", "owner-2"]);
   });
 
-  it("deletes the legacy user with DELETE /v2/users/{id} scoped to the org", async () => {
+  it("re-reads INITIAL state and then deletes the user with DELETE /v2/users/{id} scoped to the org", async () => {
     const seen: Array<{ url: string; method: string | undefined; org: string | null }> = [];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
       seen.push({
-        url: String(input),
+        url,
         method: init?.method,
         org: new Headers(init?.headers).get("x-zitadel-orgid"),
       });
+      if (url.endsWith("/management/v1/users/_search")) {
+        return jsonResponse({
+          result: [{ ...initialRow(1), id: "user/with/slash" }],
+          details: { totalResult: "1" },
+        });
+      }
+      if (!url.endsWith("/v2/users/user%2Fwith%2Fslash")) {
+        throw new Error(`unexpected fetch ${url}`);
+      }
       return jsonResponse({ details: { sequence: "2" } });
     });
     await deleteTenantUser("org-1", "user/with/slash");
     expect(seen).toEqual([
+      {
+        url: `${ISSUER}/management/v1/users/_search`,
+        method: "POST",
+        org: "org-1",
+      },
       {
         url: `${ISSUER}/v2/users/user%2Fwith%2Fslash`,
         method: "DELETE",
         org: "org-1",
       },
     ]);
+  });
+
+  it("refuses DELETE when the pre-delete re-read no longer shows the user as INITIAL", async () => {
+    const seen: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      seen.push(url);
+      if (url.endsWith("/management/v1/users/_search")) {
+        // The user transitioned INITIAL -> ACTIVE after discovery: the INITIAL scan no longer contains it.
+        return jsonResponse({ result: [], details: { totalResult: "0" } });
+      }
+      throw new Error(`DELETE must not run; unexpected fetch ${url} ${init?.method}`);
+    });
+    await expect(deleteTenantUser("org-1", "user-1")).rejects.toMatchObject({
+      code: "CONFLICT",
+      httpStatus: 409,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain("/management/v1/users/_search");
+  });
+
+  it("fails loudly when the org members search is truncated (totalResult > rows)", async () => {
+    vi.stubGlobal("fetch", async () =>
+      jsonResponse({
+        result: [{ userId: "owner-1", roles: ["ORG_OWNER"] }],
+        details: { totalResult: "1001" },
+      }),
+    );
+    await expect(listOrgOwnerUserIds("org-1")).rejects.toMatchObject({
+      code: "CONTRACT_VIOLATION",
+      httpStatus: 500,
+    });
   });
 
   it("reads the tenant project grant's role keys with the paginated grant search", async () => {

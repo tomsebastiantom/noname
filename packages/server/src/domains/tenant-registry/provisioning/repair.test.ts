@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  isStaleInitialInviteError,
   parseRepairArgs,
   type RepairDeps,
   type RepairProvisioningRecord,
@@ -118,6 +119,30 @@ describe("tenantOrgsForRepair", () => {
       { orgId: "org-a", slug: "alpha" },
       { orgId: "org-b", slug: "beta" },
     ]);
+  });
+});
+
+describe("isStaleInitialInviteError", () => {
+  it("matches only the typed INITIAL marker or the repair command", () => {
+    expect(
+      isStaleInitialInviteError(
+        "first-admin invite for x found an existing user (u) in state USER_STATE_INITIAL: ... run `pnpm platform:repair-first-admins --apply`",
+      ),
+    ).toBe(true);
+    expect(
+      isStaleInitialInviteError("run pnpm platform:repair-first-admins --apply to convert"),
+    ).toBe(true);
+  });
+
+  it("does not match unrelated failures that merely contain 'initial'", () => {
+    expect(
+      isStaleInitialInviteError(
+        "no site locale initializer configured; cannot make a tenant ready without an explicit default",
+      ),
+    ).toBe(false);
+    expect(isStaleInitialInviteError("initial run failed for another reason")).toBe(false);
+    expect(isStaleInitialInviteError(null)).toBe(false);
+    expect(isStaleInitialInviteError("")).toBe(false);
   });
 });
 
@@ -255,7 +280,12 @@ describe("runRepairFirstAdmins — apply", () => {
     expect(calls).toEqual(["ensureGrant", "audit"]);
     expect(deps.listInitialUsers).not.toHaveBeenCalled();
     expect(deps.recordRepairAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ grantChanged: true, converted: false, ok: true }),
+      expect.objectContaining({
+        grantChanged: true,
+        ok: true,
+        conversions: [],
+        errors: [],
+      }),
     );
     expect(logs.some((line) => line.includes("grant org=org-alpha slug=alpha: updated"))).toBe(
       true,
@@ -294,11 +324,17 @@ describe("runRepairFirstAdmins — apply", () => {
       expect.objectContaining({
         orgId: "org-alpha",
         ok: true,
-        converted: true,
-        email: "legacy@example.com",
-        oldUserId: "init-1",
-        newUserId: "active-2",
-        mailQueued: true,
+        conversions: [
+          {
+            email: "legacy@example.com",
+            oldUserId: "init-1",
+            newUserId: "active-2",
+            mailQueued: true,
+            warnings: [],
+            stepUpdated: true,
+          },
+        ],
+        errors: [],
       }),
     );
     expect(deps.ensureGrant).not.toHaveBeenCalled();
@@ -325,7 +361,11 @@ describe("runRepairFirstAdmins — apply", () => {
     expect(calls.filter((call) => call === "ensureGrant")).toHaveLength(1);
     expect(calls.filter((call) => call === "audit")).toHaveLength(1);
     expect(deps.recordRepairAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ grantChanged: true, converted: true, ok: true }),
+      expect.objectContaining({
+        grantChanged: true,
+        ok: true,
+        conversions: [expect.objectContaining({ newUserId: "active-2", stepUpdated: true })],
+      }),
     );
   });
 
@@ -349,7 +389,7 @@ describe("runRepairFirstAdmins — apply", () => {
   });
 
   it("converts a legacy org with no provisioning record through ensureFirstAdmin and skips the step clear", async () => {
-    const { deps, calls } = initialDeps({ getProvisioning: vi.fn(async () => null) });
+    const { deps, calls, logs } = initialDeps({ getProvisioning: vi.fn(async () => null) });
     const summary = await runRepairFirstAdmins(
       { apply: true, grantsOnly: false, initialOnly: true },
       deps,
@@ -360,8 +400,18 @@ describe("runRepairFirstAdmins — apply", () => {
     expect(calls).not.toContain("clearStaleInviteError");
     expect(deps.convertWithoutRecord).toHaveBeenCalledWith("org-alpha", "legacy@example.com");
     expect(deps.recordRepairAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ converted: true, newUserId: "active-2" }),
+      expect.objectContaining({
+        ok: true,
+        conversions: [expect.objectContaining({ newUserId: "active-2", stepUpdated: false })],
+      }),
     );
+    expect(summary.results[0]?.initial[0]).toMatchObject({
+      status: "converted",
+      stepUpdated: false,
+    });
+    expect(
+      logs.some((line) => line.includes("no provisioning record; invite step not updated")),
+    ).toBe(true);
   });
 
   it("retries a typed stale-INITIAL invite refusal after the delete, then succeeds", async () => {
@@ -397,7 +447,11 @@ describe("runRepairFirstAdmins — apply", () => {
     expect(summary.results[0]?.ok).toBe(false);
     expect(calls).not.toContain("invite");
     expect(deps.recordRepairAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ ok: false, converted: false, error: "delete refused" }),
+      expect.objectContaining({
+        ok: false,
+        conversions: [],
+        errors: [expect.stringContaining("delete refused")],
+      }),
     );
   });
 
@@ -418,7 +472,10 @@ describe("runRepairFirstAdmins — apply", () => {
     });
     expect(summary.results[0]?.initial[0]?.warnings[0]).toMatch(/not queued/);
     expect(deps.recordRepairAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ ok: false, converted: true, mailQueued: false }),
+      expect.objectContaining({
+        ok: false,
+        conversions: [expect.objectContaining({ mailQueued: false, stepUpdated: true })],
+      }),
     );
   });
 
@@ -446,7 +503,138 @@ describe("runRepairFirstAdmins — apply", () => {
       ),
     ).toBe(true);
     expect(deps.recordRepairAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ ok: false, error: "grant update failed", converted: false }),
+      expect.objectContaining({
+        ok: false,
+        grantError: "grant update failed",
+        conversions: [],
+        errors: [expect.stringContaining("grant update failed")],
+      }),
     );
+  });
+
+  it("reports grant expansion caused implicitly by --initial-only (invite ensures the catalog)", async () => {
+    const readGrantRoleKeys = vi
+      .fn()
+      .mockResolvedValueOnce([...NARROW])
+      .mockResolvedValue([...CATALOG]);
+    const { deps, calls } = initialDeps({ readGrantRoleKeys });
+    const summary = await runRepairFirstAdmins(
+      { apply: true, grantsOnly: false, initialOnly: true },
+      deps,
+    );
+    expect(summary).toMatchObject({ grantsChanged: 1, converted: 1, failures: 0 });
+    expect(calls).not.toContain("ensureGrant");
+    expect(summary.results[0]?.grant).toMatchObject({
+      status: "updated",
+      added: CATALOG.filter((key) => !NARROW.includes(key)),
+    });
+    expect(deps.recordRepairAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        grantChanged: true,
+        grantAdded: CATALOG.filter((key) => !NARROW.includes(key)),
+        ok: true,
+        conversions: [expect.objectContaining({ newUserId: "active-2" })],
+      }),
+    );
+  });
+
+  it("reports a grant that --initial-only could not repair and fails the org", async () => {
+    const readGrantRoleKeys = vi.fn(async () => [...NARROW]);
+    const { deps } = initialDeps({ readGrantRoleKeys });
+    const summary = await runRepairFirstAdmins(
+      { apply: true, grantsOnly: false, initialOnly: true },
+      deps,
+    );
+    expect(summary.converted).toBe(1);
+    expect(summary.failures).toBe(1);
+    expect(summary.results[0]?.ok).toBe(false);
+    expect(summary.results[0]?.grant.status).toBe("failed");
+    expect(deps.recordRepairAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        conversions: [expect.objectContaining({ newUserId: "active-2" })],
+      }),
+    );
+  });
+
+  it("audits a failed INITIAL discovery plan instead of leaving only a nonzero exit", async () => {
+    const { deps } = fakeDeps({
+      listOrgOwnerUserIds: vi.fn(async () => {
+        throw new Error("members read failed");
+      }),
+    });
+    const summary = await runRepairFirstAdmins(
+      { apply: true, grantsOnly: false, initialOnly: false },
+      deps,
+    );
+    expect(summary.failures).toBe(1);
+    expect(summary.results[0]?.ok).toBe(false);
+    expect(deps.recordRepairAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        conversions: [],
+        errors: [expect.stringContaining("members read failed")],
+      }),
+    );
+  });
+
+  it("records a grant failure alongside a successful conversion (never masks it as ok)", async () => {
+    const { deps, calls } = initialDeps({
+      readGrantRoleKeys: vi.fn(async () => [...NARROW]),
+      ensureGrant: vi.fn(async () => {
+        throw new Error("grant update failed");
+      }),
+    });
+    const summary = await runRepairFirstAdmins(
+      { apply: true, grantsOnly: false, initialOnly: false },
+      deps,
+    );
+    expect(summary.converted).toBe(1);
+    expect(summary.failures).toBe(1);
+    expect(summary.results[0]?.ok).toBe(false);
+    expect(calls.filter((call) => call === "audit")).toHaveLength(1);
+    expect(deps.recordRepairAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        grantError: "grant update failed",
+        conversions: [expect.objectContaining({ newUserId: "active-2" })],
+      }),
+    );
+  });
+
+  it("treats an audit-sink failure as a failure without flipping the completed conversion", async () => {
+    const audit = vi.fn(async () => {
+      throw new Error("audit down");
+    });
+    const { deps } = initialDeps({ recordRepairAudit: audit });
+    const summary = await runRepairFirstAdmins(
+      { apply: true, grantsOnly: false, initialOnly: true },
+      deps,
+    );
+    expect(summary.converted).toBe(1);
+    expect(summary.failures).toBe(1);
+    expect(summary.results[0]?.initial[0]).toMatchObject({
+      status: "converted",
+      newUserId: "active-2",
+    });
+    expect(summary.results[0]?.ok).toBe(false);
+    expect(summary.results[0]?.auditError).toBe("audit down");
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
+
+  it("dry-run --initial-only reports the grant that the invite path would expand", async () => {
+    const readGrantRoleKeys = vi.fn(async () => [...NARROW]);
+    const { deps, calls, logs } = fakeDeps({
+      readGrantRoleKeys,
+      listInitialUsers: vi.fn(async () => [digest]),
+      listOrgOwnerUserIds: vi.fn(async () => [digest.userId]),
+    });
+    const summary = await runRepairFirstAdmins(
+      { apply: false, grantsOnly: false, initialOnly: true },
+      deps,
+    );
+    expect(summary).toMatchObject({ grantsWouldChange: 1, initialWouldConvert: 1 });
+    expect(calls).toEqual([]);
+    expect(logs.some((line) => line.includes("would update via invite"))).toBe(true);
   });
 });

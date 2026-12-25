@@ -16,6 +16,7 @@ import "dotenv/config";
 import { FIRST_ADMIN_ROLE_KEYS } from "@noname/auth";
 import { createBootAuthMail } from "../packages/server/src/composition/auth-mail";
 import { CREDENTIAL_ACTIONS } from "../packages/server/src/domains/auth/platform-access";
+import { SET_PASSWORD_INVITE_REDIRECT } from "../packages/server/src/domains/auth/set-password-policy";
 import { createEvidencePostgresService } from "../packages/server/src/domains/evidence/adapters/postgres";
 import { createNotificationsStorage } from "../packages/server/src/domains/notifications/adapters/postgres";
 import { getCommsQueue } from "../packages/server/src/domains/notifications/delivery/queue";
@@ -30,6 +31,7 @@ import {
   readTenantGrantRoleKeys,
 } from "../packages/server/src/domains/tenant-registry/provisioning/adapters/zitadel";
 import {
+  isStaleInitialInviteError,
   parseRepairArgs,
   REPAIR_USAGE,
   type RepairDeps,
@@ -44,6 +46,8 @@ import { createDatabase } from "../packages/server/src/drizzle";
 import { createPlatformCredentials } from "../packages/server/src/routes/platform-audit";
 
 const ACTOR_ID = "repair-first-admins";
+/** Upper bound for the directory read; hitting it fails loudly instead of silently skipping tenants. */
+const TENANT_DIRECTORY_LIMIT = 100_000;
 
 function requiredEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -104,27 +108,39 @@ function buildDeps(): RepairDeps {
     recordCredential,
   );
 
-  // Mail rides the same enqueue path the API uses (delivery row + BullMQ comms lane); the worker resolves
-  // the tenant's real provider credentials at send time. This CLI does not need them to enqueue.
-  const notificationsStorage = createNotificationsStorage(db);
-  const enqueueEmail: NonNullable<Parameters<typeof createBootAuthMail>[0]>["enqueueEmail"] = (
-    senderOrgId,
-    input,
-  ) =>
-    queueRenderedEmail(
-      {
-        secrets: { resolveCommsCredentials: async () => null },
-        storage: notificationsStorage,
-        queue: (lane) => getCommsQueue(lane),
-      },
+  // The mail composition is built lazily: a dry-run that finds nothing to convert never needs the origin
+  // template or a notification store, so read-only use cannot fail on mail configuration.
+  let linksCache: ReturnType<typeof createBootAuthMail> | null = null;
+  const links = () => {
+    if (linksCache) return linksCache;
+    const notificationsStorage = createNotificationsStorage(db);
+    // Mail rides the same enqueue path the API uses (delivery row + BullMQ comms lane); the worker resolves
+    // the tenant's real provider credentials at send time. This CLI does not need them to enqueue.
+    const enqueueEmail: NonNullable<Parameters<typeof createBootAuthMail>[0]>["enqueueEmail"] = (
       senderOrgId,
       input,
-    );
-  const links = createBootAuthMail({ enqueueEmail }, platformOrgId);
+    ) =>
+      queueRenderedEmail(
+        {
+          secrets: { resolveCommsCredentials: async () => null },
+          storage: notificationsStorage,
+          queue: (lane) => getCommsQueue(lane),
+        },
+        senderOrgId,
+        input,
+      );
+    linksCache = createBootAuthMail({ enqueueEmail }, platformOrgId);
+    return linksCache;
+  };
 
   return {
     async listTenants() {
-      const entries = await directory.list({ limit: 1000 });
+      const entries = await directory.list({ limit: TENANT_DIRECTORY_LIMIT });
+      if (entries.length >= TENANT_DIRECTORY_LIMIT) {
+        throw new Error(
+          `tenant directory returned ${entries.length} rows (limit ${TENANT_DIRECTORY_LIMIT}); refusing a silently truncated repair — paginate the directory list before re-running`,
+        );
+      }
       return tenantOrgsForRepair(entries, platformOrgId);
     },
     listInitialUsers: listInitialTenantUsers,
@@ -158,15 +174,20 @@ function buildDeps(): RepairDeps {
     async clearStaleInviteError(orgId) {
       const record = await provisioningStore.get(orgId);
       // Only the stale INITIAL invite failure is cleared; an unrelated failed run's lastError stays truthful.
-      if (record?.lastError && /INITIAL|first-admin invite/i.test(record.lastError)) {
+      if (isStaleInitialInviteError(record?.lastError)) {
         await provisioningStore.update(orgId, { lastError: null });
       }
     },
     async issueInviteLink({ orgId, userId, slug }) {
-      return links.issuer.issue({ orgId, userId, slug, redirect: "/admin" });
+      return links().issuer.issue({
+        orgId,
+        userId,
+        slug,
+        redirect: SET_PASSWORD_INVITE_REDIRECT,
+      });
     },
     sendSetPasswordMail({ orgId, userId, email, slug, url }) {
-      return links.mail.send({
+      return links().mail.send({
         flow: "first_admin_invite",
         orgId,
         to: email,
@@ -177,19 +198,8 @@ function buildDeps(): RepairDeps {
     },
     async recordRepairAudit(input) {
       const occurredAt = new Date();
-      const metadata = {
-        orgId: input.orgId,
-        slug: input.slug,
-        grantChanged: input.grantChanged,
-        grantAdded: [...input.grantAdded],
-        converted: input.converted,
-        ...(input.email ? { email: input.email } : {}),
-        ...(input.oldUserId ? { oldUserId: input.oldUserId } : {}),
-        ...(input.newUserId ? { newUserId: input.newUserId } : {}),
-        ...(input.mailQueued !== undefined ? { mailQueued: input.mailQueued } : {}),
-        ...(input.error ? { error: input.error } : {}),
-      };
-      // Platform stream: one row per repaired org (what changed and whether it succeeded).
+      const conversions = input.conversions.map((conversion) => ({ ...conversion }));
+      // Platform stream: one row per repaired/failed org, after all work and the final result are known.
       await evidence.audit({
         orgId: platformOrgId,
         action: input.ok ? "platform.first_admin.repaired" : "platform.first_admin.repair_failed",
@@ -197,24 +207,36 @@ function buildDeps(): RepairDeps {
         actorId: ACTOR_ID,
         subjectType: "platform.tenant_directory",
         subjectId: input.orgId,
-        metadata,
+        metadata: {
+          orgId: input.orgId,
+          slug: input.slug,
+          ok: input.ok,
+          grantChanged: input.grantChanged,
+          grantAdded: [...input.grantAdded],
+          ...(input.grantError ? { grantError: input.grantError } : {}),
+          converted: conversions.length,
+          conversions,
+          errors: [...input.errors],
+        },
         occurredAt,
       });
-      // Tenant stream: the repaired account's own audit row, when a conversion happened.
-      if (input.converted && input.newUserId) {
+      // Tenant stream: the repaired account's own audit row, one per converted user.
+      for (const conversion of conversions) {
         await evidence.audit({
           orgId: input.orgId,
           action: "auth.first_admin.repaired",
           actorType: "service",
           actorId: ACTOR_ID,
           subjectType: "user",
-          subjectId: input.newUserId,
+          subjectId: conversion.newUserId,
           metadata: {
-            email: input.email,
-            oldUserId: input.oldUserId,
-            newUserId: input.newUserId,
+            email: conversion.email,
+            oldUserId: conversion.oldUserId,
+            newUserId: conversion.newUserId,
             grantChanged: input.grantChanged,
-            ...(input.mailQueued !== undefined ? { mailQueued: input.mailQueued } : {}),
+            stepUpdated: conversion.stepUpdated,
+            ...(conversion.mailQueued !== undefined ? { mailQueued: conversion.mailQueued } : {}),
+            warnings: [...conversion.warnings],
           },
           occurredAt,
         });

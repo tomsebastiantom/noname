@@ -8,13 +8,16 @@ import { TENANT_PROJECT_ROLE_KEYS } from "./service";
  * without live ZITADEL/Postgres: dry-run reads only (`list*`, `read*`, `get*`); `--apply` is the only
  * path that may delete, invite, issue a link, mail, clear a stale error or record audit.
  *
- * Failure contract: the four steps after the delete are not one atomic IdP/DB transaction (ZITADEL has
- * no such transaction). The ACTIVE human + roles + invite step are completed by `provisioning.invite`
- * before any link/mail is requested, so a link/mail failure leaves a usable ACTIVE account whose
- * invitee can reset through the normal admin reset / Forgot password paths; a failure after the delete
- * and before the ACTIVE replacement exists is reported per org (nonzero exit) and recovered by the
- * operator re-inviting (`POST /api/platform/tenants/:orgId/invite`) — never by silently recreating a
- * possibly ACTIVE replacement.
+ * Failure contract: the steps after the delete are not one atomic IdP/DB transaction (ZITADEL has no
+ * such transaction). `provisioning.invite` completes the ACTIVE human + roles + invite step before any
+ * link/mail is requested, so a link/mail failure leaves a usable ACTIVE account whose invitee can reset
+ * through the normal admin reset / Forgot password paths. A failure after the delete and before the
+ * ACTIVE replacement exists is reported per org (nonzero exit, `platform.first_admin.repair_failed`)
+ * and recovered by the operator re-inviting — never by silently recreating a possibly-ACTIVE replacement.
+ *
+ * Audit is one platform row per repaired/failed org, written after all work for that org and after its
+ * result is known; a failure of the audit sink is reported as its own failure and never flips a
+ * completed conversion to "failed" or aborts the remaining tenants.
  */
 
 export const REPAIR_USAGE = `Usage: pnpm platform:repair-first-admins [options]
@@ -66,8 +69,9 @@ export function parseRepairArgs(argv: readonly string[]): RepairArgParse {
         return { ok: false, error: `Unknown option "${arg}"` };
     }
   }
-  if (help)
+  if (help) {
     return { ok: true, args: { apply: false, grantsOnly: false, initialOnly: false, help: true } };
+  }
   if (grantsOnly && initialOnly) {
     return {
       ok: false,
@@ -93,6 +97,17 @@ export function tenantOrgsForRepair(
     .map((entry) => ({ orgId: entry.orgId, slug: entry.slug }));
 }
 
+/**
+ * Whether a stored `lastError` is the legacy INITIAL first-admin invite failure (the only error the
+ * repair may clear after converting the user). Matched by the typed state marker / repair command, not
+ * by the English word "initial" — `"no site locale initializer configured…"` is unrelated and must
+ * stay truthful.
+ */
+export function isStaleInitialInviteError(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return /USER_STATE_INITIAL/.test(message) || /platform:repair-first-admins/.test(message);
+}
+
 export type RepairInitialCandidate = { userId: string; email: string };
 
 export type RepairProvisioningRecord = {
@@ -103,18 +118,25 @@ export type RepairProvisioningRecord = {
   lastError: string | null;
 };
 
+export type RepairConversionAudit = {
+  email: string;
+  oldUserId: string;
+  newUserId: string;
+  mailQueued?: boolean;
+  warnings: string[];
+  /** False when the tenant org had no provisioning record, so `steps.invite.detail` could not be updated. */
+  stepUpdated: boolean;
+};
+
 export type RepairAuditInput = {
   orgId: string;
   slug: string;
   ok: boolean;
   grantChanged: boolean;
   grantAdded: readonly string[];
-  converted: boolean;
-  email?: string;
-  oldUserId?: string;
-  newUserId?: string;
-  mailQueued?: boolean;
-  error?: string;
+  grantError?: string;
+  conversions: readonly RepairConversionAudit[];
+  errors: readonly string[];
 };
 
 export type RepairDeps = {
@@ -126,12 +148,16 @@ export type RepairDeps = {
   readGrantRoleKeys(orgId: string): Promise<string[]>;
   ensureGrant(orgId: string): Promise<void>;
   getProvisioning(orgId: string): Promise<RepairProvisioningRecord | null>;
+  /**
+   * Delete a user only after re-reading its org-scoped state; the adapter refuses any target that is
+   * no longer `USER_STATE_INITIAL` (the destructive invariant is enforced at the port, not by caller trust).
+   */
   deleteInitialUser(orgId: string, userId: string): Promise<void>;
   /** The normal invite path (`provisioning.invite`), returning the new user id from the step detail. */
   invite(orgId: string, email: string): Promise<{ userId: string }>;
   /** Conversion for a legacy tenant org with no provisioning record (no step to update). */
   convertWithoutRecord(orgId: string, email: string): Promise<{ userId: string }>;
-  /** Clears `lastError` only when it is the stale INITIAL invite failure. */
+  /** Clears `lastError` only when `isStaleInitialInviteError` holds. */
   clearStaleInviteError(orgId: string): Promise<void>;
   issueInviteLink(input: { orgId: string; userId: string; slug: string }): Promise<{ url: string }>;
   sendSetPasswordMail(input: {
@@ -157,6 +183,8 @@ export type RepairInitialResult = {
   status: RepairInitialStatus;
   newUserId?: string;
   mailQueued?: boolean;
+  /** False when there was no provisioning record (so the invite step could not be updated). */
+  stepUpdated?: boolean;
   warnings: string[];
   error?: string;
 };
@@ -167,6 +195,8 @@ export type RepairOrgResult = {
   ok: boolean;
   grant: { status: RepairGrantStatus; missing: string[]; added?: string[]; error?: string };
   initial: RepairInitialResult[];
+  errors: string[];
+  auditError?: string;
 };
 
 export type RepairSummary = {
@@ -264,14 +294,19 @@ export async function runRepairFirstAdmins(
       ok: true,
       grant: doGrants ? { status: "complete", missing: [] } : { status: "skipped", missing: [] },
       initial: [],
+      errors: [],
     };
+    let grantChanged = false;
+    let grantAdded: string[] = [];
+    let grantError: string | undefined;
+    // Baseline for a grant that `--initial-only` may expand implicitly through the invite path.
+    let initialGrantBaseline: string[] | null = null;
 
     // ---- grants -------------------------------------------------------------
-    let grantAdded: string[] = [];
-    let grantChanged = false;
     if (doGrants) {
       try {
         const before = await deps.readGrantRoleKeys(orgId);
+        initialGrantBaseline = before;
         const missing = CATALOG.filter((key) => !before.includes(key));
         if (missing.length === 0) {
           deps.log(`grant org=${orgId} slug=${slug}: complete`);
@@ -295,11 +330,12 @@ export async function runRepairFirstAdmins(
           );
         }
       } catch (cause) {
-        const error = errorMessage(cause);
-        result.grant = { status: "failed", missing: [], error };
+        grantError = errorMessage(cause);
+        result.grant = { status: "failed", missing: [], error: grantError };
         result.ok = false;
+        result.errors.push(`grant: ${grantError}`);
         failures += 1;
-        deps.log(`grant org=${orgId} slug=${slug}: FAILED ${error}`);
+        deps.log(`grant org=${orgId} slug=${slug}: FAILED ${grantError}`);
       }
     }
 
@@ -340,21 +376,52 @@ export async function runRepairFirstAdmins(
               reason: "ORG_OWNER" | "STEP_REFERENCE";
             } => candidate !== null,
           );
-        if (candidates.length === 0) {
-          result.initial = [];
+
+        // `--initial-only` can still expand a narrow grant because the invite path ensures the catalog
+        // first (D6). Report that honestly in both dry-run and apply rather than claiming no change.
+        if (!doGrants && candidates.length > 0) {
+          try {
+            const baseline = await deps.readGrantRoleKeys(orgId);
+            initialGrantBaseline = baseline;
+            const missing = CATALOG.filter((key) => !baseline.includes(key));
+            if (missing.length > 0) {
+              if (!apply) {
+                result.grant = { status: "would-update", missing };
+                grantsWouldChange += 1;
+                deps.log(
+                  `grant org=${orgId} slug=${slug}: would update via invite; missing=${missing.join(",")}`,
+                );
+              } else {
+                deps.log(
+                  `grant org=${orgId} slug=${slug}: checked before invite; missing=${missing.join(",")}`,
+                );
+              }
+            }
+          } catch (cause) {
+            const baselineError = errorMessage(cause);
+            deps.log(
+              `grant org=${orgId} slug=${slug}: note could not read grant before invite conversion: ${baselineError}`,
+            );
+          }
         }
+
         for (const candidate of candidates) {
           initialWouldConvert += 1;
           if (!apply) {
+            const recordPresent = await deps
+              .getProvisioning(orgId)
+              .then((current) => current !== null)
+              .catch(() => false);
             result.initial.push({
               userId: candidate.userId,
               email: candidate.email,
               reason: candidate.reason,
               status: "would-convert",
               warnings: [],
+              ...(recordPresent ? {} : { stepUpdated: false }),
             });
             deps.log(
-              `initial org=${orgId} slug=${slug}: would convert user=${candidate.userId} email=${candidate.email} reason=${candidate.reason}`,
+              `initial org=${orgId} slug=${slug}: would convert user=${candidate.userId} email=${candidate.email} reason=${candidate.reason}${recordPresent ? "" : " (no provisioning record; invite step would not be updated)"}`,
             );
             continue;
           }
@@ -362,14 +429,15 @@ export async function runRepairFirstAdmins(
           // apply ------------------------------------------------------------
           const oldUserId = candidate.userId;
           try {
-            await deps.deleteInitialUser(orgId, candidate.userId);
-            const gone = await waitForInitialUserGone(deps, orgId, candidate.userId);
+            await deps.deleteInitialUser(orgId, oldUserId);
+            const gone = await waitForInitialUserGone(deps, orgId, oldUserId);
             if (!gone) {
               deps.log(
-                `initial org=${orgId} slug=${slug}: note user=${candidate.userId} still visible in org-scoped search after delete; inviting with bounded retry`,
+                `initial org=${orgId} slug=${slug}: note user=${oldUserId} still visible in org-scoped search after delete; inviting with bounded retry`,
               );
             }
             const record = await deps.getProvisioning(orgId);
+            const stepUpdated = record !== null;
             const replacement = record
               ? await inviteReplacement(deps, orgId, candidate.email)
               : await deps.convertWithoutRecord(orgId, candidate.email);
@@ -392,15 +460,17 @@ export async function runRepairFirstAdmins(
               mailQueued = sent.queued;
             } catch (cause) {
               warnings.push(`set-password link/mail failed: ${errorMessage(cause)}`);
-              failures += 1;
-              result.ok = false;
             }
             if (mailQueued === false) {
               warnings.push(
                 "set-password email was not queued; the account is ACTIVE — re-invite or use Forgot password",
               );
+            }
+            if (warnings.length > 0) {
+              // The conversion itself succeeded; warnings make the org/audit non-ok and the exit nonzero.
               failures += 1;
               result.ok = false;
+              result.errors.push(`initial ${candidate.email}: ${warnings.join("; ")}`);
             }
 
             converted += 1;
@@ -411,29 +481,17 @@ export async function runRepairFirstAdmins(
               status: "converted",
               newUserId,
               ...(mailQueued !== undefined ? { mailQueued } : {}),
+              stepUpdated,
               warnings,
             });
-            const outcome =
-              warnings.length > 0 || mailQueued === false
-                ? `converted old=${oldUserId} new=${newUserId} email=${candidate.email} mail=${mailQueued === undefined ? "failed" : mailQueued ? "queued" : "not-queued"} with warnings`
-                : `converted old=${oldUserId} new=${newUserId} email=${candidate.email} mail=${mailQueued ? "queued" : "not-queued"}`;
-            deps.log(`initial org=${orgId} slug=${slug}: ${outcome}`);
+            const mailWord =
+              mailQueued === undefined ? "failed" : mailQueued ? "queued" : "not-queued";
+            const stepNote = stepUpdated
+              ? ""
+              : " (no provisioning record; invite step not updated)";
             deps.log(
-              `initial org=${orgId} slug=${slug}: audit ok=${warnings.length === 0 && mailQueued !== false} old=${oldUserId} new=${newUserId}`,
+              `initial org=${orgId} slug=${slug}: converted old=${oldUserId} new=${newUserId} email=${candidate.email} mail=${mailWord}${warnings.length > 0 ? " with warnings" : ""}${stepNote}`,
             );
-            await deps.recordRepairAudit({
-              orgId,
-              slug,
-              ok: warnings.length === 0 && mailQueued !== false,
-              grantChanged,
-              grantAdded,
-              converted: true,
-              email: candidate.email,
-              oldUserId,
-              newUserId,
-              ...(mailQueued !== undefined ? { mailQueued } : {}),
-              ...(warnings.length > 0 ? { error: warnings.join("; ") } : {}),
-            });
           } catch (cause) {
             const error = errorMessage(cause);
             result.initial.push({
@@ -445,46 +503,112 @@ export async function runRepairFirstAdmins(
               error,
             });
             result.ok = false;
+            result.errors.push(`initial ${candidate.email}: ${error}`);
             failures += 1;
             deps.log(
               `initial org=${orgId} slug=${slug}: FAILED user=${candidate.userId} email=${candidate.email}: ${error}`,
             );
-            await deps.recordRepairAudit({
-              orgId,
-              slug,
-              ok: false,
-              grantChanged,
-              grantAdded,
-              converted: false,
-              email: candidate.email,
-              oldUserId: candidate.userId,
-              error,
-            });
           }
         }
       } catch (cause) {
         const error = errorMessage(cause);
         result.ok = false;
+        result.errors.push(`initial plan: ${error}`);
         failures += 1;
         deps.log(`initial org=${orgId} slug=${slug}: FAILED plan: ${error}`);
       }
     }
 
-    // Grants-only (or failed-plan) audit for a grant-only change/failure.
-    if (apply && doGrants && (grantChanged || result.grant.status === "failed")) {
-      // A converted candidate already recorded an audit row with grantChanged=true; avoid a second row
-      // only when a conversion audit happened in this org.
-      const convertedAudit = result.initial.some((entry) => entry.status === "converted");
-      if (!convertedAudit) {
+    // ---- final grant truth-up for implicit / recovery paths ----------------
+    const anyConverted = result.initial.some((entry) => entry.status === "converted");
+    if (apply && (grantError || (!doGrants && anyConverted))) {
+      try {
+        const finalKeys = await deps.readGrantRoleKeys(orgId);
+        const missing = CATALOG.filter((key) => !finalKeys.includes(key));
+        if (missing.length === 0) {
+          const baseline = initialGrantBaseline;
+          const added = baseline ? finalKeys.filter((key) => !baseline.includes(key)) : grantAdded;
+          if (added.length > 0) {
+            grantAdded = added;
+            grantChanged = true;
+            grantsChanged += 1;
+            result.grant = { status: "updated", missing: [], added };
+            deps.log(
+              `grant org=${orgId} slug=${slug}: ${grantError ? "resolved by invite" : "updated via invite"}; added=${added.join(",")}`,
+            );
+          } else if (grantError && result.grant.status === "failed") {
+            // Invite's ensureGrant recovered the grant; keep `result.ok` false for the earlier grant scope
+            // failure? No: the end state is repaired, but the failed step is still a recorded failure — the
+            // audit row's ok is false only if the org still has failures. Treat the final state as repaired.
+            deps.log(
+              `grant org=${orgId} slug=${slug}: full catalog present after invite; earlier grant step failure is superseded`,
+            );
+          }
+        } else if (
+          result.grant.status === "skipped" ||
+          result.grant.status === "would-update" ||
+          result.grant.status === "complete"
+        ) {
+          // --initial-only (or an earlier non-grant failure) did not repair the grant.
+          result.grant = {
+            status: "failed",
+            missing,
+            error: `grant still missing: ${missing.join(",")}`,
+          };
+          result.ok = false;
+          result.errors.push(`grant: grant still missing: ${missing.join(",")}`);
+          failures += 1;
+          deps.log(
+            `grant org=${orgId} slug=${slug}: FAILED grant still missing: ${missing.join(",")}`,
+          );
+        }
+      } catch (cause) {
+        const error = errorMessage(cause);
+        result.ok = false;
+        result.errors.push(`grant verify: ${error}`);
+        failures += 1;
+        deps.log(`grant org=${orgId} slug=${slug}: FAILED verify: ${error}`);
+      }
+    }
+
+    // ---- one truthful audit row per org (apply only) -----------------------
+    const conversions: RepairConversionAudit[] = result.initial
+      .filter((entry) => entry.status === "converted" && entry.newUserId)
+      .map((entry) => ({
+        email: entry.email,
+        oldUserId: entry.userId,
+        newUserId: entry.newUserId as string,
+        ...(entry.mailQueued !== undefined ? { mailQueued: entry.mailQueued } : {}),
+        warnings: entry.warnings,
+        stepUpdated: entry.stepUpdated !== false,
+      }));
+    const attemptedOrChanged =
+      grantChanged ||
+      result.grant.status === "failed" ||
+      result.initial.length > 0 ||
+      result.errors.length > 0;
+    if (apply && attemptedOrChanged) {
+      try {
         await deps.recordRepairAudit({
           orgId,
           slug,
-          ok: result.grant.status !== "failed",
+          ok: result.ok,
           grantChanged,
           grantAdded,
-          converted: false,
-          ...(result.grant.error ? { error: result.grant.error } : {}),
+          ...(grantError ? { grantError } : {}),
+          conversions,
+          errors: result.errors,
         });
+        deps.log(
+          `audit org=${orgId} slug=${slug}: ok=${result.ok} conversions=${conversions.length}`,
+        );
+      } catch (cause) {
+        const error = errorMessage(cause);
+        result.ok = false;
+        result.auditError = error;
+        result.errors.push(`audit: ${error}`);
+        failures += 1;
+        deps.log(`audit org=${orgId} slug=${slug}: FAILED ${error}`);
       }
     }
 
