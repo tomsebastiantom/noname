@@ -1,0 +1,133 @@
+{
+  "base": "http://yogastore.localhost:5173",
+  "startedAt": "2026-12-25T16:43:12.920Z",
+  "widths": {
+    "375": {
+      "label": "people",
+      "url": "http://yogastore.localhost:5173/admin/settings/access",
+      "innerWidth": 375,
+      "documentScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "mainWidth": 375,
+      "cardWidths": [
+        {
+          "width": 343,
+          "height": 890
+        }
+      ],
+      "title": "Access",
+      "activeTab": "People",
+      "navLinks": [
+        "Dashboard",
+        "Routes",
+        "Content",
+        "Forms",
+        "Workflows",
+        "Layouts",
+        "Auth settings",
+        "Languages",
+        "Site domain",
+        "Integrations",
+        "Access",
+        "Agents",
+        "Audiences",
+        "Analytics",
+        "Feature flags",
+        "Session replay",
+        "Traces",
+        "My account",
+        "← Site"
+      ]
+    },
+    "1440": {
+      "label": "people",
+      "url": "http://yogastore.localhost:5173/admin/settings/access",
+      "innerWidth": 1440,
+      "documentScrollWidth": 1440,
+      "bodyScrollWidth": 1440,
+      "mainWidth": 1216,
+      "cardWidths": [],
+      "title": "Access",
+      "activeTab": "People",
+      "navLinks": [
+        "Dashboard",
+        "Routes",
+        "Content",
+        "Forms",
+        "Workflows",
+        "Layouts",
+        "Auth settings",
+        "Languages",
+        "Site domain",
+        "Integrations",
+        "Access",
+        "Agents",
+        "Audiences",
+        "Analytics",
+        "Feature flags",
+        "Session replay",
+        "Traces",
+        "My account",
+        "← Site"
+      ]
+    }
+  },
+  "roles": {
+    "editor": {
+      "nav": [
+        "Dashboard",
+        "Routes",
+        "Content",
+        "Forms",
+        "Layouts",
+        "Agents",
+        "My account",
+        "← Site"
+      ],
+      "hasAccess": false,
+      "accessPathText": "Loading…"
+    },
+    "accessManager": {
+      "nav": [
+        "Dashboard",
+        "Access",
+        "My account",
+        "← Site"
+      ],
+      "hasAccess": true,
+      "accessPathText": "Access"
+    }
+  },
+  "invite": {
+    "focusId": "invite-email",
+    "dialogLabel": "Invite team member",
+    "focusReturned": "Invite member"
+  },
+  "teams": {
+    "url": "http://yogastore.localhost:5173/admin/settings/access/teams",
+    "activeTab": "Teams",
+    "hasFoldersCard": false,
+    "hasMembershipCard": true
+  },
+  "folderAccess": {
+    "url": "http://yogastore.localhost:5173/admin/settings/access/folder-access",
+    "activeTab": "Folder access",
+    "hasMembershipCard": false
+  },
+  "legacyScope": {
+    "url": "http://yogastore.localhost:5173/admin/settings/scope",
+    "activeTab": "Folder access"
+  },
+  "legacyUsers": {
+    "url": "http://yogastore.localhost:5173/admin/settings/users",
+    "activeTab": "People"
+  },
+  "mobileMenuVisible": true,
+  "mobileNav": {
+    "dialogLabel": "Admin navigation",
+    "hasAccessLink": 1,
+    "innerWidth": 375
+  },
+  "consoleErrors": [],
+  "finishedAt": "2026-12-25T16:44:12.399Z"
+}

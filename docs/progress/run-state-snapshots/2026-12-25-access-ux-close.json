@@ -1,0 +1,64 @@
+{
+  "run": "2026-12-25-access-ux",
+  "state": "complete",
+  "round": 1,
+  "base": "0dca5b82",
+  "startedAt": "2026-12-25T09:21:51-05:00",
+  "finishedAt": "2026-12-25T11:45:00-05:00",
+  "contract": "docs/AGENT-OPERATING-CONTRACT.md",
+  "analysis": "docs/2026-12-24/ADMIN-PEOPLE-ACCESS-UX-ANALYSIS.md",
+  "plan": "docs/2026-12-25/ACCESS-UX-LANE-PLAN.md",
+  "walk": "docs/2026-12-25/WALK-ACCESS-UX.md",
+  "closure": "docs/progress/coordinator.md (Update 2026-12-25 11:45 — Access UX run CLOSED)",
+  "snapshot": "docs/progress/run-state-snapshots/2026-12-25-access-ux-close.json",
+  "coordinator": { "agent": "lead", "owns": ["main", "shared stack", "gates", "live walk", "merges"] },
+  "lanes": {
+    "L93": {
+      "status": "merged",
+      "implemented": "295d19c5",
+      "reviewFixes": ["73322fbc", "c93e8773"],
+      "merged": "0554ab47",
+      "signOff": "c846f251",
+      "worktree": "C:\\Workspace\\noname-lane-L61",
+      "reviews": "Standards + Spec/DDD + spec-driven-ui round 1 PASS WITH FIXES; delta + final micro-delta PASS on c93e8773"
+    }
+  },
+  "gates": {
+    "verify": "exit 0 — contracts 436/413/342/71 wire 0; biome clean; -r typecheck Done; deploy checks pass; Vitest 1133 files passed / 31 skipped, 8372 tests passed / 133 skipped",
+    "build": "exit 0",
+    "surface": "exit 0 (1783 files)",
+    "log": ".dsh/scratch/2026-12-25-access-ux/final-gates.log"
+  },
+  "db": {
+    "freshReset": true,
+    "reset": "tables before=99 after=0",
+    "migrations": 28,
+    "tables": 99,
+    "panels": 30,
+    "routes": 41,
+    "languagePacks": 2,
+    "demoOrg": "404294781938761764 (yogastore)",
+    "evidence": "docs/2026-12-25/walk-evidence/fresh-reset-seed-access.txt"
+  },
+  "walk": {
+    "surface": "/admin/settings/access (+ /teams, /folder-access; aliases /admin/settings/users, /admin/settings/scope)",
+    "viewports": [1440, 375],
+    "result": "PASS — title Access; one Access nav item (editor lacks it, access manager has it); 1440 mainWidth 1216; 375 no page-level horizontal scroll (doc/body 375, card 343, Admin navigation dialog with Access); invite dialog 'Invite team member' with focus invite-email and focus return; 0 console errors",
+    "evidence": [
+      "docs/2026-12-25/walk-evidence/access-ux-metrics.json",
+      "docs/2026-12-25/walk-evidence/access-1440-people.png",
+      "docs/2026-12-25/walk-evidence/access-1440-invite.png",
+      "docs/2026-12-25/walk-evidence/access-1440-teams.png",
+      "docs/2026-12-25/walk-evidence/access-1440-folder.png",
+      "docs/2026-12-25/walk-evidence/access-375-people.png",
+      "docs/2026-12-25/walk-evidence/access-375-nav.png"
+    ],
+    "boundary": "Shared dev stack also carried another session's uncommitted agent-review changes (disjoint files); full gates ran on clean c846f251 before those edits."
+  },
+  "residuals": [
+    "Fresh reset + seed is a release precondition for databases that predate the L93 panel/route cutover.",
+    "Legacy team controls still render raw auth role tokens.",
+    "Legacy direct pager fetch helpers remain in ScopeAdminForm/TeamMemberDrawer.",
+    "Direct URL for a role without the route was sampled during loading; no Access content was exposed."
+  ]
+}

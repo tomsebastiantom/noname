@@ -1,0 +1,32 @@
+== Access UX W0 fresh reset + seed on main c846f251 (2026-12-25, America/New_York) ==
+Tree: C:\Workspace\noname at c846f251 (Access UX L93 merged; clean for the full gates before the walk).
+The dev stack was down after the full gates. The reset/migrate/init/seed commands below were run from this
+worktree; a concurrent session restarted `pnpm dev:stack` at 11:40 while W0 was in progress (stack ready 56.0 s).
+
+node .dsh/scratch/2026-12-25-access-ux/reset-db.mjs
+  schema reset: tables before=99 after=0
+
+pnpm --filter @noname/server db:migrate
+  exit 0 (28 applied migrations, 99 public/drizzle tables on the fresh DB; query: db-counts.mjs)
+
+pnpm init:platform-accounts
+  exit 0
+
+pnpm seed:demo
+  first attempt: exit 1 — "API server not reachable at http://127.0.0.1:3300" (stack was down)
+  rerun once the stack was ready: exit 0 — org 404294781938761764, slug yogastore, demo users/roles;
+  llm seed: providers created=0 existing=2, models created=0 existing=2, policy=existing
+
+pnpm seed:admin-registry
+  exit 0 — Admin registry seed complete for platform org 404317833112059940:
+  panels created=30 updated=0 published=30 unchanged=0; routes created=41 updated=0 published=41 unchanged=0
+  rerun: unchanged=30 panels / 41 routes
+
+pnpm seed:admin-language
+  exit 0 — Admin language packs seeded from 2 file(s): created=2 updated=0 unchanged=0 (en-US, fr-CA)
+  rerun: unchanged=2
+
+DB counts after seed (db-counts.mjs): {"tables":99,"migrations":28}
+Full gate log: .dsh/scratch/2026-12-25-access-ux/final-gates.log
+  END 2026-12-25T11:25:22 VERIFY=0 BUILD=0 SURFACE=0
+  Test Files 1133 passed | 31 skipped (1164); Tests 8372 passed | 133 skipped (8505)
