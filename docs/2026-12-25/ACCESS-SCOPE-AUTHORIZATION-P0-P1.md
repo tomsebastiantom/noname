@@ -91,5 +91,6 @@ not be read as "content access works".
   final delta `e65c184d` was PASS/PASS; merges/review files are under `docs/2026-12-25/REVIEW-L95-*`.
   `pnpm -r build` and `pnpm check:surface` are green; the branch `pnpm verify` passed 1136 of 1137 test
   files (8409 tests), with the single failure a 15 s timeout in
-  `packages/client/src/core/actions/platform.test.ts` that passes 11/11 alone. A final green full
-  `pnpm verify` and the live allow/deny walk remain in the combined pass.
+  `packages/client/src/core/actions/platform.test.ts` that passes 11/11 alone. At closure the owner
+  instructed to skip the full-suite gate and rely on focused tests on the touched/neighbour files
+  (all green). The live allow/deny walk remains in the combined pass.

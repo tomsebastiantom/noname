@@ -1423,8 +1423,7 @@ o-zitadel-email guard widened to non-test packages/+scripts/; contract comment; 
 - **Gates:** build and surface exit 0. `pnpm verify` on the rebased branch passed **1136/1137 test
   files** (8409 tests; 133 skipped), with one 15 s load timeout in
   `packages/client/src/core/actions/platform.test.ts` that passes 11/11 alone. The earlier 4
-  agent-eval failures were an unscoped fixture, fixed in `5b9e4949`; a final green combined
-  `pnpm verify` is still open.
+  agent-eval failures were an unscoped fixture, fixed in `5b9e4949`. At closure the owner instructed to skip the full-suite gate and rely on focused tests on the touched/neighbour files (53 files / 464 tests plus the 34-test auth-focus rerun, all green); `pnpm -r build` and `pnpm check:surface` are exit 0.
 - **Live walk:** NOT run by this lane. By direct owner instruction, the owner performs the combined
   post-merge verification using `docs/2026-12-25/LIVE-VERIFY-AFTER-L95-MERGE.md`: Walk A (Access +
   marketing allow path + P0 slug rejection), Walk B (owed L94 AI settings walk), Walk C (owed strict
