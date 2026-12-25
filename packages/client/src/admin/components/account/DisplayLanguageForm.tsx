@@ -49,17 +49,25 @@ function DisplayLanguageFields({
   const idPrefix = useId();
   const preference = loaded.preferences.displayLocale;
   const context = loaded.displayLanguage;
+  // The API reports the stored preference verbatim. A stale tag (its pack is gone) is not an
+  // active preference: resolution uses the fallback/base. Keep the raw value visible as a disabled
+  // option so the user can see the stored state and choose "Use platform default" to clear it.
+  const stalePreference =
+    preference !== null && !context.options.some((option) => option.locale === preference)
+      ? preference
+      : null;
+  const activePreference = preference !== null && stalePreference === null ? preference : null;
   const [draft, setDraft] = useState(() => preference ?? "");
 
   const busy = saveCatalog.pending;
   const effectiveSource =
-    preference !== null
+    activePreference !== null
       ? labels.sourcePreferenceLabel
       : context.fallbackLocale !== null
         ? labels.sourceFallbackLabel
         : labels.sourceBaseLabel;
   const fallbackNote =
-    context.fallbackLocale !== null && preference !== null
+    context.fallbackLocale !== null && activePreference !== null
       ? filled(labels.fallbackNoteTemplate, {
           language: languageLabel(loaded, context.fallbackLocale),
         })
@@ -118,6 +126,11 @@ function DisplayLanguageFields({
                 }}
               >
                 <option value="">{labels.usePlatformDefaultLabel}</option>
+                {stalePreference ? (
+                  <option value={stalePreference} disabled>
+                    {stalePreference}
+                  </option>
+                ) : null}
                 {context.options.map((option) => (
                   <option key={option.locale} value={option.locale}>
                     {option.label}

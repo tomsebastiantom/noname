@@ -225,6 +225,36 @@ describe("DisplayLanguageForm", () => {
     );
   });
 
+  it("does not present a stale stored pack as the active preference but lets the user clear it", async () => {
+    mocks.loadUserPreferences.mockResolvedValue(state("ja-JP", "en-US"));
+    mocks.saveUserPreferences.mockResolvedValue(state(null, "en-US"));
+    await renderForm();
+
+    // The stale tag is not an active/selectable pack, so resolution and the card show the base/
+    // fallback source. It stays visible as the selected disabled option so the user can clear it.
+    expect(select().value).toBe("ja-JP");
+    expect([...select().options].find((option) => option.value === "ja-JP")?.disabled).toBe(true);
+    expect(container.textContent).toContain(
+      filled(LABELS.effectiveTemplate, {
+        language: "English (United States)",
+        source: LABELS.sourceBaseLabel,
+      }),
+    );
+    expect(container.textContent).not.toContain(LABELS.sourcePreferenceLabel);
+    expect(button(LABELS.saveLabel).disabled).toBe(true);
+
+    await act(async () => {
+      choose(select(), "");
+      await flush();
+    });
+    expect(button(LABELS.saveLabel).disabled).toBe(false);
+    await act(async () => {
+      button(LABELS.saveLabel).click();
+      await flush();
+    });
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith({ displayLocale: null });
+  });
+
   it("hides the selector and save button when fewer than two packs are seeded, but still shows the effective language", async () => {
     mocks.loadUserPreferences.mockResolvedValue(
       state(null, "en-US", null, [
