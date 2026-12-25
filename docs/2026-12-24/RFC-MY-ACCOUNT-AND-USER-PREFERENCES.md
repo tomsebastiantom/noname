@@ -1,7 +1,8 @@
 # RFC — My account, display language, and account-level user preferences
 
-**Status:** Accepted — implementation at `cb22631c` + `84e2f876`; dual reviews signed off with
-fixes applied; coordinator live verification (reset/seed/browser walk) pending.
+**Status:** Accepted and implemented — code at `9c9bc09e` (plus docs `e4836ad3`); dual reviews
+signed off with fixes applied; full gates green and live reset/seed/browser walk passed on the
+final code (`WALK-MY-ACCOUNT-AND-USER-PREFERENCES.md`).
 **Date:** 2026-12-24 (America/New_York)
 **Area:** tenant and platform My account, personal display language, account-level preferences,
 admin registry seeds, admin-UI label resolution

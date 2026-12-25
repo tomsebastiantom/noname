@@ -5,7 +5,8 @@
 **Contract:** [AGENT-OPERATING-CONTRACT.md](../AGENT-OPERATING-CONTRACT.md)
 **Run state:** `.dsh/runs/2026-12-24-my-account-preferences/state.json`
 **Base:** `8643a21f` (main; uncommitted implementation WIP already present in main and adopted);
-final implementation commits `cb22631c` + `84e2f876` on `91fbdbaf`/`039d50a9`
+final implementation commits `cb22631c`, `84e2f876`, `9c9bc09e` (+ docs `e4836ad3`) on
+`91fbdbaf`/`039d50a9`
 **Lane:** L92 (one coherent lane — every changed area shares contracts, the account panel seed and
 the self-preference contract; splitting would create cross-lane merge conflicts)
 **Owner:** lead implements; dual review by independent agents (`Standards`, `Spec/DDD`) plus a
