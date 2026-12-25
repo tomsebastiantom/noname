@@ -580,7 +580,13 @@ export const agentAuthorityCannotSchema = z.object({
 
 export const agentAuthoritySummaryDtoSchema = z.object({
   agentType: z.string(),
-  actor: z.object({ userId: z.string() }),
+  actor: z.object({
+    userId: z.string(),
+    /** Directory display name for the acting user; null when unset or unresolved. */
+    displayName: z.string().nullable(),
+    /** Directory email, the client's label fallback before the raw `userId`; null when unset or unresolved. */
+    email: z.string().nullable(),
+  }),
   /** Tools inside the actor's I1 ceiling, in catalogue order. Server-computed; never inferred by the client. */
   allowedTools: z.array(z.string()),
   canPropose: z.boolean(),

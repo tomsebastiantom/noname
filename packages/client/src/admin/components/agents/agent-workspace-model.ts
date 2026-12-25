@@ -152,11 +152,21 @@ export function authorityLine(
       ? labels.authorityCanApplyTemplate.replace("{kinds}", applyKinds.join(", "))
       : labels.authorityCannotApplyLabel;
   return [
-    labels.authorityRunningAsTemplate.replace("{actor}", authority.actor.userId),
+    labels.authorityRunningAsTemplate.replace("{actor}", authorityActorLabel(authority)),
     runMode,
     applyLine,
     labels.authorityCannotPublishLabel,
   ].join(" · ");
+}
+
+/**
+ * The actor's human label as the server resolved it. The raw IdP user id is an implementation key,
+ * not a tenant-facing name; it is only shown when the identity provider could not resolve anything.
+ */
+function authorityActorLabel(authority: AgentAuthoritySummaryDto): string {
+  return (
+    authority.actor.displayName?.trim() || authority.actor.email?.trim() || authority.actor.userId
+  );
 }
 
 /** Why the starter cannot use this agent type according to the server's own authority summary. */

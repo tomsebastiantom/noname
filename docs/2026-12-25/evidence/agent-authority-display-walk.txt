@@ -1,0 +1,27 @@
+Agent authority actor display — live walk (2026-12-25)
+
+Surface: DSH sidebar browser (existing admin session)
+URL: http://yogastore.localhost:5173/admin
+Stack: local dev stack running from C:\Workspace\noname (API 3300, edge 8787, client 5173)
+Observed at: 2026-12-25 ~11:42 America/New_York
+
+Create with AI card, visible text:
+  Create with AI
+  Describe what you want built. The agent proposes drafts; you review them before anything changes.
+  YOUR AUTHORITY
+  Running as: ZITADEL Admin · can read + propose drafts · can apply Layout, Content · cannot publish
+
+Previously the same line read:
+  Running as: 404321864576401444 · ...
+
+API response after the review round (same session, GET /api/agents/authority?agentType=site_builder):
+  {"data":{"agentType":"site_builder","actor":{"userId":"404321864576401444","displayName":"ZITADEL Admin","email":"admin@zitadel.localhost"},"allowedTools":["readContentInventory","generateLayoutDraft","generateContentDraft","readDocument"],"canPropose":true,"canApply":{"layout":true,"content":true},"cannot":[]}}
+
+Re-checked the card after the API returned the email field as well: still
+  Running as: ZITADEL Admin · can read + propose drafts · can apply Layout, Content · cannot publish
+
+Notes:
+- "404321864576401444" is the ZITADEL user id (`sub`), not the org id; the Create with AI card was
+  rendering it as the actor name.
+- A PNG capture was refused by DSH ("window is covered and does not paint"); the URL, snapshot text and
+  API payload above are the evidence of record.
