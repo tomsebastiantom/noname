@@ -585,7 +585,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       const current = requireTeamTarget(roster, targetUserId);
       assertCanManageTarget(actor.permissions, current);
 
-      // Reuses the existing request path (auth config gate, slug, ZITADEL reset link) rather than a second sender.
+      // Reuses the existing request path (auth config gate, slug, Noname reset link) rather than a second sender.
       await identity.requestPasswordReset({ orgId, email: current.email });
       return current;
     });

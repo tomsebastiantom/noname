@@ -191,6 +191,51 @@ export async function upsertZitadelIdp(
 }
 
 /**
+ * A management-v1 user search row. v1 names the id `id`; the v2 user service names it `userId`. Both spellings
+ * are read so a build difference cannot turn "this org has the user" into "no user here".
+ */
+export interface ManagementUserRow {
+  id?: string;
+  userId?: string;
+  state?: string;
+  human?: {
+    profile?: { givenName?: string; familyName?: string; displayName?: string };
+    email?: { email?: string };
+  };
+}
+
+/**
+ * Search users **scoped to one organization** through management v1 (`POST /management/v1/users/_search`).
+ *
+ * Why not the v2 `POST /users` search: in this ZITADEL build v2 is **not org-scoped**. A live probe on 2026-12-24
+ * (`x-zitadel-orgid: walk-fr`, email owned by `walk-fr3`) returned the `walk-fr3` user id, while the same query on
+ * management v1 with the org header returned exactly `walk-fr3`'s two users. Identity lookups therefore use this
+ * scoped endpoint: an email owned by another tenant must read as "absent here", not as a user in the wrong org.
+ */
+export async function searchManagementUsers(
+  orgId: string,
+  input: { email: string; limit?: number },
+): Promise<ManagementUserRow[]> {
+  const body = await managementRequest<{ result?: ManagementUserRow[] }>(
+    orgId,
+    "POST",
+    "/users/_search",
+    {
+      queries: [
+        {
+          emailQuery: {
+            emailAddress: input.email,
+            method: "TEXT_QUERY_METHOD_EQUALS",
+          },
+        },
+      ],
+      limit: input.limit ?? 1,
+    },
+  );
+  return body.result ?? [];
+}
+
+/**
  * Warm the management token at boot so the first admin mutation does not pay the RFC 7523 exchange.
  *
  * `getManagementToken` caches per process, which made the *first* call of a process the expensive one — and

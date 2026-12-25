@@ -1,12 +1,7 @@
-import {
-  createSignupMailer,
-  storeOriginTemplate,
-  tenantAdminLoginUrl,
-} from "../composition/signup";
 import type { createPlatformAccessDomain } from "../domains/auth/platform-access";
 import { CREDENTIAL_ACTIONS } from "../domains/auth/platform-access/actions";
+import type { SetPasswordLinks } from "../domains/auth/set-password-link";
 import type { EvidenceService } from "../domains/evidence/ports";
-import type { NotificationsService } from "../domains/notifications/ports";
 import type { TenantDirectoryStore } from "../domains/tenant-registry/ports";
 import {
   createSiteLocaleInitializer,
@@ -30,9 +25,9 @@ type ProvisioningDeps = Parameters<typeof createTenantProvisioningDomain>[0];
  * The explicit site default is written through the same `SiteLocaleSettingsService.initialize` the seed and
  * platform repair use, together with the tenant's public slug in the same settings upsert: the run never reaches
  * `ready` without either, and a retry never overwrites a configured default or an existing slug. The optional
- * first-admin invite email rides the existing signup mailer (platform org sender, tenant admin login URL,
- * "set your password" guidance) and is best-effort: a transport that cannot enqueue reports `emailQueued: false`
- * without losing the tenant.
+ * first-admin invite requests its ZITADEL `returnCode` link through the shared auth issuer and sends the branded
+ * Noname set-password email from the platform org (RFC D5–D7); both are best-effort after the account and roles
+ * exist and report `emailQueued` as transport enqueue acceptance only.
  */
 export function createTenantProvisioning(options: {
   db: Database;
@@ -44,18 +39,15 @@ export function createTenantProvisioning(options: {
   directoryStore: TenantDirectoryStore;
   /** The locale settings service; the run initializes/verifies the explicit site default through it. */
   siteLocales: SiteLocaleSettingsService;
-  /** The comms transport the optional first-admin invite email rides; absent means "record it, deliver nothing". */
-  notifications?: NotificationsService;
+  /** The shared auth `returnCode` issuer + branded Noname mail, built once by the composition root. */
+  setPasswordLinks: SetPasswordLinks;
   /** Current site slug at invite time (settings), so a renamed tenant's invite mail uses the live host. */
   currentSlug?: (orgId: string) => Promise<string | null>;
 }): ReturnType<typeof createTenantProvisioningDomain> {
-  const mailer = createSignupMailer(options.notifications, (event, details) => {
-    console.info(`[onboarding] ${event}`, details ?? {});
-  });
   const inviteMailer: ProvisioningInviteMailer = {
-    // The first admin lands on the dashboard after signing in: `/login?redirect=%2Fadmin`.
-    loginUrl: (slug) => tenantAdminLoginUrl(storeOriginTemplate(), slug),
-    sendFirstAdminInvite: (input) => mailer.sendFirstAdminInvite(input),
+    // The branded set-password email from the platform org; the shared link issuer minted the URL.
+    sendFirstAdminSetPassword: (input) =>
+      options.setPasswordLinks.mail.send({ flow: "first_admin_invite", ...input }),
   };
 
   return createTenantProvisioningDomain({
@@ -66,6 +58,7 @@ export function createTenantProvisioning(options: {
     // A new org must receive the tenant-owned catalogue keys (`home`) to render a page. Product keys resolve from the shared core.
     ensureLayouts: (orgId) => options.ensureLayouts(orgId),
     initializeSiteLocale: createSiteLocaleInitializer(options.siteLocales),
+    setPasswordLink: options.setPasswordLinks.issuer,
     inviteMailer,
     ...(options.currentSlug ? { resolveCurrentSlug: options.currentSlug } : {}),
     audit: async (input) => {

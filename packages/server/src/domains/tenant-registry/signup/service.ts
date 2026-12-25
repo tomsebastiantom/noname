@@ -24,6 +24,8 @@ import type {
   ProvisioningProgress,
   SignupLimits,
   SignupMailPort,
+  SignupOwnerLinkPort,
+  SignupOwnerMailPort,
   SignupProvisioningPort,
   SignupRateLimiter,
   SignupRow,
@@ -98,6 +100,14 @@ export type SignupServiceDeps = {
   store: SignupStore;
   limiter: SignupRateLimiter;
   mail: SignupMailPort;
+  /**
+   * The RFC D5 owner set-password mechanism: a ZITADEL `returnCode` link (redirect `/admin`) and the branded
+   * Noname email from the platform org. Composition wires the shared auth issuer/mailer; a link/mail failure
+   * after the invite is logged and never fails the signup (the ready screen's Forgot-password fallback works on
+   * the ACTIVE owner).
+   */
+  ownerLink: SignupOwnerLinkPort;
+  ownerMail: SignupOwnerMailPort;
   provisioning: SignupProvisioningPort;
   urls: SignupUrls;
   /**
@@ -228,20 +238,57 @@ export function createSignupService(deps: SignupServiceDeps) {
   }
 
   /**
-   * Make the signup's address the tenant's owner. Idempotent at both ends (the IdP is idempotent by email, the
-   * provisioning step is a merge), and a failure is recorded rather than fatal — losing the tenant because the
-   * invite hiccuped would be strictly worse than a tenant whose owner arrives on the retry.
+   * Make the signup's address the tenant's owner and email its set-password link (RFC §6.3).
+   *
+   * Idempotent at both ends (the IdP is idempotent by email, the provisioning step is a merge), and an invite
+   * failure is recorded rather than fatal — losing the tenant because the invite hiccuped would be strictly worse
+   * than a tenant whose owner arrives on the retry. After the invite succeeds, the code/link and mail are issued
+   * through the injected auth ports; a link/mail failure there is logged and never turns a recorded signup into an
+   * error (the owner is ACTIVE, so Forgot password works; the ready copy keeps that fallback).
    */
   async function inviteOwner(row: SignupRow, orgId: string): Promise<boolean> {
+    let userId: string | null;
     try {
-      await deps.provisioning.invite(orgId, row.email);
-      return true;
+      userId = (await deps.provisioning.invite(orgId, row.email)).userId;
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       log("signup.owner_invite_failed", { signupId: row.id });
       await deps.store.update(row.id, { lastError: `owner invite failed: ${message}` });
       return false;
     }
+    if (!userId) {
+      // The invite step completed without a user id: do not invent one, do not fail the invite, and let the
+      // ready screen's Forgot-password fallback (which now works on the ACTIVE owner) cover the person.
+      log("signup.owner_invite_missing_user", { signupId: row.id });
+      return true;
+    }
+
+    let url: string;
+    try {
+      url = (await deps.ownerLink.issue({ orgId, userId, slug: row.slug })).url;
+    } catch (cause) {
+      log("signup.owner_set_password_link_failed", {
+        signupId: row.id,
+        error: cause instanceof Error ? cause.name : "unknown",
+      });
+      return true;
+    }
+    try {
+      const sent = await deps.ownerMail.send({
+        orgId,
+        userId,
+        to: row.email,
+        slug: row.slug,
+        url,
+      });
+      log("signup.owner_set_password_mail", { signupId: row.id, queued: sent.queued });
+    } catch (cause) {
+      log("signup.owner_set_password_mail_failed", {
+        signupId: row.id,
+        error: cause instanceof Error ? cause.name : "unknown",
+      });
+    }
+    return true;
   }
 
   /**

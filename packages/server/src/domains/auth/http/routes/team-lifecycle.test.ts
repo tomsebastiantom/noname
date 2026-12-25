@@ -650,7 +650,7 @@ describe("admin-initiated password reset", () => {
         subjectId: "e1",
         metadata: expect.objectContaining({
           targetEmail: "e1@example.com",
-          // The route asks ZITADEL to send the reset email; the row records the request, not an implied delivery.
+          // The route reuses the Noname reset-email request path; the row records the request, not an implied delivery.
           after: { state: "USER_STATE_ACTIVE", role: "editor", passwordResetRequested: true },
         }),
       }),

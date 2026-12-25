@@ -1,5 +1,5 @@
 import { noteSwallowed } from "../../../platform/swallowed";
-import { v2RequestAllowingNotFound } from "./management";
+import { searchManagementUsers, v2RequestAllowingNotFound } from "./management";
 
 /**
  * Read one ZITADEL user by id.
@@ -88,7 +88,14 @@ export async function findZitadelUserById(
   }
 }
 
-/** Email → id through the same v2 user service. Used so an email search stays an id filter, not an event-field match. */
+/**
+ * Email → id, **org-scoped** through management v1 (`POST /management/v1/users/_search` with `x-zitadel-orgid`).
+ *
+ * The v2 `POST /users` search is not org-scoped in this build (probe 2026-12-24: an org's lookup returned a user
+ * owned by another tenant), so using it would let Forgot password mint a reset code for a foreign tenant's user
+ * and turn an invited email owned by another org into a false "already in this organization" conflict. The v1
+ * endpoint is scoped by the org header; an email that exists only in another org reads as `null` here.
+ */
 export async function findZitadelUserIdByEmail(
   orgId: string,
   email: string,
@@ -96,15 +103,7 @@ export async function findZitadelUserIdByEmail(
   const normalized = email.trim().toLowerCase();
   if (!normalized) return null;
 
-  const body = await v2RequestAllowingNotFound<{ result?: Array<{ userId?: string }> }>(
-    orgId,
-    "POST",
-    "/users",
-    {
-      queries: [{ emailQuery: { emailAddress: normalized, method: "TEXT_QUERY_METHOD_EQUALS" } }],
-      limit: 1,
-    },
-  );
-  const userId = body?.result?.[0]?.userId?.trim();
+  const rows = await searchManagementUsers(orgId, { email: normalized, limit: 1 });
+  const userId = rows[0]?.id?.trim() || rows[0]?.userId?.trim();
   return userId || null;
 }

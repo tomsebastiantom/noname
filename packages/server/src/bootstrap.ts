@@ -5,6 +5,7 @@ import { createAgentCapabilityWiring } from "./composition/agent-capabilities";
 import { createAgentExecutorsForServer } from "./composition/agent-executors";
 import { createAgentHooks } from "./composition/agent-hooks";
 import { createWorkflowAgentStep } from "./composition/agent-step";
+import { createBootAuthMail } from "./composition/auth-mail";
 import { warmBootCaches } from "./composition/boot-warm";
 import { mountCapabilityTransports } from "./composition/capability-transports";
 import { composeCommerceContribution, createCommerceStaticManifest } from "./composition/commerce";
@@ -322,6 +323,8 @@ export async function createApp(): Promise<Hono> {
   });
 
   const formContact = createFormContactPort(notifications.storage);
+  // RFC D5–D8: one auth-owned set-password mechanism shared by onboarding, signup owner, Team invite, Forgot.
+  const authMail = createBootAuthMail(notifications.service);
   const auth = createAuthDomain({
     secretStore,
     teams: createContentTeamScope(db),
@@ -346,6 +349,7 @@ export async function createApp(): Promise<Hono> {
     content: docs.service.content,
     storage,
     notifications: notifications.service,
+    setPasswordLinks: authMail,
     // RFC-COMMS-001: creating a user also creates their contact, so the record exists before the
     // first message rather than being conjured by it.
     contacts: notifications.storage,
@@ -721,7 +725,7 @@ export async function createApp(): Promise<Hono> {
     // Renames update settings/directory, not the provisioning record's slug: resolve the live host at
     // invite time (site-domain read is settings-authoritative).
     currentSlug: createCurrentSlugResolver(() => siteDomains),
-    notifications: notifications.service,
+    setPasswordLinks: authMail,
   });
   // G3/L32 — self-serve signup: the public acquisition path drives the *same* provisioning pipeline above.
   mountSignupSurface(app, {
@@ -729,6 +733,7 @@ export async function createApp(): Promise<Hono> {
     provisioning: tenantProvisioning.service,
     enqueue: enqueueProvisioning,
     notifications: notifications.service,
+    setPasswordLinks: authMail,
     findBySlug: (slug) => tenantDirectoryStore.findBySlug(slug),
   });
   // POST first: creation lives on the same prefix as the inventory, different verbs.

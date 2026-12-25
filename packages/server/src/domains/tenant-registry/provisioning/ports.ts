@@ -17,6 +17,18 @@ export type ProvisioningRecord = {
   finishedAt: Date | null;
 };
 
+/**
+ * The invited human's IdP id from the `invite` step detail (`{userId, email}`).
+ *
+ * The provisioner writes the id when the invite completes; the calling invite path reads it back from the
+ * returned record to issue the set-password link (`provisioning.invite` itself stays code/mail-free, RFC D6).
+ * One reader for the provisioning route and the signup owner adapter so the detail shape cannot drift.
+ */
+export function invitedUserId(record: Pick<ProvisioningRecord, "steps">): string | undefined {
+  const detail = record.steps.invite?.detail as { userId?: unknown } | undefined;
+  return typeof detail?.userId === "string" ? detail.userId : undefined;
+}
+
 export type CreateProvisioningInput = {
   /** Omitted → the ZITADEL org is created from the slug and becomes the tenant id. */
   orgId?: string;
@@ -31,19 +43,21 @@ export type CreateProvisioningInput = {
 };
 
 /**
- * Sends the optional first-admin invite email for a platform-created tenant.
+ * Sends the Noname-branded first-admin set-password email for a platform-created tenant (RFC D5–D7).
  *
- * Best-effort by contract: the invite (the ORG_OWNER human) is the authoritative effect; a mail
- * transport that cannot enqueue reports `queued: false` and never loses the tenant. `queued: true`
- * means the transport accepted the message for delivery — the relay can still fail afterwards.
+ * The invite (the ACTIVE `ORG_OWNER` human and its roles) is the authoritative effect; the link is a ZITADEL
+ * `returnCode` URL built by the injected auth issuer after the roles succeed. Best-effort by contract: a mail
+ * transport or enqueue failure reports `queued: false` and never loses the tenant or the account.
+ * `queued: true` means the transport accepted the message for delivery — the relay can still fail afterwards.
  */
 export type ProvisioningInviteMailer = {
-  /** The tenant's own admin login URL; composition owns the deployment host template. */
-  loginUrl(slug: string): string;
-  sendFirstAdminInvite(input: {
+  sendFirstAdminSetPassword(input: {
+    orgId: string;
     to: string;
     slug: string;
-    loginUrl: string;
+    /** The `/login?userID=…&code=…&orgID=…&redirect=%2Fadmin` link built by the auth issuer. */
+    url: string;
+    userId: string;
   }): Promise<{ queued: boolean }>;
 };
 

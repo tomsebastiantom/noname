@@ -45,11 +45,9 @@ import {
   findUserIdByEmail,
   inviteHumanUser,
   listOrgUsers,
-  passwordResetUrlTemplate,
   reactivateUser as reactivateZitadelUser,
   registerHumanUser,
   removeTotpFactor,
-  requestPasswordResetEmail,
   setPasswordWithVerificationCode,
   updateUserDisplayName,
   writeUserAvatar,
@@ -80,6 +78,8 @@ import type {
   IdentityService,
   TeamUser,
 } from "./ports";
+import type { SetPasswordLinks } from "./set-password-link";
+import { SET_PASSWORD_INVITE_REDIRECT } from "./set-password-policy";
 
 /**
  * The identity service: ZITADEL people, sessions, MFA, password flows, the login configuration and IdP login.
@@ -103,6 +103,13 @@ export function createIdentityService(
     avatarStorage: AvatarStorage;
     notifications?: Pick<NotificationsService, "notify">;
     /**
+     * The RFC D5 set-password mechanism: a ZITADEL `returnCode` link plus the branded Noname mail. Composition
+     * always supplies it (`createAuthDomain` requires it); optional only so structural fakes of unrelated
+     * identity methods stay valid. A password flow that needs it logs "not configured" rather than silently
+     * inviting without a credential or leaking existence through an error.
+     */
+    setPasswordLinks?: SetPasswordLinks;
+    /**
      * Write-through (RFC-COMMS-001 §4.1): creating a ZITADEL user also creates the comms contact.
      * The contact row is a projection for sending; it must not wait for the first message.
      */
@@ -118,6 +125,7 @@ export function createIdentityService(
     contacts,
     avatarPointers,
     avatarStorage,
+    setPasswordLinks,
   } = deps;
 
   async function ensureContact(
@@ -301,8 +309,41 @@ export function createIdentityService(
       }
 
       const userId = await findUserIdByEmail(input.orgId, input.email);
-      if (userId) {
-        await requestPasswordResetEmail(input.orgId, userId, passwordResetUrlTemplate(slug));
+      // Unknown address: no code, no mail, and the same constant success (no enumeration oracle).
+      if (!userId) return;
+      if (!setPasswordLinks) {
+        console.warn(
+          "[auth.requestPasswordReset] set-password delivery is not configured; no reset mail sent",
+        );
+        return;
+      }
+      // Known address: issue a fresh code and mail the branded Noname reset link (no `/admin` redirect).
+      // A code or mail failure is logged and swallowed: the response must stay the same constant success, or
+      // the failure itself becomes an existence oracle. ZITADEL refuses INITIAL users here too (the code
+      // request throws `User is not yet initialized`), which is exactly the case that must not become a 503.
+      try {
+        const { url } = await setPasswordLinks.issuer.issue({
+          orgId: input.orgId,
+          userId,
+          slug,
+        });
+        const sent = await setPasswordLinks.mail.send({
+          flow: "password_reset",
+          orgId: input.orgId,
+          to: input.email,
+          slug,
+          url,
+          userId,
+        });
+        console.info("[auth.requestPasswordReset] reset mail", {
+          orgId: input.orgId,
+          queued: sent.queued,
+        });
+      } catch (cause) {
+        console.warn(
+          "[auth.requestPasswordReset] reset link or mail failed; constant success kept:",
+          cause instanceof Error ? cause.name : "unknown",
+        );
       }
       // Always succeed — do not reveal whether the email exists.
     },
@@ -486,7 +527,8 @@ export function createIdentityService(
         throw new ValidationError("slug", "Store slug is required to invite users");
       }
 
-      const { userId } = await inviteHumanUser(orgId, slug, input);
+      // ACTIVE user with an in-memory random password; no ZITADEL email (RFC D7 / "no ZITADEL email").
+      const { userId } = await inviteHumanUser(orgId, input);
       await ensureContact(
         orgId,
         { userId, email: input.email, givenName: input.givenName, familyName: input.familyName },
@@ -512,6 +554,42 @@ export function createIdentityService(
         } catch (err) {
           console.warn("[auth.inviteTeamUser] welcome notification failed:", err);
         }
+      }
+
+      // Set-password link AFTER the role grant: no live invite link exists for a user without its role.
+      // A code/mail failure after user+role creation does not throw and does not strand the account: the
+      // user is ACTIVE, Forgot password now works (Noname mail), and the response contract `{userId}` stays.
+      if (!setPasswordLinks) {
+        console.warn(
+          "[auth.inviteTeamUser] set-password delivery is not configured; invite has no emailed link",
+        );
+        return { userId };
+      }
+      try {
+        const { url } = await setPasswordLinks.issuer.issue({
+          orgId,
+          userId,
+          slug,
+          redirect: SET_PASSWORD_INVITE_REDIRECT,
+        });
+        const sent = await setPasswordLinks.mail.send({
+          flow: "team_invite",
+          orgId,
+          to: input.email,
+          slug,
+          url,
+          userId,
+        });
+        console.info("[auth.inviteTeamUser] set-password mail", {
+          orgId,
+          userId,
+          queued: sent.queued,
+        });
+      } catch (cause) {
+        console.warn(
+          "[auth.inviteTeamUser] set-password link or mail failed; ACTIVE account and role kept:",
+          cause instanceof Error ? cause.name : "unknown",
+        );
       }
 
       return { userId };

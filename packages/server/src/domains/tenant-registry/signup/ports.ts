@@ -161,6 +161,30 @@ export type SignupMailPort = {
 };
 
 /**
+ * The set-password link for the signup owner (RFC §6.3): requests a fresh ZITADEL `returnCode` and builds the
+ * `/login?userID=…&code=…&orgID=…&redirect=%2Fadmin` URL. Composition binds the shared auth issuer to this
+ * narrow shape with the invite redirect, so the signup domain never learns the admin path or the URL format.
+ */
+export type SignupOwnerLinkPort = {
+  issue(input: { orgId: string; userId: string; slug: string }): Promise<{ url: string }>;
+};
+
+/**
+ * The branded set-password email for the signup owner. Composition binds the shared Noname mail (`platform` org
+ * sender; the ready screen keeps its Forgot-password fallback). `queued` is transport enqueue acceptance only; an enqueue failure reports
+ * `queued:false` and never fails the signup — the ready screen keeps its Forgot-password fallback.
+ */
+export type SignupOwnerMailPort = {
+  send(input: {
+    orgId: string;
+    userId: string;
+    to: string;
+    slug: string;
+    url: string;
+  }): Promise<{ queued: boolean }>;
+};
+
+/**
  * The slice of the existing provisioning pipeline signup drives.
  *
  * Narrow on purpose: signup must **reuse** the operator path (org, project grant, eval account, layouts, owner
@@ -184,8 +208,12 @@ export type SignupProvisioningPort = {
    * a retry endpoint that reports "we tried again" while nothing runs. This is that something.
    */
   resume(orgId: string): Promise<void>;
-  /** Makes the signup's address the tenant's first human admin (`ORG_OWNER`). Idempotent by email. */
-  invite(orgId: string, email: string): Promise<void>;
+  /**
+   * Makes the signup's address the tenant's first human admin (`ORG_OWNER` + first-admin roles). Idempotent by
+   * email. Returns the invited user's IdP id (from `steps.invite.detail`), or `null` when the step carried none,
+   * so the owner link/mail can be issued for the right user.
+   */
+  invite(orgId: string, email: string): Promise<{ userId: string | null }>;
   /** Provisioning progress, for the poll endpoint. Null when no record exists (yet). */
   get(orgId: string): Promise<ProvisioningProgress | null>;
 };

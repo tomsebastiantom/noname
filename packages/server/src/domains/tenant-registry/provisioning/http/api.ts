@@ -10,8 +10,14 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { ok } from "../../../../kernel/http/respond";
 import { PLATFORM_HOST_SLUG } from "../../../../platform/site-id";
+import { SET_PASSWORD_INVITE_REDIRECT, type SetPasswordLinkIssuer } from "../../../auth";
 import { requirePlatformOperator } from "../../../auth/http/middleware";
-import type { ProvisioningInviteMailer, ProvisioningRecord, ProvisioningService } from "../ports";
+import {
+  invitedUserId,
+  type ProvisioningInviteMailer,
+  type ProvisioningRecord,
+  type ProvisioningService,
+} from "../ports";
 
 /**
  * The create body is the contract schema plus the same slug rules the settings write enforces.
@@ -60,100 +66,141 @@ type InviteAudit = (input: {
   metadata?: Record<string, unknown>;
 }) => Promise<void>;
 
-function userIdFromInviteStep(record: ProvisioningRecord): string | undefined {
-  const detail = record.steps.invite?.detail as { userId?: unknown } | undefined;
-  return typeof detail?.userId === "string" ? detail.userId : undefined;
-}
-
 /**
- * Invite the tenant's first admin and send the best-effort invite email.
+ * Invite the tenant's first admin, issue a one-time set-password link and send the branded Noname email.
  *
- * `fresh` is whether this call created the tenant. On an idempotent **create replay**, an invite
- * already done for the same address is reported without sending a second email; a failed or absent
- * invite is retried. The explicit `POST /:orgId/invite` route passes `fresh: true`: an operator
- * calling invite is an explicit (re)send, so it always invites and mails. Any invite failure is
- * reported as `status: "failed"` — the tenant already exists and is never lost because the invite or
- * its mail failed.
+ * Ordering is the RFC §6.1 failure order: `provisioning.invite` does grant → human → `ORG_OWNER` → project
+ * roles; only after it returns (and carries the user id in `steps.invite.detail`) does this path request the
+ * ZITADEL `returnCode` link through the auth-owned issuer and enqueue the mail. So a code/mail failure can
+ * never leave a live invite link for a user that has no role.
+ *
+ * `fresh` is whether this call created the tenant. On an idempotent **create replay**, an invite already done
+ * for the same address is reported without requesting a second code or sending a second email; a failed or
+ * absent invite is retried. The explicit `POST /:orgId/invite` route passes `fresh: true`: an operator calling
+ * invite is an explicit resend, so it always invites, requests a fresh code (invalidating the previous one)
+ * and mails again. An invite failure is reported as `status: "failed"` with no code and no mail — the tenant
+ * already exists and is never lost. A code/link or mail failure after the account and roles exist keeps
+ * `status: "invited"` and reports `emailQueued: false`; the operator can re-invite and the invitee can use
+ * Forgot password (the account is ACTIVE).
  */
-async function inviteFirstAdmin(
-  provisioning: ProvisioningService,
-  mailer: ProvisioningInviteMailer | undefined,
-  record: ProvisioningRecord,
-  email: string,
-  fresh: boolean,
-  resolveCurrentSlug?: (orgId: string) => Promise<string | null>,
-): Promise<PlatformInviteResult> {
+async function inviteFirstAdmin(input: {
+  provisioning: ProvisioningService;
+  mailer: ProvisioningInviteMailer | undefined;
+  setPasswordLink: SetPasswordLinkIssuer;
+  record: ProvisioningRecord;
+  email: string;
+  fresh: boolean;
+  resolveCurrentSlug?: (orgId: string) => Promise<string | null>;
+}): Promise<PlatformInviteResult> {
+  const { provisioning, mailer, setPasswordLink, record, email, fresh, resolveCurrentSlug } = input;
   const prior = record.steps.invite;
   const priorDetail = prior?.detail as { userId?: unknown; email?: unknown } | undefined;
   if (!fresh && prior?.status === "done" && priorDetail?.email === email) {
-    const userId = userIdFromInviteStep(record);
+    // Prior result returned, no second code and no second mail.
+    const userId = invitedUserId(record);
     return { email, status: "invited", ...(userId ? { userId } : {}) };
   }
+
+  let invited: ProvisioningRecord;
   try {
-    const invited = await provisioning.invite(record.orgId, email);
-    const userId = userIdFromInviteStep(invited);
-    let emailQueued: boolean | undefined;
-    if (mailer) {
-      // The invite link must name the **current** host: a rename through the site-domain service
-      // updates settings/directory but not the provisioning record's carried slug. Resolve at invite
-      // time (settings → fallback record).
-      let currentSlug = invited.slug;
-      if (resolveCurrentSlug) {
-        try {
-          const resolved = await resolveCurrentSlug(invited.orgId);
-          if (resolved) {
-            currentSlug = resolved;
-          } else {
-            console.warn(
-              "[onboarding] current slug lookup returned none; using the provisioning record slug",
-              { orgId: invited.orgId },
-            );
-          }
-        } catch (cause) {
-          console.warn(
-            "[onboarding] current slug lookup failed; using the provisioning record slug",
-            {
-              orgId: invited.orgId,
-              error: cause instanceof Error ? cause.name : "unknown",
-            },
-          );
-        }
-      }
-      try {
-        const sent = await mailer.sendFirstAdminInvite({
-          to: email,
-          slug: currentSlug,
-          loginUrl: mailer.loginUrl(currentSlug),
-        });
-        // `queued` is the transport's acceptance, not proof of delivery: the relay can still fail
-        // (e.g. no comms credentials for the sender org in dev).
-        emailQueued = sent.queued;
-      } catch (cause) {
-        // Mail is best-effort: the account exists, and the operator still sees the invite result.
-        console.warn("[onboarding] first-admin invite email failed", {
-          orgId: invited.orgId,
-          error: cause instanceof Error ? cause.name : "unknown",
-        });
-        emailQueued = false;
-      }
-    } else {
-      // An invite was attempted but no mail transport is wired: report not-queued explicitly rather
-      // than leaving `emailQueued` absent (which means "no mail attempted" on a failed/replayed invite).
-      emailQueued = false;
-    }
-    return {
-      email,
-      status: "invited",
-      ...(userId ? { userId } : {}),
-      ...(emailQueued !== undefined ? { emailQueued } : {}),
-    };
+    invited = await provisioning.invite(record.orgId, email);
   } catch (cause) {
+    // Grant/human/ORG_OWNER/role failure: no code and no mail are requested. The invite step and/or
+    // lastError on the provisioning record carries the typed reason (e.g. INITIAL, duplicate user).
     console.warn("[onboarding] first-admin invite failed", {
       orgId: record.orgId,
       error: cause instanceof Error ? cause.name : "unknown",
     });
     return { email, status: "failed" };
   }
+
+  // The account and its roles are complete from here on; only the link and mail remain.
+  const userId = invitedUserId(invited);
+  if (!userId) {
+    // The invite step claimed success but carried no user id (a broken detail shape): never guess one.
+    console.warn(
+      "[onboarding] invite step completed without a user id; no set-password link issued",
+      {
+        orgId: invited.orgId,
+      },
+    );
+    return { email, status: "invited", emailQueued: false };
+  }
+
+  // The invite link must name the **current** host: a rename through the site-domain service updates
+  // settings/directory but not the provisioning record's carried slug. Resolve at invite time
+  // (settings → fallback record).
+  let currentSlug = invited.slug;
+  if (resolveCurrentSlug) {
+    try {
+      const resolved = await resolveCurrentSlug(invited.orgId);
+      if (resolved) {
+        currentSlug = resolved;
+      } else {
+        console.warn(
+          "[onboarding] current slug lookup returned none; using the provisioning record slug",
+          { orgId: invited.orgId },
+        );
+      }
+    } catch (cause) {
+      console.warn("[onboarding] current slug lookup failed; using the provisioning record slug", {
+        orgId: invited.orgId,
+        error: cause instanceof Error ? cause.name : "unknown",
+      });
+    }
+  }
+
+  // Code/link before mail: a new code invalidates the previous one (resend), and this is the only
+  // call that asks ZITADEL for a credential — never on an invite/role failure path.
+  let url: string;
+  try {
+    const issued = await setPasswordLink.issue({
+      orgId: invited.orgId,
+      userId,
+      slug: currentSlug,
+      redirect: SET_PASSWORD_INVITE_REDIRECT,
+    });
+    url = issued.url;
+  } catch (cause) {
+    console.warn("[onboarding] set-password link issue failed; account and roles kept", {
+      orgId: invited.orgId,
+      error: cause instanceof Error ? cause.name : "unknown",
+    });
+    return { email, status: "invited", userId, emailQueued: false };
+  }
+
+  let emailQueued = false;
+  if (!mailer) {
+    // The link was still requested (a dev stack can log it with AUTH_SET_PASSWORD_LINK_LOG=1), but no
+    // transport accepted a message: report not-queued explicitly instead of claiming delivery.
+    console.warn(
+      "[onboarding] no invite mail transport configured; set-password link not emailed",
+      {
+        orgId: invited.orgId,
+      },
+    );
+    return { email, status: "invited", userId, emailQueued: false };
+  }
+  try {
+    const sent = await mailer.sendFirstAdminSetPassword({
+      orgId: invited.orgId,
+      to: email,
+      slug: currentSlug,
+      url,
+      userId,
+    });
+    // `queued` is the transport's acceptance, not proof of delivery: the relay can still fail
+    // (e.g. no comms credentials for the sender org in dev).
+    emailQueued = sent.queued;
+  } catch (cause) {
+    // Mail is best-effort: the account and roles exist, and the operator still sees the invite result.
+    console.warn("[onboarding] first-admin set-password email failed", {
+      orgId: invited.orgId,
+      error: cause instanceof Error ? cause.name : "unknown",
+    });
+    emailQueued = false;
+  }
+  return { email, status: "invited", userId, emailQueued };
 }
 
 /**
@@ -167,12 +214,15 @@ async function inviteFirstAdmin(
  * `start` (the IdP org already exists) and a best-effort invite email is sent. The response carries the invite result
  * beside the provisioning progress; an invite failure never removes the tenant.
  */
-export function createTenantProvisioningRoutes(
-  provisioning: ProvisioningService,
-  audit?: InviteAudit,
-  inviteMailer?: ProvisioningInviteMailer,
-  resolveCurrentSlug?: (orgId: string) => Promise<string | null>,
-) {
+export function createTenantProvisioningRoutes(deps: {
+  provisioning: ProvisioningService;
+  audit?: InviteAudit;
+  inviteMailer?: ProvisioningInviteMailer;
+  /** Auth-owned `returnCode` link issuer; required so no invite path can create a user with no password link. */
+  setPasswordLink: SetPasswordLinkIssuer;
+  resolveCurrentSlug?: (orgId: string) => Promise<string | null>;
+}) {
+  const { provisioning, audit, inviteMailer, setPasswordLink, resolveCurrentSlug } = deps;
   const routes = new Hono();
 
   routes.post("/", async (c) => {
@@ -210,14 +260,15 @@ export function createTenantProvisioningRoutes(
     });
     let invite: PlatformInviteResult | undefined;
     if (inviteeEmail) {
-      invite = await inviteFirstAdmin(
+      invite = await inviteFirstAdmin({
         provisioning,
-        inviteMailer,
+        mailer: inviteMailer,
+        setPasswordLink,
         record,
-        inviteeEmail,
-        isNew,
+        email: inviteeEmail,
+        fresh: isNew,
         resolveCurrentSlug,
-      );
+      });
       await audit?.({
         action: "platform.tenant.invited",
         actorId: operator.userId,
@@ -300,14 +351,15 @@ export function createTenantProvisioningRoutes(
     const orgId = c.req.param("orgId");
     const record = await provisioning.get(orgId);
     if (!record) return c.json({ error: "No provisioning record for this tenant" }, 404);
-    const invite = await inviteFirstAdmin(
+    const invite = await inviteFirstAdmin({
       provisioning,
-      inviteMailer,
+      mailer: inviteMailer,
+      setPasswordLink,
       record,
-      parsed.data.email,
-      true,
+      email: parsed.data.email,
+      fresh: true,
       resolveCurrentSlug,
-    );
+    });
     await audit?.({
       action: "platform.tenant.invited",
       actorId: operator.userId,

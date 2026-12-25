@@ -1,5 +1,10 @@
 import type { Hono } from "hono";
+import type { SetPasswordLinks } from "../domains/auth/set-password-link";
+import { SET_PASSWORD_INVITE_REDIRECT } from "../domains/auth/set-password-policy";
 import type { NotificationsService } from "../domains/notifications/ports";
+import type { ProvisioningRecord } from "../domains/tenant-registry/provisioning/ports";
+import { invitedUserId } from "../domains/tenant-registry/provisioning/ports";
+import type { SignupOwnerLinkPort, SignupOwnerMailPort } from "../domains/tenant-registry/signup";
 import { createSignupDomain } from "../domains/tenant-registry/signup";
 import {
   createSignupPostgresStore,
@@ -83,16 +88,6 @@ export type PlatformMailer = {
   configured: boolean;
   sendVerification(input: { to: string; slug: string; url: string }): Promise<{ queued: boolean }>;
   sendAlreadyRegistered(input: { to: string; loginUrl: string }): Promise<{ queued: boolean }>;
-  /**
-   * The optional first-admin invite for a platform-created tenant (D18): the tenant login URL plus
-   * "set your password" guidance. The invited human has no password yet (provisioning creates the
-   * ORG_OWNER without one), so the login page's "Forgot password" flow is the set-password path.
-   */
-  sendFirstAdminInvite(input: {
-    to: string;
-    slug: string;
-    loginUrl: string;
-  }): Promise<{ queued: boolean }>;
 };
 
 /**
@@ -103,16 +98,32 @@ export function tenantAdminLoginUrl(originTemplate: string, slug: string): strin
   return `${originTemplate.replaceAll("{slug}", slug)}/login?redirect=%2Fadmin`;
 }
 
+/**
+ * Binds the shared auth set-password mechanism to the signup owner's narrow ports (RFC §6.3).
+ *
+ * The `/admin` redirect and the platform-org sender are flow policy, so composition owns them here; the signup
+ * domain only knows "issue a link for this owner" and "mail this link", and never learns the admin path.
+ */
+export function signupOwnerSetPasswordPorts(links: SetPasswordLinks): {
+  ownerLink: SignupOwnerLinkPort;
+  ownerMail: SignupOwnerMailPort;
+} {
+  return {
+    ownerLink: {
+      issue: (input) => links.issuer.issue({ ...input, redirect: SET_PASSWORD_INVITE_REDIRECT }),
+    },
+    ownerMail: {
+      send: (input) => links.mail.send({ flow: "signup_owner", ...input }),
+    },
+  };
+}
+
 export function createSignupMailer(
   notifications: NotificationsService | undefined,
   log: (event: string, details?: Record<string, unknown>) => void,
 ): PlatformMailer {
   const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
   const logLink = process.env.SIGNUP_VERIFICATION_LINK_LOG === "1";
-  // Development affordance for the first-admin invite, off by default and never in production: the
-  // invited human needs the login URL, and a local stack without SMTP has only logs to show it.
-  const logInviteLink =
-    process.env.ONBOARDING_INVITE_LINK_LOG === "1" && process.env.NODE_ENV !== "production";
   const configured = Boolean(notifications && platformOrgId);
 
   async function send(to: string, subject: string, html: string, text: string): Promise<boolean> {
@@ -151,24 +162,11 @@ export function createSignupMailer(
       );
       return { queued };
     },
-
-    async sendFirstAdminInvite({ to, slug, loginUrl }) {
-      if (logInviteLink) {
-        log("onboarding.invite_link", { slug, url: loginUrl });
-      }
-      const queued = await send(
-        to,
-        `You're invited to manage ${slug}`,
-        `<p>An admin account has been created for you on <strong>${escapeHtml(slug)}</strong>.</p><p><a href="${escapeHtml(loginUrl)}">Sign in to your admin dashboard</a>. If you do not have a password yet, use “Forgot password” on the sign-in page to set one.</p>`,
-        `An admin account has been created for you on ${slug}.\n\nSign in to your admin dashboard: ${loginUrl}\n\nIf you do not have a password yet, use "Forgot password" on the sign-in page to set one.`,
-      );
-      return { queued };
-    },
   };
 }
 
 /** The link is built into HTML: a `&` in a query string must not become broken markup. */
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -203,7 +201,8 @@ export function mountSignupSurface(
         idempotencyKey: string;
         requestedBy: string;
       }): Promise<{ record: { orgId: string }; created: boolean }>;
-      invite(orgId: string, email: string): Promise<unknown>;
+      /** Returns the record so the owner adapter can read `steps.invite.detail.userId` (RFC D6). */
+      invite(orgId: string, email: string): Promise<Pick<ProvisioningRecord, "steps">>;
       get(orgId: string): Promise<{
         state: "pending" | "in_progress" | "ready" | "failed";
         steps: Record<string, { status: "pending" | "done" | "failed" | "unknown" } | undefined>;
@@ -217,6 +216,8 @@ export function mountSignupSurface(
     enqueue?: (orgId: string) => Promise<void>;
     /** The comms transport the signup mail rides; absent means "record it, deliver nothing". */
     notifications?: NotificationsService;
+    /** The shared auth set-password issuer + branded mail (RFC D5/D6); owner link uses the `/admin` redirect. */
+    setPasswordLinks: SetPasswordLinks;
     /** The tenant directory, the authority for slugs that were never signed up through this flow. */
     findBySlug(slug: string): Promise<unknown | null>;
   },
@@ -250,6 +251,7 @@ export function mountSignupSurface(
   }
   const hash = (value: string) => hashSecret(`${pepper}:${value}`);
 
+  const ownerPorts = signupOwnerSetPasswordPorts(options.setPasswordLinks);
   const domain = createSignupDomain({
     store: createSignupPostgresStore(options.db, {
       abandonedRetentionDays: Math.round(SIGNUP_LIMITS.abandonedRetentionMs / 86_400_000),
@@ -257,6 +259,7 @@ export function mountSignupSurface(
     }),
     limiter: createSignupRateLimiter(options.db),
     mail: mailer,
+    ...ownerPorts,
     provisioning: {
       // The adapter is four methods wide: signup names what it needs from the pipeline, so it cannot start using
       // `offboard` or `backfill` by accident and the reuse stays visible in one place.
@@ -276,7 +279,10 @@ export function mountSignupSurface(
         }
         await options.provisioning.run(orgId);
       },
-      invite: (orgId, email) => options.provisioning.invite(orgId, email).then(() => undefined),
+      invite: async (orgId, email) => {
+        const record = await options.provisioning.invite(orgId, email);
+        return { userId: invitedUserId(record) ?? null };
+      },
       get: async (orgId) => {
         const record = await options.provisioning.get(orgId);
         if (!record) return null;

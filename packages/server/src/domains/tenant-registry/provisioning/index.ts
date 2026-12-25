@@ -1,10 +1,12 @@
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
+import type { SetPasswordLinkIssuer } from "../../auth/set-password-link";
 import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./http/api";
 import type { ProvisioningInviteMailer, ProvisioningService, ProvisioningStore } from "./ports";
 import type { DirectoryPort, LayoutDefaultsResult, SiteLocaleInitializerPort } from "./service";
 import { createTenantProvisioningService } from "./service";
 
 export type { ProvisioningRecord, ProvisioningStore } from "./ports";
+export { invitedUserId } from "./ports";
 export { PROVISIONING_STATES, type ProvisioningState } from "./schema";
 export type {
   LayoutDefaultsResult,
@@ -25,6 +27,12 @@ export function createTenantProvisioningDomain(deps: {
   initializeSiteLocale?: SiteLocaleInitializerPort;
   /** Sends the optional first-admin invite email when a platform create names an invitee. */
   inviteMailer?: ProvisioningInviteMailer;
+  /**
+   * Auth-owned `returnCode` link issuer (RFC D5/D6): the invite path requests the code and builds the
+   * `/login?…&redirect=%2Fadmin` URL only after `provisioning.invite` (grant → human → ORG_OWNER → roles)
+   * succeeds. Required: an invitee must never be created with no way to obtain a password.
+   */
+  setPasswordLink: SetPasswordLinkIssuer;
   /**
    * Resolves the tenant's current public slug at invite time (settings slug), so a rename after
    * creation does not leave invite links pointing at the old host. Falls back to the record's slug.
@@ -60,12 +68,13 @@ export function createTenantProvisioningDomain(deps: {
   return {
     store,
     service,
-    routes: createTenantProvisioningRoutes(
-      service,
-      deps.audit,
-      deps.inviteMailer,
-      deps.resolveCurrentSlug,
-    ),
+    routes: createTenantProvisioningRoutes({
+      provisioning: service,
+      setPasswordLink: deps.setPasswordLink,
+      ...(deps.audit ? { audit: deps.audit } : {}),
+      ...(deps.inviteMailer ? { inviteMailer: deps.inviteMailer } : {}),
+      ...(deps.resolveCurrentSlug ? { resolveCurrentSlug: deps.resolveCurrentSlug } : {}),
+    }),
     operatorRoutes: createPlatformOperatorRoutes({
       invite: async ({ email }) => {
         const orgId = process.env.PLATFORM_ORG_ID?.trim();
