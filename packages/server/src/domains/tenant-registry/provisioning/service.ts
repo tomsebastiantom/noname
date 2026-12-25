@@ -1,4 +1,6 @@
+import { FIRST_ADMIN_ROLE_KEYS, tenantProjectRoleKeys } from "@noname/auth";
 import { canonicalSiteLocale } from "@noname/documents";
+import { ALL_VERTICAL_MANIFESTS } from "@noname/verticals/manifests";
 import {
   ConflictError,
   NotFoundError,
@@ -13,6 +15,19 @@ import type {
 } from "./ports";
 import type { ProvisioningSteps } from "./schema";
 
+/**
+ * The tenant project-role catalog (B1/D3): every tenant-grantable project role on the tenant project.
+ *
+ * `@noname/auth` owns the rule (`tenantProjectRoleKeys`: `PLATFORM_ROLES` + supplied vertical keys +
+ * `eval_reader`, platform-only roles excluded) but cannot import `@noname/verticals` (verticals depends on
+ * auth → package cycle). The vertical manifests stay the one definition of vertical role keys, so the
+ * composition happens here, next to the provisioning code that uses it. `scripts/init/zitadel-oidc.ts`
+ * composes the same helper with the same manifests; a guard test asserts both equal the RFC §7.1 catalog.
+ */
+export const TENANT_PROJECT_ROLE_KEYS: readonly string[] = tenantProjectRoleKeys(
+  ALL_VERTICAL_MANIFESTS.flatMap((manifest) => Object.keys(manifest.roles)),
+);
+
 export type ProvisionerPort = {
   /** `created` is false when the org already existed — compensation must never retire a tenant that predates the run. */
   ensureOrg(name: string): Promise<{ orgId: string; created: boolean }>;
@@ -23,13 +38,33 @@ export type ProvisionerPort = {
    * operator who sees a failed provisioning row. That is the point — the finding is that a half-provisioned org stayed **live** with no way to take it back.
    */
   retireOrg(orgId: string): Promise<{ retired: boolean }>;
-  ensureHumanAdmin(input: { orgId: string; email: string }): Promise<{ userId: string }>;
+  /**
+   * First-admin human only (B1/D1/D9): search by email in the org; absent → create **ACTIVE** with a
+   * random bootstrap password and a verified email; existing ACTIVE → reuse; any other state (notably
+   * `USER_STATE_INITIAL`) → typed refusal naming the state and the repair command. Never deletes or
+   * recreates a user in the request path.
+   */
+  ensureActiveHumanAdmin(input: { orgId: string; email: string }): Promise<{ userId: string }>;
+  /**
+   * First tenant admin (B1/D1/D4/D9): ensure the ACTIVE human, add `ORG_OWNER`, and assign the first-admin
+   * project roles unioned with any project roles the user already holds. The caller ensures the tenant
+   * project grant carries the catalog first.
+   */
+  ensureFirstAdmin(input: { orgId: string; email: string }): Promise<{ userId: string }>;
+  /**
+   * Platform operator invite path — deliberately separate (RFC §4 non-goal): it keeps the existing
+   * INITIAL human + `ORG_OWNER` + `platform_operator` grant flow; it is not the tenant first-admin path.
+   */
   ensurePlatformOperator(input: { orgId: string; email: string }): Promise<{ userId: string }>;
   deactivateEvalAccount(input: {
     orgId: string;
     accountName: string;
   }): Promise<{ deactivated: boolean }>;
-  ensureProjectGrant(orgId: string, roleKeys: string[]): Promise<void>;
+  /**
+   * Create the tenant project grant with `roleKeys`, or union those roles into an existing grant, then
+   * verify readback. Never drops an existing role, never creates a duplicate grant.
+   */
+  ensureProjectGrant(orgId: string, roleKeys: readonly string[]): Promise<void>;
   ensureEvalAccount(input: {
     orgId: string;
     roleKey: string;
@@ -295,14 +330,24 @@ export function createTenantProvisioningService(
       const record = await store.get(orgId);
       if (!record) throw new NotFoundError("Tenant provisioning", orgId);
       try {
-        const user = await provisioner.ensureHumanAdmin({ orgId, email });
+        // D6: ensure the tenant project grant carries the full catalog FIRST. The async `identity` run may
+        // not have finished when create-with-invitee calls `invite`, and ZITADEL rejects any project-role
+        // grant whose role is absent from the tenant's project grant (`Errors.Project.Role.NotFound`).
+        // Granting the catalog here also fixes staff project-role grants on a fresh tenant.
+        await provisioner.ensureProjectGrant(orgId, TENANT_PROJECT_ROLE_KEYS);
+        // Human → ORG_OWNER → first-admin project roles (union with any existing roles), inside the adapter.
+        const user = await provisioner.ensureFirstAdmin({ orgId, email });
         if (recordCredential) {
-          await recordCredential({
-            orgId,
-            accountId: user.userId,
-            accountName: email,
-            roleKey: "ORG_OWNER",
-          });
+          // Record ORG_OWNER and every first-admin project role: `ORG_OWNER` alone grants no app permissions
+          // (RFC §7.3), and the credential audit must name the roles that actually carry them.
+          for (const roleKey of ["ORG_OWNER", ...FIRST_ADMIN_ROLE_KEYS]) {
+            await recordCredential({
+              orgId,
+              accountId: user.userId,
+              accountName: email,
+              roleKey,
+            });
+          }
         }
         // Merged, not re-written: the invite is a second writer to `steps` (the queue's run is the first), and
         // writing back the snapshot this method read would erase whatever the run recorded in the meantime.
@@ -410,7 +455,9 @@ export function createTenantProvisioningService(
             `the IdP resolved slug "${slugFromRecord(record)}" to org ${org.orgId}, but this provisioning record is for org ${record.orgId}`,
           );
         }
-        await provisioner.ensureProjectGrant(record.orgId, ["eval_reader"]);
+        // The full tenant catalog, not just `eval_reader` (B1/D3): the tenant's project grant is what lets
+        // any staff project role be assigned to a user in this org.
+        await provisioner.ensureProjectGrant(record.orgId, TENANT_PROJECT_ROLE_KEYS);
         await mergeSteps(record, { identity: { status: "done", at: now() } });
       } catch (cause) {
         const message = describeError(cause);

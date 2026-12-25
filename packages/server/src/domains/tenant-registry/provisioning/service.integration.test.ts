@@ -63,7 +63,8 @@ describe.skipIf(!databaseUrl)("provisioning step writes against a real database 
     const provisioner = {
       ensureOrg: vi.fn(async (slug: string) => ({ orgId: `org-${slug}`, created: false })),
       retireOrg: vi.fn(async () => ({ retired: false })),
-      ensureHumanAdmin: vi.fn(async () => ({ userId: "owner-user" })),
+      ensureActiveHumanAdmin: vi.fn(async () => ({ userId: "owner-user" })),
+      ensureFirstAdmin: vi.fn(async () => ({ userId: "owner-user" })),
       ensurePlatformOperator: vi.fn(async () => ({ userId: "platform-op" })),
       deactivateEvalAccount: vi.fn(async () => ({ deactivated: true })),
       ensureProjectGrant: vi.fn(async () => undefined),

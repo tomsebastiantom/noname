@@ -10,28 +10,27 @@ import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tenantProjectRoleKeys, tenantProjectRoleSpec } from "@noname/auth";
 import { requestServiceAccountToken, type ServiceAccountKey } from "@noname/auth/service-account";
+import { ALL_VERTICAL_MANIFESTS } from "../../packages/verticals/src/manifests";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const PROJECT_NAME = "noname-dev";
 const APP_NAME = "noname-client";
-const PLATFORM_PROJECT_ROLES = [
-  { roleKey: "admin", displayName: "Store admin", group: "Team" },
-  { roleKey: "access_manager", displayName: "Access manager", group: "Team" },
-  { roleKey: "publisher", displayName: "Publisher", group: "Team" },
-  { roleKey: "editor", displayName: "Editor", group: "Team" },
-  { roleKey: "analyst", displayName: "Analyst", group: "Team" },
-  { roleKey: "replay_viewer", displayName: "Replay viewer", group: "Team" },
-  { roleKey: "flags_manager", displayName: "Flags manager", group: "Team" },
-  { roleKey: "trace_viewer", displayName: "Trace viewer", group: "Team" },
-  { roleKey: "customer", displayName: "Customer", group: "Shopper" },
-  // Vertical roles (VER-03 item 7). The key exists here; what it grants is declared once, in the
-  // vertical's manifest (`@noname/verticals/commerce`'s `commerceManifest`), and validated at boot —
-  // this script must not restate a permission bundle. `commerce:viewer` is the bundle assigned to the
-  // analyst role so order read access survives the kernel's vocabulary move.
-  { roleKey: "commerce:viewer", displayName: "Commerce viewer", group: "Commerce" },
-  { roleKey: "commerce:operator", displayName: "Commerce operator", group: "Commerce" },
-] as const;
+
+/**
+ * Project roles to ensure on the project, from the one tenant project-role catalog (B1/D3).
+ *
+ * This script used to hand-maintain a second list — platform roles + two `commerce:*` keys and no
+ * `eval_reader` — which drifted from what tenant provisioning grants. The catalog is now
+ * `PLATFORM_ROLES` + every declared vertical role key + `eval_reader`; a guard test asserts this script
+ * carries no second list. Display names and groups come from the shared `tenantProjectRoleSpec` (the same
+ * derivation `ensureProjectGrant` uses), so the two ensure paths cannot label one role differently; the key
+ * itself is the authority (a fresh instance gets readable labels, an existing one keeps the labels it has).
+ */
+const PROJECT_ROLE_KEYS = tenantProjectRoleKeys(
+  ALL_VERTICAL_MANIFESTS.flatMap((manifest) => Object.keys(manifest.roles)),
+);
 const REDIRECT_URI = "http://localhost:5173/auth/callback";
 const ACCESS_TOKEN_TYPE = "OIDC_TOKEN_TYPE_JWT";
 const POST_LOGOUT_URI = "http://localhost:5173";
@@ -239,16 +238,14 @@ async function ensureProjectRoleAssertion(token: string, projectId: string): Pro
   console.log("Project role assertion enabled (roles in JWT).");
 }
 
-async function ensurePlatformProjectRoles(token: string, projectId: string): Promise<void> {
-  for (const role of PLATFORM_PROJECT_ROLES) {
+async function ensureProjectRoles(token: string, projectId: string): Promise<void> {
+  for (const roleKey of PROJECT_ROLE_KEYS) {
     await zitadelPost(token, "/zitadel.project.v2.ProjectService/AddProjectRole", {
       projectId,
-      roleKey: role.roleKey,
-      displayName: role.displayName,
-      group: role.group,
+      ...tenantProjectRoleSpec(roleKey),
     });
   }
-  console.log(`Platform roles ensured: ${PLATFORM_PROJECT_ROLES.map((r) => r.roleKey).join(", ")}`);
+  console.log(`Project roles ensured: ${PROJECT_ROLE_KEYS.join(", ")}`);
 }
 
 async function findApp(
@@ -422,7 +419,7 @@ async function main(): Promise<void> {
 
   const projectId = await ensureProject(token, organizationId);
   await ensureProjectRoleAssertion(token, projectId);
-  await ensurePlatformProjectRoles(token, projectId);
+  await ensureProjectRoles(token, projectId);
   const existingApp = await findApp(token, projectId);
   let clientId = existingApp?.clientId ?? null;
 
