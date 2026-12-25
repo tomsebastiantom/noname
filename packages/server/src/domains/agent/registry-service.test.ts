@@ -13,8 +13,9 @@ const fakeProvisioner = {
 
 /**
  * A registered agent's slug is the `Agent` namespace's object id (Keto namespaces are global, so tenant isolation
- * lives in the id), which is why every case below registers `<orgId>:<name>` — DEF-WE-1's defect was that an
- * unscoped slug was refused *after* the row had been inserted, leaving an owner-less agent.
+ * lives in the id), so the stored value is always `<orgId>:<name>`. Callers may pass the tenant-local name; the
+ * service scopes it from the authenticated org before writing. DEF-WE-1's defect was that an invalid object id was
+ * refused *after* the row had been inserted, leaving an owner-less agent.
  */
 const SCOPED = "org-1:landing-helper";
 
@@ -220,21 +221,30 @@ describe("createAgentRegistryService", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  // DEF-WE-1: the refused registration used to insert the row first and only then have Keto refuse the unscoped
-  // object id, so the 400 left an owner-less agent behind. The check now runs before the write.
-  it("refuses an un-scoped slug before inserting anything, and names the fix", async () => {
-    const create = vi.fn();
+  // DEF-WE-1 handled the orphan by validating the object id before the write. The register API takes the tenant's
+  // local name and derives the org-scoped object id here, from the authenticated org — callers never type an internal
+  // ZITADEL org id. A bare registration is therefore valid *and* still writes a scoped row and tuple.
+  it("scopes a tenant-local slug before inserting anything", async () => {
+    const create = vi.fn(async (input: { slug: string }) => ({
+      id: "agent-1",
+      orgId: "org-1",
+      slug: input.slug,
+      label: "probe",
+      ownerUserId: "user-alice",
+      allowedTools: [],
+      createdAt: new Date(),
+    }));
     const registry = registryWith(create);
 
-    await expect(
-      registry.register(
-        "org-1",
-        { slug: "probe", agentType: "site_builder" },
-        { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
-      ),
-    ).rejects.toThrow(/e\.g\. "org-1:copy-assistant", got "probe"/);
-    // The whole point: no row exists to be orphaned.
-    expect(create).not.toHaveBeenCalled();
+    await registry.register(
+      "org-1",
+      { slug: "probe", agentType: "site_builder" },
+      { userId: "user-alice", permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "org-1", slug: "org-1:probe", label: "probe" }),
+    );
   });
 
   it("refuses a slug scoped to another org, so a registration cannot write another tenant's tuple", async () => {

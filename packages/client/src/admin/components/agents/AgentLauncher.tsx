@@ -1,5 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import type { AgentAuthoritySummaryDto } from "@noname/contracts";
+import { type AgentAuthoritySummaryDto, agentOptionLabel } from "@noname/contracts";
 import type { MouseEvent } from "react";
 import type { RegisteredAgent } from "../../../auth/agents";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -110,9 +110,7 @@ export function AgentLauncher({ props }: ComponentCtx<AgentLauncherLabels>) {
             </p>
             <p className="text-sm">{authorityLine(authority, props)}</p>
             {agent ? (
-              <p className="text-xs text-muted-foreground">
-                {agent.label} ({agent.slug})
-              </p>
+              <p className="text-xs text-muted-foreground">{agentOptionLabel(agent)}</p>
             ) : null}
           </div>
         ) : null}

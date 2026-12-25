@@ -1,4 +1,9 @@
-import { AGENT_CATALOGUE } from "@noname/contracts";
+import {
+  AGENT_CATALOGUE,
+  agentDisplayName,
+  agentLocalSlug,
+  agentOptionLabel,
+} from "@noname/contracts";
 import type { RegisteredAgent } from "../../../auth/agents";
 import { Button } from "../../../components/ui/button";
 import {
@@ -65,7 +70,7 @@ export function RegistryCard({
   const { submit, pending, reset } = catalog;
 
   const registryColumns: DataTableColumn<RegisteredAgent>[] = [
-    { key: "slug", header: labels.slugColumnHeader, cell: (row) => row.slug },
+    { key: "slug", header: labels.slugColumnHeader, cell: (row) => agentLocalSlug(row.slug) },
     { key: "label", header: labels.labelColumnHeader, cell: (row) => row.label },
     {
       key: "agentType",
@@ -105,7 +110,8 @@ export function RegistryCard({
             variant="destructive"
             disabled={pending}
             onClick={() => {
-              if (!window.confirm(labels.deleteConfirm.replace("{slug}", row.slug))) return;
+              if (!window.confirm(labels.deleteConfirm.replace("{slug}", agentDisplayName(row))))
+                return;
               reset();
               void submit({
                 action: "deleteRegisteredAgent",
@@ -230,7 +236,7 @@ export function RegistryCard({
               >
                 {registry.map((agent) => (
                   <option key={agent.id} value={agent.id}>
-                    {agent.label} ({agent.slug})
+                    {agentOptionLabel(agent)}
                   </option>
                 ))}
               </select>

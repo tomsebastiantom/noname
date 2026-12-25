@@ -6,11 +6,14 @@ import {
   APPROVAL_GUARDED_TOOLS,
   AUTO_GUARDED_TOOLS,
   agentCatalogueDtoSchema,
+  agentDisplayName,
   agentDraftDiffDtoSchema,
   agentDraftDtoSchema,
   agentDraftListQuerySchema,
   agentDraftPageSchema,
   agentKillSwitchDtoSchema,
+  agentLocalSlug,
+  agentOptionLabel,
   agentPageAddressSchema,
   agentPagePublishResultSchema,
   agentPoliciesSchema,
@@ -172,6 +175,28 @@ describe("agent wire shapes", () => {
     // F4 D2: the vocabulary stays at five kinds. Translation is a content draft with a locale; the redirect map is a
     // content draft of the `redirect` documents type — neither is a new enum member (a DB enum would be a migration).
     expect(AGENT_DRAFT_KINDS).toHaveLength(5);
+  });
+
+  it("separates the tenant-local agent name from the internal org-scoped object id", () => {
+    expect(agentLocalSlug("404294781938761764:live-site-builder")).toBe("live-site-builder");
+    expect(agentLocalSlug("legacy-unscoped")).toBe("legacy-unscoped");
+    expect(agentLocalSlug("org-1:")).toBe("org-1:");
+    expect(
+      agentDisplayName({
+        slug: "404294781938761764:live-site-builder",
+        label: "Live Site Builder",
+      }),
+    ).toBe("Live Site Builder");
+    expect(agentDisplayName({ slug: "org-1:copy-assistant", label: "  " })).toBe("copy-assistant");
+    expect(
+      agentOptionLabel({
+        slug: "404294781938761764:live-site-builder",
+        label: "Live Site Builder",
+      }),
+    ).toBe("Live Site Builder (live-site-builder)");
+    expect(agentOptionLabel({ slug: "org-1:copy-assistant", label: "copy-assistant" })).toBe(
+      "copy-assistant",
+    );
   });
 
   it("declares the catalogue in its F4 target state", () => {

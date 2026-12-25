@@ -159,6 +159,31 @@ export type AgentTaskDto = z.infer<typeof agentTaskDtoSchema>;
 export type RegisteredAgentDto = z.infer<typeof registeredAgentDtoSchema>;
 
 /**
+ * Tenant-local name from a canonical agent slug (`<orgId>:<name>`).
+ *
+ * The org prefix is the `Agent` namespace's authorization object id (Keto namespaces are global, so tenant
+ * isolation lives in the id). It is not a display name. An older unscoped value passes through unchanged so
+ * display code does not have to know whether a row predates the prefix invariant.
+ */
+export function agentLocalSlug(slug: string): string {
+  const separator = slug.indexOf(":");
+  if (separator <= 0) return slug;
+  return slug.slice(separator + 1) || slug;
+}
+
+/** Human-facing agent name: the label when set, otherwise the tenant-local slug. */
+export function agentDisplayName(agent: { label: string; slug: string }): string {
+  return agent.label.trim() || agentLocalSlug(agent.slug);
+}
+
+/** Compact label for a picker/authority line: the name, plus the local slug when it differs. */
+export function agentOptionLabel(agent: { label: string; slug: string }): string {
+  const name = agentDisplayName(agent);
+  const local = agentLocalSlug(agent.slug);
+  return name === local ? name : `${name} (${local})`;
+}
+
+/**
  * The draft vocabulary an agent may propose (RFC-AGENTIC-OPERATING-LAYER §5).
  *
  * A draft is the only shape an agent-authored change takes: the agent writes a proposal, a person reviews the

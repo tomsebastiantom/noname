@@ -1,5 +1,9 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
-import type { AgentAuthoritySummaryDto, LlmComposerEligibilityDto } from "@noname/contracts";
+import {
+  type AgentAuthoritySummaryDto,
+  agentOptionLabel,
+  type LlmComposerEligibilityDto,
+} from "@noname/contracts";
 import { DEFAULT_CONTENT_LOCALE } from "@noname/documents";
 import { useEffect, useMemo, useState } from "react";
 import type { RegisteredAgent } from "../../../auth/agents";
@@ -365,7 +369,7 @@ export function AgentCreateComposer({ props }: ComponentCtx<AgentCreateComposerL
               <p className="text-sm">{authorityLine(authority, props)}</p>
               {agent ? (
                 <p className="text-xs text-muted-foreground">
-                  {props.agentLabel}: {agent.label} ({agent.slug})
+                  {props.agentLabel}: {agentOptionLabel(agent)}
                 </p>
               ) : null}
               {cannot.length > 0 ? (

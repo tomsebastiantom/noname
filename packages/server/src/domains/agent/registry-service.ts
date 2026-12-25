@@ -4,7 +4,7 @@ import {
   PERMISSIONS,
   type PermissionKey,
 } from "@noname/auth";
-import { agentCatalogueEntry, type CursorPage } from "@noname/contracts";
+import { agentCatalogueEntry, agentLocalSlug, type CursorPage } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
 import {
   exchangeDelegatedToken,
@@ -199,7 +199,8 @@ export function createAgentRegistryService(deps: {
       const agent = await deps.storage.create({
         orgId,
         slug,
-        label: input.label ?? slug,
+        // The label is a human name; the canonical slug is an authorization id and would expose the org prefix.
+        label: input.label ?? agentLocalSlug(slug),
         ownerUserId: creator.userId,
         allowedTools,
         agentType: input.agentType ?? null,

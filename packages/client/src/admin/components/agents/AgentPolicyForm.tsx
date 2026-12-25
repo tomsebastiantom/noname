@@ -1,5 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { AGENT_CATALOGUE, type AgentPolicies } from "@noname/contracts";
+import { AGENT_CATALOGUE, type AgentPolicies, agentDisplayName } from "@noname/contracts";
 import { useMemo, useState } from "react";
 import { permissionAccessState, useAdminSession } from "../../../auth/admin-access";
 import type { AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
@@ -182,7 +182,7 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
     );
     const rows: KillSwitchRow[] = registry.map((agent) => ({
       id: agent.id,
-      label: agent.label || agent.slug,
+      label: agentDisplayName(agent),
       switch: byAgent.get(agent.id) ?? null,
     }));
     const known = new Set(rows.map((row) => row.id));

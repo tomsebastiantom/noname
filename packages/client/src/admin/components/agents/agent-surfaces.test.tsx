@@ -99,7 +99,7 @@ const AUTHORITY: AgentAuthoritySummaryDto = {
 const AGENT = {
   id: "agent-1",
   orgId: "org-1",
-  slug: "site-builder",
+  slug: "org-1:site-builder",
   label: "Site builder",
   ownerUserId: "user-1",
   zitadelAgentUserId: null,
@@ -379,6 +379,8 @@ describe("dashboard Create with AI launcher", () => {
     expect(container.textContent).toContain("Create with AI");
     expect(container.textContent).toContain("Running as: user-1");
     expect(container.textContent).toContain("can read + propose drafts");
+    expect(container.textContent).toContain("Site builder (site-builder)");
+    expect(container.textContent).not.toContain("org-1:site-builder");
     const quick = Array.from(container.querySelectorAll("a")).find((link) =>
       link.textContent?.includes("Build a landing page"),
     );
@@ -468,6 +470,8 @@ describe("deep-link agent composer", () => {
     expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
     expect(container.textContent).not.toMatch(/generateLayoutDraft|patchLayoutDraft|nango_trigger/);
     expect(container.textContent).toContain("can read + propose drafts");
+    expect(container.textContent).toContain("Site builder (site-builder)");
+    expect(container.textContent).not.toContain("org-1:site-builder");
     await waitFor(() => !button("Start run").disabled);
     expect(button("Start run").disabled).toBe(false);
   });

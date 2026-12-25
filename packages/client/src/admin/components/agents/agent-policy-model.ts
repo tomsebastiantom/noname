@@ -1,4 +1,9 @@
-import { type AgentPolicies, type AgentPolicy, DEFAULT_ACTIONS_PER_RUN } from "@noname/contracts";
+import {
+  type AgentPolicies,
+  type AgentPolicy,
+  agentDisplayName,
+  DEFAULT_ACTIONS_PER_RUN,
+} from "@noname/contracts";
 import type { AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
 
 /**
@@ -139,7 +144,7 @@ export function agentSwitchRows(
       const agent = byId.get(row.agentId);
       return {
         agentId: row.agentId,
-        label: agent?.label ?? agent?.slug ?? row.agentId,
+        label: agent ? agentDisplayName(agent) : row.agentId,
         enabled: row.enabled,
         reason: row.reason,
         updatedAt: row.updatedAt,

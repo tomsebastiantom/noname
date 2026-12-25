@@ -1,4 +1,8 @@
-import type { AgentApprovalDecisionInput, AgentApprovalRequestDto } from "@noname/contracts";
+import {
+  type AgentApprovalDecisionInput,
+  type AgentApprovalRequestDto,
+  agentDisplayName,
+} from "@noname/contracts";
 import { type KeyboardEvent, useRef } from "react";
 import type { AgentTask } from "../../../auth/agents";
 import { buildAgentPromptPlaceholder } from "../../agent/build-prompt-prefill";
@@ -105,7 +109,7 @@ export function AgentPanel({
       templateName,
       componentType: selectedComponentType,
       richTextTarget,
-      agentLabel: selectedAgent?.label || selectedAgent?.slug || null,
+      agentLabel: selectedAgent ? agentDisplayName(selectedAgent) : null,
     },
     labels,
   );
@@ -121,8 +125,9 @@ export function AgentPanel({
         ? labels.agentCanvasOfflineTemplate.replace("{error}", collabError)
         : labels.agentCanvasOfflineHint;
     }
-    const agentName =
-      selectedAgent?.label || selectedAgent?.slug || labels.collabAgentFallbackLabel;
+    const agentName = selectedAgent
+      ? agentDisplayName(selectedAgent)
+      : labels.collabAgentFallbackLabel;
     if (agentTaskRunning && !agentInPresence) {
       return labels.agentLiveAgentWorkingTemplate.replace("{agent}", agentName);
     }
@@ -138,10 +143,9 @@ export function AgentPanel({
   const agentLabelForTask = (task: AgentTask): string => {
     if (task.registeredAgentId) {
       const match = agents.find((agent) => agent.id === task.registeredAgentId);
-      if (match?.label) return match.label;
-      if (match?.slug) return match.slug;
+      if (match) return agentDisplayName(match);
     }
-    return selectedAgent?.label || selectedAgent?.slug || labels.collabAgentFallbackLabel;
+    return selectedAgent ? agentDisplayName(selectedAgent) : labels.collabAgentFallbackLabel;
   };
 
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -158,10 +162,7 @@ export function AgentPanel({
       <p className="editor-agent-welcome-title">{labels.agentPanelTitle}</p>
       <p className="editor-agent-welcome-body">
         {selectedAgent
-          ? labels.agentWorksOnPageTemplate.replace(
-              "{agent}",
-              selectedAgent.label || selectedAgent.slug,
-            )
+          ? labels.agentWorksOnPageTemplate.replace("{agent}", agentDisplayName(selectedAgent))
           : labels.agentEmptyHint}
       </p>
       {assistantContext.length > 0 ? (
@@ -227,7 +228,7 @@ export function AgentPanel({
             <option value="">{labels.runAgentSelectPlaceholder}</option>
             {agents.map((agent) => (
               <option key={agent.id} value={agent.id}>
-                {agent.label || agent.slug}
+                {agentDisplayName(agent)}
               </option>
             ))}
             {agentId && !agents.some((agent) => agent.id === agentId) ? (
@@ -314,7 +315,7 @@ export function AgentPanel({
         </div>
         <p className="editor-agent-composer-hint">
           {selectedAgent
-            ? `${selectedAgent.label || selectedAgent.slug} · ${labels.agentContinueHint}`
+            ? `${agentDisplayName(selectedAgent)} · ${labels.agentContinueHint}`
             : labels.runAgentSelectPlaceholder}
         </p>
       </div>
