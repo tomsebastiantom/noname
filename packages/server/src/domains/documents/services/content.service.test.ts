@@ -1,4 +1,4 @@
-﻿import { plainTextToRichTextDocument } from "@noname/documents";
+import { plainTextToRichTextDocument } from "@noname/documents";
 import { describe, expect, it, vi } from "vitest";
 import { createDocumentsService } from "../service";
 import { ASSET_ID, CATEGORY_ID, documentRow, mockStorage, ORG } from "../test-helpers";
@@ -46,7 +46,7 @@ describe("content write hook and op history (SRV-ID-04)", () => {
   });
 });
 
-describe("content.create â€” document ref validation", () => {
+describe("content.create - document ref validation", () => {
   const docs = {
     [ASSET_ID]: documentRow(ASSET_ID, "asset"),
     [CATEGORY_ID]: documentRow(CATEGORY_ID, "category"),
