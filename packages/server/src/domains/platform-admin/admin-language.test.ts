@@ -680,20 +680,25 @@ describe("admin language service", () => {
     const { service } = serviceWith({ fallbackLocale: "fr-CA" });
     const anonymousPreference = await service.getSelfState("u1");
     expect(anonymousPreference).toMatchObject({
-      preference: null,
-      fallbackLocale: "fr-CA",
-      effectiveLocale: "fr-CA",
-      baseLocale: "en-US",
+      preferences: { displayLocale: null },
+      displayLanguage: {
+        fallbackLocale: "fr-CA",
+        effectiveLocale: "fr-CA",
+        baseLocale: "en-US",
+      },
     });
-    expect(anonymousPreference.options.map((option) => option.locale)).toEqual(["en-US", "fr-CA"]);
+    expect(anonymousPreference.displayLanguage.options.map((option) => option.locale)).toEqual([
+      "en-US",
+      "fr-CA",
+    ]);
 
     const saved = await service.setUserPreference("u1", "en-US");
-    expect(saved.preference).toBe("en-US");
-    expect(saved.effectiveLocale).toBe("en-US");
+    expect(saved.preferences.displayLocale).toBe("en-US");
+    expect(saved.displayLanguage.effectiveLocale).toBe("en-US");
 
     const cleared = await service.setUserPreference("u1", null);
-    expect(cleared.preference).toBeNull();
-    expect(cleared.effectiveLocale).toBe("fr-CA");
+    expect(cleared.preferences.displayLocale).toBeNull();
+    expect(cleared.displayLanguage.effectiveLocale).toBe("fr-CA");
   });
 
   it("keeps two users' preferences independent and ignores another user's rows", async () => {
@@ -701,9 +706,9 @@ describe("admin language service", () => {
     await service.setUserPreference("u1", "fr-CA");
     const one = await service.getSelfState("u1");
     const two = await service.getSelfState("u2");
-    expect(one.effectiveLocale).toBe("fr-CA");
-    expect(two.effectiveLocale).toBe("en-US");
-    expect(two.preference).toBeNull();
+    expect(one.displayLanguage.effectiveLocale).toBe("fr-CA");
+    expect(two.displayLanguage.effectiveLocale).toBe("en-US");
+    expect(two.preferences.displayLocale).toBeNull();
     // Only u1's row exists; the preference is user-id keyed and never org-keyed.
     expect([...memory.preferences.keys()]).toEqual(["u1"]);
   });
@@ -715,8 +720,8 @@ describe("admin language service", () => {
       ValidationError,
     );
     memory.setPreferenceRaw("u2", "ja-JP");
-    expect((await service.getSelfState("u2")).preference).toBeNull();
-    expect((await service.getSelfState("u2")).effectiveLocale).toBe("en-US");
+    expect((await service.getSelfState("u2")).preferences.displayLocale).toBeNull();
+    expect((await service.getSelfState("u2")).displayLanguage.effectiveLocale).toBe("en-US");
   });
 
   it("sets and clears the platform fallback, returning usable state", async () => {

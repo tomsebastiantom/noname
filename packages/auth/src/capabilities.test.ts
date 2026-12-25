@@ -122,12 +122,13 @@ describe("capability tables", () => {
     expect(matchesPermissionRule(rule, new Set(expandPermissions(["customer"])))).toBe(false);
   });
 
-  it("keeps admin-UI language self preference self-service and the platform fallback platform-only", () => {
-    // M3: the language form only touches the signed-in caller's own preference (self-only endpoints),
-    // so the component is public like AccountAdminForm; the tenant route is the staff-only gate.
-    expect(COMPONENT_PERMISSIONS.AdminLanguageForm).toEqual({});
-    expect(ADMIN_ROUTE_PERMISSIONS.account_language).toEqual({ any: STAFF_PERMISSION_ANY });
-    expect(ADMIN_ROUTE_PERMISSIONS.platform_language).toEqual({
+  it("keeps display language self-service and the platform fallback platform-only", () => {
+    // M3 (placement corrected): the language form only touches the signed-in caller's own
+    // preference (self-only endpoints), so it is public like AccountAdminForm; it now lives in
+    // My account, whose route is self-service on both surfaces.
+    expect(COMPONENT_PERMISSIONS.DisplayLanguageForm).toEqual({});
+    expect(ADMIN_ROUTE_PERMISSIONS.account).toEqual({});
+    expect(ADMIN_ROUTE_PERMISSIONS.platform_account).toEqual({
       all: [PERMISSIONS.RELEASES_PLATFORM_READ],
     });
     expect(ADMIN_ROUTE_PERMISSIONS.platform_language_settings).toEqual({
@@ -136,18 +137,19 @@ describe("capability tables", () => {
     expect(COMPONENT_PERMISSIONS.PlatformAdminFallbackForm).toEqual(
       ADMIN_ROUTE_PERMISSIONS.platform_language_settings,
     );
-    expect(ACTION_PERMISSIONS.saveAdminLanguage).toEqual({});
+    expect(ACTION_PERMISSIONS.saveDisplayLanguage).toEqual({});
     expect(ACTION_PERMISSIONS.savePlatformAdminLanguage).toEqual(
       ADMIN_ROUTE_PERMISSIONS.platform_language_settings,
     );
 
-    // A storefront-only customer has no admin surface to localize: the tenant self route is withheld.
+    // A storefront-only customer can open My account and set their own preference; it has no
+    // effect on the public storefront.
     const customer = new Set<string>(expandPermissions(["customer"]));
-    expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.account_language, customer)).toBe(false);
+    expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.account, customer)).toBe(true);
     for (const role of STAFF_ROLES) {
       expect(
         matchesPermissionRule(
-          ADMIN_ROUTE_PERMISSIONS.account_language,
+          ADMIN_ROUTE_PERMISSIONS.account,
           new Set<string>(expandPermissions([role])),
         ),
         role,
@@ -164,12 +166,12 @@ describe("capability tables", () => {
       ).toBe(false);
     }
     const operator = new Set<string>(permissionsForServiceRoles(["platform_operator"]));
-    expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.platform_language, operator)).toBe(true);
+    expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.platform_account, operator)).toBe(true);
     expect(
       matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.platform_language_settings, operator),
     ).toBe(true);
     // The self-service action rule states no permission; the platform fallback write names the key.
-    expect(matchesPermissionRule(ACTION_PERMISSIONS.saveAdminLanguage, granted())).toBe(true);
+    expect(matchesPermissionRule(ACTION_PERMISSIONS.saveDisplayLanguage, granted())).toBe(true);
   });
 
   it("derives the staff-wide rule from role bundles, so it cannot drift", () => {

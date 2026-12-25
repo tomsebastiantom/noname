@@ -6,8 +6,6 @@ import {
   ADMIN_ROUTE_LIST_MAX_LIMIT,
   ADMIN_VERSION_LIST_DEFAULT_LIMIT,
   ADMIN_VERSION_LIST_MAX_LIMIT,
-  adminLanguagePreferenceUpdateSchema,
-  adminLanguageRouteTable,
   adminManifestSchema,
   adminPanelDraftSchema,
   adminPanelListQuerySchema,
@@ -20,6 +18,8 @@ import {
   platformAdminLanguageRouteTable,
   platformAdminLanguageUpdateSchema,
   platformAdminRouteTable,
+  userPreferencesRouteTable,
+  userPreferencesUpdateSchema,
 } from "@noname/contracts";
 import { Hono } from "hono";
 import { ValidationError } from "../../../kernel/errors/domain-error";
@@ -358,9 +358,10 @@ export function createPlatformAdminRoutes(
     return ok(c, parseWire(platformAdminRouteTable.archiveRoute.response, route, "admin route"));
   });
 
-  // Platform-wide admin-UI fallback language (`/api/platform/admin/language`). Platform-only write:
+  // Platform-wide admin-UI fallback language (`/api/platform/admin/admin-language-fallback`).
+  // Platform-only write:
   // it changes admin labels on both surfaces and never site content or a tenant's languages.
-  routes.get("/language", async (c) => {
+  routes.get("/admin-language-fallback", async (c) => {
     const operator = await requireAdminLanguageManager(c);
     if (operator instanceof Response) return operator;
     if (!options.adminLanguage) return c.json({ error: "Admin language is not configured" }, 503);
@@ -371,7 +372,7 @@ export function createPlatformAdminRoutes(
     );
   });
 
-  routes.put("/language", async (c) => {
+  routes.put("/admin-language-fallback", async (c) => {
     const operator = await requireAdminLanguageManager(c);
     if (operator instanceof Response) return operator;
     if (!options.adminLanguage) return c.json({ error: "Admin language is not configured" }, 503);
@@ -393,8 +394,6 @@ export function createPlatformAdminRoutes(
 export interface AdminManifestRouteOptions {
   /** Read the configured platform org at request time. Defaults to `PLATFORM_ORG_ID`. */
   platformOrgId?: () => string | null | undefined;
-  /** Admin-UI language service for the manifest + self preference routes (`/api/admin/language`). */
-  adminLanguage?: AdminLanguageService;
 }
 
 /**
@@ -433,28 +432,50 @@ export function createAdminManifestRoutes(
     return ok(c, parseWire(adminManifestSchema, manifest, "admin manifest"));
   });
 
-  // The caller's own admin-UI language preference (`/api/admin/language`). Self-only: the actor is
-  // derived from the verified token and there is no target user id in the path, query or body; the
-  // body schema is strict, so a `userId` field is rejected rather than ignored. No tenant permission
-  // is required — a staff member's own admin UI language is part of their profile preference.
-  routes.get("/language", async (c) => {
+  return routes;
+}
+
+export interface UserPreferencesRouteOptions {
+  /** Admin-UI language service supplying the display-language preference + resolution context. */
+  adminLanguage?: AdminLanguageService;
+}
+
+/**
+ * The signed-in caller's account preferences (`GET/PATCH /api/me/preferences`), mounted under
+ * `/api/me` and shared by both admin surfaces.
+ *
+ * Self-only: the target is the verified actor, never a path/query/body user id. The update body is
+ * strict, so an IDOR-shaped field is rejected; no tenant or admin permission is required. The
+ * stored value is account-level; `displayLanguage` is derived read-only context for the card.
+ */
+export function createUserPreferencesRoutes(options: UserPreferencesRouteOptions = {}): Hono {
+  const routes = new Hono();
+
+  routes.get("/preferences", async (c) => {
     const actor = await requireAuthenticatedActor(c);
     if (actor instanceof Response) return actor;
     if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
-    if (!options.adminLanguage) return c.json({ error: "Admin language is not configured" }, 503);
+    if (!options.adminLanguage) {
+      return c.json({ error: "User preferences are not configured" }, 503);
+    }
     const state = await options.adminLanguage.getSelfState(actor.userId);
-    return ok(c, parseWire(adminLanguageRouteTable.read.response, state, "admin language"));
+    return ok(c, parseWire(userPreferencesRouteTable.read.response, state, "user preferences"));
   });
 
-  routes.put("/language", async (c) => {
+  routes.patch("/preferences", async (c) => {
     const actor = await requireAuthenticatedActor(c);
     if (actor instanceof Response) return actor;
     if (actor.type !== "human") return c.json({ error: "Forbidden" }, 403);
-    if (!options.adminLanguage) return c.json({ error: "Admin language is not configured" }, 503);
-    const parsed = adminLanguagePreferenceUpdateSchema.safeParse(await c.req.json());
+    if (!options.adminLanguage) {
+      return c.json({ error: "User preferences are not configured" }, 503);
+    }
+    const parsed = userPreferencesUpdateSchema.safeParse(await c.req.json());
     if (!parsed.success) throw invalidQuery(parsed.error.issues);
-    const state = await options.adminLanguage.setUserPreference(actor.userId, parsed.data.locale);
-    return ok(c, parseWire(adminLanguageRouteTable.update.response, state, "admin language"));
+    const state = await options.adminLanguage.setUserPreference(
+      actor.userId,
+      parsed.data.displayLocale ?? null,
+    );
+    return ok(c, parseWire(userPreferencesRouteTable.update.response, state, "user preferences"));
   });
 
   return routes;

@@ -4,12 +4,13 @@ import {
   ADMIN_LANGUAGE_BASE_LOCALE,
   type AdminLanguageOption,
   type AdminLanguagePack,
-  type AdminLanguageStateDto,
   type AdminManifestPanel,
   type AdminManifestRoute,
   adminLanguagePackSchema,
+  type DisplayLanguageStateDto,
   type PlatformAdminLanguageDto,
   siteLocaleAutonym,
+  type UserPreferencesStateDto,
 } from "@noname/contracts";
 import { adminShellLabels, siteLocalesLabels } from "@noname/layout-defaults";
 import { ValidationError } from "../../kernel/errors/domain-error";
@@ -77,10 +78,10 @@ export interface AdminLanguageStore {
     updatedBy: string | null;
     at: Date;
   }): Promise<void>;
-  getPreference(userId: string): Promise<string | null>;
-  setPreference(input: {
+  getDisplayLocale(userId: string): Promise<string | null>;
+  setDisplayLocale(input: {
     userId: string;
-    preferredAdminLocale: string | null;
+    displayLocale: string | null;
     at: Date;
   }): Promise<void>;
 }
@@ -588,10 +589,10 @@ export interface AdminLanguageServiceDeps {
 export interface AdminLanguageService {
   /** Every seeded pack (base first, then locale order). */
   listPacks(): Promise<AdminLanguagePack[]>;
-  /** The authenticated caller's own admin language state. Self-only: there is no target id. */
-  getSelfState(userId: string): Promise<AdminLanguageStateDto>;
-  /** Set (`locale`) or clear (`null`) the caller's preference; non-null must name a seeded pack. */
-  setUserPreference(userId: string, locale: string | null): Promise<AdminLanguageStateDto>;
+  /** The authenticated caller's own account preference state. Self-only: there is no target id. */
+  getSelfState(userId: string): Promise<UserPreferencesStateDto>;
+  /** Set (`locale`) or clear (`null`) the caller's display language; non-null names a seeded pack. */
+  setUserPreference(userId: string, locale: string | null): Promise<UserPreferencesStateDto>;
   /** The platform fallback state (options are all seeded packs). */
   getPlatformState(): Promise<PlatformAdminLanguageDto>;
   /** Set (`locale`) or clear (`null`) the platform fallback; non-null must name a seeded pack. */
@@ -627,7 +628,7 @@ export function createAdminLanguageService(deps: AdminLanguageServiceDeps): Admi
     const [packs, fallbackLocale, storedPreference] = await Promise.all([
       seededPacks(),
       deps.store.getFallback(),
-      userId === null ? Promise.resolve<string | null>(null) : deps.store.getPreference(userId),
+      userId === null ? Promise.resolve<string | null>(null) : deps.store.getDisplayLocale(userId),
     ]);
     const resolved = resolveAdminLanguage({
       preference: storedPreference,
@@ -641,12 +642,15 @@ export function createAdminLanguageService(deps: AdminLanguageServiceDeps): Admi
 
   const getSelfState: AdminLanguageService["getSelfState"] = async (userId) => {
     const { packs, resolved } = await resolveState(userId);
-    return {
-      preference: resolved.preference,
+    const displayLanguage: DisplayLanguageStateDto = {
       effectiveLocale: resolved.effectiveLocale,
       fallbackLocale: resolved.fallbackLocale,
       baseLocale: resolved.baseLocale,
       options: adminLanguageOptions(packs, baseLocale),
+    };
+    return {
+      preferences: { displayLocale: resolved.preference },
+      displayLanguage,
     };
   };
 
@@ -678,9 +682,9 @@ export function createAdminLanguageService(deps: AdminLanguageServiceDeps): Admi
           throw new ValidationError("locale", "Select a seeded admin language pack.");
         }
       }
-      await deps.store.setPreference({
+      await deps.store.setDisplayLocale({
         userId,
-        preferredAdminLocale: normalized,
+        displayLocale: normalized,
         at: now(),
       });
       return getSelfState(userId);

@@ -37,7 +37,6 @@ import {
 
 export {
   type AdminShellLabelKey,
-  adminLanguageLabels,
   adminShellLabels,
   audiencesAdminLabels,
   authBarLabels,
@@ -45,6 +44,7 @@ export {
   authFlowLabels,
   contentAdminLabels,
   contentFieldLabels,
+  displayLanguageLabels,
   editorComponentOverrideLabels,
   editorGateLabels,
   formAiLabels,

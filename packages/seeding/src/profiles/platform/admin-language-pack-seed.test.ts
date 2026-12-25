@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PERMISSIONS } from "@noname/auth";
 import { type AdminLanguagePack, adminManifestSchema } from "@noname/contracts";
-import { adminShellLabels, siteLocalesLabels } from "@noname/layout-defaults";
+import {
+  adminShellLabels,
+  displayLanguageLabels,
+  siteLocalesLabels,
+} from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
 import {
   type AdminLanguageVocabulary,
@@ -22,10 +26,9 @@ import {
   validateAdminLanguagePackFile,
 } from "./admin-language-pack-seed";
 import {
-  ACCOUNT_LANGUAGE_PANEL_KEY,
   ADMIN_PANEL_SEEDS,
   ADMIN_ROUTE_SEEDS,
-  PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
+  PLATFORM_ACCOUNT_PANEL_KEY,
   PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,
   PLATFORM_ONBOARDING_PANEL_KEY,
 } from "./admin-registry-seed-data";
@@ -74,9 +77,9 @@ describe("shipped admin language packs", () => {
     // A spot check that accented copy survived as UTF-8 rather than ASCII transliteration.
     const pilot = frCA();
     expect(pilot.shell?.signOut).toBe("Se déconnecter");
-    expect(
-      pilot.panels?.["admin_panel.admin_account_language"]?.adminLanguage?.savedMessage,
-    ).toContain("enregistrée");
+    expect(pilot.panels?.["admin_panel.admin_account"]?.displayLanguage?.savedMessage).toContain(
+      "enregistrée",
+    );
   });
 
   it("keeps every {placeholder} set identical to its base seed/label string (audit of all pack templates)", () => {
@@ -177,8 +180,7 @@ describe("shipped admin language packs", () => {
     const pilot = frCA();
     const panels = pilot.panels ?? {};
     for (const key of [
-      ACCOUNT_LANGUAGE_PANEL_KEY,
-      PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
+      PLATFORM_ACCOUNT_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,
       PLATFORM_ONBOARDING_PANEL_KEY,
       "admin_home",
@@ -302,8 +304,7 @@ describe("shipped admin language packs", () => {
     );
     expect(platformTranslatableCount, "full admin_platform panel translatable labels").toBe(107);
     for (const key of [
-      ACCOUNT_LANGUAGE_PANEL_KEY,
-      PLATFORM_ADMIN_LANGUAGE_PANEL_KEY,
+      PLATFORM_ACCOUNT_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,
       PLATFORM_ONBOARDING_PANEL_KEY,
       "admin_site_locales",
@@ -323,6 +324,14 @@ describe("shipped admin language packs", () => {
         ).toEqual(translatable);
       }
     }
+    // The tenant My account panel is only partially translated, but its display-language card is
+    // fully translated because it is a new user-facing surface.
+    expect(Object.keys(panels["admin_panel.admin_account"]?.displayLanguage ?? {}).sort()).toEqual(
+      ["description", "title", ...Object.keys(displayLanguageLabels)].sort(),
+    );
+    // The removed separate language panels must not survive in the pilot pack.
+    expect(panels).not.toHaveProperty("admin_panel.admin_account_language");
+    expect(panels).not.toHaveProperty("admin_panel.admin_platform_language");
   });
 
   it("covers the pilot's described scales and leaves some keys untranslated (missing-key fallback is the contract)", () => {
@@ -747,11 +756,11 @@ describe("seedAdminLanguagePacks idempotency", () => {
     await seedAdminLanguagePacks(service, shippedPacks());
     expect(memory.getFallbackValue()).toBeNull();
     const state = await service.getSelfState("u-1");
-    const locales = state.options.map((option) => option.locale);
+    const locales = state.displayLanguage.options.map((option) => option.locale);
     // Base is always the first option; the pilot is eligible alongside it (owner drop-ins too).
-    expect(state.options[0]).toMatchObject({ locale: "en-US", isBase: true });
+    expect(state.displayLanguage.options[0]).toMatchObject({ locale: "en-US", isBase: true });
     expect(locales).toEqual(expect.arrayContaining(["en-US", "fr-CA"]));
-    expect(state.effectiveLocale).toBe("en-US");
+    expect(state.displayLanguage.effectiveLocale).toBe("en-US");
   });
 });
 

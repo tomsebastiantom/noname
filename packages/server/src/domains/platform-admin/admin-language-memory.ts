@@ -54,11 +54,11 @@ export function createMemoryAdminLanguageStore(options: MemoryAdminLanguageStore
     async setFallback({ fallbackLocale: next }) {
       fallbackLocale = next;
     },
-    async getPreference(userId) {
+    async getDisplayLocale(userId) {
       return preferences.get(userId) ?? null;
     },
-    async setPreference({ userId, preferredAdminLocale }) {
-      preferences.set(userId, preferredAdminLocale);
+    async setDisplayLocale({ userId, displayLocale }) {
+      preferences.set(userId, displayLocale);
     },
   };
 

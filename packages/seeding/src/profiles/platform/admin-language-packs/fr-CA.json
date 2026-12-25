@@ -137,10 +137,6 @@
       "title": "Mon compte",
       "section": "Compte"
     },
-    "admin_route.account.language": {
-      "title": "Langue de l'administration",
-      "section": "Compte"
-    },
     "admin_route.platform.home": {
       "title": "Console de la plateforme",
       "section": "Plateforme"
@@ -161,9 +157,9 @@
       "title": "Plateforme LLM",
       "section": "Plateforme"
     },
-    "admin_route.platform.language": {
-      "title": "Langue de l'administration",
-      "section": "Plateforme"
+    "admin_route.platform.account": {
+      "title": "Mon compte",
+      "section": "Compte"
     },
     "admin_route.platform.language-fallback": {
       "title": "Langue de secours de l'administration",
@@ -201,7 +197,7 @@
     "admin_panel.admin_account": {
       "accountAdmin": {
         "title": "Mon compte",
-        "description": "Votre identité, votre rôle, vos espaces d'administration, votre mot de passe et l'authentification à deux facteurs.",
+        "description": "Votre identité, votre rôle, vos espaces d'administration, votre langue d'affichage, votre mot de passe et l'authentification à deux facteurs.",
         "loadingLabel": "Chargement de votre compte…",
         "identitySectionTitle": "Vous",
         "emailLabel": "E-mail",
@@ -244,6 +240,23 @@
         "avatarUnsupportedTypeLabel": "Choisissez une image JPEG, PNG ou WebP.",
         "avatarUnavailableLabel": "Impossible de vérifier votre photo actuelle. Reconnectez-vous et réessayez.",
         "avatarRetryLabel": "Réessayer"
+      },
+      "displayLanguage": {
+        "title": "Langue d'affichage",
+        "description": "Modifie uniquement la langue de l'interface d'administration que vous voyez. Cela n'affecte que votre compte et ne modifie jamais le site public.",
+        "loadingLabel": "Chargement de la langue d'affichage…",
+        "preferenceLabel": "Votre langue d'affichage",
+        "usePlatformDefaultLabel": "Utiliser la langue par défaut de la plateforme",
+        "optionsHint": "Les langues disponibles proviennent des packs de langue de la plateforme.",
+        "effectiveTemplate": "Affichage actuel : {language} ({source}).",
+        "sourcePreferenceLabel": "votre préférence",
+        "sourceFallbackLabel": "langue de secours de la plateforme",
+        "sourceBaseLabel": "langue de base",
+        "fallbackNoteTemplate": "La langue de secours de la plateforme est {language}.",
+        "singlePackHint": "Un seul pack de langue d'affichage est chargé. La langue affichée ci-dessus est utilisée ; chargez d'autres packs pour en choisir une autre.",
+        "saveLabel": "Enregistrer la langue",
+        "savingLabel": "Enregistrement…",
+        "savedMessage": "Langue d'affichage enregistrée."
       }
     },
     "admin_panel.admin_routes": {
@@ -627,42 +640,27 @@
         "migrationSavedTemplate": "Langue par défaut changée pour {locale}."
       }
     },
-    "admin_panel.admin_account_language": {
-      "adminLanguage": {
-        "title": "Langue de l'administration",
-        "description": "Modifie uniquement la langue de votre interface d'administration. Le site public n'est pas modifié.",
-        "loadingLabel": "Chargement de la langue d'administration…",
-        "preferenceLabel": "Votre langue d'administration",
+    "admin_panel.admin_platform_account": {
+      "accountPage": {
+        "title": "Mon compte",
+        "description": "Vos paramètres de compte personnels pour la console de plateforme."
+      },
+      "displayLanguage": {
+        "title": "Langue d'affichage",
+        "description": "Modifie uniquement la langue de l'interface de la console de plateforme que vous voyez. Cela n'affecte que votre compte et ne modifie jamais le site d'un locataire.",
+        "loadingLabel": "Chargement de la langue d'affichage…",
+        "preferenceLabel": "Votre langue d'affichage",
         "usePlatformDefaultLabel": "Utiliser la langue par défaut de la plateforme",
-        "optionsHint": "Les langues disponibles proviennent des packs de langue d'administration chargés.",
+        "optionsHint": "Les langues disponibles proviennent des packs de langue de la plateforme.",
         "effectiveTemplate": "Affichage actuel : {language} ({source}).",
         "sourcePreferenceLabel": "votre préférence",
         "sourceFallbackLabel": "langue de secours de la plateforme",
         "sourceBaseLabel": "langue de base",
         "fallbackNoteTemplate": "La langue de secours de la plateforme est {language}.",
-        "singlePackHint": "Un seul pack de langue d'administration est chargé. La langue affichée ci-dessus est utilisée ; chargez d'autres packs pour en choisir une autre.",
+        "singlePackHint": "Un seul pack de langue d'affichage est chargé. La langue affichée ci-dessus est utilisée ; chargez d'autres packs pour en choisir une autre.",
         "saveLabel": "Enregistrer la langue",
         "savingLabel": "Enregistrement…",
-        "savedMessage": "Langue d'administration enregistrée."
-      }
-    },
-    "admin_panel.admin_platform_language": {
-      "adminLanguage": {
-        "title": "Langue de l'administration",
-        "description": "Choisissez la langue de votre console de plateforme. Cela ne modifie que votre interface d'administration ; les langues de site, la langue par défaut et le contenu public des locataires ne changent pas.",
-        "loadingLabel": "Chargement de la langue d'administration…",
-        "preferenceLabel": "Votre langue d'administration",
-        "usePlatformDefaultLabel": "Utiliser la langue par défaut de la plateforme",
-        "optionsHint": "Les langues disponibles proviennent des packs de langue d'administration chargés.",
-        "effectiveTemplate": "Affichage actuel : {language} ({source}).",
-        "sourcePreferenceLabel": "votre préférence",
-        "sourceFallbackLabel": "langue de secours de la plateforme",
-        "sourceBaseLabel": "langue de base",
-        "fallbackNoteTemplate": "La langue de secours de la plateforme est {language}.",
-        "singlePackHint": "Un seul pack de langue d'administration est chargé. La langue affichée ci-dessus est utilisée ; chargez d'autres packs pour en choisir une autre.",
-        "saveLabel": "Enregistrer la langue",
-        "savingLabel": "Enregistrement…",
-        "savedMessage": "Langue d'administration enregistrée."
+        "savedMessage": "Langue d'affichage enregistrée."
       }
     },
     "admin_panel.admin_platform_language_settings": {

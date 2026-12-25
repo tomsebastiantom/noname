@@ -16,13 +16,13 @@ import { handlers } from "../../../platform/handlers";
 import { PlatformAdminFallbackForm } from "./PlatformAdminFallbackForm";
 
 const mocks = vi.hoisted(() => ({
-  loadAdminLanguage: vi.fn(),
-  saveAdminLanguage: vi.fn(),
+  loadUserPreferences: vi.fn(),
+  saveUserPreferences: vi.fn(),
   loadPlatformAdminLanguage: vi.fn(),
   savePlatformAdminLanguage: vi.fn(),
 }));
 
-vi.mock("../../../documents/admin-language", () => mocks);
+vi.mock("../../../documents/user-preferences", () => mocks);
 
 type Labels = AdminComponentProps<"PlatformAdminFallbackForm">;
 

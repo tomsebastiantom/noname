@@ -73,6 +73,8 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   AdminShell: {},
   AdminCollapsibleSection: {},
   AccountSecurityForm: {},
+  /** The personal account page container: it carries no data of its own; the shell renders its chrome. */
+  AccountPage: {},
   /**
    * The caller's own account page (L59). Self-service like `AccountSecurityForm`: every signed-in person may see their
    * own identity and abilities, and the page's writes are self-targeted (`PATCH /me/profile`, the password-reset
@@ -80,13 +82,13 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
    */
   AccountAdminForm: {},
   /**
-   * The caller's own admin-UI language preference (M3). Self-service like `AccountAdminForm`: the
-   * component only reads/saves the signed-in caller's own preference through self-only endpoints, so
-   * the component is public; the tenant route `account_language` is the staff-only gate (RFC §9
-   * "staff member") and the platform route `platform_language` is `READ_PLATFORM` on the platform
-   * surface. The option list always names every seeded admin pack, never site locales.
+   * The caller's own display language for the admin interface (M3). The card now lives inside My
+   * account, whose own route is self-service; it reads/saves only the signed-in caller's own
+   * preference through self-only endpoints. A storefront-only customer who can open the account
+   * page may set it; it has no effect on the public storefront. The option list always names every
+   * seeded admin pack, never site locales.
    */
-  AdminLanguageForm: {},
+  DisplayLanguageForm: {},
   NoAccessPanel: {},
 
   // dashboard
@@ -209,16 +211,11 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   /** Platform-only LLM console nav/route (`/admin/platform/llm`); never tenant-grantable. */
   platform_llm: MANAGE_PLATFORM_LLM,
   /**
-   * Self admin-UI language preference (`/admin/settings/account/language`): staff-only. The API
-   * route is self-only for any authenticated human; the panel is withheld from a storefront-only
-   * customer who has no admin surface to localize.
+   * Platform console personal account page (`/admin/platform/account`): readable by the platform
+   * console role (`READ_PLATFORM`). The display-language card inside it is a self-only preference;
+   * the platform fallback stays on its own operator-only route.
    */
-  account_language: { any: STAFF_PERMISSION_ANY },
-  /**
-   * Platform console self preference (`/admin/platform/language`): same self-service preference,
-   * but on the platform surface — readable by the platform console role (`READ_PLATFORM`).
-   */
-  platform_language: READ_PLATFORM,
+  platform_account: READ_PLATFORM,
   /**
    * Platform fallback language setting (`/admin/platform/language-fallback`): platform-only write
    * permission; never tenant-grantable and never self-service.
@@ -301,11 +298,11 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   /** Self-service: the account page's own display-name edit, like Account security. */
   updateOwnProfile: {},
   /**
-   * Self admin-UI language preference (M3). Self-only like `updateOwnProfile`: the self route never
-   * accepts a target user id and requires only an authenticated human. The panels that expose it are
-   * gated by their routes (`account_language` staff-only, `platform_language` `READ_PLATFORM`).
+   * Self display-language preference. Self-only like `updateOwnProfile`: the account-preferences
+   * route never accepts a target user id and requires only an authenticated human. Any user who can
+   * open My account can set their own; it never changes another user or a site locale.
    */
-  saveAdminLanguage: {},
+  saveDisplayLanguage: {},
   /** Platform fallback language write: platform-only, never self-service. */
   savePlatformAdminLanguage: MANAGE_PLATFORM_LANGUAGE,
 

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  loadAdminLanguage: vi.fn(),
-  saveAdminLanguage: vi.fn(),
+  loadUserPreferences: vi.fn(),
+  saveUserPreferences: vi.fn(),
   loadPlatformAdminLanguage: vi.fn(),
   savePlatformAdminLanguage: vi.fn(),
   invalidateSessionSnapshot: vi.fn(),
@@ -11,9 +11,9 @@ const mocks = vi.hoisted(() => ({
   notifyAdminLanguageChanged: vi.fn(),
 }));
 
-vi.mock("../../documents/admin-language", () => ({
-  loadAdminLanguage: mocks.loadAdminLanguage,
-  saveAdminLanguage: mocks.saveAdminLanguage,
+vi.mock("../../documents/user-preferences", () => ({
+  loadUserPreferences: mocks.loadUserPreferences,
+  saveUserPreferences: mocks.saveUserPreferences,
   loadPlatformAdminLanguage: mocks.loadPlatformAdminLanguage,
   savePlatformAdminLanguage: mocks.savePlatformAdminLanguage,
 }));
@@ -31,24 +31,26 @@ vi.mock("../../platform/admin-language-refresh", () => ({
 }));
 
 import { ADMIN_STATE } from "../admin-state";
-import { adminLanguageActions } from "./admin-language";
 import type { CatalogActionHandler } from "./types";
+import { userPreferencesActions } from "./user-preferences";
 
-const SELF_STATE = {
-  preference: "fr-CA",
-  effectiveLocale: "fr-CA",
-  fallbackLocale: null,
-  baseLocale: "en-US",
-  options: [
-    { locale: "en-US", label: "English (United States)", isBase: true },
-    { locale: "fr-CA", label: "Français (Canada)" },
-  ],
+const ACCOUNT_STATE = {
+  preferences: { displayLocale: "fr-CA" },
+  displayLanguage: {
+    effectiveLocale: "fr-CA",
+    fallbackLocale: null,
+    baseLocale: "en-US",
+    options: [
+      { locale: "en-US", label: "English (United States)", isBase: true },
+      { locale: "fr-CA", label: "Français (Canada)" },
+    ],
+  },
 };
 
 const PLATFORM_STATE = {
   fallbackLocale: "fr-CA",
   baseLocale: "en-US",
-  options: SELF_STATE.options,
+  options: ACCOUNT_STATE.displayLanguage.options,
 };
 
 function harness() {
@@ -60,13 +62,13 @@ function harness() {
 }
 
 function run(
-  action: keyof typeof adminLanguageActions,
+  action: keyof typeof userPreferencesActions,
   params: unknown,
   setState: (path: string, value: unknown) => void,
 ) {
   // Call through the catalog handler shape (params, setState, state); the literal functions take
   // two parameters but json-render always supplies the third.
-  const handler = adminLanguageActions[action] as unknown as CatalogActionHandler;
+  const handler = userPreferencesActions[action] as unknown as CatalogActionHandler;
   return handler(params, setState, {});
 }
 
@@ -78,98 +80,101 @@ beforeEach(() => {
   resetMocks();
 });
 
-describe("admin language actions", () => {
-  it("loads the self state into $state with a loadedAt key", async () => {
-    mocks.loadAdminLanguage.mockResolvedValue(SELF_STATE);
+describe("account preference actions", () => {
+  it("loads the account preferences into $state with a loadedAt key", async () => {
+    mocks.loadUserPreferences.mockResolvedValue(ACCOUNT_STATE);
     const { state, setState } = harness();
 
-    await run("loadAdminLanguage", undefined, setState);
+    await run("loadUserPreferences", undefined, setState);
 
-    expect(mocks.loadAdminLanguage).toHaveBeenCalledTimes(1);
-    expect(state.get(ADMIN_STATE.adminLanguage.loaded)).toMatchObject(SELF_STATE);
+    expect(mocks.loadUserPreferences).toHaveBeenCalledTimes(1);
+    expect(state.get(ADMIN_STATE.userPreferences.loaded)).toMatchObject(ACCOUNT_STATE);
     expect(
-      typeof (state.get(ADMIN_STATE.adminLanguage.loaded) as { loadedAt: number }).loadedAt,
+      typeof (state.get(ADMIN_STATE.userPreferences.loaded) as { loadedAt: number }).loadedAt,
     ).toBe("number");
-    expect(state.get(ADMIN_STATE.adminLanguage.loading)).toBe(false);
-    expect(state.get(ADMIN_STATE.adminLanguage.error)).toBeNull();
+    expect(state.get(ADMIN_STATE.userPreferences.loading)).toBe(false);
+    expect(state.get(ADMIN_STATE.userPreferences.error)).toBeNull();
     expect(mocks.invalidateSessionSnapshot).not.toHaveBeenCalled();
     expect(mocks.notifyAdminLanguageChanged).not.toHaveBeenCalled();
   });
 
   it("turns a load failure into $state error and clears loaded (never throws)", async () => {
-    mocks.loadAdminLanguage.mockRejectedValue(new Error("Admin language is not configured"));
+    mocks.loadUserPreferences.mockRejectedValue(new Error("User preferences are not configured"));
     const { state, setState } = harness();
 
-    await run("loadAdminLanguage", undefined, setState);
+    await run("loadUserPreferences", undefined, setState);
 
-    expect(state.get(ADMIN_STATE.adminLanguage.loaded)).toBeNull();
-    expect(state.get(ADMIN_STATE.adminLanguage.error)).toBe("Admin language is not configured");
-    expect(state.get(ADMIN_STATE.adminLanguage.loading)).toBe(false);
+    expect(state.get(ADMIN_STATE.userPreferences.loaded)).toBeNull();
+    expect(state.get(ADMIN_STATE.userPreferences.error)).toBe(
+      "User preferences are not configured",
+    );
+    expect(state.get(ADMIN_STATE.userPreferences.loading)).toBe(false);
   });
 
   it("ignores a stale load that resolves after a newer load", async () => {
-    let resolveFirst: (value: typeof SELF_STATE) => void = () => undefined;
-    const first = new Promise<typeof SELF_STATE>((resolve) => {
+    let resolveFirst: (value: typeof ACCOUNT_STATE) => void = () => undefined;
+    const first = new Promise<typeof ACCOUNT_STATE>((resolve) => {
       resolveFirst = resolve;
     });
-    mocks.loadAdminLanguage.mockReturnValueOnce(first);
-    mocks.loadAdminLanguage.mockResolvedValueOnce({
-      ...SELF_STATE,
-      preference: null,
-      effectiveLocale: "en-US",
+    mocks.loadUserPreferences.mockReturnValueOnce(first);
+    mocks.loadUserPreferences.mockResolvedValueOnce({
+      preferences: { displayLocale: null },
+      displayLanguage: { ...ACCOUNT_STATE.displayLanguage, effectiveLocale: "en-US" },
     });
     const { state, setState } = harness();
 
-    const stale = run("loadAdminLanguage", undefined, setState);
-    const fresh = run("loadAdminLanguage", undefined, setState);
+    const stale = run("loadUserPreferences", undefined, setState);
+    const fresh = run("loadUserPreferences", undefined, setState);
     await fresh;
-    resolveFirst(SELF_STATE);
+    resolveFirst(ACCOUNT_STATE);
     await stale;
 
     expect(
-      (state.get(ADMIN_STATE.adminLanguage.loaded) as { effectiveLocale: string }).effectiveLocale,
+      (
+        state.get(ADMIN_STATE.userPreferences.loaded) as {
+          displayLanguage: { effectiveLocale: string };
+        }
+      ).displayLanguage.effectiveLocale,
     ).toBe("en-US");
-    expect(state.get(ADMIN_STATE.adminLanguage.loading)).toBe(false);
+    expect(state.get(ADMIN_STATE.userPreferences.loading)).toBe(false);
   });
 
-  it("saves a preference, updates $state and invalidates session/manifest/panel caches + emits refresh", async () => {
-    mocks.loadAdminLanguage.mockResolvedValue({
-      ...SELF_STATE,
-      preference: null,
-      effectiveLocale: "en-US",
+  it("saves a display language, updates $state and invalidates session/manifest/panel caches + emits refresh", async () => {
+    mocks.loadUserPreferences.mockResolvedValue({
+      preferences: { displayLocale: null },
+      displayLanguage: { ...ACCOUNT_STATE.displayLanguage, effectiveLocale: "en-US" },
     });
-    mocks.saveAdminLanguage.mockResolvedValue(SELF_STATE);
+    mocks.saveUserPreferences.mockResolvedValue(ACCOUNT_STATE);
     const { state, setState } = harness();
-    await run("loadAdminLanguage", undefined, setState);
+    await run("loadUserPreferences", undefined, setState);
 
-    await run("saveAdminLanguage", { locale: "fr-CA" }, setState);
+    await run("saveDisplayLanguage", { displayLocale: "fr-CA" }, setState);
 
-    expect(mocks.saveAdminLanguage).toHaveBeenCalledWith("fr-CA");
-    expect(state.get(ADMIN_STATE.adminLanguage.loaded)).toMatchObject(SELF_STATE);
-    expect(state.get(ADMIN_STATE.adminLanguage.loading)).toBe(false);
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith({ displayLocale: "fr-CA" });
+    expect(state.get(ADMIN_STATE.userPreferences.loaded)).toMatchObject(ACCOUNT_STATE);
+    expect(state.get(ADMIN_STATE.userPreferences.loading)).toBe(false);
     expect(mocks.invalidateSessionSnapshot).toHaveBeenCalledTimes(1);
     expect(mocks.clearAdminPanelCache).toHaveBeenCalledTimes(1);
     expect(mocks.resetAdminManifest).toHaveBeenCalledTimes(1);
     expect(mocks.notifyAdminLanguageChanged).toHaveBeenCalledTimes(1);
   });
 
-  it("sends null to clear the preference and leaves caches untouched when the save fails", async () => {
-    mocks.saveAdminLanguage.mockResolvedValue({
-      ...SELF_STATE,
-      preference: null,
-      effectiveLocale: "en-US",
+  it("sends null to clear the display language and leaves caches untouched when the save fails", async () => {
+    mocks.saveUserPreferences.mockResolvedValue({
+      preferences: { displayLocale: null },
+      displayLanguage: { ...ACCOUNT_STATE.displayLanguage, effectiveLocale: "en-US" },
     });
     const { setState } = harness();
-    await run("saveAdminLanguage", { locale: null }, setState);
-    expect(mocks.saveAdminLanguage).toHaveBeenCalledWith(null);
+    await run("saveDisplayLanguage", { displayLocale: null }, setState);
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith({ displayLocale: null });
     expect(mocks.notifyAdminLanguageChanged).toHaveBeenCalledTimes(1);
 
     resetMocks();
-    mocks.saveAdminLanguage.mockRejectedValue(new Error("Select a seeded admin language pack."));
+    mocks.saveUserPreferences.mockRejectedValue(new Error("Select a seeded admin language pack."));
     const failing = harness();
-    await expect(run("saveAdminLanguage", { locale: "ja-JP" }, failing.setState)).rejects.toThrow(
-      "Select a seeded admin language pack.",
-    );
+    await expect(
+      run("saveDisplayLanguage", { displayLocale: "ja-JP" }, failing.setState),
+    ).rejects.toThrow("Select a seeded admin language pack.");
     expect(mocks.invalidateSessionSnapshot).not.toHaveBeenCalled();
     expect(mocks.clearAdminPanelCache).not.toHaveBeenCalled();
     expect(mocks.resetAdminManifest).not.toHaveBeenCalled();

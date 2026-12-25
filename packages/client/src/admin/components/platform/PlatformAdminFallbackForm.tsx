@@ -11,7 +11,7 @@ import {
   CardTitle,
 } from "../../../components/ui/card";
 import { Label } from "../../../components/ui/label";
-import type { PlatformAdminLanguageLoaded } from "../../../core/actions/admin-language";
+import type { PlatformAdminLanguageLoaded } from "../../../core/actions/user-preferences";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -115,7 +115,7 @@ function PlatformAdminFallbackFields({
               </Alert>
             ) : null}
             {/*
-              Same rule as AdminLanguageForm: the notice uses the CURRENT labels so a fallback
+              Same rule as DisplayLanguageForm: the notice uses the CURRENT labels so a fallback
               switch to/from French never leaves the previous language's "saved" sentence on screen
               (walk finding 7). `saveCatalog.success` is only the "a save just succeeded" flag and is
               cleared on the next edit or submit.

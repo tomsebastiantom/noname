@@ -1,4 +1,3 @@
-import { adminLanguageActions } from "./admin-language";
 import { agentReviewActions } from "./agent-review";
 import { agentWorkspaceActions } from "./agent-workspace";
 import { agentActions } from "./agents";
@@ -27,6 +26,7 @@ import { siteLocaleActions } from "./site-locales";
 import { teamActions } from "./team";
 import { tracesActions } from "./traces";
 import type { CatalogActionMap } from "./types";
+import { userPreferencesActions } from "./user-preferences";
 import { workflowActions } from "./workflows";
 
 export const coreActionHandlers = {
@@ -42,7 +42,7 @@ export const coreActionHandlers = {
   ...scopeActions,
   ...signupActions,
   ...siteLocaleActions,
-  ...adminLanguageActions,
+  ...userPreferencesActions,
   ...routingActions,
   ...replayActions,
   ...analyticsActions,

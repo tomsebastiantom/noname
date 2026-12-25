@@ -100,25 +100,40 @@ export const adminLanguageOptionSchema = z.strictObject({
 });
 export type AdminLanguageOption = z.infer<typeof adminLanguageOptionSchema>;
 
+/** The stored account-level UI preference values (`GET/PATCH /api/me/preferences`). */
+export const userPreferencesSchema = z.strictObject({
+  displayLocale: adminLanguageLocaleSchema.nullable(),
+});
+export type UserPreferencesDto = z.infer<typeof userPreferencesSchema>;
+
 /**
- * The signed-in caller's admin language state (`GET/PUT /api/admin/language`).
- *
- * `preference` is the stored preference when it names a seeded pack, else `null` (a stale
- * preference is ignored by resolution and shown as "use platform default"). `fallbackLocale` is
- * the platform fallback when it names a seeded pack, else `null`. `effectiveLocale` is the resolved
- * locale: preference → fallback → base. `options` lists every seeded pack (base first), never
- * filtered by any tenant's site languages.
+ * Derived display-language context for the card form. `effectiveLocale` is resolved as
+ * preference → platform fallback → base; `options` lists every seeded admin pack (base first),
+ * never filtered by any tenant's site languages.
  */
-export const adminLanguageStateSchema = z.strictObject({
-  preference: adminLanguageLocaleSchema.nullable(),
+export const displayLanguageStateSchema = z.strictObject({
   effectiveLocale: adminLanguageLocaleSchema,
   fallbackLocale: adminLanguageLocaleSchema.nullable(),
   baseLocale: adminLanguageLocaleSchema,
   options: z.array(adminLanguageOptionSchema).max(100),
 });
-export type AdminLanguageStateDto = z.infer<typeof adminLanguageStateSchema>;
+export type DisplayLanguageStateDto = z.infer<typeof displayLanguageStateSchema>;
 
-/** The platform-wide admin fallback state (`GET/PUT /api/platform/admin/language`). */
+/**
+ * The signed-in caller's account preferences resource (`GET/PATCH /api/me/preferences`).
+ * `preferences` is the stored personal data; `displayLanguage` is derived read-only context for
+ * the display-language card. Future account preferences extend `preferences` under this same
+ * resource instead of introducing a new endpoint per preference.
+ */
+export const userPreferencesStateSchema = z.strictObject({
+  preferences: userPreferencesSchema,
+  displayLanguage: displayLanguageStateSchema,
+});
+export type UserPreferencesStateDto = z.infer<typeof userPreferencesStateSchema>;
+
+/**
+ * The platform-wide admin fallback state (`GET/PUT /api/platform/admin/admin-language-fallback`).
+ */
 export const platformAdminLanguageSchema = z.strictObject({
   fallbackLocale: adminLanguageLocaleSchema.nullable(),
   baseLocale: adminLanguageLocaleSchema,
@@ -127,18 +142,24 @@ export const platformAdminLanguageSchema = z.strictObject({
 export type PlatformAdminLanguageDto = z.infer<typeof platformAdminLanguageSchema>;
 
 /**
- * `PUT /api/admin/language` body: `{ locale: string | null }`. `null` clears the caller's
- * preference ("Use platform default"). Strict: there is no target user id — the preference is
- * always the authenticated caller's own, so no IDOR-shaped parameter exists.
+ * `PATCH /api/me/preferences` body. A strict partial of the known preference fields; at least one
+ * field must be present. `displayLocale: null` clears the display language ("Use platform
+ * default"). There is no target user id — the preference is always the authenticated caller's own,
+ * so no IDOR-shaped parameter exists. Future preference fields extend this strict object.
  */
-export const adminLanguagePreferenceUpdateSchema = z.strictObject({
-  locale: adminLanguageLocaleSchema.nullable(),
-});
-export type AdminLanguagePreferenceUpdate = z.infer<typeof adminLanguagePreferenceUpdateSchema>;
+export const userPreferencesUpdateSchema = z
+  .strictObject({
+    displayLocale: adminLanguageLocaleSchema.nullable().optional(),
+  })
+  .refine((value) => value.displayLocale !== undefined, {
+    message: "at least one preference field is required",
+  });
+export type UserPreferencesUpdate = z.infer<typeof userPreferencesUpdateSchema>;
 
 /**
- * `PUT /api/platform/admin/language` body: `{ fallbackLocale: string | null }`. `null` clears the
- * fallback (resolution then ends at base source). Non-null must name a seeded pack (server check).
+ * `PUT /api/platform/admin/admin-language-fallback` body:
+ * `{ fallbackLocale: string | null }`. `null` clears the fallback (resolution then ends at base
+ * source). Non-null must name a seeded pack (server check).
  */
 export const platformAdminLanguageUpdateSchema = z.strictObject({
   fallbackLocale: adminLanguageLocaleSchema.nullable(),
@@ -174,23 +195,24 @@ export type AdminManifestLanguage = z.infer<typeof adminManifestLanguageSchema>;
 /** Resolved flat shell labels carried by the manifest (base shell labels + pack overrides). */
 export const adminManifestShellSchema = adminManifestLabelMapSchema;
 
-export const ADMIN_LANGUAGE_PATH = "/api/admin/language";
-export const PLATFORM_ADMIN_LANGUAGE_PATH = "/api/platform/admin/language";
+export const USER_PREFERENCES_PATH = "/api/me/preferences";
+export const PLATFORM_ADMIN_LANGUAGE_FALLBACK_PATH = "/api/platform/admin/admin-language-fallback";
 
 /**
- * Signed-in self preference routes (`GET/PUT /api/admin/language`), mounted under `/api/admin`
- * beside the manifest. Self-only: authenticated human, no target id, no tenant permission.
+ * Signed-in account preferences (`GET/PATCH /api/me/preferences`), mounted once under `/api/me`
+ * and shared by the tenant and platform admin surfaces. Self-only: authenticated human, no target
+ * id, no tenant permission. Future account preferences extend this resource.
  */
-export const adminLanguageRouteTable = {
+export const userPreferencesRouteTable = {
   read: {
     method: "GET",
-    path: ADMIN_LANGUAGE_PATH,
-    response: adminLanguageStateSchema,
+    path: USER_PREFERENCES_PATH,
+    response: userPreferencesStateSchema,
   },
   update: {
-    method: "PUT",
-    path: ADMIN_LANGUAGE_PATH,
-    response: adminLanguageStateSchema,
+    method: "PATCH",
+    path: USER_PREFERENCES_PATH,
+    response: userPreferencesStateSchema,
   },
 } as const satisfies Record<
   string,
@@ -203,18 +225,20 @@ export const adminLanguageRouteTable = {
 >;
 
 /**
- * Platform fallback settings routes (`GET/PUT /api/platform/admin/language`), platform-only and
- * gated by `platform:admin_language_manage` (never tenant-grantable).
+ * Platform fallback settings routes (`GET/PUT /api/platform/admin/admin-language-fallback`),
+ * platform-only and gated by `platform:admin_language_manage` (never tenant-grantable). This is
+ * an operator policy for admin labels, not a personal preference, so it is outside
+ * `/api/me/preferences`.
  */
 export const platformAdminLanguageRouteTable = {
   read: {
     method: "GET",
-    path: PLATFORM_ADMIN_LANGUAGE_PATH,
+    path: PLATFORM_ADMIN_LANGUAGE_FALLBACK_PATH,
     response: platformAdminLanguageSchema,
   },
   update: {
     method: "PUT",
-    path: PLATFORM_ADMIN_LANGUAGE_PATH,
+    path: PLATFORM_ADMIN_LANGUAGE_FALLBACK_PATH,
     response: platformAdminLanguageSchema,
   },
 } as const satisfies Record<

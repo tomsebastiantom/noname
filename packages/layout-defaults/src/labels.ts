@@ -29,24 +29,27 @@ export const adminShellLabels = {
 export type AdminShellLabelKey = keyof typeof adminShellLabels;
 
 /**
- * Copy for the admin-UI language preference panel, shared by the tenant Account panel and the
- * platform console self panel. Title/description differ per surface and are passed by the spec.
+ * Copy for the personal display-language card, shared by the tenant My account page and the
+ * platform console My account page. The labels describe the admin interface's language because
+ * that is what the preference changes; the card itself is a personal account setting for every
+ * user who can open an admin surface, not an administrator-only capability. Title/description
+ * differ per surface and are passed by the spec.
  */
-export const adminLanguageLabels = {
-  loadingLabel: "Loading admin language…",
-  preferenceLabel: "Your admin language",
+export const displayLanguageLabels = {
+  loadingLabel: "Loading display language…",
+  preferenceLabel: "Your display language",
   usePlatformDefaultLabel: "Use platform default",
-  optionsHint: "Available languages come from the seeded admin packs.",
+  optionsHint: "Available languages come from the platform's seeded language packs.",
   effectiveTemplate: "Currently showing {language} ({source}).",
   sourcePreferenceLabel: "your preference",
   sourceFallbackLabel: "platform fallback",
   sourceBaseLabel: "base language",
   fallbackNoteTemplate: "The platform fallback language is {language}.",
   singlePackHint:
-    "Only one admin language pack is seeded. The language shown above is in use; seed more admin packs to choose another.",
+    "Only one display language pack is seeded. The language shown above is in use; seed more language packs to choose another.",
   saveLabel: "Save language",
   savingLabel: "Saving…",
-  savedMessage: "Admin language saved.",
+  savedMessage: "Display language saved.",
 };
 
 /** Copy for the platform-only admin fallback language setting. */

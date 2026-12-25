@@ -26,7 +26,9 @@ export {
   type AdminManifestRouteOptions,
   createAdminManifestRoutes,
   createPlatformAdminRoutes,
+  createUserPreferencesRoutes,
   type PlatformAdminRouteOptions,
+  type UserPreferencesRouteOptions,
 } from "./http/routes";
 export {
   ADMIN_PANEL_CAPABILITIES,

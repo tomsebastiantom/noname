@@ -715,7 +715,7 @@ describe("admin registry seed", () => {
     expect(new Set(routes.map((route) => route.id)).size).toBe(routes.length);
   });
 
-  it("seeds the admin-UI language panels/routes with staff-only and platform-only gating", async () => {
+  it("puts display language inside My account on both surfaces and keeps the fallback operator-only", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });
 
@@ -725,45 +725,51 @@ describe("admin registry seed", () => {
     const panelFor = (route: (typeof routes)[number] | undefined) =>
       panels.find((panel) => panel.id === route?.data.panelRef);
 
-    const accountLanguage = routeAt("/admin/settings/account/language");
-    expect(accountLanguage).toMatchObject({
+    const account = routeAt("/admin/settings/account");
+    expect(account).toMatchObject({
       status: "published",
       data: {
-        title: "Admin language",
+        title: "My account",
         section: "Account",
-        order: 302,
+        order: 300,
         surface: "tenant",
         requiredPermissions: [],
       },
     });
-    expect(accountLanguage?.data.nav).not.toBe(false);
-    expect(accountLanguage?.data.requiredAnyPermissions?.length).toBeGreaterThan(5);
-    const accountLanguagePanel = panelFor(accountLanguage);
-    expect(accountLanguagePanel?.data.title).toBe("Admin language");
+    const accountPanel = panelFor(account);
+    expect(accountPanel?.data.title).toBe("My account");
     expect(
-      Object.values(accountLanguagePanel?.data.spec?.elements ?? {}).some(
-        (element) => (element as { type?: string }).type === "AdminLanguageForm",
+      Object.values(accountPanel?.data.spec?.elements ?? {}).some(
+        (element) => (element as { type?: string }).type === "DisplayLanguageForm",
       ),
     ).toBe(true);
-    expect(JSON.stringify(accountLanguagePanel)).toContain("loadAdminLanguage");
+    expect(JSON.stringify(accountPanel)).not.toContain("loadUserPreferences");
+    expect(routeAt("/admin/settings/account/language")).toBeUndefined();
 
-    const platformLanguage = routeAt("/admin/platform/language");
-    expect(platformLanguage).toMatchObject({
+    const platformAccount = routeAt("/admin/platform/account");
+    expect(platformAccount).toMatchObject({
       status: "published",
       data: {
-        title: "Admin language",
-        section: "Platform",
-        order: 40,
+        title: "My account",
+        section: "Account",
+        order: 60,
         surface: "platform",
         system: true,
         requiredPermissions: [PERMISSIONS.RELEASES_PLATFORM_READ],
       },
     });
     expect(
-      Object.values(panelFor(platformLanguage)?.data.spec?.elements ?? {}).some(
-        (element) => (element as { type?: string }).type === "AdminLanguageForm",
+      Object.values(panelFor(platformAccount)?.data.spec?.elements ?? {}).some(
+        (element) => (element as { type?: string }).type === "AccountPage",
       ),
     ).toBe(true);
+    expect(
+      Object.values(panelFor(platformAccount)?.data.spec?.elements ?? {}).some(
+        (element) => (element as { type?: string }).type === "DisplayLanguageForm",
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(panelFor(platformAccount))).not.toContain("loadUserPreferences");
+    expect(routeAt("/admin/platform/language")).toBeUndefined();
 
     const fallback = routeAt("/admin/platform/language-fallback");
     expect(fallback).toMatchObject({
@@ -785,22 +791,19 @@ describe("admin registry seed", () => {
         (element) => (element as { type?: string }).type === "PlatformAdminFallbackForm",
       ),
     ).toBe(true);
-    expect(JSON.stringify(fallbackPanel)).toContain("loadPlatformAdminLanguage");
+    expect(JSON.stringify(fallbackPanel)).not.toContain("loadPlatformAdminLanguage");
 
-    // Existing account/platform/languages panels are still their own seeded records (not rewritten).
-    expect(panelFor(routeAt("/admin/settings/account"))?.data.title).toBe("My account");
+    // Existing languages panel remains its own seeded record.
     expect(panelFor(routeAt("/admin/settings/languages"))?.data.title).toBe("Languages");
 
-    // Tenant staff (editor holds content:draft_write → satisfies the staff-wide rule) get the tenant
-    // self panel; a storefront-only customer does not; neither gets platform language routes.
+    // The tenant My account page is self-service; the display-language card inside it is visible to
+    // any signed-in account (the API remains self-only). Neither gets platform routes.
     const editor = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: TENANT,
       permissions: expandPermissions(["editor"]),
     });
-    expect(editor.routes.some((route) => route.path === "/admin/settings/account/language")).toBe(
-      true,
-    );
+    expect(editor.routes.some((route) => route.path === "/admin/settings/account")).toBe(true);
     expect(editor.routes.some((route) => route.path.startsWith("/admin/platform/language"))).toBe(
       false,
     );
@@ -809,20 +812,18 @@ describe("admin registry seed", () => {
       callerOrgId: TENANT,
       permissions: expandPermissions(["customer"]),
     });
-    expect(customer.routes.some((route) => route.path === "/admin/settings/account/language")).toBe(
-      false,
-    );
     expect(customer.routes.some((route) => route.path === "/admin/settings/account")).toBe(true);
+    expect(JSON.stringify(customer.panels)).toContain("DisplayLanguageForm");
 
-    // Platform operator (service role now carries platform:admin_language_manage) gets both platform
-    // language routes; a platform caller with only releases:platform_read gets the self panel but not
-    // the fallback setting.
+    // Platform operator gets My account and the fallback; a platform caller with only
+    // releases:platform_read gets My account but not the fallback setting.
     const operator = await service.manifest({
       platformOrgId: ORG,
       callerOrgId: ORG,
       permissions: permissionsForServiceRoles(["platform_operator"]),
     });
-    expect(operator.routes.some((route) => route.path === "/admin/platform/language")).toBe(true);
+    expect(operator.routes.some((route) => route.path === "/admin/platform/account")).toBe(true);
+    expect(operator.routes.some((route) => route.path === "/admin/platform/language")).toBe(false);
     expect(
       operator.routes.some((route) => route.path === "/admin/platform/language-fallback"),
     ).toBe(true);
@@ -831,7 +832,8 @@ describe("admin registry seed", () => {
       callerOrgId: ORG,
       permissions: [PERMISSIONS.RELEASES_PLATFORM_READ],
     });
-    expect(readOnly.routes.some((route) => route.path === "/admin/platform/language")).toBe(true);
+    expect(readOnly.routes.some((route) => route.path === "/admin/platform/account")).toBe(true);
+    expect(readOnly.routes.some((route) => route.path === "/admin/platform/language")).toBe(false);
     expect(
       readOnly.routes.some((route) => route.path === "/admin/platform/language-fallback"),
     ).toBe(false);

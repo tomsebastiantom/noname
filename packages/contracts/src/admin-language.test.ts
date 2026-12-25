@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   ADMIN_LANGUAGE_BASE_LOCALE,
-  ADMIN_LANGUAGE_PATH,
   adminLanguageOptionSchema,
   adminLanguagePackSchema,
-  adminLanguagePreferenceUpdateSchema,
-  adminLanguageRouteTable,
-  adminLanguageStateSchema,
   adminManifestLabelMapSchema,
   adminManifestLanguageSchema,
   adminManifestShellSchema,
-  PLATFORM_ADMIN_LANGUAGE_PATH,
+  PLATFORM_ADMIN_LANGUAGE_FALLBACK_PATH,
   platformAdminLanguageRouteTable,
   platformAdminLanguageSchema,
   platformAdminLanguageUpdateSchema,
+  USER_PREFERENCES_PATH,
+  userPreferencesRouteTable,
+  userPreferencesStateSchema,
+  userPreferencesUpdateSchema,
 } from "./admin-language";
 import { adminManifestSchema } from "./platform-admin";
 
@@ -111,19 +111,24 @@ describe("adminLanguagePackSchema", () => {
 });
 
 describe("admin language DTOs", () => {
-  it("parses the self state and platform fallback DTOs strictly", () => {
+  it("parses the account preferences state and platform fallback DTOs strictly", () => {
     const state = {
-      preference: "fr-CA",
-      effectiveLocale: "fr-CA",
-      fallbackLocale: "en-GB",
-      baseLocale: "en-US",
-      options: [OPTION, { locale: "fr-CA", label: "Français (Canada)" }],
+      preferences: { displayLocale: "fr-CA" },
+      displayLanguage: {
+        effectiveLocale: "fr-CA",
+        fallbackLocale: "en-GB",
+        baseLocale: "en-US",
+        options: [OPTION, { locale: "fr-CA", label: "Français (Canada)" }],
+      },
     };
-    expect(adminLanguageStateSchema.parse(state)).toEqual(state);
+    expect(userPreferencesStateSchema.parse(state)).toEqual(state);
     expect(
-      adminLanguageStateSchema.safeParse({ ...state, options: [{ locale: "en-US" }] }).success,
+      userPreferencesStateSchema.safeParse({
+        ...state,
+        displayLanguage: { ...state.displayLanguage, options: [{ locale: "en-US" }] },
+      }).success,
     ).toBe(false);
-    expect(adminLanguageStateSchema.safeParse({ ...state, extra: true }).success).toBe(false);
+    expect(userPreferencesStateSchema.safeParse({ ...state, extra: true }).success).toBe(false);
     expect(adminLanguageOptionSchema.safeParse({ locale: "en-US", label: "English" }).success).toBe(
       true,
     );
@@ -138,15 +143,18 @@ describe("admin language DTOs", () => {
     expect(ADMIN_LANGUAGE_BASE_LOCALE).toBe("en-US");
   });
 
-  it("accepts only {locale|null} for self updates and {fallbackLocale|null} for the fallback", () => {
-    expect(adminLanguagePreferenceUpdateSchema.parse({ locale: "fr-CA" })).toEqual({
-      locale: "fr-CA",
+  it("accepts only {displayLocale|null} for account updates and {fallbackLocale|null} for the fallback", () => {
+    expect(userPreferencesUpdateSchema.parse({ displayLocale: "fr-CA" })).toEqual({
+      displayLocale: "fr-CA",
     });
-    expect(adminLanguagePreferenceUpdateSchema.parse({ locale: null })).toEqual({ locale: null });
-    expect(adminLanguagePreferenceUpdateSchema.safeParse({ locale: "" }).success).toBe(false);
+    expect(userPreferencesUpdateSchema.parse({ displayLocale: null })).toEqual({
+      displayLocale: null,
+    });
+    expect(userPreferencesUpdateSchema.safeParse({ displayLocale: "" }).success).toBe(false);
     expect(
-      adminLanguagePreferenceUpdateSchema.safeParse({ locale: "fr-CA", userId: "u" }).success,
+      userPreferencesUpdateSchema.safeParse({ displayLocale: "fr-CA", userId: "u" }).success,
     ).toBe(false);
+    expect(userPreferencesUpdateSchema.safeParse({}).success).toBe(false);
 
     expect(platformAdminLanguageUpdateSchema.parse({ fallbackLocale: "fr-CA" })).toEqual({
       fallbackLocale: "fr-CA",
@@ -274,26 +282,28 @@ describe("admin manifest language fields", () => {
 });
 
 describe("admin language route tables", () => {
-  it("describes GET/PUT /api/admin/language and GET/PUT /api/platform/admin/language", () => {
-    expect(adminLanguageRouteTable.read).toMatchObject({
+  it("describes GET/PATCH /api/me/preferences and the platform fallback", () => {
+    expect(userPreferencesRouteTable.read).toMatchObject({
       method: "GET",
-      path: ADMIN_LANGUAGE_PATH,
+      path: USER_PREFERENCES_PATH,
     });
-    expect(adminLanguageRouteTable.update).toMatchObject({
-      method: "PUT",
-      path: ADMIN_LANGUAGE_PATH,
+    expect(userPreferencesRouteTable.update).toMatchObject({
+      method: "PATCH",
+      path: USER_PREFERENCES_PATH,
     });
     expect(platformAdminLanguageRouteTable.read).toMatchObject({
       method: "GET",
-      path: PLATFORM_ADMIN_LANGUAGE_PATH,
+      path: PLATFORM_ADMIN_LANGUAGE_FALLBACK_PATH,
     });
     expect(platformAdminLanguageRouteTable.update).toMatchObject({
       method: "PUT",
-      path: PLATFORM_ADMIN_LANGUAGE_PATH,
+      path: PLATFORM_ADMIN_LANGUAGE_FALLBACK_PATH,
     });
-    expect(ADMIN_LANGUAGE_PATH).toBe("/api/admin/language");
-    expect(PLATFORM_ADMIN_LANGUAGE_PATH).toBe("/api/platform/admin/language");
-    expect(adminLanguageRouteTable.read.response.safeParse({}).success).toBe(false);
+    expect(USER_PREFERENCES_PATH).toBe("/api/me/preferences");
+    expect(PLATFORM_ADMIN_LANGUAGE_FALLBACK_PATH).toBe(
+      "/api/platform/admin/admin-language-fallback",
+    );
+    expect(userPreferencesRouteTable.read.response.safeParse({}).success).toBe(false);
     expect(platformAdminLanguageRouteTable.update.response.safeParse({}).success).toBe(false);
   });
 });

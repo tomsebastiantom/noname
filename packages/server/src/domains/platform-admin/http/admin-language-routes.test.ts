@@ -27,7 +27,11 @@ import { createAdminLanguageService } from "../admin-language";
 import { createMemoryAdminLanguageStore } from "../admin-language-memory";
 import { createPlatformAdminService } from "../service";
 import { createMemoryPlatformAdminStore } from "../test-store";
-import { createAdminManifestRoutes, createPlatformAdminRoutes } from "./routes";
+import {
+  createAdminManifestRoutes,
+  createPlatformAdminRoutes,
+  createUserPreferencesRoutes,
+} from "./routes";
 
 const PLATFORM_ORG = "platform-org";
 const TENANT_ORG = "tenant-org";
@@ -138,9 +142,9 @@ function buildStack(
       "/api/admin",
       createAdminManifestRoutes(service, {
         platformOrgId: () => PLATFORM_ORG,
-        adminLanguage: languageService,
       }),
     );
+    root.route("/api/me", createUserPreferencesRoutes({ adminLanguage: languageService }));
     root.onError((error, c) => handleDomainError(error, c) ?? c.json({ error: "Internal" }, 500));
     return root;
   };
@@ -150,6 +154,14 @@ function buildStack(
 function putJson(body: unknown): RequestInit {
   return {
     method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+function patchJson(body: unknown): RequestInit {
+  return {
+    method: "PATCH",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   };
@@ -185,7 +197,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("self admin language routes (/api/admin/language)", () => {
+describe("account preferences routes (/api/me/preferences)", () => {
   it("requires an authenticated human and never accepts a target user", async () => {
     const { rootFor } = buildStack();
     const root = rootFor(TENANT_ORG);
@@ -193,10 +205,10 @@ describe("self admin language routes (/api/admin/language)", () => {
     requireAuthenticatedActorMock.mockResolvedValue(
       new Response(JSON.stringify({ error: "Authentication required" }), { status: 401 }),
     );
-    expect((await root.request("/api/admin/language")).status).toBe(401);
-    expect((await root.request("/api/admin/language", putJson({ locale: "fr-CA" }))).status).toBe(
-      401,
-    );
+    expect((await root.request("/api/me/preferences")).status).toBe(401);
+    expect(
+      (await root.request("/api/me/preferences", patchJson({ displayLocale: "fr-CA" }))).status,
+    ).toBe(401);
 
     requireAuthenticatedActorMock.mockResolvedValue({
       type: "agent",
@@ -204,10 +216,10 @@ describe("self admin language routes (/api/admin/language)", () => {
       permissions: [],
       verticalPermissions: [],
     });
-    expect((await root.request("/api/admin/language")).status).toBe(403);
-    expect((await root.request("/api/admin/language", putJson({ locale: "fr-CA" }))).status).toBe(
-      403,
-    );
+    expect((await root.request("/api/me/preferences")).status).toBe(403);
+    expect(
+      (await root.request("/api/me/preferences", patchJson({ displayLocale: "fr-CA" }))).status,
+    ).toBe(403);
   });
 
   it("reads the caller's state and saves/clears only the authenticated caller's preference", async () => {
@@ -215,39 +227,61 @@ describe("self admin language routes (/api/admin/language)", () => {
     const root = rootFor(TENANT_ORG);
 
     requireAuthenticatedActorMock.mockResolvedValue(humanActor("u-a"));
-    const initial = await root.request("/api/admin/language");
+    const initial = await root.request("/api/me/preferences");
     expect(initial.status).toBe(200);
     expect(((await initial.json()) as { data: unknown }).data).toEqual({
-      preference: null,
-      effectiveLocale: "en-US",
-      fallbackLocale: null,
-      baseLocale: "en-US",
-      options: [
-        { locale: "en-US", label: "English (United States)", isBase: true },
-        { locale: "de-DE", label: "Deutsch (Deutschland)" },
-        { locale: "fr-CA", label: "Français (Canada)" },
-      ],
+      preferences: { displayLocale: null },
+      displayLanguage: {
+        effectiveLocale: "en-US",
+        fallbackLocale: null,
+        baseLocale: "en-US",
+        options: [
+          { locale: "en-US", label: "English (United States)", isBase: true },
+          { locale: "de-DE", label: "Deutsch (Deutschland)" },
+          { locale: "fr-CA", label: "Français (Canada)" },
+        ],
+      },
     });
 
-    const saved = await root.request("/api/admin/language", putJson({ locale: "fr-CA" }));
+    const saved = await root.request("/api/me/preferences", patchJson({ displayLocale: "fr-CA" }));
     expect(saved.status).toBe(200);
     expect(
-      ((await saved.json()) as { data: { preference: string; effectiveLocale: string } }).data,
-    ).toMatchObject({ preference: "fr-CA", effectiveLocale: "fr-CA" });
+      (
+        (await saved.json()) as {
+          data: {
+            preferences: { displayLocale: string };
+            displayLanguage: { effectiveLocale: string };
+          };
+        }
+      ).data,
+    ).toMatchObject({
+      preferences: { displayLocale: "fr-CA" },
+      displayLanguage: { effectiveLocale: "fr-CA" },
+    });
     // Only u-a's row changed; u-b keeps their own preference.
     expect(languageMemory.preferences.get("u-b")).toBe("de-DE");
     expect(languageMemory.preferences.get("u-a")).toBe("fr-CA");
 
     // A query-string user id is ignored: the actor's own preference is the only target.
-    await root.request("/api/admin/language?userId=u-b", putJson({ locale: "de-DE" }));
+    await root.request("/api/me/preferences?userId=u-b", patchJson({ displayLocale: "de-DE" }));
     expect(languageMemory.preferences.get("u-b")).toBe("de-DE");
     expect(languageMemory.preferences.get("u-a")).toBe("de-DE");
 
-    const cleared = await root.request("/api/admin/language", putJson({ locale: null }));
+    const cleared = await root.request("/api/me/preferences", patchJson({ displayLocale: null }));
     expect(cleared.status).toBe(200);
     expect(
-      ((await cleared.json()) as { data: { preference: null; effectiveLocale: string } }).data,
-    ).toMatchObject({ preference: null, effectiveLocale: "en-US" });
+      (
+        (await cleared.json()) as {
+          data: {
+            preferences: { displayLocale: null };
+            displayLanguage: { effectiveLocale: string };
+          };
+        }
+      ).data,
+    ).toMatchObject({
+      preferences: { displayLocale: null },
+      displayLanguage: { effectiveLocale: "en-US" },
+    });
   });
 
   it("rejects unknown packs and an IDOR-shaped body field", async () => {
@@ -255,13 +289,16 @@ describe("self admin language routes (/api/admin/language)", () => {
     const root = rootFor(TENANT_ORG);
     requireAuthenticatedActorMock.mockResolvedValue(humanActor("u-a"));
 
-    const unknown = await root.request("/api/admin/language", putJson({ locale: "ja-JP" }));
+    const unknown = await root.request(
+      "/api/me/preferences",
+      patchJson({ displayLocale: "ja-JP" }),
+    );
     expect(unknown.status).toBe(400);
     expect(languageMemory.preferences.get("u-a")).toBeUndefined();
 
     const idor = await root.request(
-      "/api/admin/language",
-      putJson({ locale: "fr-CA", userId: "u-b" }),
+      "/api/me/preferences",
+      patchJson({ displayLocale: "fr-CA", userId: "u-b" }),
     );
     expect(idor.status).toBe(400);
     expect(languageMemory.preferences.get("u-a")).toBeUndefined();
@@ -305,7 +342,7 @@ describe("self admin language routes (/api/admin/language)", () => {
 
     // Saving u-fr's preference does not leak into u-nopref's manifest.
     requireAuthenticatedActorMock.mockResolvedValue(humanActor("u-fr"));
-    await tenantRoot.request("/api/admin/language", putJson({ locale: "en-US" }));
+    await tenantRoot.request("/api/me/preferences", patchJson({ displayLocale: "en-US" }));
     const after = await manifestOf(tenantRoot);
     expect(after.effectiveAdminLocale).toBe("en-US");
     expect(after.shell?.title).toBe("Admin");
@@ -315,16 +352,18 @@ describe("self admin language routes (/api/admin/language)", () => {
   });
 });
 
-describe("platform admin fallback routes (/api/platform/admin/language)", () => {
+describe("platform admin fallback routes (/api/platform/admin/admin-language-fallback)", () => {
   it("is platform-operator-only and tenant callers get 403", async () => {
     const { rootFor } = buildStack();
     const tenantRoot = rootFor(TENANT_ORG);
     // A tenant-org token is refused before any permission check.
-    expect((await tenantRoot.request("/api/platform/admin/language")).status).toBe(403);
+    expect((await tenantRoot.request("/api/platform/admin/admin-language-fallback")).status).toBe(
+      403,
+    );
     expect(
       (
         await tenantRoot.request(
-          "/api/platform/admin/language",
+          "/api/platform/admin/admin-language-fallback",
           putJson({ fallbackLocale: "fr-CA" }),
         )
       ).status,
@@ -333,13 +372,17 @@ describe("platform admin fallback routes (/api/platform/admin/language)", () => 
     // A platform-org user without the platform_operator role gets 403.
     listProjectAuthorizationsMock.mockResolvedValue([{ user: { id: OPERATOR }, roles: [] }]);
     const platformRoot = rootFor(PLATFORM_ORG);
-    expect((await platformRoot.request("/api/platform/admin/language")).status).toBe(403);
+    expect((await platformRoot.request("/api/platform/admin/admin-language-fallback")).status).toBe(
+      403,
+    );
 
     // Unauthenticated platform-org caller gets 401.
     requireAuthenticatedUserMock.mockResolvedValue(
       new Response(JSON.stringify({ error: "Authentication required" }), { status: 401 }),
     );
-    expect((await platformRoot.request("/api/platform/admin/language")).status).toBe(401);
+    expect((await platformRoot.request("/api/platform/admin/admin-language-fallback")).status).toBe(
+      401,
+    );
   });
 
   it("lets a platform_operator read, set and clear the fallback, which reaches both manifest surfaces", async () => {
@@ -348,7 +391,7 @@ describe("platform admin fallback routes (/api/platform/admin/language)", () => 
     const tenantRoot = rootFor(TENANT_ORG);
     await seedManifestFixture(service);
 
-    const read = await platformRoot.request("/api/platform/admin/language");
+    const read = await platformRoot.request("/api/platform/admin/admin-language-fallback");
     expect(read.status).toBe(200);
     expect(((await read.json()) as { data: unknown }).data).toEqual({
       fallbackLocale: null,
@@ -365,7 +408,7 @@ describe("platform admin fallback routes (/api/platform/admin/language)", () => 
     expect(before.effectiveAdminLocale).toBe("en-US");
 
     const saved = await platformRoot.request(
-      "/api/platform/admin/language",
+      "/api/platform/admin/admin-language-fallback",
       putJson({ fallbackLocale: "fr-CA" }),
     );
     expect(saved.status).toBe(200);
@@ -404,7 +447,7 @@ describe("platform admin fallback routes (/api/platform/admin/language)", () => 
 
     // Clearing the fallback returns preference-less callers to base source.
     const cleared = await platformRoot.request(
-      "/api/platform/admin/language",
+      "/api/platform/admin/admin-language-fallback",
       putJson({ fallbackLocale: null }),
     );
     expect(cleared.status).toBe(200);
@@ -418,14 +461,14 @@ describe("platform admin fallback routes (/api/platform/admin/language)", () => 
     const { rootFor, languageMemory } = buildStack();
     const platformRoot = rootFor(PLATFORM_ORG);
     const unknown = await platformRoot.request(
-      "/api/platform/admin/language",
+      "/api/platform/admin/admin-language-fallback",
       putJson({ fallbackLocale: "ja-JP" }),
     );
     expect(unknown.status).toBe(400);
     expect(languageMemory.getFallbackValue()).toBeNull();
 
     const extra = await platformRoot.request(
-      "/api/platform/admin/language",
+      "/api/platform/admin/admin-language-fallback",
       putJson({ fallbackLocale: "fr-CA", extra: true }),
     );
     expect(extra.status).toBe(400);
@@ -445,10 +488,11 @@ describe("platform admin fallback routes (/api/platform/admin/language)", () => 
       "/api/admin",
       createAdminManifestRoutes(service, { platformOrgId: () => PLATFORM_ORG }),
     );
+    root.route("/api/me", createUserPreferencesRoutes());
     root.onError((error, c) => handleDomainError(error, c) ?? c.json({ error: "Internal" }, 500));
 
     requireAuthenticatedActorMock.mockResolvedValue(humanActor("u-a"));
-    expect((await root.request("/api/admin/language")).status).toBe(503);
-    expect((await root.request("/api/platform/admin/language")).status).toBe(503);
+    expect((await root.request("/api/me/preferences")).status).toBe(503);
+    expect((await root.request("/api/platform/admin/admin-language-fallback")).status).toBe(503);
   });
 });

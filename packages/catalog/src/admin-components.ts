@@ -915,15 +915,15 @@ export const adminComponentSchemas = {
     description: "TOTP enrollment for the signed-in user",
   },
   /**
-   * Admin-UI language preference (M3). One component serves the tenant Account panel
-   * (`/admin/settings/account/language`) and the platform console self panel
-   * (`/admin/platform/language`); only the spec's `title`/`description` differ.
+   * Personal display-language card (M3; placement corrected 2026-12-24). One component serves the
+   * tenant My account page and the platform console My account page; only the spec's
+   * `title`/`description` differ.
    *
    * The selector lists every seeded admin pack plus "Use platform default"; it is hidden when fewer
    * than two packs are seeded while the effective language stays visible. It edits only the
-   * signed-in caller's own preference — no site-default row, no site-language options.
+   * signed-in caller's own account preference — no site-default row, no site-language options.
    */
-  AdminLanguageForm: {
+  DisplayLanguageForm: {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
@@ -941,7 +941,19 @@ export const adminComponentSchemas = {
       savedMessage: z.string(),
     }),
     description:
-      "Self admin-UI language preference: all seeded admin packs, effective language, no site-default control",
+      "Personal display-language preference for the admin interface: all seeded language packs, effective language, no site-default control",
+  },
+  /**
+   * Personal account page container. The panel document owns the page title/description, which the
+   * admin shell renders as page chrome; the component lays out its account cards. A later account
+   * setting is added as a sibling child without changing the page title or its nav entry.
+   */
+  AccountPage: {
+    props: z.object({
+      ...panelLabels,
+    }),
+    slots: ["default"],
+    description: "Personal account page container — page chrome plus account cards",
   },
   /**
    * The caller's own account page (L59, ADMIN-ACCESS §5.3): identity, role, openable admin areas, MFA state and the

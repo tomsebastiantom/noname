@@ -3,13 +3,14 @@ import { sql } from "drizzle-orm";
 import { check, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 /**
- * Admin-UI language storage (`RFC-LOCALE-ONBOARDING-AND-ADMIN-LANGUAGE` D6/D8/D13/D16, plan P7).
+ * Admin-UI language and account-preference storage.
  *
- * The admin label packs, the platform fallback language and a user's own admin language preference
- * are platform-owned data, not tenant documents: three small tables in the platform-admin domain.
- * The user preference is keyed by `user_id` alone (account-level, per D6/Q2; no org column and no
- * per-membership row), mirroring the local-projection lesson from H1: the manifest path reads this
- * table, never ZITADEL user metadata. The tables never store site locales or tenant defaults.
+ * The admin label packs and the platform fallback language are platform-owned data, not tenant
+ * documents. The account-level preference table is generic (`user_preferences`) so future personal
+ * UI preferences share one row per account; display language is its first typed column. It is
+ * keyed by `user_id` alone (no org column and no per-membership row), mirroring the local-projection
+ * lesson from H1: the manifest path reads this table, never ZITADEL user metadata. The tables never
+ * store site locales or tenant defaults, and they are not the org-scoped notification preferences.
  */
 
 /** One seeded admin-UI label pack per locale (`en-US` base + alternate packs). */
@@ -43,20 +44,22 @@ export const platformAdminSettings = pgTable(
 );
 
 /**
- * Per-user admin-UI language preference. `user_id` is the ZITADEL subject id (the account's own
- * identity), never an org membership; a null `preferred_admin_locale` means "use platform default".
+ * Per-user account-level UI preferences. `user_id` is the ZITADEL subject id (the account's own
+ * identity), never an org membership. `display_locale` is the admin-interface display language;
+ * null means "use the platform fallback, then the base language". Future personal UI preferences
+ * add columns here, not new per-feature preference tables.
  */
-export const adminUserPreferences = pgTable(
-  "admin_user_preferences",
+export const userPreferences = pgTable(
+  "user_preferences",
   {
     userId: text("user_id").primaryKey(),
-    preferredAdminLocale: text("preferred_admin_locale"),
+    displayLocale: text("display_locale"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check(
-      "admin_user_preferences_locale_check",
-      sql`${t.preferredAdminLocale} IS NULL OR length(trim(${t.preferredAdminLocale})) > 0`,
+      "user_preferences_display_locale_check",
+      sql`${t.displayLocale} IS NULL OR length(trim(${t.displayLocale})) > 0`,
     ),
   ],
 );

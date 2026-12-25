@@ -11,7 +11,7 @@ import {
   CardTitle,
 } from "../../../components/ui/card";
 import { Label } from "../../../components/ui/label";
-import type { AdminLanguageLoaded } from "../../../core/actions/admin-language";
+import type { UserPreferencesLoaded } from "../../../core/actions/user-preferences";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { useMountAction } from "../../../core/components/MountAction";
 import type { ComponentCtx } from "../../../core/components/types";
@@ -21,8 +21,8 @@ import {
   useCatalogSubmit,
 } from "../../../core/use-catalog-submit";
 
-type AdminLanguageLabels = AdminComponentProps<"AdminLanguageForm">;
-type AdminLanguageFormProps = ComponentCtx<AdminLanguageLabels>;
+type DisplayLanguageLabels = AdminComponentProps<"DisplayLanguageForm">;
+type DisplayLanguageFormProps = ComponentCtx<DisplayLanguageLabels>;
 
 function filled(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) =>
@@ -31,47 +31,49 @@ function filled(template: string, values: Record<string, string | number>): stri
 }
 
 /** The autonym label the server shipped for one locale, or the locale tag itself. */
-function languageLabel(loaded: AdminLanguageLoaded, locale: string): string {
-  return loaded.options.find((option) => option.locale === locale)?.label ?? locale;
+function languageLabel(loaded: UserPreferencesLoaded, locale: string): string {
+  return loaded.displayLanguage.options.find((option) => option.locale === locale)?.label ?? locale;
 }
 
-function AdminLanguageFields({
+function DisplayLanguageFields({
   loaded,
   labels,
   loadError,
   saveCatalog,
 }: {
-  loaded: AdminLanguageLoaded;
-  labels: AdminLanguageLabels;
+  loaded: UserPreferencesLoaded;
+  labels: DisplayLanguageLabels;
   loadError: string | null | undefined;
   saveCatalog: CatalogSubmit;
 }) {
   const idPrefix = useId();
-  const [draft, setDraft] = useState(() => loaded.preference ?? "");
+  const preference = loaded.preferences.displayLocale;
+  const context = loaded.displayLanguage;
+  const [draft, setDraft] = useState(() => preference ?? "");
 
   const busy = saveCatalog.pending;
   const effectiveSource =
-    loaded.preference !== null
+    preference !== null
       ? labels.sourcePreferenceLabel
-      : loaded.fallbackLocale !== null
+      : context.fallbackLocale !== null
         ? labels.sourceFallbackLabel
         : labels.sourceBaseLabel;
   const fallbackNote =
-    loaded.fallbackLocale !== null && loaded.preference !== null
+    context.fallbackLocale !== null && preference !== null
       ? filled(labels.fallbackNoteTemplate, {
-          language: languageLabel(loaded, loaded.fallbackLocale),
+          language: languageLabel(loaded, context.fallbackLocale),
         })
       : null;
-  const selectable = loaded.options.length >= 2;
-  const dirty = (draft === "" ? null : draft) !== loaded.preference;
+  const selectable = context.options.length >= 2;
+  const dirty = (draft === "" ? null : draft) !== preference;
   const displayError = mergeCatalogError(saveCatalog.error, loadError);
 
   async function saveLanguage(): Promise<void> {
     // `null` clears the preference ("Use platform default"); the action treats an absent value the
     // same way (json-render drops literal null params on the way to a handler).
     await saveCatalog.submit({
-      action: "saveAdminLanguage",
-      params: { locale: draft === "" ? null : draft },
+      action: "saveDisplayLanguage",
+      params: { displayLocale: draft === "" ? null : draft },
       successMessage: labels.savedMessage,
     });
   }
@@ -86,7 +88,7 @@ function AdminLanguageFields({
         <div className="flex flex-col gap-1.5">
           <p className="text-sm">
             {filled(labels.effectiveTemplate, {
-              language: languageLabel(loaded, loaded.effectiveLocale),
+              language: languageLabel(loaded, context.effectiveLocale),
               source: effectiveSource,
             })}
           </p>
@@ -102,9 +104,9 @@ function AdminLanguageFields({
             className="flex flex-col gap-4"
           >
             <div className="flex flex-col gap-2">
-              <Label htmlFor={`${idPrefix}-admin-language`}>{labels.preferenceLabel}</Label>
+              <Label htmlFor={`${idPrefix}-display-language`}>{labels.preferenceLabel}</Label>
               <select
-                id={`${idPrefix}-admin-language`}
+                id={`${idPrefix}-display-language`}
                 className="h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 value={draft}
                 disabled={busy}
@@ -116,7 +118,7 @@ function AdminLanguageFields({
                 }}
               >
                 <option value="">{labels.usePlatformDefaultLabel}</option>
-                {loaded.options.map((option) => (
+                {context.options.map((option) => (
                   <option key={option.locale} value={option.locale}>
                     {option.label}
                   </option>
@@ -165,25 +167,26 @@ function AdminLanguageFields({
 }
 
 /**
- * Admin-UI language preference (M3).
+ * Personal display-language card (M3; placement corrected 2026-12-24).
  *
- * One spec-driven component for the tenant Account panel and the platform console self panel. It
- * never calls `fetch`: the mount action loads `{preference, effectiveLocale, fallbackLocale,
- * baseLocale, options}` into `$state`, the inner form drafts the selection and `useCatalogSubmit`
- * saves through the catalog action, which refreshes the caller's labels. The option list is every
- * seeded admin pack (server-computed) — never the tenant's site languages — and there is no
- * site-default row: this preference changes only the admin interface, never the public site.
+ * One spec-driven component for the tenant My account page and the platform console My account
+ * page. It never calls `fetch`: the mount action loads the caller's account preferences into
+ * `$state`; the inner form drafts the selection and `useCatalogSubmit` saves through the catalog
+ * action, which refreshes the caller's admin labels. The option list is every seeded admin pack
+ * (server-computed) — never the tenant's site languages — and there is no site-default row: this
+ * preference changes only the admin interface, never the public site.
  */
-export function AdminLanguageForm({ props }: AdminLanguageFormProps) {
+export function DisplayLanguageForm({ props }: DisplayLanguageFormProps) {
   const labels = props;
-  useMountAction("loadAdminLanguage");
+  useMountAction("loadUserPreferences");
 
-  const loaded = useStateValue(ADMIN_STATE.adminLanguage.loaded) as
-    | AdminLanguageLoaded
+  const loaded = useStateValue(ADMIN_STATE.userPreferences.loaded) as
+    | UserPreferencesLoaded
     | null
     | undefined;
-  const loading = (useStateValue(ADMIN_STATE.adminLanguage.loading) as boolean | undefined) ?? true;
-  const loadError = useStateValue(ADMIN_STATE.adminLanguage.error) as string | null | undefined;
+  const loading =
+    (useStateValue(ADMIN_STATE.userPreferences.loading) as boolean | undefined) ?? true;
+  const loadError = useStateValue(ADMIN_STATE.userPreferences.error) as string | null | undefined;
   const saveCatalog = useCatalogSubmit();
 
   if (loading) {
@@ -199,7 +202,7 @@ export function AdminLanguageForm({ props }: AdminLanguageFormProps) {
   }
 
   return (
-    <AdminLanguageFields
+    <DisplayLanguageFields
       key={loaded.loadedAt}
       loaded={loaded}
       labels={labels}

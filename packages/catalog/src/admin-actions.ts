@@ -1,5 +1,5 @@
 import {
-  adminLanguagePreferenceUpdateSchema,
+  adminLanguageLocaleSchema,
   adminPanelDraftSchema,
   adminPanelDtoSchema,
   adminPanelListQuerySchema,
@@ -281,15 +281,21 @@ export const adminActionSchemas = {
   loadAuthSettings: {
     description: "Load auth configuration and provider state for admin settings",
   },
-  // Admin-UI language (M3): a self preference for the signed-in caller and a platform-only fallback.
-  loadAdminLanguage: {
+  // Account-level preferences: the signed-in caller's self-service resource; the platform fallback
+  // remains a separate operator policy.
+  loadUserPreferences: {
     description:
-      "Load the signed-in user's admin-UI language preference, effective locale and seeded admin packs",
+      "Load the signed-in user's account preferences and display-language context from the seeded admin packs",
   },
-  saveAdminLanguage: {
-    params: adminLanguagePreferenceUpdateSchema,
+  saveDisplayLanguage: {
+    // Optional so json-render's dropped-literal-null path ("Use platform default") still reaches
+    // the handler; the handler treats an absent value as the explicit clear action. The self API
+    // PATCH body is stricter (at least one known preference field).
+    params: z.strictObject({
+      displayLocale: adminLanguageLocaleSchema.nullable().optional(),
+    }),
     description:
-      "Save or clear (null) the signed-in user's own admin-UI language preference; refreshes the caller's admin labels",
+      "Save or clear (null) the signed-in user's own display language; refreshes the caller's admin labels",
   },
   loadPlatformAdminLanguage: {
     description: "Load the platform admin-UI fallback language and the seeded admin packs",

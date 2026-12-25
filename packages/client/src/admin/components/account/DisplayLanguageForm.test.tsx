@@ -7,41 +7,41 @@ import {
   type SetState,
 } from "@json-render/react";
 import type { AdminComponentProps } from "@noname/catalog";
-import { adminLanguageLabels } from "@noname/layout-defaults";
+import { displayLanguageLabels } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import { handlers } from "../../../platform/handlers";
-import { AdminLanguageForm } from "./AdminLanguageForm";
+import { DisplayLanguageForm } from "./DisplayLanguageForm";
 
 const mocks = vi.hoisted(() => ({
-  loadAdminLanguage: vi.fn(),
-  saveAdminLanguage: vi.fn(),
+  loadUserPreferences: vi.fn(),
+  saveUserPreferences: vi.fn(),
   loadPlatformAdminLanguage: vi.fn(),
   savePlatformAdminLanguage: vi.fn(),
 }));
 
-vi.mock("../../../documents/admin-language", () => mocks);
+vi.mock("../../../documents/user-preferences", () => mocks);
 
-type Labels = AdminComponentProps<"AdminLanguageForm">;
+type Labels = AdminComponentProps<"DisplayLanguageForm">;
 
 const LABELS: Labels = {
-  ...adminLanguageLabels,
-  title: "Admin language",
+  ...displayLanguageLabels,
+  title: "Display language",
   description:
-    "This changes only the language of your admin interface. It does not change the public site.",
+    "This changes only the language of the admin interface you see. It affects only your account and never changes the public site.",
 };
 
 /** The refreshed copy a French preference delivers after the manifest reload. */
 const FRENCH_LABELS: Labels = {
   ...LABELS,
-  title: "Langue de l'administration",
+  title: "Langue d'affichage",
   description:
-    "Modifie uniquement la langue de votre interface d'administration. Le site public n'est pas modifié.",
+    "Modifie uniquement la langue de l'interface d'administration que vous voyez. Cela n'affecte que votre compte et ne modifie jamais le site public.",
   saveLabel: "Enregistrer la langue",
   savingLabel: "Enregistrement…",
-  savedMessage: "Langue d'administration enregistrée.",
+  savedMessage: "Langue d'affichage enregistrée.",
 };
 
 const OPTIONS = [
@@ -50,13 +50,24 @@ const OPTIONS = [
   { locale: "fr-CA", label: "Français (Canada)" },
 ];
 
-const BASE_STATE = {
-  preference: null,
-  effectiveLocale: "en-US",
-  fallbackLocale: null,
-  baseLocale: "en-US",
-  options: OPTIONS,
-};
+function state(
+  displayLocale: string | null,
+  effectiveLocale: string,
+  fallbackLocale: string | null = null,
+  options = OPTIONS,
+) {
+  return {
+    preferences: { displayLocale },
+    displayLanguage: {
+      effectiveLocale,
+      fallbackLocale,
+      baseLocale: "en-US",
+      options,
+    },
+  };
+}
+
+const BASE_STATE = state(null, "en-US");
 
 function filled(template: string, values: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) =>
@@ -81,7 +92,7 @@ async function renderForm(labels: Labels = LABELS): Promise<void> {
   await act(async () => {
     root.render(
       <JSONUIProvider registry={{} as ComponentRegistry} store={store} handlers={actionHandlers}>
-        <AdminLanguageForm props={{ ...labels }} emit={() => undefined} />
+        <DisplayLanguageForm props={{ ...labels }} emit={() => undefined} />
       </JSONUIProvider>,
     );
     await flush();
@@ -125,18 +136,14 @@ afterEach(() => {
   container.remove();
 });
 
-describe("AdminLanguageForm", () => {
+describe("DisplayLanguageForm", () => {
   it("loads through the mount action, shows the effective language and saves a chosen pack", async () => {
-    mocks.loadAdminLanguage.mockResolvedValue(BASE_STATE);
-    mocks.saveAdminLanguage.mockResolvedValue({
-      ...BASE_STATE,
-      preference: "fr-CA",
-      effectiveLocale: "fr-CA",
-    });
+    mocks.loadUserPreferences.mockResolvedValue(BASE_STATE);
+    mocks.saveUserPreferences.mockResolvedValue(state("fr-CA", "fr-CA"));
     await renderForm();
 
-    expect(mocks.loadAdminLanguage).toHaveBeenCalledTimes(1);
-    expect(store.get(ADMIN_STATE.adminLanguage.loaded)).toMatchObject(BASE_STATE);
+    expect(mocks.loadUserPreferences).toHaveBeenCalledTimes(1);
+    expect(store.get(ADMIN_STATE.userPreferences.loaded)).toMatchObject(BASE_STATE);
     expect(container.textContent).toContain(LABELS.title);
     expect(container.textContent).toContain(LABELS.description);
     expect(container.textContent).toContain(
@@ -167,11 +174,8 @@ describe("AdminLanguageForm", () => {
       await flush();
     });
 
-    expect(mocks.saveAdminLanguage).toHaveBeenCalledWith("fr-CA");
-    expect(store.get(ADMIN_STATE.adminLanguage.loaded)).toMatchObject({
-      preference: "fr-CA",
-      effectiveLocale: "fr-CA",
-    });
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith({ displayLocale: "fr-CA" });
+    expect(store.get(ADMIN_STATE.userPreferences.loaded)).toMatchObject(state("fr-CA", "fr-CA"));
     expect(container.textContent).toContain(LABELS.savedMessage);
     expect(container.textContent).toContain(
       filled(LABELS.effectiveTemplate, {
@@ -184,18 +188,8 @@ describe("AdminLanguageForm", () => {
   });
 
   it("clears the preference to 'Use platform default' and shows the fallback source", async () => {
-    mocks.loadAdminLanguage.mockResolvedValue({
-      ...BASE_STATE,
-      preference: "fr-CA",
-      effectiveLocale: "fr-CA",
-      fallbackLocale: "de-DE",
-    });
-    mocks.saveAdminLanguage.mockResolvedValue({
-      ...BASE_STATE,
-      preference: null,
-      effectiveLocale: "de-DE",
-      fallbackLocale: "de-DE",
-    });
+    mocks.loadUserPreferences.mockResolvedValue(state("fr-CA", "fr-CA", "de-DE"));
+    mocks.saveUserPreferences.mockResolvedValue(state(null, "de-DE", "de-DE"));
     await renderForm();
 
     // Preference wins over the fallback, and the fallback note explains the chain.
@@ -218,7 +212,7 @@ describe("AdminLanguageForm", () => {
       await flush();
     });
 
-    expect(mocks.saveAdminLanguage).toHaveBeenCalledWith(null);
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith({ displayLocale: null });
     expect(container.textContent).toContain(
       filled(LABELS.effectiveTemplate, {
         language: "Deutsch (Deutschland)",
@@ -232,10 +226,11 @@ describe("AdminLanguageForm", () => {
   });
 
   it("hides the selector and save button when fewer than two packs are seeded, but still shows the effective language", async () => {
-    mocks.loadAdminLanguage.mockResolvedValue({
-      ...BASE_STATE,
-      options: [{ locale: "en-US", label: "English (United States)", isBase: true }],
-    });
+    mocks.loadUserPreferences.mockResolvedValue(
+      state(null, "en-US", null, [
+        { locale: "en-US", label: "English (United States)", isBase: true },
+      ]),
+    );
     await renderForm();
 
     expect(container.querySelector("select")).toBeNull();
@@ -250,16 +245,16 @@ describe("AdminLanguageForm", () => {
   });
 
   it("shows a load error without rendering the form", async () => {
-    mocks.loadAdminLanguage.mockRejectedValue(new Error("Admin language is not configured"));
+    mocks.loadUserPreferences.mockRejectedValue(new Error("User preferences are not configured"));
     await renderForm();
 
-    expect(container.textContent).toContain("Admin language is not configured");
+    expect(container.textContent).toContain("User preferences are not configured");
     expect(container.querySelector("select")).toBeNull();
   });
 
   it("shows a save error and keeps the prior loaded preference when the server refuses", async () => {
-    mocks.loadAdminLanguage.mockResolvedValue(BASE_STATE);
-    mocks.saveAdminLanguage.mockRejectedValue(new Error("Select a seeded admin language pack."));
+    mocks.loadUserPreferences.mockResolvedValue(BASE_STATE);
+    mocks.saveUserPreferences.mockRejectedValue(new Error("Select a seeded admin language pack."));
     await renderForm();
 
     await act(async () => {
@@ -273,21 +268,14 @@ describe("AdminLanguageForm", () => {
 
     expect(container.textContent).toContain("Select a seeded admin language pack.");
     expect(container.textContent).not.toContain(LABELS.savedMessage);
-    expect(store.get(ADMIN_STATE.adminLanguage.loaded)).toMatchObject({
-      preference: null,
-      effectiveLocale: "en-US",
-    });
+    expect(store.get(ADMIN_STATE.userPreferences.loaded)).toMatchObject(BASE_STATE);
   });
 
   it("renders the save notice from the current labels in both switch directions (walk finding 7)", async () => {
     // English → French: the notice must not keep the English string captured at submit time; once
     // the refreshed French labels arrive, the already-shown alert re-renders from them.
-    mocks.loadAdminLanguage.mockResolvedValue(BASE_STATE);
-    mocks.saveAdminLanguage.mockResolvedValue({
-      ...BASE_STATE,
-      preference: "fr-CA",
-      effectiveLocale: "fr-CA",
-    });
+    mocks.loadUserPreferences.mockResolvedValue(BASE_STATE);
+    mocks.saveUserPreferences.mockResolvedValue(state("fr-CA", "fr-CA"));
     await renderForm(LABELS);
     await act(async () => {
       choose(select(), "fr-CA");
@@ -297,7 +285,7 @@ describe("AdminLanguageForm", () => {
       button(LABELS.saveLabel).click();
       await flush();
     });
-    expect(mocks.saveAdminLanguage).toHaveBeenCalledWith("fr-CA");
+    expect(mocks.saveUserPreferences).toHaveBeenCalledWith({ displayLocale: "fr-CA" });
     // Before the refresh the current labels are still English; the alert uses them.
     expect(container.textContent).toContain(LABELS.savedMessage);
     expect(container.textContent).toContain(LABELS.title);
@@ -318,16 +306,8 @@ describe("AdminLanguageForm", () => {
     act(() => root.unmount());
     store = createStateStore({});
     root = createRoot(container);
-    mocks.loadAdminLanguage.mockResolvedValue({
-      ...BASE_STATE,
-      preference: "fr-CA",
-      effectiveLocale: "fr-CA",
-    });
-    mocks.saveAdminLanguage.mockResolvedValue({
-      ...BASE_STATE,
-      preference: "en-US",
-      effectiveLocale: "en-US",
-    });
+    mocks.loadUserPreferences.mockResolvedValue(state("fr-CA", "fr-CA"));
+    mocks.saveUserPreferences.mockResolvedValue(state("en-US", "en-US"));
     await renderForm(FRENCH_LABELS);
     await act(async () => {
       choose(select(), "en-US");
@@ -337,7 +317,7 @@ describe("AdminLanguageForm", () => {
       button(FRENCH_LABELS.saveLabel).click();
       await flush();
     });
-    expect(mocks.saveAdminLanguage).toHaveBeenLastCalledWith("en-US");
+    expect(mocks.saveUserPreferences).toHaveBeenLastCalledWith({ displayLocale: "en-US" });
     // Still the French labels at this instant → French notice (not a captured English one).
     expect(container.textContent).toContain(FRENCH_LABELS.savedMessage);
     expect(container.textContent).not.toContain(LABELS.savedMessage);

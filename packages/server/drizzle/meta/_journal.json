@@ -190,6 +190,13 @@
       "when": 1798113487892,
       "tag": "0026_admin_language",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798176315670,
+      "tag": "0027_user_preferences",
+      "breakpoints": true
     }
   ]
 }

@@ -1,11 +1,11 @@
-import type { AdminLanguageStateDto, PlatformAdminLanguageDto } from "@noname/contracts";
+import type { PlatformAdminLanguageDto, UserPreferencesStateDto } from "@noname/contracts";
 import { invalidateSessionSnapshot } from "../../auth/session-snapshot";
 import {
-  loadAdminLanguage as loadAdminLanguageRequest,
   loadPlatformAdminLanguage as loadPlatformAdminLanguageRequest,
-  saveAdminLanguage as saveAdminLanguageRequest,
+  loadUserPreferences as loadUserPreferencesRequest,
   savePlatformAdminLanguage as savePlatformAdminLanguageRequest,
-} from "../../documents/admin-language";
+  saveUserPreferences as saveUserPreferencesRequest,
+} from "../../documents/user-preferences";
 import { formatApiError } from "../../lib/api";
 import { notifyAdminLanguageChanged } from "../../platform/admin-language-refresh";
 import { resetAdminManifest } from "../../platform/admin-manifest";
@@ -13,7 +13,7 @@ import { clearAdminPanelCache } from "../../platform/admin-panel-prefetch";
 import { ADMIN_STATE } from "../admin-state";
 import type { CatalogActionHandler } from "./types";
 
-export type AdminLanguageLoaded = AdminLanguageStateDto & { loadedAt: number };
+export type UserPreferencesLoaded = UserPreferencesStateDto & { loadedAt: number };
 export type PlatformAdminLanguageLoaded = PlatformAdminLanguageDto & { loadedAt: number };
 
 let loadGeneration = 0;
@@ -34,48 +34,48 @@ function refreshAdminLabels(): void {
 }
 
 /**
- * Load/save the signed-in caller's own admin-UI language and the platform fallback.
+ * Load/save the signed-in caller's own account preferences and the platform fallback.
  *
  * Reads follow the `loadSiteLocales` shape: failures become `$state` and never throw. Writes throw
  * so `useCatalogSubmit` owns pending/error/success; a successful save updates the loaded state
  * (with a new `loadedAt`) and refreshes the caller's labels immediately. A failed save leaves the
  * manifest/caches untouched because nothing changed server-side.
  */
-export const adminLanguageActions = {
-  loadAdminLanguage: (async (_params, setState) => {
+export const userPreferencesActions = {
+  loadUserPreferences: (async (_params, setState) => {
     const request = ++loadGeneration;
-    setState(ADMIN_STATE.adminLanguage.loading, true);
-    setState(ADMIN_STATE.adminLanguage.error, null);
+    setState(ADMIN_STATE.userPreferences.loading, true);
+    setState(ADMIN_STATE.userPreferences.error, null);
     try {
-      const state = await loadAdminLanguageRequest();
+      const state = await loadUserPreferencesRequest();
       if (request !== loadGeneration) return;
-      setState(ADMIN_STATE.adminLanguage.loaded, {
+      setState(ADMIN_STATE.userPreferences.loaded, {
         ...state,
         loadedAt: Date.now(),
-      } satisfies AdminLanguageLoaded);
+      } satisfies UserPreferencesLoaded);
     } catch (err) {
       if (request !== loadGeneration) return;
-      setState(ADMIN_STATE.adminLanguage.error, formatApiError(err));
-      setState(ADMIN_STATE.adminLanguage.loaded, null);
+      setState(ADMIN_STATE.userPreferences.error, formatApiError(err));
+      setState(ADMIN_STATE.userPreferences.loaded, null);
     } finally {
-      if (request === loadGeneration) setState(ADMIN_STATE.adminLanguage.loading, false);
+      if (request === loadGeneration) setState(ADMIN_STATE.userPreferences.loading, false);
     }
   }) satisfies CatalogActionHandler,
 
-  saveAdminLanguage: (async (params, setState) => {
+  saveDisplayLanguage: (async (params, setState) => {
     // json-render's `resolveDynamicValue` turns a literal `null` param into `undefined`, so "use
     // platform default" arrives as an absent value; both absent and null mean "clear the preference".
-    const raw = (params as { locale?: string | null } | null | undefined)?.locale;
-    const locale = typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    const raw = (params as { displayLocale?: string | null } | null | undefined)?.displayLocale;
+    const displayLocale = typeof raw === "string" && raw.trim() ? raw.trim() : null;
     const request = ++loadGeneration;
-    const state = await saveAdminLanguageRequest(locale);
+    const state = await saveUserPreferencesRequest({ displayLocale });
     if (request !== loadGeneration) return;
-    setState(ADMIN_STATE.adminLanguage.error, null);
-    setState(ADMIN_STATE.adminLanguage.loaded, {
+    setState(ADMIN_STATE.userPreferences.error, null);
+    setState(ADMIN_STATE.userPreferences.loaded, {
       ...state,
       loadedAt: Date.now(),
-    } satisfies AdminLanguageLoaded);
-    setState(ADMIN_STATE.adminLanguage.loading, false);
+    } satisfies UserPreferencesLoaded);
+    setState(ADMIN_STATE.userPreferences.loading, false);
     refreshAdminLabels();
   }) satisfies CatalogActionHandler,
 
@@ -102,8 +102,8 @@ export const adminLanguageActions = {
   }) satisfies CatalogActionHandler,
 
   savePlatformAdminLanguage: (async (params, setState) => {
-    // See `saveAdminLanguage`: a literal `null` param is dropped by json-render, so absent and null
-    // both mean "clear the fallback".
+    // See `saveDisplayLanguage`: a literal `null` param is dropped by json-render, so absent and
+    // null both mean "clear the fallback".
     const raw = (params as { fallbackLocale?: string | null } | null | undefined)?.fallbackLocale;
     const fallbackLocale = typeof raw === "string" && raw.trim() ? raw.trim() : null;
     const request = ++platformLoadGeneration;

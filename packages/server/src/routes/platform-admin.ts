@@ -6,6 +6,7 @@ import {
   createPlatformAdminRoutes,
   createPlatformAdminService,
   createPostgresAdminLanguageStore,
+  createUserPreferencesRoutes,
   type PlatformAdminService,
   type PlatformAdminServiceDeps,
   type PlatformAdminStore,
@@ -15,13 +16,13 @@ import type { Database } from "../drizzle";
 /**
  * Mounts the platform-controlled admin registry: the platform-only management API under
  * `/api/platform/admin`, the signed-in caller manifest under `/api/admin/manifest`, the caller's
- * own admin-UI language preference under `/api/admin/language` and the platform fallback language
- * under `/api/platform/admin/language`.
+ * own account preferences under `/api/me/preferences` (its display language is the first field)
+ * and the platform fallback language under `/api/platform/admin/admin-language-fallback`.
  *
  * The storage argument is the shared PostgreSQL document storage (`DocumentStorageWithListQueries`
  * structurally satisfies `PlatformAdminStore`), so these definitions live in the same `documents`
  * table, version history and op log as every other managed document family. The admin-UI language
- * tables (`admin_language_packs`, `platform_admin_settings`, `admin_user_preferences`) live in the
+ * tables (`admin_language_packs`, `platform_admin_settings`, `user_preferences`) live in the
  * same database and are reached through `database` (or a pre-built service in tests).
  */
 export function mountPlatformAdminRoutes(
@@ -62,8 +63,8 @@ export function mountPlatformAdminRoutes(
     "/api/admin",
     createAdminManifestRoutes(service, {
       ...(options.platformOrgId ? { platformOrgId: options.platformOrgId } : {}),
-      ...(adminLanguage ? { adminLanguage } : {}),
     }),
   );
+  app.route("/api/me", createUserPreferencesRoutes(adminLanguage ? { adminLanguage } : {}));
   return service;
 }

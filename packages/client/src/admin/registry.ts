@@ -1,5 +1,6 @@
 import { AccountAdminForm } from "./components/account/AccountAdminForm";
-import { AdminLanguageForm } from "./components/account/AdminLanguageForm";
+import { AccountPage } from "./components/account/AccountPage";
+import { DisplayLanguageForm } from "./components/account/DisplayLanguageForm";
 import { AgentCreateComposer } from "./components/agents/AgentCreateComposer";
 import { AgentLauncher } from "./components/agents/AgentLauncher";
 import { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
@@ -43,7 +44,8 @@ import { WorkflowEditorAdmin } from "./components/workflows/WorkflowEditorAdmin"
 import { WorkflowsAdmin } from "./components/workflows/WorkflowsAdmin";
 
 export { AccountAdminForm } from "./components/account/AccountAdminForm";
-export { AdminLanguageForm } from "./components/account/AdminLanguageForm";
+export { AccountPage } from "./components/account/AccountPage";
+export { DisplayLanguageForm } from "./components/account/DisplayLanguageForm";
 export { AgentCreateComposer } from "./components/agents/AgentCreateComposer";
 export { AgentLauncher } from "./components/agents/AgentLauncher";
 export { AgentPolicyForm } from "./components/agents/AgentPolicyForm";
@@ -98,8 +100,9 @@ export const adminComponents = {
   LlmSettingsAdmin,
   IntegrationsOAuthForm,
   LoginBrandingForm,
+  AccountPage,
   AccountAdminForm,
-  AdminLanguageForm,
+  DisplayLanguageForm,
   AccountSecurityForm,
   UsersAdminForm,
   AgentsAdminForm,

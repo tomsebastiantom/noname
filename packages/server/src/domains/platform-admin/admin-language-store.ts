@@ -2,11 +2,11 @@ import { PLATFORM_ADMIN_SETTINGS_ID } from "@noname/contracts";
 import { eq } from "drizzle-orm";
 import type { Database } from "../../drizzle";
 import type { AdminLanguagePackRecord, AdminLanguageStore } from "./admin-language";
-import { adminLanguagePacks, adminUserPreferences, platformAdminSettings } from "./schema";
+import { adminLanguagePacks, platformAdminSettings, userPreferences } from "./schema";
 
 /**
  * PostgreSQL adapter for the admin-UI language tables (`admin_language_packs`,
- * `platform_admin_settings`, `admin_user_preferences`). Packs are platform-global rows; the user
+ * `platform_admin_settings`, `user_preferences`). Packs are platform-global rows; the account
  * preference is keyed by `user_id` alone. No read here touches tenant locale settings or ZITADEL.
  */
 export function createPostgresAdminLanguageStore(db: Database): AdminLanguageStore {
@@ -65,22 +65,22 @@ export function createPostgresAdminLanguageStore(db: Database): AdminLanguageSto
         });
     },
 
-    async getPreference(userId) {
+    async getDisplayLocale(userId) {
       const [row] = await db
         .select()
-        .from(adminUserPreferences)
-        .where(eq(adminUserPreferences.userId, userId))
+        .from(userPreferences)
+        .where(eq(userPreferences.userId, userId))
         .limit(1);
-      return row?.preferredAdminLocale ?? null;
+      return row?.displayLocale ?? null;
     },
 
-    async setPreference({ userId, preferredAdminLocale, at }) {
+    async setDisplayLocale({ userId, displayLocale, at }) {
       await db
-        .insert(adminUserPreferences)
-        .values({ userId, preferredAdminLocale, updatedAt: at })
+        .insert(userPreferences)
+        .values({ userId, displayLocale, updatedAt: at })
         .onConflictDoUpdate({
-          target: adminUserPreferences.userId,
-          set: { preferredAdminLocale, updatedAt: at },
+          target: userPreferences.userId,
+          set: { displayLocale, updatedAt: at },
         });
     },
   };
