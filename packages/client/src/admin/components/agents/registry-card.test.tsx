@@ -28,7 +28,7 @@ const LABELS = {
   slugColumnHeader: "Slug",
   labelColumnHeader: "Name",
   ownerColumnHeader: "Owner",
-  ownerUnknownLabel: "Unknown user",
+  unknownUserLabel: "Unknown user",
   copyUserIdLabel: "Copy user ID",
   folderSelectLabel: "Folder",
 } as unknown as AgentsAdminLabels;

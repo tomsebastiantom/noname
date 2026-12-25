@@ -1,9 +1,4 @@
-import {
-  agentActorLabel,
-  mapAgentTaskStatus,
-  type RunStatus,
-  unresolvedAgentActor,
-} from "@noname/contracts";
+import { agentActorLabel, mapAgentTaskStatus, type RunStatus } from "@noname/contracts";
 import type { AgentTask } from "../../../auth/agents";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -21,11 +16,11 @@ function badgeVariantForRunStatus(
   return "outline";
 }
 
-export function formatReviewer(task: AgentTask): string | null {
+export function formatReviewer(task: AgentTask, unknownUserLabel: string): string | null {
   const record = task.approvedBy ?? task.rejectedBy;
   if (!record) return null;
   const when = new Date(record.at).toLocaleString();
-  const label = agentActorLabel(record.actor ?? unresolvedAgentActor(record.actorId));
+  const label = agentActorLabel(record.actor, unknownUserLabel);
   return `${label} · ${when}`;
 }
 
@@ -67,7 +62,7 @@ export function taskColumns(labels: AgentsAdminLabels): DataTableColumn<AgentTas
       key: "reviewedBy",
       header: labels.reviewedByColumnHeader,
       cell: (row) => {
-        const reviewer = formatReviewer(row);
+        const reviewer = formatReviewer(row, labels.unknownUserLabel);
         return reviewer ? <span className="text-xs text-muted-foreground">{reviewer}</span> : "—";
       },
     },

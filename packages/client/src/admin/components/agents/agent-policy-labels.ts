@@ -5,6 +5,8 @@
  * (props-contract).
  */
 export type AgentPolicyAdminLabels = {
+  /** Neutral copy when an actor has no resolved display name or visible email. */
+  unknownUserLabel: string;
   /** Cursor pager for the kill-switch table. */
   previousLabel: string;
   nextLabel: string;

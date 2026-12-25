@@ -1,5 +1,10 @@
 import { useActions, useStateValue } from "@json-render/react";
-import { AGENT_CATALOGUE, type AgentPolicies, agentDisplayName } from "@noname/contracts";
+import {
+  AGENT_CATALOGUE,
+  type AgentPolicies,
+  agentActorLabel,
+  agentDisplayName,
+} from "@noname/contracts";
 import { useMemo, useState } from "react";
 import { permissionAccessState, useAdminSession } from "../../../auth/admin-access";
 import type { AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
@@ -400,7 +405,14 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
                 header: labels.killSwitchUpdatedColumnHeader,
                 cell: (row: KillSwitchRow) =>
                   row.switch
-                    ? `${row.switch.updatedBy ?? ""} ${new Date(row.switch.updatedAt).toLocaleString()}`
+                    ? [
+                        row.switch.updatedBy
+                          ? agentActorLabel(row.switch.updatedBy, labels.unknownUserLabel)
+                          : "",
+                        new Date(row.switch.updatedAt).toLocaleString(),
+                      ]
+                        .filter(Boolean)
+                        .join(" ")
                     : "",
               },
               {

@@ -191,7 +191,9 @@ function app(
       findByZitadelAgentUserId: vi.fn(async () => null),
     } as never,
     drafts: { rejectForTask: vi.fn(async () => 0) } as never,
-    identity: testIdentityResolver(),
+    identity: testIdentityResolver({
+      "user-reviewer": { displayName: "Reviewer One", email: "reviewer@example.test" },
+    }),
     ...(options.traces ? { traces: options.traces } : {}),
   });
   routes.onError((error, c) => {
@@ -460,6 +462,20 @@ describe("AR-AA1 approval requests API", () => {
       },
     );
     expect(decide.status).toBe(200);
+    const decidedBody = (await decide.json()) as {
+      data: {
+        request: {
+          items: Array<{
+            decidedBy: { userId: string; displayName: string | null; email: string | null } | null;
+          }>;
+        };
+      };
+    };
+    expect(decidedBody.data.request.items[0]?.decidedBy).toEqual({
+      userId: "user-reviewer",
+      displayName: "Reviewer One",
+      email: "reviewer@example.test",
+    });
     expect(storage.decideApprovalRequest).toHaveBeenCalledTimes(1);
   });
 

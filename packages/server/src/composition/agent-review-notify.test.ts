@@ -132,6 +132,21 @@ describe("AR-AA-NOTIFY review-request notification hook", () => {
     }
   });
 
+  it("uses neutral requester copy when the requester is absent from the roster", async () => {
+    const { notify, hook } = harness({
+      roster: [member({ userId: "admin-1", role: "admin" })],
+    });
+
+    await hook(EVENT);
+
+    const adminEmail = notify.mock.calls.find(
+      ([, input]) =>
+        (input as NotifyInput).userId === "admin-1" && (input as NotifyInput).channel === "email",
+    )?.[1] as NotifyInput;
+    expect(adminEmail.variables.requester).toBe("A reviewer");
+    expect(adminEmail.variables.requester).not.toBe(EVENT.requestedBy);
+  });
+
   it("sends nothing when nobody is eligible", async () => {
     const { notify, hook } = harness({
       ownerUserId: "inactive-owner",

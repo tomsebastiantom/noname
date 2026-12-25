@@ -2286,7 +2286,7 @@ export const agentsAdminLabels = {
   slugColumnHeader: "Slug",
   labelColumnHeader: "Name",
   ownerColumnHeader: "Owner",
-  ownerUnknownLabel: "Unknown user",
+  unknownUserLabel: "Unknown user",
   copyUserIdLabel: "Copy user ID",
   statusColumnHeader: "Status",
   typeColumnHeader: "Type",
@@ -2823,6 +2823,7 @@ const agentDraftReviewBaseLabels = {
 
 const agentAuthorityLineLabels = {
   ...agentDraftKindLabels,
+  unknownUserLabel: "Unknown user",
   authorityRunningAsTemplate: "Running as: {actor}",
   authorityCanProposeLabel: "can read + propose drafts",
   authorityReadOnlyLabel: "can read only",
@@ -2980,6 +2981,7 @@ export const agentRunWorkspaceLabels = {
   ...agentDraftReviewBaseLabels,
   ...agentEffectApprovalLabels,
   ...agentRunStatusLabels,
+  unknownUserLabel: "Unknown user",
   title: "Agent run",
   description:
     "What the agent is doing, the effects it is waiting to perform, and the drafts it has proposed.",
@@ -3067,6 +3069,7 @@ export const agentRunWorkspaceLabels = {
 export const agentReviewQueueLabels = {
   ...agentDraftReviewBaseLabels,
   ...agentRunStatusLabels,
+  unknownUserLabel: "Unknown user",
   title: "Review queue",
   description:
     "Open review requests for drafts, filtered by what you can review and apply. Apply needs the draft-kind permission; review alone does not apply.",
@@ -3089,6 +3092,7 @@ export const agentReviewQueueLabels = {
 
 /** F4 G5/G7 policy panel (`AgentPolicyForm`) — all copy carried by the layout spec. */
 export const agentPolicyAdminLabels = {
+  unknownUserLabel: "Unknown user",
   title: "Agent policy",
   description:
     "The per-run action ceiling for each agent type, its stored overrides, and the stop switches. Token, rate, concurrency and model limits live in AI & LLM settings.",

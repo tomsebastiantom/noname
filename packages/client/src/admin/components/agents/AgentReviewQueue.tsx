@@ -99,7 +99,7 @@ export function AgentReviewQueue({ props }: ComponentCtx<AgentReviewQueueLabels>
                 ) : null}
                 <Badge variant="outline">
                   {fillLabelTemplate(props.requestedByTemplate, {
-                    actor: agentActorLabel(review.requestedBy),
+                    actor: agentActorLabel(review.requestedBy, props.unknownUserLabel),
                   })}
                 </Badge>
               </div>

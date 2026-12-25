@@ -1,4 +1,5 @@
 import {
+  type AgentActorDto,
   type AgentPolicies,
   type AgentPolicy,
   agentDisplayName,
@@ -131,7 +132,7 @@ export function agentSwitchRows(
   enabled: boolean;
   reason: string | null;
   updatedAt: string;
-  updatedBy: string | null;
+  updatedBy: AgentActorDto | null;
   switch: AgentKillSwitch;
 }[] {
   const byId = new Map(registry.map((agent) => [agent.id, agent]));

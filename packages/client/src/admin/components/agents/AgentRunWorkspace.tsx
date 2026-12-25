@@ -634,7 +634,7 @@ export function AgentRunWorkspace({ props }: ComponentCtx<AgentRunWorkspaceLabel
                 <p className="text-muted-foreground">
                   {fillLabelTemplate(props.requestReviewRequestedByTemplate, {
                     actor: review.review.requestedBy
-                      ? agentActorLabel(review.review.requestedBy)
+                      ? agentActorLabel(review.review.requestedBy, props.unknownUserLabel)
                       : "",
                     when: review.review.requestedAt
                       ? new Date(review.review.requestedAt).toLocaleString()

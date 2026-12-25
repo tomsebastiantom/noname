@@ -120,6 +120,8 @@ export function applyAuthorityLine(
 }
 
 export type AuthorityLineLabels = AgentDraftKindLabels & {
+  /** Neutral copy when an actor has no resolved display name or visible email. */
+  unknownUserLabel: string;
   authorityRunningAsTemplate: string;
   authorityCanProposeLabel: string;
   authorityReadOnlyLabel: string;
@@ -155,7 +157,7 @@ export function authorityLine(
       : labels.authorityCannotApplyLabel;
   return [
     fillLabelTemplate(labels.authorityRunningAsTemplate, {
-      actor: agentActorLabel(authority.actor),
+      actor: agentActorLabel(authority.actor, labels.unknownUserLabel),
     }),
     runMode,
     applyLine,

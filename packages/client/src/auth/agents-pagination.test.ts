@@ -31,7 +31,7 @@ const SWITCH = {
   agentId: null,
   enabled: true,
   reason: "incident",
-  updatedBy: "user-1",
+  updatedBy: { userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" },
   updatedAt: "2026-12-05T00:00:00.000Z",
 };
 

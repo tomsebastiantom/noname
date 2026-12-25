@@ -1325,7 +1325,7 @@ describe("reviewer queue", () => {
     expect(container.textContent).toContain("No open review requests are waiting for you.");
   });
 
-  it("keeps the raw-id last resort when the requester has neither name nor email", () => {
+  it("uses neutral copy, never the raw id, when the requester has neither name nor email", () => {
     hoisted.state = {
       [ADMIN_STATE.agentReview.reviews]: [
         queueEntry({
@@ -1337,7 +1337,8 @@ describe("reviewer queue", () => {
     };
     render(<AgentReviewQueue props={QUEUE_PROPS as never} emit={() => {}} />);
 
-    expect(container.textContent).toContain("Requested by user-1");
+    expect(container.textContent).toContain("Requested by Unknown user");
+    expect(container.textContent).not.toContain("Requested by user-1");
   });
 
   it("shows the apply block when no draft in the request is applyable", () => {

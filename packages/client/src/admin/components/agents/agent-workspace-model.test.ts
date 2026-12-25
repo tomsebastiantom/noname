@@ -21,6 +21,7 @@ const KIND_LABELS = {
 
 const AUTHORITY_LABELS = {
   ...KIND_LABELS,
+  unknownUserLabel: "Unknown user",
   authorityRunningAsTemplate: "Running as: {actor}",
   authorityCanProposeLabel: "can read + propose drafts",
   authorityReadOnlyLabel: "can read only",
@@ -86,7 +87,7 @@ describe("agent authority line", () => {
     expect(line).not.toContain("generateLayoutDraft");
   });
 
-  it("falls back to the raw id only when the directory did not resolve a name", () => {
+  it("uses neutral copy, never the raw id, when no name or visible email resolves", () => {
     const line = authorityLine(
       {
         ...AUTHORITY,
@@ -100,7 +101,8 @@ describe("agent authority line", () => {
       { ...AUTHORITY, actor: { userId: "user-1", displayName: null, email: null } },
       AUTHORITY_LABELS,
     );
-    expect(unresolved).toContain("Running as: user-1 ·");
+    expect(unresolved).toContain("Running as: Unknown user ·");
+    expect(unresolved).not.toContain("user-1");
   });
 
   it("says read-only when the ceiling holds reads but no proposal", () => {

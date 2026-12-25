@@ -8,6 +8,7 @@ import { ORG_ID_KEY } from "../../../../platform/org";
 import { AGENT_DRAFTS_CURSOR_KIND, agentDraftsFingerprint } from "../../pagination";
 import { registerAgentDraftRoutes } from "./drafts";
 import { registerAgentKillSwitchRoutes } from "./kill-switches";
+import { testIdentityResolver } from "./test-helpers";
 
 /**
  * The F1/F2 HTTP surfaces.
@@ -92,6 +93,9 @@ function app(withDrafts = true, withSwitches = false, taskStorage?: Record<strin
     PERMISSIONS.AGENT_MANAGE,
   ];
   const routes = new Hono();
+  const identity = testIdentityResolver({
+    "user-1": { displayName: "Self User", email: "self@example.test" },
+  });
   routes.use("*", async (c, next) => {
     c.set(ORG_ID_KEY, "org-1");
     await next();
@@ -138,6 +142,7 @@ function app(withDrafts = true, withSwitches = false, taskStorage?: Record<strin
       registryStorage: REGISTRY as never,
       ...(taskStorage ? { taskStorage: taskStorage as never } : {}),
       cursorCodec: TEST_CODEC,
+      identity,
     });
   }
   if (withSwitches) {
@@ -145,6 +150,7 @@ function app(withDrafts = true, withSwitches = false, taskStorage?: Record<strin
       service: killSwitchService as never,
       registryStorage: REGISTRY as never,
       cursorCodec: TEST_CODEC,
+      identity,
     });
   }
   routes.onError((error, c) => {
@@ -184,6 +190,33 @@ describe("draft routes", () => {
     expect(response.status).toBe(200);
     expect(agentDraftDtoSchema.safeParse(payload).success).toBe(true);
     expect((payload as { diff: { entries: unknown[] } }).diff.entries).toHaveLength(1);
+  });
+
+  it("projects draft audit actors to display fields and drops the raw audit id fields", async () => {
+    const { routes, draftService } = app();
+    draftService.review.mockResolvedValueOnce({
+      ...draft(),
+      createdBy: {
+        actorType: "human",
+        actorId: "user-1",
+        onBehalfOf: "user-2",
+        at: new Date("2026-12-05T00:00:00Z"),
+      },
+    });
+    const response = await routes.request("/drafts/draft-1");
+    expect(response.status).toBe(200);
+    const payload = (await data(response)) as {
+      createdBy: {
+        actorType: string;
+        actor: { userId: string; displayName: string | null; email: string | null };
+      };
+    };
+    expect(payload.createdBy).toMatchObject({
+      actorType: "human",
+      actor: { userId: "user-1", displayName: "Self User", email: "self@example.test" },
+    });
+    expect(JSON.stringify(payload.createdBy)).not.toContain("actorId");
+    expect(JSON.stringify(payload.createdBy)).not.toContain("user-2");
   });
 
   it("resolves an open review request when the final draft is applied", async () => {
@@ -395,6 +428,14 @@ describe("kill-switch routes", () => {
       enabled: true,
       reason: "incident",
       actorId: "user-1",
+    });
+    const body = (await response.json()) as {
+      data: { updatedBy: { userId: string; displayName: string | null; email: string | null } };
+    };
+    expect(body.data.updatedBy).toEqual({
+      userId: "user-1",
+      displayName: "Self User",
+      email: "self@example.test",
     });
   });
 

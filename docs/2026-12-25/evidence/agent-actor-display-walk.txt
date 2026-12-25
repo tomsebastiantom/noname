@@ -1,5 +1,8 @@
 D-036 actor display — live walk (2026-12-25)
 
+Note: this walk predates the strict actor pass (legacy audit fields removed, neutral label copy).
+The current combined checklist is docs/2026-12-25/LIVE-VERIFY-AGENT-ACTORS.md.
+
 Surface: DSH sidebar browser (existing admin session)
 URLs:
   http://yogastore.localhost:5173/admin/settings/agents

@@ -1,5 +1,6 @@
-import { AGENT_REVIEW_REQUESTED_TRIGGER } from "@noname/contracts";
+import { AGENT_REVIEW_REQUESTED_TRIGGER, agentActorLabel } from "@noname/contracts";
 import {
+  AGENT_REVIEW_UNKNOWN_REQUESTER,
   type AgentReviewRequestedHook,
   agentReviewNotifyVariables,
 } from "../domains/agent/review-notify";
@@ -82,8 +83,14 @@ export function createAgentReviewRequestedHook(
     const recipients = selectAgentReviewRecipients(roster, ownerUserId, event.requestedBy);
     if (recipients.length === 0) return;
     const requester = roster.find((user) => user.userId === event.requestedBy);
-    const requesterLabel =
-      requester?.displayName.trim() || requester?.email.trim() || event.requestedBy;
+    const requesterLabel = agentActorLabel(
+      {
+        userId: event.requestedBy,
+        displayName: requester?.displayName ?? null,
+        email: requester?.email ?? null,
+      },
+      AGENT_REVIEW_UNKNOWN_REQUESTER,
+    );
 
     for (const recipient of recipients) {
       const variables = agentReviewNotifyVariables({

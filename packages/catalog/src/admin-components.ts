@@ -126,6 +126,7 @@ const agentDraftReviewLabelProps = {
 
 const agentAuthorityLineLabelProps = {
   ...agentDraftKindLabelProps,
+  unknownUserLabel: z.string(),
   authorityRunningAsTemplate: z.string(),
   authorityCanProposeLabel: z.string(),
   authorityReadOnlyLabel: z.string(),
@@ -1164,6 +1165,7 @@ export const adminComponentSchemas = {
   AgentsAdminForm: {
     props: z.object({
       ...panelLabels,
+      unknownUserLabel: z.string(),
       loadingLabel: z.string(),
       previousLabel: z.string(),
       nextLabel: z.string(),
@@ -1298,6 +1300,7 @@ export const adminComponentSchemas = {
       ...agentDraftReviewLabelProps,
       ...agentEffectApprovalLabelProps,
       ...agentRunStatusLabelProps,
+      unknownUserLabel: z.string(),
       loadingLabel: z.string(),
       errorLabel: z.string(),
       refreshLabel: z.string(),
@@ -1381,6 +1384,7 @@ export const adminComponentSchemas = {
       ...panelLabels,
       ...agentDraftReviewLabelProps,
       ...agentRunStatusLabelProps,
+      unknownUserLabel: z.string(),
       loadingLabel: z.string(),
       errorLabel: z.string(),
       retryLabel: z.string(),
@@ -1403,6 +1407,7 @@ export const adminComponentSchemas = {
   AgentPolicyForm: {
     props: z.object({
       ...panelLabels,
+      unknownUserLabel: z.string(),
       previousLabel: z.string(),
       nextLabel: z.string(),
       loadingLabel: z.string(),

@@ -37,6 +37,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
       draftService: deps.drafts,
       registryStorage: deps.registryStorage,
       taskStorage: deps.taskStorage,
+      identity: deps.identity,
       ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     });
     registerAgentReviewRoutes(routes, {
@@ -65,6 +66,7 @@ export function createAgentRoutes(deps: AgentRouteDeps) {
     registerAgentKillSwitchRoutes(routes, {
       service: deps.killSwitches,
       registryStorage: deps.registryStorage,
+      identity: deps.identity,
       ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     });
   }

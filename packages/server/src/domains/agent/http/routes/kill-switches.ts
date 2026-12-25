@@ -4,9 +4,11 @@ import {
   agentKillSwitchListQuerySchema,
   agentKillSwitchScopeSchema,
   agentRouteTable,
+  unresolvedAgentActor,
 } from "@noname/contracts";
 import type { Hono } from "hono";
 import { z } from "zod";
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import { NotFoundError, ValidationError } from "../../../../kernel/errors/domain-error";
 import {
   type CursorCodec,
@@ -19,6 +21,7 @@ import { ok } from "../../../../kernel/http/respond";
 import { getOrgId } from "../../../../platform/org";
 import { parseBody } from "../../../../platform/parse-body";
 import { requireHumanPermission } from "../../../auth/http/middleware";
+import { resolveAgentActor, resolveAgentActors } from "../../actor-identity";
 import type { AgentRegistryStorage } from "../../adapters/registry-postgres";
 import type { AgentKillSwitchService } from "../../kill-switch/service";
 import {
@@ -50,6 +53,8 @@ export function registerAgentKillSwitchRoutes(
     registryStorage: AgentRegistryStorage;
     /** Shared opaque cursor codec; absent resolves the env-configured codec lazily. */
     cursorCodec?: CursorCodec;
+    /** Resolves human audit actors to display fields on every switch payload. */
+    identity: UserIdentityResolver;
   },
 ): void {
   routes.get("/kill-switches", async (c) => {
@@ -83,11 +88,26 @@ export function registerAgentKillSwitchRoutes(
           request.position === null ? null : assertAgentKillSwitchCursorPosition(request.position),
       };
     }
+    const page = await deps.service.list(getOrgId(c), pageRequest);
+    const actors = await resolveAgentActors(
+      deps.identity,
+      getOrgId(c),
+      page.items.map((row) => row.updatedBy).filter((id): id is string => id !== null),
+      { userId: auth.userId, permissions: auth.permissions },
+    );
     return ok(
       c,
       parseWire(
         agentRouteTable.killSwitches.response,
-        await deps.service.list(getOrgId(c), pageRequest),
+        {
+          ...page,
+          items: page.items.map((row) => ({
+            ...row,
+            updatedBy: row.updatedBy
+              ? (actors.get(row.updatedBy) ?? unresolvedAgentActor(row.updatedBy))
+              : null,
+          })),
+        },
         "agent kill switches",
       ),
     );
@@ -112,6 +132,21 @@ export function registerAgentKillSwitchRoutes(
       reason: body.reason ?? null,
       actorId: auth.userId,
     });
-    return ok(c, parseWire(agentKillSwitchDtoSchema, saved, "agent kill switch"));
+    return ok(
+      c,
+      parseWire(
+        agentKillSwitchDtoSchema,
+        {
+          ...saved,
+          updatedBy: saved.updatedBy
+            ? await resolveAgentActor(deps.identity, orgId, saved.updatedBy, {
+                userId: auth.userId,
+                permissions: auth.permissions,
+              })
+            : null,
+        },
+        "agent kill switch",
+      ),
+    );
   });
 }

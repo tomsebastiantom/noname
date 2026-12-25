@@ -31,6 +31,7 @@ import { canPreviewAgentPage, canPublishAgentPage } from "../../page-publish";
 import type { AgentReviewRequestDTO, AgentService, AgentTaskStorage } from "../../ports";
 import type { AgentReviewRequestedHook } from "../../review-notify";
 import { canReviewAgentTask } from "../../task-review-guard";
+import { wireDraft } from "../../wire-drafts";
 import { auditFor, requireDraftAccess } from "./drafts";
 
 /**
@@ -446,9 +447,20 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
     } catch (cause) {
       noteSwallowed("agent.review.resolve", cause);
     }
+    const wiredResults = [];
+    for (const result of results) {
+      wiredResults.push({
+        ...result,
+        draft: result.draft ? await wireDraft(result.draft, orgId, deps.identity, auth) : null,
+      });
+    }
     return ok(
       c,
-      parseWire(agentRunDraftApplyResultDtoSchema, { results }, "agent run draft apply"),
+      parseWire(
+        agentRunDraftApplyResultDtoSchema,
+        { results: wiredResults },
+        "agent run draft apply",
+      ),
     );
   });
 

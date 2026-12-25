@@ -47,6 +47,7 @@ vi.mock("../../../auth/document-scope", async (importOriginal) => {
 });
 
 const LABELS = {
+  unknownUserLabel: "Unknown user",
   title: "Agents",
   description: null,
   loadingLabel: "Loading agents…",

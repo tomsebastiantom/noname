@@ -7,6 +7,7 @@ import {
   agentRouteTable,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import {
   type CursorCodec,
@@ -31,6 +32,7 @@ import {
 } from "../../pagination";
 import type { AgentTaskStorage } from "../../ports";
 import { canReviewAgentDraft, isStoreAgentAdmin } from "../../task-review-guard";
+import { wireDraft, wireDrafts } from "../../wire-drafts";
 
 export type DraftRouteAuth = {
   userId: string;
@@ -79,6 +81,8 @@ export function registerAgentDraftRoutes(
     cursorCodec?: CursorCodec;
     /** AR-AA1: single-draft terminal transitions also resolve an open run review request. */
     taskStorage?: Pick<AgentTaskStorage, "resolveReviewRequestsForRun">;
+    /** Resolves human audit actors to display fields on every draft payload. */
+    identity: UserIdentityResolver;
   },
 ): void {
   const { draftService, registryStorage } = deps;
@@ -154,7 +158,17 @@ export function registerAgentDraftRoutes(
       };
     }
     const page = await draftService.list(orgId, filters, pageRequest);
-    return ok(c, parseWire(agentRouteTable.drafts.response, page, "agent drafts"));
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.drafts.response,
+        {
+          ...page,
+          items: await wireDrafts(page.items, orgId, deps.identity, auth),
+        },
+        "agent drafts",
+      ),
+    );
   });
 
   routes.get("/drafts/:id", async (c) => {
@@ -171,11 +185,12 @@ export function registerAgentDraftRoutes(
       auth.permissions,
     );
     if (!allowed) return c.json({ error: "Forbidden" }, 403);
+    const reviewed = await draftService.review(orgId, draft.id);
     return ok(
       c,
       parseWire(
         agentRouteTable.draft.response,
-        await draftService.review(orgId, draft.id),
+        await wireDraft(reviewed, orgId, deps.identity, auth),
         "draft",
       ),
     );
@@ -196,7 +211,14 @@ export function registerAgentDraftRoutes(
     );
     if (!allowed) return c.json({ error: "Forbidden" }, 403);
     const approved = await draftService.approve(orgId, draft.id, auth, auditFor(auth));
-    return ok(c, parseWire(agentRouteTable.approveDraft.response, approved, "draft"));
+    return ok(
+      c,
+      parseWire(
+        agentRouteTable.approveDraft.response,
+        await wireDraft(approved, orgId, deps.identity, auth),
+        "draft",
+      ),
+    );
   });
 
   routes.post("/drafts/:id/apply", async (c) => {
@@ -236,7 +258,10 @@ export function registerAgentDraftRoutes(
       ...(forceReason ? { forceReason } : {}),
     });
     await resolveReviewIfTerminal(orgId, draft.taskId);
-    return ok(c, parseWire(agentDraftDtoSchema, applied, "draft"));
+    return ok(
+      c,
+      parseWire(agentDraftDtoSchema, await wireDraft(applied, orgId, deps.identity, auth), "draft"),
+    );
   });
 
   routes.post("/drafts/:id/reject", async (c) => {
@@ -257,6 +282,13 @@ export function registerAgentDraftRoutes(
     const reason = typeof body.reason === "string" ? body.reason : undefined;
     const rejected = await draftService.reject(orgId, draft.id, auth, auditFor(auth), reason);
     await resolveReviewIfTerminal(orgId, draft.taskId);
-    return ok(c, parseWire(agentDraftDtoSchema, rejected, "draft"));
+    return ok(
+      c,
+      parseWire(
+        agentDraftDtoSchema,
+        await wireDraft(rejected, orgId, deps.identity, auth),
+        "draft",
+      ),
+    );
   });
 }

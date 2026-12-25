@@ -6,6 +6,7 @@ import type { AgentRunStatusLabels } from "./agent-workspace-model";
 export type AgentRunWorkspaceLabels = AgentDraftReviewLabels &
   EffectApprovalLabels &
   AgentRunStatusLabels & {
+    unknownUserLabel: string;
     title: string;
     description: string | null;
     loadingLabel: string;

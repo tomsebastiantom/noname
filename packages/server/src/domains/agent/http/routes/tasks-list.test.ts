@@ -234,21 +234,21 @@ describe("GET /tasks pagination", () => {
     const body = (await data(response)) as {
       items: Array<{
         createdBy: {
-          actorId: string;
-          actor?: { userId: string; displayName: string | null; email: string | null };
+          actorType: string;
+          actor: { userId: string; displayName: string | null; email: string | null };
         };
         approvedBy: {
-          actorId: string;
-          actor?: { userId: string; displayName: string | null; email: string | null };
+          actorType: string;
+          actor: { userId: string; displayName: string | null; email: string | null };
         };
         rejectedBy: {
-          actorId: string;
-          actor?: { userId: string; displayName: string | null; email: string | null };
+          actorType: string;
+          actor: { userId: string; displayName: string | null; email: string | null };
         };
       }>;
     };
     expect(body.items[0]?.approvedBy).toMatchObject({
-      actorId: "user-reviewer",
+      actorType: "human",
       actor: {
         userId: "user-reviewer",
         displayName: "Ada Reviewer",
@@ -269,8 +269,12 @@ describe("GET /tasks pagination", () => {
         email: "ada@example.test",
       },
     });
-    // Non-human actors are not user-directory lookups and keep no display projection.
-    expect(body.items[1]?.createdBy.actor).toBeUndefined();
+    // Non-human actors are not user-directory lookups; they stay unresolved without an actor id display field.
+    expect(body.items[1]?.createdBy).toMatchObject({
+      actorType: "agent",
+      actor: { userId: "agent-xyz", displayName: null, email: null },
+    });
+    expect(JSON.stringify(body.items[1]?.createdBy)).not.toContain("actorId");
     expect(identity.resolveMany).toHaveBeenCalledTimes(1);
     expect(identity.resolveMany).toHaveBeenCalledWith("org-1", ["user-starter", "user-reviewer"]);
     expect(identity.resolve).not.toHaveBeenCalled();

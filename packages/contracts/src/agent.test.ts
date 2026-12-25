@@ -55,8 +55,7 @@ const TASK = {
   registeredAgentId: "agent-1",
   createdBy: {
     actorType: "human",
-    actorId: "user-1",
-    onBehalfOf: null,
+    actor: { userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" },
     at: "2026-11-30T10:00:00.000Z",
   },
   approvedBy: null,
@@ -122,6 +121,20 @@ describe("agent wire shapes", () => {
       agentTaskDtoSchema.safeParse({
         ...TASK,
         createdBy: { ...TASK.createdBy, actorType: "robot" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects the legacy id-only audit shape; every audit actor must be resolved", () => {
+    expect(
+      agentTaskDtoSchema.safeParse({
+        ...TASK,
+        createdBy: {
+          actorType: "human",
+          actorId: "user-1",
+          onBehalfOf: null,
+          at: "2026-11-30T10:00:00.000Z",
+        },
       }).success,
     ).toBe(false);
   });
@@ -201,14 +214,22 @@ describe("agent wire shapes", () => {
     );
   });
 
-  it("labels an actor by display name, then email, then raw id", () => {
+  it("labels an actor by display name, then email, then neutral copy", () => {
     expect(
-      agentActorLabel({ userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" }),
+      agentActorLabel(
+        { userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" },
+        "Unknown user",
+      ),
     ).toBe("Ada Admin");
     expect(
-      agentActorLabel({ userId: "user-1", displayName: "  ", email: "ada@example.test" }),
+      agentActorLabel(
+        { userId: "user-1", displayName: "  ", email: "ada@example.test" },
+        "Unknown user",
+      ),
     ).toBe("ada@example.test");
-    expect(agentActorLabel({ userId: "user-1", displayName: null, email: null })).toBe("user-1");
+    expect(
+      agentActorLabel({ userId: "user-1", displayName: null, email: null }, "Unknown user"),
+    ).toBe("Unknown user");
     expect(unresolvedAgentActor("user-1")).toEqual({
       userId: "user-1",
       displayName: null,
@@ -325,7 +346,7 @@ describe("agent wire shapes", () => {
       agentId: "agent-1",
       enabled: true,
       reason: "runaway spend",
-      updatedBy: "user-1",
+      updatedBy: { userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" },
       updatedAt: "2026-12-05T00:00:00.000Z",
     };
     expect(agentKillSwitchDtoSchema.safeParse(row).success).toBe(true);

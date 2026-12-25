@@ -2,19 +2,19 @@ import { describe, expect, it } from "vitest";
 import type { AgentTask } from "../../../auth/agents";
 import { formatReviewer } from "./task-columns";
 
+const UNKNOWN = "Unknown user";
+
 describe("run-history reviewer label", () => {
   const when = "2026-12-20T10:00:00.000Z";
 
   it("shows the directory display name, then email, and never the raw reviewer id", () => {
     const record = {
-      actorId: "user-reviewer",
       actorType: "human",
       actor: { userId: "user-reviewer", displayName: "Ada Reviewer", email: "ada@example.test" },
-      onBehalfOf: null,
       at: when,
     };
     const named = { approvedBy: record, rejectedBy: null } as AgentTask;
-    const namedLabel = formatReviewer(named);
+    const namedLabel = formatReviewer(named, UNKNOWN);
     expect(namedLabel).toContain("Ada Reviewer");
     expect(namedLabel).not.toContain("user-reviewer");
 
@@ -25,34 +25,33 @@ describe("run-history reviewer label", () => {
       },
       rejectedBy: null,
     } as AgentTask;
-    expect(formatReviewer(byEmail)).toContain("ada@example.test");
+    expect(formatReviewer(byEmail, UNKNOWN)).toContain("ada@example.test");
   });
 
-  it("falls back to the raw id only when no directory fields were projected", () => {
+  it("uses neutral copy, never the raw id, when no directory fields were projected", () => {
     const unresolved = {
       approvedBy: {
-        actorId: "user-reviewer",
         actorType: "human",
-        onBehalfOf: null,
+        actor: { userId: "user-reviewer", displayName: null, email: null },
         at: when,
       },
       rejectedBy: null,
     } as AgentTask;
-    expect(formatReviewer(unresolved)).toContain("user-reviewer");
+    const label = formatReviewer(unresolved, UNKNOWN);
+    expect(label).toContain(UNKNOWN);
+    expect(label).not.toContain("user-reviewer");
   });
 
   it("formats a rejectedBy reviewer with the same label rule", () => {
     const rejected = {
       approvedBy: null,
       rejectedBy: {
-        actorId: "user-reviewer",
         actorType: "human",
         actor: { userId: "user-reviewer", displayName: null, email: "ada@example.test" },
-        onBehalfOf: null,
         at: when,
       },
     } as AgentTask;
-    expect(formatReviewer(rejected)).toContain("ada@example.test");
-    expect(formatReviewer(rejected)).not.toContain("user-reviewer");
+    expect(formatReviewer(rejected, UNKNOWN)).toContain("ada@example.test");
+    expect(formatReviewer(rejected, UNKNOWN)).not.toContain("user-reviewer");
   });
 });

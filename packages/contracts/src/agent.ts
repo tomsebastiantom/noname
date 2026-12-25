@@ -13,14 +13,17 @@ export const agentActorDtoSchema = z.object({
 });
 export type AgentActorDto = z.infer<typeof agentActorDtoSchema>;
 
-/** A known actor with no resolved directory fields; the label falls back to the stable id. */
+/** A known actor with no resolved directory fields; display code must use neutral fallback copy. */
 export function unresolvedAgentActor(userId: string): AgentActorDto {
   return { userId, displayName: null, email: null };
 }
 
-/** One label rule for every human actor in an agent surface: display name, then email, then the id. */
-export function agentActorLabel(actor: AgentActorDto): string {
-  return actor.displayName?.trim() || actor.email?.trim() || actor.userId;
+/**
+ * One label rule for every actor in an agent surface: display name, then email, then the supplied
+ * neutral copy. The stable `userId` is never a display label.
+ */
+export function agentActorLabel(actor: AgentActorDto, unknownActorLabel: string): string {
+  return actor.displayName?.trim() || actor.email?.trim() || unknownActorLabel;
 }
 
 /**
@@ -32,13 +35,8 @@ export function agentActorLabel(actor: AgentActorDto): string {
 export const agentTaskAuditDtoSchema = z.object({
   // The same closed vocabulary as `ActorType` in `@noname/auth`, declared here because contracts must not import server identity.
   actorType: z.enum(["human", "agent", "service"]),
-  actorId: z.string(),
-  /**
-   * Resolved identity for a human actor, present when the route enriches the task for display. Optional
-   * because draft DTOs and older producers carry the audit fact (`actorId`) without a directory lookup.
-   */
-  actor: agentActorDtoSchema.nullable().optional(),
-  onBehalfOf: z.string().nullable(),
+  /** The acting principal: stable id plus resolved display fields (null when the directory/mode has none). */
+  actor: agentActorDtoSchema,
   at: z.string(),
 });
 
@@ -443,7 +441,7 @@ export const agentKillSwitchDtoSchema = z.object({
   agentId: z.string().nullable(),
   enabled: z.boolean(),
   reason: z.string().nullable(),
-  updatedBy: z.string().nullable(),
+  updatedBy: agentActorDtoSchema.nullable(),
   updatedAt: z.string(),
 });
 
@@ -532,7 +530,7 @@ export const agentApprovalItemDtoSchema = z.object({
   /** Projected per viewer from the review gate and any declared effect permission. */
   canDecide: z.boolean(),
   reason: z.string().nullable(),
-  decidedBy: z.string().nullable(),
+  decidedBy: agentActorDtoSchema.nullable(),
   decidedAt: z.string().nullable(),
 });
 export type AgentApprovalItemDto = z.infer<typeof agentApprovalItemDtoSchema>;

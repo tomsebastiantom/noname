@@ -30,6 +30,9 @@ export interface AgentReviewNotifyVariablesInput {
   requester: string;
 }
 
+/** Neutral copy for the requester variable when the roster has no display name or email. */
+export const AGENT_REVIEW_UNKNOWN_REQUESTER = "A reviewer";
+
 /**
  * The template variable set, in one place so the hook and the seeded email/in-app copy use the
  * same names. `prompt` mirrors `runTitle` for templates that name the run prompt.
@@ -43,7 +46,7 @@ export function agentReviewNotifyVariables(
   ].sort();
   return {
     name: input.recipientName.trim() || "there",
-    requester: input.requester.trim() || input.event.requestedBy,
+    requester: input.requester.trim() || AGENT_REVIEW_UNKNOWN_REQUESTER,
     runTitle,
     prompt: runTitle,
     draftCount: String(input.event.drafts.length),

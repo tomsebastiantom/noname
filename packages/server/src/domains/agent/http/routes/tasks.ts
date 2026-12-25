@@ -13,7 +13,6 @@ import {
   agentTaskListQuerySchema,
   agentTaskRejectionDtoSchema,
   llmRunInputSchema,
-  unresolvedAgentActor,
 } from "@noname/contracts";
 import type { Context, Hono } from "hono";
 import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
@@ -33,7 +32,7 @@ import { recordAgentApprovalDecision } from "../../../../kernel/runtime/metrics"
 import { getOrgId } from "../../../../platform/org";
 import { noteSwallowed } from "../../../../platform/swallowed";
 import { requireActorPermission, requireAuthenticatedActor } from "../../../auth/http/middleware";
-import { type AgentActorViewer, resolveAgentActors } from "../../actor-identity";
+import type { AgentActorViewer } from "../../actor-identity";
 import { emitApprovalDecisionSpans } from "../../approval-park";
 import {
   canDecideApprovalItem,
@@ -49,13 +48,7 @@ import {
   agentTasksFingerprint,
   assertAgentListCursorPosition,
 } from "../../pagination";
-import type {
-  AgentTaskDTO,
-  AgentTaskFilters,
-  AgentTaskStorage,
-  AgentTaskType,
-  TaskAuditRecord,
-} from "../../ports";
+import type { AgentTaskDTO, AgentTaskFilters, AgentTaskStorage, AgentTaskType } from "../../ports";
 import { boundPrompt } from "../../prompt-bounds";
 import { enqueueAgentTask } from "../../queue";
 import { revertAgentTaskLayoutPatches } from "../../revert-layout-patch";
@@ -65,6 +58,7 @@ import {
   isRegisteredAgentOwner,
   isStoreAgentAdmin,
 } from "../../task-review-guard";
+import { resolveAuditActors, wireApprovalRequests, wireAudit } from "../../wire-actors";
 import type { AgentRouteDeps } from "./deps";
 
 /**
@@ -78,22 +72,8 @@ async function wireTasks(
   identity: UserIdentityResolver,
   viewer: AgentActorViewer,
 ): Promise<Record<string, unknown>[]> {
-  const auditIds = tasks.flatMap((task) =>
-    [task.createdBy, task.approvedBy, task.rejectedBy]
-      .filter(
-        (record): record is TaskAuditRecord => record !== null && record.actorType === "human",
-      )
-      .map((record) => record.actorId),
-  );
-  const actors = await resolveAgentActors(identity, orgId, auditIds, viewer);
-  const wireAudit = (record: TaskAuditRecord | null): unknown => {
-    if (!record) return null;
-    if (record.actorType !== "human") return record;
-    return {
-      ...record,
-      actor: actors.get(record.actorId) ?? unresolvedAgentActor(record.actorId),
-    };
-  };
+  const records = tasks.flatMap((task) => [task.createdBy, task.approvedBy, task.rejectedBy]);
+  const actors = await resolveAuditActors(identity, orgId, records, viewer);
   return tasks.map((task) => {
     // Tenant-facing projection: a platform-funded run's routing credential never leaves the server.
     const wired =
@@ -102,9 +82,9 @@ async function wireTasks(
         : task;
     return {
       ...wired,
-      createdBy: wireAudit(wired.createdBy),
-      approvedBy: wireAudit(wired.approvedBy),
-      rejectedBy: wireAudit(wired.rejectedBy),
+      createdBy: wireAudit(wired.createdBy, actors),
+      approvedBy: wireAudit(wired.approvedBy, actors),
+      rejectedBy: wireAudit(wired.rejectedBy, actors),
     };
   });
 }
@@ -599,9 +579,13 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
         ).dto,
       );
     }
+    const wired = await wireApprovalRequests(projected, orgId, deps.identity, {
+      userId: auth.userId,
+      permissions: auth.permissions,
+    });
     return ok(
       c,
-      parseWire(agentApprovalRequestListDtoSchema, { requests: projected }, "approval requests"),
+      parseWire(agentApprovalRequestListDtoSchema, { requests: wired }, "approval requests"),
     );
   });
 
@@ -725,11 +709,15 @@ export function registerAgentTaskRoutes(routes: Hono, deps: AgentRouteDeps): voi
       viewer: { userId: auth.userId, permissions: auth.permissions },
       request: result.request,
     });
+    const [wired] = await wireApprovalRequests([projected.dto], orgId, deps.identity, {
+      userId: auth.userId,
+      permissions: auth.permissions,
+    });
     return ok(
       c,
       parseWire(
         agentApprovalDecisionResultSchema,
-        { request: projected.dto, resumed: result.resumed },
+        { request: wired, resumed: result.resumed },
         "approval decision",
       ),
     );
