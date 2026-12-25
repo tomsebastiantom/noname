@@ -19,7 +19,7 @@ export async function loadCollectionTeamBindings(
     deps.teams.listCollections(orgId),
     deps.teams.listTeams(orgId),
   ]);
-  const teamSlugs = new Set(teams.map((row) => row.slug));
+  const teamSlugs = new Map(teams.map((row) => [scopedId(orgId, row.slug), row.slug]));
   const bindingMap = new Map<string, CollectionTeamBinding>();
 
   const allTuples = await mapWithConcurrency(collections, 10, (collection) =>
@@ -33,13 +33,15 @@ export async function loadCollectionTeamBindings(
     if (!collection) continue;
     const tuples = allTuples[i] ?? [];
     for (const tuple of tuples) {
-      if (tuple.subject.type !== "Team" || !teamSlugs.has(tuple.subject.id)) continue;
-      const key = `${collection.slug}\0${tuple.subject.id}`;
+      if (tuple.subject.type !== "Team") continue;
+      const team = teamSlugs.get(tuple.subject.id);
+      if (!team) continue;
+      const key = `${collection.slug}\0${team}`;
       let binding = bindingMap.get(key);
       if (!binding) {
         binding = {
           collection: collection.slug,
-          team: tuple.subject.id,
+          team,
           editors: false,
           publishers: false,
         };
@@ -150,7 +152,7 @@ export function createBindingOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
         namespace: "Collection",
         objectId: scopedId(orgId, collectionSlug),
         relation: "editors",
-        subject: { type: "Team", id: teamSlug, relation: "editors" },
+        subject: { type: "Team", id: scopedId(orgId, teamSlug), relation: "editors" },
       });
     },
 
@@ -167,7 +169,7 @@ export function createBindingOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
         namespace: "Collection",
         objectId: scopedId(orgId, collectionSlug),
         relation: "publishers",
-        subject: { type: "Team", id: teamSlug, relation: "publishers" },
+        subject: { type: "Team", id: scopedId(orgId, teamSlug), relation: "publishers" },
       });
     },
 
@@ -184,7 +186,7 @@ export function createBindingOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
         namespace: "Collection",
         objectId: scopedId(orgId, collectionSlug),
         relation: "editors",
-        subject: { type: "Team", id: teamSlug, relation: "editors" },
+        subject: { type: "Team", id: scopedId(orgId, teamSlug), relation: "editors" },
       });
     },
 
@@ -201,7 +203,7 @@ export function createBindingOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
         namespace: "Collection",
         objectId: scopedId(orgId, collectionSlug),
         relation: "publishers",
-        subject: { type: "Team", id: teamSlug, relation: "publishers" },
+        subject: { type: "Team", id: scopedId(orgId, teamSlug), relation: "publishers" },
       });
     },
   };

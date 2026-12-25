@@ -220,6 +220,7 @@ export async function seedDemoTeamAndScope(options: {
 
   if (marketingSub) {
     await seedMarketingScopeDemo({
+      orgId: options.orgId,
       storeSlug: options.storeSlug,
       editorSub: marketingSub,
       publisherSub: publisherSub ?? undefined,

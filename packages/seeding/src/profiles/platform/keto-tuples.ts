@@ -76,42 +76,51 @@ export async function linkDocumentToStoreEditors(
   });
 }
 
-export async function grantTeamEditor(team: string, userSub: string): Promise<void> {
+export async function grantTeamEditor(orgId: string, team: string, userSub: string): Promise<void> {
   await ketoPut({
     namespace: "Team",
-    object: team,
+    object: `${orgId}:${team}`,
     relation: "editors",
     subject_id: `User:${userSub}`,
   });
 }
 
-export async function bindCollectionTeamEditors(collection: string, team: string): Promise<void> {
+export async function bindCollectionTeamEditors(
+  orgId: string,
+  collection: string,
+  team: string,
+): Promise<void> {
   await ketoPut({
     namespace: "Collection",
-    object: collection,
+    object: `${orgId}:${collection}`,
     relation: "editors",
-    subject_set: { namespace: "Team", object: team, relation: "editors" },
+    subject_set: { namespace: "Team", object: `${orgId}:${team}`, relation: "editors" },
   });
 }
 
-export async function grantTeamPublisher(team: string, userSub: string): Promise<void> {
+export async function grantTeamPublisher(
+  orgId: string,
+  team: string,
+  userSub: string,
+): Promise<void> {
   await ketoPut({
     namespace: "Team",
-    object: team,
+    object: `${orgId}:${team}`,
     relation: "publishers",
     subject_id: `User:${userSub}`,
   });
 }
 
 export async function bindCollectionTeamPublishers(
+  orgId: string,
   collection: string,
   team: string,
 ): Promise<void> {
   await ketoPut({
     namespace: "Collection",
-    object: collection,
+    object: `${orgId}:${collection}`,
     relation: "publishers",
-    subject_set: { namespace: "Team", object: team, relation: "publishers" },
+    subject_set: { namespace: "Team", object: `${orgId}:${team}`, relation: "publishers" },
   });
 }
 
@@ -215,6 +224,7 @@ export async function seedOrgEditorAccess(options: {
 }
 
 export async function seedMarketingScopeDemo(options: {
+  orgId: string;
   orgHeaders: () => Promise<Record<string, string>>;
   storeSlug: string;
   marketingCollection?: string;
@@ -309,14 +319,14 @@ export async function seedMarketingScopeDemo(options: {
     throw new Error(`Folder layout failed: ${putRes.status} ${await putRes.text()}`);
   }
 
-  await bindCollectionTeamEditors(collection, team);
-  await bindCollectionTeamPublishers(collection, team);
-  await grantTeamEditor(team, options.editorSub);
+  await bindCollectionTeamEditors(options.orgId, collection, team);
+  await bindCollectionTeamPublishers(options.orgId, collection, team);
+  await grantTeamEditor(options.orgId, team, options.editorSub);
   console.log(`Scope demo: Collection:${collection}#editors@Team:${team}#editors`);
   console.log(`Scope demo: Collection:${collection}#publishers@Team:${team}#publishers`);
   console.log(`Scope demo: Team:${team}#editors@User:${options.editorSub}`);
   if (options.publisherSub) {
-    await grantTeamPublisher(team, options.publisherSub);
+    await grantTeamPublisher(options.orgId, team, options.publisherSub);
     console.log(`Scope demo: Team:${team}#publishers@User:${options.publisherSub}`);
   }
   console.log(`Scope demo: layout ${layout.id} in folder "${collection}"`);

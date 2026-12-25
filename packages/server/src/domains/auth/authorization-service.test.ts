@@ -206,7 +206,7 @@ describe("createAuthorizationService", () => {
         namespace: "Collection" as const,
         objectId: "org-1:marketing",
         relation: "editors",
-        subject: { type: "Team" as const, id: "marketing-team", relation: "editors" },
+        subject: { type: "Team" as const, id: "org-1:marketing-team", relation: "editors" },
       },
     ]);
     const db = mockDbMutate([{ slug: "marketing", label: "Marketing" }]);
@@ -240,7 +240,24 @@ describe("createAuthorizationService", () => {
       namespace: "Collection",
       objectId: "org-1:marketing",
       relation: "editors",
-      subject: { type: "Team", id: "marketing-team", relation: "editors" },
+      subject: { type: "Team", id: "org-1:marketing-team", relation: "editors" },
+    });
+  });
+
+  it("binds a collection to a team with org-scoped tuple ids", async () => {
+    const grant = vi.fn();
+    const scope = createAuthorizationService({
+      ...baseScopeDeps({
+        db: mockDbMutate([{ slug: "marketing", label: "Marketing" }]),
+        tupleWriter: { grant, revoke: vi.fn() },
+      }),
+    });
+    await scope.bindCollectionTeamEditors("org-1", "marketing", "marketing-team");
+    expect(grant).toHaveBeenCalledWith({
+      namespace: "Collection",
+      objectId: "org-1:marketing",
+      relation: "editors",
+      subject: { type: "Team", id: "org-1:marketing-team", relation: "editors" },
     });
   });
 
@@ -252,13 +269,13 @@ describe("createAuthorizationService", () => {
             namespace: "Collection" as const,
             objectId: "org-1:marketing",
             relation: "editors",
-            subject: { type: "Team" as const, id: "marketing-team", relation: "editors" },
+            subject: { type: "Team" as const, id: "org-1:marketing-team", relation: "editors" },
           },
           {
             namespace: "Collection" as const,
             objectId: "org-1:marketing",
             relation: "publishers",
-            subject: { type: "Team" as const, id: "marketing-team", relation: "publishers" },
+            subject: { type: "Team" as const, id: "org-1:marketing-team", relation: "publishers" },
           },
         ];
       }
@@ -312,6 +329,8 @@ describe("createAuthorizationService", () => {
       { userId: "user-1", editors: true, publishers: false },
       { userId: "user-2", editors: false, publishers: true },
     ]);
+    expect(listDirectUserEditors).toHaveBeenCalledWith("Team", "org-1:marketing-team");
+    expect(listDirectUserPublishers).toHaveBeenCalledWith("Team", "org-1:marketing-team");
   });
 
   it("grants direct document editor tuple", async () => {
@@ -440,7 +459,11 @@ describe("createAuthorizationService", () => {
               namespace: "Collection" as const,
               objectId: "org-1:alpha",
               relation: "editors",
-              subject: { type: "Team" as const, id: team, relation: "editors" },
+              subject: {
+                type: "Team" as const,
+                id: `org-1:${team}`,
+                relation: "editors",
+              },
             }))
           : [],
       );
@@ -483,7 +506,7 @@ describe("createAuthorizationService", () => {
         { id: "col-a", slug: "alpha-col", label: "Alpha collection", parentId: null },
       );
       const listDirectUserEditors = vi.fn(async (_namespace: string, objectId: string) =>
-        objectId === "alpha" || objectId === "beta"
+        objectId === "org-1:alpha" || objectId === "org-1:beta"
           ? [{ type: "User" as const, id: "user-1" }]
           : [],
       );
@@ -500,7 +523,11 @@ describe("createAuthorizationService", () => {
                 namespace: "Collection" as const,
                 objectId: filter.objectId!,
                 relation: "editors",
-                subject: { type: "Team" as const, id: owner, relation: "editors" },
+                subject: {
+                  type: "Team" as const,
+                  id: `org-1:${owner}`,
+                  relation: "editors",
+                },
               },
             ]
           : [];

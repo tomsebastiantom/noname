@@ -24,9 +24,10 @@ export async function loadTeamMembers(
 ): Promise<TeamMemberEntry[]> {
   const teamSlug = slugOrThrow(team, "team");
   await ensureTeamExists(deps.teams, orgId, teamSlug);
+  const teamId = scopedId(orgId, teamSlug);
   const [editorUsers, publisherUsers] = await Promise.all([
-    deps.tupleReader.listDirectUserEditors("Team", teamSlug),
-    deps.tupleReader.listDirectUserPublishers("Team", teamSlug),
+    deps.tupleReader.listDirectUserEditors("Team", teamId),
+    deps.tupleReader.listDirectUserPublishers("Team", teamId),
   ]);
   const memberMap = new Map<string, TeamMemberEntry>();
   for (const user of editorUsers) {
