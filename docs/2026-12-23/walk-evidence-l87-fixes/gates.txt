@@ -1,0 +1,45 @@
+Gates and verification commands for D-027–D-030 + F5 (HEAD e0a0794c, 2026-12-24)
+
+Static:
+- `pnpm check` (biome): Checked 2945 files, no fixes applied (after the D-029 hardening).
+- `pnpm -r typecheck`: exit 0, all packages Done (first code batch); after the D-029 hardening
+  `pnpm --filter @noname/server typecheck` exit 0.
+- `pnpm check:contracts`: routes 436, responders 413, validated 342, unvalidated responders 71; wire 0.
+- `pnpm check:surface`: surface ok (1768 files scanned).
+
+Focused tests (all passed):
+- content-write / D-027: `packages/server/src/domains/documents/services/content.service.test.ts` (10 tests:
+  UUID media/reference accepted, missing UUID rejected cleanly, non-UUID media and reference rejected with
+  storage lookup NOT called).
+- edge / D-028: `packages/workers/src/routes/agent-write-timeout.test.ts` (3 tests) +
+  `packages/workers/src/routes/proxy.test.ts` (74 tests incl. apply/publish 45 s configured, 30 s default,
+  other agent/ordinary POST on 10 s).
+- client / D-028: `packages/client/src/core/actions/agent-workspace.test.ts` (31 tests incl. timed-out apply
+  reconciled from review, non-ambiguous error not reconciled, already-applied retry accepted only when review
+  agrees, timed-out publish reconciled only when the planned layout owns the route, 409 other-layout not
+  success, 403 publish not reconciled).
+- page card / D-030: `packages/client/src/admin/components/agents/agent-surfaces.test.tsx` (32 tests incl.
+  published description for live vs private copy for draft).
+- D-029: `packages/server/src/domains/agent/tool-definitions/generate-content-draft.test.ts` (6 tests incl.
+  unregistered content type refused before generation), `site-builder.test.ts` (21 tests),
+  `localization.test.ts` (16 tests), `agent-system.test.ts` (3 tests), `generate-content-draft.test.ts` fixture
+  page registered + shared scripted-provider cursor, `content-type-drift.test.ts` guard (pageContentType not
+  re-seeded).
+- Seeding/admin panel after adding pageLiveDescription: `content-type-drift.test.ts`,
+  `admin-registry-seed.test.ts` (10 tests), `admin-language-pack-seed.test.ts` — passed.
+
+Broad affected batch after the D-029 hardening (18:24–18:29):
+- `pnpm exec vitest run packages/server/src/domains/agent packages/server/src/domains/ai-generation
+  packages/server/src/domains/documents packages/server/src/domains/agent-eval`:
+  146 passed (6 skipped) / 1192 passed (28 skipped); no failures. Includes agent HTTP routes, page-publish,
+  capability seam, native executor/loop/trace, draft capture, documents routes/services, agent-eval.
+
+Live verification:
+- browser-walk.txt (edge :8787 → API :3300; run c954ac03: both drafts, apply 7.7 s wall with server audits
+  in <1 s, publish 6.2 s wall / audit at ~6 s, Live page card + description after seed:admin-registry,
+  View live, published contentRef, live storefront).
+- api-direct-page-type-run.txt (HMAC admin run d1b842e5 with page type + gpt-4.1-mini: both drafts, apply
+  1067 ms, publish 728 ms, contentRef page:…, contentPublished true, content entry published).
+- api-direct-content-publish-run.txt (run e81bfe69: apply/publish with contentRef page:816d…).
+- no-page-fallback-run.txt (run ad74c811, no page type: readContentInventory(auth_provider), layout only,
+  summary says no registered content type for page content; no content draft, no invented type).

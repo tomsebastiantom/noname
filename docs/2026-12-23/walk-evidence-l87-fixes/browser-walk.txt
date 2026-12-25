@@ -1,0 +1,69 @@
+L87 fix re-walk — browser (DSH sidebar browser → client :5173 → edge :8787 → API :3300)
+Date: 2026-12-24 evening EST. Stack restarted by owner at 18:06 (API child 18:06:36, edge 18:07:12).
+Code on main: bf25d6e0 + e0a0794c (API tsx watcher restarted 18:23:17 with the D-029 hardening).
+
+=== Run 1 (fresh demo, NO page content type; gpt-4o-mini default) ===
+URL: http://yogastore.localhost:5173/admin/agents/create?agentType=site_builder
+prompt: "Build a landing page for Juniper Bakery, a neighborhood bakery."
+address: /juniper-bakery (free)
+run: 83ec2fa0-0331-4cd2-8bf0-65c1f98f2cff (20:35:23–20:36:49), status Succeeded with NO drafts
+steps: generateLayoutDraft (invalid_output, attempts 2, StackBase/Stack props invalid), generateLayoutDraft retry (same)
+page card: "This page is private until you publish it." / "Draft — not public yet"; "This run is not ready to publish as a page yet.";
+Publish disabled. No content draft was invented. This run is a model-output flake (gpt-4o-mini layout props), not
+one of the four findings; the run record was removed during cleanup.
+
+=== Run 2 (tenant-registered `page` content type as walk setup; gpt-4.1-mini) ===
+Walk setup: POST /api/documents/content-types {name:"page", schema:{title:text required localizable,
+summary:longText optional localizable, body:longText optional localizable}} → 201 id c31f4aaa-c29e-4174-ae1c-d9b08457f9b0
+(removed again at cleanup; the built-in Page type is NOT re-seeded — a8df0f02 still stands).
+prompt: "Build a landing page for Juniper Bakery, a neighborhood bakery."
+address: /juniper-bakery
+run: c954ac03-bd09-4422-ba66-a0ec36073016 (20:37:52–20:38:24), status Succeeded
+steps:
+  readContentInventory {"type":"page"} 128ms → {"found":false,"count":0,"enabledLocales":["en-US"]}
+  generateLayoutDraft 14876ms → draft b1f6d159-c50f-41e5-ac8c-8152d3872077, template juniper-bakery-landing, attempts 1
+  generateContentDraft 4703ms → draft 3fe7a9a5-5d13-4d1b-ab44-fd2c00bf7733, contentType "page", locale "en-US", attempts 1
+drafts: both Valid; page card "This page is private until you publish it." / "Draft — not public yet";
+  "What will go live": Content Create a page entry (en-US) / Layout Create layout "juniper-bakery-landing";
+  "Apply the page drafts before publishing."; Preview/Publish enabled after applying.
+
+--- D-028 apply (browser click "Approve all & apply (2)") ---
+Wall time from click to refreshed page: 7738 ms (eval poll 100 ms).
+Alerts after: ["Drafts applied.", "Publishing makes the address public. The route is created after the layout and content go live."]
+Page state after: Content Applied, Layout Applied; no manual Refresh; Publish page enabled; Preview enabled.
+Server audit rows (DB occurred_at, UTC wall clock): agent.draft.approved 01:39:30.019 →
+agent.draft.applied 01:39:30.415 → agent.draft.approved 01:39:30.547 → agent.draft.applied 01:39:30.897 →
+agent.run.drafts.applied 01:39:30.991. No "Upstream unavailable", no 503, no stale card, no retry.
+
+--- D-028 publish + D-030 page card (browser click "Publish page") ---
+Wall time from click to refreshed page: 6175 ms (eval poll 100 ms).
+Alert after: ["The page is live."]
+Server audit: agent.page.published 01:39:47.302 (~6 s after click; under the new 30 s agent-write edge budget).
+Before re-seeding the panel (see D-030 below), the page card showed: Page / Live / Address /juniper-bakery (the old
+private sentence was gone, but the new published description was empty because the seeded admin_agents_run panel
+did not yet carry the new prop).
+After `pnpm seed:admin-registry` (panel admin_agents_run: added missing label props; published revision 4) + page reload:
+  Page
+  This page is published and visible at its address.
+  Live
+  Address /juniper-bakery
+  Language American English (en-US)
+  Content Applied / Layout Applied
+  Preview enabled, Publish page disabled, View live page -> /juniper-bakery
+  "This page is private until you publish it." NOT present.
+Route: 61fb78ec-e798-467c-8411-d6c4a661d606 /juniper-bakery layoutRef juniper-bakery-landing
+  contentRef "page:9be46f66-945c-4258-bb36-b362741fa7cf".
+Content document 9be46f66-945c-4258-bb36-b362741fa7cf: status published; title {"en-US":"Welcome to Juniper Bakery -
+  Your Neighborhood Baking Haven"}; body/summary present.
+Live storefront http://yogastore.localhost:5173/juniper-bakery rendered the page ("Juniper Bakery", "Neighborhood
+Bakery - Fresh, Friendly, Local", About Us, Featured Products, Sourdough Bread, Croissants, Berry Tart, testimonials).
+No "Upstream unavailable"; Publish disabled after live; View live link appeared without manual Refresh.
+
+=== Cleanup (after both runs) ===
+DELETE route 61fb78ec… → 200; PUT layout 9715bde7-94bc-4e49-a87c-25fb62415978/archive → 200;
+DELETE content 9be46f66-945c-4258-bb36-b362741fa7cf → 200; removed run/draft/budget/llm/audit-linked rows for
+c954ac03… and 83ec2fa0…; deleted transient page content type. Final DB: routes ["/"]; content types
+["auth_provider","editor_prefs","notification_email"]; page documents 0; test tasks 0; API list agrees.
+Retained (needed for existing tenants): admin_agents_run seed revision 4 with pageLiveDescription; platform
+OpenRouter provider/credential/models/policy; Live Site Builder agent. Note: the archived test layouts from the
+first walk (9967beb1…, a3bd071e…) and this fix walk remain as archived history; no live route/content references them.

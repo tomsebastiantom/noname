@@ -170,9 +170,13 @@ the seeded editor account for outsider negatives. Record the exact HTTP status a
    different from the signed page draft's planned locale must answer `409` and set no cookie.
 5. **Duplicate publish.** After the browser publish, a second direct
    `POST /api/agents/runs/<runId>/publish-page` must answer `409` and must not create another route.
-6. **Readiness after apply.** `GET /api/agents/runs/<runId>/review` must report
-   `canPublishPage`/`canPreviewPage` true for the permitted reviewer after both drafts are applied, false
-   for a viewer without the publish permissions, and false when the page publisher is not wired. If the
+6. **Readiness after apply.** `GET /api/agents/runs/<runId>/review` must report the two flags under their
+   own rules: `canPublishPage` is true only for a reviewer holding the publish permissions
+   (`layout:publish`, plus `content:publish` when a content draft is present) after every page draft is
+   applied; `canPreviewPage` is true for a reviewer holding the draft permissions (`layout:draft_write` and,
+   with a content draft, `content:draft_write`) after the page layout is applied — publish permission is
+   not part of preview. A caller who is neither a reviewer nor holds a draft permission gets `403` from
+   `/review` rather than a page card. Both flags are false when the page publisher is not wired. If the
    tenant has a second enabled locale, test the tenant-default resolution for a content draft without an
    explicit locale in that combined locale session.
 7. **Planned locale propagates into the run.** `GET /api/agents/tasks/<taskId>` must show the canonical
@@ -313,14 +317,16 @@ the one-action publish path, on a page created by a non-publishing owner.
 **Not exercised / unverified live.** `canPreviewPage`/`canPublishPage` for a reviewer who lacks draft permissions
 (no such account among seeded users that can be an agent reviewer without `agent:manage`; a non-draft outsider
 gets 403 on `/review`); the page-card UI state for a **reviewer without publish permissions** in the browser (API
-flags + publish 403 verified: editor as agent owner → `canPreviewPage:true`, `canPublishPage:false`; a browser
+flags + publish 403 verified: editor as agent owner → `canPreviewPage:true`, `canPublishPage:false`; the browser
 attempt with the editor session was blocked when the edge process `:8787` exited at ~16:09 and the login returned
-HTTP 500; per the owner's instruction the dev stack was not restarted); "page publisher not wired" readiness (a
-composition state not present in the running stack — unit-tested only); the `tenant-default resolution for a
-content draft without an explicit locale in a combined locale session` (no content draft was proposed at all;
-the two-locale preview scope itself is now verified, see D); the existing legacy reserved row edit (no legacy row
-on a fresh DB). Pixel screenshots could not be captured (the DSH window was covered at capture time); all evidence
-is DOM text + API/DB/audit captures.
+HTTP 500; the later fix re-walk verified the admin page card, not a no-publish reviewer's card); "page publisher
+not wired" readiness (a composition state not present in the running stack — unit-tested only); the publisher's
+rejection of a **different explicit content-draft locale** (unit-tested; the happy-path `payload.locale:"en-US"`
+was verified live in the re-walk); the `tenant-default resolution for a content draft without an explicit locale
+in a combined locale session` (the re-walk content draft carried the planned `en-US` explicitly; the two-locale
+preview scope itself is verified, see D); the existing legacy reserved row edit (no legacy row on a fresh DB).
+Pixel screenshots could not be captured (the DSH window was covered at capture time); all evidence is DOM text +
+API/DB/audit captures.
 
 ## Findings (live walk, 2026-12-24)
 
@@ -339,14 +345,61 @@ history; `Live Site Builder` agent kept. `seed:demo` LLM credential absence mean
 platform key; recorded above. The walk's `sync`/publish timing and the `models:refresh` 503 are dev/network
 conditions. No failures on the direct API checks 1–5, 7 (except the content-draft half of 7).
 
+## Fix and re-verification (2026-12-24, later)
+
+All five findings were fixed after the walk and re-verified; evidence in
+[`walk-evidence-l87-fixes/`](walk-evidence-l87-fixes/README.md). Fix commits: `bf25d6e0`
+(D-027–D-030 code) and `e0a0794c` (D-029 hardening); the L89 merge `3fb04b39` sits between them. The fixes are on
+`main` and pushed.
+
+| ID | Status | Fix | Evidence |
+|---|---|---|---|
+| **F1 / D-027** | **FIXED** | `checkDocumentRef` validates the UUID shape before `findDocumentById`: a non-UUID media/reference value throws `ValidationError(field, "referenced document '<id>' is not a valid document id")` and never reaches Postgres; a UUID-shaped missing row still returns `does not exist`. Test fixtures use uuid-shaped ids. | `gates.txt`; `content.service.test.ts` (non-UUID media + reference rejected with the store lookup asserted not called) |
+| **F2 / D-029** | **FIXED** | The built-in Page content type stays **removed** (`a8df0f02`; `content-type-drift.test.ts` guard). The `site_builder` brief no longer primes `page`: it chooses a registered type whose name describes page content, never targets auth/preference/notification types, and proposes layout-only with a reason when none fits. `generateContentDraft` now refuses an unregistered `contentType` before generating (matching `prepareContentWrite`'s `NotFoundError`) instead of proposing a draft that looks Valid and cannot apply. | `no-page-fallback-run.txt` (no page type: layout only + reason, no invented type); `browser-walk.txt` + `api-direct-page-type-run.txt` (tenant-registered `page`: content draft `page`/`en-US`, applied, published, `contentRef:"page:…"`, content entry published); unit tests |
+| **F3 / D-028** | **FIXED** | Edge: `POST /api/agents/runs/:runId/drafts/apply` and `/publish-page` get a bounded agent-write upstream budget — `AGENT_WRITE_UPSTREAM_TIMEOUT_MS`, default **30 s**, 15–60 s (other routes keep the 10 s default; auth flows unchanged). Client: an ambiguous apply/publish failure (5xx/network/origin-timeout) is reconciled from the review / route resolver before reporting; an already-applied retry is success only when the review agrees; a 409 counts as success only when the planned layout owns the address; a non-ambiguous error (e.g. 403) is reported immediately. | `browser-walk.txt` (apply 7.7 s wall / server audits <1 s, both drafts Applied, "Drafts applied.", no manual Refresh; publish 6.2 s wall / audit ~6 s later, "The page is live.", Live card, View live, Publish disabled; no `Upstream unavailable`); worker + client tests |
+| **F4 / D-030** | **FIXED** | `pageLiveDescription` ("This page is published and visible at its address.") added to the catalog schema, label defaults (`admin_agents_run` spec via spread), client labels and the page card; the card renders the live description only when `pageRouteState === "live"`. Existing tenants need `pnpm seed:admin-registry` to publish the new prop. | `browser-walk.txt` (DOM before/after re-seed); `gates.txt`; component test |
+| **F5** | **FIXED (docs)** | Scenario check 6 above now states the two readiness rules precisely: `canPublishPage` = publish permissions + reviewer + all page drafts applied; `canPreviewPage` = draft permissions + layout applied (publish not required); no code change. | this doc |
+
+**Re-walk setup and caveats.**
+
+- **Content type:** the fresh demo still has no `page` content type by design. For the content-draft half the walk
+  temporarily registered a tenant-owned `page` type (`title` required localizable; `summary`/`body` optional
+  localizable) through the admin API, then deleted it at cleanup. The browser re-walk used `gpt-4.1-mini`; the
+  fresh-demo no-page fallback was verified with a direct-API run (`ad74c811…`, `gpt-4.1-mini`): it read
+  `auth_provider` inventory, proposed only the layout draft, and its summary said "there is no registered content
+  type available for page content creation, so I cannot propose a content draft" — no unrelated type was targeted.
+- **Browser run (`c954ac03…`, `/juniper-bakery`):** `readContentInventory(page)` 128 ms → `generateLayoutDraft`
+  14.9 s (`juniper-bakery-landing`, 1 attempt) → `generateContentDraft` 4.7 s (`page`, `en-US`, 1 attempt); both
+  drafts Valid. Apply click → both Applied in 7.7 s wall; server audit rows `agent.draft.approved` 01:39:30.019 →
+  `agent.draft.applied` .415 → approved .547 → applied .897 → `agent.run.drafts.applied` .991. Publish click →
+  `agent.page.published` 01:39:47.302 (~6 s), "The page is live.", Live card, `View live page` →
+  `/juniper-bakery`, Publish disabled; route `contentRef:"page:9be46f66…"`; content entry published; the public
+  storefront rendered the Juniper page. No `Upstream unavailable` and no manual Refresh in either action.
+- **D-030 deployment step:** before `pnpm seed:admin-registry` the Live card had no description at all (the old
+  private sentence was hidden, but the new prop was not in the seeded panel); after the re-seed ("panel
+  admin_agents_run: added missing label props; published revision 4") and reload it showed the published-state
+  sentence. The revision 4 panel is retained.
+- **D-027 live model run:** not exercised end-to-end — the `page` type has only flat text/longText fields, so no
+  media/reference value was generated. The unit tests prove a non-UUID media/reference value fails cleanly without a
+  storage call.
+- **D-028 latency note:** the original first-walk ~10 s server-side gap was **not reproduced** (browser apply's
+  server audits <1 s; publish ~6 s; direct-API apply/publish 0.7–1.1 s). Its root cause remains un-isolated; the fix
+  removes the response loss (30 s budget) and reconciles ambiguous failures on the client.
+- **Model flake seen once:** a `gpt-4o-mini` run (`83ec2fa0…`) proposed no drafts because both layout attempts
+  emitted invalid `StackBase`/`Stack` props; unrelated to D-027–D-030 and removed during cleanup.
+- **Cleanup:** route/layout/content deleted/archived, runs + drafts + budget/LLM rows removed, transient `page` type
+  deleted; final DB: routes `["/"]`, content types `["auth_provider","editor_prefs","notification_email"]`, 0 page
+  documents, 0 test tasks (API list agrees). Archived test layouts remain as history only. `seed:admin-registry`
+  revision 4, platform OpenRouter setup and `Live Site Builder` agent retained.
+
 ## Verdict
 
 The deferred page-flow walk is **executed**: the deterministic address composer, propose-only run, no public route
 before publish, private preview for the creator with outsider/locale refusal (and, in a supplemental two-locale
 check, the preview toolbar locale scope), one-action publish (layout + route, route last), duplicate conflict, and
-cleanup all behaved as designed in the browser/API/audit. Findings: **F1
-(P2, content-draft ref validation DB error)**, **F2 (P2, demo has no page content type — content half not
-walkable)**, **F3 (P2, ~10 s first apply/publish loses its response to the 10 s edge budget and leaves the page
-stale until Refresh)**, **F4 (P3 copy)**, **F5 (P3 scenario wording)**. They are recorded here and in
-`docs/progress/discoveries.md` (D-027–D-029) and `docs/progress/L87.md`; none was fixed in this walk (owner asked
-for the walk + marking).
+cleanup all behaved as designed in the browser/API/audit. Findings: **F1 (P2, content-draft ref validation DB
+error)**, **F2 (P2, demo has no page content type — content half not walkable)**, **F3 (P2, ~10 s first
+apply/publish loses its response to the 10 s edge budget and leaves the page stale until Refresh)**, **F4 (P3
+copy)**, **F5 (P3 scenario wording)**. All five are now **FIXED** (F5 docs-only), re-verified live/unit as recorded
+above and in [`walk-evidence-l87-fixes/`](walk-evidence-l87-fixes/README.md); D-027–D-030 are closed in
+`docs/progress/discoveries.md` and `docs/progress/L87.md`.

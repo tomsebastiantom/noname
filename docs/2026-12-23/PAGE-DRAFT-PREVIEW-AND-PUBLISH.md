@@ -4,9 +4,13 @@
 the L85 merge (`54f2d98f`). The focused integration gates and typechecks are green; full `pnpm test` is
 intentionally skipped at the owner's request; the combined live walk was **executed 2026-12-24** (results,
 findings F1-F5 and unverified items in `docs/2026-12-23/LIVE-WALK-PAGE-FLOW.md`; evidence in
-`docs/2026-12-23/walk-evidence-l87/`). Open findings: D-027 (content-draft non-UUID ref -> raw DB error,
-P2), D-028 (first apply/publish ~10 s vs 10 s edge budget + stale page until Refresh, P2), D-029 (fresh
-demo has no `page` content type, P2), D-030 (Live page copy, P3).
+`docs/2026-12-23/walk-evidence-l87/`). **Findings D-027–D-030 and F5 were fixed afterwards** in `bf25d6e0` +
+`e0a0794c` and re-verified live/unit (above doc's "Fix and re-verification" section; evidence in
+`docs/2026-12-23/walk-evidence-l87-fixes/`). D-029 keeps the built-in Page content type removed (`a8df0f02`):
+`site_builder` now proposes layout-only with a reason when no registered type fits, and uses a tenant-registered
+`page` type when one exists; `generateContentDraft` refuses unregistered types before generating. D-030's
+`pageLiveDescription` needs `pnpm seed:admin-registry` on existing tenants to republish the `admin_agents_run`
+panel (verified: revision 4).
 **Lane:** L87 · **Branch:** merged into `main` (`lane/L87`, `lane/L87-p2`)
 
 ## Context

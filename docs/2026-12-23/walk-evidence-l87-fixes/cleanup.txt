@@ -1,0 +1,27 @@
+Cleanup and final tenant state (2026-12-24 evening EST, after browser re-walk)
+
+Walk artifacts removed:
+- Route 61fb78ec-e798-467c-8411-d6c4a661d606 (/juniper-bakery): DELETE /api/documents/routes/61fb78ec… → 200
+- Layout 9715bde7-94bc-4e49-a87c-25fb62415978 (juniper-bakery-landing): PUT /api/documents/layout/9715bde7…/archive → 200
+- Content entry 9be46f66-945c-4258-bb36-b362741fa7cf: DELETE /api/documents/page/9be46f66… → 200
+- Runs c954ac03-bd09-4422-ba66-a0ec36073016 and 83ec2fa0-0331-4cd2-8bf0-65c1f98f2cff: agent_drafts,
+  agent_review_requests, agent_approval_requests, budget_ledger/reservations/envelopes, llm_usage, document_ops,
+  agent_tasks rows deleted (direct SQL).
+- Transient tenant `page` content type (c31f4aaa-c29e-4174-ae1c-d9b08457f9b0) deleted from document_types; the
+  built-in Page type remains un-seeded (a8df0f02).
+
+Final DB state (demo org 404294781938761764):
+- routes: ["/"] (route 7c20f184-da03-4b21-a126-af11d9230b1f; home)
+- content types: ["auth_provider","editor_prefs","notification_email"] — also confirmed by
+  GET /api/documents/content-types?limit=50 via admin HMAC (no cache staleness; content types are read per request)
+- page content documents: 0
+- test tasks remaining: 0
+- archived layouts retained as history: 9967beb1…, a3bd071e… (first walk), 6c73a490…, 274da859…, 00e65241… (fix API
+  runs), 9715bde7… (fix browser run); none referenced by a route.
+- audit rows/LLM-provider configuration/Live Site Builder agent kept as history/dev setup.
+
+Retained deployment change:
+- `pnpm seed:admin-registry` after the fix: "panel admin_agents_run: added missing label props; published revision 4"
+  (panels updated=1 published=1 unchanged=31; routes unchanged=39). Required on existing tenants for D-030's
+  pageLiveDescription to render; before this, a live page card had no description (the old private sentence was
+  already conditional and hidden, but the new prop was absent).

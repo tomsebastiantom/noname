@@ -15,6 +15,9 @@ ZITADEL_ISSUER = "http://localhost:8080"
 # Login and other auth flows make several sequential ZITADEL calls, and ZITADEL intentionally
 # delays a failed password for up to 10s. Keep this above the generic 10s edge origin budget.
 AUTH_FLOW_UPSTREAM_TIMEOUT_MS = "30000"
+# The first agent apply/publish can outrun the generic 10s origin budget; these two writes get their
+# own bounded budget (15-60s, default 30s) so the browser receives the completed action (D-028).
+AGENT_WRITE_UPSTREAM_TIMEOUT_MS = "30000"
 # ZITADEL_CLIENT_ID / ZITADEL_PROJECT_ID — updated by pnpm init:zitadel
 ZITADEL_CLIENT_ID = "399159788279169070"
 ZITADEL_PLATFORM_PROJECT_ID = "399364357034606658"
@@ -38,6 +41,7 @@ bucket_name = "noname-assets"
 API_ORIGIN = "https://api.noname.dev"
 ZITADEL_ISSUER = "https://auth.noname.dev"
 AUTH_FLOW_UPSTREAM_TIMEOUT_MS = "30000"
+AGENT_WRITE_UPSTREAM_TIMEOUT_MS = "30000"
 
 [[env.production.kv_namespaces]]
 binding = "KV"
