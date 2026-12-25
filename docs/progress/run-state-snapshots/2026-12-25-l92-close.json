@@ -1,0 +1,56 @@
+{
+  "run": "2026-12-24-my-account-preferences",
+  "generation": 1,
+  "state": "complete",
+  "round": 1,
+  "base": "8643a21f",
+  "startedAt": "2026-12-24T23:52:00-05:00",
+  "closedAt": "2026-12-25T03:40:00-05:00",
+  "heartbeatAt": "2026-12-25T03:40:00-05:00",
+  "contract": "docs/AGENT-OPERATING-CONTRACT.md",
+  "rfc": "docs/2026-12-24/RFC-MY-ACCOUNT-AND-USER-PREFERENCES.md",
+  "plan": "docs/2026-12-24/MY-ACCOUNT-LANE-PLAN.md",
+  "walk": "docs/2026-12-24/WALK-MY-ACCOUNT-AND-USER-PREFERENCES.md",
+  "gate": "pnpm verify",
+  "uiGate": "Live tenant/platform browser walk (Playwright-core installed Chrome; DSH sidebar browser unavailable)",
+  "coordinator": {
+    "agent": "lead",
+    "leaseGeneration": 1,
+    "note": "Own run is complete; .dsh/current-run still points to the separate concurrent 2026-12-24-first-admin-invite run and was not modified."
+  },
+  "heavySlots": { "maxScoped": 2, "leases": [] },
+  "lanes": {
+    "L92": {
+      "task": "My account display-language card, platform My account page, generic account-level user_preferences + /api/me/preferences, fallback API rename",
+      "status": "verified",
+      "owner": "lead",
+      "commits": ["cb22631c", "84e2f876", "9c9bc09e"],
+      "docsCommits": ["e4836ad3", "32d40449"],
+      "reviews": "Standards PASS WITH FIXES -> delta PASS; Spec/DDD PASS WITH FIXES -> delta PASS; spec-driven-ui PASS WITH FIXES -> delta PASS; residual pre-existing single-pack stale locale not shown",
+      "gate": "pnpm verify exit 0 (1131 files passed/31 skipped; 8356 tests passed/133 skipped); pnpm -r build 0; pnpm check:surface 0; fresh reset+migrate(28)/98 tables, seeds 31 panels/38 routes, live walk PASS",
+      "walk": "docs/2026-12-24/WALK-MY-ACCOUNT-AND-USER-PREFERENCES.md"
+    }
+  },
+  "queue": [],
+  "pending": [],
+  "reviews": {
+    "standards": "PASS WITH FIXES -> delta PASS on 84e2f876; follow-up stale-locale delta PASS on 9c9bc09e",
+    "spec": "PASS WITH FIXES -> delta PASS on 84e2f876",
+    "ui": "PASS WITH FIXES -> delta PASS on 84e2f876; stale-locale follow-up PASS on 9c9bc09e; residual pre-existing zero-pack/single-pack limitation"
+  },
+  "walks": {
+    "L92": {
+      "file": "docs/2026-12-24/WALK-MY-ACCOUNT-AND-USER-PREFERENCES.md",
+      "outcome": "WALK PASS",
+      "evidence": "tenant admin + editor + platform operator; French/English save/clear; manifest route set; fallback page; screenshots l92-tenant-account.png / l92-platform-account.png"
+    }
+  },
+  "snapshots": ["docs/progress/run-state-snapshots/2026-12-25-l92-close.json"],
+  "scratch": ".dsh/scratch/2026-12-24-my-account-preferences/",
+  "residuals": [
+    "Pre-existing single-pack state hides the selector, so a stale stored tag there is neither shown nor clearable; normal seeded path has base + pilot packs.",
+    "Seed-retirement compatibility helpers intentionally not kept (RFC D6 fresh reset); old pre-production installs require reset, not plain re-seed.",
+    "Shared DB/stack contended with concurrent B1 run; final live verification ran on the clean main stack after fresh reset.",
+    "platform init credential-audit mirror reported 400 invalid assertion; identities/grants reported reused/ready; mirror residual not investigated."
+  ]
+}
