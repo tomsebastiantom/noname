@@ -1459,3 +1459,59 @@ describe("createZitadelProvisioner.ensurePlatformOperator keeps its separate INI
     expect("ensureFirstAdmin" in provisioner).toBe(true);
   });
 });
+
+describe("createZitadelProvisioner.ensureEvalAccount idempotency", () => {
+  beforeEach(() => {
+    process.env.ZITADEL_ISSUER = ISSUER;
+    process.env.ZITADEL_ADMIN_PAT = "test-pat";
+    process.env.ZITADEL_PROJECT_ID = "test-project";
+  });
+
+  afterEach(() => {
+    delete process.env.ZITADEL_ISSUER;
+    delete process.env.ZITADEL_ADMIN_PAT;
+    delete process.env.ZITADEL_PROJECT_ID;
+    vi.unstubAllGlobals();
+  });
+
+  it("reuses an existing machine account reported under `machine` instead of POSTing /users/machine", async () => {
+    // Live shape (2026-12-25, reused legacy org): management v1 users/_search returns the machine row
+    // with a `machine` object; there is no `aggregate` field, so the old filter never matched and a
+    // re-run created a duplicate -> 409.
+    const calls: Array<{ url: string; method: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        calls.push({ url, method });
+        if (url === `${ISSUER}/management/v1/users/_search`) {
+          return jsonResponse({
+            result: [
+              {
+                id: "eval-existing",
+                userName: "eval-runner-org-1",
+                machine: { name: "eval-runner-org-1" },
+              },
+            ],
+          });
+        }
+        if (url === `${ISSUER}/management/v1/users/eval-existing/grants`) {
+          return jsonResponse({});
+        }
+        return jsonResponse({ message: `unexpected ${method} ${url}` }, 500);
+      }),
+    );
+    const provisioner = createZitadelProvisioner({});
+
+    await expect(
+      provisioner.ensureEvalAccount({
+        orgId: "org-1",
+        roleKey: "eval_reader",
+        accountName: "eval-runner-org-1",
+      }),
+    ).resolves.toEqual({ userId: "eval-existing" });
+
+    expect(calls.some((call) => call.url === `${ISSUER}/management/v1/users/machine`)).toBe(false);
+  });
+});

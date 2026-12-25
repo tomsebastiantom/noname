@@ -896,13 +896,17 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
     async ensureEvalAccount({ orgId, roleKey, accountName }) {
       const admin = config();
       const search = await call<{
-        result?: Array<{ id: string; userName: string; aggregate?: unknown }>;
+        result?: Array<{ id: string; userName: string; machine?: unknown }>;
       }>(admin, "POST", "/management/v1/users/_search", orgId, {
         queries: [{ userNameQuery: { userName: accountName, method: "TEXT_QUERY_METHOD_EQUALS" } }],
         limit: 1,
       });
+      // Management v1 serialises the machine account under `machine` (human accounts under `human`);
+      // there is no `aggregate` field in this response (live probe 2026-12-25, reused legacy org). The
+      // old `aggregate` check never matched, so a re-run always POSTed users/machine and got 409
+      // "User already exists" instead of reusing the eval account idempotently.
       let userId = search.result?.find(
-        (user) => user.userName === accountName && user.aggregate,
+        (user) => user.userName === accountName && user.machine,
       )?.id;
 
       if (!userId) {
