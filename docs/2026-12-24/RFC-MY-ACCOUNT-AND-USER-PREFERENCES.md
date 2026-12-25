@@ -1,6 +1,7 @@
 # RFC — My account, display language, and account-level user preferences
 
-**Status:** Proposed — owner direction recorded 2026-12-24; **implementation not started**.
+**Status:** Accepted — implementation at `cb22631c` + `84e2f876`; dual reviews signed off with
+fixes applied; coordinator live verification (reset/seed/browser walk) pending.
 **Date:** 2026-12-24 (America/New_York)
 **Area:** tenant and platform My account, personal display language, account-level preferences,
 admin registry seeds, admin-UI label resolution
