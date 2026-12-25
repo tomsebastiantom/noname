@@ -1,0 +1,96 @@
+﻿== B1 W1-W7 continuation on merged main (B1 + L92) @ 01331151 ==
+Context: isolated B1 stack died at ~03:18; concurrent L92 coordinator reset shared DB to 28 migrations and started main stack. B1 adapted: no DB reset by B1; shared main DB/stack used; seeds below idempotent (run from main worktree).
+
+node.exe : $ tsx scripts/init/platform-accounts.ts
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx scripts/init/platform-accounts.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Platform org: 404317833112059940 (from PLATFORM_ORG_ID)
+Platform project: 404317843664928804 (from ZITADEL_PLATFORM_PROJECT_ID)
+Role platform_operator: exists
+Role eval_operator: exists
+Platform console OIDC app: 405381532547547253 (client 405381532564324469) → oidc-platform.json
+Service account release-operator: 404317849352405028 (reused)
+Key release-operator: zitadel_keys/release-operator-sa.json (exists)
+Grant platform_operator: exists
+Service account eval-runner: 404317850006716452 (reused)
+Key eval-runner: zitadel_keys/eval-runner-sa.json (exists)
+Grant eval_operator: exists
+Service account provisioner: 404317850442924068 (reused)
+Key provisioner: zitadel_keys/provisioner-sa.json (exists)
+Grant platform_operator: exists
+Human platform operator operator@noname.localhost: 404317850761691172 (reused)
+Grant platform_operator: exists
+Platform directory row: noname-platform → 404317833112059940
+Platform settings document: noname-platform (exists)
+
+Platform identities ready.
+credential audit: could not record (service-account token exchange failed: 400 invalid assertion) — run reconciliation
+  PLATFORM_ORG_ID=404317833112059940
+  ZITADEL_PLATFORM_PROJECT_ID=404317843664928804
+  RELEASE_OPERATOR_KEY_PATH=zitadel_keys/release-operator-sa.json
+  EVAL_RUNNER_KEY_PATH=zitadel_keys/eval-runner-sa.json
+  PROVISIONER_KEY_PATH=zitadel_keys/provisioner-sa.json
+
+Human platform operator (console: /admin/platform):
+  email:  operator@noname.localhost
+  host:   http://noname-platform.localhost:5173/admin/platform
+  password: PLATFORM_OPERATOR_PASSWORD from the environment
+node.exe : $ tsx packages/seeding/src/cli.ts platform
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx packages/...cli.ts platform:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Previous platform run platform-2026-12-25T08:29:51.634Z succeeded (platform, demo-locale, demo-directory, demo-verify, llm).
+Resuming: skipping platform, demo-locale, demo-directory, demo-verify, llm (completed by platform-2026-12-25T08:29:51.634Z). Use --force to re-run them.
+[seed:info] skipped platform/platform (completed by a previous run)
+[seed:info] skipped platform/demo-locale (completed by a previous run)
+[seed:info] skipped platform/demo-directory (completed by a previous run)
+[seed:info] skipped platform/demo-verify (completed by a previous run)
+[seed:info] skipped platform/llm (completed by a previous run)
+node.exe : $ tsx packages/seeding/src/admin-registry-cli.ts
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx packages/...registry-cli.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+route languages (/admin/settings/languages): published revision 2
+route integrations (/admin/settings/integrations): published revision 2
+route users (/admin/settings/users): published revision 2
+route scope (/admin/settings/scope): published revision 2
+route agents (/admin/settings/agents): published revision 2
+route agents.review (/admin/settings/agents/review): published revision 2
+route agents.policy (/admin/settings/agents/policy): published revision 2
+route agents.create (/admin/agents/create): published revision 2
+route agents.run (/admin/agents/runs/:runId): published revision 2
+route audiences (/admin/settings/audiences): published revision 2
+route analytics (/admin/settings/analytics): published revision 2
+route flags (/admin/settings/flags): published revision 2
+route replay (/admin/settings/replay): published revision 2
+route traces (/admin/settings/traces): published revision 2
+route account (/admin/settings/account): published revision 2
+route account.security (/admin/settings/security): published revision 2
+route platform.home (/admin): published revision 2
+route platform.legacy (/admin/platform): published revision 2
+route platform.onboarding (/admin/platform/onboarding): published revision 2
+route platform.admin-routes (/admin/platform/admin-routes): published revision 2
+route platform.llm (/admin/platform/llm): published revision 2
+route platform.account (/admin/platform/account): published revision 2
+route platform.language-fallback (/admin/platform/language-fallback): published revision 2
+Admin registry seed complete for platform org 404317833112059940: panels created=0 updated=0 published=0 unchanged=31; routes created=0 updated=0 published=23 unchanged=15.
+node.exe : $ tsx packages/seeding/src/admin-language-cli.ts
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx packages/...language-cli.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+admin language pack en-US: created
+admin language pack fr-CA: created
+Admin language packs seeded from 2 file(s): created=2 updated=0 unchanged=0 (en-US, fr-CA). Panel/route records and the platform fallback setting were not modified.

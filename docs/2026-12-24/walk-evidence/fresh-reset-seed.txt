@@ -1,31 +1,491 @@
-== fresh reset on final head e03c5220/f74ef56e (2026-12-24 13:52-13:57) ==
-drop schemas drizzle+public -> db:migrate exit=0 (27 migrations, 98 tables; new tables admin_language_packs/admin_user_preferences/platform_admin_settings; tenant_signups.default_locale + tenant_provisioning.default_locale present)
+﻿== B1 W0 fresh reset + seed on isolated B1 final a728fcae (L65 clean checkout; excludes concurrent L92 WIP) ==
+All reset/migrate/init/seed commands run from L65 @ a728fcae (B1 tree: 27 migrations, 98 tables, admin_user_preferences present, user_preferences absent).
+Stack: isolated L65 @ a728fcae, AUTH_SET_PASSWORD_LINK_LOG=1; API :3300 /ready 200, edge :8787 /ready 200, client :5173 200; L65 edge .wrangler junctioned to a fresh dir under main scratch (direct writes in L65 Access-denied by host; copied main KV state caused KV.delete internal error -> fresh state).
+
+{
+  severity_local: 'NOTICE',
+  severity: 'NOTICE',
+  code: '00000',
+  message: 'drop cascades to table drizzle.__drizzle_migrations',
+  file: 'dependency.c',
+  line: '1232',
+  routine: 'reportDependentObjects'
+}
+{
+  severity_local: 'NOTICE',
+  severity: 'NOTICE',
+  code: '00000',
+  message: 'drop cascades to 113 other objects',
+  detail: 'drop cascades to extension pg_trgm\n' +
+    'drop cascades to function form_submissions_search_text(jsonb)\n' +
+    'drop cascades to type document_status\n' +
+    'drop cascades to type release_artifact_kind\n' +
+    'drop cascades to type release_state\n' +
+    'drop cascades to type release_attestation_kind\n' +
+    'drop cascades to type flag_status\n' +
+    'drop cascades to type flag_type\n' +
+    'drop cascades to type agent_draft_kind\n' +
+    'drop cascades to type agent_draft_status\n' +
+    'drop cascades to type agent_task_status\n' +
+    'drop cascades to type agent_task_type\n' +
+    'drop cascades to table outbox_events\n' +
+    'drop cascades to table auth_avatar_pointers\n' +
+    'drop cascades to table content_collections\n' +
+    'drop cascades to table content_snapshots\n' +
+    'drop cascades to table content_teams\n' +
+    'drop cascades to table document_ops\n' +
+    'drop cascades to table document_types\n' +
+    'drop cascades to table document_versions\n' +
+    'drop cascades to table documents\n' +
+    'drop cascades to table evidence_activities\n' +
+    'drop cascades to table evidence_audit_events\n' +
+    'drop cascades to table evidence_links\n' +
+    'drop cascades to table evidence_records\n' +
+    'drop cascades to table collab_automerge_chunks\n' +
+    'drop cascades to table state_machine_instances\n' +
+    'drop cascades to table state_machine_transitions\n' +
+    'drop cascades to table state_machine_versions\n' +
+    'drop cascades to table state_machines\n' +
+    'drop cascades to table release_artifacts\n' +
+    'drop cascades to table release_channels\n' +
+    'drop cascades to table release_environments\n' +
+    'drop cascades to table releases\n' +
+    'drop cascades to table tenant_release_pointers\n' +
+    'drop cascades to table release_attestations\n' +
+    'drop cascades to table tenant_provisioning\n' +
+    'drop cascades to table signup_rate_limits\n' +
+    'drop cascades to table tenant_signups\n' +
+    'drop cascades to table schedule_runs\n' +
+    'drop cascades to table schedules\n' +
+    'drop cascades to table tenant_directory\n' +
+    'drop cascades to table flag_evaluations\n' +
+    'drop cascades to table flags\n' +
+    'drop cascades to table agent_drafts\n' +
+    'drop cascades to table agent_kill_switches\n' +
+    'drop cascades to table agent_tasks\n' +
+    'drop cascades to table agent_token_grants\n' +
+    'drop cascades to table registered_agents\n' +
+    'drop cascades to table ai_generations\n' +
+    'drop cascades to table audience_activity_receipts\n' +
+    'drop cascades to table audience_assignment_history\n' +
+    'drop cascades to table audience_assignments\n' +
+    'drop cascades to table audience_audit_log\n' +
+    'drop cascades to table audience_type_versions\n' +
+    'drop cascades to table audience_definitions\n' +
+    'drop cascades to table audience_experience_bindings\n' +
+    'drop cascades to table audience_experience_decisions\n' +
+    'drop cascades to table audience_experience_outcomes\n' +
+    'drop cascades to table comms_broadcasts\n' +
+    'drop cascades to table comms_consent_state\n' +
+    'drop cascades to table comms_consents\n' +
+    'drop cascades to table comms_contact_events\n' +
+    'drop cascades to table comms_contacts\n' +
+    'drop cascades to table comms_deliveries\n' +
+    'drop cascades to table comms_delivery_events\n' +
+    'drop cascades to table comms_device_tokens\n' +
+    'drop cascades to table comms_digest_buffer\n' +
+    'drop cascades to table comms_inbox_items\n' +
+    'drop cascades to table comms_scheduled\n' +
+    'drop cascades to table comms_suppressions\n' +
+    'drop cascades to table comms_test_allowlist\n' +
+    'drop cascades to table notification_preferences\n' +
+    'drop cascades to table capability_idempotency\n' +
+    'drop cascades to table preview_comments\n' +
+    'drop cascades to table provider_event_receipts\n' +
+    'drop cascades to table webhook_outbound_deliveries\n' +
+    'drop cascades to table webhook_subscriptions\n' +
+    'drop cascades to table form_submissions\n' +
+    'drop cascades to table form_upload_tickets\n' +
+    'drop cascades to table report_export_downloads\n' +
+    'drop cascades to table report_exports\n' +
+    'drop cascades to table workflow_documents\n' +
+    'drop cascades to table workflow_run_events\n' +
+    'drop cascades to table workflow_runs\n' +
+    'drop cascades to table extension_installs\n' +
+    'drop cascades to table seed_runs\n' +
+    'drop cascades to table workflows\n' +
+    'drop cascades to table document_publications\n' +
+    'drop cascades to table content_admin_entries\n' +
+    'drop cascades to table budget_envelopes\n' +
+    'drop cascades to table budget_ledger\n' +
+    'drop cascades to table budget_reservations\n' +
+    'drop cascades to table run_refs\n' +
+    'drop cascades to table external_connection_grants\n' +
+    'drop cascades to table external_connections\n' +
+    'drop cascades to type agent_approval_effect\n' +
+    'drop cascades to type agent_approval_item_decision\n' +
+    'drop cascades to type agent_approval_request_status\n' +
+    'drop cascades to table agent_approval_items\n' +
+    'and 13 other objects (see server log for list)',
+  file: 'dependency.c',
+  line: '1221',
+  routine: 'reportDependentObjects'
+}
+schema reset: tables before=99 after=0
+node.exe : $ tsx src/migrate.ts
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx src/migrate.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+◇ injected env (60) from ..\..\.env // tip: ⌘ multiple files { path: ['.env.local', '.env'] }
+{
+  severity_local: 'NOTICE',
+  severity: 'NOTICE',
+  code: '42622',
+  message: 'identifier "collab_automerge_chunks_org_id_layout_document_id_storage_key_pk" will be truncated to "collab_automerge_chunks_org_id_layout_document_id_storage_key_p"',
+  file: 'scansup.c',
+  line: '99',
+  routine: 'truncate_identifier'
+}
+{
+  severity_local: 'NOTICE',
+  severity: 'NOTICE',
+  code: '42622',
+  message: 'identifier "external_connection_grants_connection_id_external_connections_id_fk" will be truncated to "external_connection_grants_connection_id_external_connections_i"',
+  file: 'scansup.c',
+  line: '99',
+  routine: 'truncate_identifier'
+}
+[migrate] built concurrent index documents_platform_admin_panels_list_idx
+[migrate] built concurrent index documents_platform_admin_panels_status_list_idx
+[migrate] built concurrent index documents_platform_admin_routes_list_idx
+[migrate] built concurrent index documents_platform_admin_routes_status_list_idx
+[migrate] built concurrent index documents_platform_admin_panels_published_idx
+[migrate] built concurrent index documents_platform_admin_routes_published_idx
+[migrate] built concurrent index documents_admin_route_platform_path_unique
+[migrate] built concurrent index documents_admin_route_tenant_path_unique
+[migrate] completed 8 concurrent index statement(s) from 0017_platform_admin_registry_indexes.sql
+[migrate] built concurrent index comms_inbox_org_idempotency_idx
+[migrate] completed 1 concurrent index statement(s) from 0023_comms_inbox_idempotency.sql
+tables 98 migrations 27 key tables admin_user_preferences,comms_deliveries,evidence_audit_events,tenant_directory,tenant_provisioning
+preferences tables: admin_user_preferences,notification_preferences
+node.exe : $ tsx scripts/init/platform-accounts.ts
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx scripts/init/platform-accounts.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Platform org: 404317833112059940 (from PLATFORM_ORG_ID)
+Platform project: 404317843664928804 (from ZITADEL_PLATFORM_PROJECT_ID)
+Role platform_operator: exists
+Role eval_operator: exists
 Platform console OIDC app: 405381532547547253 (client 405381532564324469) → oidc-platform.json
+Service account release-operator: 404317849352405028 (reused)
+Key release-operator: zitadel_keys/release-operator-sa.json (exists)
+Grant platform_operator: exists
+Service account eval-runner: 404317850006716452 (reused)
+Key eval-runner: zitadel_keys/eval-runner-sa.json (exists)
+Grant eval_operator: exists
+Service account provisioner: 404317850442924068 (reused)
+Key provisioner: zitadel_keys/provisioner-sa.json (exists)
+Grant platform_operator: exists
+Human platform operator operator@noname.localhost: 404317850761691172 (reused)
+Grant platform_operator: exists
 Platform directory row: noname-platform → 404317833112059940
 Platform settings document: created for noname-platform
+credential audit: could not record (service-account token exchange failed: 400 invalid assertion) — run reconciliation
+
 Platform identities ready.
-== seed:demo ==
+  PLATFORM_ORG_ID=404317833112059940
+  ZITADEL_PLATFORM_PROJECT_ID=404317843664928804
+  RELEASE_OPERATOR_KEY_PATH=zitadel_keys/release-operator-sa.json
+  EVAL_RUNNER_KEY_PATH=zitadel_keys/eval-runner-sa.json
+  PROVISIONER_KEY_PATH=zitadel_keys/provisioner-sa.json
+
+Human platform operator (console: /admin/platform):
+  email:  operator@noname.localhost
+  host:   http://noname-platform.localhost:5173/admin/platform
+  password: PLATFORM_OPERATOR_PASSWORD from the environment
+node.exe : $ tsx packages/seeding/src/cli.ts platform
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx packages/...cli.ts platform:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
 [seed:info] starting platform/platform
+◇ injected env (60) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
+Seeding demo org 404294781938761764 via http://127.0.0.1:3300 ...
+Granted admin + commerce:operator to admin@zitadel.localhost
+Seed admin JWT obtained for admin@zitadel.localhost
+show_summer_sale flag created.
+home layout created and published.
+  Layout:  home ← platform demo (precedence 2/3; commerce will own it if seeded next)
+content type "editor_prefs" created.
+content type "notification_email" created.
+content type "auth_provider" created.
+auth_provider/google created and published.
+auth_provider/github created and published.
+auth_provider/apple created and published.
+notification_email/agent-review-requested created and published.
+notification_email/agent-task-complete created and published.
+notification_email/welcome created and published.
+notification_email/form-submitted created and published.
+notification_email/form-confirmation created and published.
+Home route seeded (route / en-US → home layout).
+Demo form ready at /f/contact
+workflow/welcome-series v1 created and published.
+  Workflow: welcome-series v1 (created)
+  Start:    POST /api/workflows/runs {"workflowId":"e7cff718-4470-4b24-ab96-68e5fb56c528","input":{"to":"admin@zitadel.localhost","userId":"404321864576401444"}}
+Keto: Store:404294781938761764#editors@User:404321864576401444
+Keto: linked 10 documents to Store:404294781938761764#editors
+Demo user editor@zitadel.localhost already exists
+Assigned editor to editor@zitadel.localhost
+Demo user marketing@zitadel.localhost already exists
+Assigned editor to marketing@zitadel.localhost
+Demo user publisher@zitadel.localhost already exists
+Assigned publisher to publisher@zitadel.localhost
+Demo user access@zitadel.localhost already exists
+Assigned access_manager to access@zitadel.localhost
+Demo user analyst@zitadel.localhost already exists
+Assigned analyst + commerce:viewer to analyst@zitadel.localhost
+Demo user replay@zitadel.localhost already exists
+Assigned replay_viewer to replay@zitadel.localhost
+Demo user flags@zitadel.localhost already exists
+Assigned flags_manager to flags@zitadel.localhost
+Demo user trace@zitadel.localhost already exists
+Assigned trace_viewer to trace@zitadel.localhost
+Keto: Store:404294781938761764#editors@User:404321864576401444
+Keto: Store:404294781938761764#editors@User:404314800965812260
+Keto: linked 10 documents to Store:404294781938761764#editors
+Scope demo: Collection:marketing#editors@Team:marketing-team#editors
+Scope demo: Collection:marketing#publishers@Team:marketing-team#publishers
+Scope demo: Team:marketing-team#editors@User:404314804304478244
+Scope demo: Team:marketing-team#publishers@User:404314807844470820
+Scope demo: layout 160b2fd8-ddf1-4370-804e-9298cf6bf53e in folder "marketing"
+
+Demo logins (yogastore.localhost:5173):
+  admin@…      admin@zitadel.localhost — store admin
+  editor@…  editor@zitadel.localhost / NonameEditor1! — Store-wide editor (Keto Store#editors)
+  marketing@…  marketing@zitadel.localhost / NonameMarketing1! — Marketing folder only — home layout in "marketing" folder
+  publisher@…  publisher@zitadel.localhost / NonamePublisher1! — Publish marketing-folder docs (Team#publishers + folder bind)
+  access@…  access@zitadel.localhost / NonameAccess1! — Folders, teams, bindings, invite (all staff except admin)
+  analyst@…  analyst@zitadel.localhost / NonameAnalyst1! — Analytics only (org-wide, no Keto doc scope)
+  replay@…  replay@zitadel.localhost / NonameReplay1! — Session replay only (session:replay)
+  flags@…  flags@zitadel.localhost / NonameFlags1! — Feature flags only
+  trace@…  trace@zitadel.localhost / NonameTrace1! — Distributed traces only (traces:view)
+  Test: marketing → edit home with ?edit=true; publisher → publish; replay → /admin/settings/replay
 Demo seed complete.
+  Org:     404294781938761764
+  Slug:    yogastore
+  Layout:  home (tenant-owned); admin chrome, login and no_access resolve from @noname/layout-defaults
+  Client:  http://yogastore.localhost:5173
+  Login:   http://yogastore.localhost:5173/login?redirect=%2Fadmin
+  Admin:   http://yogastore.localhost:5173/admin
+  Content: http://yogastore.localhost:5173/admin/content
+  IdPs:    http://yogastore.localhost:5173/admin/content/auth_provider
+  Routes:  http://yogastore.localhost:5173/admin/routes
+  Layouts: http://yogastore.localhost:5173/admin/layout
+  Auth:    http://yogastore.localhost:5173/admin/settings/auth
+  Access:  http://yogastore.localhost:5173/admin/settings/scope
+  Team:    http://yogastore.localhost:5173/admin/users
 [seed:info] completed platform/platform
 [seed:info] starting platform/demo-locale
+◇ injected env (60) from .env // tip: ◈ secrets for agents [www.dotenvx.com]
 Demo site default: en-US (locales: en-US)
 [seed:info] completed platform/demo-locale
 [seed:info] starting platform/demo-directory
 [seed:info] demo directory row: yogastore → 404294781938761764
 [seed:info] completed platform/demo-directory
 [seed:info] starting platform/demo-verify
+◇ injected env (60) from .env // tip: ◈ encrypted .env [www.dotenvx.com]
 Edge schema renders for yogastore at "en-US" (readiness + explicit default verified).
 [seed:info] completed platform/demo-verify
 [seed:info] starting platform/llm
 [seed:info] llm seed: providers created=2 existing=0, models created=2 existing=0, policy=created
 [seed:info] completed platform/llm
-== seed:admin-registry (fresh) ==
+node.exe : $ tsx packages/seeding/src/admin-registry-cli.ts
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx packages/...registry-cli.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+panel admin_home: created as draft
+panel admin_home: published revision 2
+panel admin_routes: created as draft
+panel admin_routes: published revision 2
+panel admin_content: created as draft
+panel admin_content: published revision 2
+panel admin_forms: created as draft
+panel admin_forms: published revision 2
+panel admin_workflows: created as draft
+panel admin_workflows: published revision 2
+panel admin_workflows_editor: created as draft
+panel admin_workflows_editor: published revision 2
+panel admin_layout: created as draft
+panel admin_layout: published revision 2
+panel admin_auth: created as draft
+panel admin_auth: published revision 2
+panel admin_integrations: created as draft
+panel admin_integrations: published revision 2
+panel admin_flags: created as draft
+panel admin_flags: published revision 2
+panel admin_site_domain: created as draft
+panel admin_site_domain: published revision 2
+panel admin_site_locales: created as draft
+panel admin_site_locales: published revision 2
+panel admin_audiences: created as draft
+panel admin_audiences: published revision 2
+panel admin_replay: created as draft
+panel admin_replay: published revision 2
+panel admin_traces: created as draft
+panel admin_traces: published revision 2
+panel admin_analytics: created as draft
+panel admin_analytics: published revision 2
+panel admin_scope: created as draft
+panel admin_scope: published revision 2
+panel admin_users: created as draft
+panel admin_users: published revision 2
+panel admin_account: created as draft
+panel admin_account: published revision 2
+panel admin_agents: created as draft
+panel admin_agents: published revision 2
+panel admin_agents_create: created as draft
+panel admin_agents_create: published revision 2
+panel admin_agents_review: created as draft
+panel admin_agents_review: published revision 2
+panel admin_agents_policy: created as draft
+panel admin_agents_policy: published revision 2
+panel admin_agents_run: created as draft
+panel admin_agents_run: published revision 2
+panel admin_platform: created as draft
+panel admin_platform: published revision 2
+panel admin_platform_onboarding: created as draft
+panel admin_platform_onboarding: published revision 2
+panel admin_platform_llm: created as draft
+panel admin_platform_llm: published revision 2
+panel admin_account_language: created as draft
+panel admin_account_language: published revision 2
+panel admin_platform_language: created as draft
+panel admin_platform_language: published revision 2
+panel admin_platform_language_settings: created as draft
+panel admin_platform_language_settings: published revision 2
+panel admin_orders: created as draft
+panel admin_orders: published revision 2
+panel platform_admin_routes_manager: created as draft
+panel platform_admin_routes_manager: published revision 2
+route home (/admin): created as draft
+route home (/admin): published revision 2
+route routes (/admin/routes): created as draft
+route routes (/admin/routes): published revision 2
+route routes.detail (/admin/routes/:routeId): created as draft
+route routes.detail (/admin/routes/:routeId): published revision 2
+route content (/admin/content): created as draft
+route content (/admin/content): published revision 2
+route content.detail (/admin/content/:contentType): created as draft
+route content.detail (/admin/content/:contentType): published revision 2
+route forms (/admin/forms): created as draft
+route forms (/admin/forms): published revision 2
+route workflows (/admin/workflows): created as draft
+route workflows (/admin/workflows): published revision 2
+route workflows.editor (/admin/workflows/:workflowId): created as draft
+route workflows.editor (/admin/workflows/:workflowId): published revision 2
+route layout (/admin/layout): created as draft
+route layout (/admin/layout): published revision 2
+route layout.detail (/admin/layout/:templateName): created as draft
+route layout.detail (/admin/layout/:templateName): published revision 2
+route orders (/admin/orders): created as draft
+route orders (/admin/orders): published revision 2
+route orders.detail (/admin/orders/:orderId): created as draft
+route orders.detail (/admin/orders/:orderId): published revision 2
+route auth (/admin/settings/auth): created as draft
+route auth (/admin/settings/auth): published revision 2
+route auth.login (/admin/settings/login): created as draft
+route auth.login (/admin/settings/login): published revision 2
+route domain (/admin/settings/domain): created as draft
+route domain (/admin/settings/domain): published revision 2
+route languages (/admin/settings/languages): created as draft
+route languages (/admin/settings/languages): published revision 2
+route integrations (/admin/settings/integrations): created as draft
+route integrations (/admin/settings/integrations): published revision 2
+route users (/admin/settings/users): created as draft
+route users (/admin/settings/users): published revision 2
+route scope (/admin/settings/scope): created as draft
+route scope (/admin/settings/scope): published revision 2
+route agents (/admin/settings/agents): created as draft
+route agents (/admin/settings/agents): published revision 2
+route agents.review (/admin/settings/agents/review): created as draft
+route agents.review (/admin/settings/agents/review): published revision 2
+route agents.policy (/admin/settings/agents/policy): created as draft
+route agents.policy (/admin/settings/agents/policy): published revision 2
+route agents.create (/admin/agents/create): created as draft
+route agents.create (/admin/agents/create): published revision 2
+route agents.run (/admin/agents/runs/:runId): created as draft
+route agents.run (/admin/agents/runs/:runId): published revision 2
+route audiences (/admin/settings/audiences): created as draft
+route audiences (/admin/settings/audiences): published revision 2
+route analytics (/admin/settings/analytics): created as draft
+route analytics (/admin/settings/analytics): published revision 2
+route flags (/admin/settings/flags): created as draft
+route flags (/admin/settings/flags): published revision 2
+route replay (/admin/settings/replay): created as draft
+route replay (/admin/settings/replay): published revision 2
+route traces (/admin/settings/traces): created as draft
+route traces (/admin/settings/traces): published revision 2
+route account (/admin/settings/account): created as draft
+route account (/admin/settings/account): published revision 2
+route account.security (/admin/settings/security): created as draft
+route account.security (/admin/settings/security): published revision 2
+route account.language (/admin/settings/account/language): created as draft
+route account.language (/admin/settings/account/language): published revision 2
+route platform.home (/admin): created as draft
+route platform.home (/admin): published revision 2
+route platform.legacy (/admin/platform): created as draft
+route platform.legacy (/admin/platform): published revision 2
+route platform.onboarding (/admin/platform/onboarding): created as draft
+route platform.onboarding (/admin/platform/onboarding): published revision 2
+route platform.admin-routes (/admin/platform/admin-routes): created as draft
+route platform.admin-routes (/admin/platform/admin-routes): published revision 2
+route platform.llm (/admin/platform/llm): created as draft
+route platform.llm (/admin/platform/llm): published revision 2
+route platform.language (/admin/platform/language): created as draft
+route platform.language (/admin/platform/language): published revision 2
+route platform.language-fallback (/admin/platform/language-fallback): created as draft
+route platform.language-fallback (/admin/platform/language-fallback): published revision 2
 Admin registry seed complete for platform org 404317833112059940: panels created=32 updated=0 published=32 unchanged=0; routes created=39 updated=0 published=39 unchanged=0.
-== seed:admin-language (fresh + rerun) ==
+node.exe : $ tsx packages/seeding/src/admin-language-cli.ts
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx packages/...language-cli.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+admin language pack en-US: created
+admin language pack fr-CA: created
 Admin language packs seeded from 2 file(s): created=2 updated=0 unchanged=0 (en-US, fr-CA). Panel/route records and the platform fallback setting were not modified.
+node.exe : $ tsx packages/seeding/src/admin-language-cli.ts
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx packages/...language-cli.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+admin language pack en-US: unchanged
+admin language pack fr-CA: unchanged
 Admin language packs seeded from 2 file(s): created=0 updated=0 unchanged=2 (en-US, fr-CA). Panel/route records and the platform fallback setting were not modified.
-== idempotency reruns (walk time) ==
-seed:admin-registry rerun: panels created=0 updated=0 published=0 unchanged=32; routes created=0 updated=0 published=0 unchanged=39
-seed:admin-language rerun: packs created=0 updated=0 unchanged=2 (en-US, fr-CA)
-seed:demo rerun: Previous platform run succeeded; skipping platform, demo-locale, demo-directory, demo-verify, llm (completed by previous run)
+node.exe : $ tsx packages/seeding/src/admin-registry-cli.ts
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx packages/...registry-cli.ts:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Admin registry seed complete for platform org 404317833112059940: panels created=0 updated=0 published=0 unchanged=32; routes created=0 updated=0 published=0 unchanged=39.
+node.exe : $ tsx packages/seeding/src/cli.ts platform
+At C:\Program Files\nodejs\pnpm.ps1:16 char:5
++     & "$basedir/node$exe"  "$basedir/node_modules/corepack/dist/pnpm. ...
++     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ($ tsx packages/...cli.ts platform:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Previous platform run platform-2026-12-25T08:15:15.951Z succeeded (platform, demo-locale, demo-directory, demo-verify, llm).
+Resuming: skipping platform, demo-locale, demo-directory, demo-verify, llm (completed by platform-2026-12-25T08:15:15.951Z). Use --force to re-run them.
+[seed:info] skipped platform/platform (completed by a previous run)
+[seed:info] skipped platform/demo-locale (completed by a previous run)
+[seed:info] skipped platform/demo-directory (completed by a previous run)
+[seed:info] skipped platform/demo-verify (completed by a previous run)
+[seed:info] skipped platform/llm (completed by a previous run)

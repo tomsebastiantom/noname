@@ -386,3 +386,23 @@ Rows for the fix verification of [LIVE-WALK-PAGE-FLOW](../2026-12-23/LIVE-WALK-P
 
 Still unverified live: no-publish reviewer browser page card; publisher-not-wired readiness (unit-tested); publisher mismatch-locale rejection (unit-tested; content draft carried planned en-US); tenant-default content locale resolution without explicit locale; legacy reserved-row edit; pixel screenshots (DSH window covered).
 
+
+### Results — first-admin invitation and tenant project-role grants (B1 RFC, 2026-12-24/25)
+
+Rows for [WALK-FIRST-ADMIN-INVITATION](../2026-12-24/WALK-FIRST-ADMIN-INVITATION.md); evidence in [walk-evidence](../2026-12-24/walk-evidence/). Isolated B1 checkout (27 migrations) held W0 and the first W1; the concurrent L92 reset to 28 migrations took the shared stack mid-run, so W1–W7 completed on merged main (eb7254c2; B1+L92) with unique tenants. L89/L90/L90-delta/L91/L91-delta reviews all PASS/PASS WITH FIXES→PASS.
+
+| Row | Result | Evidence |
+|---|---|---|
+| **W0 reset+seed** | **PASS** — isolated 27 migrations/98 tables; 32 panels/39 routes; 2 language packs; demo+LLM; idempotent reruns. Shared main reset by L92: 28 migrations/98 tables; seeds completed | fresh-reset-seed.txt, main-shared-reset-seed.txt |
+| **W1 platform onboarding** | **PASS** — 15/15 API/ZITADEL checks (create 202, ready all 6 steps, invite step done, Noname set-password mail queued, link /login?...&redirect=%2Fadmin, ACTIVE, ORG_OWNER, roles, full 12-key grant); browser reset → login → /admin full tenant-admin nav; w1-check 2/2 | w1-admin-dashboard*.png |
+| **W2 signup owner** | **PASS** — signup 202 → verify mail → ready (all 6 steps incl. invite done after bootstrap-password fix  1331151) → owner mail/link → ACTIVE/ORG_OWNER/roles/full grant; edge / + schema 200; browser reset → login → /admin; w2-check 2/2 | w2-owner-dashboard-merged-main.png |
+| **W3 Team invite** | **PASS (with D-034 boundary)** — invite 201, tenant-org set-password mail/link, editor ACTIVE+role, full grant; browser limited nav (4 perms, no manage/publish); w3-check 2/2. Welcome notification absent on fresh tenant (no published tenant welcome template; pre-existing fail-open, D-034 OPEN) | w3-editor-limited-nav-merged-main.png |
+| **W4 Forgot password** | **PASS** — known 200 + tenant-org mail/link without /admin; unknown 200 no mail; browser reset → /login?redirect=%2F → /; old rejected/new works | — |
+| **W5 existing ACTIVE + cross-org** | **PASS** — 11/11: existing invite same userId/no duplicate, ORG_OWNER+roles union, new mail/link, old password works until clicked; cross-org typed fail naming another org, no user/mail; browser promoted first admin full nav | w5-promoted-first-admin-dashboard-merged-main.png |
+| **W5b legacy INITIAL + repair CLI** | **PASS after D-031/D-033 fixes** — create ready with invite failed naming INITIAL+repair; dry-run exit 0/zero writes (4/4); apply repaired walk-fr3 grant+user+mail+audit (first apply exit 1 only because demo owner tenant grant was invalid: D-033 fixed 4b260d4); after 7/7; browser login /admin; second apply exit 0 all complete summary zeros; second 4/4 | w5b-repair-{dryrun,apply,second-apply}.txt, w5b-repaired-admin-dashboard.png |
+| **W6 resend + reuse** | **PASS** — 10/10: two resend codes, old rejected/new accepted, admin old password rejected, Forgot old code rejected/new accepted, owner password rotation, single-use code reuse rejected | — |
+| **W7 negatives/semantics** | **PASS** — 5/5: invalid email 400, invalid role 400, emailQueued ≠ delivered semantics, no chosen password in deliveries (4 recipients), no password in provisioning steps (3 rows) | — |
+| **Gates** | See closure: final main pnpm verify + pnpm -r build + pnpm check:surface; isolated runs + per-merge facts recorded in closure | closure |
+| **Cleanup** | state snapshot copied; scratch/run dir removed; L65 copied runtime files removed; concurrent L92 files never staged; shared DB/stack released to L92 | closure |
+
+Fixes found by the walk and pushed to main:  1331151 (bootstrap password complexity, D-032), d07e5c19 (eval machine reuse, D-031), 4b260d4 (owner tenant grant, D-033), eb7254c2 (biome format), plus 91fbdbaf (repair raw throws → ContractError, error-taxonomy ratchet). Residuals: D-034 welcome template boundary; L91 delete→invite/TOCTOU/members/composition residuals in [L91.md](../progress/L91.md).

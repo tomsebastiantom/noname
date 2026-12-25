@@ -1,0 +1,61 @@
+{
+  "run": "2026-12-24-first-admin-invite",
+  "state": "complete",
+  "round": 4,
+  "base": "bf25d6e0",
+  "startedAt": "2026-12-24T18:20:00-05:00",
+  "finishedAt": "2026-12-25T04:15:00-05:00",
+  "contract": "docs/AGENT-OPERATING-CONTRACT.md",
+  "rfc": "docs/2026-12-24/RFC-FIRST-ADMIN-INVITATION-AND-TENANT-ROLE-GRANTS.md",
+  "plan": "docs/2026-12-24/FIRST-ADMIN-LANE-PLAN.md",
+  "walk": "docs/2026-12-24/WALK-FIRST-ADMIN-INVITATION.md",
+  "closure": "docs/2026-12-24/FIRST-ADMIN-CLOSURE.md",
+  "snapshot": "docs/progress/run-state-snapshots/2026-12-24-first-admin-invite-close.json",
+  "coordinator": { "agent": "lead", "owns": ["main", "shared stack", "gates", "live walk", "merges"] },
+  "lanes": {
+    "L89": { "status": "merged", "finalTip": "118db7a4", "codeCommit": "49e7cee5", "merged": "3fb04b39", "tag": "l89-merged", "worktree": "C:\\Workspace\\noname-lane-L62", "reviews": "Standards+Spec PASS WITH FIXES -> delta PASS on 118db7a4" },
+    "L90": { "status": "merged", "finalTip": "2fa2073b", "codeCommit": "e1254b21", "merged": "c3aadf51", "tag": "l90-merged", "worktree": "C:\\Workspace\\noname-lane-L64", "reviews": "Standards+Spec PASS WITH FIXES -> delta PASS on 2efc6d13" },
+    "L91": { "status": "merged", "finalTip": "fa768035", "codeCommit": "a94d9dee", "fixCommit": "a94d9dee", "merged": "039d50a9", "tag": "l91-merged", "worktree": "C:\\Workspace\\noname-lane-L65", "reviews": "Standards+Spec PASS WITH FIXES on 81eeff1b -> delta PASS on fa768035 (P3s only)" }
+  },
+  "finals": {
+    "mainCodeHead": "eb7254c2",
+    "b1Isolated": ["f55eb7b6", "94faea49", "a728fcae"],
+    "walkFixCommits": ["91fbdbaf", "01331151", "d07e5c19", "a4b260d4", "eb7254c2"],
+    "b1Merges": ["3fb04b39", "c3aadf51", "039d50a9"],
+    "l92CommitsOnMain": ["cb22631c", "84e2f876", "9c9bc09e", "e4836ad3", "a9dc9443"]
+  },
+  "gates": {
+    "l89Merge": "touched 82 passed/2 skipped; contracts 436/413/342/71; surface 1768; biome 2945; typecheck 0",
+    "l90Merge": "suites 95 passed/5 skipped, broad 819 passed/14 skipped; typecheck 0; surface 1779; biome 2956; DB-enabled signup 6/6 + provisioning 2/2",
+    "l91PreMerge": "repair+adapters 34; combined 107; typecheck 0; typecheck:test 0 repair diagnostics; contracts/surface 1782; biome; parent proof 2 files/6 tests failed",
+    "isolatedF55eb7b6": "verify exit 1: error-taxonomy raw throws (fixed 91fbdbaf) + route-contracts timeout flake; build 0; surface 0 (1783)",
+    "isolated94faea49": "verify exit 1: 1130 files/8342 tests passed, 133 skipped; 1 unhandled vitest worker-start timeout under L92 full-suite load; build 0; surface 0 (1782)",
+    "mainFinal": "pnpm verify exit 0 (1131 files passed/31 skipped, 8359 tests passed/133 skipped, 0 failures/unhandled; contracts 436/413/342/71; biome 2963 clean; -r typecheck Done; deploy checks pass; 1152.5s); pnpm -r build exit 0; check:surface exit 0 (1783 files)",
+    "walkFixTests": "repair 30 + zitadel 47 + adapters 6 = 83 passed; server typecheck 0; biome 5 files 0; strict tsc .mts 0; error-taxonomy 4/4"
+  },
+  "db": {
+    "isolatedB1": "27 migrations, 98 tables (admin_user_preferences; no user_preferences); 32 panels/39 routes; 2 language packs",
+    "sharedMain": "28 migrations, 98 tables (user_preferences; L92 migration 0027); seeds present",
+    "walkTenants": ["b1on-qegav", "b1sg-qegav", "walk-fr3 (legacy INITIAL repaired)", "yogastore demo owner-tenant"]
+  },
+  "walk": {
+    "W0": "isolated 27/98 + seeds idempotent; shared main 28/98 seeds",
+    "W1": "15 checks + browser reset/login/admin + 2 check",
+    "W2": "signup owner 14 checks + edge 200/schema 200 + browser reset/login/admin + 2 check (bootstrap-password fix)",
+    "W3": "invite+limited nav + 2 check; D-034 welcome boundary",
+    "W4": "4 checks + browser reset/no-admin redirect + 2 check",
+    "W5": "11 checks + browser promoted full nav",
+    "W5b": "create 7 + dry 4 + apply (walk-fr3 repaired; D-033 owner fixed) + after 7 + browser login + second apply exit 0 + second 4",
+    "W6": "10 checks",
+    "W7": "5 checks"
+  },
+  "discoveries": ["D-031 eval reuse", "D-032 bootstrap password", "D-033 owner-tenant grant", "D-034 welcome template boundary (OPEN)", "D-035 shared-index hazard"],
+  "incidents": [
+    "Shared-index: be7cd542 swept 5 L92 staged renames; L92 cb22631c completed them; B1 later used git commit --only.",
+    "Isolated B1 stack lost ~03:18; L92 reset DB to 28 migrations and started main stack; B1 finished W1-W7 on merged main and released DB/stack to L92.",
+    "Wrangler Access denied in L65 temp -> junction to fresh dir under main scratch; copied main KV state discarded (KV.delete error)."
+  ],
+  "released": { "dbStack": true, "to": "L92 coordinator session-cd628495", "at": "2026-12-25T04:00:00-05:00" },
+  "residuals": "L91.md 12 items + delta P3 notes + D-034; owners/targets in closure/discoveries",
+  "next": "Run complete. Follow-ups: L91 P3/residuals, D-034 welcome template provisioning. Start from closure commit on origin/main; debug DB is L92 28-migration tree."
+}

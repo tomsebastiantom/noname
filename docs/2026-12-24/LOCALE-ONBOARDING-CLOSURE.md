@@ -159,3 +159,19 @@ found 10 defects; all fixed and re-walked on `f74ef56e`:
 - No `.env` secrets were printed or committed; transient login helper files were removed. Concurrent-writer files
   (`docs/progress/lead.md`, untracked `docs/2026-12-23/AI-NATIVE-EVALUATION.md`) were never staged.
 - Temp scratch DB helpers lived in `packages/server/_rw_*.mjs|mts` during the walk and were deleted before closure.
+
+## B1 follow-up (2026-12-25)
+
+The first-admin invitation and tenant project-role grants RFC (B1, same date 2026-12-24) landed on top of this
+closure without changing locale behaviour: L89 (catalog + ACTIVE first admin + ORG_OWNER/project roles), L90
+(eturnCode set-password/reset links + branded Noname mail for platform invite/resend, signup owner, Team invite,
+Forgot), L91 (platform:repair-first-admins). Live W0–W7 and the closure are in
+[WALK-FIRST-ADMIN-INVITATION.md](WALK-FIRST-ADMIN-INVITATION.md) and
+[FIRST-ADMIN-CLOSURE.md](FIRST-ADMIN-CLOSURE.md).
+
+Two follow-ups touching this closure's area: (1) the tenant-admin admin-language nav/card was moved into “My account”
+by the concurrent L92 run (cb22631c), not by B1; (2) fresh platform-provisioned tenants still have no published
+welcome 
+otification_email template (seed:demo seeds templates only for the demo tenant) — recorded as D-034 in
+the B1 walk/closure, pre-existing. The concurrent-writer isolation and shared-index incident are recorded in the B1
+closure; this closure's admin-language artefacts are unchanged.
