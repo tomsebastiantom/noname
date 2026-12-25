@@ -30,6 +30,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
     navigationLabel,
     openNavigationLabel,
     closeNavigationLabel,
+    skipToContentLabel,
   } = props;
   const [navigationOpen, setNavigationOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -73,6 +74,12 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background">
+      <a
+        href="#admin-main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:border focus:border-input focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow"
+      >
+        {skipToContentLabel}
+      </a>
       <div className="hidden shrink-0 lg:flex">
         <AdminNav
           activeNav={activeNav}
@@ -119,7 +126,11 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           </div>
         </div>
       ) : null}
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <main
+        id="admin-main"
+        tabIndex={-1}
+        className="flex min-h-0 min-w-0 flex-1 flex-col focus:outline-none"
+      >
         <div className="flex items-center gap-3 border-b px-4 py-3 lg:hidden">
           <Button
             ref={menuButtonRef}

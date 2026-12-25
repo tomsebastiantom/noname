@@ -267,6 +267,27 @@ describe("UsersAdminForm invite action", () => {
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
+
+  it("wraps Tab focus inside the invite drawer", async () => {
+    await renderPanel([member("user-1", "admin")]);
+    await settle(ADMIN_SESSION);
+    await click(buttonByText("Invite member"));
+    const dialog = container.querySelector('[role="dialog"]');
+    if (!dialog) throw new Error("the invite drawer did not open");
+    const focusables = [
+      ...dialog.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      ),
+    ];
+    const first = focusables[0] as HTMLElement;
+    const last = focusables[focusables.length - 1] as HTMLElement;
+    last.focus();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(first);
+  });
 });
 
 describe("UsersAdminForm detail drawer", () => {

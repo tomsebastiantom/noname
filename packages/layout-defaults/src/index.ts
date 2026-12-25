@@ -20,6 +20,11 @@ import {
   SEARCH_LAYOUT_KEY,
 } from "./keys";
 
+export {
+  ACCESS_ROUTE_PATHS,
+  type AccessTabId,
+  activeAccessTab,
+} from "./routes";
 export { COLLECTION_LAYOUT_KEY, HOME_LAYOUT_KEY, PRODUCT_DETAIL_LAYOUT_KEY, SEARCH_LAYOUT_KEY };
 
 import {

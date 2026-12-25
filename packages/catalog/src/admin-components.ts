@@ -31,6 +31,7 @@ const adminShellLabels = {
   navigationLabel: z.string(),
   openNavigationLabel: z.string(),
   closeNavigationLabel: z.string(),
+  skipToContentLabel: z.string(),
   settingsSectionLabel: z.string(),
   observabilitySectionLabel: z.string().optional(),
   nav: z.record(z.string(), z.string()),

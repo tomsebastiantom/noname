@@ -47,6 +47,7 @@ import {
   visualEditorShellLabels,
   workflowsAdminLabels,
 } from "./labels";
+import { ACCESS_ROUTE_PATHS } from "./routes";
 
 export const loginSpec = {
   root: "page",
@@ -498,9 +499,9 @@ export const adminAccessSpec = adminPanelSpec(["loadAccess", "access"], {
     type: "AccessAdmin",
     props: panelProps(
       {
-        peopleHref: "/admin/settings/access",
-        teamsHref: "/admin/settings/access/teams",
-        folderAccessHref: "/admin/settings/access/folder-access",
+        peopleHref: ACCESS_ROUTE_PATHS.people,
+        teamsHref: ACCESS_ROUTE_PATHS.teams,
+        folderAccessHref: ACCESS_ROUTE_PATHS.folderAccess,
       },
       accessAdminLabels.title,
       accessAdminLabels.description,
@@ -516,8 +517,8 @@ export const adminAccessSpec = adminPanelSpec(["loadAccess", "access"], {
   people: {
     type: "UsersAdminForm",
     props: panelProps(
-      { scopeHref: "/admin/settings/access/folder-access" },
-      "People",
+      { scopeHref: ACCESS_ROUTE_PATHS.folderAccess },
+      accessAdminLabels.peopleTabLabel,
       null,
       usersAdminLabels,
     ),
@@ -530,7 +531,12 @@ export const adminAccessSpec = adminPanelSpec(["loadAccess", "access"], {
   },
   teams: {
     type: "ScopeAdminForm",
-    props: panelProps({ section: "teams" }, "Teams", null, scopeAdminLabels),
+    props: panelProps(
+      { section: "teams" },
+      accessAdminLabels.teamsTabLabel,
+      null,
+      scopeAdminLabels,
+    ),
     children: [],
   },
   folderAccessTab: {
@@ -540,7 +546,12 @@ export const adminAccessSpec = adminPanelSpec(["loadAccess", "access"], {
   },
   folderAccess: {
     type: "ScopeAdminForm",
-    props: panelProps({ section: "folder-access" }, "Folder access", null, scopeAdminLabels),
+    props: panelProps(
+      { section: "folder-access" },
+      accessAdminLabels.folderAccessTabLabel,
+      null,
+      scopeAdminLabels,
+    ),
     children: [],
   },
 });

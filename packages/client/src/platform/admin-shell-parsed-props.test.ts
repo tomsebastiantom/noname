@@ -24,6 +24,7 @@ const SHELL_PROPS = {
   navigationLabel: "Admin navigation",
   openNavigationLabel: "Open navigation",
   closeNavigationLabel: "Close navigation",
+  skipToContentLabel: "Skip to content",
   settingsSectionLabel: "Settings",
   nav: { home: "Overview" },
   settings: { users: "Team members" },

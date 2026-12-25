@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_STATE } from "../admin-state";
 import { teamActions } from "./team";
-import { resetTeamUsersPagerForTests } from "./team-pager";
+import { reloadTeamUsersPage, resetTeamUsersPagerForTests } from "./team-pager";
 
 /**
  * Roster search is a server query, not a filter of the current page: q is part of the pager query,
@@ -81,7 +81,7 @@ describe("team roster server search paging", () => {
     });
     const { state, setState } = harness();
 
-    await teamActions.listTeamUsers({}, setState);
+    await reloadTeamUsersPage(setState, "reload");
     expect(new URL(urls[0]!, "http://noname.invalid").searchParams.has("q")).toBe(false);
 
     await teamActions.searchTeamUsers({ q: "  Marketing  " }, setState);

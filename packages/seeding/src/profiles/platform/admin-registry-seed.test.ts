@@ -172,6 +172,11 @@ describe("admin registry seed", () => {
       "/admin/orders/:orderId",
       "/admin/settings/auth",
       "/admin/settings/login",
+      "/admin/settings/access",
+      "/admin/settings/access/teams",
+      "/admin/settings/access/folder-access",
+      "/admin/settings/users",
+      "/admin/settings/scope",
       "/admin/settings/agents",
       "/admin/settings/agents/review",
       "/admin/settings/agents/policy",
@@ -186,6 +191,30 @@ describe("admin registry seed", () => {
     ]) {
       expect(paths.has(path), path).toBe(true);
     }
+    // One Access nav item owns the workspace; its tab routes and both legacy URLs are aliases to
+    // the same panel with the same manager rule. A second nav row on this panel would duplicate
+    // the sidebar entry the cutover deliberately removed.
+    const accessPaths = new Set([
+      "/admin/settings/access",
+      "/admin/settings/access/teams",
+      "/admin/settings/access/folder-access",
+      "/admin/settings/users",
+      "/admin/settings/scope",
+    ]);
+    const accessPanelId = adminSeedUuid(ORG, "admin_panel.admin_access");
+    expect(panels.some((panel) => panel.id === accessPanelId)).toBe(true);
+    const accessRoutes = routes.filter((route) => accessPaths.has(route.data.path));
+    expect(accessRoutes).toHaveLength(accessPaths.size);
+    for (const route of accessRoutes) {
+      expect(route.data.panelRef).toBe(accessPanelId);
+      expect(route.data.requiredPermissions).toEqual([]);
+      expect([...(route.data.requiredAnyPermissions ?? [])].sort()).toEqual(
+        [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE].sort(),
+      );
+    }
+    expect(
+      accessRoutes.filter((route) => route.data.nav !== false).map((route) => route.data.path),
+    ).toEqual(["/admin/settings/access"]);
     const detail = routes.find((route) => route.data.path === "/admin/workflows/:workflowId");
     expect(detail?.data.nav).toBe(false);
     expect(detail?.data.section).toBe("Navigation");

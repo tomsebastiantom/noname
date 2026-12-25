@@ -19,6 +19,7 @@ const PROPS = {
   navigationLabel: "Admin navigation",
   openNavigationLabel: "Open navigation",
   closeNavigationLabel: "Close navigation",
+  skipToContentLabel: "Skip to content",
   settingsSectionLabel: "",
   observabilitySectionLabel: "",
   accountSectionLabel: "",
@@ -54,6 +55,19 @@ function menuButton(): HTMLButtonElement {
 }
 
 describe("AdminShell responsive navigation", () => {
+  it("offers a first-focus skip link to the admin main region", () => {
+    act(() => {
+      root.render(
+        <AdminShell props={PROPS} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    const skip = container.querySelector<HTMLAnchorElement>('a[href="#admin-main"]');
+    expect(skip?.textContent).toBe("Skip to content");
+    expect(container.querySelector("main")?.id).toBe("admin-main");
+  });
+
   it("opens the mobile navigation dialog and closes it with Escape, returning focus to the opener", () => {
     act(() => {
       root.render(
@@ -93,5 +107,26 @@ describe("AdminShell responsive navigation", () => {
     expect(dialogLink).toBeTruthy();
     act(() => dialogLink?.click());
     expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("wraps Tab focus inside the open mobile navigation dialog", () => {
+    act(() => {
+      root.render(
+        <AdminShell props={PROPS} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    act(() => menuButton().click());
+    const dialog = container.querySelector('[role="dialog"]');
+    if (!dialog) throw new Error("the mobile navigation dialog did not open");
+    const focusables = [...dialog.querySelectorAll<HTMLElement>("a, button")];
+    const first = focusables[0] as HTMLElement;
+    const last = focusables[focusables.length - 1] as HTMLElement;
+    last.focus();
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    });
+    expect(document.activeElement).toBe(first);
   });
 });

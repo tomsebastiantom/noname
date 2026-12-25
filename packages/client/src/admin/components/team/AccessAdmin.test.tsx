@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 
-import { accessAdminLabels } from "@noname/layout-defaults";
+import { accessAdminLabels, activeAccessTab } from "@noname/layout-defaults";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AccessAdmin, AccessTab, accessTabFromPathname } from "./AccessAdmin";
+import { AccessAdmin, AccessTab } from "./AccessAdmin";
 
 const PROPS = {
   ...accessAdminLabels,
@@ -50,11 +50,11 @@ function renderAccess(): void {
 
 describe("AccessAdmin", () => {
   it("maps the old URLs and the tab routes to their tab", () => {
-    expect(accessTabFromPathname("/admin/settings/users")).toBe("people");
-    expect(accessTabFromPathname("/admin/settings/scope")).toBe("folder-access");
-    expect(accessTabFromPathname("/admin/settings/access")).toBe("people");
-    expect(accessTabFromPathname("/admin/settings/access/teams")).toBe("teams");
-    expect(accessTabFromPathname("/admin/settings/access/folder-access")).toBe("folder-access");
+    expect(activeAccessTab("/admin/settings/users")).toBe("people");
+    expect(activeAccessTab("/admin/settings/scope")).toBe("folder-access");
+    expect(activeAccessTab("/admin/settings/access")).toBe("people");
+    expect(activeAccessTab("/admin/settings/access/teams")).toBe("teams");
+    expect(activeAccessTab("/admin/settings/access/folder-access")).toBe("folder-access");
   });
 
   it("shows only the active tab's form and follows the tab link", () => {

@@ -6,7 +6,11 @@ import {
 } from "@noname/auth";
 import type { AdminPanelDraft } from "@noname/contracts";
 import { extensionAdminPanelEntries } from "@noname/extensions/admin-panels";
-import { PLATFORM_ONBOARDING_PATH, PLATFORM_TENANT_LIST_PATH } from "@noname/layout-defaults";
+import {
+  ACCESS_ROUTE_PATHS,
+  PLATFORM_ONBOARDING_PATH,
+  PLATFORM_TENANT_LIST_PATH,
+} from "@noname/layout-defaults";
 import {
   adminAccessSpec,
   adminAccountSpec,
@@ -473,7 +477,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "access",
-    path: "/admin/settings/access",
+    path: ACCESS_ROUTE_PATHS.people,
     panelKey: "admin_access",
     title: "Access",
     section: "Settings",
@@ -483,7 +487,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "access.teams",
-    path: "/admin/settings/access/teams",
+    path: ACCESS_ROUTE_PATHS.teams,
     panelKey: "admin_access",
     title: "Access",
     section: "Settings",
@@ -494,7 +498,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "access.folder",
-    path: "/admin/settings/access/folder-access",
+    path: ACCESS_ROUTE_PATHS.folderAccess,
     panelKey: "admin_access",
     title: "Access",
     section: "Settings",
@@ -505,7 +509,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "users",
-    path: "/admin/settings/users",
+    path: ACCESS_ROUTE_PATHS.legacyPeople,
     panelKey: "admin_access",
     title: "Access",
     section: "Settings",
@@ -516,7 +520,7 @@ export const ADMIN_ROUTE_SEEDS: readonly AdminRouteSeed[] = [
   }),
   routeFrom({
     key: "scope",
-    path: "/admin/settings/scope",
+    path: ACCESS_ROUTE_PATHS.legacyFolderAccess,
     panelKey: "admin_access",
     title: "Access",
     section: "Settings",

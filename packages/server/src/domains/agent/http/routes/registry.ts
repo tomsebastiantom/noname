@@ -107,7 +107,7 @@ export function registerAgentRegistryRoutes(
       owners = await identity.resolveMany(orgId, ownerIds);
     }
     const maySeeRoster = matchesPermissionRule(
-      ADMIN_ROUTE_PERMISSIONS.users,
+      ADMIN_ROUTE_PERMISSIONS.access,
       new Set(auth.permissions),
     );
     return ok(

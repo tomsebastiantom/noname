@@ -138,7 +138,7 @@ const RULES = {
   integrations: ADMIN_ROUTE_PERMISSIONS.integrations!,
   forms: ADMIN_ROUTE_PERMISSIONS.forms!,
   workflows: { all: [WORKFLOW_READ_CAPABILITY] },
-  team: ADMIN_ROUTE_PERMISSIONS.users!,
+  team: ADMIN_ROUTE_PERMISSIONS.access!,
   audit: { all: [PERMISSIONS.AUDIT_READ] },
   publish: ACTION_PERMISSIONS.publishContentEntry!,
   authManage: ADMIN_ROUTE_PERMISSIONS.auth!,

@@ -1,10 +1,9 @@
 import type { AdminComponentProps } from "@noname/catalog";
+import { type AccessTabId, activeAccessTab } from "@noname/layout-defaults";
 import { createContext, useContext } from "react";
 import type { ComponentCtx } from "../../../core/components/types";
 import { navigateApp, useAppPathname } from "../../../platform/app-navigation";
 import { AdminPage } from "../shared/AdminPage";
-
-export type AccessTabId = "people" | "teams" | "folder-access";
 
 type AccessAdminProps = AdminComponentProps<"AccessAdmin">;
 type AccessTabProps = AdminComponentProps<"AccessTab">;
@@ -14,16 +13,9 @@ const AccessTabContext = createContext<AccessTabId | null>(null);
 /**
  * The Access workspace holds three things that answer different questions: who is staff, which content team a
  * person belongs to, and which folder a team can edit or publish. They stay separate tabs so each screen has one
- * job; the server keeps the two authority models separate.
+ * job; the server keeps the two authority models separate. The route table (`ACCESS_ROUTE_PATHS`) is shared with
+ * the spec and seed so the active tab and the URLs cannot drift.
  */
-export function accessTabFromPathname(pathname: string): AccessTabId {
-  const path = pathname.replace(/\/+$/, "") || "/";
-  if (path === "/admin/settings/users") return "people";
-  if (path === "/admin/settings/scope") return "folder-access";
-  if (path === "/admin/settings/access/teams") return "teams";
-  if (path === "/admin/settings/access/folder-access") return "folder-access";
-  return "people";
-}
 
 function tabClass(active: boolean): string {
   return active
@@ -33,7 +25,7 @@ function tabClass(active: boolean): string {
 
 export function AccessAdmin({ props, children }: ComponentCtx<AccessAdminProps>) {
   const pathname = useAppPathname();
-  const active = accessTabFromPathname(pathname);
+  const active = activeAccessTab(pathname);
   const tabs: Array<{ id: AccessTabId; label: string; href: string }> = [
     { id: "people", label: props.peopleTabLabel, href: props.peopleHref },
     { id: "teams", label: props.teamsTabLabel, href: props.teamsHref },

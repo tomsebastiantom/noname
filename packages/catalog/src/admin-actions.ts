@@ -525,9 +525,6 @@ export const adminActionSchemas = {
     }),
     description: "Publish a layout template",
   },
-  listTeamUsers: {
-    description: "List ZITADEL team members for this org",
-  },
   changeTeamUsersPage: {
     params: z.object({ direction: z.enum(["next", "previous"]) }),
     description: "Move the team roster cursor page forward or back through saved cursor history",

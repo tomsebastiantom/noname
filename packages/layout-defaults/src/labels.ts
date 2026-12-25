@@ -21,6 +21,7 @@ export const adminShellLabels = {
   navigationLabel: "Admin navigation",
   openNavigationLabel: "Open navigation",
   closeNavigationLabel: "Close navigation",
+  skipToContentLabel: "Skip to content",
   settingsSectionLabel: "",
   observabilitySectionLabel: "",
   accountSectionLabel: "",

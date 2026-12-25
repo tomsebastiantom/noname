@@ -1,6 +1,6 @@
 import { useActions, useStateValue } from "@json-render/react";
 import type { AdminComponentProps } from "@noname/catalog";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { assignableStaffRoles, type TeamUser } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -22,8 +22,9 @@ type UsersAdminProps = AdminComponentProps<"UsersAdminForm">;
  * Team members (ADMIN-ACCESS §5.5; L59).
  *
  * The page renders because the server projected it in — no second route gate, no forbidden-role page. Only the write
- * surface is an affordance (`useAdminRouteState("users")` + `AdminWriteScope`). A row opens the person's detail
- * drawer; the table itself is read-first, with a "You" badge on the current user.
+ * surface is an affordance (`useAdminRouteState("access")` + `AdminWriteScope`). A row opens the person's detail
+ * drawer; the table itself is read-first, with a "You" badge on the current user. Inviting is an action drawer, not a
+ * second card beside the roster.
  */
 export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
   const labels = props;
@@ -48,7 +49,6 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
   /** An outcome that outlives the drawer (remove-from-store closes it). */
   const [panelNotice, setPanelNotice] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const inviteButtonRef = useRef<HTMLButtonElement>(null);
 
   const selectedUser = users.find((user) => user.userId === selectedId) ?? null;
 
@@ -107,7 +107,6 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
             <CardContent className="pt-6">
               <div className="mb-4 flex justify-end">
                 <Button
-                  ref={inviteButtonRef}
                   type="button"
                   onClick={() => {
                     setPanelNotice(null);

@@ -7,6 +7,7 @@
     "navigationLabel": "Navigation de l'administration",
     "openNavigationLabel": "Ouvrir la navigation",
     "closeNavigationLabel": "Fermer la navigation",
+    "skipToContentLabel": "Aller au contenu",
     "settingsSectionLabel": "Paramètres",
     "observabilitySectionLabel": "Observabilité",
     "accountSectionLabel": "Compte",
@@ -705,8 +706,8 @@
       },
       "teams": {
         "title": "Équipes",
-        "teamsHelpText": "Créez une équipe, puis ajoutez les personnes qui travaillent sur ses dossiers comme éditrices ou éditrices de publication. Les rôles de l'organisation contrôlent toujours les sections d'administration accessibles.",
-        "membershipSectionTitle": "Membres de l'équipe"
+        "teamsHelpText": "Créez une équipe, puis ajoutez les personnes qui travaillent sur ses dossiers comme éditrices ou comme personnes autorisées à publier. Les rôles de l'organisation contrôlent toujours les sections d'administration accessibles.",
+        "membershipSectionTitle": "Appartenance à l'équipe"
       },
       "folderAccess": {
         "title": "Accès aux dossiers",

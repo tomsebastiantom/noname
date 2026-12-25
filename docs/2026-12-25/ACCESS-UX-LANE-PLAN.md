@@ -46,7 +46,8 @@ the admin manifest, and the existing write authority and guards stay server-owne
 ## Gates
 
 Lane: scoped Vitest files for the touched surfaces, client/catalog/layout-defaults/seeding typecheck, biome check,
-contracts. Coordinator after merge: `pnpm verify`, `pnpm -r build`, `pnpm check:surface`, seed, live browser walk at
+contracts. Coordinator after merge: `pnpm verify`, `pnpm -r build`, `pnpm check:surface`, **fresh reset + seed**
+(the seeded admin panel/route cutover does not retire published rows by re-seeding alone), live browser walk at
 wide and narrow viewports. Reviews: Standards, Spec/DDD (server authority untouched), and spec-driven-ui.
 
 ## Evidence targets

@@ -34,6 +34,30 @@ export type AdminRouteId =
   // Extension panels declare their own route ids; the platform must not enumerate them.
   | (string & {});
 
+export type AccessTabId = "people" | "teams" | "folder-access";
+
+/**
+ * The five URLs the Access workspace answers. The canonical path is the one nav route; the two
+ * tab URLs are non-nav routes, and the two legacy URLs stay as aliases for old deep links. The
+ * spec, client tab resolver and route seeds all read this one table.
+ */
+export const ACCESS_ROUTE_PATHS = {
+  people: "/admin/settings/access",
+  teams: "/admin/settings/access/teams",
+  folderAccess: "/admin/settings/access/folder-access",
+  legacyPeople: "/admin/settings/users",
+  legacyFolderAccess: "/admin/settings/scope",
+} as const satisfies Record<string, string>;
+
+/** Which Access tab a route URL opens; unknown paths fall back to People for the default URL. */
+export function activeAccessTab(pathname: string): AccessTabId {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === ACCESS_ROUTE_PATHS.legacyFolderAccess) return "folder-access";
+  if (path === ACCESS_ROUTE_PATHS.folderAccess) return "folder-access";
+  if (path === ACCESS_ROUTE_PATHS.teams) return "teams";
+  return "people";
+}
+
 /** Storefront account page ids — personal user settings, not org admin. */
 export type AccountRouteId = "preferences" | "notifications" | "security";
 
