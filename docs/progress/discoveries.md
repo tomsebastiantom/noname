@@ -118,3 +118,24 @@ any stale error from before a reset can be misread as a main defect.
 **Rule (recorded):** a lane that needs a generated artefact builds it in its worktree
 (`pnpm --filter @noname/browser-sdk build`) or reports it as environment; the coordinator verifies every
 "pre-existing on main" claim on `main` before acting on it. Class **environment/tooling**, P2, closed.
+
+## D-036 — access scope authorization check paths still use unscoped ids (P1, pre-existing)
+
+Found while validating L93 Access: collection-team bind/read, team membership, and the content/agent
+permission checks use different Keto id shapes. The check paths (`kernel/auth/document-edit.ts`,
+`auth/http/deny-unless-document-access.ts`, `agent/scope.ts`, `agent/registry-service.ts`,
+`collab/{layout,richtext}-access.ts`) pass bare Collection slugs and Document UUIDs, while the scoped
+namespace contract requires `orgId:id`. A binding can be written and listed yet still deny the
+non-admin editor. Owner: coordinator; target: next auth-scope lane, with a real Keto allow/deny test.
+**OPEN** — the candidate scoped-id fix on `lane/L95-scope-bindings` (`3498b2ee`) is not merged because
+it would make the UI look correct while checks still fail.
+
+## D-037 — colon-bearing slugs escape the org-scoped Keto namespace (P0, pre-existing)
+
+`scopedId(orgId, id)` treats any id containing `:` as already scoped
+(`auth/scope/helpers.ts`); `normalizeCollectionSlug` accepts any nonempty string and the create
+contracts take `z.string()` (`contracts/src/scope.ts`). A tenant manager can create a slug such as
+`other-org:marketing` and address another org's Keto object/subject, violating the SRV-ID-02
+tenant-isolation invariant. Owner: coordinator; target: next auth-scope lane (reject colon-bearing
+slugs at both creation and scoped-id boundaries, add two-org tenant test). **OPEN — P0, blocks
+advertising content-access write as safe.**

@@ -60,11 +60,19 @@ client `:5173`). Remote Postgres is the disposable dev `app` database.
 - **Direct URL for a role without the route** was sampled while the SPA was loading (`Loading…`) for the
   editor; nav membership already excludes Access, and the manifest/permission gate is the authority. No
   Access content was exposed.
-- The 1440 px `cardWidths` probe matched no element (the People table is not a `.rounded-lg.border` card);
-  `mainWidth` and the screenshot are the width evidence for that viewport.
+- The width probe measured the primary card at 1152 px at 1440 px viewport and 343 px at 375 px; the
+  1440 px `mainWidth` is 1216. `access-ux-metrics.json` is the raw evidence.
 
 ## Verdict
 
 L93's frame, tabs, legacy aliases, mobile drawer and permission-aware nav are **live-verified on the seeded
 merged tree at 1440 and 375 px**. Full gates, production build and surface check are green on `c846f251`.
 The run is closed; start any follow-up from the closure commit on `main`.
+
+## Post-close follow-up — content-access writes
+
+After this visual walk, a write check on Folder access found that the scoped Keto tuple shape was not
+used consistently on the authorization **check** path (plus a slug-colon tenancy issue). This is
+pre-existing auth-layer debt, not an L93 layout regression; the L93 frame/tabs/nav evidence above
+stands. Folder-access writes and the resulting editor access are **not** live-proven on the current
+`main`. See [`ACCESS-SCOPE-AUTHORIZATION-P0-P1.md`](ACCESS-SCOPE-AUTHORIZATION-P0-P1.md).
