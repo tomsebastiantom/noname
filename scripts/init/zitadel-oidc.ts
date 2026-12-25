@@ -10,7 +10,7 @@ import { execSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { tenantProjectRoleKeys } from "@noname/auth";
+import { tenantProjectRoleKeys, tenantProjectRoleSpec } from "@noname/auth";
 import { requestServiceAccountToken, type ServiceAccountKey } from "@noname/auth/service-account";
 import { ALL_VERTICAL_MANIFESTS } from "../../packages/verticals/src/manifests";
 
@@ -24,30 +24,13 @@ const APP_NAME = "noname-client";
  * This script used to hand-maintain a second list — platform roles + two `commerce:*` keys and no
  * `eval_reader` — which drifted from what tenant provisioning grants. The catalog is now
  * `PLATFORM_ROLES` + every declared vertical role key + `eval_reader`; a guard test asserts this script
- * carries no second list. Display names and groups are derived mechanically from the key; the key itself
- * is the authority (a fresh instance gets readable labels, an existing one keeps the labels it has).
+ * carries no second list. Display names and groups come from the shared `tenantProjectRoleSpec` (the same
+ * derivation `ensureProjectGrant` uses), so the two ensure paths cannot label one role differently; the key
+ * itself is the authority (a fresh instance gets readable labels, an existing one keeps the labels it has).
  */
 const PROJECT_ROLE_KEYS = tenantProjectRoleKeys(
   ALL_VERTICAL_MANIFESTS.flatMap((manifest) => Object.keys(manifest.roles)),
 );
-
-function projectRoleSpec(roleKey: string): {
-  roleKey: string;
-  displayName: string;
-  group: string;
-} {
-  // `access_manager` → "Access manager", `commerce:viewer` → "Commerce viewer", `eval_reader` → "Eval reader".
-  const label = roleKey.replace(/[:_]/g, " ");
-  const displayName = label.charAt(0).toUpperCase() + label.slice(1);
-  const group = roleKey.startsWith("commerce:")
-    ? "Commerce"
-    : roleKey === "customer"
-      ? "Shopper"
-      : roleKey === "eval_reader"
-        ? "Service"
-        : "Team";
-  return { roleKey, displayName, group };
-}
 const REDIRECT_URI = "http://localhost:5173/auth/callback";
 const ACCESS_TOKEN_TYPE = "OIDC_TOKEN_TYPE_JWT";
 const POST_LOGOUT_URI = "http://localhost:5173";
@@ -257,12 +240,9 @@ async function ensureProjectRoleAssertion(token: string, projectId: string): Pro
 
 async function ensureProjectRoles(token: string, projectId: string): Promise<void> {
   for (const roleKey of PROJECT_ROLE_KEYS) {
-    const role = projectRoleSpec(roleKey);
     await zitadelPost(token, "/zitadel.project.v2.ProjectService/AddProjectRole", {
       projectId,
-      roleKey: role.roleKey,
-      displayName: role.displayName,
-      group: role.group,
+      ...tenantProjectRoleSpec(roleKey),
     });
   }
   console.log(`Project roles ensured: ${PROJECT_ROLE_KEYS.join(", ")}`);

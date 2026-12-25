@@ -246,12 +246,14 @@ describe("createZitadelProvisioner.ensureProjectGrant", () => {
   type GrantRow = {
     grantId?: string;
     grantedOrgId?: string;
-    grantedRoleKeys?: string[];
+    grantedRoleKeys?: readonly string[];
   };
 
   function grantServer(options: {
     /** One entry per grants/_search call; the last entry repeats once exhausted. */
     search: GrantRow[][];
+    /** `details.totalResult` per grants/_search call; the last repeats. */
+    totals?: Array<string | undefined>;
     roleAlreadyExists?: boolean;
     roleFailure?: boolean;
     createAlreadyExists?: boolean;
@@ -261,6 +263,7 @@ describe("createZitadelProvisioner.ensureProjectGrant", () => {
     let searches = 0;
     let creates = 0;
     const callOrder: string[] = [];
+    const searchBodies: Array<Record<string, unknown>> = [];
     const roleBodies: Array<Record<string, unknown>> = [];
     const createBodies: Array<Record<string, unknown>> = [];
     const putBodies: Array<{ url: string; body: Record<string, unknown> }> = [];
@@ -290,11 +293,16 @@ describe("createZitadelProvisioner.ensureProjectGrant", () => {
       }
       if (url === SEARCH && method === "POST") {
         callOrder.push("search");
+        searchBodies.push(body);
         const status =
           options.searchStatuses?.[Math.min(searches, options.searchStatuses.length - 1)];
         const result = options.search[Math.min(searches, options.search.length - 1)] ?? [];
+        const total = options.totals?.[Math.min(searches, options.totals.length - 1)];
         searches += 1;
-        return jsonResponse({ result }, status ?? 200);
+        return jsonResponse(
+          { result, ...(total === undefined ? {} : { details: { totalResult: total } }) },
+          status ?? 200,
+        );
       }
       return jsonResponse({ message: `unexpected ${method} ${url}` }, 500);
     });
@@ -302,6 +310,7 @@ describe("createZitadelProvisioner.ensureProjectGrant", () => {
     return {
       fetchMock,
       callOrder,
+      searchBodies,
       roleBodies,
       createBodies,
       putBodies,
@@ -324,15 +333,142 @@ describe("createZitadelProvisioner.ensureProjectGrant", () => {
     expect(api.creates()).toBe(1);
     expect(api.puts()).toBe(0);
     expect(api.searches()).toBe(2);
+    // The create-vs-update decision reads page 0 with the only pagination shape v1 honours
+    // (`query: { limit, offset }`; a top-level limit/offset is ignored — live probe 2026-12-24).
+    expect(api.searchBodies).toEqual([
+      { query: { limit: 1000, offset: 0 } },
+      { query: { limit: 1000, offset: 0 } },
+    ]);
     expect(api.roleBodies.map((body) => body.roleKey)).toEqual([...ROLE_KEYS]);
     expect(api.roleBodies[0]).toEqual({
       roleKey: "admin",
-      displayName: "admin",
-      group: "Tenant",
+      displayName: "Admin",
+      group: "Team",
     });
     expect(api.createBodies).toEqual([
       { projectId: "test-project", grantedOrgId: "org-1", roleKeys: [...ROLE_KEYS] },
     ]);
+  });
+
+  it("finds a tenant grant on page 2 of the paginated grants search and creates no duplicate", async () => {
+    const otherA: GrantRow = {
+      grantId: "g-other-a",
+      grantedOrgId: "org-other-a",
+      grantedRoleKeys: ["eval_reader"],
+    };
+    const otherB: GrantRow = {
+      grantId: "g-other-b",
+      grantedOrgId: "org-other-b",
+      grantedRoleKeys: ["eval_reader"],
+    };
+    const requested = ["admin", "eval_reader"] as const;
+    const narrow: GrantRow = {
+      grantId: "grant-page2",
+      grantedOrgId: "org-1",
+      grantedRoleKeys: ["eval_reader"],
+    };
+    const expanded: GrantRow = {
+      grantId: "grant-page2",
+      grantedOrgId: "org-1",
+      grantedRoleKeys: ["eval_reader", "admin"],
+    };
+    const api = grantServer({
+      search: [
+        [otherA, otherB], // decision page 0: full page, the tenant grant is not on it
+        [narrow], // decision page 1: the tenant grant (narrow)
+        [otherA, otherB], // readback page 0
+        [expanded], // readback page 1: the union is visible
+      ],
+      totals: ["3", "3", "3", "3"],
+    });
+    const provisioner = createZitadelProvisioner({
+      grantSearchPageSize: 2,
+      grantReadbackRetryMs: 0,
+    });
+
+    await expect(provisioner.ensureProjectGrant("org-1", requested)).resolves.toBeUndefined();
+
+    // No create attempt at all — the grant was found on page 2, then union-updated on the same grantId.
+    expect(api.createBodies).toEqual([]);
+    expect(api.creates()).toBe(0);
+    expect(api.puts()).toBe(1);
+    expect(api.putBodies[0]?.url).toBe(`${GRANT}/grant-page2`);
+    expect(api.putBodies[0]?.body).toEqual({ roleKeys: ["eval_reader", "admin"] });
+    expect(api.callOrder).toEqual(["search", "search", "update", "search", "search"]);
+    expect(api.searches()).toBe(4);
+    expect(api.searchBodies).toEqual([
+      { query: { limit: 2, offset: 0 } },
+      { query: { limit: 2, offset: 2 } },
+      { query: { limit: 2, offset: 0 } },
+      { query: { limit: 2, offset: 2 } },
+    ]);
+  });
+
+  it("stops paging at details.totalResult instead of scanning past the last page", async () => {
+    const otherA: GrantRow = {
+      grantId: "g-other-a",
+      grantedOrgId: "org-other-a",
+      grantedRoleKeys: ["eval_reader"],
+    };
+    const otherB: GrantRow = {
+      grantId: "g-other-b",
+      grantedOrgId: "org-other-b",
+      grantedRoleKeys: ["eval_reader"],
+    };
+    const api = grantServer({
+      // A full page every time, with totalResult=2: the finder must stop after page 0 and never ask page 1+.
+      search: [[otherA, otherB]],
+      totals: ["2"],
+    });
+    const provisioner = createZitadelProvisioner({
+      grantSearchPageSize: 2,
+      grantReadbackRetries: 1,
+      grantReadbackRetryMs: 0,
+    });
+
+    await expect(provisioner.ensureProjectGrant("org-1", ["eval_reader"])).rejects.toMatchObject({
+      code: "CONTRACT_VIOLATION",
+      details: { issues: ["active but carries no role: eval_reader"] },
+    });
+    // 1 create-decision page + 1 initial readback page + 1 bounded retry page; each find stops at page 0.
+    expect(api.searches()).toBe(3);
+    expect(api.creates()).toBe(1);
+    expect(api.puts()).toBe(0);
+    expect(
+      api.searchBodies.every(
+        (body) => JSON.stringify(body) === JSON.stringify({ query: { limit: 2, offset: 0 } }),
+      ),
+    ).toBe(true);
+  });
+
+  it("fails closed when an existing grant carries a malformed grantedRoleKeys instead of treating it as empty", async () => {
+    const api = grantServer({
+      search: [
+        [
+          {
+            grantId: "grant-malformed",
+            grantedOrgId: "org-1",
+            // External payload: a string where the response contracts for an array.
+            grantedRoleKeys: "eval_reader" as unknown as string[],
+          },
+        ],
+      ],
+    });
+    const provisioner = createZitadelProvisioner({ grantReadbackRetryMs: 0 });
+
+    await expect(
+      provisioner.ensureProjectGrant("org-1", ["eval_reader", "admin"]),
+    ).rejects.toMatchObject({
+      code: "CONTRACT_VIOLATION",
+      details: {
+        issues: [
+          "grant has a malformed grantedRoleKeys; refusing to treat it as an empty role set",
+        ],
+      },
+    });
+    expect(api.creates()).toBe(0);
+    expect(api.puts()).toBe(0);
+    expect(api.searches()).toBe(1);
   });
 
   it("unions the requested roles into an existing narrow grant with PUT, keeping every existing role and no duplicate create", async () => {
@@ -697,6 +833,25 @@ function authorizationsConnect(options: {
   };
 }
 
+type CapturedError = Error & {
+  code?: string;
+  httpStatus?: number;
+  details?: Record<string, unknown>;
+};
+
+/**
+ * Await a promise that must reject and return its typed error. A resolved promise fails the test, and the
+ * return type is just the error (no `{userId} | Error` union for TS to fight in the assertions).
+ */
+async function captureError(promise: Promise<unknown>): Promise<CapturedError> {
+  try {
+    await promise;
+  } catch (cause) {
+    return cause as CapturedError;
+  }
+  throw new Error("expected the operation to reject");
+}
+
 describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
   beforeEach(() => {
     process.env.ZITADEL_ISSUER = ISSUER;
@@ -782,7 +937,7 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
     expect(carrying.map((r) => r.url)).toEqual([USERS_V2_HUMAN]);
   });
 
-  it("never echoes the bootstrap password when the create fails", async () => {
+  it("does not echo the bootstrap password when the create fails with a generic error body", async () => {
     const api = firstAdminFetch({
       userSearches: [[]],
       createResponse: { status: 500, body: { message: "internal failure" } },
@@ -794,14 +949,48 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
       roleGrantRetryMs: 0,
     });
 
-    const error = await provisioner
-      .ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" })
-      .catch((cause: unknown) => cause as Error);
+    const error = await captureError(
+      provisioner.ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    );
     expect(error).toBeInstanceOf(ServiceUnavailableError);
     expect(error.message).not.toContain("secret-bootstrap-password");
     // Nothing past the failed create ran: no membership read/write and no role assignment.
     expect(api.requests.filter((r) => r.url.startsWith(MEMBERS))).toEqual([]);
     expect(connect.calls).toEqual([]);
+  });
+
+  it("redacts a reflecting IdP error body so the bootstrap password never reaches errors or stored step text", async () => {
+    const secret = "reflected-secret-bootstrap-password";
+    const api = firstAdminFetch({
+      userSearches: [[]],
+      // A gateway/proxy that reflects the request: the raw response body contains the password.
+      createResponse: {
+        status: 500,
+        body: {
+          message: `AddHumanUser rejected password ${secret}`,
+          echo: { password: { password: secret, changeRequired: false } },
+        },
+      },
+    });
+    authorizationsConnect({ rows: [] });
+    const provisioner = createZitadelProvisioner({
+      newPassword: () => secret,
+      roleGrantRetries: 1,
+      roleGrantRetryMs: 0,
+    });
+
+    const error = await captureError(
+      provisioner.ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    );
+    expect(error).toBeInstanceOf(ServiceUnavailableError);
+    expect(error.message).not.toContain(secret);
+    expect(error.message).not.toContain("AddHumanUser rejected");
+    // Status and the numeric code stay as data; the body is replaced by a redaction marker.
+    expect(error.message).toContain("response body redacted");
+    expect((error as ServiceUnavailableError).details).toMatchObject({ status: 500 });
+    // The password was passed to the create request (once) and to nothing else.
+    const carrying = api.requests.filter((r) => JSON.stringify(r.body ?? {}).includes(secret));
+    expect(carrying.map((r) => r.url)).toEqual([USERS_V2_HUMAN]);
   });
 
   it("reuses an existing ACTIVE user, unions its project roles, and never creates a duplicate account", async () => {
@@ -880,6 +1069,64 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
     expect(puts[0]?.body).toEqual({ roles: ["ORG_OWNER_VIEWER", "ORG_OWNER"] });
   });
 
+  it("fails closed when the member never becomes readable after an Already-Exists add: no ORG_OWNER, no project roles, no success", async () => {
+    const api = firstAdminFetch({
+      userSearches: [[{ id: "user-existing", state: "USER_STATE_ACTIVE" }]],
+      // Every member read stays empty; the POST answers Already-Exists; the bounded re-read never sees it.
+      memberSearches: [[]],
+      memberPostResponse: { status: 409, body: { code: 6, message: "Member already exists" } },
+    });
+    const connect = authorizationsConnect({
+      rows: [authorizationRow("user-existing", ["editor"])],
+    });
+    const provisioner = createZitadelProvisioner({
+      userConflictRetries: 2,
+      userConflictRetryMs: 0,
+      roleGrantRetries: 2,
+      roleGrantRetryMs: 0,
+    });
+
+    const error = await captureError(
+      provisioner.ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    );
+    expect(error.code).toBe("SERVICE_UNAVAILABLE");
+    expect(error.httpStatus).toBe(503);
+    expect(error.details).toMatchObject({
+      reason: "MEMBER_ROLES_UNVERIFIED",
+      userId: "user-existing",
+      orgId: "org-1",
+    });
+    expect(error.message).toContain("could not be read to add ORG_OWNER");
+    // 1 initial member read + 2 bounded re-reads + 1 POST attempt; never a PUT, never a project-role write.
+    expect(api.requests.filter((r) => r.url === MEMBERS_SEARCH)).toHaveLength(3);
+    expect(api.requests.filter((r) => r.url === MEMBERS && r.method === "POST")).toHaveLength(1);
+    expect(api.requests.filter((r) => r.method === "PUT")).toHaveLength(0);
+    expect(connect.calls).toEqual([]);
+  });
+
+  it("fails closed instead of PUTing when a found org member row has no readable roles list", async () => {
+    const api = firstAdminFetch({
+      userSearches: [[{ id: "user-existing", state: "USER_STATE_ACTIVE" }]],
+      // External payload without `roles`: defaulting to [] would replace existing org roles with ORG_OWNER.
+      memberSearches: [[{ userId: "user-existing" }]],
+    });
+    const connect = authorizationsConnect({ rows: [] });
+    const provisioner = createZitadelProvisioner({ roleGrantRetries: 2, roleGrantRetryMs: 0 });
+
+    const error = await captureError(
+      provisioner.ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    );
+    expect(error.code).toBe("CONTRACT_VIOLATION");
+    expect(error.details).toMatchObject({
+      issues: [
+        "member user-existing has no readable roles list; refusing to replace its org roles with ORG_OWNER",
+      ],
+    });
+    expect(api.requests.filter((r) => r.method === "PUT")).toEqual([]);
+    expect(api.requests.filter((r) => r.url === MEMBERS && r.method === "POST")).toEqual([]);
+    expect(connect.calls).toEqual([]);
+  });
+
   it("is a no-op when the existing ACTIVE user already owns the org and holds every first-admin role", async () => {
     const api = firstAdminFetch({
       userSearches: [[{ id: "user-existing", state: "USER_STATE_ACTIVE" }]],
@@ -910,16 +1157,9 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
     const connect = authorizationsConnect({ rows: [] });
     const provisioner = createZitadelProvisioner({ roleGrantRetries: 2, roleGrantRetryMs: 0 });
 
-    const error = await provisioner
-      .ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" })
-      .catch(
-        (cause: unknown) =>
-          cause as Error & {
-            code?: string;
-            httpStatus?: number;
-            details?: Record<string, unknown>;
-          },
-      );
+    const error = await captureError(
+      provisioner.ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    );
 
     expect(error.name).toBe("FirstAdminUserStateError");
     expect(error.code).toBe("FIRST_ADMIN_INITIAL_USER");
@@ -947,11 +1187,9 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
     authorizationsConnect({ rows: [] });
     const provisioner = createZitadelProvisioner({ roleGrantRetries: 1, roleGrantRetryMs: 0 });
 
-    const error = await provisioner
-      .ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" })
-      .catch(
-        (cause: unknown) => cause as Error & { code?: string; details?: Record<string, unknown> },
-      );
+    const error = await captureError(
+      provisioner.ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    );
 
     expect(error.name).toBe("FirstAdminUserStateError");
     expect(error.code).toBe("FIRST_ADMIN_USER_NOT_ACTIVE");
@@ -971,16 +1209,9 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
       roleGrantRetryMs: 0,
     });
 
-    const error = await provisioner
-      .ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" })
-      .catch(
-        (cause: unknown) =>
-          cause as Error & {
-            code?: string;
-            httpStatus?: number;
-            details?: Record<string, unknown>;
-          },
-      );
+    const error = await captureError(
+      provisioner.ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    );
 
     // ZITADEL usernames are instance-wide: never treat Already-Exists as success or adopt another org's user.
     expect(error.code).toBe("CONFLICT");
@@ -989,8 +1220,14 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
       reason: "EMAIL_IN_ANOTHER_ORGANIZATION",
       email: "owner@example.test",
       orgId: "org-1",
+      reSearches: 2,
     });
-    expect(error.message).toMatch(/email already exists in another organization/);
+    // Truthful wording: says what was observed, not that another org certainly owns the email (a same-org
+    // user whose search index lags past the bound is still possible — review F5/P3-3).
+    expect(error.message).toMatch(
+      /no user with that email was found in organization org-1 after 2 bounded re-search\(es\)/,
+    );
+    expect(error.message).toMatch(/likely already registered in another organization/);
     // 1 initial search + 2 bounded re-searches in THIS org; one create attempt; nothing else touched.
     expect(api.requests.filter((r) => r.url === USERS_SEARCH)).toHaveLength(3);
     expect(api.requests.filter((r) => r.url === USERS_V2_HUMAN)).toHaveLength(1);
@@ -1088,6 +1325,47 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
       provisioner.ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
     ).rejects.toMatchObject({ httpStatus: 503 });
     expect(connect.updates()).toBe(1);
+  });
+
+  it("treats roleGrantRetries: 0 as one role-reconciliation attempt instead of silently skipping roles", async () => {
+    firstAdminFetch({
+      userSearches: [[{ id: "user-existing", state: "USER_STATE_ACTIVE" }]],
+      memberSearches: [[{ userId: "user-existing", roles: ["ORG_OWNER"] }]],
+    });
+    const connect = authorizationsConnect({ rows: [] });
+    const provisioner = createZitadelProvisioner({ roleGrantRetries: 0, roleGrantRetryMs: 0 });
+
+    await expect(
+      provisioner.ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    ).resolves.toEqual({ userId: "user-existing" });
+
+    // A zero seam must still make the one attempt; silently returning without roles is the footgun.
+    expect(connect.creates()).toHaveLength(1);
+    expect(connect.creates()[0]?.body).toEqual({
+      userId: "user-existing",
+      projectId: "test-project",
+      organizationId: "org-1",
+      roleKeys: ["admin", "commerce:operator"],
+    });
+  });
+
+  it("works when ensureFirstAdmin/ensureActiveHumanAdmin are destructured from the provisioner (no receiver binding)", async () => {
+    firstAdminFetch({
+      userSearches: [[{ id: "user-detached", state: "USER_STATE_ACTIVE" }]],
+      memberSearches: [[{ userId: "user-detached", roles: ["ORG_OWNER"] }]],
+    });
+    authorizationsConnect({ rows: [] });
+    const { ensureActiveHumanAdmin, ensureFirstAdmin } = createZitadelProvisioner({
+      roleGrantRetries: 1,
+      roleGrantRetryMs: 0,
+    });
+
+    await expect(
+      ensureActiveHumanAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    ).resolves.toEqual({ userId: "user-detached" });
+    await expect(
+      ensureFirstAdmin({ orgId: "org-1", email: "owner@example.test" }),
+    ).resolves.toEqual({ userId: "user-detached" });
   });
 
   it("ensureActiveHumanAdmin creates only the ACTIVE human (ORG_OWNER and project roles stay in ensureFirstAdmin)", async () => {

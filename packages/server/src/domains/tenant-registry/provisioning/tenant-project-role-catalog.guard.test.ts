@@ -61,6 +61,10 @@ describe("tenant project-role catalog (B1/D3)", () => {
   it("derives project roles in init:zitadel from the shared catalog instead of a second list", () => {
     // The script imports the helper and composes it with the one vertical manifest list.
     expect(initScript).toMatch(/import \{[^}]*tenantProjectRoleKeys[^}]*\} from "@noname\/auth"/);
+    // Role labels/groups use the same shared derivation as provisioning's role-ensure (review P3-2):
+    // no local label function and no `roleKey: "<literal>"` role list in the script.
+    expect(initScript).toMatch(/tenantProjectRoleSpec/);
+    expect(initScript).not.toMatch(/function projectRoleSpec/);
     expect(initScript).toMatch(/import \{[^}]*ALL_VERTICAL_MANIFESTS[^}]*\}/);
     expect(initScript).toMatch(/tenantProjectRoleKeys\(\s*ALL_VERTICAL_MANIFESTS\.flatMap\(/);
 

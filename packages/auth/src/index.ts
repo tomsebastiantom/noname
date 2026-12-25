@@ -120,7 +120,9 @@ export {
   FIRST_ADMIN_ROLE_KEYS,
   PLATFORM_ONLY_PROJECT_ROLE_KEYS,
   TENANT_SERVICE_ROLE_KEYS,
+  type TenantProjectRoleSpec,
   tenantProjectRoleKeys,
+  tenantProjectRoleSpec,
 } from "./tenant-roles";
 export {
   isKnownPermission,

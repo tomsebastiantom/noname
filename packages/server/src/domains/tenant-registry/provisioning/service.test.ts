@@ -1,6 +1,8 @@
 import { PLATFORM_ROLES } from "@noname/auth";
 import { ALL_VERTICAL_MANIFESTS } from "@noname/verticals/manifests";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
+import { createZitadelProvisioner } from "./adapters/zitadel";
 import type { CreateProvisioningInput, ProvisioningRecord, ProvisioningStore } from "./ports";
 import { createTenantProvisioningService } from "./service";
 
@@ -84,7 +86,7 @@ const input = {
 };
 
 /** A working site-locale initializer for runs that should reach ready. */
-function localeInitializer(defaultLocale: string | null = "en-US") {
+function localeInitializer(defaultLocale: string = "en-US") {
   return vi.fn(
     async (_orgId: string, input: { defaultLocale: string | null; slug: string | null }) => ({
       defaultLocale: input.defaultLocale ?? defaultLocale,
@@ -92,6 +94,15 @@ function localeInitializer(defaultLocale: string | null = "en-US") {
       slug: input.slug,
     }),
   );
+}
+
+/** A complete directory stub: the port is `{ upsert, list, setStatus }`, so new tests need not partial-cast. */
+function directoryPort() {
+  return {
+    upsert: vi.fn(async () => {}),
+    list: vi.fn(async () => []),
+    setStatus: vi.fn(async () => {}),
+  };
 }
 
 describe("tenant provisioning", () => {
@@ -609,7 +620,7 @@ describe("explicit site default in provisioning", () => {
 describe("first-admin invite", () => {
   it("ensures the full catalog grant before touching the human, then records ORG_OWNER + project-role credentials and merges the step", async () => {
     const store = memoryStore();
-    const directory = { upsert: vi.fn(async () => {}) };
+    const directory = directoryPort();
     const order: string[] = [];
     const grantCalls: Array<{ orgId: string; roleKeys: readonly string[] }> = [];
     const credentials: Array<Record<string, unknown>> = [];
@@ -694,7 +705,7 @@ describe("first-admin invite", () => {
 
   it("fails the invite before touching the human when the tenant project grant cannot be ensured", async () => {
     const store = memoryStore();
-    const directory = { upsert: vi.fn(async () => {}) };
+    const directory = directoryPort();
     const provisioner = {
       ensureProjectGrant: vi.fn(async () => {
         throw new Error("grant ensure failed");
@@ -733,7 +744,7 @@ describe("first-admin invite", () => {
 
   it("records a failed invite and rethrows, leaving the tenant record in place", async () => {
     const store = memoryStore();
-    const directory = { upsert: vi.fn(async () => {}) };
+    const directory = directoryPort();
     const provisioner = {
       ensureProjectGrant: vi.fn(async () => {}),
       ensureFirstAdmin: vi.fn(async () => {
@@ -767,5 +778,144 @@ describe("first-admin invite", () => {
     expect(row?.lastError).toContain("IdP user create failed");
     // The tenant itself is never rolled back for an invite failure.
     expect(row?.state).toBe("pending");
+  });
+
+  it("fails closed when the ORG_OWNER membership cannot be verified: no credential audit, failed step, rethrow", async () => {
+    const store = memoryStore();
+    const directory = directoryPort();
+    const provisioner = {
+      ensureProjectGrant: vi.fn(async () => {}),
+      ensureFirstAdmin: vi.fn(async () => {
+        // The adapter's exhaustion error (P2-1/F2): the member exists but its roles never became readable.
+        throw new ServiceUnavailableError(
+          "org member user-1 in org org-new exists (membership add answered Already-Exists) but its roles could not be read to add ORG_OWNER; retry the invite",
+          { reason: "MEMBER_ROLES_UNVERIFIED", userId: "user-1", orgId: "org-new" },
+        );
+      }),
+    };
+    const recordCredential = vi.fn(async () => {});
+    const service = createTenantProvisioningService(
+      store,
+      directory,
+      provisioner as never,
+      undefined,
+      recordCredential,
+      undefined,
+      localeInitializer(),
+    );
+
+    await store.create(input);
+    await expect(service.invite("org-new", "owner@example.test")).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+      details: { reason: "MEMBER_ROLES_UNVERIFIED" },
+    });
+
+    // No success, no credential audit, no step `done`: the invite is failed and the caller can retry.
+    expect(recordCredential).not.toHaveBeenCalled();
+    const row = await store.get("org-new");
+    expect(row?.steps.invite?.status).toBe("failed");
+    expect(row?.steps.invite?.error).toContain("could not be read to add ORG_OWNER");
+    expect(row?.lastError).toContain("could not be read to add ORG_OWNER");
+    expect(row?.state).toBe("pending");
+  });
+});
+
+/**
+ * Review F3: the bootstrap password is passed once to ZITADEL's create call, and must never reach
+ * `steps.invite.error` / `lastError` (and therefore never Postgres or the provisioning API) even when the
+ * IdP/gateway reflects the request body in its error response. This drives the **real** adapter + service
+ * with only the HTTP boundary stubbed.
+ */
+describe("first-admin invite never persists the bootstrap password", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.ZITADEL_ISSUER;
+    delete process.env.ZITADEL_ADMIN_PAT;
+    delete process.env.ZITADEL_PROJECT_ID;
+  });
+
+  it("redacts an echoing create error before writing the failed step and lastError", async () => {
+    process.env.ZITADEL_ISSUER = "http://zitadel.test";
+    process.env.ZITADEL_ADMIN_PAT = "test-pat";
+    process.env.ZITADEL_PROJECT_ID = "test-project";
+    const password = "echoed-secret-bootstrap-password";
+    const requests: string[] = [];
+    let createdGrant: {
+      grantId: string;
+      grantedOrgId: string;
+      grantedRoleKeys: string[];
+    } | null = null;
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        requests.push(`${method} ${url}`);
+        // Grant ensure (runs first): roles, grant search, create.
+        if (url.endsWith("/roles")) return json({});
+        if (url.endsWith("/grants/_search")) {
+          return json({ result: createdGrant ? [createdGrant] : [] });
+        }
+        if (url.endsWith("/grants") && method === "POST") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            grantedOrgId?: string;
+            roleKeys?: string[];
+          };
+          createdGrant = {
+            grantId: "grant-new",
+            grantedOrgId: body.grantedOrgId ?? "",
+            grantedRoleKeys: body.roleKeys ?? [],
+          };
+          return json({});
+        }
+        // Human: the create fails with a body that reflects the request (and its password).
+        if (url.endsWith("/users/_search")) return json({ result: [] });
+        if (url.endsWith("/v2/users/human")) {
+          return json(
+            {
+              message: `AddHumanUser rejected password ${password}`,
+              echo: { password: { password, changeRequired: false } },
+            },
+            500,
+          );
+        }
+        return json({ message: `unexpected ${method} ${url}` }, 500);
+      }),
+    );
+
+    const store = memoryStore();
+    const service = createTenantProvisioningService(
+      store,
+      directoryPort(),
+      createZitadelProvisioner({
+        newPassword: () => password,
+        roleGrantRetries: 1,
+        roleGrantRetryMs: 0,
+      }) as never,
+      undefined,
+      undefined,
+      undefined,
+      localeInitializer(),
+    );
+    await store.create(input);
+
+    await expect(service.invite("org-new", "owner@example.test")).rejects.toThrow(
+      /response body redacted/,
+    );
+
+    const row = await store.get("org-new");
+    expect(row?.steps.invite?.status).toBe("failed");
+    expect(row?.steps.invite?.error).toContain("response body redacted");
+    expect(row?.steps.invite?.error).not.toContain(password);
+    expect(row?.lastError).not.toContain(password);
+    expect(JSON.stringify(row)).not.toContain(password);
+    // Nothing past the failed create: no membership read/write, no project-role writer call (there is no
+    // AuthorizationService HTTP call reachable here because `ensureFirstAdmin` never gets past the create).
+    expect(requests.some((request) => request.includes("/orgs/me/members"))).toBe(false);
   });
 });

@@ -5,6 +5,7 @@ import {
   PLATFORM_ONLY_PROJECT_ROLE_KEYS,
   TENANT_SERVICE_ROLE_KEYS,
   tenantProjectRoleKeys,
+  tenantProjectRoleSpec,
 } from "./tenant-roles";
 
 /**
@@ -75,5 +76,43 @@ describe("tenant role constants", () => {
     for (const key of FIRST_ADMIN_ROLE_KEYS) {
       expect(catalog).toContain(key);
     }
+  });
+});
+
+describe("tenantProjectRoleSpec", () => {
+  it("derives one display name and group for platform, vertical and service roles", () => {
+    expect(tenantProjectRoleSpec("admin")).toEqual({
+      roleKey: "admin",
+      displayName: "Admin",
+      group: "Team",
+    });
+    expect(tenantProjectRoleSpec("access_manager")).toEqual({
+      roleKey: "access_manager",
+      displayName: "Access manager",
+      group: "Team",
+    });
+    expect(tenantProjectRoleSpec("customer")).toEqual({
+      roleKey: "customer",
+      displayName: "Customer",
+      group: "Shopper",
+    });
+    expect(tenantProjectRoleSpec("commerce:viewer")).toEqual({
+      roleKey: "commerce:viewer",
+      displayName: "Commerce viewer",
+      group: "Commerce",
+    });
+    expect(tenantProjectRoleSpec("eval_reader")).toEqual({
+      roleKey: "eval_reader",
+      displayName: "Eval reader",
+      group: "Service",
+    });
+  });
+
+  it("groups a future vertical by its key prefix instead of falling into Team", () => {
+    expect(tenantProjectRoleSpec("loyalty:viewer")).toEqual({
+      roleKey: "loyalty:viewer",
+      displayName: "Loyalty viewer",
+      group: "Loyalty",
+    });
   });
 });

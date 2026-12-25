@@ -65,3 +65,31 @@ export function tenantProjectRoleKeys(verticalRoleKeys: Iterable<string>): strin
   }
   return keys;
 }
+
+/** The ZITADEL project-role create payload fields derived from a role key. */
+export type TenantProjectRoleSpec = {
+  roleKey: string;
+  displayName: string;
+  group: string;
+};
+
+/**
+ * The one display-name/group derivation for creating project roles — used by both
+ * `scripts/init/zitadel-oidc.ts` and `ensureProjectGrant` so the two ensure paths cannot label the same
+ * role differently (review P3-2).
+ *
+ * The key is the authority; labels are cosmetic (existing ZITADEL roles keep the labels they already have).
+ * The group is the vertical prefix title-cased (`commerce:viewer` → `Commerce`, a future `loyalty:viewer`
+ * → `Loyalty`), so a new vertical does not fall into `Team`; platform roles stay `Team`, `customer` is
+ * `Shopper` and `eval_reader` is `Service`.
+ */
+export function tenantProjectRoleSpec(roleKey: string): TenantProjectRoleSpec {
+  const prefix = roleKey.includes(":") ? roleKey.slice(0, roleKey.indexOf(":")) : "";
+  const label = roleKey.replace(/[:_]/g, " ");
+  const displayName = label.charAt(0).toUpperCase() + label.slice(1);
+  let group = "Team";
+  if (prefix) group = prefix.charAt(0).toUpperCase() + prefix.slice(1);
+  else if (roleKey === "customer") group = "Shopper";
+  else if (roleKey === "eval_reader") group = "Service";
+  return { roleKey, displayName, group };
+}
