@@ -603,7 +603,13 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
   const userConflictRetryMs = options.userConflictRetryMs ?? USER_CONFLICT_RETRY_MS;
   const roleGrantAttempts = Math.max(1, options.roleGrantRetries ?? ROLE_GRANT_RETRIES);
   const roleGrantRetryMs = options.roleGrantRetryMs ?? ROLE_GRANT_RETRY_MS;
-  const newPassword = options.newPassword ?? (() => randomBytes(32).toString("base64url"));
+  // ZITADEL's password complexity rejects a base64url-only secret whenever the random suffix happens to
+  // contain no symbol it counts (`-`/`_` are not guaranteed to satisfy the policy; live 400 "Password must
+  // contain symbol"). The one-time bootstrap secret is never shown to a human: guarantee upper, lower,
+  // digit and symbol explicitly so first-admin create — platform invite, signup owner, Team invite and the
+  // repair CLI — cannot fail on a password draw.
+  const newPassword =
+    options.newPassword ?? (() => `${randomBytes(32).toString("base64url")}Aa1!`);
 
   /**
    * First-admin human (D1/D9, Option A): create the account **ACTIVE** inside the tenant org with a

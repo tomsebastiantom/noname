@@ -920,7 +920,7 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
     expect(connect.updateCalls()).toEqual([]);
   });
 
-  it("generates a 32-byte base64url bootstrap password by default and passes it only to AddHumanUser", async () => {
+  it("generates a ZITADEL-complex bootstrap password by default and passes it only to AddHumanUser", async () => {
     const api = firstAdminFetch({ userSearches: [[]], memberSearches: [[]] });
     authorizationsConnect({ rows: [] });
     const provisioner = createZitadelProvisioner({ roleGrantRetries: 1, roleGrantRetryMs: 0 });
@@ -930,8 +930,14 @@ describe("createZitadelProvisioner first-admin path (B1/D1/D4/D9)", () => {
     const created = api.requests.find((r) => r.url === USERS_V2_HUMAN);
     const password = ((created?.body?.password as { password?: string } | undefined)?.password ??
       "") as string;
-    // 32 random bytes in base64url is exactly 43 characters of [A-Za-z0-9_-], no padding.
-    expect(password).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // 32 random bytes in base64url (43 chars of [A-Za-z0-9_-]) plus an explicit "Aa1!" tail: ZITADEL
+    // rejects a base64url-only draw when it happens to contain no symbol it accepts ("Password must
+    // contain symbol" — live probe 2026-12-25, W2 signup owner invite).
+    expect(password).toMatch(/^[A-Za-z0-9_-]{43}Aa1!$/);
+    expect(password).toMatch(/[A-Z]/);
+    expect(password).toMatch(/[a-z]/);
+    expect(password).toMatch(/[0-9]/);
+    expect(password).toMatch(/[!@#$%^&*()]/);
     // Passed once; no other request body carries the bootstrap secret.
     const carrying = api.requests.filter((r) => JSON.stringify(r.body ?? {}).includes(password));
     expect(carrying.map((r) => r.url)).toEqual([USERS_V2_HUMAN]);
