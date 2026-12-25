@@ -1,3 +1,4 @@
+import { ContractError } from "../../../kernel/errors/domain-error";
 import { TENANT_PROJECT_ROLE_KEYS } from "./service";
 
 /**
@@ -320,7 +321,9 @@ export async function runRepairFirstAdmins(
           grantAdded = after.filter((key) => !before.includes(key));
           const stillMissing = CATALOG.filter((key) => !after.includes(key));
           if (stillMissing.length > 0) {
-            throw new Error(`grant readback is still missing: ${stillMissing.join(",")}`);
+            throw new ContractError("project grant readback", [
+              `still missing: ${stillMissing.join(",")}`,
+            ]);
           }
           grantChanged = grantAdded.length > 0;
           result.grant = { status: "updated", missing: [], added: grantAdded };
@@ -442,7 +445,9 @@ export async function runRepairFirstAdmins(
               ? await inviteReplacement(deps, orgId, candidate.email)
               : await deps.convertWithoutRecord(orgId, candidate.email);
             const newUserId = replacement.userId;
-            if (!newUserId) throw new Error("invite returned no user id");
+            if (!newUserId) {
+              throw new ContractError("invite result", ["provisioning.invite returned no user id"]);
+            }
             // The invite step already merged done/detail; clear only a stale INITIAL invite error.
             if (record) await deps.clearStaleInviteError(orgId);
 
