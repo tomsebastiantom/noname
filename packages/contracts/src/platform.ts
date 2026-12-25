@@ -87,7 +87,9 @@ export const rolloutResultSchema = z.object({
  * The platform operator's tenant-create body.
  *
  * `defaultLocale` is required: a platform-created tenant must never begin without an explicit site
- * default. `inviteeEmail` is the optional first-admin invitee — not the operator's own address.
+ * default. `inviteeEmail` is the optional first-admin invitee — not the operator's own address. The invitee
+ * is created ACTIVE and receives the Noname-branded set-password email whose link is
+ * `{tenantOrigin}/login?userID=…&code=…&orgID=…&redirect=%2Fadmin`; no ZITADEL SMTP or hosted email is used.
  * The previous dead `seed` flag is gone; strict parsing refuses it rather than accepting a field
  * that never did anything.
  */
@@ -108,11 +110,15 @@ export const platformTenantCreateRequestSchema = z
  *
  * `status` is `failed` when the account could not be ensured; the tenant is already created and the
  * failure is reported without losing it. `userId` is the invited human's IdP id when known;
- * `emailQueued` reports whether this call **enqueued** the invite email for delivery:
+ * `emailQueued` reports whether this call **enqueued** the branded Noname set-password email for delivery
+ * (the mail carries the one-time ZITADEL `returnCode` link with `redirect=%2Fadmin`):
  *
  * - `true`: the mail transport accepted the message for delivery (queued — **not** proof it was delivered;
  *   the relay can still fail, e.g. no comms credentials configured for the sender org);
- * - `false`: no mail was queued (no mailer/platform transport configured, or enqueue failed);
+ * - `false`: no mail was queued — no mailer/platform transport was configured, the set-password link/code
+ *   request failed after the account and roles succeeded, the invite step completed without a user id (no
+ *   link/mail issued), or the enqueue threw. The account and roles remain complete; the operator can re-invite
+ *   and the invitee can use Forgot password;
  * - absent: no mail was attempted on this call — `status: "failed"` (the account was not ensured), or an
  *   idempotent create replay whose already-done invite was reported without resending.
  */

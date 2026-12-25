@@ -12,7 +12,11 @@ import type {
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { TenantSettingsExecutor } from "../../kernel/documents/ports/tenant-settings-store";
-import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
+import {
+  NotFoundError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../kernel/errors/domain-error";
 import type { CursorCodec } from "../../kernel/http/pagination";
 import { prepareAvatarImage } from "../../kernel/media/avatar-image";
 import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
@@ -45,11 +49,9 @@ import {
   findUserIdByEmail,
   inviteHumanUser,
   listOrgUsers,
-  passwordResetUrlTemplate,
   reactivateUser as reactivateZitadelUser,
   registerHumanUser,
   removeTotpFactor,
-  requestPasswordResetEmail,
   setPasswordWithVerificationCode,
   updateUserDisplayName,
   writeUserAvatar,
@@ -80,6 +82,8 @@ import type {
   IdentityService,
   TeamUser,
 } from "./ports";
+import type { SetPasswordLinks } from "./set-password-link";
+import { SET_PASSWORD_INVITE_REDIRECT } from "./set-password-policy";
 
 /**
  * The identity service: ZITADEL people, sessions, MFA, password flows, the login configuration and IdP login.
@@ -103,6 +107,13 @@ export function createIdentityService(
     avatarStorage: AvatarStorage;
     notifications?: Pick<NotificationsService, "notify">;
     /**
+     * The RFC D5 set-password mechanism: a ZITADEL `returnCode` link plus the branded Noname mail. Composition
+     * always supplies it (`createAuthDomain` requires it); optional only so structural fakes of unrelated
+     * identity methods stay valid. A password flow that needs it logs "not configured" rather than silently
+     * inviting without a credential or leaking existence through an error.
+     */
+    setPasswordLinks?: SetPasswordLinks;
+    /**
      * Write-through (RFC-COMMS-001 §4.1): creating a ZITADEL user also creates the comms contact.
      * The contact row is a projection for sending; it must not wait for the first message.
      */
@@ -118,6 +129,7 @@ export function createIdentityService(
     contacts,
     avatarPointers,
     avatarStorage,
+    setPasswordLinks,
   } = deps;
 
   async function ensureContact(
@@ -148,6 +160,62 @@ export function createIdentityService(
   async function loadAuth(orgId: string) {
     const settings = await tenantSettings.get(orgId);
     return normalizeAuthConfig(settings.auth);
+  }
+
+  /**
+   * Shared password-reset prelude: the auth-config gate, the tenant slug (reset links need a host) and the
+   * org-scoped email → id lookup. Public Forgot treats "no user in this org" as constant success; the
+   * authenticated admin route treats it as a typed NotFound (the target vanished between roster read and lookup).
+   */
+  async function passwordResetTarget(input: { orgId: string; email: string }): Promise<{
+    slug: string;
+    userId: string | null;
+  }> {
+    const auth = await loadAuth(input.orgId);
+    assertPasswordResetEnabled(auth);
+    const settings = await tenantSettings.get(input.orgId);
+    const slug = settings.slug?.trim();
+    if (!slug) {
+      throw new ValidationError("slug", "Store slug is required for password reset emails");
+    }
+    const userId = await findUserIdByEmail(input.orgId, input.email);
+    return { slug, userId };
+  }
+
+  /**
+   * Issue a fresh ZITADEL reset code and enqueue the branded tenant-org reset mail (no `/admin` redirect).
+   * `queued` is transport acceptance only. Code-request failures propagate as the typed ZITADEL error; a mail
+   * throw is wrapped as a typed `ServiceUnavailableError` with safe details (org id + error name only).
+   */
+  async function sendPasswordResetEmail(input: {
+    orgId: string;
+    userId: string;
+    slug: string;
+    email: string;
+  }): Promise<{ queued: boolean }> {
+    if (!setPasswordLinks) {
+      throw new ServiceUnavailableError("Set-password delivery is not configured");
+    }
+    const { url } = await setPasswordLinks.issuer.issue({
+      orgId: input.orgId,
+      userId: input.userId,
+      slug: input.slug,
+    });
+    try {
+      return await setPasswordLinks.mail.send({
+        flow: "password_reset",
+        orgId: input.orgId,
+        to: input.email,
+        slug: input.slug,
+        url,
+        userId: input.userId,
+      });
+    } catch (cause) {
+      throw new ServiceUnavailableError("Password reset email could not be queued", {
+        orgId: input.orgId,
+        reason: cause instanceof Error ? cause.name : "unknown",
+      });
+    }
   }
 
   async function loadTeamUsers(orgId: string): Promise<TeamUser[]> {
@@ -292,19 +360,62 @@ export function createIdentityService(
     },
 
     async requestPasswordReset(input) {
-      const auth = await loadAuth(input.orgId);
-      assertPasswordResetEnabled(auth);
-      const settings = await tenantSettings.get(input.orgId);
-      const slug = settings.slug?.trim();
-      if (!slug) {
-        throw new ValidationError("slug", "Store slug is required for password reset emails");
+      const { slug, userId } = await passwordResetTarget(input);
+      // Unknown address: no code, no mail, and the same constant success (no enumeration oracle).
+      if (!userId) return;
+      if (!setPasswordLinks) {
+        console.warn(
+          "[auth.requestPasswordReset] set-password delivery is not configured; no reset mail sent",
+        );
+        return;
       }
-
-      const userId = await findUserIdByEmail(input.orgId, input.email);
-      if (userId) {
-        await requestPasswordResetEmail(input.orgId, userId, passwordResetUrlTemplate(slug));
+      // Known address: issue a fresh code and mail the branded Noname reset link (no `/admin` redirect).
+      // A code or mail failure is logged and swallowed: the response must stay the same constant success, or
+      // the failure itself becomes an existence oracle. ZITADEL refuses INITIAL users here too (the code
+      // request throws `User is not yet initialized`), which is exactly the case that must not become a 503.
+      try {
+        const sent = await sendPasswordResetEmail({
+          orgId: input.orgId,
+          userId,
+          slug,
+          email: input.email,
+        });
+        console.info("[auth.requestPasswordReset] reset mail", {
+          orgId: input.orgId,
+          queued: sent.queued,
+        });
+      } catch (cause) {
+        console.warn(
+          "[auth.requestPasswordReset] reset link or mail failed; constant success kept:",
+          cause instanceof Error ? cause.name : "unknown",
+        );
       }
       // Always succeed — do not reveal whether the email exists.
+    },
+
+    /**
+     * Authenticated admin-initiated reset (strict): same guard/slug/lookup/code/mail path as public Forgot,
+     * but no silent success. An absent user is a typed 404 (roster/lookup race); a missing delivery seam, a
+     * code-request refusal, or a mail enqueue that throws/returns `queued:false` throws a typed 503. The route
+     * audits and returns `{ok:true}` only when this resolves.
+     */
+    async requestAdminPasswordReset(input) {
+      const { slug, userId } = await passwordResetTarget(input);
+      if (!userId) {
+        throw new NotFoundError("user", input.email);
+      }
+      const sent = await sendPasswordResetEmail({
+        orgId: input.orgId,
+        userId,
+        slug,
+        email: input.email,
+      });
+      if (!sent.queued) {
+        throw new ServiceUnavailableError("Password reset email could not be queued", {
+          orgId: input.orgId,
+          queued: false,
+        });
+      }
     },
 
     async confirmPasswordReset(input) {
@@ -486,7 +597,8 @@ export function createIdentityService(
         throw new ValidationError("slug", "Store slug is required to invite users");
       }
 
-      const { userId } = await inviteHumanUser(orgId, slug, input);
+      // ACTIVE user with an in-memory random password; no ZITADEL email (RFC D7 / "no ZITADEL email").
+      const { userId } = await inviteHumanUser(orgId, input);
       await ensureContact(
         orgId,
         { userId, email: input.email, givenName: input.givenName, familyName: input.familyName },
@@ -512,6 +624,42 @@ export function createIdentityService(
         } catch (err) {
           console.warn("[auth.inviteTeamUser] welcome notification failed:", err);
         }
+      }
+
+      // Set-password link AFTER the role grant: no live invite link exists for a user without its role.
+      // A code/mail failure after user+role creation does not throw and does not strand the account: the
+      // user is ACTIVE, Forgot password now works (Noname mail), and the response contract `{userId}` stays.
+      if (!setPasswordLinks) {
+        console.warn(
+          "[auth.inviteTeamUser] set-password delivery is not configured; invite has no emailed link",
+        );
+        return { userId };
+      }
+      try {
+        const { url } = await setPasswordLinks.issuer.issue({
+          orgId,
+          userId,
+          slug,
+          redirect: SET_PASSWORD_INVITE_REDIRECT,
+        });
+        const sent = await setPasswordLinks.mail.send({
+          flow: "team_invite",
+          orgId,
+          to: input.email,
+          slug,
+          url,
+          userId,
+        });
+        console.info("[auth.inviteTeamUser] set-password mail", {
+          orgId,
+          userId,
+          queued: sent.queued,
+        });
+      } catch (cause) {
+        console.warn(
+          "[auth.inviteTeamUser] set-password link or mail failed; ACTIVE account and role kept:",
+          cause instanceof Error ? cause.name : "unknown",
+        );
       }
 
       return { userId };

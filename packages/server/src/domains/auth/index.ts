@@ -28,3 +28,10 @@ export type {
   LoginResult,
 } from "./ports";
 export { createAuthProviderPublishHandler } from "./providers/publish";
+export type {
+  SetPasswordLinkIssuer,
+  SetPasswordLinks,
+  SetPasswordMailFlow,
+  SetPasswordMailPort,
+} from "./set-password-link";
+export { SET_PASSWORD_INVITE_REDIRECT } from "./set-password-policy";

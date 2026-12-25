@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConflictError, ServiceUnavailableError } from "../../errors/domain-error";
 
 /**
  * BUG-ADMIN-1, server half: the management token must be warmable at boot.
@@ -137,5 +138,104 @@ describe("warmManagementToken (BUG-ADMIN-1)", () => {
     expect(exposition).toContain("noname_zitadel_management_token_warm_seconds");
     expect(exposition).toContain('outcome="ok"');
     expect(exposition).toContain('outcome="error"');
+  });
+});
+
+/**
+ * P2 review F1 (L90): human-create requests carry a one-time secret (the generated bootstrap password, or the
+ * user's registration password). An echoing upstream/proxy response must not put that secret into the thrown
+ * error message or details — the route serialises the error and callers may log/persist it (RFC §9.1).
+ */
+describe("v2Request redactResponseBody (one-time secrets)", () => {
+  const SECRET = "Bootstrap-Pass-32-bytes-SECRET-0001";
+
+  it("omits an echoing JSON error body and the secret, keeping HTTP status + numeric ZITADEL code", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ code: 7, message: `invalid password: ${SECRET} in request` }),
+            { status: 400, headers: { "content-type": "application/json" } },
+          ),
+      ),
+    );
+
+    const error = await v2Request(
+      "org-1",
+      "POST",
+      "/users/human",
+      { password: { password: SECRET, changeRequired: false } },
+      { redactResponseBody: true },
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(ServiceUnavailableError);
+    const thrown = error as ServiceUnavailableError;
+    expect(thrown.message).not.toContain(SECRET);
+    expect(thrown.message).toContain("response body redacted");
+    expect(thrown.details).toEqual({ status: 400, code: 7 });
+  });
+
+  it("omits an echoing plain-text body too (non-JSON upstream/proxy response)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(`proxy echo: ${SECRET}`, { status: 502 })),
+    );
+
+    const error = await v2Request(
+      "org-1",
+      "POST",
+      "/users/human",
+      { password: { password: SECRET, changeRequired: false } },
+      { redactResponseBody: true },
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(ServiceUnavailableError);
+    expect((error as ServiceUnavailableError).message).not.toContain(SECRET);
+    expect((error as ServiceUnavailableError).details).toEqual({ status: 502 });
+  });
+
+  it("redacts an echoing already-exists response and keeps it a typed Conflict (no secret)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ code: 6, message: `user already exists; saw ${SECRET}` }), {
+            status: 409,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+
+    const error = await v2Request(
+      "org-1",
+      "POST",
+      "/users/human",
+      { password: { password: SECRET, changeRequired: false } },
+      { redactResponseBody: true },
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(ConflictError);
+    const thrown = error as ConflictError;
+    expect(thrown.message).toBe("Resource already exists");
+    expect(thrown.message).not.toContain(SECRET);
+    expect(thrown.details).toEqual({ status: 409, code: 6 });
+  });
+
+  it("keeps the existing body text for calls that do not opt in (no behaviour change elsewhere)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ code: 7, message: "invalid request payload" }), {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+
+    await expect(
+      v2Request("org-1", "POST", "/users/human", { email: "x@example.test" }),
+    ).rejects.toThrow(/invalid request payload/);
   });
 });

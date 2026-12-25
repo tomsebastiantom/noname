@@ -35,28 +35,57 @@ export interface OrgUserSummary {
 }
 
 export async function findUserIdByEmail(orgId: string, email: string): Promise<string | null> {
-  // One implementation, in the kernel, because analytics resolves an email→id filter through the same v2 query.
+  // One implementation, in the kernel, because analytics resolves an email→id filter through the same
+  // org-scoped lookup (management v1 `users/_search` with the org header; v2 `/users` is not org-scoped here).
   return findZitadelUserIdByEmail(orgId, email);
 }
 
-export function passwordResetUrlTemplate(storeSlug: string): string {
-  const port = process.env.CLIENT_DEV_PORT ?? "5173";
-  const base = process.env.STORE_PUBLIC_BASE_URL ?? `http://${storeSlug}.localhost:${port}`;
-  const origin = base.replace(/\/$/, "");
-  return `${origin}/login?userID={{.UserID}}&code={{.Code}}&orgID={{.OrgID}}`;
+interface SetPasswordLinkUrlInput {
+  origin: string;
+  userId: string;
+  code: string;
+  orgId: string;
+  /** Same-origin path the existing `/login` reset view returns to after the password is set. */
+  redirect?: string | null;
 }
 
-export async function requestPasswordResetEmail(
-  orgId: string,
-  userId: string,
-  urlTemplate: string,
-): Promise<void> {
-  await v2Request(orgId, "POST", `/users/${userId}/password_reset`, {
-    sendLink: {
-      notificationType: "NOTIFICATION_TYPE_Email",
-      urlTemplate,
-    },
+/**
+ * Builds the existing `/login` reset-view URL that consumes ZITADEL's one-time password-reset code
+ * (RFC D5/D8): `{origin}/login?userID=…&code=…&orgID=…[&redirect=…]`.
+ *
+ * `URLSearchParams` percent-encodes the redirect so `/admin` becomes `%2Fadmin` exactly as the existing
+ * `LoginForm` reset view expects; the query key spellings (`userID`, `orgID`) are the ones that view reads.
+ */
+export function setPasswordLinkUrl(input: SetPasswordLinkUrlInput): string {
+  const params = new URLSearchParams({
+    userID: input.userId,
+    code: input.code,
+    orgID: input.orgId,
   });
+  if (input.redirect) params.set("redirect", input.redirect);
+  const origin = input.origin.replace(/\/+$/, "");
+  return `${origin}/login?${params.toString()}`;
+}
+
+/**
+ * Ask ZITADEL for a one-time password-reset code (`returnCode: {}`) instead of asking it to send mail.
+ *
+ * `password_reset` with `{ returnCode: {} }` returns `verificationCode`; ZITADEL keeps the code's 1 h expiry,
+ * single-use validation and invalidation of any previous code. `sendLink` is deliberately not used anywhere in
+ * the server: it needs ZITADEL SMTP and hides delivery from Noname (RFC D5/D8, "no ZITADEL email dependency").
+ */
+export async function requestPasswordResetCode(orgId: string, userId: string): Promise<string> {
+  const body = await v2Request<{ verificationCode?: string }>(
+    orgId,
+    "POST",
+    `/users/${encodeURIComponent(userId)}/password_reset`,
+    { returnCode: {} },
+  );
+  const code = body.verificationCode?.trim();
+  if (!code) {
+    throw new ServiceUnavailableError("ZITADEL did not return a password-reset code");
+  }
+  return code;
 }
 
 export async function setPasswordWithVerificationCode(
@@ -139,23 +168,31 @@ export async function registerHumanUser(
   const givenName = input.givenName?.trim() || localPart;
   const familyName = input.familyName?.trim() || "User";
 
-  const created = await v2Request<{ userId?: string }>(orgId, "POST", "/users/human", {
-    organization: { orgId },
-    username: email,
-    profile: {
-      givenName,
-      familyName,
-      displayName: `${givenName} ${familyName}`.trim(),
+  // The only create carrying a secret (the generated bootstrap password, or the user's chosen registration
+  // password): never let an echoing IdP/proxy response body reach the thrown error/log/step text.
+  const created = await v2Request<{ userId?: string }>(
+    orgId,
+    "POST",
+    "/users/human",
+    {
+      organization: { orgId },
+      username: email,
+      profile: {
+        givenName,
+        familyName,
+        displayName: `${givenName} ${familyName}`.trim(),
+      },
+      email: {
+        email,
+        isVerified: true,
+      },
+      password: {
+        password: input.password,
+        changeRequired: false,
+      },
     },
-    email: {
-      email,
-      isVerified: true,
-    },
-    password: {
-      password: input.password,
-      changeRequired: false,
-    },
-  });
+    { redactResponseBody: true },
+  );
 
   if (!created.userId) {
     throw new ServiceUnavailableError("ZITADEL did not return a user id");
@@ -212,9 +249,13 @@ export async function listOrgUsers(orgId: string): Promise<OrgUserSummary[]> {
     .filter((row): row is OrgUserSummary => row !== null);
 }
 
+/**
+ * Creates an ACTIVE staff invitee with a 32-byte random bootstrap password (in memory only; never stored,
+ * logged or emailed) so ZITADEL `password_reset` works. It sends no email: the calling flow requests the
+ * `returnCode` and sends the branded set-password mail only after the role grant succeeds.
+ */
 export async function inviteHumanUser(
   orgId: string,
-  storeSlug: string,
   input: {
     email: string;
     givenName?: string;
@@ -233,15 +274,31 @@ export async function inviteHumanUser(
     });
   }
 
-  const tempPassword = randomBytes(24).toString("base64url");
-  const { userId } = await registerHumanUser(orgId, {
-    email,
-    password: tempPassword,
-    givenName: input.givenName,
-    familyName: input.familyName,
-  });
+  // D1: 32-byte in-memory bootstrap password; ZITADEL hashes it and the invitee replaces it via the link.
+  const tempPassword = randomBytes(32).toString("base64url");
+  let created: { userId: string };
+  try {
+    created = await registerHumanUser(orgId, {
+      email,
+      password: tempPassword,
+      givenName: input.givenName,
+      familyName: input.familyName,
+    });
+  } catch (cause) {
+    if (cause instanceof ConflictError) {
+      // The org-scoped lookup found no user in this org, and usernames are instance-wide in this ZITADEL
+      // build (creating the same email in a second org → 409 `code:6 User already exists`). The truthful
+      // answer is a conflict with another organization — never a false in-organization one, and never a
+      // duplicate creation (ZITADEL refused the write).
+      throw new ConflictError("A user with this email already exists in another organization", {
+        email,
+        scope: "another-organization",
+      });
+    }
+    throw cause;
+  }
+  const { userId } = created;
 
-  await requestPasswordResetEmail(orgId, userId, passwordResetUrlTemplate(storeSlug));
   return { userId };
 }
 

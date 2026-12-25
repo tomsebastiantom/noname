@@ -7,6 +7,8 @@ export { SignupError } from "./errors";
 export type {
   ProvisioningProgress,
   SignupMailPort,
+  SignupOwnerLinkPort,
+  SignupOwnerMailPort,
   SignupProvisioningPort,
   SignupRateLimiter,
   SignupRow,

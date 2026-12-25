@@ -302,6 +302,13 @@ export interface IdentityService {
   }): Promise<{ uri: string; secret: string }>;
   confirmTotpEnrollment(input: MfaEnrollmentConfirmInput): Promise<void>;
   requestPasswordReset(input: PasswordResetRequestInput): Promise<void>;
+  /**
+   * Authenticated admin-initiated reset (strict): same guard/slug/lookup/code/mail path as `requestPasswordReset`,
+   * but failures throw typed instead of returning the public constant success — absent user → NotFound,
+   * code-request refusal → typed ZITADEL error, mail not queued/thrown → ServiceUnavailable. Callers audit
+   * success only after this resolves. The public Forgot route keeps `requestPasswordReset` (no enumeration).
+   */
+  requestAdminPasswordReset(input: PasswordResetRequestInput): Promise<void>;
   confirmPasswordReset(input: PasswordResetConfirmInput): Promise<void>;
   register(input: RegisterInput): Promise<{ userId: string }>;
   getConfig(orgId: string): Promise<AuthConfig>;

@@ -8,6 +8,7 @@ import { createTenantSettingsService } from "../../documents/services/tenant-set
 import { createSiteDomainService } from "../../tenant/site-domain";
 import { createTenantDirectoryPostgresStore } from "../../tenant-registry/adapters/postgres";
 import { createTenantProvisioningStore } from "../provisioning/adapters/postgres";
+import { invitedUserId } from "../provisioning/ports";
 import { createTenantProvisioningService } from "../provisioning/service";
 import { createSiteLocaleInitializer } from "../provisioning/site-locale";
 import { createSignupPostgresStore, createSignupRateLimiter } from "./adapters/postgres";
@@ -135,7 +136,9 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
         return { orgId, created: true };
       }),
       retireOrg: vi.fn(async () => ({ retired: true })),
-      ensureHumanAdmin: vi.fn(async () => ({ userId: "owner-user" })),
+      // L89: first admin is created ACTIVE and granted ORG_OWNER + project roles inside the provisioner.
+      ensureActiveHumanAdmin: vi.fn(async () => ({ userId: "owner-user" })),
+      ensureFirstAdmin: vi.fn(async () => ({ userId: "owner-user" })),
       ensurePlatformOperator: vi.fn(async () => ({ userId: "platform-op" })),
       deactivateEvalAccount: vi.fn(async () => ({ deactivated: true })),
       ensureProjectGrant: vi.fn(async () => undefined),
@@ -171,6 +174,13 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
 
   function signupService(stack: ReturnType<typeof provisioningStack>, now: () => Date) {
     const sent: Array<{ to: string; url: string }> = [];
+    const ownerSent: Array<{
+      orgId: string;
+      userId: string;
+      to: string;
+      slug: string;
+      url: string;
+    }> = [];
     const service = createSignupService({
       store,
       limiter,
@@ -180,6 +190,19 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
           return { queued: true };
         },
         async sendAlreadyRegistered() {
+          return { queued: true };
+        },
+      },
+      ownerLink: {
+        async issue(input) {
+          return {
+            url: `https://${input.slug}.example.test/login?userID=${input.userId}&code=CODE123&orgID=${input.orgId}&redirect=%2Fadmin`,
+          };
+        },
+      },
+      ownerMail: {
+        async send(input) {
+          ownerSent.push(input);
           return { queued: true };
         },
       },
@@ -196,7 +219,8 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
           await stack.provisioning.run(orgId);
         },
         invite: async (orgId, address) => {
-          await stack.provisioning.invite(orgId, address);
+          const record = await stack.provisioning.invite(orgId, address);
+          return { userId: invitedUserId(record) ?? null };
         },
         get: async (orgId) => {
           const record = await stack.provisioning.get(orgId);
@@ -218,7 +242,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       newId: () => `signup-${RUN}-${randomUUID().slice(0, 6)}`,
       now,
     });
-    return { service, sent };
+    return { service, sent, ownerSent };
   }
 
   it("reserves an email and a slug once, and releases them when the claim dies", async () => {
@@ -374,7 +398,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
   it("runs the whole flow to a ready tenant, survives a failed run on retry, and re-invites the owner", async () => {
     const stack = provisioningStack();
     const clock = { at: new Date() };
-    const { service, sent } = signupService(stack, () => clock.at);
+    const { service, sent, ownerSent } = signupService(stack, () => clock.at);
     const email = `owner@${RUN}.test`;
     const slug = `flow-${RUN}`;
 
@@ -386,7 +410,17 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
     expect(verified.loginUrl).toBe(`https://${slug}.example.test/login?redirect=%2Fadmin`);
     // The queue owns the run: the request recorded intent and handed it over.
     expect(stack.enqueued).toHaveLength(1);
-    expect(stack.provisioner.ensureHumanAdmin).toHaveBeenCalledWith({
+    // Signup owner gets the branded set-password link after the invite, with the /admin redirect (RFC §6.3).
+    expect(ownerSent).toEqual([
+      {
+        orgId: `org-${slug}`,
+        userId: "owner-user",
+        to: email,
+        slug,
+        url: `https://${slug}.example.test/login?userID=owner-user&code=CODE123&orgID=org-${slug}&redirect=%2Fadmin`,
+      },
+    ]);
+    expect(stack.provisioner.ensureFirstAdmin).toHaveBeenCalledWith({
       orgId: `org-${slug}`,
       email,
     });

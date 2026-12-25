@@ -1,6 +1,12 @@
 import { Hono } from "hono";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProvisioningInviteMailer, ProvisioningRecord, ProvisioningService } from "../ports";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import type { SetPasswordLinkIssuer } from "../../../auth";
+import {
+  invitedUserId,
+  type ProvisioningInviteMailer,
+  type ProvisioningRecord,
+  type ProvisioningService,
+} from "../ports";
 import { createTenantProvisioningRoutes } from "./api";
 
 /**
@@ -42,21 +48,39 @@ function record(overrides: Partial<ProvisioningRecord> = {}): ProvisioningRecord
   };
 }
 
-function mailer(): ProvisioningInviteMailer & { sendFirstAdminInvite: ReturnType<typeof vi.fn> } {
+function mailer(): ProvisioningInviteMailer & {
+  sendFirstAdminSetPassword: ReturnType<typeof vi.fn>;
+} {
   return {
-    // The real composition builds `{storeOrigin}/login?redirect=%2Fadmin`; the fake mirrors that shape.
-    loginUrl: (slug) => `https://${slug}.example.test/login?redirect=%2Fadmin`,
-    sendFirstAdminInvite: vi.fn(async () => ({ queued: true })),
+    sendFirstAdminSetPassword: vi.fn(async () => ({ queued: true })),
   };
 }
+
+function issuer(): SetPasswordLinkIssuer & { issue: ReturnType<typeof vi.fn> } {
+  return {
+    issue: vi.fn(async (input: { orgId: string; userId: string; slug: string }) => ({
+      url: `https://${input.slug}.example.test/login?userID=${input.userId}&code=CODE123&orgID=${input.orgId}&redirect=%2Fadmin`,
+    })),
+  };
+}
+
+type InviteAuditFn = (input: {
+  action: string;
+  actorId: string;
+  subjectId?: string;
+  metadata?: Record<string, unknown>;
+}) => Promise<void>;
 
 function app(
   options: {
     start?: ReturnType<typeof vi.fn>;
     invite?: ReturnType<typeof vi.fn>;
     get?: ReturnType<typeof vi.fn>;
-    audit?: ReturnType<typeof vi.fn>;
-    inviteMailer?: ProvisioningInviteMailer;
+    audit?: Mock<InviteAuditFn>;
+    inviteMailer?: ReturnType<typeof mailer>;
+    /** Omit the mail transport entirely (the "no mailer wired" case). */
+    noMailer?: boolean;
+    setPasswordLink?: SetPasswordLinkIssuer & { issue: ReturnType<typeof vi.fn> };
     currentSlug?: (orgId: string) => Promise<string | null>;
   } = {},
 ) {
@@ -73,14 +97,22 @@ function app(
       }),
     );
   const get = options.get ?? vi.fn(async () => record());
-  const audit = options.audit ?? vi.fn(async () => undefined);
+  const audit = options.audit ?? vi.fn<InviteAuditFn>(async () => undefined);
+  const inviteMail = options.inviteMailer ?? mailer();
+  const setPasswordLink = options.setPasswordLink ?? issuer();
   const provisioning = { start, invite, get } as unknown as ProvisioningService;
   const root = new Hono();
   root.route(
     "/api/platform/tenants",
-    createTenantProvisioningRoutes(provisioning, audit, options.inviteMailer, options.currentSlug),
+    createTenantProvisioningRoutes({
+      provisioning,
+      audit,
+      ...(options.noMailer ? {} : { inviteMailer: inviteMail }),
+      setPasswordLink,
+      ...(options.currentSlug ? { resolveCurrentSlug: options.currentSlug } : {}),
+    }),
   );
-  return { root, start, invite, get, audit };
+  return { root, start, invite, get, audit, inviteMail, setPasswordLink };
 }
 
 function post(root: Hono, body: unknown, path = "/api/platform/tenants") {
@@ -210,9 +242,10 @@ describe("platform onboarding invitee", () => {
     });
   });
 
-  it("invites the optional first admin, sends the invite email, and reports the result", async () => {
+  it("invites the optional first admin, issues a returnCode link (redirect /admin), sends the branded invite email, and reports the result", async () => {
     const inviteMail = mailer();
-    const { root, invite, audit } = app({ inviteMailer: inviteMail });
+    const setPasswordLink = issuer();
+    const { root, invite, audit } = app({ inviteMailer: inviteMail, setPasswordLink });
 
     const response = await post(root, {
       slug: "yogastore",
@@ -223,11 +256,23 @@ describe("platform onboarding invitee", () => {
 
     expect(response.status).toBe(202);
     expect(invite).toHaveBeenCalledWith("org-1", "Owner@Example.test");
-    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledWith({
+    // Grant → human → ORG_OWNER → roles (provisioning.invite) completed before the code was requested.
+    expect(setPasswordLink.issue).toHaveBeenCalledWith({
+      orgId: "org-1",
+      userId: "owner-1",
+      slug: "yogastore",
+      redirect: "/admin",
+    });
+    const issued = await setPasswordLink.issue.mock.results[0]?.value;
+    expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenCalledWith({
+      orgId: "org-1",
       to: "Owner@Example.test",
       slug: "yogastore",
-      loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+      url: issued.url,
+      userId: "owner-1",
     });
+    expect(issued.url).toContain("userID=owner-1");
+    expect(issued.url).toContain("redirect=%2Fadmin");
     const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
     expect(payload.data.invite).toEqual({
       email: "Owner@Example.test",
@@ -246,8 +291,8 @@ describe("platform onboarding invitee", () => {
 
   it("reports emailQueued:false when the transport cannot enqueue, without losing the tenant", async () => {
     const inviteMail = mailer();
-    inviteMail.sendFirstAdminInvite.mockResolvedValueOnce({ queued: false });
-    const { root, start } = app({ inviteMailer: inviteMail });
+    inviteMail.sendFirstAdminSetPassword.mockResolvedValueOnce({ queued: false });
+    const { root, start, setPasswordLink } = app({ inviteMailer: inviteMail });
 
     const response = await post(root, {
       slug: "yogastore",
@@ -258,6 +303,8 @@ describe("platform onboarding invitee", () => {
 
     expect(response.status).toBe(202);
     expect(start).toHaveBeenCalledTimes(1);
+    // The link was still issued; only the transport refused to accept the message.
+    expect(setPasswordLink.issue).toHaveBeenCalledTimes(1);
     const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
     expect(payload.data.invite).toEqual({
       email: "owner@example.test",
@@ -269,8 +316,8 @@ describe("platform onboarding invitee", () => {
 
   it("reports emailQueued:false when the enqueue throws, instead of failing the invite", async () => {
     const inviteMail = mailer();
-    inviteMail.sendFirstAdminInvite.mockRejectedValueOnce(new Error("queue down"));
-    const { root, invite } = app({ inviteMailer: inviteMail });
+    inviteMail.sendFirstAdminSetPassword.mockRejectedValueOnce(new Error("queue down"));
+    const { root, invite, setPasswordLink } = app({ inviteMailer: inviteMail });
 
     const response = await post(root, {
       slug: "yogastore",
@@ -281,6 +328,7 @@ describe("platform onboarding invitee", () => {
 
     expect(response.status).toBe(202);
     expect(invite).toHaveBeenCalledTimes(1);
+    expect(setPasswordLink.issue).toHaveBeenCalledTimes(1);
     const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
     expect(payload.data.invite).toEqual({
       email: "owner@example.test",
@@ -291,7 +339,7 @@ describe("platform onboarding invitee", () => {
   });
 
   it("reports emailQueued:false when the invite is attempted with no mail transport wired", async () => {
-    const { root, invite, audit } = app();
+    const { root, invite, audit, inviteMail, setPasswordLink } = app({ noMailer: true });
 
     const response = await post(root, {
       slug: "yogastore",
@@ -302,6 +350,9 @@ describe("platform onboarding invitee", () => {
 
     expect(response.status).toBe(202);
     expect(invite).toHaveBeenCalledTimes(1);
+    // The link is still issued (a dev stack can log it); no transport accepted a message.
+    expect(setPasswordLink.issue).toHaveBeenCalledTimes(1);
+    expect(inviteMail.sendFirstAdminSetPassword).not.toHaveBeenCalled();
     const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
     expect(payload.data.invite).toEqual({
       email: "owner@example.test",
@@ -318,8 +369,10 @@ describe("platform onboarding invitee", () => {
 
   it("uses the tenant's current slug for the invite link after a rename (record slug is stale)", async () => {
     const inviteMail = mailer();
+    const setPasswordLink = issuer();
     const { root } = app({
       inviteMailer: inviteMail,
+      setPasswordLink,
       // A site-domain rename updated tenant_settings/directory but not the provisioning record.
       currentSlug: vi.fn(async () => "renamed-site"),
     });
@@ -332,17 +385,29 @@ describe("platform onboarding invitee", () => {
     });
 
     expect(response.status).toBe(202);
-    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledWith({
+    expect(setPasswordLink.issue).toHaveBeenCalledWith({
+      orgId: "org-1",
+      userId: "owner-1",
+      slug: "renamed-site",
+      redirect: "/admin",
+    });
+    const issued = await setPasswordLink.issue.mock.results[0]?.value;
+    expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenCalledWith({
+      orgId: "org-1",
       to: "owner@example.test",
       slug: "renamed-site",
-      loginUrl: "https://renamed-site.example.test/login?redirect=%2Fadmin",
+      url: issued.url,
+      userId: "owner-1",
     });
+    expect(issued.url).toContain("https://renamed-site.example.test/login?");
   });
 
   it("uses the current slug for a per-row invite resend and reports emailQueued:false with no mailer", async () => {
     const inviteMail = mailer();
+    const setPasswordLink = issuer();
     const { root } = app({
       inviteMailer: inviteMail,
+      setPasswordLink,
       currentSlug: vi.fn(async () => "renamed-site"),
     });
     const renamed = await post(
@@ -351,19 +416,29 @@ describe("platform onboarding invitee", () => {
       "/api/platform/tenants/org-1/invite",
     );
     expect(renamed.status).toBe(200);
-    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledWith({
+    expect(setPasswordLink.issue).toHaveBeenCalledWith({
+      orgId: "org-1",
+      userId: "owner-1",
+      slug: "renamed-site",
+      redirect: "/admin",
+    });
+    const issued = await setPasswordLink.issue.mock.results[0]?.value;
+    expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenCalledWith({
+      orgId: "org-1",
       to: "owner@example.test",
       slug: "renamed-site",
-      loginUrl: "https://renamed-site.example.test/login?redirect=%2Fadmin",
+      url: issued.url,
+      userId: "owner-1",
     });
 
-    const noMailer = app();
+    const noMailer = app({ noMailer: true });
     const notQueued = await post(
       noMailer.root,
       { email: "owner@example.test" },
       "/api/platform/tenants/org-1/invite",
     );
     expect(notQueued.status).toBe(200);
+    expect(noMailer.setPasswordLink.issue).toHaveBeenCalledTimes(1);
     expect(await notQueued.json()).toMatchObject({
       data: {
         email: "owner@example.test",
@@ -378,8 +453,10 @@ describe("platform onboarding invitee", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const inviteMail = mailer();
+      const setPasswordLink = issuer();
       const { root } = app({
         inviteMailer: inviteMail,
+        setPasswordLink,
         currentSlug: vi.fn(async () => null),
       });
       const created = await post(root, {
@@ -389,10 +466,19 @@ describe("platform onboarding invitee", () => {
         inviteeEmail: "owner@example.test",
       });
       expect(created.status).toBe(202);
-      expect(inviteMail.sendFirstAdminInvite).toHaveBeenLastCalledWith({
+      expect(setPasswordLink.issue).toHaveBeenLastCalledWith({
+        orgId: "org-1",
+        userId: "owner-1",
+        slug: "yogastore",
+        redirect: "/admin",
+      });
+      const firstIssued = await setPasswordLink.issue.mock.results[0]?.value;
+      expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenLastCalledWith({
+        orgId: "org-1",
         to: "owner@example.test",
         slug: "yogastore",
-        loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+        url: firstIssued.url,
+        userId: "owner-1",
       });
 
       const resent = await post(
@@ -401,11 +487,15 @@ describe("platform onboarding invitee", () => {
         "/api/platform/tenants/org-1/invite",
       );
       expect(resent.status).toBe(200);
-      expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledTimes(2);
-      expect(inviteMail.sendFirstAdminInvite).toHaveBeenLastCalledWith({
+      expect(setPasswordLink.issue).toHaveBeenCalledTimes(2);
+      const secondIssued = await setPasswordLink.issue.mock.results[1]?.value;
+      expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenCalledTimes(2);
+      expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenLastCalledWith({
+        orgId: "org-1",
         to: "owner@example.test",
         slug: "yogastore",
-        loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+        url: secondIssued.url,
+        userId: "owner-1",
       });
       expect(warn).toHaveBeenCalledWith(
         "[onboarding] current slug lookup returned none; using the provisioning record slug",
@@ -421,8 +511,10 @@ describe("platform onboarding invitee", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const inviteMail = mailer();
+      const setPasswordLink = issuer();
       const { root } = app({
         inviteMailer: inviteMail,
+        setPasswordLink,
         currentSlug: vi.fn(async () => {
           throw new Error("settings store unavailable");
         }),
@@ -434,10 +526,19 @@ describe("platform onboarding invitee", () => {
         inviteeEmail: "owner@example.test",
       });
       expect(created.status).toBe(202);
-      expect(inviteMail.sendFirstAdminInvite).toHaveBeenLastCalledWith({
+      expect(setPasswordLink.issue).toHaveBeenLastCalledWith({
+        orgId: "org-1",
+        userId: "owner-1",
+        slug: "yogastore",
+        redirect: "/admin",
+      });
+      const firstIssued = await setPasswordLink.issue.mock.results[0]?.value;
+      expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenLastCalledWith({
+        orgId: "org-1",
         to: "owner@example.test",
         slug: "yogastore",
-        loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+        url: firstIssued.url,
+        userId: "owner-1",
       });
 
       const resent = await post(
@@ -446,11 +547,15 @@ describe("platform onboarding invitee", () => {
         "/api/platform/tenants/org-1/invite",
       );
       expect(resent.status).toBe(200);
-      expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledTimes(2);
-      expect(inviteMail.sendFirstAdminInvite).toHaveBeenLastCalledWith({
+      expect(setPasswordLink.issue).toHaveBeenCalledTimes(2);
+      const secondIssued = await setPasswordLink.issue.mock.results[1]?.value;
+      expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenCalledTimes(2);
+      expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenLastCalledWith({
+        orgId: "org-1",
         to: "owner@example.test",
         slug: "yogastore",
-        loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+        url: secondIssued.url,
+        userId: "owner-1",
       });
       expect(warn).toHaveBeenCalledWith(
         "[onboarding] current slug lookup failed; using the provisioning record slug",
@@ -522,11 +627,13 @@ describe("platform onboarding invitee", () => {
 
   it("reports a failed invite without losing the tenant", async () => {
     const inviteMail = mailer();
+    const setPasswordLink = issuer();
     const { root, start, invite } = app({
       invite: vi.fn(async () => {
         throw new Error("IdP user create failed");
       }),
       inviteMailer: inviteMail,
+      setPasswordLink,
     });
 
     const response = await post(root, {
@@ -539,8 +646,9 @@ describe("platform onboarding invitee", () => {
     expect(response.status).toBe(202);
     expect(start).toHaveBeenCalledTimes(1);
     expect(invite).toHaveBeenCalledTimes(1);
-    // No mail is attempted when the account itself could not be ensured.
-    expect(inviteMail.sendFirstAdminInvite).not.toHaveBeenCalled();
+    // No code and no mail are requested when the account itself could not be ensured.
+    expect(setPasswordLink.issue).not.toHaveBeenCalled();
+    expect(inviteMail.sendFirstAdminSetPassword).not.toHaveBeenCalled();
     const payload = (await response.json()) as { data: { orgId: string; invite: unknown } };
     expect(payload.data.orgId).toBe("org-1");
     expect(payload.data.invite).toEqual({ email: "owner@example.test", status: "failed" });
@@ -548,6 +656,7 @@ describe("platform onboarding invitee", () => {
 
   it("does not resend the invite mail on an idempotent create replay that already invited the same address", async () => {
     const inviteMail = mailer();
+    const setPasswordLink = issuer();
     const { root, invite } = app({
       start: vi.fn(async () => ({
         record: record({
@@ -560,6 +669,7 @@ describe("platform onboarding invitee", () => {
         created: false,
       })),
       inviteMailer: inviteMail,
+      setPasswordLink,
     });
 
     const response = await post(root, {
@@ -571,7 +681,9 @@ describe("platform onboarding invitee", () => {
 
     expect(response.status).toBe(200);
     expect(invite).not.toHaveBeenCalled();
-    expect(inviteMail.sendFirstAdminInvite).not.toHaveBeenCalled();
+    // Prior result returned: no second code, no second mail.
+    expect(setPasswordLink.issue).not.toHaveBeenCalled();
+    expect(inviteMail.sendFirstAdminSetPassword).not.toHaveBeenCalled();
     const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
     expect(payload.data.invite).toEqual({
       email: "owner@example.test",
@@ -582,6 +694,7 @@ describe("platform onboarding invitee", () => {
 
   it("sends a fresh invite email when the operator explicitly calls the invite route (resend), even if already invited", async () => {
     const inviteMail = mailer();
+    const setPasswordLink = issuer();
     const { root, invite } = app({
       get: vi.fn(async () =>
         record({
@@ -592,6 +705,7 @@ describe("platform onboarding invitee", () => {
         }),
       ),
       inviteMailer: inviteMail,
+      setPasswordLink,
     });
 
     const response = await post(
@@ -602,17 +716,28 @@ describe("platform onboarding invitee", () => {
 
     expect(response.status).toBe(200);
     expect(invite).toHaveBeenCalledWith("org-1", "owner@example.test");
-    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledTimes(1);
-    expect(inviteMail.sendFirstAdminInvite).toHaveBeenCalledWith({
+    expect(setPasswordLink.issue).toHaveBeenCalledTimes(1);
+    expect(setPasswordLink.issue).toHaveBeenCalledWith({
+      orgId: "org-1",
+      userId: "owner-1",
+      slug: "yogastore",
+      redirect: "/admin",
+    });
+    const issued = await setPasswordLink.issue.mock.results[0]?.value;
+    expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenCalledTimes(1);
+    expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenCalledWith({
+      orgId: "org-1",
       to: "owner@example.test",
       slug: "yogastore",
-      loginUrl: "https://yogastore.example.test/login?redirect=%2Fadmin",
+      url: issued.url,
+      userId: "owner-1",
     });
   });
 
   it("answers the invite result from the separate invite route and 404s for an unknown tenant", async () => {
     const inviteMail = mailer();
-    const { root } = app({ inviteMailer: inviteMail });
+    const setPasswordLink = issuer();
+    const { root } = app({ inviteMailer: inviteMail, setPasswordLink });
 
     const invited = await post(
       root,
@@ -628,6 +753,13 @@ describe("platform onboarding invitee", () => {
         emailQueued: true,
       },
     });
+    expect(setPasswordLink.issue).toHaveBeenCalledWith({
+      orgId: "org-1",
+      userId: "owner-1",
+      slug: "yogastore",
+      redirect: "/admin",
+    });
+    expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenCalledTimes(1);
 
     const missing = app({ get: vi.fn(async () => null) });
     const notFound = await post(
@@ -636,5 +768,267 @@ describe("platform onboarding invitee", () => {
       "/api/platform/tenants/org-1/invite",
     );
     expect(notFound.status).toBe(404);
+  });
+
+  it("orders invite before code, then mail at the HTTP layer (grant→human→ORG_OWNER→roles run inside provisioning.invite, covered by L89)", async () => {
+    const order: string[] = [];
+    const inviteMail = mailer();
+    inviteMail.sendFirstAdminSetPassword.mockImplementationOnce(async () => {
+      order.push("mail");
+      return { queued: true };
+    });
+    const setPasswordLink = issuer();
+    setPasswordLink.issue.mockImplementationOnce(
+      async (input: { orgId: string; userId: string; slug: string }) => {
+        order.push("code");
+        return {
+          url: `https://${input.slug}.example.test/login?userID=${input.userId}&code=CODE123&orgID=${input.orgId}&redirect=%2Fadmin`,
+        };
+      },
+    );
+    const { root } = app({
+      invite: vi.fn(async (orgId: string, email: string) => {
+        order.push("invite");
+        return record({
+          orgId,
+          steps: {
+            directory: { status: "done" },
+            invite: { status: "done", detail: { userId: "owner-1", email } },
+          },
+        });
+      }),
+      inviteMailer: inviteMail,
+      setPasswordLink,
+    });
+
+    const response = await post(root, {
+      slug: "yogastore",
+      defaultLocale: "en-US",
+      idempotencyKey: "idem-12345678",
+      inviteeEmail: "owner@example.test",
+    });
+
+    expect(response.status).toBe(202);
+    // This layer observes `provisioning.invite` → issuer → mailer. The grant→human→ORG_OWNER→roles ordering
+    // inside `provisioning.invite` is L89's (`provisioning/service.ts` tests), not observable from the mocked port.
+    expect(order).toEqual(["invite", "code", "mail"]);
+    expect(setPasswordLink.issue).toHaveBeenCalledWith({
+      orgId: "org-1",
+      userId: "owner-1",
+      slug: "yogastore",
+      redirect: "/admin",
+    });
+  });
+
+  it("reports an existing INITIAL user failure as status failed with no code and no mail", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const inviteMail = mailer();
+      const setPasswordLink = issuer();
+      const { root, invite, audit } = app({
+        invite: vi.fn(async () => {
+          throw new Error(
+            "user owner@example.test is INITIAL; run `pnpm platform:repair-first-admins` to convert it",
+          );
+        }),
+        inviteMailer: inviteMail,
+        setPasswordLink,
+      });
+
+      const response = await post(root, {
+        slug: "yogastore",
+        defaultLocale: "en-US",
+        idempotencyKey: "idem-12345678",
+        inviteeEmail: "owner@example.test",
+      });
+
+      expect(response.status).toBe(202);
+      expect(invite).toHaveBeenCalledTimes(1);
+      expect(setPasswordLink.issue).not.toHaveBeenCalled();
+      expect(inviteMail.sendFirstAdminSetPassword).not.toHaveBeenCalled();
+      const payload = (await response.json()) as { data: { invite: unknown } };
+      expect(payload.data.invite).toEqual({ email: "owner@example.test", status: "failed" });
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: { orgId: "org-1", email: "owner@example.test", status: "failed" },
+        }),
+      );
+      expect(warn).toHaveBeenCalledWith("[onboarding] first-admin invite failed", {
+        orgId: "org-1",
+        error: "Error",
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("reports status invited + emailQueued:false and sends no mail when the code request fails after roles exist", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const inviteMail = mailer();
+      const setPasswordLink = issuer();
+      setPasswordLink.issue.mockRejectedValueOnce(
+        new Error("ZITADEL v2 /users/owner-1/password_reset → 503: unavailable"),
+      );
+      const { root, invite, audit } = app({
+        inviteMailer: inviteMail,
+        setPasswordLink,
+      });
+
+      const response = await post(root, {
+        slug: "yogastore",
+        defaultLocale: "en-US",
+        idempotencyKey: "idem-12345678",
+        inviteeEmail: "owner@example.test",
+      });
+
+      expect(response.status).toBe(202);
+      expect(invite).toHaveBeenCalledTimes(1);
+      expect(setPasswordLink.issue).toHaveBeenCalledTimes(1);
+      expect(inviteMail.sendFirstAdminSetPassword).not.toHaveBeenCalled();
+      const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
+      expect(payload.data.invite).toEqual({
+        email: "owner@example.test",
+        status: "invited",
+        userId: "owner-1",
+        emailQueued: false,
+      });
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({ status: "invited", emailQueued: false }),
+        }),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        "[onboarding] set-password link issue failed; account and roles kept",
+        { orgId: "org-1", error: "Error" },
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("never guesses a user id: an invite step with no userId gets no code/mail and reports emailQueued:false", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const inviteMail = mailer();
+      const setPasswordLink = issuer();
+      const { root } = app({
+        invite: vi.fn(async (orgId: string, email: string) =>
+          record({
+            orgId,
+            steps: {
+              directory: { status: "done" },
+              invite: { status: "done", detail: { email } },
+            },
+          }),
+        ),
+        inviteMailer: inviteMail,
+        setPasswordLink,
+      });
+
+      const response = await post(root, {
+        slug: "yogastore",
+        defaultLocale: "en-US",
+        idempotencyKey: "idem-12345678",
+        inviteeEmail: "owner@example.test",
+      });
+
+      expect(response.status).toBe(202);
+      expect(setPasswordLink.issue).not.toHaveBeenCalled();
+      expect(inviteMail.sendFirstAdminSetPassword).not.toHaveBeenCalled();
+      const payload = (await response.json()) as { data: { invite: Record<string, unknown> } };
+      expect(payload.data.invite).toEqual({
+        email: "owner@example.test",
+        status: "invited",
+        emailQueued: false,
+      });
+      expect(warn).toHaveBeenCalledWith(
+        "[onboarding] invite step completed without a user id; no set-password link issued",
+        { orgId: "org-1" },
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("requests a new code on each explicit resend (invalidating the previous link) and mails the new one", async () => {
+    const firstUrl =
+      "https://yogastore.example.test/login?userID=owner-1&code=OLD111&orgID=org-1&redirect=%2Fadmin";
+    const secondUrl =
+      "https://yogastore.example.test/login?userID=owner-1&code=NEW222&orgID=org-1&redirect=%2Fadmin";
+    const inviteMail = mailer();
+    const setPasswordLink = issuer();
+    setPasswordLink.issue
+      .mockResolvedValueOnce({ url: firstUrl })
+      .mockResolvedValueOnce({ url: secondUrl });
+    const { root, invite } = app({
+      get: vi.fn(async () =>
+        record({
+          state: "ready",
+          steps: {
+            invite: { status: "done", detail: { userId: "owner-1", email: "owner@example.test" } },
+          },
+        }),
+      ),
+      inviteMailer: inviteMail,
+      setPasswordLink,
+    });
+
+    const first = await post(
+      root,
+      { email: "owner@example.test" },
+      "/api/platform/tenants/org-1/invite",
+    );
+    const second = await post(
+      root,
+      { email: "owner@example.test" },
+      "/api/platform/tenants/org-1/invite",
+    );
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    // Two fresh calls: invite + a new code each time; a new returnCode invalidates the previous link.
+    expect(invite).toHaveBeenCalledTimes(2);
+    expect(setPasswordLink.issue).toHaveBeenCalledTimes(2);
+    expect(setPasswordLink.issue).toHaveBeenNthCalledWith(1, {
+      orgId: "org-1",
+      userId: "owner-1",
+      slug: "yogastore",
+      redirect: "/admin",
+    });
+    expect(setPasswordLink.issue).toHaveBeenNthCalledWith(2, {
+      orgId: "org-1",
+      userId: "owner-1",
+      slug: "yogastore",
+      redirect: "/admin",
+    });
+    expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenNthCalledWith(1, {
+      orgId: "org-1",
+      to: "owner@example.test",
+      slug: "yogastore",
+      url: firstUrl,
+      userId: "owner-1",
+    });
+    expect(inviteMail.sendFirstAdminSetPassword).toHaveBeenNthCalledWith(2, {
+      orgId: "org-1",
+      to: "owner@example.test",
+      slug: "yogastore",
+      url: secondUrl,
+      userId: "owner-1",
+    });
+    expect(firstUrl).not.toBe(secondUrl);
+  });
+});
+
+describe("invitedUserId", () => {
+  it("reads the string user id from the invite step detail and refuses non-string/absent detail", () => {
+    expect(
+      invitedUserId(record({ steps: { invite: { status: "done", detail: { userId: "u-1" } } } })),
+    ).toBe("u-1");
+    expect(
+      invitedUserId(record({ steps: { invite: { status: "done", detail: { userId: 42 } } } })),
+    ).toBeUndefined();
+    expect(invitedUserId(record({ steps: { invite: { status: "failed" } } }))).toBeUndefined();
+    expect(invitedUserId(record())).toBeUndefined();
   });
 });

@@ -29,6 +29,7 @@ import type { IdentityRouteDeps, OrgLock } from "./http/routes/deps";
 import { createIdentityService } from "./identity-service";
 import type { AvatarStorage } from "./ports";
 import { createAuthProviderPublishHandler } from "./providers/publish";
+import type { SetPasswordLinks } from "./set-password-link";
 
 /**
  * Namespace for the per-org admin-policy lock.
@@ -97,6 +98,12 @@ export function createAuthDomain(deps: {
   /** Optional fixed-window counter for upload admission; absent means no limit (a fake or a Redis-less deployment). */
   avatarRateCounter?: AvatarRateCounter;
   notifications?: Pick<NotificationsService, "notify">;
+  /**
+   * The RFC D5 set-password mechanism (ZITADEL `returnCode` link + branded Noname mail), built once by the
+   * composition root (`composition/auth-mail.ts`) and shared with provisioning and signup. Required here: a
+   * production auth domain must never invite or reset a password with no delivery path.
+   */
+  setPasswordLinks: SetPasswordLinks;
   /** RFC-COMMS-001: user creation writes through to the comms contact. */
   contacts?: Pick<CommsContactStorage, "upsertContact">;
   /**

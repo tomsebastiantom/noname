@@ -158,10 +158,18 @@ function harness(
   const limiter = memoryLimiter();
   const tenantSlugs = new Set(overrides.tenantSlugs ?? []);
   const sent: Array<{ to: string; url?: string; loginUrl?: string }> = [];
+  const ownerOrder: string[] = [];
+  const ownerIssued: Array<{ orgId: string; userId: string; slug: string }> = [];
+  const ownerSent: Array<{ orgId: string; userId: string; to: string; slug: string; url: string }> =
+    [];
+  const logs: Array<{ event: string; details?: Record<string, unknown> }> = [];
   const provisioning: SignupProvisioningPort = {
     start: vi.fn(async () => ({ orgId: "org-signup-1", created: true })),
     resume: vi.fn(async () => undefined),
-    invite: vi.fn(async () => undefined),
+    invite: vi.fn(async () => {
+      ownerOrder.push("invite");
+      return { userId: "owner-user-1" };
+    }),
     get: vi.fn(async () => ({
       state: "in_progress" as const,
       steps: { directory: { status: "done" as const } },
@@ -170,6 +178,24 @@ function harness(
       attempts: 1,
     })),
     ...overrides.provisioning,
+  };
+  const ownerLink = {
+    issue: vi.fn(async (input: { orgId: string; userId: string; slug: string }) => {
+      ownerOrder.push("link");
+      ownerIssued.push(input);
+      return {
+        url: `https://${input.slug}.example.test/login?userID=${input.userId}&code=CODE123&orgID=${input.orgId}&redirect=%2Fadmin`,
+      };
+    }),
+  };
+  const ownerMail = {
+    send: vi.fn(
+      async (input: { orgId: string; userId: string; to: string; slug: string; url: string }) => {
+        ownerOrder.push("mail");
+        ownerSent.push(input);
+        return { queued: true };
+      },
+    ),
   };
   const clock = { at: overrides.now ?? new Date("2026-12-08T12:00:00Z") };
   const service = createSignupService({
@@ -185,6 +211,8 @@ function harness(
         return { queued: true };
       },
     },
+    ownerLink,
+    ownerMail,
     provisioning,
     urls: {
       verifyUrl: (token) => `https://platform.example.test/signup?token=${token}`,
@@ -193,6 +221,9 @@ function harness(
     },
     slugTakenByTenant: async (slug) => tenantSlugs.has(slug),
     hash: (value) => `h:${value}`,
+    log: (event, details) => {
+      logs.push({ event, ...(details ? { details } : {}) });
+    },
     newId: (() => {
       let n = 0;
       return () => `signup-${++n}`;
@@ -210,7 +241,22 @@ function harness(
     address: string | null;
     defaultLocale?: string;
   }) => service.request({ defaultLocale: "en-US", ...input });
-  return { service, request, store, limiter, sent, provisioning, tenantSlugs, clock };
+  return {
+    service,
+    request,
+    store,
+    limiter,
+    sent,
+    ownerOrder,
+    ownerIssued,
+    ownerSent,
+    ownerLink,
+    ownerMail,
+    logs,
+    provisioning,
+    tenantSlugs,
+    clock,
+  };
 }
 
 /** The token a request mailed, recovered from the URL the fake transport recorded. */
@@ -497,6 +543,122 @@ describe("signup verification", () => {
       requestedBy: "signup",
     });
     expect(verified.statusToken).toBeTruthy();
+  });
+
+  it("issues the owner's set-password link (redirect /admin) and branded mail after the invite, in order", async () => {
+    const h = harness();
+    await h.request({ email: "Owner@B.test", slug: "acme", address: "1.1.1.1" });
+    const token = mailedToken(h.sent);
+
+    await h.service.verify({ token, address: "1.1.1.1" });
+
+    expect(h.provisioning.invite).toHaveBeenCalledWith("org-signup-1", "owner@b.test");
+    expect(h.ownerLink.issue).toHaveBeenCalledWith({
+      orgId: "org-signup-1",
+      userId: "owner-user-1",
+      slug: "acme",
+    });
+    expect(h.ownerSent).toEqual([
+      {
+        orgId: "org-signup-1",
+        userId: "owner-user-1",
+        to: "owner@b.test",
+        slug: "acme",
+        url: "https://acme.example.test/login?userID=owner-user-1&code=CODE123&orgID=org-signup-1&redirect=%2Fadmin",
+      },
+    ]);
+    expect(h.ownerOrder).toEqual(["invite", "link", "mail"]);
+    expect(h.ownerSent[0]?.url).toContain("redirect=%2Fadmin");
+    expect(h.logs).toContainEqual({
+      event: "signup.owner_set_password_mail",
+      details: { signupId: "signup-1", queued: true },
+    });
+  });
+
+  it("logs and still provisions when the owner link request fails; no mail is sent", async () => {
+    const h = harness();
+    h.ownerLink.issue.mockRejectedValueOnce(
+      new Error("ZITADEL v2 /users/owner-user-1/password_reset → 400: User is not yet initialized"),
+    );
+    await h.request({ email: "owner@b.test", slug: "acme", address: "1.1.1.1" });
+    const token = mailedToken(h.sent);
+
+    const verified = await h.service.verify({ token, address: "1.1.1.1" });
+
+    expect(verified.status).toBe("provisioning");
+    expect(h.ownerLink.issue).toHaveBeenCalledTimes(1);
+    expect(h.ownerMail.send).not.toHaveBeenCalled();
+    expect(h.logs).toContainEqual({
+      event: "signup.owner_set_password_link_failed",
+      details: { signupId: "signup-1", error: "Error" },
+    });
+  });
+
+  it("logs queued:false and still provisions when the owner mail transport cannot enqueue", async () => {
+    const h = harness();
+    h.ownerMail.send.mockResolvedValueOnce({ queued: false });
+    await h.request({ email: "owner@b.test", slug: "acme", address: "1.1.1.1" });
+    const token = mailedToken(h.sent);
+
+    const verified = await h.service.verify({ token, address: "1.1.1.1" });
+
+    expect(verified.status).toBe("provisioning");
+    expect(h.ownerLink.issue).toHaveBeenCalledTimes(1);
+    expect(h.ownerMail.send).toHaveBeenCalledTimes(1);
+    expect(h.logs).toContainEqual({
+      event: "signup.owner_set_password_mail",
+      details: { signupId: "signup-1", queued: false },
+    });
+  });
+
+  it("does not invent a user id: no link or mail when the invite returns none, and the signup still proceeds", async () => {
+    const h = harness({
+      provisioning: { invite: vi.fn(async () => ({ userId: null })) },
+    });
+    await h.request({ email: "owner@b.test", slug: "acme", address: "1.1.1.1" });
+    const token = mailedToken(h.sent);
+
+    const verified = await h.service.verify({ token, address: "1.1.1.1" });
+
+    expect(verified.status).toBe("provisioning");
+    expect(h.ownerLink.issue).not.toHaveBeenCalled();
+    expect(h.ownerMail.send).not.toHaveBeenCalled();
+    expect(h.logs).toContainEqual({
+      event: "signup.owner_invite_missing_user",
+      details: { signupId: "signup-1" },
+    });
+  });
+
+  it("retry issues a fresh owner link/mail only when the invite step never completed", async () => {
+    const h = harness();
+    await h.request({ email: "owner@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
+    // Verify already sent the first link/mail.
+    expect(h.ownerLink.issue).toHaveBeenCalledTimes(1);
+    expect(h.ownerMail.send).toHaveBeenCalledTimes(1);
+
+    // The invite step failed (never completed): retry re-invites and mints a fresh link/mail.
+    h.provisioning.get = vi.fn(async () => ({
+      state: "in_progress" as const,
+      steps: { invite: { status: "failed" as const } },
+      updatedAt: new Date().toISOString(),
+      attempts: 1,
+    }));
+    await h.service.retry({ statusToken: verified.statusToken, address: "1.1.1.1" });
+    expect(h.provisioning.invite).toHaveBeenCalledTimes(2);
+    expect(h.ownerLink.issue).toHaveBeenCalledTimes(2);
+    expect(h.ownerMail.send).toHaveBeenCalledTimes(2);
+
+    // The invite step is now done: another retry does not re-invite or send a second mail.
+    h.provisioning.get = vi.fn(async () => ({
+      state: "in_progress" as const,
+      steps: { invite: { status: "done" as const } },
+      updatedAt: new Date().toISOString(),
+      attempts: 1,
+    }));
+    await h.service.retry({ statusToken: verified.statusToken, address: "1.1.1.1" });
+    expect(h.ownerLink.issue).toHaveBeenCalledTimes(2);
+    expect(h.ownerMail.send).toHaveBeenCalledTimes(2);
   });
 
   it("spends the link: a replayed token cannot create a second tenant", async () => {
