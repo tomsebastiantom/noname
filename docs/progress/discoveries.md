@@ -148,3 +148,34 @@ current org's prefix and rejects any other colon-bearing id; `slugOrThrow` rejec
 the Keto adapter refuses unscoped Collection/Team subjects. Two-org and slug-boundary tests are in
 `tenant-isolation.test.ts`, `authorization-service.test.ts` and `authorization.test.ts`. The colon-slug
 negative API check is part of Walk A in the combined checklist.
+
+## D-039 — preview-selected LLM models import through the manual model path (P2)
+
+L94's Add-key flow imports each selected fetched model with the existing `addLlmModel` action before
+creating the credential. This is fail-safe (no unrestricted credential can persist on a failed import)
+but each row is `source: "manual"` and N selected models require N sequential adds; a batch
+fetched-source import endpoint is not implemented. Owner: coordinator; target: next model-catalogue
+lane (batch import recording fetched source, refresh retirement, and failure ordering). **OPEN** —
+non-blocking; live Walk B records the rows as **Manual**.
+
+## D-040 — AI & LLM console copy remains English in fr-CA (P3)
+
+L94 translated the Integrations panel/tab copy and moved Agents routes to section `IA`, but the new
+`admin_ai` panel labels (AI tabs, providers, keys, models, policy, usage, picker controls) are not in
+the fr-CA pack and fall back to English. Owner: coordinator; target: next admin-language pack pass
+(add `admin_panel.admin_ai` vocabulary and the AI tab/picker labels). **OPEN** — non-blocking.
+
+## D-041 — tenant edit/policy/member pickers still list unavailable catalogue rows (P2)
+
+L94 excludes unavailable catalogue rows from the Add-key picker (and preview collisions), but the key
+edit picker and org/member policy allowlists still use the catalogue choices without that filter. The
+tenant Models table is paged/searchable/filterable (25/page); the pickers remain paged/searchable
+(20/page). Owner: coordinator; target: next model-picker pass; if seen in the combined Walk B, record
+it against this entry rather than blocking the walk. **OPEN** — non-blocking.
+
+## D-042 — platform LLM console Models table remains unbounded (P2, documented exemption)
+
+L94 paged, searched and provider-filtered the tenant Models table and pickers, but deliberately left
+the platform console's Models table unbounded (decision exemption). Owner: coordinator; target:
+platform console pass (apply the shared pager/search/filter). **OPEN** — non-blocking; not a Walk B
+failure.

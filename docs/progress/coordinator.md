@@ -1394,7 +1394,7 @@ o-zitadel-email guard widened to non-test packages/+scripts/; contract comment; 
 
 ## 2026-12-25 12:35 — Access UX follow-up: pre-existing scope authorization P0/P1 found
 
-- The L93 UI merge ( 554ab47, sign-off c846f251, closure 7222b83e) is complete and the Access
+- The L93 UI merge (0554ab47, sign-off c846f251, closure 7222b83e) is complete and the Access
   frame/tabs/aliases/mobile nav walk remains valid.
 - While checking Folder access writes, the L95 attempt found pre-existing authorization-layer defects:
   **P0** colon-bearing scope slugs (contracts allow any string; scopedId treats any : id as scoped,
@@ -1432,3 +1432,35 @@ o-zitadel-email guard widened to non-test packages/+scripts/; contract comment; 
   belongs to another session and was not committed. Other sessions' uncommitted changes on main were
   never staged or included. The dev stack/DB were not reset by this lane after the hold; the owner's
   combined pass owns the fresh reset+seed.
+
+---
+
+## 2026-12-25 17:05 — L94 AI settings merged; combined live checklist expanded (Walk B owed)
+
+- **Merged:** L94 merged into `main` at `8893a234` (tag `l94-merged`); `origin/main` has since advanced
+  through the L95 merge to `2cd7df31`. Commit `347a144b` is an ancestor of `origin/main`.
+- **Post-merge fix:** the first full-suite run on `8893a234` failed `label-single-source-guard`
+  (IntegrationsTabs copy declared inline in `specs.ts` duplicated label-table keys). `347a144b` moved
+  that copy to `integrationsTabsLabels` and references it from the spec; same rendered copy, no
+  behavior change. The fix is pushed.
+- **Reviews:** original and delta rounds closed; Standards micro-delta on `599ca16d` **PASS**. No
+  merge-blocking finding remains.
+- **Gates:** `pnpm verify` on `347a144b` **exit 0** — 1136 files passed / 31 skipped (1167), 8403 tests
+  passed / 133 skipped (8536). Clean `pnpm -r build` **exit 0** and `pnpm check:surface` **exit 0**
+  (1785 files) on clean worktree `7a8fdfec`; its tree `d811f65e102ad899ad113bc2b0eaf1a3506bc9fe` is
+  identical to `347a144b`. The main-worktree build in the verify log failed because a concurrent
+  session edited uncommitted agent/UI files mid-build; verify and the clean-tree build are the gate
+  evidence.
+- **Combined live walk:** still owed. Walk B (L94) in
+  `docs/2026-12-25/LIVE-VERIFY-AFTER-L95-MERGE.md` was expanded at this closure to B1–B12 with the
+  exact nav/tab/provider-badge/fetch-before-key/picker/Models/composer/security/375 acceptance steps;
+  the same doc covers Walk A (L95 scope) and Walk C (strict agent actors). The owner runs the combined
+  fresh reset+seed and walk.
+- **Follow-ups:** D-039–D-042 recorded in `docs/progress/discoveries.md` (manual-source batch import,
+  AI console fr-CA, unavailable rows in edit/policy pickers, platform Models table). Run snapshot:
+  `docs/progress/run-state-snapshots/2026-12-25-ai-settings-ux-merged.json`.
+- **Shared state:** base `main`/`origin` is `2cd7df31`; any concurrent uncommitted files were not staged
+  or committed. The partial reset/migrate left by the interrupted L94 stack setup carries no seed; the
+  combined pass must reset+seed before Walk B.
+- **Next:** run the combined live verification from a fresh reset+seed on `main`; then close L94 and the
+  combined run. No L94 code work remains.

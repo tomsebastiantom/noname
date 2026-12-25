@@ -1,0 +1,59 @@
+{
+  "run": "2026-12-25-ai-settings-ux",
+  "state": "merged_walk_pending",
+  "round": 1,
+  "base": "e1ad3e9d",
+  "feature": "L94 AI settings IA and model chooser",
+  "lane": {
+    "branch": "lane/L94",
+    "feature": "e16e5874",
+    "reviewFix": "e60fc08c",
+    "deltaFix": "599ca16d",
+    "microDeltaDocs": "bd6a151c",
+    "merged": "8893a234",
+    "mergedAt": "2026-12-25T15:00:01-05:00",
+    "labelTableFix": "347a144b",
+    "labelTableFixAt": "2026-12-25T15:23:49-05:00",
+    "tag": "l94-merged"
+  },
+  "headAtClosureBase": "2cd7df31",
+  "pushed": {
+    "main": "347a144b is an ancestor of origin/main; origin/main was 2cd7df31 before this closure commit",
+    "l94MergedTag": true
+  },
+  "reviews": {
+    "standards": "PASS after delta; micro-delta PASS",
+    "spec": "PASS after delta",
+    "specDrivenUi": "PASS after delta"
+  },
+  "gates": {
+    "verify": {
+      "commit": "347a144b",
+      "command": "pnpm verify",
+      "exit": 0,
+      "files": "1136 passed / 31 skipped (1167)",
+      "tests": "8403 passed / 133 skipped (8536)"
+    },
+    "build": {
+      "command": "pnpm -r build",
+      "exit": 0,
+      "tree": "7a8fdfec (git tree d811f65e102ad899ad113bc2b0eaf1a3506bc9fe, identical to 347a144b)"
+    },
+    "surface": {
+      "command": "pnpm check:surface",
+      "exit": 0,
+      "files": 1785
+    },
+    "boundary": "The main-worktree build in the 347a144b verify log failed because a concurrent session's uncommitted files were edited mid-build; verify had already passed on the clean tree. Clean build and surface were rerun on the tree-identical worktree."
+  },
+  "walk": {
+    "status": "owed",
+    "doc": "docs/2026-12-25/LIVE-VERIFY-AFTER-L95-MERGE.md",
+    "section": "Walk B (B1-B12), part of the combined pass with Walk A (L95) and Walk C (strict agent actors)",
+    "evidenceDir": "docs/2026-12-25/walk-evidence/"
+  },
+  "followUps": ["D-039", "D-040", "D-041", "D-042"],
+  "closure": "docs/progress/coordinator.md (2026-12-25 17:05 — L94 merged; combined live walk pending)",
+  "snapshot": "docs/progress/run-state-snapshots/2026-12-25-ai-settings-ux-merged.json",
+  "coordinator": { "agent": "lead", "owns": ["main", "shared stack", "gates", "live walk", "merges"] }
+}
