@@ -1,10 +1,10 @@
 # agent-authority-display — Create with AI actor name
 
-**State:** gates
-**Branch / SHA:** main @ c846f251 (working tree; commit pending)
+**State:** merged
+**Branch / SHA:** main @ dcbc7987
 **Wave:** —
 **Owns:** `packages/contracts/src/agent.ts`, `packages/server/src/domains/agent/http/{api.ts,routes/review.ts}`, `packages/client/src/admin/components/agents/agent-workspace-model.ts`, their tests, `docs/2026-12-25/AGENT-AUTHORITY-ACTOR-NAME.md`, `docs/2026-12-25/evidence/agent-authority-display-walk.txt`
-**Updated:** 2026-12-25T12:00-05:00
+**Updated:** 2026-12-25T12:12-05:00
 
 ## Done
 
@@ -12,18 +12,18 @@
 - Fix: DTO `actor: { userId, displayName: string | null, email: string | null }`; `/authority` resolves the actor through the required `UserIdentityResolver` (`orgId`, `actor.userId`); `authorityActorLabel` renders displayName, then email, then `userId` only when the directory resolved neither. Both dashboard card and composer share `authorityLine`.
 - Tests updated/added: client authority line displayName, whitespace-name→email, unresolved→userId; server displayName+email projection, whitespace→email with `resolve("org-1","user-reviewer")` assertion, unresolved→null; launcher asserts human name and not raw id.
 - Dual review completed: Standards — 4 low findings, all addressed (required identity dep, separate displayName/email fields, resolver-arg + trim tests, parent-failing cases named) or accepted (raw-id outage fallback documented); Spec — card/composer acceptance met, out-of-scope raw ids on other agent surfaces recorded as D-032.
+- Committed as `dcbc7987`.
 - Docs: `docs/2026-12-25/AGENT-AUTHORITY-ACTOR-NAME.md`, evidence `docs/2026-12-25/evidence/agent-authority-display-walk.txt`.
 - Live walk: `/admin` shows `Running as: ZITADEL Admin`; API returns `actor:{userId:"404321864576401444",displayName:"ZITADEL Admin"}`.
 
 ## In flight
 
-- Standards + Spec subagent reviews of the working-tree diff (pinned to current files).
+- none — pushed with the docs follow-up; verify `HEAD == origin/main`.
 
 ## Next
 
-1. Apply any review findings, rerun focused tests + typecheck + Biome.
-2. `git add` the 8 code/test files + 4 docs (`AGENT-AUTHORITY-ACTOR-NAME.md`, evidence, progress, discoveries), commit, push; verify `HEAD == origin/main`.
-3. Update this file with the commit SHA and Resume section.
+1. Verify `git rev-parse HEAD` equals `git rev-parse origin/main` after the push.
+2. If the admin stack is restarted, re-check `/admin` for `Running as: ZITADEL Admin` (the actor endpoint must return `displayName`/`email`).
 
 ## Decisions
 
@@ -57,4 +57,4 @@
 
 ## Resume here
 
-> Working tree on `main` from `c846f251`. Read `docs/2026-12-25/AGENT-AUTHORITY-ACTOR-NAME.md`. Reviews in flight; apply findings, then `pnpm exec vitest run` the focused files and commit. Stack currently owned by another dev:stack run (ports 3300/5173/8787 healthy); do not start a second one without checking `.dsh/run/dev-stack.pid`.
+> Shipped in `dcbc7987` (code+tests+evidence) with this ledger update on top, on `main`. Read `docs/2026-12-25/AGENT-AUTHORITY-ACTOR-NAME.md`. To re-verify: `pnpm exec vitest run packages/contracts/src/agent.test.ts packages/client/src/admin/components/agents/agent-workspace-model.test.ts packages/client/src/admin/components/agents/agent-surfaces.test.tsx packages/client/src/core/actions/agent-workspace.test.ts packages/server/src/domains/agent/http/routes/review-routes.test.ts`; live check `http://yogastore.localhost:5173/admin` (`Running as: ZITADEL Admin`). Stack is owned by a concurrent dev:stack run (ports 3300/5173/8787 healthy); do not start a second one without checking `.dsh/run/dev-stack.pid`.
