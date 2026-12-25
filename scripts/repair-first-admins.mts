@@ -28,6 +28,7 @@ import {
   deleteTenantUser,
   listInitialTenantUsers,
   listOrgOwnerUserIds,
+  readProjectOwnerOrgId,
   readTenantGrantRoleKeys,
 } from "../packages/server/src/domains/tenant-registry/provisioning/adapters/zitadel";
 import {
@@ -145,6 +146,7 @@ function buildDeps(): RepairDeps {
     },
     listInitialUsers: listInitialTenantUsers,
     listOrgOwnerUserIds,
+    readProjectOwnerOrgId,
     readGrantRoleKeys: readTenantGrantRoleKeys,
     ensureGrant: (orgId) => provisioner.ensureProjectGrant(orgId, TENANT_PROJECT_ROLE_KEYS),
     async getProvisioning(orgId) {

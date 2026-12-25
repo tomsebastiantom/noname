@@ -142,6 +142,11 @@ export type RepairAuditInput = {
 
 export type RepairDeps = {
   listTenants(): Promise<RepairTenant[]>;
+  /**
+   * Org that owns the configured tenant project, if it can be read. A tenant that owns the project has
+   * no project grant (granting it to itself is invalid), so its grant scope is complete/not applicable.
+   */
+  readProjectOwnerOrgId?: () => Promise<string | null>;
   /** Org-scoped INITIAL humans in this tenant org. */
   listInitialUsers(orgId: string): Promise<RepairInitialCandidate[]>;
   /** User ids holding the ZITADEL org role `ORG_OWNER` in this tenant org. */
@@ -212,7 +217,7 @@ export type RepairSummary = {
   results: RepairOrgResult[];
 };
 
-const CATALOG: readonly string[] = TENANT_PROJECT_ROLE_KEYS;
+  const CATALOG: readonly string[] = TENANT_PROJECT_ROLE_KEYS;
 
 function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -279,6 +284,17 @@ export async function runRepairFirstAdmins(
     `repair-first-admins: ${apply ? "APPLY" : "DRY RUN (no changes)"} — scope=${scopeLabel}`,
   );
 
+  let projectOwnerOrgId: string | null = null;
+  if (deps.readProjectOwnerOrgId) {
+    try {
+      projectOwnerOrgId = await deps.readProjectOwnerOrgId();
+    } catch (cause) {
+      deps.log(
+        `repair-first-admins: note could not read the tenant project owner: ${errorMessage(cause)}`,
+      );
+    }
+  }
+
   const tenants = await deps.listTenants();
   const results: RepairOrgResult[] = [];
   let grantsWouldChange = 0;
@@ -289,6 +305,9 @@ export async function runRepairFirstAdmins(
 
   for (const tenant of tenants) {
     const { orgId, slug } = tenant;
+    // A tenant that owns the configured project has no project grant (granting a project to its own
+    // org is invalid in ZITADEL); its grant scope is complete/not applicable.
+    const ownsProject = projectOwnerOrgId !== null && projectOwnerOrgId === orgId;
     const result: RepairOrgResult = {
       orgId,
       slug,
@@ -304,7 +323,11 @@ export async function runRepairFirstAdmins(
     let initialGrantBaseline: string[] | null = null;
 
     // ---- grants -------------------------------------------------------------
-    if (doGrants) {
+    if (doGrants && ownsProject) {
+      deps.log(
+        `grant org=${orgId} slug=${slug}: complete (tenant owns the project; no project grant applies)`,
+      );
+    } else if (doGrants) {
       try {
         const before = await deps.readGrantRoleKeys(orgId);
         initialGrantBaseline = before;
@@ -382,7 +405,7 @@ export async function runRepairFirstAdmins(
 
         // `--initial-only` can still expand a narrow grant because the invite path ensures the catalog
         // first (D6). Report that honestly in both dry-run and apply rather than claiming no change.
-        if (!doGrants && candidates.length > 0) {
+        if (!doGrants && !ownsProject && candidates.length > 0) {
           try {
             const baseline = await deps.readGrantRoleKeys(orgId);
             initialGrantBaseline = baseline;
@@ -526,7 +549,7 @@ export async function runRepairFirstAdmins(
 
     // ---- final grant truth-up for implicit / recovery paths ----------------
     const anyConverted = result.initial.some((entry) => entry.status === "converted");
-    if (apply && (grantError || (!doGrants && anyConverted))) {
+    if (apply && !ownsProject && (grantError || (!doGrants && anyConverted))) {
       try {
         const finalKeys = await deps.readGrantRoleKeys(orgId);
         const missing = CATALOG.filter((key) => !finalKeys.includes(key));

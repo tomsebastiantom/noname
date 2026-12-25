@@ -440,6 +440,23 @@ export async function readTenantGrantRoleKeys(orgId: string): Promise<string[]> 
   return readGrantedRoleKeys(grant, orgId);
 }
 
+/**
+ * The org that owns the configured tenant project. ZITADEL has no project grant for a project's own
+ * owner: granting it to itself answers 400 "Project Grant is invalid" (live probe 2026-12-25, demo
+ * tenant `yogastore`). Repair uses this to treat an owner tenant's grant as not applicable instead of
+ * failing the whole run.
+ */
+export async function readProjectOwnerOrgId(): Promise<string | null> {
+  const admin = config();
+  const project = await call<{ project?: { details?: { resourceOwner?: string } } }>(
+    admin,
+    "GET",
+    `/management/v1/projects/${admin.projectId}`,
+    null,
+  );
+  return project.project?.details?.resourceOwner?.trim() || null;
+}
+
 async function findOrgMember(
   admin: AdminConfig,
   orgId: string,

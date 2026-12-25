@@ -637,4 +637,42 @@ describe("runRepairFirstAdmins — apply", () => {
     expect(calls).toEqual([]);
     expect(logs.some((line) => line.includes("would update via invite"))).toBe(true);
   });
+
+  it("treats the tenant that owns the project as grant-complete, without reading or writing a grant", async () => {
+    // ZITADEL has no project grant for a project's own owner org (grant-to-self answers 400
+    // "Project Grant is invalid"; live 2026-12-25, demo tenant yogastore). The repair must not fail there.
+    const { deps, calls, logs } = fakeDeps({
+      readProjectOwnerOrgId: vi.fn(async () => "org-alpha"),
+      readGrantRoleKeys: vi.fn(async () => ["eval_reader"]),
+    });
+    const summary = await runRepairFirstAdmins(
+      { apply: true, grantsOnly: true, initialOnly: false },
+      deps,
+    );
+    expect(summary).toMatchObject({ grantsChanged: 0, failures: 0, tenants: 1 });
+    expect(summary.results[0]?.grant).toEqual({ status: "complete", missing: [] });
+    expect(deps.readGrantRoleKeys).not.toHaveBeenCalled();
+    expect(deps.ensureGrant).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(logs.some((line) => line.includes("tenant owns the project"))).toBe(true);
+  });
+
+  it("skips the grant truth-up for an owner tenant during --initial-only conversion", async () => {
+    const { deps, calls } = initialDeps({
+      readProjectOwnerOrgId: vi.fn(async () => "org-alpha"),
+      readGrantRoleKeys: vi.fn(async () => {
+        throw new Error("owner tenant must not read a project grant");
+      }),
+    });
+    const summary = await runRepairFirstAdmins(
+      { apply: true, grantsOnly: false, initialOnly: true },
+      deps,
+    );
+    expect(summary).toMatchObject({ converted: 1, failures: 0, grantsChanged: 0 });
+    expect(summary.results[0]?.grant).toEqual({ status: "skipped", missing: [] });
+    expect(calls).not.toContain("ensureGrant");
+    expect(deps.recordRepairAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ ok: true, grantChanged: false, grantAdded: [] }),
+    );
+  });
 });
