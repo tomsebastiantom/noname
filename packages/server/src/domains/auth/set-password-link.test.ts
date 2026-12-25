@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 /**
  * The auth-owned `SetPasswordLinkIssuer` (RFC D5/D6/D13): one mechanism that requests ZITADEL's `returnCode`
@@ -22,7 +22,9 @@ const { createSetPasswordLinkIssuer, setPasswordLinkLogEnabled } = await import(
 
 const ORIGIN_TEMPLATE = "https://{slug}.example.test";
 
-function issuer(options: { log?: ReturnType<typeof vi.fn>; env?: NodeJS.ProcessEnv } = {}) {
+type LogFn = (event: string, details?: Record<string, unknown>) => void;
+
+function issuer(options: { log?: Mock<LogFn>; env?: NodeJS.ProcessEnv } = {}) {
   return createSetPasswordLinkIssuer({
     originTemplate: ORIGIN_TEMPLATE,
     ...(options.log ? { log: options.log } : {}),
@@ -38,7 +40,7 @@ describe("SetPasswordLinkIssuer", () => {
 
   it("requests a returnCode and builds the invite URL with redirect=%2Fadmin", async () => {
     v2Request.mockResolvedValueOnce({ verificationCode: "ABC123" });
-    const log = vi.fn();
+    const log = vi.fn<LogFn>();
 
     const issued = await issuer({ log, env: {} }).issue({
       orgId: "org-1",
@@ -93,7 +95,7 @@ describe("SetPasswordLinkIssuer", () => {
     ).toBe(true);
 
     v2Request.mockResolvedValueOnce({ verificationCode: "ABC123" });
-    const log = vi.fn();
+    const log = vi.fn<LogFn>();
     const invite = await issuer({
       log,
       env: { AUTH_SET_PASSWORD_LINK_LOG: "1", NODE_ENV: "development" },
@@ -124,7 +126,7 @@ describe("SetPasswordLinkIssuer", () => {
     ).toBe(false);
 
     v2Request.mockResolvedValueOnce({ verificationCode: "ABC123" });
-    const log = vi.fn();
+    const log = vi.fn<LogFn>();
     const issued = await issuer({
       log,
       env: { AUTH_SET_PASSWORD_LINK_LOG: "1", NODE_ENV: "production" },
@@ -139,7 +141,7 @@ describe("SetPasswordLinkIssuer", () => {
     v2Request.mockRejectedValueOnce(
       new Error("ZITADEL v2 /users/user-1/password_reset → 400: User is not yet initialized"),
     );
-    const log = vi.fn();
+    const log = vi.fn<LogFn>();
 
     await expect(
       issuer({

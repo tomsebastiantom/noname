@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { NotificationsService } from "../domains/notifications/ports";
 import {
   composeSetPasswordEmail,
@@ -35,15 +35,17 @@ function notifications(result: unknown = { deliveryId: "d-1", jobId: "j-1" }) {
   };
 }
 
+type LogFn = (event: string, details?: Record<string, unknown>) => void;
+
 function composition(
   options: {
     notifications?: Pick<NotificationsService, "enqueueEmail">;
     platformOrgId?: string;
-    log?: ReturnType<typeof vi.fn>;
+    log?: Mock<LogFn>;
     env?: NodeJS.ProcessEnv;
   } = {},
 ) {
-  const log = options.log ?? vi.fn();
+  const log = options.log ?? vi.fn<LogFn>();
   const links = createAuthMailComposition({
     ...(options.notifications ? { notifications: options.notifications } : {}),
     ...(options.platformOrgId !== undefined ? { platformOrgId: options.platformOrgId } : {}),
@@ -178,7 +180,7 @@ describe("createAuthMailComposition", () => {
   });
 
   it("returns queued:false on a skipped enqueue or an enqueue throw, and never throws", async () => {
-    const log = vi.fn();
+    const log = vi.fn<LogFn>();
     const skipped = notifications({ skipped: true, reason: "preference", channel: "email" });
     const skippedLinks = composition({
       notifications: skipped,
@@ -221,7 +223,7 @@ describe("createAuthMailComposition", () => {
   });
 
   it("reports queued:false and logs when no transport or platform sender is configured; tenant mail still works", async () => {
-    const log = vi.fn();
+    const log = vi.fn<LogFn>();
     const withoutTransport = composition({ platformOrgId: "platform-org", log });
     await expect(
       withoutTransport.mail.send({
@@ -275,7 +277,7 @@ describe("createAuthMailComposition", () => {
   it("builds the shared issuer from the origin template; refuses the link log in production and logs it in dev", async () => {
     v2Request.mockResolvedValue({ verificationCode: "ABC123" });
     const service = notifications();
-    const prodLog = vi.fn();
+    const prodLog = vi.fn<LogFn>();
     const prod = composition({
       notifications: service,
       platformOrgId: "platform-org",
@@ -297,7 +299,7 @@ describe("createAuthMailComposition", () => {
     });
     expect(prodLog).not.toHaveBeenCalledWith("set_password_link", expect.anything());
 
-    const devLog = vi.fn();
+    const devLog = vi.fn<LogFn>();
     const dev = composition({
       notifications: service,
       platformOrgId: "platform-org",

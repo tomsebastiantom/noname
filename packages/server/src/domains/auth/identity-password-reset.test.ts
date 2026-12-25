@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { createIdentityService } from "./identity-service";
 
 /**
@@ -53,12 +53,27 @@ const tenantSettingsBase = {
   integrations: {},
 };
 
+type IssueFn = (input: {
+  orgId: string;
+  userId: string;
+  slug: string;
+  redirect?: string | null;
+}) => Promise<{ url: string }>;
+type SendFn = (input: {
+  flow: "first_admin_invite" | "signup_owner" | "team_invite" | "password_reset";
+  orgId: string;
+  to: string;
+  slug: string;
+  url: string;
+  userId?: string;
+}) => Promise<{ queued: boolean }>;
+
 function harness(
   options: {
     auth?: Record<string, unknown>;
     slug?: string | null;
-    issue?: ReturnType<typeof vi.fn>;
-    send?: ReturnType<typeof vi.fn>;
+    issue?: Mock<IssueFn>;
+    send?: Mock<SendFn>;
   } = {},
 ) {
   const state = {
@@ -72,14 +87,16 @@ function harness(
   };
   const issue =
     options.issue ??
-    vi.fn(async (input: { orgId: string; userId: string; slug: string }) => ({
+    vi.fn<IssueFn>(async (input) => ({
       url: `https://${input.slug}.example.test/login?userID=${input.userId}&code=CODE123&orgID=${input.orgId}`,
     }));
-  const send = options.send ?? vi.fn(async () => ({ queued: true }));
+  const send = options.send ?? vi.fn<SendFn>(async () => ({ queued: true }));
   const identity = createIdentityService({
     tenantSettings: tenantSettings as never,
     assets: {} as never,
     content: { findByType: vi.fn() },
+    avatarPointers: {} as never,
+    avatarStorage: {} as never,
     setPasswordLinks: { issuer: { issue }, mail: { send } },
   });
   return { identity, tenantSettings, issue, send, state };
@@ -109,6 +126,7 @@ describe("requestPasswordReset: returnCode link + Noname mail, constant success"
     expect(issue).toHaveBeenCalledTimes(1);
     expect(issue).toHaveBeenCalledWith({ orgId: "org-1", userId: "user-1", slug: "yogastore" });
     const issued = await issue.mock.results[0]?.value;
+    if (!issued) throw new Error("issuer was not called");
     expect(issued).toEqual({
       url: "https://yogastore.example.test/login?userID=user-1&code=CODE123&orgID=org-1",
     });
@@ -132,7 +150,7 @@ describe("requestPasswordReset: returnCode link + Noname mail, constant success"
   it("logs and still succeeds when ZITADEL refuses the code (e.g. INITIAL user / expired state)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     mocks.findUserIdByEmail.mockResolvedValueOnce("user-1");
-    const issue = vi.fn(async () => {
+    const issue = vi.fn<IssueFn>(async () => {
       throw new Error("ZITADEL v2 /users/user-1/password_reset → 400: User is not yet initialized");
     });
     const { identity, send } = harness({ issue });
@@ -153,7 +171,7 @@ describe("requestPasswordReset: returnCode link + Noname mail, constant success"
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     mocks.findUserIdByEmail.mockResolvedValue("user-1");
 
-    const notQueued = harness({ send: vi.fn(async () => ({ queued: false })) });
+    const notQueued = harness({ send: vi.fn<SendFn>(async () => ({ queued: false })) });
     await expect(
       notQueued.identity.requestPasswordReset({ orgId: "org-1", email: "known@example.com" }),
     ).resolves.toBeUndefined();
@@ -165,7 +183,7 @@ describe("requestPasswordReset: returnCode link + Noname mail, constant success"
     expect(mocks.requestPasswordResetEmail).not.toHaveBeenCalled();
 
     const throwing = harness({
-      send: vi.fn(async () => {
+      send: vi.fn<SendFn>(async () => {
         throw new Error("queue down");
       }),
     });

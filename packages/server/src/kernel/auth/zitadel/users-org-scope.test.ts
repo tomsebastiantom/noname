@@ -49,7 +49,7 @@ afterEach(() => {
 
 describe("findZitadelUserIdByEmail (org-scoped)", () => {
   it("searches management v1 with the org header and never the non-scoped v2 search", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
       if (path === V1_SEARCH) {
         return jsonResponse({ result: [{ id: "user-org-1", state: "USER_STATE_ACTIVE" }] });
@@ -67,14 +67,16 @@ describe("findZitadelUserIdByEmail (org-scoped)", () => {
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit];
+    const firstCall = fetchMock.mock.calls[0];
+    if (!firstCall) throw new Error("no fetch call recorded");
+    const [url, init] = firstCall;
     expect(new URL(String(url)).pathname).toBe(V1_SEARCH);
-    expect(init.method).toBe("POST");
-    expect(init.headers).toMatchObject({
+    expect(init?.method).toBe("POST");
+    expect(init?.headers).toMatchObject({
       Authorization: "Bearer kernel-token",
       "x-zitadel-orgid": "org-1",
     });
-    expect(JSON.parse(String(init.body))).toEqual({
+    expect(JSON.parse(String(init?.body))).toEqual({
       queries: [
         { emailQuery: { emailAddress: "same@example.test", method: "TEXT_QUERY_METHOD_EQUALS" } },
       ],

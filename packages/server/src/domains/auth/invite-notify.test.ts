@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { ConflictError } from "../../kernel/errors/domain-error";
+import type { NotifyInput, SendEmailResult } from "../notifications/ports";
 import { createIdentityService } from "./identity-service";
 
 /**
@@ -61,12 +62,24 @@ const tenantSettings = {
   resolveStoreSlug: vi.fn(),
 };
 
+type NotifyFn = (orgId: string, input: NotifyInput) => Promise<SendEmailResult>;
+type IssueFn = (input: {
+  orgId: string;
+  userId: string;
+  slug: string;
+  redirect?: string | null;
+}) => Promise<{ url: string }>;
+type MailFn = (input: {
+  flow: "first_admin_invite" | "signup_owner" | "team_invite" | "password_reset";
+  orgId: string;
+  to: string;
+  slug: string;
+  url: string;
+  userId?: string;
+}) => Promise<{ queued: boolean }>;
+
 function service(
-  overrides: {
-    issue?: ReturnType<typeof vi.fn>;
-    send?: ReturnType<typeof vi.fn>;
-    notify?: ReturnType<typeof vi.fn>;
-  } = {},
+  overrides: { issue?: Mock<IssueFn>; send?: Mock<MailFn>; notify?: Mock<NotifyFn> } = {},
 ) {
   const order: string[] = [];
   mocks.inviteHumanUser.mockReset();
@@ -80,14 +93,14 @@ function service(
   });
   const notify =
     overrides.notify ??
-    vi.fn(async () => {
+    vi.fn<NotifyFn>(async () => {
       order.push("welcome");
       return { deliveryId: "d1", jobId: "j1" };
     });
   const upsertContact = vi.fn(async () => ({ id: "contact-1" }));
   const issue =
     overrides.issue ??
-    vi.fn(async (input: { orgId: string; userId: string; slug: string }) => {
+    vi.fn<IssueFn>(async (input) => {
       order.push("link");
       return {
         url: `https://${input.slug}.example.test/login?userID=${input.userId}&code=CODE123&orgID=${input.orgId}&redirect=%2Fadmin`,
@@ -95,7 +108,7 @@ function service(
     });
   const send =
     overrides.send ??
-    vi.fn(async () => {
+    vi.fn<MailFn>(async () => {
       order.push("mail");
       return { queued: true };
     });
@@ -103,6 +116,8 @@ function service(
     tenantSettings: tenantSettings as never,
     assets: {} as never,
     content: { findByType: vi.fn() },
+    avatarPointers: {} as never,
+    avatarStorage: {} as never,
     notifications: { notify },
     contacts: { upsertContact } as never,
     setPasswordLinks: { issuer: { issue }, mail: { send } },
@@ -196,7 +211,7 @@ describe("inviteTeamUser: role, set-password link, branded mail and unchanged we
 
   it("keeps the ACTIVE account and {userId} when the code request fails after user+role creation", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const issue = vi.fn(async () => {
+    const issue = vi.fn<IssueFn>(async () => {
       throw new Error(
         "ZITADEL v2 /users/user-new-1/password_reset → 400: User is not yet initialized",
       );
@@ -218,7 +233,7 @@ describe("inviteTeamUser: role, set-password link, branded mail and unchanged we
 
   it("keeps the ACTIVE account and {userId} when the mail enqueue throws", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const send = vi.fn(async () => {
+    const send = vi.fn<MailFn>(async () => {
       throw new Error("queue down");
     });
     const { identity, issue } = service({ send });

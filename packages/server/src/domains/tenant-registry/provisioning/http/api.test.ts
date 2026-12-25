@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { SetPasswordLinkIssuer } from "../../../auth";
 import {
   invitedUserId,
@@ -64,12 +64,19 @@ function issuer(): SetPasswordLinkIssuer & { issue: ReturnType<typeof vi.fn> } {
   };
 }
 
+type InviteAuditFn = (input: {
+  action: string;
+  actorId: string;
+  subjectId?: string;
+  metadata?: Record<string, unknown>;
+}) => Promise<void>;
+
 function app(
   options: {
     start?: ReturnType<typeof vi.fn>;
     invite?: ReturnType<typeof vi.fn>;
     get?: ReturnType<typeof vi.fn>;
-    audit?: ReturnType<typeof vi.fn>;
+    audit?: Mock<InviteAuditFn>;
     inviteMailer?: ReturnType<typeof mailer>;
     /** Omit the mail transport entirely (the "no mailer wired" case). */
     noMailer?: boolean;
@@ -90,7 +97,7 @@ function app(
       }),
     );
   const get = options.get ?? vi.fn(async () => record());
-  const audit = options.audit ?? vi.fn(async () => undefined);
+  const audit = options.audit ?? vi.fn<InviteAuditFn>(async () => undefined);
   const inviteMail = options.inviteMailer ?? mailer();
   const setPasswordLink = options.setPasswordLink ?? issuer();
   const provisioning = { start, invite, get } as unknown as ProvisioningService;

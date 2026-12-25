@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { resetManagementTokenCache } from "../../kernel/auth/zitadel/management";
 import { createIdentityService } from "./identity-service";
 
@@ -89,12 +89,27 @@ const tenantSettings = {
   resolveStoreSlug: vi.fn(),
 };
 
-function identityWith(mailSend: ReturnType<typeof vi.fn>) {
+type IssueFn = (input: {
+  orgId: string;
+  userId: string;
+  slug: string;
+  redirect?: string | null;
+}) => Promise<{ url: string }>;
+type MailFn = (input: {
+  flow: "first_admin_invite" | "signup_owner" | "team_invite" | "password_reset";
+  orgId: string;
+  to: string;
+  slug: string;
+  url: string;
+  userId?: string;
+}) => Promise<{ queued: boolean }>;
+
+function identityWith(mailSend: Mock<MailFn>) {
   // The link/mail port is the identity service's boundary; the real `returnCode` issuer is covered by
   // `set-password-link.test.ts` and the adapter payload by `users-password-reset.test.ts`. Keeping this
   // integration test on the port boundary lets the same file run against the parent and fail on the
   // org-scoped lookup/flow assertions rather than on an import of a module that does not exist there.
-  const issue = vi.fn(async (input: { orgId: string; userId: string; slug: string }) => ({
+  const issue = vi.fn<IssueFn>(async (input) => ({
     url: `https://${input.slug}.example.test/login?userID=${input.userId}&code=ABC123&orgID=${input.orgId}`,
   }));
   const identity = createIdentityService({
@@ -130,7 +145,7 @@ describe("Forgot password org-scoping", () => {
       "known@example.com": [{ id: "user-1" }],
       // foreign@example.com and unknown@example.com exist only outside this org (or nowhere): no row here.
     });
-    const mailSend = vi.fn(async () => ({ queued: true }));
+    const mailSend = vi.fn<MailFn>(async () => ({ queued: true }));
     const { identity, issue } = identityWith(mailSend);
 
     await expect(
@@ -173,9 +188,9 @@ describe("Team invite org-scoping", () => {
     const { calls } = mockZitadel({
       "taken@example.com": [{ id: "same-org-user" }],
     });
-    const mailSend = vi.fn(async () => ({ queued: true }));
+    const mailSend = vi.fn<MailFn>(async () => ({ queued: true }));
     const notify = vi.fn(async () => ({ deliveryId: "d-1", jobId: "j-1" }));
-    const issue = vi.fn(async () => ({ url: "https://never-called.example.test" }));
+    const issue = vi.fn<IssueFn>(async () => ({ url: "https://never-called.example.test" }));
     const identity = createIdentityService({
       tenantSettings: tenantSettings as never,
       assets: {} as never,

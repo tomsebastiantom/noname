@@ -136,7 +136,9 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
         return { orgId, created: true };
       }),
       retireOrg: vi.fn(async () => ({ retired: true })),
-      ensureHumanAdmin: vi.fn(async () => ({ userId: "owner-user" })),
+      // L89: first admin is created ACTIVE and granted ORG_OWNER + project roles inside the provisioner.
+      ensureActiveHumanAdmin: vi.fn(async () => ({ userId: "owner-user" })),
+      ensureFirstAdmin: vi.fn(async () => ({ userId: "owner-user" })),
       ensurePlatformOperator: vi.fn(async () => ({ userId: "platform-op" })),
       deactivateEvalAccount: vi.fn(async () => ({ deactivated: true })),
       ensureProjectGrant: vi.fn(async () => undefined),
@@ -418,7 +420,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
         url: `https://${slug}.example.test/login?userID=owner-user&code=CODE123&orgID=org-${slug}&redirect=%2Fadmin`,
       },
     ]);
-    expect(stack.provisioner.ensureHumanAdmin).toHaveBeenCalledWith({
+    expect(stack.provisioner.ensureFirstAdmin).toHaveBeenCalledWith({
       orgId: `org-${slug}`,
       email,
     });
