@@ -1,6 +1,7 @@
 import { DEFAULT_LOGIN_FORM_MESSAGES, DEFAULT_SIGNUP_FORM_VIEWS } from "@noname/catalog";
 import { specProps } from "@noname/documents";
 import {
+  accessAdminLabels,
   accountCommunicationPrefsLabels,
   accountNotificationsLabels,
   accountSecurityLabels,
@@ -46,6 +47,7 @@ import {
   visualEditorShellLabels,
   workflowsAdminLabels,
 } from "./labels";
+import { ACCESS_ROUTE_PATHS } from "./routes";
 
 export const loginSpec = {
   root: "page",
@@ -487,35 +489,70 @@ export const adminAnalyticsSpec = adminPanelSpec(["loadAnalytics", "analyticsAdm
   },
 });
 
-export const adminScopeSpec = adminPanelSpec(["loadScope", "scopeAdmin"], {
-  loadScope: {
+export const adminAccessSpec = adminPanelSpec(["loadAccess", "access"], {
+  loadAccess: {
     type: "MountAction",
+    // The access surface loads the scope lists and the staff roster in one action; all three tabs read from it.
     props: specProps({ action: "loadScopeAdmin" }, {}),
   },
-  scopeAdmin: {
-    type: "ScopeAdminForm",
+  access: {
+    type: "AccessAdmin",
     props: panelProps(
-      {},
-      "Content access",
-      "Control who can edit team-scoped content.",
-      scopeAdminLabels,
+      {
+        peopleHref: ACCESS_ROUTE_PATHS.people,
+        teamsHref: ACCESS_ROUTE_PATHS.teams,
+        folderAccessHref: ACCESS_ROUTE_PATHS.folderAccess,
+      },
+      accessAdminLabels.title,
+      accessAdminLabels.description,
+      accessAdminLabels,
     ),
+    children: ["peopleTab", "teamsTab", "folderAccessTab"],
   },
-});
-
-export const adminUsersSpec = adminPanelSpec(["loadTeam", "usersAdmin"], {
-  loadTeam: {
-    type: "MountAction",
-    props: specProps({ action: "listTeamUsers" }, {}),
+  peopleTab: {
+    type: "AccessTab",
+    props: specProps({ tab: "people" }, {}),
+    children: ["people"],
   },
-  usersAdmin: {
+  people: {
     type: "UsersAdminForm",
     props: panelProps(
-      { scopeHref: "/admin/settings/scope" },
-      "Team members",
-      "Invite staff and assign roles. Open a person to deactivate them, reset MFA or send a password reset. Store admin: any role. Access manager: any staff role except admin.",
+      { scopeHref: ACCESS_ROUTE_PATHS.folderAccess },
+      accessAdminLabels.peopleTabLabel,
+      null,
       usersAdminLabels,
     ),
+    children: [],
+  },
+  teamsTab: {
+    type: "AccessTab",
+    props: specProps({ tab: "teams" }, {}),
+    children: ["teams"],
+  },
+  teams: {
+    type: "ScopeAdminForm",
+    props: panelProps(
+      { section: "teams" },
+      accessAdminLabels.teamsTabLabel,
+      null,
+      scopeAdminLabels,
+    ),
+    children: [],
+  },
+  folderAccessTab: {
+    type: "AccessTab",
+    props: specProps({ tab: "folder-access" }, {}),
+    children: ["folderAccess"],
+  },
+  folderAccess: {
+    type: "ScopeAdminForm",
+    props: panelProps(
+      { section: "folder-access" },
+      accessAdminLabels.folderAccessTabLabel,
+      null,
+      scopeAdminLabels,
+    ),
+    children: [],
   },
 });
 

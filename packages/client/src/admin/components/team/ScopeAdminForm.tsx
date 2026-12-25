@@ -26,7 +26,8 @@ import { TeamsSection } from "./scope/teams-section";
 
 export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   const labels = props;
-  const access = useAdminRouteState("scope");
+  const section = props.section ?? "folder-access";
+  const access = useAdminRouteState("access");
   const catalog = useCatalogSubmit();
   const { submit, run, executeAction, pending, error, success, reset } = catalog;
   const { execute } = useActions();
@@ -99,7 +100,7 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [publisherSlot, setPublisherSlot] = useState(false);
   const [memberSearch, setMemberSearch] = useState("");
-  const membersQuery = useMemo(() => ({ team }), [team]);
+  const membersQuery = useMemo(() => ({ team: section === "teams" ? team : "" }), [section, team]);
   const membersPager = useCursorPager<TeamMemberEntry, { team: string }>({
     query: membersQuery,
     fetchPage: async ({ query, cursor, limit, signal }) => {
@@ -299,99 +300,107 @@ export function ScopeAdminForm({ props }: ComponentCtx<ScopeAdminLabels>) {
   }
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      <p className="text-sm text-muted-foreground">{labels.helpText}</p>
+    <div className="flex w-full min-w-0 flex-col gap-6">
+      <p className="max-w-prose text-sm text-muted-foreground">
+        {section === "teams" ? labels.teamsHelpText : labels.folderAccessHelpText}
+      </p>
 
       {/* The page renders; only the write surface is an affordance (ADMIN-ACCESS §5.1). */}
       <AdminWriteScope state={access.state} onRetry={access.retry}>
         <div className="flex flex-col gap-6">
-          <FoldersSection
-            labels={labels}
-            pending={pending}
-            uniqueCollections={uniqueCollections}
-            folderOptions={folderOptions}
-            newFolderSlug={newFolderSlug}
-            onNewFolderSlugChange={setNewFolderSlug}
-            newFolderParentId={newFolderParentId}
-            onNewFolderParentIdChange={setNewFolderParentId}
-            onCreateFolder={() => void handleCreateFolder()}
-            onDeleteFolder={(slug) => void handleDeleteFolder(slug)}
-            hasPreviousPage={(collectionsPageCursors?.length ?? 1) > 1}
-            hasNextPage={Boolean(collectionsNextCursor)}
-            onPreviousPage={() => changeScopePage("collections", "previous")}
-            onNextPage={() => changeScopePage("collections", "next")}
-          />
+          {section === "teams" ? (
+            <>
+              <TeamsSection
+                labels={labels}
+                pending={pending}
+                teams={teams}
+                newTeamSlug={newTeamSlug}
+                onNewTeamSlugChange={setNewTeamSlug}
+                onCreateTeam={() => void handleCreateTeam()}
+                onDeleteTeam={(slug) => void handleDeleteTeam(slug)}
+                hasPreviousPage={(teamsPageCursors?.length ?? 1) > 1}
+                hasNextPage={Boolean(teamsNextCursor)}
+                onPreviousPage={() => changeScopePage("teams", "previous")}
+                onNextPage={() => changeScopePage("teams", "next")}
+              />
 
-          <TeamsSection
-            labels={labels}
-            pending={pending}
-            teams={teams}
-            newTeamSlug={newTeamSlug}
-            onNewTeamSlugChange={setNewTeamSlug}
-            onCreateTeam={() => void handleCreateTeam()}
-            onDeleteTeam={(slug) => void handleDeleteTeam(slug)}
-            hasPreviousPage={(teamsPageCursors?.length ?? 1) > 1}
-            hasNextPage={Boolean(teamsNextCursor)}
-            onPreviousPage={() => changeScopePage("teams", "previous")}
-            onNextPage={() => changeScopePage("teams", "next")}
-          />
+              <MembershipSection
+                labels={labels}
+                pending={pending}
+                teams={teams}
+                team={team}
+                onTeamChange={setTeam}
+                membersLoading={membersLoading}
+                teamMembers={teamMembers}
+                usersById={usersById}
+                users={users}
+                memberSearch={memberSearch}
+                onMemberSearchChange={setMemberSearch}
+                onSearchUsers={searchUsers}
+                selectedUserIds={selectedUserIds}
+                onToggleUser={toggleSelectedUser}
+                onClearSelection={clearSelectedUsers}
+                publisherSlot={publisherSlot}
+                onPublisherSlotChange={setPublisherSlot}
+                onRevokeMember={(userId, slot) => void handleRevokeMember(userId, slot)}
+                onGrant={() => void handleGrant()}
+                grantButtonLabel={grantButtonLabel}
+                membersHasPreviousPage={membersPager.state.previousCursors.length > 0}
+                membersHasNextPage={membersPager.state.nextCursor !== null}
+                onMembersPreviousPage={() => void membersPager.pager.previous()}
+                onMembersNextPage={() => void membersPager.pager.next()}
+                usersHasPreviousPage={(usersPageCursors?.length ?? 1) > 1}
+                usersHasNextPage={Boolean(usersNextCursor)}
+                onUsersPreviousPage={() => changeUsersPage("previous")}
+                onUsersNextPage={() => changeUsersPage("next")}
+              />
+            </>
+          ) : (
+            <>
+              <FoldersSection
+                labels={labels}
+                pending={pending}
+                uniqueCollections={uniqueCollections}
+                folderOptions={folderOptions}
+                newFolderSlug={newFolderSlug}
+                onNewFolderSlugChange={setNewFolderSlug}
+                newFolderParentId={newFolderParentId}
+                onNewFolderParentIdChange={setNewFolderParentId}
+                onCreateFolder={() => void handleCreateFolder()}
+                onDeleteFolder={(slug) => void handleDeleteFolder(slug)}
+                hasPreviousPage={(collectionsPageCursors?.length ?? 1) > 1}
+                hasNextPage={Boolean(collectionsNextCursor)}
+                onPreviousPage={() => changeScopePage("collections", "previous")}
+                onNextPage={() => changeScopePage("collections", "next")}
+              />
 
-          <BindingsSection
-            labels={labels}
-            pending={pending}
-            bindings={bindings}
-            agentBindings={agentBindings}
-            uniqueCollections={uniqueCollections}
-            teams={teams}
-            collection={collection}
-            onCollectionChange={setCollection}
-            team={team}
-            onTeamChange={setTeam}
-            selectedAccess={selectedAccess}
-            onToggleAccess={(kind, enabled, collectionSlug, teamSlug) =>
-              void handleToggleAccess(kind, enabled, collectionSlug, teamSlug)
-            }
-            onUnbindAgent={handleUnbindAgent}
-            bindingsHasPreviousPage={(bindingsPageCursors?.length ?? 1) > 1}
-            bindingsHasNextPage={Boolean(bindingsNextCursor)}
-            onBindingsPreviousPage={() => changeScopePage("bindings", "previous")}
-            onBindingsNextPage={() => changeScopePage("bindings", "next")}
-            agentBindingsHasPreviousPage={(agentBindingsPageCursors?.length ?? 1) > 1}
-            agentBindingsHasNextPage={Boolean(agentBindingsNextCursor)}
-            onAgentBindingsPreviousPage={() => changeScopePage("agentBindings", "previous")}
-            onAgentBindingsNextPage={() => changeScopePage("agentBindings", "next")}
-          />
-
-          <MembershipSection
-            labels={labels}
-            pending={pending}
-            teams={teams}
-            team={team}
-            onTeamChange={setTeam}
-            membersLoading={membersLoading}
-            teamMembers={teamMembers}
-            usersById={usersById}
-            users={users}
-            memberSearch={memberSearch}
-            onMemberSearchChange={setMemberSearch}
-            onSearchUsers={searchUsers}
-            selectedUserIds={selectedUserIds}
-            onToggleUser={toggleSelectedUser}
-            onClearSelection={clearSelectedUsers}
-            publisherSlot={publisherSlot}
-            onPublisherSlotChange={setPublisherSlot}
-            onRevokeMember={(userId, slot) => void handleRevokeMember(userId, slot)}
-            onGrant={() => void handleGrant()}
-            grantButtonLabel={grantButtonLabel}
-            membersHasPreviousPage={membersPager.state.previousCursors.length > 0}
-            membersHasNextPage={membersPager.state.nextCursor !== null}
-            onMembersPreviousPage={() => void membersPager.pager.previous()}
-            onMembersNextPage={() => void membersPager.pager.next()}
-            usersHasPreviousPage={(usersPageCursors?.length ?? 1) > 1}
-            usersHasNextPage={Boolean(usersNextCursor)}
-            onUsersPreviousPage={() => changeUsersPage("previous")}
-            onUsersNextPage={() => changeUsersPage("next")}
-          />
+              <BindingsSection
+                labels={labels}
+                pending={pending}
+                bindings={bindings}
+                agentBindings={agentBindings}
+                uniqueCollections={uniqueCollections}
+                teams={teams}
+                collection={collection}
+                onCollectionChange={setCollection}
+                team={team}
+                onTeamChange={setTeam}
+                selectedAccess={selectedAccess}
+                onToggleAccess={(kind, enabled, collectionSlug, teamSlug) =>
+                  void handleToggleAccess(kind, enabled, collectionSlug, teamSlug)
+                }
+                onUnbindAgent={handleUnbindAgent}
+                bindingsHasPreviousPage={(bindingsPageCursors?.length ?? 1) > 1}
+                bindingsHasNextPage={Boolean(bindingsNextCursor)}
+                onBindingsPreviousPage={() => changeScopePage("bindings", "previous")}
+                onBindingsNextPage={() => changeScopePage("bindings", "next")}
+                agentBindingsHasPreviousPage={(agentBindingsPageCursors?.length ?? 1) > 1}
+                agentBindingsHasNextPage={Boolean(agentBindingsNextCursor)}
+                onAgentBindingsPreviousPage={() => changeScopePage("agentBindings", "previous")}
+                onAgentBindingsNextPage={() => changeScopePage("agentBindings", "next")}
+              />
+            </>
+          )}
         </div>
       </AdminWriteScope>
 

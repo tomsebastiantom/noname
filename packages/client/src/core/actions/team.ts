@@ -12,7 +12,6 @@ import {
   updateTeamUserRole,
 } from "../../auth/team-users";
 import { ApiFailureError } from "../../lib/api";
-import { ADMIN_STATE } from "../admin-state";
 import {
   changeTeamUsersPage as changeTeamUsersPageRequest,
   reloadTeamUsersPage,
@@ -120,14 +119,6 @@ async function reconcileRosterMutation(
 }
 
 export const teamActions = {
-  listTeamUsers: (async (_params, setState) => {
-    try {
-      await reloadTeamUsersPage(setState, "reload");
-    } catch (err) {
-      setState(ADMIN_STATE.team.error, err instanceof Error ? err.message : String(err));
-    }
-  }) satisfies CatalogActionHandler,
-
   changeTeamUsersPage: (async (params, setState) => {
     const { direction } = params as { direction: "next" | "previous" };
     await changeTeamUsersPageRequest(setState, direction);

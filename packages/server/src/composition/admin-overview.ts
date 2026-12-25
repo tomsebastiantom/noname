@@ -16,6 +16,7 @@ import type {
   AdminOverviewSectionState,
   AdminOverviewSetupItem,
 } from "@noname/contracts";
+import { ACCESS_ROUTE_PATHS } from "@noname/layout-defaults";
 import { WORKFLOW_READ_CAPABILITY } from "../domains/workflows/lifecycle";
 import { noteSwallowed } from "../platform/swallowed";
 import { readAdminStatus } from "./admin-status";
@@ -138,7 +139,7 @@ const RULES = {
   integrations: ADMIN_ROUTE_PERMISSIONS.integrations!,
   forms: ADMIN_ROUTE_PERMISSIONS.forms!,
   workflows: { all: [WORKFLOW_READ_CAPABILITY] },
-  team: ADMIN_ROUTE_PERMISSIONS.users!,
+  team: ADMIN_ROUTE_PERMISSIONS.access!,
   audit: { all: [PERMISSIONS.AUDIT_READ] },
   publish: ACTION_PERMISSIONS.publishContentEntry!,
   authManage: ADMIN_ROUTE_PERMISSIONS.auth!,
@@ -365,7 +366,7 @@ export async function buildAdminOverview(input: {
       ? teamOutcome.value.filter((user) => user.state === "USER_STATE_ACTIVE" && !user.mfaEnrolled)
           .length
       : 0,
-    "/admin/settings/users",
+    ACCESS_ROUTE_PATHS.people,
     teamOutcome,
   );
 
@@ -412,8 +413,12 @@ export async function buildAdminOverview(input: {
       (user) => user.state === "USER_STATE_ACTIVE" && !user.mfaEnrolled,
     ).length;
     metrics.push(
-      { id: "team_members", value: teamOutcome.value.length, href: "/admin/settings/users" },
-      { id: "team_mfa_missing", value: missingMfa, href: "/admin/settings/users" },
+      {
+        id: "team_members",
+        value: teamOutcome.value.length,
+        href: ACCESS_ROUTE_PATHS.people,
+      },
+      { id: "team_mfa_missing", value: missingMfa, href: ACCESS_ROUTE_PATHS.people },
     );
   } else {
     metricOutcomes.push(teamOutcome);

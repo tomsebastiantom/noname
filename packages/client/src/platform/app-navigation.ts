@@ -1,5 +1,7 @@
 /** Client-side navigation without full document reload (admin / platform routes). */
 
+import { useSyncExternalStore } from "react";
+
 export function getAppLocationPath(): string {
   return window.location.pathname + window.location.search;
 }
@@ -21,4 +23,9 @@ export function subscribeAppLocation(onStoreChange: () => void): () => void {
 
 export function getPathname(): string {
   return window.location.pathname;
+}
+
+/** Subscribe an admin component to pathname changes made by `navigateApp` or browser history. */
+export function useAppPathname(): string {
+  return useSyncExternalStore(subscribeAppLocation, getPathname, getPathname);
 }

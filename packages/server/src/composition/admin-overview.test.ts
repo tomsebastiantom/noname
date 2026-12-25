@@ -150,7 +150,7 @@ describe("buildAdminOverview", () => {
       { id: "workflow_failed", count: 205, href: "/admin/workflows" },
       { id: "workflows_due", count: 1, href: "/admin/workflows" },
       { id: "forms_awaiting_payment", count: 2, href: "/admin/forms" },
-      { id: "team_mfa_missing", count: 1, href: "/admin/settings/users" },
+      { id: "team_mfa_missing", count: 1, href: "/admin/settings/access" },
     ]);
 
     expect(overview.metricsState).toBe("ok");
@@ -161,8 +161,8 @@ describe("buildAdminOverview", () => {
       { id: "workflow_runs_waiting", value: 4, href: "/admin/workflows" },
       { id: "workflow_runs_due", value: 1, href: "/admin/workflows" },
       { id: "workflow_documents_draft", value: 1, href: "/admin/workflows" },
-      { id: "team_members", value: 3, href: "/admin/settings/users" },
-      { id: "team_mfa_missing", value: 1, href: "/admin/settings/users" },
+      { id: "team_members", value: 3, href: "/admin/settings/access" },
+      { id: "team_mfa_missing", value: 1, href: "/admin/settings/access" },
     ]);
 
     expect(overview.setupState).toBe("ok");

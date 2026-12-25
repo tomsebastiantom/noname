@@ -60,21 +60,21 @@ Copy in layout **flat props**. Which providers show comes from API → `$state`;
 
 ---
 
-## Example 4: Read-only list (team)
+## Example 4: Read-only list (Access → People)
 
-**Components:** `MountAction` (in spec) + `UsersAdminForm`  
-**Action:** `listTeamUsers` → writes `$state` at `/admin/team/users`  
-**Layout template:** `admin_users`
+**Components:** `MountAction` (in spec) + `AccessAdmin` / `AccessTab` + `UsersAdminForm`  
+**Action:** `loadScopeAdmin` → writes the scope lists and roster to their `$state` paths  
+**Layout template:** `admin_access`
 
 ```json
-"shell": { "children": ["loadTeam", "usersAdmin"] },
-"loadTeam": { "type": "MountAction", "props": { "action": "listTeamUsers" } },
+"access": { "type": "AccessAdmin", "props": { … }, "children": ["peopleTab", "teamsTab", "folderAccessTab"] },
+"peopleTab": { "type": "AccessTab", "props": { "tab": "people" }, "children": ["usersAdmin"] },
 "usersAdmin": { "type": "UsersAdminForm", "props": { … } }
 ```
 
 ```
-MountAction → handler → setState("/admin/team/users", rows)
-UsersAdminForm → useStateValue("/admin/team/users") → table
+MountAction → handler → setState(scope/team paths)
+AccessAdmin → AccessTab (keyed by the current route) → UsersAdminForm → table
 ```
 
 **Dynamic loads** (URL-dependent): `useMountAction` in the panel with **stable** `useMemo` params.

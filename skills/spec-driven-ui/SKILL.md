@@ -143,7 +143,7 @@ React to state changes from the layout (fires on change, **not** on initial rend
   "type": "UsersAdminForm",
   "watch": {
     "/admin/team/refresh": {
-      "action": "listTeamUsers"
+      "action": "loadScopeAdmin"
     }
   }
 }
@@ -246,11 +246,11 @@ Implementation: `MountAction` component + `useMountAction` hook in your catalog.
 - Effect deps: **`[action, params]`** only
 - Inline `params` objects must be **`useMemo`**-stable at the call site (e.g. `{ pageKey }` from route params)
 
-**Layout spec (team members):**
+**Layout spec (Access workspace):**
 
 ```json
-"shell": { "children": ["loadTeam", "usersAdmin"] },
-"loadTeam": { "type": "MountAction", "props": { "action": "listTeamUsers" } }
+"shell": { "children": ["loadAccess", "access"] },
+"loadAccess": { "type": "MountAction", "props": { "action": "loadScopeAdmin" } }
 ```
 
 **Panel with dynamic params:**
@@ -378,9 +378,9 @@ Follow [Action wiring](#action-wiring-follow-json-render-official-pattern) above
 Admin `$state` paths: use a shared constants module (e.g. `/admin/team/users`).
 
 ```
-MountAction / useMountAction → execute({ action: "listTeamUsers" })
-      → ActionProvider → handler(params, setState) → fetch → setState("/admin/team/users", rows)
-      → useStateValue("/admin/team/users") re-renders component
+MountAction / useMountAction → execute({ action: "loadScopeAdmin" })
+      → ActionProvider → handler(params, setState) → fetch → setState(scope/team paths)
+      → useStateValue(path) re-renders the active Access tab
 ```
 
 ### 4. Layout document

@@ -114,6 +114,14 @@ describe("capability tables", () => {
     });
   });
 
+  it("gates the unified Access route like both of its former entries", () => {
+    expect(ADMIN_ROUTE_PERMISSIONS.access).toEqual({
+      any: [PERMISSIONS.AUTH_MANAGE, PERMISSIONS.SCOPE_MANAGE],
+    });
+    expect(ADMIN_ROUTE_PERMISSIONS.access).toEqual(ADMIN_ROUTE_PERMISSIONS.users);
+    expect(ADMIN_ROUTE_PERMISSIONS.access).toEqual(ADMIN_ROUTE_PERMISSIONS.scope);
+  });
+
   it("classifies the identity-provider shortcut as auth/content access, not public", () => {
     const rule = ADMIN_ROUTE_PERMISSIONS.auth_providers;
     expect(rule).toBeDefined();

@@ -194,7 +194,7 @@ export function BindingsSection({
           />
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="scope-folder">{labels.folderLabel}</Label>
             <select

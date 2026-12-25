@@ -12,6 +12,7 @@ const BASE: AdminNavProps = {
   activeNav: "home",
   sidebarTitle: "Admin",
   productName: "Noname",
+  navigationLabel: "Admin navigation",
   sections: [
     { label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] },
     {
@@ -58,6 +59,7 @@ describe("AdminNav manifest sections", () => {
     );
     expect(container.textContent).not.toContain("Navigation");
     expect(container.textContent).toContain("Settings");
+    expect(container.querySelector("nav")?.getAttribute("aria-label")).toBe("Admin navigation");
   });
 
   it("renders no link for a route absent from the manifest", () => {

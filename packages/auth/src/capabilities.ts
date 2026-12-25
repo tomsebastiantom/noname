@@ -71,6 +71,8 @@ const MANAGE_PLATFORM_LANGUAGE: PermissionRule = {
 export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   // structural / self-service
   AdminShell: {},
+  AccessAdmin: {},
+  AccessTab: {},
   AdminCollapsibleSection: {},
   AccountSecurityForm: {},
   /** The personal account page container: it carries no data of its own; the shell renders its chrome. */
@@ -194,6 +196,7 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   auth: { all: [PERMISSIONS.AUTH_MANAGE] },
   login: { all: [PERMISSIONS.AUTH_MANAGE] },
   integrations: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  access: MANAGE_SCOPE_OR_AUTH,
   users: MANAGE_SCOPE_OR_AUTH,
   scope: MANAGE_SCOPE_OR_AUTH,
   agents: { any: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.AGENT_MANAGE] },

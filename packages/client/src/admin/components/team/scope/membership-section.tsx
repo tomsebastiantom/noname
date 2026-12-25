@@ -80,7 +80,7 @@ export function MembershipSection({
         <CardDescription>{labels.membershipSectionHint}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex max-w-xl flex-col gap-1.5">
           <Label htmlFor="scope-bind-team">{labels.teamLabel}</Label>
           <select
             id="scope-bind-team"
@@ -168,24 +168,26 @@ export function MembershipSection({
           />
         ) : null}
 
-        <PersonSearchPicker
-          id="scope-add-person"
-          label={labels.userLabel}
-          placeholder={labels.memberSearchPlaceholder}
-          searchLabel={labels.memberSearchActionLabel}
-          emptyMessage={labels.noMemberMatchesMessage}
-          noneSelectedLabel={labels.memberNoneSelectedLabel}
-          selectedLabel={labels.memberSelectedLabel}
-          clearSelectionLabel={labels.clearSelectionLabel}
-          disabled={!team.trim() || pending}
-          users={users}
-          selectedUserIds={selectedUserIds}
-          query={memberSearch}
-          onQueryChange={onMemberSearchChange}
-          onSearch={onSearchUsers}
-          onToggleUser={onToggleUser}
-          onClearSelection={onClearSelection}
-        />
+        <div className="max-w-2xl">
+          <PersonSearchPicker
+            id="scope-add-person"
+            label={labels.userLabel}
+            placeholder={labels.memberSearchPlaceholder}
+            searchLabel={labels.memberSearchActionLabel}
+            emptyMessage={labels.noMemberMatchesMessage}
+            noneSelectedLabel={labels.memberNoneSelectedLabel}
+            selectedLabel={labels.memberSelectedLabel}
+            clearSelectionLabel={labels.clearSelectionLabel}
+            disabled={!team.trim() || pending}
+            users={users}
+            selectedUserIds={selectedUserIds}
+            query={memberSearch}
+            onQueryChange={onMemberSearchChange}
+            onSearch={onSearchUsers}
+            onToggleUser={onToggleUser}
+            onClearSelection={onClearSelection}
+          />
+        </div>
         {usersHasPreviousPage || usersHasNextPage ? (
           <PagerButtons
             previousLabel={labels.previousLabel}

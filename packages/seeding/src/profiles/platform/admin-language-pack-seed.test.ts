@@ -188,7 +188,7 @@ describe("shipped admin language packs", () => {
       "admin_platform",
       "admin_platform_llm",
       "admin_site_locales",
-      "admin_users",
+      "admin_access",
       "admin_routes",
       "admin_content",
       "admin_forms",
