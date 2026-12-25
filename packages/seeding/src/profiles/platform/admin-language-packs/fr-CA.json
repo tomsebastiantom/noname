@@ -187,7 +187,6 @@
     }
   },
   "panels": {
-  
     "admin_panel.admin_integrations": {
       "integrationsTabs": {
         "title": "Intégrations",

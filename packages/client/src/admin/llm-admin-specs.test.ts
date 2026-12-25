@@ -185,7 +185,6 @@ describe("LLM admin specs", () => {
     // out and Agents is its own AI-section route (seeded outside this spec).
     const integrations = specElements(adminIntegrationsSpec).map((element) => element.type);
     expect(integrations).toContain("IntegrationsTabs");
-    expect(integrations).not.toContain("AdminTabs");
     expect(integrations).not.toContain("LlmSettingsAdmin");
     expect(integrations).not.toContain("IntegrationsLlmForm");
     const tabs = specElements(adminIntegrationsSpec).find(

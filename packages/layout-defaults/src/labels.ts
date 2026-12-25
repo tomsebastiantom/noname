@@ -840,7 +840,7 @@ export const llmSettingsLabels = {
   credentialFetchModelsLabel: "Fetch models",
   credentialFetchingModelsLabel: "Fetching models…",
   credentialModelPreviewHint:
-    'Tick "Restrict this key to selected models" to choose from the provider\'s list; selected models not already in the catalogue are added when you save.',
+    'Tick "Restrict this key to selected models" to choose from the provider\'s list; selected models not already available in the catalogue are added when you save.',
   credentialModelPreviewPlatformHint:
     "Platform provider catalogues are managed by the platform. Fetching verifies the key and lists the provider's models; only models already available in the platform catalogue can be selected.",
   credentialRefreshModelsLabel: "Refresh models",

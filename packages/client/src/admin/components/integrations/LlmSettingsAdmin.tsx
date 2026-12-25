@@ -6,7 +6,7 @@ import type {
   LlmOrgPolicyDto,
   LlmProviderDto,
 } from "@noname/contracts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
 import { sessionHasPermission } from "../../../auth/team-users";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -503,6 +503,9 @@ function CredentialCreateForm({
   const providerCatalogue = models.filter((model) => model.providerId === providerId);
   const availableCatalogue = providerCatalogue.filter((model) => model.available);
   const availableCatalogueIds = new Set(availableCatalogue.map((model) => model.modelId));
+  const unavailableCatalogueIds = new Set(
+    providerCatalogue.filter((model) => !model.available).map((model) => model.modelId),
+  );
   const previewValid = Boolean(
     selectedProvider &&
       preview &&
@@ -511,12 +514,17 @@ function CredentialCreateForm({
       previewKey === apiKey.trim(),
   );
   const previewModels = previewValid && preview ? preview.models : [];
+  // A live list does not override an administrator's disabled catalogue row: that row is enabled
+  // from the Models tab, not silently re-enabled by selecting it here.
+  const freshPreviewModels = previewModels.filter(
+    (model) => !unavailableCatalogueIds.has(model.modelId),
+  );
   // A platform provider's catalogue belongs to the platform, so only its available catalogue rows
   // can be allowed. An organization provider may also pick a model the draft key just reported;
   // selected fetched models not in the catalogue are added before the credential is created.
   const selectableModels = selectedProvider
     ? selectedProvider.scope === "org"
-      ? providerModelChoices(providerId, availableCatalogue, previewModels)
+      ? providerModelChoices(providerId, availableCatalogue, freshPreviewModels)
       : availableCatalogue
     : [];
   const fetchModels = () => {
@@ -551,7 +559,7 @@ function CredentialCreateForm({
         })
       : [];
     const chosenRefs = [...selectedRefs, ...(defaultModel ? [defaultModel] : [])];
-    const previewById = new Map(previewModels.map((model) => [model.modelId, model]));
+    const previewById = new Map(freshPreviewModels.map((model) => [model.modelId, model]));
     // Only a fetched preview proves the provider's model endpoint works, and only an
     // organization-owned catalogue may gain rows. Add the chosen preview models that are not
     // available catalogue rows before creating the credential, so its allowlist/default resolve
@@ -1203,6 +1211,9 @@ function ModelsSection({
   )
     ? providerFilter
     : "";
+  useEffect(() => {
+    if (providerFilter && effectiveProviderFilter === "") setProviderFilter("");
+  }, [effectiveProviderFilter, providerFilter]);
   const query = search.trim().toLowerCase();
   const filtered = models.filter((model) => {
     if (effectiveProviderFilter && model.providerId !== effectiveProviderFilter) return false;
@@ -2343,7 +2354,10 @@ function LlmSettingsAdminBody({ props: labels }: ComponentCtx<LlmSettingsAdminLa
               ariaLabel={labels.tabsAriaLabel}
               tabs={tabs.map(({ id, label }) => ({ id, label }))}
               active={tab}
-              onChange={(id) => setTab(id as typeof tab)}
+              onChange={(id) => {
+                const next = tabs.find((entry) => entry.id === id);
+                if (next) setTab(next.id);
+              }}
             />
             <div
               role="tabpanel"

@@ -100,8 +100,9 @@ through a stored credential.
 
 `seed:admin-registry` is deliberately non-destructive: it creates the new `admin_ai` panel and `ai` route, but it
 does not rewrite the already-published `admin_integrations` panel (old `sectionLlm` mega-page) or the published
-`agents*` routes still under Settings. On an existing database the old AI section therefore stays visible beside
-the new AI item until the operator either:
+`agents*` routes still under Settings. The old published panel also references the now-deleted
+`AdminCollapsibleSection`, so those sections render blank until the panel is republished. The migration is
+therefore mandatory before deploying this revision to an existing database: the operator either
 
 1. **republishes `admin_integrations` from the new seed spec** (new `IntegrationsTabs` structure; old section
    elements removed) and **updates/publishes the five `agents*` routes** to section `AI`/orders 180–184 (via
@@ -110,6 +111,20 @@ the new AI item until the operator either:
 
 No schema migration is needed. This matches the L4/L93 seed-cutover precedent; a fresh walk does not prove the
 upgrade path by itself.
+
+## Follow-ups recorded (non-blocking for this UX round)
+
+- **Fetched model provenance / batching:** selected preview models are added through the existing manual-model
+  write (`addLlmModel`), so their catalogue `source` is `manual` and a later Refresh models cannot retire them as
+  `fetched`; selecting k models also makes k sequential adds before the create. A batch import that records
+  `source:"fetched"` is the clean follow-up (owner: coordinator, next model-catalogue lane). A failed add leaves no
+  credential; retry is idempotent.
+- **AI console localisation:** the Integrations tab strip has fr-CA overrides; the new `admin_ai` panel's own
+  labels/descriptions are still English-only (fallback), to be covered in a localization pass.
+- **Tenant edit/policy pickers:** the Add-key picker no longer offers unavailable catalogue rows; the existing
+  edit-key, org-policy and member-policy pickers still list them and fail cleanly on save.
+- **Platform console Models table** remains unchanged (search/paging only in the shared picker) as recorded above;
+  pre-existing duplicate provider-edit DOM ids also remain.
 
 ## Rejected alternatives
 

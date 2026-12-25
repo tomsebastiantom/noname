@@ -57,7 +57,7 @@ describe("per-surface platform registry", () => {
     // The admin surface without the admin set is exactly the defect a factory exists to catch: a panel would render a
     // hole. It throws at composition (import time in production), not on first render.
     expect(() => createPlatformRegistry({ surface: "admin" })).toThrow(
-      /no implementation for catalogue component\(s\): /,
+      /no implementation for catalogue component\(s\): AdminShell/,
     );
   });
 

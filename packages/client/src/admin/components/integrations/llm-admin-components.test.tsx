@@ -760,8 +760,11 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2500): Promise<void
   }
 }
 
-async function renderTenant(overrides: Parameters<typeof seedTenant>[1] = {}): Promise<ApiCall[]> {
-  const calls = installFetch();
+async function renderTenant(
+  overrides: Parameters<typeof seedTenant>[1] = {},
+  overrideFetch?: (call: ApiCall) => StubResponse | undefined,
+): Promise<ApiCall[]> {
+  const calls = installFetch(overrideFetch);
   await renderElement(<LlmSettingsAdmin props={TENANT_LABELS} emit={() => undefined} />, (target) =>
     seedTenant(target, overrides),
   );
@@ -1126,6 +1129,41 @@ describe("tenant AI & LLM console", () => {
     expect(rows.some((text) => text.includes("GPT Unavailable"))).toBe(false);
   });
 
+  it("does not re-offer a previewed model that the catalogue has disabled", async () => {
+    await renderTenant({
+      loaded: {
+        models: [{ ...ORG_MODEL, available: false }],
+        providers: [ORG_PROVIDER],
+      },
+    });
+    await setSelectValue(
+      container.querySelector("#llm-credential-create-provider") as HTMLSelectElement,
+      "prov-org",
+    );
+    await setInputValue(
+      container.querySelector("#llm-credential-create-label") as HTMLInputElement,
+      "Preview disabled",
+    );
+    await setInputValue(
+      container.querySelector("#llm-credential-create-api-key") as HTMLInputElement,
+      "sk-draft-12345",
+    );
+    await click("Fetch models");
+    await waitFor(
+      () => container.textContent?.includes("Connection test passed — 2 models in 17 ms.") ?? false,
+    );
+    const restrict = container.querySelector("#llm-credential-create-restrict") as HTMLInputElement;
+    await act(async () => {
+      restrict.click();
+    });
+    await settle();
+    const rows = [...container.querySelectorAll("[data-model-picker] label")].map(
+      (label) => label.textContent ?? "",
+    );
+    expect(rows.some((text) => text.includes("Fetched One"))).toBe(true);
+    expect(rows.some((text) => text.includes("GPT X"))).toBe(false);
+  });
+
   it("fetches models from a draft key, then adds the missing model before creating the key with the allowlist", async () => {
     const calls = await renderTenant();
     await setSelectValue(
@@ -1208,6 +1246,57 @@ describe("tenant AI & LLM console", () => {
       ),
     ).toBe(false);
     await waitFor(() => container.textContent?.includes("API key added.") ?? false);
+  });
+
+  it("keeps the form error visible and creates no key when importing a fetched model fails", async () => {
+    const calls = await renderTenant({}, (call) => {
+      if (call.method === "POST" && call.url.endsWith("/api/integrations/acme/llm/models")) {
+        return fail(403, "LLM_PROVIDER_NOT_FOUND", "not org-owned");
+      }
+      return undefined;
+    });
+    await setSelectValue(
+      container.querySelector("#llm-credential-create-provider") as HTMLSelectElement,
+      "prov-org",
+    );
+    await setInputValue(
+      container.querySelector("#llm-credential-create-label") as HTMLInputElement,
+      "Import failure",
+    );
+    await setInputValue(
+      container.querySelector("#llm-credential-create-api-key") as HTMLInputElement,
+      "sk-draft-12345",
+    );
+    await click("Fetch models");
+    await waitFor(
+      () => container.textContent?.includes("Connection test passed — 2 models in 17 ms.") ?? false,
+    );
+    const restrict = container.querySelector("#llm-credential-create-restrict") as HTMLInputElement;
+    await act(async () => {
+      restrict.click();
+    });
+    await settle();
+    const row = [...container.querySelectorAll("[data-model-picker] label")].find((label) =>
+      label.textContent?.includes("Fetched One"),
+    );
+    const input = row?.querySelector("input");
+    await act(async () => {
+      (input as HTMLInputElement).click();
+    });
+    await click("Add API key");
+    await waitFor(
+      () => container.textContent?.includes("LLM_PROVIDER_NOT_FOUND: not org-owned") ?? false,
+    );
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "POST" && call.url.endsWith("/api/integrations/acme/llm/credentials"),
+      ),
+    ).toBe(false);
+    // No console refresh happened, so the typed error and the entered key are still on screen.
+    expect(
+      (container.querySelector("#llm-credential-create-api-key") as HTMLInputElement).value,
+    ).toBe("sk-draft-12345");
   });
 
   it("pages and searches the model picker without losing the selection", async () => {
