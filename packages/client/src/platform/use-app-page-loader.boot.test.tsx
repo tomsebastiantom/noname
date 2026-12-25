@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateSessionSnapshot } from "../auth/session-snapshot";
 import type { AuthSessionStatus } from "../auth/team-users";
-import { notifyAdminLanguageChanged } from "./admin-language-refresh";
+import { notifyAdminLabelsChanged } from "./admin-label-refresh";
 import { resetAdminManifest } from "./admin-manifest";
 import type { AppPageLoader } from "./use-app-page-loader";
 import { useAppPageLoader } from "./use-app-page-loader";
@@ -411,7 +411,7 @@ describe("useAppPageLoader platform-operator boot", () => {
     // drops the shell/panel/manifest caches and reloads the current page with the new labels.
     hoisted.manifestPayload = manifest("Administration", "Locataires", "Locataires");
     await act(async () => {
-      notifyAdminLanguageChanged();
+      notifyAdminLabelsChanged();
       await flush();
     });
     expect(hoisted.sessionReads).toHaveLength(2);

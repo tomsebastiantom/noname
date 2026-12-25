@@ -33,7 +33,6 @@ export {
   platformAdminLanguageSchema,
   platformAdminLanguageUpdateSchema,
   USER_PREFERENCES_PATH,
-  type UserPreferencesDto,
   type UserPreferencesStateDto,
   type UserPreferencesUpdate,
   userPreferencesRouteTable,

@@ -624,6 +624,7 @@ export function createAdminLanguageService(deps: AdminLanguageServiceDeps): Admi
   async function resolveState(userId: string | null): Promise<{
     packs: AdminLanguagePack[];
     resolved: ResolvedAdminLanguage;
+    storedPreference: string | null;
   }> {
     const [packs, fallbackLocale, storedPreference] = await Promise.all([
       seededPacks(),
@@ -637,11 +638,11 @@ export function createAdminLanguageService(deps: AdminLanguageServiceDeps): Admi
       baseLocale,
       baseShellLabels,
     });
-    return { packs, resolved };
+    return { packs, resolved, storedPreference };
   }
 
   const getSelfState: AdminLanguageService["getSelfState"] = async (userId) => {
-    const { packs, resolved } = await resolveState(userId);
+    const { packs, resolved, storedPreference } = await resolveState(userId);
     const displayLanguage: DisplayLanguageStateDto = {
       effectiveLocale: resolved.effectiveLocale,
       fallbackLocale: resolved.fallbackLocale,
@@ -649,7 +650,9 @@ export function createAdminLanguageService(deps: AdminLanguageServiceDeps): Admi
       options: adminLanguageOptions(packs, baseLocale),
     };
     return {
-      preferences: { displayLocale: resolved.preference },
+      // The stored personal value is reported verbatim, even when its pack is currently absent;
+      // `displayLanguage.effectiveLocale` is the resolved chain and is what labels use.
+      preferences: { displayLocale: storedPreference },
       displayLanguage,
     };
   };
@@ -679,7 +682,7 @@ export function createAdminLanguageService(deps: AdminLanguageServiceDeps): Admi
       if (normalized !== null) {
         const packs = await seededPacks();
         if (!packs.some((pack) => pack.locale === normalized)) {
-          throw new ValidationError("locale", "Select a seeded admin language pack.");
+          throw new ValidationError("locale", "Select a seeded display language pack.");
         }
       }
       await deps.store.setDisplayLocale({

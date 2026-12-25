@@ -924,9 +924,10 @@ export const adminSiteLocalesSpec = adminPanelSpec(["siteLocales"], {
 /**
  * Platform console personal account page (`/admin/platform/account`).
  *
- * The page is intentionally a container for personal account cards. `AccountPage` owns the page
- * chrome ("My account") and renders its children; the display-language card is the first card, and
- * later account settings can be added as siblings without changing the page title or nav entry.
+ * The page is intentionally a container for personal account cards. `AccountPage` supplies the
+ * title/description props that the shell renders as page chrome ("My account") and lays out its
+ * children; the display-language card is the first card, and later account settings can be added
+ * as siblings without changing the page title or nav entry.
  * Language preference is self-only; the platform route is platform-surface/`READ_PLATFORM`, so it
  * never appears in a tenant manifest.
  */

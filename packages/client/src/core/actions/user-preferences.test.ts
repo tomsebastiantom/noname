@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   invalidateSessionSnapshot: vi.fn(),
   resetAdminManifest: vi.fn(),
   clearAdminPanelCache: vi.fn(),
-  notifyAdminLanguageChanged: vi.fn(),
+  notifyAdminLabelsChanged: vi.fn(),
 }));
 
 vi.mock("../../documents/user-preferences", () => ({
@@ -26,8 +26,8 @@ vi.mock("../../platform/admin-manifest", () => ({
 vi.mock("../../platform/admin-panel-prefetch", () => ({
   clearAdminPanelCache: mocks.clearAdminPanelCache,
 }));
-vi.mock("../../platform/admin-language-refresh", () => ({
-  notifyAdminLanguageChanged: mocks.notifyAdminLanguageChanged,
+vi.mock("../../platform/admin-label-refresh", () => ({
+  notifyAdminLabelsChanged: mocks.notifyAdminLabelsChanged,
 }));
 
 import { ADMIN_STATE } from "../admin-state";
@@ -95,7 +95,7 @@ describe("account preference actions", () => {
     expect(state.get(ADMIN_STATE.userPreferences.loading)).toBe(false);
     expect(state.get(ADMIN_STATE.userPreferences.error)).toBeNull();
     expect(mocks.invalidateSessionSnapshot).not.toHaveBeenCalled();
-    expect(mocks.notifyAdminLanguageChanged).not.toHaveBeenCalled();
+    expect(mocks.notifyAdminLabelsChanged).not.toHaveBeenCalled();
   });
 
   it("turns a load failure into $state error and clears loaded (never throws)", async () => {
@@ -156,7 +156,7 @@ describe("account preference actions", () => {
     expect(mocks.invalidateSessionSnapshot).toHaveBeenCalledTimes(1);
     expect(mocks.clearAdminPanelCache).toHaveBeenCalledTimes(1);
     expect(mocks.resetAdminManifest).toHaveBeenCalledTimes(1);
-    expect(mocks.notifyAdminLanguageChanged).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyAdminLabelsChanged).toHaveBeenCalledTimes(1);
   });
 
   it("sends null to clear the display language and leaves caches untouched when the save fails", async () => {
@@ -167,18 +167,20 @@ describe("account preference actions", () => {
     const { setState } = harness();
     await run("saveDisplayLanguage", { displayLocale: null }, setState);
     expect(mocks.saveUserPreferences).toHaveBeenCalledWith({ displayLocale: null });
-    expect(mocks.notifyAdminLanguageChanged).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyAdminLabelsChanged).toHaveBeenCalledTimes(1);
 
     resetMocks();
-    mocks.saveUserPreferences.mockRejectedValue(new Error("Select a seeded admin language pack."));
+    mocks.saveUserPreferences.mockRejectedValue(
+      new Error("Select a seeded display language pack."),
+    );
     const failing = harness();
     await expect(
       run("saveDisplayLanguage", { displayLocale: "ja-JP" }, failing.setState),
-    ).rejects.toThrow("Select a seeded admin language pack.");
+    ).rejects.toThrow("Select a seeded display language pack.");
     expect(mocks.invalidateSessionSnapshot).not.toHaveBeenCalled();
     expect(mocks.clearAdminPanelCache).not.toHaveBeenCalled();
     expect(mocks.resetAdminManifest).not.toHaveBeenCalled();
-    expect(mocks.notifyAdminLanguageChanged).not.toHaveBeenCalled();
+    expect(mocks.notifyAdminLabelsChanged).not.toHaveBeenCalled();
   });
 
   it("loads and saves the platform fallback into its own $state namespace, refreshing the caller on save", async () => {
@@ -199,13 +201,13 @@ describe("account preference actions", () => {
     expect(mocks.invalidateSessionSnapshot).toHaveBeenCalledTimes(1);
     expect(mocks.clearAdminPanelCache).toHaveBeenCalledTimes(1);
     expect(mocks.resetAdminManifest).toHaveBeenCalledTimes(1);
-    expect(mocks.notifyAdminLanguageChanged).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyAdminLabelsChanged).toHaveBeenCalledTimes(1);
 
     // Clearing sends null and still refreshes the caller's labels (fallback removed).
     mocks.savePlatformAdminLanguage.mockResolvedValue({ ...PLATFORM_STATE, fallbackLocale: null });
     await run("savePlatformAdminLanguage", { fallbackLocale: null }, setState);
     expect(mocks.savePlatformAdminLanguage).toHaveBeenLastCalledWith(null);
-    expect(mocks.notifyAdminLanguageChanged).toHaveBeenCalledTimes(2);
+    expect(mocks.notifyAdminLabelsChanged).toHaveBeenCalledTimes(2);
 
     // A failed fallback save (e.g. 403) throws for useCatalogSubmit and changes nothing.
     resetMocks();
@@ -214,7 +216,7 @@ describe("account preference actions", () => {
     await expect(
       run("savePlatformAdminLanguage", { fallbackLocale: "fr-CA" }, failing.setState),
     ).rejects.toThrow("Forbidden");
-    expect(mocks.notifyAdminLanguageChanged).not.toHaveBeenCalled();
+    expect(mocks.notifyAdminLabelsChanged).not.toHaveBeenCalled();
     expect(mocks.resetAdminManifest).not.toHaveBeenCalled();
   });
 

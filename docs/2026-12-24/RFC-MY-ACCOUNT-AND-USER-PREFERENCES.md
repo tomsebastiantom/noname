@@ -255,7 +255,7 @@ Client naming follows the same split:
 | Labels bundle | `displayLanguageLabels` |
 | Catalog load/action names | `loadUserPreferences`, `saveDisplayLanguage` |
 | Client state | `ADMIN_STATE.userPreferences` |
-| Manifest-label refresh signal | display-language-specific (e.g. `DISPLAY_LANGUAGE_CHANGED_EVENT`) |
+| Manifest-label refresh signal | `ADMIN_LABELS_CHANGED_EVENT` / `notifyAdminLabelsChanged` (shared by the personal display language and the platform fallback, since both re-resolve admin labels) |
 
 No "Admin language" card title, nav item or panel label remains on either admin surface. The
 platform fallback keeps its "Admin fallback language" label because it is an operator policy.

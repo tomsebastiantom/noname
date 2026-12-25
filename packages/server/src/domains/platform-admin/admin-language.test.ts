@@ -713,15 +713,17 @@ describe("admin language service", () => {
     expect([...memory.preferences.keys()]).toEqual(["u1"]);
   });
 
-  it("rejects preferences/fallback that do not name a seeded pack and ignores stale stored ones", async () => {
+  it("rejects non-seeded writes and reports a stale stored preference verbatim while resolving without it", async () => {
     const { memory, service } = serviceWith();
     await expect(service.setUserPreference("u1", "ja-JP")).rejects.toBeInstanceOf(ValidationError);
     await expect(service.setPlatformFallback("ja-JP", ACTOR)).rejects.toBeInstanceOf(
       ValidationError,
     );
     memory.setPreferenceRaw("u2", "ja-JP");
-    expect((await service.getSelfState("u2")).preferences.displayLocale).toBeNull();
-    expect((await service.getSelfState("u2")).displayLanguage.effectiveLocale).toBe("en-US");
+    const stale = await service.getSelfState("u2");
+    expect(stale.preferences.displayLocale).toBe("ja-JP");
+    expect(stale.displayLanguage.effectiveLocale).toBe("en-US");
+    expect((await service.resolveForManifest("u2")).preference).toBeNull();
   });
 
   it("sets and clears the platform fallback, returning usable state", async () => {

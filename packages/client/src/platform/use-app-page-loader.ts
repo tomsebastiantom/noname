@@ -29,7 +29,7 @@ import {
 } from "../catalog-loader";
 import { setPublishableKey } from "../core/publishable-key";
 import { ApiAuthError, isAuthError } from "../lib/api";
-import { subscribeAdminLanguageChanged } from "./admin-language-refresh";
+import { subscribeAdminLabelsChanged } from "./admin-label-refresh";
 import { adminShellPropsFromSpec, assertAdminPanelSpec } from "./admin-layout";
 import {
   AdminManifestError,
@@ -804,7 +804,7 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
     // caches and emits this event. The loader owns the shell/content caches and the reload, so it
     // forgets the shared session snapshot, drops its caches and re-resolves the current page — the
     // shell, sidebar and panel labels refresh immediately without a browser reload.
-    return subscribeAdminLanguageChanged(() => {
+    return subscribeAdminLabelsChanged(() => {
       invalidateSessionSnapshot();
       dropAdminCaches();
       void loadPage();

@@ -79,7 +79,7 @@ function DisplayLanguageFields({
   }
 
   return (
-    <Card className="max-w-xl">
+    <Card className="max-w-3xl">
       <CardHeader>
         <CardTitle>{labels.title}</CardTitle>
         {labels.description && <CardDescription>{labels.description}</CardDescription>}

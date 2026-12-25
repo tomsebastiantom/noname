@@ -104,7 +104,6 @@ export type AdminLanguageOption = z.infer<typeof adminLanguageOptionSchema>;
 export const userPreferencesSchema = z.strictObject({
   displayLocale: adminLanguageLocaleSchema.nullable(),
 });
-export type UserPreferencesDto = z.infer<typeof userPreferencesSchema>;
 
 /**
  * Derived display-language context for the card form. `effectiveLocale` is resolved as

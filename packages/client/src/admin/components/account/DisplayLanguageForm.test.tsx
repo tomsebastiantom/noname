@@ -254,7 +254,9 @@ describe("DisplayLanguageForm", () => {
 
   it("shows a save error and keeps the prior loaded preference when the server refuses", async () => {
     mocks.loadUserPreferences.mockResolvedValue(BASE_STATE);
-    mocks.saveUserPreferences.mockRejectedValue(new Error("Select a seeded admin language pack."));
+    mocks.saveUserPreferences.mockRejectedValue(
+      new Error("Select a seeded display language pack."),
+    );
     await renderForm();
 
     await act(async () => {
@@ -266,7 +268,7 @@ describe("DisplayLanguageForm", () => {
       await flush();
     });
 
-    expect(container.textContent).toContain("Select a seeded admin language pack.");
+    expect(container.textContent).toContain("Select a seeded display language pack.");
     expect(container.textContent).not.toContain(LABELS.savedMessage);
     expect(store.get(ADMIN_STATE.userPreferences.loaded)).toMatchObject(BASE_STATE);
   });

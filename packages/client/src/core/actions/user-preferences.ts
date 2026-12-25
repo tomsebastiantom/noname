@@ -7,7 +7,7 @@ import {
   saveUserPreferences as saveUserPreferencesRequest,
 } from "../../documents/user-preferences";
 import { formatApiError } from "../../lib/api";
-import { notifyAdminLanguageChanged } from "../../platform/admin-language-refresh";
+import { notifyAdminLabelsChanged } from "../../platform/admin-label-refresh";
 import { resetAdminManifest } from "../../platform/admin-manifest";
 import { clearAdminPanelCache } from "../../platform/admin-panel-prefetch";
 import { ADMIN_STATE } from "../admin-state";
@@ -30,7 +30,7 @@ function refreshAdminLabels(): void {
   invalidateSessionSnapshot();
   clearAdminPanelCache();
   resetAdminManifest();
-  notifyAdminLanguageChanged();
+  notifyAdminLabelsChanged();
 }
 
 /**

@@ -11,7 +11,6 @@ import {
   permissionsForServiceRoles,
   ROLE_PERMISSIONS,
   SERVICE_ROLE_PERMISSIONS,
-  STAFF_PERMISSION_ANY,
   STAFF_ROLES,
 } from "@noname/auth";
 import { adminActionSchemas, adminComponentSchemas, validateCatalogElement } from "@noname/catalog";
@@ -31,6 +30,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { coreActionHandlers } from "../core/actions";
 import { userPreferencesActions } from "../core/actions/user-preferences";
+import { panelChromeFromSpec } from "../platform/admin-layout";
 import { adminComponents } from "./registry";
 
 /**
@@ -87,7 +87,6 @@ function sourceOf(files: string[]): string {
 }
 
 const READ_ONLY_ACCOUNT_ACTIONS = new Set(["loadUserPreferences", "loadPlatformAdminLanguage"]);
-const WRITE_ACCOUNT_ACTIONS = ["saveDisplayLanguage", "savePlatformAdminLanguage"];
 
 describe("account display-language specs", () => {
   it("validates the My account and fallback specs against the catalogue and declares their actions", () => {
@@ -203,6 +202,14 @@ describe("account display-language specs", () => {
     expect(specElement(adminPlatformAccountSpec, "AccountPage")?.props?.title).toBe("My account");
   });
 
+  it("pins the platform My account page chrome to the AccountPage title (single shell heading)", () => {
+    const spec = adminPlatformAccountSpec as unknown as Parameters<typeof panelChromeFromSpec>[0];
+    expect(panelChromeFromSpec(spec)).toEqual({
+      title: "My account",
+      description: "Your personal account settings for the platform console.",
+    });
+  });
+
   it("extracts the base shell labels into the typed label table and spreads them in the shell spec", () => {
     const shell = specElement(adminShellSpec, "AdminShell");
     expect(shell).toBeDefined();
@@ -240,7 +247,6 @@ describe("account display-language specs", () => {
         expect(ACTION_PERMISSIONS, name).toHaveProperty(name);
       }
     }
-    expect(WRITE_ACCOUNT_ACTIONS).toEqual(["saveDisplayLanguage", "savePlatformAdminLanguage"]);
     expect(ACTION_PERMISSIONS.saveDisplayLanguage).toEqual({});
     expect(ACTION_PERMISSIONS.savePlatformAdminLanguage).toEqual({
       all: [PERMISSIONS.PLATFORM_ADMIN_LANGUAGE_MANAGE],
@@ -318,6 +324,5 @@ describe("account display-language specs", () => {
     expect(
       matchesPermissionRule(ACTION_PERMISSIONS.savePlatformAdminLanguage, new Set<string>()),
     ).toBe(false);
-    expect(STAFF_PERMISSION_ANY.length).toBeGreaterThan(0);
   });
 });
