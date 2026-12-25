@@ -34,7 +34,8 @@ The follow-up goes to the root cause:
   human document/folder writes, agent draft/tool/capability checks, agent creator scope, and collab
   ticket/join checks. The Keto adapter refuses unscoped checks and unscoped Collection/Team subjects.
 - Agent registry grants, collection parent subjects and the seeded Document object use scoped ids.
-  The old Store namespace remains a seed-only legacy shape (no current reader).
+  The old Store namespace remains a seed-only legacy unscoped shape; Keto expands the Document Store
+  subject set, so it is not a tenancy break, but it bypasses the adapter write guard.
 
 ## Evidence
 

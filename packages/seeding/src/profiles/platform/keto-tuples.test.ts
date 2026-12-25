@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   bindCollectionTeamEditors,
   grantTeamEditor,
+  grantTeamPublisher,
   linkDocumentToStoreEditors,
 } from "./keto-tuples";
 
@@ -26,6 +27,7 @@ describe("demo scope Keto tuples", () => {
   it("writes org-scoped Collection, Team and Document objects", async () => {
     await bindCollectionTeamEditors("org-1", "marketing", "marketing-team");
     await grantTeamEditor("org-1", "marketing-team", "user-1");
+    await grantTeamPublisher("org-1", "marketing-team", "user-2");
     await linkDocumentToStoreEditors("doc-1", "org-1");
 
     expect(requests).toEqual([
@@ -40,6 +42,12 @@ describe("demo scope Keto tuples", () => {
         object: "org-1:marketing-team",
         relation: "editors",
         subject_id: "User:user-1",
+      },
+      {
+        namespace: "Team",
+        object: "org-1:marketing-team",
+        relation: "publishers",
+        subject_id: "User:user-2",
       },
       {
         namespace: "Document",

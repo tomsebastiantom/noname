@@ -100,6 +100,36 @@ describe("tenant isolation of Keto tuples", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("refuses an unscoped Team/Collection subject instead of writing it", async () => {
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      text: async () => "",
+    })) as unknown as typeof fetch;
+    const authz = createKetoAuthorizationAdapter({
+      readUrl: "http://keto-read",
+      writeUrl: "http://keto-write",
+      fetchImpl,
+    });
+
+    await expect(
+      authz.grant({
+        namespace: "Collection",
+        objectId: "org-a:products",
+        relation: "editors",
+        subject: { type: "Team", id: "marketing" },
+      }),
+    ).rejects.toThrow(/org-scoped/);
+    await expect(
+      authz.grant({
+        namespace: "Collection",
+        objectId: "org-a:products",
+        relation: "parents",
+        subject: { type: "Collection", id: "marketing" },
+      }),
+    ).rejects.toThrow(/org-scoped/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("refuses an unscoped Document tuple, so every namespace has one id shape", async () => {
     const fetchImpl = vi.fn(async () => ({
       ok: true,

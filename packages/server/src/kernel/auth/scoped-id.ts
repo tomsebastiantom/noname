@@ -14,7 +14,3 @@ export function scopedId(orgId: string, id: string): string {
   }
   return `${orgId}:${id}`;
 }
-
-export function isScopedId(id: string): boolean {
-  return id.includes(":");
-}

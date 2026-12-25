@@ -1,6 +1,6 @@
 import { canJoinTeamEditorSlot, canJoinTeamPublisherSlot, type StaffRole } from "@noname/auth";
 import type { AuthorizationPort, RelationTuple } from "../../../kernel/auth/ports";
-import { isScopedId, scopedId } from "../../../kernel/auth/scoped-id";
+import { scopedId } from "../../../kernel/auth/scoped-id";
 import type { DocumentStorage } from "../../../kernel/documents/ports";
 import type { ContentTeamScopePort } from "../../../kernel/documents/ports/content-scope";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
@@ -16,7 +16,7 @@ export async function revokeTuples(
   await Promise.all(tuples.map((tuple) => tupleWriter.revoke(tuple)));
 }
 
-export { isScopedId, scopedId };
+export { scopedId };
 
 export async function revokeAllCollectionTuples(
   tupleReader: Pick<AuthorizationPort, "listRelationTuples">,

@@ -261,6 +261,31 @@ describe("createAuthorizationService", () => {
     });
   });
 
+  it("binds and unbinds collection team publishers with scoped ids", async () => {
+    const grant = vi.fn();
+    const revoke = vi.fn();
+    const scope = createAuthorizationService({
+      ...baseScopeDeps({
+        db: mockDbMutate([{ slug: "marketing", label: "Marketing" }]),
+        tupleWriter: { grant, revoke },
+      }),
+    });
+    await scope.bindCollectionTeamPublishers("org-1", "marketing", "marketing-team");
+    expect(grant).toHaveBeenCalledWith({
+      namespace: "Collection",
+      objectId: "org-1:marketing",
+      relation: "publishers",
+      subject: { type: "Team", id: "org-1:marketing-team", relation: "publishers" },
+    });
+    await scope.unbindCollectionTeamPublishers("org-1", "marketing", "marketing-team");
+    expect(revoke).toHaveBeenCalledWith({
+      namespace: "Collection",
+      objectId: "org-1:marketing",
+      relation: "publishers",
+      subject: { type: "Team", id: "org-1:marketing-team", relation: "publishers" },
+    });
+  });
+
   it("binds a collection to a team with org-scoped tuple ids", async () => {
     const grant = vi.fn();
     const scope = createAuthorizationService({
