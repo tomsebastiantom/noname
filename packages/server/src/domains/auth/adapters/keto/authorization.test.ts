@@ -109,7 +109,7 @@ describe("createKetoAuthorizationAdapter", () => {
       namespace: "Collection",
       objectId: "org-1:summer-campaign",
       relation: "parents",
-      subject: { type: "Collection", id: "marketing" },
+      subject: { type: "Collection", id: "org-1:marketing" },
     });
 
     expect(fetchImpl).toHaveBeenCalledWith("http://keto-write/admin/relation-tuples", {
@@ -119,7 +119,7 @@ describe("createKetoAuthorizationAdapter", () => {
         namespace: "Collection",
         object: "org-1:summer-campaign",
         relation: "parents",
-        subject_set: { namespace: "Collection", object: "marketing", relation: "" },
+        subject_set: { namespace: "Collection", object: "org-1:marketing", relation: "" },
       }),
     });
   });

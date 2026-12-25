@@ -16,13 +16,18 @@ function mockAuth(checkImpl: AuthorizationPort["check"]): AuthorizationPort {
 describe("agentCanViewCollection", () => {
   it("checks Collection view for agent subject", async () => {
     const check = vi.fn(async () => true);
-    const allowed = await agentCanViewCollection(mockAuth(check), "demo-agent", "marketing");
+    const allowed = await agentCanViewCollection(
+      mockAuth(check),
+      "demo-agent",
+      "org-1",
+      "marketing",
+    );
     expect(allowed).toBe(true);
     expect(check).toHaveBeenCalledWith({
       subject: { type: "Agent", id: "demo-agent" },
       permission: "view",
       namespace: "Collection",
-      objectId: "marketing",
+      objectId: "org-1:marketing",
     });
   });
 });
@@ -30,12 +35,18 @@ describe("agentCanViewCollection", () => {
 describe("agentCanViewDocument", () => {
   it("falls back to Document when folder check fails", async () => {
     const check = vi.fn(async (input) => input.namespace === "Document");
-    const allowed = await agentCanViewDocument(mockAuth(check), "demo-agent", {
+    const allowed = await agentCanViewDocument(mockAuth(check), "demo-agent", "org-1", {
       id: "doc-1",
       collectionSlug: "marketing",
     });
     expect(allowed).toBe(true);
     expect(check).toHaveBeenCalledTimes(2);
+    expect(check).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        namespace: "Document",
+        objectId: "org-1:doc-1",
+      }),
+    );
   });
 
   it("falls back to agent owner when direct agent access is denied", async () => {
@@ -48,6 +59,7 @@ describe("agentCanViewDocument", () => {
     const allowed = await agentCanViewDocument(
       mockAuth(check),
       "demo-agent",
+      "org-1",
       { id: "doc-1", collectionSlug: "marketing" },
       "owner-1",
     );
@@ -60,7 +72,7 @@ describe("agentCanEditDocument", () => {
     const check = vi.fn(
       async (input) => input.namespace === "Document" && input.permission === "edit",
     );
-    const allowed = await agentCanEditDocument(mockAuth(check), "demo-agent", {
+    const allowed = await agentCanEditDocument(mockAuth(check), "demo-agent", "org-1", {
       id: "doc-1",
       collectionSlug: "marketing",
     });
@@ -69,7 +81,7 @@ describe("agentCanEditDocument", () => {
       expect.objectContaining({
         permission: "edit",
         namespace: "Collection",
-        objectId: "marketing",
+        objectId: "org-1:marketing",
       }),
     );
   });

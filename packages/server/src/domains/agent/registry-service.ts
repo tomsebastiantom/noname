@@ -6,6 +6,7 @@ import {
 } from "@noname/auth";
 import { agentCatalogueEntry, agentLocalSlug, type CursorPage } from "@noname/contracts";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
+import { scopedId } from "../../kernel/auth/scoped-id";
 import {
   exchangeDelegatedToken,
   serviceAccountToken,
@@ -93,7 +94,7 @@ export function createAgentRegistryService(deps: {
   cursorCodec?: CursorCodec;
 }) {
   async function assertCreatorScope(
-    _orgId: string,
+    orgId: string,
     creatorUserId: string,
     creatorPermissions: PermissionKey[],
     namespace: "Collection" | "Document",
@@ -104,7 +105,7 @@ export function createAgentRegistryService(deps: {
       subject: { type: "User", id: creatorUserId },
       permission: "edit",
       namespace,
-      objectId,
+      objectId: scopedId(orgId, objectId),
     });
     if (!allowed) {
       throw new ValidationError(
@@ -356,7 +357,7 @@ export function createAgentRegistryService(deps: {
       );
       await deps.authorization.grant({
         namespace: "Collection",
-        objectId: collectionSlug,
+        objectId: scopedId(orgId, collectionSlug),
         relation: "editors",
         subject: { type: "Agent", id: agent.slug },
       });
@@ -376,7 +377,7 @@ export function createAgentRegistryService(deps: {
       await assertCreatorScope(orgId, acting.userId, creatorPermissions, "Document", documentId);
       await deps.authorization.grant({
         namespace: "Document",
-        objectId: documentId,
+        objectId: scopedId(orgId, documentId),
         relation: "editors",
         subject: { type: "Agent", id: agent.slug },
       });

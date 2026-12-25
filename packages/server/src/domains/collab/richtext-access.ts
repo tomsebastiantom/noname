@@ -1,5 +1,6 @@
 import { type AuthActor, actorHasPermission, PERMISSIONS } from "@noname/auth";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
+import { scopedId } from "../../kernel/auth/scoped-id";
 import type { DocumentStorage } from "../../kernel/documents/ports";
 import { authSubjectFromActor, isStoreAdmin } from "../auth/http/middleware";
 
@@ -42,7 +43,7 @@ export async function canEditContentDocument(
       subject,
       permission: "edit",
       namespace: "Collection",
-      objectId: collectionSlug,
+      objectId: scopedId(orgId, collectionSlug),
     });
     if (onCollection) return true;
   }
@@ -51,6 +52,6 @@ export async function canEditContentDocument(
     subject,
     permission: "edit",
     namespace: "Document",
-    objectId: doc.id,
+    objectId: scopedId(orgId, doc.id),
   });
 }

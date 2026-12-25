@@ -201,6 +201,7 @@ export function createAgentDraftService(deps: AgentDraftServiceDeps): AgentDraft
         id: doc.id,
         collectionSlug,
       },
+      orgId,
     );
     if (!allowed) {
       throw new DomainError("You cannot edit this document", "FORBIDDEN", 403, { documentId });

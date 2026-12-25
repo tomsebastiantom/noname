@@ -11,6 +11,12 @@ import type { AuthPageWindow, CollectionAgentBinding, CollectionTeamBinding } fr
 import type { ScopeDeps } from "./deps";
 import { ensureCollectionExists, ensureTeamExists, scopedId, slugOrThrow } from "./helpers";
 
+function scopedAgentId(orgId: string, raw: string): string {
+  const prefix = `${orgId}:`;
+  const local = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
+  return scopedId(orgId, slugOrThrow(local, "agent"));
+}
+
 export async function loadCollectionTeamBindings(
   deps: ScopeDeps,
   orgId: string,
@@ -78,7 +84,11 @@ export async function loadCollectionAgentBindings(
     const tuples = allTuples[i] ?? [];
     for (const tuple of tuples) {
       if (tuple.subject.type !== "Agent" || tuple.relation !== "editors") continue;
-      bindings.push({ collection: collection.slug, agent: tuple.subject.id });
+      const prefix = `${orgId}:`;
+      const agent = tuple.subject.id.startsWith(prefix)
+        ? tuple.subject.id.slice(prefix.length)
+        : tuple.subject.id;
+      bindings.push({ collection: collection.slug, agent });
     }
   }
 
@@ -129,7 +139,7 @@ export function createBindingOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
       agentSlug: string,
     ): Promise<void> {
       const collectionSlug = slugOrThrow(collection, "collection");
-      const agent = slugOrThrow(agentSlug, "agent");
+      const agent = scopedAgentId(orgId, agentSlug);
       await ensureCollectionExists(deps.teams, orgId, collectionSlug);
       await deps.tupleWriter.revoke({
         namespace: "Collection",

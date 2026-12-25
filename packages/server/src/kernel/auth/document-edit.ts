@@ -1,4 +1,5 @@
 import type { AuthorizationPort, AuthSubject } from "./ports";
+import { scopedId } from "./scoped-id";
 
 /**
  * The one document-edit grant rule: Keto on the folder, else on the document (CON / hybrid doc access).
@@ -10,13 +11,14 @@ export async function hasDocumentEditGrant(
   authorization: AuthorizationPort,
   subject: AuthSubject,
   doc: { id: string; collectionSlug: string | null },
+  orgId: string,
 ): Promise<boolean> {
   if (doc.collectionSlug) {
     const onCollection = await authorization.check({
       subject,
       permission: "edit",
       namespace: "Collection",
-      objectId: doc.collectionSlug,
+      objectId: scopedId(orgId, doc.collectionSlug),
     });
     if (onCollection) return true;
   }
@@ -24,6 +26,6 @@ export async function hasDocumentEditGrant(
     subject,
     permission: "edit",
     namespace: "Document",
-    objectId: doc.id,
+    objectId: scopedId(orgId, doc.id),
   });
 }

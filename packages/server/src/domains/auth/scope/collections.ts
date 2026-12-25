@@ -67,7 +67,7 @@ export function createCollectionOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
           namespace: "Collection",
           objectId: scopedId(orgId, normalized),
           relation: "parents",
-          subject: { type: "Collection", id: parentSlug },
+          subject: { type: "Collection", id: scopedId(orgId, parentSlug) },
         });
       }
     },

@@ -41,7 +41,7 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
     if (collectionId) {
       const slug = await resolveCollectionSlug(storage, orgId, collectionId);
       if (!slug) return notFound(c);
-      const denied = await denyUnlessCollectionAccess(c, actor, authorization, slug, "edit");
+      const denied = await denyUnlessCollectionAccess(c, actor, authorization, slug, "edit", orgId);
       if (denied) return denied;
     }
     const createdEntry = await content.create(orgId, c.req.param("type"), body, {
@@ -157,7 +157,14 @@ export function registerContentRoutes(routes: Hono, deps: DocumentsRouteDeps): v
         if (!slug) return notFound(c);
         const actor = await requireActorPermission(c, PERMISSIONS.CONTENT_DRAFT_WRITE);
         if (actor instanceof Response) return actor;
-        const denied = await denyUnlessCollectionAccess(c, actor, authorization, slug, "edit");
+        const denied = await denyUnlessCollectionAccess(
+          c,
+          actor,
+          authorization,
+          slug,
+          "edit",
+          orgId,
+        );
         if (denied) return denied;
       }
     }

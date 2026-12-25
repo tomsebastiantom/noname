@@ -1,7 +1,7 @@
 # Access scope bindings — follow-up fix
 
-**Status:** built in L95, review/gates pending.
-**Base:** `d785b502` (L93 already merged).
+**Status:** P0/P1 root-cause fixes built in L95, review/gates pending.
+**Base:** `5d999e0b` (L93 already merged).
 **Finding source:** L93 live walk at `/admin/settings/access/folder-access`.
 
 ## Mechanism
@@ -25,6 +25,16 @@ seed printed them. The same tuple-scoping invariant is recorded in
 The scope service and the demo fixture now use `scopedId` for the whole path: bind subject, unbind
 subject, listener mapping, team member reads, and seeded Collection/Team objects. Tests pin the scoped
 subject/object ids and member-read args. The L93 layout, tabs and permission projection are unchanged.
+
+The follow-up goes to the root cause:
+
+- `scopedId` is a kernel helper that rejects another org's prefix, and tenant slugs reject `:` so that
+  a slug cannot manufacture a foreign prefix.
+- Every permission-check path now scopes its Collection/Document object id before calling Keto:
+  human document/folder writes, agent draft/tool/capability checks, agent creator scope, and collab
+  ticket/join checks. The Keto adapter refuses unscoped checks and unscoped Collection/Team subjects.
+- Agent registry grants, collection parent subjects and the seeded Document object use scoped ids.
+  The old Store namespace remains a seed-only legacy shape (no current reader).
 
 ## Evidence
 

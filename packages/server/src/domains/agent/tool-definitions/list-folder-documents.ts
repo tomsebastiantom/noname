@@ -57,6 +57,7 @@ export function createListFolderDocumentsDefinition(
       const allowed = await agentCanViewCollection(
         deps.authorization,
         agentSlug,
+        orgId,
         folderSlug,
         deps.runContext?.onBehalfOf,
       );

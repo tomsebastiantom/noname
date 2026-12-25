@@ -161,11 +161,11 @@ describe("createAgentRegistryService", () => {
       subject: { type: "User", id: "user-alice" },
       permission: "edit",
       namespace: "Collection",
-      objectId: "marketing",
+      objectId: "org-1:marketing",
     });
     expect(grant).toHaveBeenCalledWith({
       namespace: "Collection",
-      objectId: "marketing",
+      objectId: "org-1:marketing",
       relation: "editors",
       subject: { type: "Agent", id: SCOPED },
     });

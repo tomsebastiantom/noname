@@ -229,7 +229,7 @@ describe("documents API permission guards", () => {
       subject: { type: "User", id: "user-editor" },
       permission: "edit",
       namespace: "Collection",
-      objectId: "marketing",
+      objectId: "org-1:marketing",
     });
   });
 

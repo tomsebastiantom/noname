@@ -1,5 +1,6 @@
 import { hasPermission, isPermissionKey, type PermissionName } from "@noname/auth";
 import type { AuthorizationPort, AuthSubject } from "../../kernel/auth/ports";
+import { scopedId } from "../../kernel/auth/scoped-id";
 import type { AgentActorGrant, AgentRunContext } from "./context";
 
 /**
@@ -32,6 +33,7 @@ function userSubject(userId: string): AuthSubject {
 async function userCanViewDocument(
   authorization: AuthorizationPort,
   userId: string,
+  orgId: string,
   doc: { id: string; collectionSlug: string | null },
 ): Promise<boolean> {
   if (doc.collectionSlug) {
@@ -39,7 +41,7 @@ async function userCanViewDocument(
       subject: userSubject(userId),
       permission: "view",
       namespace: "Collection",
-      objectId: doc.collectionSlug,
+      objectId: scopedId(orgId, doc.collectionSlug),
     });
     if (onFolder) return true;
   }
@@ -47,13 +49,14 @@ async function userCanViewDocument(
     subject: userSubject(userId),
     permission: "view",
     namespace: "Document",
-    objectId: doc.id,
+    objectId: scopedId(orgId, doc.id),
   });
 }
 
 async function userCanEditDocument(
   authorization: AuthorizationPort,
   userId: string,
+  orgId: string,
   doc: { id: string; collectionSlug: string | null },
 ): Promise<boolean> {
   if (doc.collectionSlug) {
@@ -61,7 +64,7 @@ async function userCanEditDocument(
       subject: userSubject(userId),
       permission: "edit",
       namespace: "Collection",
-      objectId: doc.collectionSlug,
+      objectId: scopedId(orgId, doc.collectionSlug),
     });
     if (onFolder) return true;
   }
@@ -69,7 +72,7 @@ async function userCanEditDocument(
     subject: userSubject(userId),
     permission: "edit",
     namespace: "Document",
-    objectId: doc.id,
+    objectId: scopedId(orgId, doc.id),
   });
 }
 
@@ -77,6 +80,7 @@ async function userCanEditDocument(
 export async function agentCanViewCollection(
   authorization: AuthorizationPort,
   agentSlug: string,
+  orgId: string,
   folderSlug: string,
   onBehalfOf?: string,
 ): Promise<boolean> {
@@ -84,7 +88,7 @@ export async function agentCanViewCollection(
     subject: agentSubject(agentSlug),
     permission: "view",
     namespace: "Collection",
-    objectId: folderSlug,
+    objectId: scopedId(orgId, folderSlug),
   });
   if (onAgent) return true;
   if (!onBehalfOf) return false;
@@ -92,7 +96,7 @@ export async function agentCanViewCollection(
     subject: userSubject(onBehalfOf),
     permission: "view",
     namespace: "Collection",
-    objectId: folderSlug,
+    objectId: scopedId(orgId, folderSlug),
   });
 }
 
@@ -110,6 +114,7 @@ export function isEditorScopedLayout(
 export async function agentCanViewDocument(
   authorization: AuthorizationPort,
   agentSlug: string,
+  orgId: string,
   doc: { id: string; collectionSlug: string | null },
   onBehalfOf?: string,
 ): Promise<boolean> {
@@ -118,7 +123,7 @@ export async function agentCanViewDocument(
       subject: agentSubject(agentSlug),
       permission: "view",
       namespace: "Collection",
-      objectId: doc.collectionSlug,
+      objectId: scopedId(orgId, doc.collectionSlug),
     });
     if (onFolder) return true;
   }
@@ -127,12 +132,12 @@ export async function agentCanViewDocument(
     subject: agentSubject(agentSlug),
     permission: "view",
     namespace: "Document",
-    objectId: doc.id,
+    objectId: scopedId(orgId, doc.id),
   });
   if (onDocument) return true;
 
   if (onBehalfOf) {
-    return userCanViewDocument(authorization, onBehalfOf, doc);
+    return userCanViewDocument(authorization, onBehalfOf, orgId, doc);
   }
   return false;
 }
@@ -141,6 +146,7 @@ export async function agentCanViewDocument(
 export async function agentCanEditDocument(
   authorization: AuthorizationPort,
   agentSlug: string,
+  orgId: string,
   doc: { id: string; collectionSlug: string | null },
   onBehalfOf?: string,
 ): Promise<boolean> {
@@ -149,7 +155,7 @@ export async function agentCanEditDocument(
       subject: agentSubject(agentSlug),
       permission: "edit",
       namespace: "Collection",
-      objectId: doc.collectionSlug,
+      objectId: scopedId(orgId, doc.collectionSlug),
     });
     if (onFolder) return true;
   }
@@ -158,12 +164,12 @@ export async function agentCanEditDocument(
     subject: agentSubject(agentSlug),
     permission: "edit",
     namespace: "Document",
-    objectId: doc.id,
+    objectId: scopedId(orgId, doc.id),
   });
   if (onDocument) return true;
 
   if (onBehalfOf) {
-    return userCanEditDocument(authorization, onBehalfOf, doc);
+    return userCanEditDocument(authorization, onBehalfOf, orgId, doc);
   }
   return false;
 }

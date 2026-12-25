@@ -100,6 +100,7 @@ export async function resolveReadableDocument(
     const allowed = await agentCanViewDocument(
       deps.authorization,
       agentSlug,
+      orgId,
       { id: doc.id, collectionSlug },
       deps.runContext?.onBehalfOf,
     );

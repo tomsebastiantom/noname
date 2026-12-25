@@ -382,13 +382,13 @@ describe("generateTranslatedContentDraft", () => {
       subject: { type: "Agent", id: scope.runContext?.agentSlug },
       permission: "view",
       namespace: "Document",
-      objectId: "content-1",
+      objectId: `${FIXTURE_ORG_ID}:content-1`,
     });
     expect(calls[1]).toMatchObject({
       subject: { type: "User", id: scope.runContext?.onBehalfOf },
       permission: "view",
       namespace: "Document",
-      objectId: "content-1",
+      objectId: `${FIXTURE_ORG_ID}:content-1`,
     });
   });
 

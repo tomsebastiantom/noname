@@ -52,7 +52,7 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
     if (collectionId) {
       const slug = await storage.findCollectionSlug(orgId, collectionId);
       if (!slug) return notFound(c);
-      const denied = await denyUnlessCollectionAccess(c, actor, authorization, slug, "edit");
+      const denied = await denyUnlessCollectionAccess(c, actor, authorization, slug, "edit", orgId);
       if (denied) return denied;
     }
     const createdLayout = await layout.create(orgId, {
@@ -181,7 +181,14 @@ export function registerLayoutRoutes(routes: Hono, deps: DocumentsRouteDeps): vo
         if (!slug) return notFound(c);
         const actor = await requireActorPermission(c, PERMISSIONS.LAYOUT_DRAFT_WRITE);
         if (actor instanceof Response) return actor;
-        const denied = await denyUnlessCollectionAccess(c, actor, authorization, slug, "edit");
+        const denied = await denyUnlessCollectionAccess(
+          c,
+          actor,
+          authorization,
+          slug,
+          "edit",
+          orgId,
+        );
         if (denied) return denied;
       }
     }

@@ -71,6 +71,7 @@ export function createPatchLayoutDraftDefinition(
         const allowed = await agentCanEditDocument(
           deps.authorization,
           agentSlug,
+          orgId,
           { id: doc.id, collectionSlug },
           deps.runContext?.onBehalfOf,
         );

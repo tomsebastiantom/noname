@@ -7,6 +7,7 @@ import {
   requireActorPermission,
 } from "../../../kernel/auth/http/guards";
 import type { AuthorizationPort, ResourcePermission } from "../../../kernel/auth/ports";
+import { scopedId } from "../../../kernel/auth/scoped-id";
 
 /** Hybrid doc access: Postgres folder → Keto Collection check; fallback Document direct/share. */
 export async function denyUnlessDocumentAccess(
@@ -15,6 +16,7 @@ export async function denyUnlessDocumentAccess(
   authorization: AuthorizationPort,
   doc: { id: string; collectionSlug: string | null },
   action: ResourcePermission,
+  orgId: string,
 ): Promise<Response | null> {
   const actor = await requireActorPermission(c, platformPermission);
   if (actor instanceof Response) return actor;
@@ -29,7 +31,12 @@ export async function denyUnlessDocumentAccess(
 
   if (action === "edit") {
     // The shared rule the agent draft-apply path also uses (kernel/auth/document-edit).
-    const allowed = await hasDocumentEditGrant(authorization, authSubjectFromActor(actor), doc);
+    const allowed = await hasDocumentEditGrant(
+      authorization,
+      authSubjectFromActor(actor),
+      doc,
+      orgId,
+    );
     return allowed ? null : c.json({ error: "Forbidden" }, 403);
   }
 
@@ -39,7 +46,7 @@ export async function denyUnlessDocumentAccess(
       subject,
       permission: action,
       namespace: "Collection",
-      objectId: doc.collectionSlug,
+      objectId: scopedId(orgId, doc.collectionSlug),
     });
     if (allowed) return null;
   }
@@ -48,7 +55,7 @@ export async function denyUnlessDocumentAccess(
     subject,
     permission: action,
     namespace: "Document",
-    objectId: doc.id,
+    objectId: scopedId(orgId, doc.id),
   });
   if (onDocument) return null;
 
@@ -62,6 +69,7 @@ export async function denyUnlessCollectionAccess(
   authorization: AuthorizationPort,
   collectionSlug: string | null | undefined,
   action: ResourcePermission,
+  orgId: string,
 ): Promise<Response | null> {
   if (!collectionSlug) return null;
   if (isStoreAdmin(actor.permissions)) return null;
@@ -70,7 +78,7 @@ export async function denyUnlessCollectionAccess(
     subject: authSubjectFromActor(actor),
     permission: action,
     namespace: "Collection",
-    objectId: collectionSlug,
+    objectId: scopedId(orgId, collectionSlug),
   });
   if (!allowed) {
     return c.json({ error: "Forbidden" }, 403);

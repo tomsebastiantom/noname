@@ -186,6 +186,7 @@ export function createKetoAuthorizationAdapter(deps: {
 
   return {
     async check(input: AuthorizationCheckInput): Promise<boolean> {
+      requireScopedObjectId(input.namespace, input.objectId);
       const res = await fetchFn(`${deps.readUrl}/relation-tuples/check/openapi`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -205,7 +206,9 @@ export function createKetoAuthorizationAdapter(deps: {
 
     async grant(tuple: RelationTuple): Promise<void> {
       requireScopedObjectId(tuple.namespace, tuple.objectId);
-      if (tuple.subject.type === "Team") requireScopedObjectId("Team", tuple.subject.id);
+      if (tuple.subject.type === "Team" || tuple.subject.type === "Collection") {
+        requireScopedObjectId(tuple.subject.type, tuple.subject.id);
+      }
       const res = await fetchFn(`${deps.writeUrl}/admin/relation-tuples`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },

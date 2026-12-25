@@ -1,5 +1,6 @@
 import { canJoinTeamEditorSlot, canJoinTeamPublisherSlot, type StaffRole } from "@noname/auth";
 import type { AuthorizationPort, RelationTuple } from "../../../kernel/auth/ports";
+import { isScopedId, scopedId } from "../../../kernel/auth/scoped-id";
 import type { DocumentStorage } from "../../../kernel/documents/ports";
 import type { ContentTeamScopePort } from "../../../kernel/documents/ports/content-scope";
 import { NotFoundError, ValidationError } from "../../../kernel/errors/domain-error";
@@ -15,20 +16,7 @@ export async function revokeTuples(
   await Promise.all(tuples.map((tuple) => tupleWriter.revoke(tuple)));
 }
 
-/**
- * The wire form of a tenant-local object id: `${orgId}:${slug}`.
- *
- * Keto namespaces are global, so tenant isolation has to live in the id. An id that already carries an org is returned unchanged, which makes the
- * helper safe to apply twice (the rewrite script and the request path both use it).
- */
-export function scopedId(orgId: string, id: string): string {
-  return id.includes(":") ? id : `${orgId}:${id}`;
-}
-
-/** True when an id is already org-scoped — what the adapter requires on every write. */
-export function isScopedId(id: string): boolean {
-  return id.includes(":");
-}
+export { isScopedId, scopedId };
 
 export async function revokeAllCollectionTuples(
   tupleReader: Pick<AuthorizationPort, "listRelationTuples">,
@@ -80,6 +68,9 @@ export async function requireDocumentInOrg(
 export function slugOrThrow(raw: string, label: string): string {
   const slug = normalizeCollectionSlug(raw);
   if (!slug) throw new ValidationError(label, "Invalid slug");
+  if (slug.includes(":")) {
+    throw new ValidationError(label, "Slug may not contain ':'");
+  }
   return slug;
 }
 

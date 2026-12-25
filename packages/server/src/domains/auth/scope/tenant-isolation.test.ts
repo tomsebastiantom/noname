@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createKetoAuthorizationAdapter } from "../adapters/keto/authorization";
-import { scopedId } from "./helpers";
+import { scopedId, slugOrThrow } from "./helpers";
 
 /**
  * `SRV-ID-02` regression: two organisations with the same collection slug must not share a Keto object.
@@ -18,6 +18,11 @@ describe("tenant isolation of Keto tuples", () => {
 
   it("is idempotent, so the rewrite and the request path agree", () => {
     expect(scopedId("org-a", "org-a:products")).toBe("org-a:products");
+  });
+
+  it("rejects a slug that already carries another organization's prefix", () => {
+    expect(() => scopedId("org-a", "org-b:products")).toThrow(/different organization/);
+    expect(() => slugOrThrow("org-b:products", "slug")).toThrow(/may not contain/);
   });
 
   it("writes a grant for org A that org B's tuple does not satisfy", async () => {
@@ -67,6 +72,28 @@ describe("tenant isolation of Keto tuples", () => {
         namespace: "Collection",
         objectId: "products",
         relation: "editors",
+        subject: { type: "User", id: "user-1" },
+      }),
+    ).rejects.toThrow(/org-scoped/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unscoped Collection check instead of reading a bare object", async () => {
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ allowed: true }),
+    })) as unknown as typeof fetch;
+    const authz = createKetoAuthorizationAdapter({
+      readUrl: "http://keto-read",
+      writeUrl: "http://keto-write",
+      fetchImpl,
+    });
+
+    await expect(
+      authz.check({
+        namespace: "Collection",
+        objectId: "products",
+        permission: "edit",
         subject: { type: "User", id: "user-1" },
       }),
     ).rejects.toThrow(/org-scoped/);

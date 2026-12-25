@@ -188,7 +188,7 @@ describe("createAuthorizationService", () => {
       namespace: "Collection",
       objectId: "org-1:summer-campaign",
       relation: "parents",
-      subject: { type: "Collection", id: "marketing" },
+      subject: { type: "Collection", id: "org-1:marketing" },
     });
   });
 
@@ -241,6 +241,23 @@ describe("createAuthorizationService", () => {
       objectId: "org-1:marketing",
       relation: "editors",
       subject: { type: "Team", id: "org-1:marketing-team", relation: "editors" },
+    });
+  });
+
+  it("unbinds collection agent editors with the org-scoped Agent subject", async () => {
+    const revoke = vi.fn();
+    const scope = createAuthorizationService({
+      ...baseScopeDeps({
+        db: mockDbMutate([{ slug: "marketing", label: "Marketing" }]),
+        tupleWriter: { grant: vi.fn(), revoke },
+      }),
+    });
+    await scope.unbindCollectionAgentEditors("org-1", "marketing", "copy-agent");
+    expect(revoke).toHaveBeenCalledWith({
+      namespace: "Collection",
+      objectId: "org-1:marketing",
+      relation: "editors",
+      subject: { type: "Agent", id: "org-1:copy-agent" },
     });
   });
 

@@ -32,6 +32,7 @@ export async function denyUnlessDocumentWrite(
       collectionSlug,
     },
     "edit",
+    orgId,
   );
 }
 
@@ -59,5 +60,6 @@ export async function denyUnlessDocumentPublish(
       collectionSlug,
     },
     "publish",
+    orgId,
   );
 }

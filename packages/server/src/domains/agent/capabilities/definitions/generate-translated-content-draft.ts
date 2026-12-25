@@ -107,6 +107,7 @@ async function resolveTranslatableDocument(
   const allowed = await agentCanViewDocument(
     deps.authorization,
     agentSlug,
+    orgId,
     { id: existing.id, collectionSlug },
     deps.runContext?.onBehalfOf,
   );

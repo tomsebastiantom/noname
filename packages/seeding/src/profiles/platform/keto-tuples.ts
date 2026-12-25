@@ -70,7 +70,7 @@ export async function linkDocumentToStoreEditors(
 ): Promise<void> {
   await ketoPut({
     namespace: "Document",
-    object: documentId,
+    object: `${storeId}:${documentId}`,
     relation: "editors",
     subject_set: { namespace: "Store", object: storeId, relation: "editors" },
   });
@@ -322,12 +322,17 @@ export async function seedMarketingScopeDemo(options: {
   await bindCollectionTeamEditors(options.orgId, collection, team);
   await bindCollectionTeamPublishers(options.orgId, collection, team);
   await grantTeamEditor(options.orgId, team, options.editorSub);
-  console.log(`Scope demo: Collection:${collection}#editors@Team:${team}#editors`);
-  console.log(`Scope demo: Collection:${collection}#publishers@Team:${team}#publishers`);
-  console.log(`Scope demo: Team:${team}#editors@User:${options.editorSub}`);
+  const prefix = `${options.orgId}:`;
+  console.log(
+    `Scope demo: Collection:${prefix}${collection}#editors@Team:${prefix}${team}#editors`,
+  );
+  console.log(
+    `Scope demo: Collection:${prefix}${collection}#publishers@Team:${prefix}${team}#publishers`,
+  );
+  console.log(`Scope demo: Team:${prefix}${team}#editors@User:${options.editorSub}`);
   if (options.publisherSub) {
     await grantTeamPublisher(options.orgId, team, options.publisherSub);
-    console.log(`Scope demo: Team:${team}#publishers@User:${options.publisherSub}`);
+    console.log(`Scope demo: Team:${prefix}${team}#publishers@User:${options.publisherSub}`);
   }
   console.log(`Scope demo: layout ${layout.id} in folder "${collection}"`);
 }
