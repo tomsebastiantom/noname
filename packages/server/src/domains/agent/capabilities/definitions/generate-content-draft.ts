@@ -25,8 +25,10 @@ import { refuseAgentGeneration } from "../draft-policy";
  * maps) while apply feeds the payload to `prepareContentWrite`, which takes **flat values plus a locale** and refuses
  * a bare map ("write with ?locale="). The result was a proposal that validated and then could not apply, and with the
  * mock provider every content draft was refused instead ("field 'title' is localizable — expected a locale map",
- * OBS-WE-1). When the content type is not registered (a tenant-defined type this deployment has never seen), the
- * check is skipped rather than refusing a draft the human route would accept; the create path stays the authority.
+ * OBS-WE-1). An unregistered content type is refused here, before generation. The human create path's
+ * `prepareContentWrite` needs the tenant's registered schema row and rejects the same name with
+ * `NotFoundError("ContentType")`, so skipping the check would only propose a draft that shows as Valid and then
+ * fails on apply (D-029: a fresh-demo agent invented `page`, which no tenant had registered).
  *
  * AR-B2: the declaration is the capability contract (run-local, exposure `internal`); the old
  * hand-written tool wrapper is gone and the only production path is the capability seam.
@@ -94,6 +96,17 @@ export function createGenerateContentDraftHandler(deps: GenerateContentDraftDeps
     const documents = deps.documents;
     const schemaRow = documents ? await documents.findContentTypeByName(orgId, contentType) : null;
     const settings = documents && schemaRow ? await documents.getTenantSettings(orgId) : null;
+    if (documents && !schemaRow) {
+      return {
+        proposed: false,
+        reason: "invalid_output",
+        attempts: 0,
+        tokens: 0,
+        problems: [
+          `content type '${contentType}' is not registered for this tenant; choose a registered content type from the tenant vocabulary`,
+        ],
+      };
+    }
     // The entry is written at one locale: the caller's, else the tenant's default. A localizable field needs it (the
     // write path refuses a bare map), and a draft that names a locale is written into that locale's map on apply.
     const localizable = (schemaRow?.schema?.fields ?? []).some((field) => field.isLocalizable);

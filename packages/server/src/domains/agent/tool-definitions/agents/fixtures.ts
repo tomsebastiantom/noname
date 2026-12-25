@@ -222,8 +222,27 @@ export function fixtureToolDeps(overrides: Partial<AgentToolDeps> = {}): AgentTo
     findCollectionSlug: async () => null,
     findCollectionIdBySlug: async () => null,
     listDocuments: async () => [],
-    findContentTypeByName: async () => null,
-    getTenantSettings: async () => null,
+    // A realistic tenant: the page content type + both locales the site_builder tests request. A null content type
+    // would skip generateContentDraft's validation, hiding an unregistered-type draft (D-029) from these tests.
+    findContentTypeByName: async (_orgId: string, name: string) =>
+      name === "page"
+        ? {
+            name: "page",
+            schema: {
+              fields: [
+                { key: "title", type: "text", required: true, isLocalizable: true, label: "Title" },
+                {
+                  key: "body",
+                  type: "longText",
+                  required: false,
+                  isLocalizable: true,
+                  label: "Body",
+                },
+              ],
+            },
+          }
+        : null,
+    getTenantSettings: async () => ({ locales: ["en-US", "fr-CA"], defaultLocale: "en-US" }),
     recordDocumentOp: async () => undefined,
   } as unknown as DocumentStorage;
 

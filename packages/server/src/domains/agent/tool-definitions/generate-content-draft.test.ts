@@ -239,4 +239,39 @@ describe("generateContentDraft under the mock provider (OBS-WE-1)", () => {
     });
     expect(spent.total()).toBe(11);
   });
+
+  it("refuses an unregistered content type before generating, so no unapplicable draft is proposed (D-029)", async () => {
+    // A fresh demo has no page content type. The model once invented `page`, the schema lookup was skipped, and the
+    // draft was shown as Valid even though apply's prepareContentWrite rejects an unregistered type.
+    const storage = {
+      findContentTypeByName: vi.fn(async () => null),
+      getTenantSettings: vi.fn(),
+    };
+    const proposals: AgentDraftProposal[] = [];
+    const generateDraft = vi.fn();
+    const tokens = createTokenAccumulator();
+    const handler = createGenerateContentDraftHandler(
+      {
+        aiPipeline: { generateDraft } as unknown as Pick<AIPipeline, "generateDraft">,
+        documents: storage as unknown as DocumentStorage,
+        artifacts: createArtifactCollector(),
+        tokens,
+        drafts: async (proposal) => {
+          proposals.push(proposal);
+          return { id: "draft-1" };
+        },
+      },
+      "org-1",
+    );
+
+    await expect(handler({ prompt: "Create a page", contentType: "page" })).resolves.toMatchObject({
+      proposed: false,
+      reason: "invalid_output",
+      problems: [expect.stringContaining("'page' is not registered for this tenant")],
+    });
+    expect(generateDraft).not.toHaveBeenCalled();
+    expect(proposals).toHaveLength(0);
+    expect(storage.getTenantSettings).not.toHaveBeenCalled();
+    expect(tokens.total()).toBe(0);
+  });
 });

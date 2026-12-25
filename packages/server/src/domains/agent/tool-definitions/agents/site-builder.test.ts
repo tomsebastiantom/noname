@@ -104,8 +104,13 @@ function scriptedProvider(responses: unknown[]): LLMProvider {
 
 /** The real pipeline (L36's bounded retry + propose-time validation) over a scripted provider. */
 function pipelineWith(responses: unknown[]) {
+  // One scripted provider per pipeline: `resolveProvider` runs per generateDraft call, so creating a fresh
+  // `scriptedProvider` there restarted its response cursor at 0 for every tool. The mock-script test passes a
+  // layout response and a content response in tool order; a fresh cursor handed the layout spec to the content
+  // draft too (a bug the older, skipped content validation hid).
+  const provider = scriptedProvider(responses);
   return createAIPipeline({
-    resolveProvider: async () => scriptedProvider(responses),
+    resolveProvider: async () => provider,
   });
 }
 
