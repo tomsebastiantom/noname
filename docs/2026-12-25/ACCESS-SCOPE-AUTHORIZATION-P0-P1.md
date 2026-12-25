@@ -53,24 +53,26 @@ end-to-end allow/deny test through a real Keto/scoped-tuple fixture plus the hum
 The legacy demo seed also writes unscoped `Store`/`Document` tuples directly, which bypasses the
 adapter's guard; treat that as part of the same follow-up.
 
-## Why no partial fix was merged
+## Historical note — why the 3498b2ee partial candidate was not merged on its own
 
-A candidate branch (`lane/L95-scope-bindings`, commit `3498b2ee`) scopes the collection-team
+An earlier, partial candidate (`lane/L95-scope-bindings`, commit `3498b2ee`) scopes the collection-team
 bind/unbind subjects, the binding reader, team-member reads and the demo seed's Collection/Team
 objects. That is not sufficient by itself: with checks still bare, it would make bindings *appear* to
 save while still denying access, and its seed change would break the previously unscoped demo checks.
-It is therefore **not merged**. The L95 reviews are on that branch. Land P0/P1 together, or land the
-read-only Access UI without claiming content-access writes.
+It was therefore **not merged on its own**. The round-1 L95 reviews are on that partial pin. The
+complete fix lands P0 and P1 together, as described below and in the Resolution section.
 
-That partial candidate was superseded by the complete L95 fix (`2cd7df31`) in the Resolution section
-below. The partial branch was rebased into the full chain and the combined fix was merged.
+**Current state:** the partial candidate was superseded by the complete L95 fix (`2cd7df31`), rebased
+into the full chain and merged on `main` (tag `l95-merged`). Nothing in `main` is a partial-only fix:
+main contains **both** the P0 boundary and the P1 check-path scoping.
 
 ## What L93's live walk actually proves
 
 The Access frame, tabs, old URLs, invite drawer, nav filtering and 1440/375 layout are live-verified.
-Folder-access **listing and bind/unbind** are not proven against the current `main`; the visual tab
-opened, but the scoped check path above blocks the end-to-end access result. The L93 closure should
-not be read as "content access works".
+Folder-access **listing and bind/unbind** were not proven against the main revision at the time of the
+L93 walk: the visual tab opened, but the then-unscoped check path blocked the end-to-end access result.
+That was the pre-L95 state; the complete L95 fix (`2cd7df31`) is merged and the owner-run combined walk
+[`LIVE-VERIFY-AFTER-L95-MERGE.md`](./LIVE-VERIFY-AFTER-L95-MERGE.md) is the live proof still owed.
 
 ## Resolution — L95 (`2cd7df31`)
 
