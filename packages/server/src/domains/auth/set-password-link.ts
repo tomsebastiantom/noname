@@ -1,10 +1,4 @@
-import {
-  inviteSetPasswordLinkUrl,
-  passwordResetLinkUrl,
-  requestPasswordResetCode,
-  setPasswordLinkUrl,
-} from "./adapters/zitadel/users";
-import { SET_PASSWORD_INVITE_REDIRECT } from "./set-password-policy";
+import { requestPasswordResetCode, setPasswordLinkUrl } from "./adapters/zitadel/users";
 
 /**
  * The auth-owned set-password link mechanism (RFC D5/D6): one place that asks ZITADEL for a one-time
@@ -82,14 +76,14 @@ export function createSetPasswordLinkIssuer(deps: {
   return {
     async issue({ orgId, userId, slug, redirect }) {
       const code = await requestPasswordResetCode(orgId, userId);
-      const origin = deps.originTemplate.replaceAll("{slug}", slug);
-      const base = { origin, userId, code, orgId };
-      const url =
-        redirect === SET_PASSWORD_INVITE_REDIRECT
-          ? inviteSetPasswordLinkUrl(base)
-          : redirect
-            ? setPasswordLinkUrl({ ...base, redirect })
-            : passwordResetLinkUrl(base);
+      // One builder for both link kinds: invite callers pass the `/admin` redirect; Forgot omits it.
+      const url = setPasswordLinkUrl({
+        origin: deps.originTemplate.replaceAll("{slug}", slug),
+        userId,
+        code,
+        orgId,
+        ...(redirect ? { redirect } : {}),
+      });
       if (logLink) {
         log("set_password_link", { slug, purpose: redirect ? "invite" : "reset", url });
       }

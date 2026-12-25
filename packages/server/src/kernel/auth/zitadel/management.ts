@@ -323,11 +323,24 @@ export async function connectRequest<T>(
   return parsed as T;
 }
 
+/**
+ * Options for `v2Request`.
+ *
+ * `redactResponseBody` is for requests that carry a one-time secret (the generated human-create bootstrap
+ * password): an echoing upstream/proxy response must never place that secret in a thrown error message or its
+ * details, because the route serialises the error and callers may log or persist it (RFC §9.1). Status and
+ * ZITADEL's numeric gRPC code remain as data so already-exists classification is unaffected.
+ */
+export type V2RequestOptions = {
+  redactResponseBody?: boolean;
+};
+
 export async function v2Request<T>(
   orgId: string,
   method: string,
   path: string,
   body?: unknown,
+  options?: V2RequestOptions,
 ): Promise<T> {
   const token = await getManagementToken();
   const res = await fetch(`${ZITADEL_V2_BASE}${path}`, {
@@ -354,6 +367,26 @@ export async function v2Request<T>(
     err.message?.toLowerCase().includes("already");
 
   if (!res.ok) {
+    if (options?.redactResponseBody) {
+      // Keep only non-body facts: HTTP status + ZITADEL's numeric code (if present). Never err.message/text.
+      const numericCode =
+        typeof err.code === "number"
+          ? err.code
+          : typeof err.code === "string" && /^\d+$/.test(err.code)
+            ? Number(err.code)
+            : undefined;
+      const details = {
+        status: res.status,
+        ...(numericCode === undefined ? {} : { code: numericCode }),
+      };
+      if (alreadyExists) {
+        throw new ConflictError("Resource already exists", details);
+      }
+      throw new ServiceUnavailableError(
+        `ZITADEL v2 ${path} → ${res.status}: response body redacted (request carried a one-time secret)`,
+        details,
+      );
+    }
     if (alreadyExists) {
       throw new ConflictError(err.message ?? "Resource already exists");
     }

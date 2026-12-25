@@ -12,7 +12,11 @@ import type {
   TenantSettingsService,
 } from "../../kernel/documents/ports";
 import type { TenantSettingsExecutor } from "../../kernel/documents/ports/tenant-settings-store";
-import { ServiceUnavailableError, ValidationError } from "../../kernel/errors/domain-error";
+import {
+  NotFoundError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../../kernel/errors/domain-error";
 import type { CursorCodec } from "../../kernel/http/pagination";
 import { prepareAvatarImage } from "../../kernel/media/avatar-image";
 import { zitadelProjectId } from "../../kernel/runtime/zitadel-project-id";
@@ -158,6 +162,62 @@ export function createIdentityService(
     return normalizeAuthConfig(settings.auth);
   }
 
+  /**
+   * Shared password-reset prelude: the auth-config gate, the tenant slug (reset links need a host) and the
+   * org-scoped email → id lookup. Public Forgot treats "no user in this org" as constant success; the
+   * authenticated admin route treats it as a typed NotFound (the target vanished between roster read and lookup).
+   */
+  async function passwordResetTarget(input: { orgId: string; email: string }): Promise<{
+    slug: string;
+    userId: string | null;
+  }> {
+    const auth = await loadAuth(input.orgId);
+    assertPasswordResetEnabled(auth);
+    const settings = await tenantSettings.get(input.orgId);
+    const slug = settings.slug?.trim();
+    if (!slug) {
+      throw new ValidationError("slug", "Store slug is required for password reset emails");
+    }
+    const userId = await findUserIdByEmail(input.orgId, input.email);
+    return { slug, userId };
+  }
+
+  /**
+   * Issue a fresh ZITADEL reset code and enqueue the branded tenant-org reset mail (no `/admin` redirect).
+   * `queued` is transport acceptance only. Code-request failures propagate as the typed ZITADEL error; a mail
+   * throw is wrapped as a typed `ServiceUnavailableError` with safe details (org id + error name only).
+   */
+  async function sendPasswordResetEmail(input: {
+    orgId: string;
+    userId: string;
+    slug: string;
+    email: string;
+  }): Promise<{ queued: boolean }> {
+    if (!setPasswordLinks) {
+      throw new ServiceUnavailableError("Set-password delivery is not configured");
+    }
+    const { url } = await setPasswordLinks.issuer.issue({
+      orgId: input.orgId,
+      userId: input.userId,
+      slug: input.slug,
+    });
+    try {
+      return await setPasswordLinks.mail.send({
+        flow: "password_reset",
+        orgId: input.orgId,
+        to: input.email,
+        slug: input.slug,
+        url,
+        userId: input.userId,
+      });
+    } catch (cause) {
+      throw new ServiceUnavailableError("Password reset email could not be queued", {
+        orgId: input.orgId,
+        reason: cause instanceof Error ? cause.name : "unknown",
+      });
+    }
+  }
+
   async function loadTeamUsers(orgId: string): Promise<TeamUser[]> {
     const projectId = zitadelProjectId();
     const roleMap = await teamRoleAssignments(orgId, projectId);
@@ -300,15 +360,7 @@ export function createIdentityService(
     },
 
     async requestPasswordReset(input) {
-      const auth = await loadAuth(input.orgId);
-      assertPasswordResetEnabled(auth);
-      const settings = await tenantSettings.get(input.orgId);
-      const slug = settings.slug?.trim();
-      if (!slug) {
-        throw new ValidationError("slug", "Store slug is required for password reset emails");
-      }
-
-      const userId = await findUserIdByEmail(input.orgId, input.email);
+      const { slug, userId } = await passwordResetTarget(input);
       // Unknown address: no code, no mail, and the same constant success (no enumeration oracle).
       if (!userId) return;
       if (!setPasswordLinks) {
@@ -322,18 +374,11 @@ export function createIdentityService(
       // the failure itself becomes an existence oracle. ZITADEL refuses INITIAL users here too (the code
       // request throws `User is not yet initialized`), which is exactly the case that must not become a 503.
       try {
-        const { url } = await setPasswordLinks.issuer.issue({
+        const sent = await sendPasswordResetEmail({
           orgId: input.orgId,
           userId,
           slug,
-        });
-        const sent = await setPasswordLinks.mail.send({
-          flow: "password_reset",
-          orgId: input.orgId,
-          to: input.email,
-          slug,
-          url,
-          userId,
+          email: input.email,
         });
         console.info("[auth.requestPasswordReset] reset mail", {
           orgId: input.orgId,
@@ -346,6 +391,31 @@ export function createIdentityService(
         );
       }
       // Always succeed — do not reveal whether the email exists.
+    },
+
+    /**
+     * Authenticated admin-initiated reset (strict): same guard/slug/lookup/code/mail path as public Forgot,
+     * but no silent success. An absent user is a typed 404 (roster/lookup race); a missing delivery seam, a
+     * code-request refusal, or a mail enqueue that throws/returns `queued:false` throws a typed 503. The route
+     * audits and returns `{ok:true}` only when this resolves.
+     */
+    async requestAdminPasswordReset(input) {
+      const { slug, userId } = await passwordResetTarget(input);
+      if (!userId) {
+        throw new NotFoundError("user", input.email);
+      }
+      const sent = await sendPasswordResetEmail({
+        orgId: input.orgId,
+        userId,
+        slug,
+        email: input.email,
+      });
+      if (!sent.queued) {
+        throw new ServiceUnavailableError("Password reset email could not be queued", {
+          orgId: input.orgId,
+          queued: false,
+        });
+      }
     },
 
     async confirmPasswordReset(input) {

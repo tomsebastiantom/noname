@@ -116,8 +116,9 @@ export const platformTenantCreateRequestSchema = z
  * - `true`: the mail transport accepted the message for delivery (queued — **not** proof it was delivered;
  *   the relay can still fail, e.g. no comms credentials configured for the sender org);
  * - `false`: no mail was queued — no mailer/platform transport was configured, the set-password link/code
- *   request failed after the account and roles succeeded, or the enqueue threw. The account and roles remain
- *   complete; the operator can re-invite and the invitee can use Forgot password;
+ *   request failed after the account and roles succeeded, the invite step completed without a user id (no
+ *   link/mail issued), or the enqueue threw. The account and roles remain complete; the operator can re-invite
+ *   and the invitee can use Forgot password;
  * - absent: no mail was attempted on this call — `status: "failed"` (the account was not ensured), or an
  *   idempotent create replay whose already-done invite was reported without resending.
  */

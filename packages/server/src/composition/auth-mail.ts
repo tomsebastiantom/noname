@@ -145,6 +145,5 @@ export function createBootAuthMail(
     ...(notifications ? { notifications } : {}),
     ...(platformOrgId ? { platformOrgId } : {}),
     originTemplate: storeOriginTemplate(),
-    log: (event, details) => console.info(`[auth-mail] ${event}`, details ?? {}),
   });
 }

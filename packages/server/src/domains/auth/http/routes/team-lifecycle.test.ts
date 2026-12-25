@@ -1,7 +1,7 @@
 import type { StaffRole } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ValidationError } from "../../../../kernel/errors/domain-error";
+import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import type { TeamUser } from "../../ports";
 import type { OrgLock } from "./deps";
@@ -74,6 +74,7 @@ function makeIdentity() {
     }),
     resetMfa: vi.fn(async () => ({ removed: true })),
     requestPasswordReset: vi.fn(async () => undefined),
+    requestAdminPasswordReset: vi.fn(async () => undefined),
     updateProfile: vi.fn(async () => undefined),
     // Deactivation now cleans the avatar afterwards (H1); no pointer in these fixtures.
     removeAvatar: vi.fn(async () => null),
@@ -632,16 +633,18 @@ describe("reset MFA", () => {
 });
 
 describe("admin-initiated password reset", () => {
-  it("reuses the existing password-reset request path with the target's email", async () => {
+  it("uses the strict admin reset path with the target's email and audits only after it succeeds", async () => {
     const { routes, identity, audit } = app([user("admin-1", "admin"), user("e1", "editor")]);
 
     const { response } = await call(routes, "/org-1/users/e1/password-reset");
 
     expect(response.status).toBe(200);
-    expect(identity.requestPasswordReset).toHaveBeenCalledWith({
+    expect(identity.requestAdminPasswordReset).toHaveBeenCalledWith({
       orgId: "org-1",
       email: "e1@example.com",
     });
+    // The public constant-success path is not used by the authenticated admin route.
+    expect(identity.requestPasswordReset).not.toHaveBeenCalled();
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "auth.user.password_reset_requested",
@@ -650,11 +653,42 @@ describe("admin-initiated password reset", () => {
         subjectId: "e1",
         metadata: expect.objectContaining({
           targetEmail: "e1@example.com",
-          // The route reuses the Noname reset-email request path; the row records the request, not an implied delivery.
+          // Audited only after the strict reset path (code + enqueue) succeeded; not an implied delivery receipt.
           after: { state: "USER_STATE_ACTIVE", role: "editor", passwordResetRequested: true },
         }),
       }),
     );
+  });
+
+  it("surfaces a code-request failure as an error and records no passwordResetRequested audit", async () => {
+    const { routes, identity, audit } = app([user("admin-1", "admin"), user("e1", "editor")]);
+    identity.requestAdminPasswordReset.mockRejectedValueOnce(
+      new ServiceUnavailableError(
+        "ZITADEL v2 /users/e1/password_reset → 400: User is not yet initialized",
+      ),
+    );
+
+    const { response } = await call(routes, "/org-1/users/e1/password-reset");
+
+    expect(response.status).toBe(503);
+    expect(identity.requestPasswordReset).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a mail enqueue failure as an error and records no passwordResetRequested audit", async () => {
+    const { routes, identity, audit } = app([user("admin-1", "admin"), user("e1", "editor")]);
+    identity.requestAdminPasswordReset.mockRejectedValueOnce(
+      new ServiceUnavailableError("Password reset email could not be queued", {
+        orgId: "org-1",
+        queued: false,
+      }),
+    );
+
+    const { response } = await call(routes, "/org-1/users/e1/password-reset");
+
+    expect(response.status).toBe(503);
+    expect(identity.requestPasswordReset).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
   });
 });
 

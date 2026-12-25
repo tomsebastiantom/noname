@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError } from "../../../../kernel/errors/domain-error";
+import { SET_PASSWORD_INVITE_REDIRECT } from "../../set-password-policy";
 
 /**
  * The set-password link primitives (RFC D5/D8): `returnCode` instead of ZITADEL `sendLink`, the `/login` URL
@@ -23,13 +24,7 @@ vi.mock("../../../../kernel/auth/zitadel/users", () => ({
   findZitadelUserIdByEmail: (...args: unknown[]) => findZitadelUserIdByEmail(...args),
 }));
 
-const {
-  inviteHumanUser,
-  inviteSetPasswordLinkUrl,
-  passwordResetLinkUrl,
-  requestPasswordResetCode,
-  setPasswordLinkUrl,
-} = await import("./users");
+const { inviteHumanUser, requestPasswordResetCode, setPasswordLinkUrl } = await import("./users");
 
 describe("requestPasswordResetCode (ZITADEL returnCode)", () => {
   beforeEach(() => {
@@ -93,13 +88,14 @@ describe("set-password / reset URL builders", () => {
   };
 
   it("builds the invite link with redirect=%2Fadmin and the existing /login query keys", () => {
-    expect(inviteSetPasswordLinkUrl(base)).toBe(
+    expect(SET_PASSWORD_INVITE_REDIRECT).toBe("/admin");
+    expect(setPasswordLinkUrl({ ...base, redirect: SET_PASSWORD_INVITE_REDIRECT })).toBe(
       "https://yogastore.example.test/login?userID=u-1&code=ABC123&orgID=org-1&redirect=%2Fadmin",
     );
   });
 
   it("builds the reset link with userID/code/orgID and no redirect", () => {
-    const url = passwordResetLinkUrl(base);
+    const url = setPasswordLinkUrl(base);
     expect(url).toBe("https://yogastore.example.test/login?userID=u-1&code=ABC123&orgID=org-1");
     expect(url).not.toContain("redirect");
   });
@@ -121,7 +117,7 @@ describe("set-password / reset URL builders", () => {
 
   it("percent-encodes values so a code or id cannot break the query string", () => {
     expect(
-      passwordResetLinkUrl({
+      setPasswordLinkUrl({
         origin: "https://yogastore.example.test",
         userId: "u 1",
         code: "A&B=C",

@@ -171,8 +171,8 @@ export type SignupOwnerLinkPort = {
 
 /**
  * The branded set-password email for the signup owner. Composition binds the shared Noname mail (`platform` org
- * sender; the ready screen keeps its Forgot-password fallback). `queued` is transport enqueue acceptance only; an enqueue failure reports
- * `queued:false` and never fails the signup — the ready screen keeps its Forgot-password fallback.
+ * sender). `queued` is transport enqueue acceptance only; an enqueue failure reports `queued:false` and never fails
+ * the signup — recovery is the ready screen's Forgot-password fallback (the owner is ACTIVE).
  */
 export type SignupOwnerMailPort = {
   send(input: {

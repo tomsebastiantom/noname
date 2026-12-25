@@ -7,26 +7,36 @@ import { describe, expect, it } from "vitest";
  * `returnCode` and sends Noname mail. A second `sendLink` payload or a resurrected `sendLink` helper would silently
  * re-introduce the ZITADEL-SMTP dependency and hide delivery from `emailQueued`; this guard fails the build.
  *
- * Scans non-test server source only (tests and comments may name the removed mechanism); the patterns target the
- * active call/payload shapes, not prose.
+ * Scans non-test package and script source (tests and comments may name the removed mechanism); the patterns
+ * target the active call/payload shapes, not prose. Review F5 widened the root from `server/src` to
+ * `packages/` + `scripts/` — `git grep` found zero active occurrences repo-wide when this guard was widened.
  */
 const ROOT = process.cwd();
 const SERVER_SRC = path.join(ROOT, "packages/server/src");
+const SCANNED = ["packages", "scripts"];
+const SOURCE_EXTENSION = /\.(?:ts|tsx|mts|mjs|js|jsx)$/;
+const TEST_OR_DECLARATION = /(?:\.test|\.spec|\.d)\.[a-z]+$/;
 
 function sourceFiles(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith("."))
+    if (
+      entry.name === "node_modules" ||
+      entry.name === "dist" ||
+      entry.name === "coverage" ||
+      entry.name.startsWith(".")
+    )
       continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) sourceFiles(full, found);
-    else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) found.push(full);
+    else if (SOURCE_EXTENSION.test(entry.name) && !TEST_OR_DECLARATION.test(entry.name))
+      found.push(full);
   }
   return found;
 }
 
 describe("no active ZITADEL email dependency", () => {
-  it("has no sendLink payload and no requestPasswordResetEmail/passwordResetUrlTemplate helper in server source", () => {
-    const offenders = sourceFiles(SERVER_SRC)
+  it("has no sendLink payload and no requestPasswordResetEmail/passwordResetUrlTemplate helper in package/script source", () => {
+    const offenders = SCANNED.flatMap((dir) => sourceFiles(path.join(ROOT, dir)))
       .filter((file) => {
         const text = fs.readFileSync(file, "utf8");
         return (

@@ -11,7 +11,6 @@ import {
   ValidationError,
 } from "../../../../kernel/errors/domain-error";
 import type { AvatarRef } from "../../ports";
-import { SET_PASSWORD_INVITE_REDIRECT } from "../../set-password-policy";
 
 interface ZitadelUserRow {
   userId?: string;
@@ -36,7 +35,8 @@ export interface OrgUserSummary {
 }
 
 export async function findUserIdByEmail(orgId: string, email: string): Promise<string | null> {
-  // One implementation, in the kernel, because analytics resolves an email→id filter through the same v2 query.
+  // One implementation, in the kernel, because analytics resolves an email→id filter through the same
+  // org-scoped lookup (management v1 `users/_search` with the org header; v2 `/users` is not org-scoped here).
   return findZitadelUserIdByEmail(orgId, email);
 }
 
@@ -65,16 +65,6 @@ export function setPasswordLinkUrl(input: SetPasswordLinkUrlInput): string {
   if (input.redirect) params.set("redirect", input.redirect);
   const origin = input.origin.replace(/\/+$/, "");
   return `${origin}/login?${params.toString()}`;
-}
-
-/** Invite link: set-password code plus the admin-dashboard redirect (first admin, signup owner, Team invite). */
-export function inviteSetPasswordLinkUrl(input: Omit<SetPasswordLinkUrlInput, "redirect">): string {
-  return setPasswordLinkUrl({ ...input, redirect: SET_PASSWORD_INVITE_REDIRECT });
-}
-
-/** Ordinary reset link: the same reset view without the `/admin` redirect (Forgot password). */
-export function passwordResetLinkUrl(input: Omit<SetPasswordLinkUrlInput, "redirect">): string {
-  return setPasswordLinkUrl(input);
 }
 
 /**
@@ -178,23 +168,31 @@ export async function registerHumanUser(
   const givenName = input.givenName?.trim() || localPart;
   const familyName = input.familyName?.trim() || "User";
 
-  const created = await v2Request<{ userId?: string }>(orgId, "POST", "/users/human", {
-    organization: { orgId },
-    username: email,
-    profile: {
-      givenName,
-      familyName,
-      displayName: `${givenName} ${familyName}`.trim(),
+  // The only create carrying a secret (the generated bootstrap password, or the user's chosen registration
+  // password): never let an echoing IdP/proxy response body reach the thrown error/log/step text.
+  const created = await v2Request<{ userId?: string }>(
+    orgId,
+    "POST",
+    "/users/human",
+    {
+      organization: { orgId },
+      username: email,
+      profile: {
+        givenName,
+        familyName,
+        displayName: `${givenName} ${familyName}`.trim(),
+      },
+      email: {
+        email,
+        isVerified: true,
+      },
+      password: {
+        password: input.password,
+        changeRequired: false,
+      },
     },
-    email: {
-      email,
-      isVerified: true,
-    },
-    password: {
-      password: input.password,
-      changeRequired: false,
-    },
-  });
+    { redactResponseBody: true },
+  );
 
   if (!created.userId) {
     throw new ServiceUnavailableError("ZITADEL did not return a user id");

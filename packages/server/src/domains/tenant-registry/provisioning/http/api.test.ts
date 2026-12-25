@@ -770,7 +770,7 @@ describe("platform onboarding invitee", () => {
     expect(notFound.status).toBe(404);
   });
 
-  it("orders grant → human → ORG_OWNER → roles (invite) before code, then mail", async () => {
+  it("orders invite before code, then mail at the HTTP layer (grant→human→ORG_OWNER→roles run inside provisioning.invite, covered by L89)", async () => {
     const order: string[] = [];
     const inviteMail = mailer();
     inviteMail.sendFirstAdminSetPassword.mockImplementationOnce(async () => {
@@ -809,6 +809,8 @@ describe("platform onboarding invitee", () => {
     });
 
     expect(response.status).toBe(202);
+    // This layer observes `provisioning.invite` → issuer → mailer. The grant→human→ORG_OWNER→roles ordering
+    // inside `provisioning.invite` is L89's (`provisioning/service.ts` tests), not observable from the mocked port.
     expect(order).toEqual(["invite", "code", "mail"]);
     expect(setPasswordLink.issue).toHaveBeenCalledWith({
       orgId: "org-1",

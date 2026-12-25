@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { ServiceUnavailableError } from "../../kernel/errors/domain-error";
 import { createIdentityService } from "./identity-service";
 
 /**
@@ -72,6 +73,8 @@ function harness(
   options: {
     auth?: Record<string, unknown>;
     slug?: string | null;
+    /** Set false to build the identity service without the set-password delivery seam. */
+    configured?: boolean;
     issue?: Mock<IssueFn>;
     send?: Mock<SendFn>;
   } = {},
@@ -97,7 +100,9 @@ function harness(
     content: { findByType: vi.fn() },
     avatarPointers: {} as never,
     avatarStorage: {} as never,
-    setPasswordLinks: { issuer: { issue }, mail: { send } },
+    ...(options.configured === false
+      ? {}
+      : { setPasswordLinks: { issuer: { issue }, mail: { send } } }),
   });
   return { identity, tenantSettings, issue, send, state };
 }
@@ -252,5 +257,124 @@ describe("requestPasswordReset: returnCode link + Noname mail, constant success"
       "a-new-password",
     );
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("requestAdminPasswordReset: strict authenticated path", () => {
+  beforeEach(() => {
+    mocks.findUserIdByEmail.mockReset();
+    mocks.setPasswordWithVerificationCode.mockReset();
+    mocks.requestPasswordResetCode.mockReset();
+    mocks.passwordResetUrlTemplate.mockReset();
+    mocks.requestPasswordResetEmail.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  it("issues the code and mails on success, using the same reset flow as Forgot", async () => {
+    mocks.findUserIdByEmail.mockResolvedValueOnce("user-1");
+    const { identity, issue, send } = harness();
+
+    await expect(
+      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+    ).resolves.toBeUndefined();
+    expect(issue).toHaveBeenCalledWith({ orgId: "org-1", userId: "user-1", slug: "yogastore" });
+    expect(send).toHaveBeenCalledWith({
+      flow: "password_reset",
+      orgId: "org-1",
+      to: "known@example.com",
+      slug: "yogastore",
+      url: "https://yogastore.example.test/login?userID=user-1&code=CODE123&orgID=org-1",
+      userId: "user-1",
+    });
+    expect(mocks.requestPasswordResetEmail).not.toHaveBeenCalled();
+  });
+
+  it("propagates a typed code-request failure and sends no mail (no silent success)", async () => {
+    mocks.findUserIdByEmail.mockResolvedValueOnce("user-1");
+    const issue = vi.fn<IssueFn>(async () => {
+      throw new ServiceUnavailableError(
+        "ZITADEL v2 /users/user-1/password_reset → 400: User is not yet initialized",
+      );
+    });
+    const { identity, send } = harness({ issue });
+
+    await expect(
+      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+    ).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+      message: expect.stringMatching(/User is not yet initialized/),
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("turns a mail port that reports queued:false into a typed failure", async () => {
+    mocks.findUserIdByEmail.mockResolvedValueOnce("user-1");
+    const { identity, issue } = harness({
+      send: vi.fn<SendFn>(async () => ({ queued: false })),
+    });
+
+    await expect(
+      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+    ).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+      message: expect.stringMatching(/Password reset email could not be queued/),
+      details: { orgId: "org-1", queued: false },
+    });
+    expect(issue).toHaveBeenCalledTimes(1);
+  });
+
+  it("wraps a throwing mail port as a typed failure with safe details", async () => {
+    mocks.findUserIdByEmail.mockResolvedValueOnce("user-1");
+    const { identity } = harness({
+      send: vi.fn<SendFn>(async () => {
+        throw new Error("queue down");
+      }),
+    });
+
+    await expect(
+      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+    ).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+      message: expect.stringMatching(/Password reset email could not be queued/),
+      details: { orgId: "org-1", reason: "Error" },
+    });
+  });
+
+  it("reports a vanished/unknown target as NotFound instead of constant success", async () => {
+    mocks.findUserIdByEmail.mockResolvedValueOnce(null);
+    const { identity, issue, send } = harness();
+
+    await expect(
+      identity.requestAdminPasswordReset({ orgId: "org-1", email: "gone@example.com" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(issue).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("fails typed when set-password delivery is not configured; never silently succeeds", async () => {
+    mocks.findUserIdByEmail.mockResolvedValueOnce("user-1");
+    const { identity, issue, send } = harness({ configured: false });
+
+    await expect(
+      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+    ).rejects.toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+      message: expect.stringMatching(/not configured/),
+    });
+    expect(issue).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("keeps the allowPasswordReset guard before any code or mail", async () => {
+    mocks.findUserIdByEmail.mockResolvedValue("user-1");
+    const { identity, issue, send } = harness({
+      auth: { allowPassword: true, allowPasswordReset: false },
+    });
+
+    await expect(
+      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(issue).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 });

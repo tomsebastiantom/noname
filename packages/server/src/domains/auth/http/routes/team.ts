@@ -585,8 +585,9 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       const current = requireTeamTarget(roster, targetUserId);
       assertCanManageTarget(actor.permissions, current);
 
-      // Reuses the existing request path (auth config gate, slug, Noname reset link) rather than a second sender.
-      await identity.requestPasswordReset({ orgId, email: current.email });
+      // Strict internal path on the same sender (auth config gate, slug, Noname reset link): the operator sees
+      // a typed failure when the code/mail cannot be issued, and is audited as "requested" only on success.
+      await identity.requestAdminPasswordReset({ orgId, email: current.email });
       return current;
     });
 
