@@ -1,6 +1,6 @@
 # agent-slug-display — agent slug scoping and tenant-local display
 
-**Status:** implementation + scoped gates complete; ready for the per-merge regression and live walk.
+**Status:** committed, merged to `main` and pushed as `df3f43bd`; scoped gates green.
 **Owner:** lead · **Scope:** one change set in `packages/server`, `packages/contracts`, `packages/client`.
 
 ## What this lane did
@@ -57,6 +57,6 @@ the display identity and the server defaulted labels to that full key.
 
 ## Resume
 
-Next action: integrate lane/agent-slug-display on top of `main` (`c3aadf51`), then confirm the running dev stack
-picked up the change (restart with `pnpm dev:stack` if not) and live-check the agents panel plus a bare-slug
-registration.
+Next action: live-check the agents panel plus a bare-slug registration after the running dev stack picks up
+`df3f43bd` (restart with `pnpm dev:stack` if it does not). The sidebar browser guest connection errored during this
+round, so the live walk is still owed.
