@@ -625,8 +625,7 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
   // contain symbol"). The one-time bootstrap secret is never shown to a human: guarantee upper, lower,
   // digit and symbol explicitly so first-admin create — platform invite, signup owner, Team invite and the
   // repair CLI — cannot fail on a password draw.
-  const newPassword =
-    options.newPassword ?? (() => `${randomBytes(32).toString("base64url")}Aa1!`);
+  const newPassword = options.newPassword ?? (() => `${randomBytes(32).toString("base64url")}Aa1!`);
 
   /**
    * First-admin human (D1/D9, Option A): create the account **ACTIVE** inside the tenant org with a
@@ -922,9 +921,7 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
       // there is no `aggregate` field in this response (live probe 2026-12-25, reused legacy org). The
       // old `aggregate` check never matched, so a re-run always POSTed users/machine and got 409
       // "User already exists" instead of reusing the eval account idempotently.
-      let userId = search.result?.find(
-        (user) => user.userName === accountName && user.machine,
-      )?.id;
+      let userId = search.result?.find((user) => user.userName === accountName && user.machine)?.id;
 
       if (!userId) {
         const created = await call<{ userId: string }>(

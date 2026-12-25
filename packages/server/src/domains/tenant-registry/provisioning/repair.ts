@@ -217,7 +217,7 @@ export type RepairSummary = {
   results: RepairOrgResult[];
 };
 
-  const CATALOG: readonly string[] = TENANT_PROJECT_ROLE_KEYS;
+const CATALOG: readonly string[] = TENANT_PROJECT_ROLE_KEYS;
 
 function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
