@@ -49,7 +49,7 @@ const START_LABELS = {
 
 const AUTHORITY: AgentAuthoritySummaryDto = {
   agentType: "site_builder",
-  actor: { userId: "user-1" },
+  actor: { userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" },
   allowedTools: ["readContentInventory", "generateLayoutDraft", "generateContentDraft"],
   canPropose: true,
   canApply: { layout: true, content: true },
@@ -80,9 +80,27 @@ describe("agent authority line", () => {
   it("renders the server's propose/apply facts without naming raw tools", () => {
     const line = authorityLine(AUTHORITY, AUTHORITY_LABELS);
     expect(line).toBe(
-      "Running as: user-1 · can read + propose drafts · can apply Layout, Content · cannot publish",
+      "Running as: Ada Admin · can read + propose drafts · can apply Layout, Content · cannot publish",
     );
+    expect(line).not.toContain("user-1");
     expect(line).not.toContain("generateLayoutDraft");
+  });
+
+  it("falls back to the raw id only when the directory did not resolve a name", () => {
+    const line = authorityLine(
+      {
+        ...AUTHORITY,
+        actor: { userId: "user-1", displayName: "  ", email: "ada@example.test" },
+      },
+      AUTHORITY_LABELS,
+    );
+    expect(line).toContain("Running as: ada@example.test ·");
+
+    const unresolved = authorityLine(
+      { ...AUTHORITY, actor: { userId: "user-1", displayName: null, email: null } },
+      AUTHORITY_LABELS,
+    );
+    expect(unresolved).toContain("Running as: user-1 ·");
   });
 
   it("says read-only when the ceiling holds reads but no proposal", () => {

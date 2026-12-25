@@ -1,6 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import { DomainError } from "../../../../kernel/errors/domain-error";
 import { ORG_ID_KEY } from "../../../../platform/org";
 import type { AgentDraftDTO } from "../../draft/ports";
@@ -115,6 +116,7 @@ function app(
     onReviewRequested?: (event: unknown) => Promise<void>;
     pagePublishEnabled?: boolean;
     tenantSettings?: { get(orgId: string): Promise<{ defaultLocale?: string } | null> };
+    identity?: Pick<UserIdentityResolver, "resolve">;
   } = {},
 ) {
   const drafts = options.drafts ?? [
@@ -193,6 +195,15 @@ function app(
     taskStorage: storage as never,
     draftService: draftService as never,
     audit,
+    identity:
+      options.identity ??
+      ({
+        resolve: vi.fn(async () => ({
+          userId: "user-reviewer",
+          email: "reviewer@example.test",
+          displayName: "Ada Reviewer",
+        })),
+      } as Pick<UserIdentityResolver, "resolve">),
     ...(options.pagePublishEnabled ? { pagePublishEnabled: true } : {}),
     ...(options.tenantSettings ? { tenantSettings: options.tenantSettings } : {}),
     ...(options.onReviewRequested ? { onReviewRequested: options.onReviewRequested } : {}),
@@ -222,7 +233,11 @@ describe("AR-AA1 GET /authority", () => {
     const body = (await response.json()) as { data: Record<string, unknown> };
     expect(body.data).toMatchObject({
       agentType: "site_builder",
-      actor: { userId: "user-reviewer" },
+      actor: {
+        userId: "user-reviewer",
+        displayName: "Ada Reviewer",
+        email: "reviewer@example.test",
+      },
       allowedTools: [
         "readContentInventory",
         "generateLayoutDraft",
@@ -232,6 +247,41 @@ describe("AR-AA1 GET /authority", () => {
       canPropose: true,
       canApply: { layout: true, content: true },
       cannot: [],
+    });
+  });
+
+  it("uses the directory email when the user has no display name and null when unresolved", async () => {
+    authState.permissions = [PERMISSIONS.STOREFRONT_VIEW];
+    const resolveByEmail = vi.fn(async () => ({
+      userId: "user-reviewer",
+      email: "reviewer@example.test",
+      displayName: "   ",
+    }));
+    const byEmail = app({
+      identity: { resolve: resolveByEmail },
+    });
+    const emailBody = (await (
+      await byEmail.routes.request("/authority?agentType=site_builder")
+    ).json()) as {
+      data: { actor: { userId: string; displayName: string | null; email: string | null } };
+    };
+    expect(emailBody.data.actor).toEqual({
+      userId: "user-reviewer",
+      displayName: null,
+      email: "reviewer@example.test",
+    });
+    expect(resolveByEmail).toHaveBeenCalledWith("org-1", "user-reviewer");
+
+    const unresolved = app({ identity: { resolve: async () => null } });
+    const unresolvedBody = (await (
+      await unresolved.routes.request("/authority?agentType=site_builder")
+    ).json()) as {
+      data: { actor: { userId: string; displayName: string | null; email: string | null } };
+    };
+    expect(unresolvedBody.data.actor).toEqual({
+      userId: "user-reviewer",
+      displayName: null,
+      email: null,
     });
   });
 

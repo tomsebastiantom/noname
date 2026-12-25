@@ -68,7 +68,7 @@ import { agentWorkspaceActions } from "./agent-workspace";
 
 const AUTHORITY: AgentAuthoritySummaryDto = {
   agentType: "site_builder",
-  actor: { userId: "user-1" },
+  actor: { userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" },
   allowedTools: ["readContentInventory", "generateLayoutDraft", "generateContentDraft"],
   canPropose: true,
   canApply: { layout: true, content: false },

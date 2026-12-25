@@ -89,7 +89,7 @@ const QUEUE_PROPS = specProps(adminAgentReviewSpec, "AgentReviewQueue");
 
 const AUTHORITY: AgentAuthoritySummaryDto = {
   agentType: "site_builder",
-  actor: { userId: "user-1" },
+  actor: { userId: "user-1", displayName: "Ada Admin", email: "ada@example.test" },
   allowedTools: ["readContentInventory", "generateLayoutDraft", "generateContentDraft"],
   canPropose: true,
   canApply: { layout: true, content: false },
@@ -377,7 +377,8 @@ describe("dashboard Create with AI launcher", () => {
     render(<AgentLauncher props={LAUNCHER_PROPS as never} emit={() => {}} />);
 
     expect(container.textContent).toContain("Create with AI");
-    expect(container.textContent).toContain("Running as: user-1");
+    expect(container.textContent).toContain("Running as: Ada Admin");
+    expect(container.textContent).not.toContain("Running as: user-1");
     expect(container.textContent).toContain("can read + propose drafts");
     expect(container.textContent).toContain("Site builder (site-builder)");
     expect(container.textContent).not.toContain("org-1:site-builder");

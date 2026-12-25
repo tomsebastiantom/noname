@@ -13,6 +13,7 @@ import {
   agentToolEffect,
 } from "@noname/contracts";
 import type { Hono } from "hono";
+import type { UserIdentityResolver } from "../../../../kernel/auth/user-identity";
 import { DomainError, ValidationError } from "../../../../kernel/errors/domain-error";
 import { parseWire } from "../../../../kernel/http/parsed-response";
 import { ok } from "../../../../kernel/http/respond";
@@ -62,6 +63,8 @@ export interface AgentReviewRouteDeps {
   tenantSettings?: {
     get(orgId: string): Promise<{ defaultLocale?: string | null } | null>;
   };
+  /** Resolves the acting user's human label for the authority line (same directory the registry uses). */
+  identity: UserIdentityResolver;
 }
 
 function draftOperation(draft: AgentDraftDTO): string {
@@ -230,13 +233,19 @@ export function registerAgentReviewRoutes(routes: Hono, deps: AgentReviewRouteDe
       });
     }
     const canPropose = authority.allowedTools.some((tool) => agentToolEffect(tool) === "propose");
+    const orgId = getOrgId(c);
+    // The authority line names the person running the agent, not their opaque IdP id. The resolver
+    // already fails closed (null on an outage). The client picks display name, then email, then id.
+    const actorIdentity = orgId ? await deps.identity.resolve(orgId, actor.userId) : null;
+    const actorDisplayName = actorIdentity?.displayName?.trim() || null;
+    const actorEmail = actorIdentity?.email?.trim() || null;
     return ok(
       c,
       parseWire(
         agentAuthoritySummaryDtoSchema,
         {
           agentType: entry.type,
-          actor: { userId: actor.userId },
+          actor: { userId: actor.userId, displayName: actorDisplayName, email: actorEmail },
           allowedTools: authority.allowedTools,
           canPropose,
           canApply,

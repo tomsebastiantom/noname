@@ -1389,3 +1389,20 @@ o-zitadel-email guard widened to non-test packages/+scripts/; contract comment; 
   captured while the SPA was loading (no Access content exposed).
 - **Run closed.** Snapshot `docs/progress/run-state-snapshots/2026-12-25-access-ux-close.json`. Any follow-up starts
   from the closure commit on `main`.
+
+---
+
+## 2026-12-25 12:35 — Access UX follow-up: pre-existing scope authorization P0/P1 found
+
+- The L93 UI merge ( 554ab47, sign-off c846f251, closure 7222b83e) is complete and the Access
+  frame/tabs/aliases/mobile nav walk remains valid.
+- While checking Folder access writes, the L95 attempt found pre-existing authorization-layer defects:
+  **P0** colon-bearing scope slugs (contracts allow any string; scopedId treats any : id as scoped,
+  so a slug can address another org's Keto object) and **P1** permission-check paths still pass bare
+  Collection/Document ids while tuples are org-scoped, so a binding can save/list and still deny the
+  non-admin editor. See \docs/2026-12-25/ACCESS-SCOPE-AUTHORIZATION-P0-P1.md\ and discoveries D-036/D-037.
+- The candidate scoped-id work on \lane/L95-scope-bindings\ (\3498b2ee\) is **NOT merged** — alone it
+  would make bindings appear saved while checks still fail. Follow-up owner: coordinator; target: next
+  auth-scope lane, with real Keto allow/deny tests; do not advertise Folder-access writes before then.
+- Access run remains complete; L95 run is blocked/not merged. Stack left running; no further Access UI
+  source changes in this follow-up.

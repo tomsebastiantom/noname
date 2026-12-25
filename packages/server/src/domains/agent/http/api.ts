@@ -44,6 +44,7 @@ export function createAgentRoutes(deps: AgentRouteDeps & { identity: UserIdentit
       registryStorage: deps.registryStorage,
       taskStorage: deps.taskStorage,
       draftService: deps.drafts,
+      identity: deps.identity,
       ...(deps.now ? { now: deps.now } : {}),
       ...(deps.audit ? { audit: deps.audit } : {}),
       ...(deps.onReviewRequested ? { onReviewRequested: deps.onReviewRequested } : {}),
