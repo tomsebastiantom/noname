@@ -1,4 +1,15 @@
-import { ContractError, ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
+import { randomBytes } from "node:crypto";
+import { FIRST_ADMIN_ROLE_KEYS } from "@noname/auth";
+import {
+  listProjectAuthorizations,
+  upsertUserProjectRoles,
+} from "../../../../kernel/auth/zitadel/authorizations";
+import {
+  ConflictError,
+  ContractError,
+  DomainError,
+  ServiceUnavailableError,
+} from "../../../../kernel/errors/domain-error";
 import { zitadelAdminPat, zitadelProjectId } from "../../../../kernel/runtime/zitadel-credentials";
 import { zitadelIssuer } from "../../../../kernel/runtime/zitadel-issuer";
 import { noteSwallowed } from "../../../../platform/swallowed";
@@ -37,7 +48,7 @@ function config(): AdminConfig {
 
 async function call<T>(
   admin: AdminConfig,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PUT",
   path: string,
   orgId: string | null,
   body?: unknown,
@@ -101,6 +112,53 @@ const ORG_CONFLICT_RETRY_MS = 150;
  */
 const GRANT_READBACK_RETRIES = 6;
 const GRANT_READBACK_RETRY_MS = 250;
+/**
+ * User-create conflict recovery: an Already-Exists on `POST /v2/users/human` means either the search index
+ * lagged a retried create, or the email exists in **another** org — ZITADEL usernames are instance-wide
+ * (live probe 2026-12-24: creating the same email in a second org answered 409 code 6 "User already
+ * exists"). Re-search **this** org a few times; only a user in this org is reusable. Finding none is a
+ * typed cross-org conflict, never "already exists ⇒ success".
+ */
+const USER_CONFLICT_RETRIES = 5;
+const USER_CONFLICT_RETRY_MS = 150;
+/**
+ * Role-grant propagation lag: after `ensureProjectGrant` read back the union, ZITADEL can still answer
+ * `Project role not found` on the authorization write for a moment. Retry boundedly. This is prose-matched
+ * only because the authorization API exposes no typed code for it — the same exception the eval-account
+ * grant already records for `Project Grant not found`.
+ */
+const ROLE_GRANT_RETRIES = 5;
+const ROLE_GRANT_RETRY_MS = 500;
+const ORG_OWNER_ROLE = "ORG_OWNER";
+const REPAIR_FIRST_ADMINS_COMMAND = "pnpm platform:repair-first-admins --apply";
+
+/**
+ * Typed refusal for a first-admin invite that found an existing user in a state other than ACTIVE (D9).
+ *
+ * `USER_STATE_INITIAL` is the legacy first-admin state: embedded login and password reset both refuse it,
+ * so the invite must not pretend to reuse it and must never delete/recreate the user in the request path.
+ * The repair command converts it explicitly.
+ */
+export class FirstAdminUserStateError extends DomainError {
+  constructor(input: { email: string; userId: string; state: string }) {
+    const initial = input.state === "USER_STATE_INITIAL";
+    super(
+      initial
+        ? `first-admin invite for ${input.email} found an existing user (${input.userId}) in state USER_STATE_INITIAL: INITIAL users cannot sign in or reset a password; run \`${REPAIR_FIRST_ADMINS_COMMAND}\` to convert it to ACTIVE`
+        : `first-admin invite for ${input.email} found an existing user (${input.userId}) in state ${input.state}, not USER_STATE_ACTIVE; refusing to reuse an account that cannot sign in`,
+      initial ? "FIRST_ADMIN_INITIAL_USER" : "FIRST_ADMIN_USER_NOT_ACTIVE",
+      409,
+      {
+        reason: initial ? "INITIAL_USER" : "USER_NOT_ACTIVE",
+        email: input.email,
+        userId: input.userId,
+        state: input.state,
+        ...(initial ? { repairCommand: REPAIR_FIRST_ADMINS_COMMAND } : {}),
+      },
+    );
+    this.name = "FirstAdminUserStateError";
+  }
+}
 
 export type ZitadelProvisionerOptions = {
   /** Test seam: bounded re-search attempts after an Already-Exists create conflict. */
@@ -109,6 +167,18 @@ export type ZitadelProvisionerOptions = {
   /** Test seam: bounded read-back retries after a grant create while the grant search index lags. */
   grantReadbackRetries?: number;
   grantReadbackRetryMs?: number;
+  /**
+   * Test seam: bounded re-search attempts after an Already-Exists conflict on a human create (retried
+   * create in this org vs an email owned by another org) or on an org-member add (the existing member row
+   * whose roles must be unioned with `ORG_OWNER`).
+   */
+  userConflictRetries?: number;
+  userConflictRetryMs?: number;
+  /** Test seam: bounded retries when the authorization write lags the project-grant readback. */
+  roleGrantRetries?: number;
+  roleGrantRetryMs?: number;
+  /** Test seam: bootstrap password generator for a newly created ACTIVE first admin. */
+  newPassword?: () => string;
 };
 
 function delay(ms: number): Promise<void> {
@@ -136,11 +206,199 @@ async function findOrgByName(
   return null;
 }
 
+type ProjectGrantRow = {
+  /** The grant's id — `grantId`, not `id` (ZITADEL management v1 `grants/_search`, live probe 2026-12-24). */
+  grantId?: string;
+  grantedOrgId?: string;
+  grantedRoleKeys?: string[];
+};
+
+type OrgMemberRow = { userId?: string; roles?: string[] };
+
+/**
+ * Find the user with this email **inside this org**, with its ZITADEL state, for the first-admin rules (D9).
+ *
+ * Management v1 with `x-zitadel-orgid` is org-scoped; `POST /v2/users` with the admin PAT is not (a live
+ * probe returned other orgs' users), so it must never be used to classify whether this org already has a
+ * user with the email. A missing state is reported as `USER_STATE_UNSPECIFIED`, which fails closed.
+ */
+async function findOrgUserByEmail(
+  admin: AdminConfig,
+  orgId: string,
+  email: string,
+): Promise<{ id: string; state: string } | null> {
+  const search = await call<{ result?: Array<{ id?: string; state?: string }> }>(
+    admin,
+    "POST",
+    "/management/v1/users/_search",
+    orgId,
+    {
+      queries: [{ emailQuery: { emailAddress: email, method: "TEXT_QUERY_METHOD_EQUALS" } }],
+      limit: 1,
+    },
+  );
+  const row = search.result?.[0];
+  if (!row?.id) return null;
+  return { id: row.id, state: row.state ?? "USER_STATE_UNSPECIFIED" };
+}
+
+async function findTenantGrant(admin: AdminConfig, orgId: string): Promise<ProjectGrantRow | null> {
+  const grants = await call<{ result?: ProjectGrantRow[] }>(
+    admin,
+    "POST",
+    `/management/v1/projects/${admin.projectId}/grants/_search`,
+    null,
+    {},
+  );
+  return grants.result?.find((grant) => grant.grantedOrgId === orgId) ?? null;
+}
+
+async function findOrgMember(
+  admin: AdminConfig,
+  orgId: string,
+  userId: string,
+): Promise<OrgMemberRow | null> {
+  const members = await call<{ result?: OrgMemberRow[] }>(
+    admin,
+    "POST",
+    "/management/v1/orgs/me/members/_search",
+    orgId,
+    { queries: [{ userIdQuery: { userId } }] },
+  );
+  return members.result?.find((member) => member.userId === userId) ?? null;
+}
+
+/** Trim, drop blanks and deduplicate role keys, preserving order. */
+function uniqueRoleKeys(keys: Array<string | undefined>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const key of keys) {
+    const trimmed = key?.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+/**
+ * Ensure the user is an `ORG_OWNER` member of the tenant org (D4/D9).
+ *
+ * Adding `ORG_OWNER` must actually hold for an existing ACTIVE user who is already an org member with
+ * another role (`ORG_OWNER_VIEWER`, say): `POST /orgs/me/members` for an existing member answers
+ * Already-Exists, so the membership is read first and the owner role is **unioned** through
+ * `PUT /orgs/me/members/{userId}`. Never drop an existing org role; never add `ORG_OWNER` twice.
+ */
+async function ensureOrgOwnerMember(
+  admin: AdminConfig,
+  orgId: string,
+  userId: string,
+  conflictRetries: number,
+  conflictRetryMs: number,
+): Promise<void> {
+  const ensureOwnerIn = async (member: OrgMemberRow): Promise<void> => {
+    const roles = uniqueRoleKeys([...(member.roles ?? []), ORG_OWNER_ROLE]);
+    if ((member.roles ?? []).includes(ORG_OWNER_ROLE)) return;
+    await call(admin, "PUT", `/management/v1/orgs/me/members/${userId}`, orgId, { roles });
+  };
+
+  const member = await findOrgMember(admin, orgId, userId);
+  if (member) {
+    await ensureOwnerIn(member);
+    return;
+  }
+  try {
+    await call(admin, "POST", "/management/v1/orgs/me/members", orgId, {
+      userId,
+      roles: [ORG_OWNER_ROLE],
+    });
+  } catch (cause) {
+    if (!isAlreadyExists(cause)) throw cause;
+    // Already a member: the member search raced the membership write. Re-read and union ORG_OWNER rather
+    // than treating the conflict as proof the user owns the org.
+    for (let attempt = 0; attempt < conflictRetries; attempt += 1) {
+      if (attempt > 0) await delay(conflictRetryMs);
+      const again = await findOrgMember(admin, orgId, userId);
+      if (again) {
+        await ensureOwnerIn(again);
+        return;
+      }
+    }
+    // The membership exists (the POST conflicted) but is not readable yet: tolerate as the documented
+    // already-exists outcome; a re-invite re-reads and applies the union.
+  }
+}
+
+/** Classify a searched user: only ACTIVE is reusable; INITIAL (and any other state) fails typed. */
+function requireActiveUser(user: { id: string; state: string }, email: string): string {
+  if (user.state === "USER_STATE_ACTIVE") return user.id;
+  throw new FirstAdminUserStateError({ email, userId: user.id, state: user.state });
+}
+
+/**
+ * Platform-operator human path, kept on its existing shape (RFC §4 non-goal): a passwordless INITIAL
+ * human in the platform org plus `ORG_OWNER`. Tenant first admins never use this path (D1: new tenants
+ * never create `INITIAL` users).
+ */
+async function ensurePlatformHumanAdmin(
+  admin: AdminConfig,
+  orgId: string,
+  email: string,
+): Promise<{ userId: string }> {
+  const search = await call<{ result?: Array<{ id: string }> }>(
+    admin,
+    "POST",
+    "/management/v1/users/_search",
+    orgId,
+    {
+      queries: [{ emailQuery: { emailAddress: email, method: "TEXT_QUERY_METHOD_EQUALS" } }],
+      limit: 1,
+    },
+  );
+  let userId = search.result?.[0]?.id;
+  if (!userId) {
+    const created = await call<{ userId: string }>(
+      admin,
+      "POST",
+      "/management/v1/users/human",
+      orgId,
+      {
+        userName: email,
+        // `email` is a top-level field of AddHumanUserRequest; nesting it under `profile` is rejected with
+        // "value is required" — learned from the live run, not from the docs.
+        email: { email },
+        profile: { firstName: "Tenant", lastName: "Owner" },
+      },
+    );
+    userId = created.userId;
+  }
+  // AddOrgMember takes a single `userId` (not `userIds`) — the plural form is rejected with
+  // "UserId: value length must be between 1 and 200 runes" because the field never binds.
+  await call(admin, "POST", "/management/v1/orgs/me/members", orgId, {
+    userId,
+    roles: [ORG_OWNER_ROLE],
+  }).catch((cause) => {
+    if (!isAlreadyExists(cause)) throw cause;
+  });
+  return { userId };
+}
+
+/** Prose classification for the one lag the authorization API exposes no typed code for (see constant). */
+function isTransientRoleGrantError(cause: unknown): boolean {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  return /Project (?:role|grant) not found/i.test(message);
+}
+
 export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}): ProvisionerPort {
   const conflictRetries = options.orgConflictRetries ?? ORG_CONFLICT_RETRIES;
   const conflictRetryMs = options.orgConflictRetryMs ?? ORG_CONFLICT_RETRY_MS;
   const grantReadbackRetries = options.grantReadbackRetries ?? GRANT_READBACK_RETRIES;
   const grantReadbackRetryMs = options.grantReadbackRetryMs ?? GRANT_READBACK_RETRY_MS;
+  const userConflictRetries = options.userConflictRetries ?? USER_CONFLICT_RETRIES;
+  const userConflictRetryMs = options.userConflictRetryMs ?? USER_CONFLICT_RETRY_MS;
+  const roleGrantRetries = options.roleGrantRetries ?? ROLE_GRANT_RETRIES;
+  const roleGrantRetryMs = options.roleGrantRetryMs ?? ROLE_GRANT_RETRY_MS;
+  const newPassword = options.newPassword ?? (() => randomBytes(32).toString("base64url"));
   return {
     async ensureOrg(name) {
       const admin = config();
@@ -188,8 +446,9 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
 
     async ensureProjectGrant(orgId, roleKeys) {
       const admin = config();
-      // A grant may only name roles that exist on the project. The tenant project does not carry the eval role by
-      // default (live run: Errors.Project.Role.NotFound), so ensure them first — idempotently.
+      // A grant may only name roles that exist on the project. Ensure each role first — idempotently.
+      // (The tenant project used to carry only `eval_reader`; a staff role grant then failed with
+      // `Errors.Project.Role.NotFound` — live probe 2026-12-24.)
       for (const roleKey of roleKeys) {
         await call(admin, "POST", `/management/v1/projects/${admin.projectId}/roles`, null, {
           roleKey,
@@ -199,30 +458,55 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
           if (!isAlreadyExists(cause)) throw cause;
         });
       }
-      try {
-        await call(admin, "POST", `/management/v1/projects/${admin.projectId}/grants`, null, {
-          projectId: admin.projectId,
-          grantedOrgId: orgId,
-          roleKeys,
-        });
-      } catch (cause) {
-        // A grant is a fact, not a counter: re-running provisioning must reuse it rather than fail the tenant.
-        if (!isAlreadyExists(cause)) throw cause;
+      const grantsPath = `/management/v1/projects/${admin.projectId}/grants`;
+      const find = () => findTenantGrant(admin, orgId);
+
+      // A grant is a fact, not a counter: search first, then create only when absent and **union-update**
+      // when present. The old shape POSTed with `roleKeys` and ignored Already-Exists, so an existing
+      // narrow grant (`["eval_reader"]`) was never expanded and every staff role grant failed.
+      let grant = await find();
+      if (!grant) {
+        try {
+          await call(admin, "POST", grantsPath, null, {
+            projectId: admin.projectId,
+            grantedOrgId: orgId,
+            roleKeys,
+          });
+        } catch (cause) {
+          if (!isAlreadyExists(cause)) throw cause;
+          // Another writer (the queued identity run vs the invite thread) created the grant between the
+          // search and the create. Never POST a second grant: re-find it and expand it below.
+          grant = await find();
+        }
+      }
+      if (grant) {
+        const existing = grant.grantedRoleKeys ?? [];
+        const missing = roleKeys.filter((key) => !existing.includes(key));
+        if (missing.length === 0) {
+          // The search that found the grant already read every requested role back: nothing to write and
+          // the grant is visible for the role assignment that follows.
+          return;
+        }
+        if (!grant.grantId) {
+          throw new ContractError(`project grant for ${orgId}`, [
+            `existing grant for ${orgId} has no grantId; cannot expand roles: ${missing.join(", ")}`,
+          ]);
+        }
+        // ZITADEL replaces the whole role set on PUT, so the payload is the union of the existing roles
+        // and the requested ones — never drop an existing role (RFC §7.2).
+        const union = uniqueRoleKeys([...existing, ...roleKeys]);
+        await call(admin, "PUT", `${grantsPath}/${grant.grantId}`, null, { roleKeys: union });
       }
 
       // Read it back. A grant with no roles is a bridge with no lanes: the tenant org can see the project but none of
       // its users can ever hold a role. The read-back is **eventually consistent** (ZITADEL's grant search lags the
-      // create), so an immediate read after `POST /grants` can see the grant absent or without its roles even though
+      // create/update), so an immediate read after the write can see the grant absent or without its roles even though
       // the write committed — that was the real first-attempt `identity` failure ("active but carries no role"),
-      // retried successfully by the queue. Poll the read-back boundedly for the requested roles; the grant is already
-      // created (one POST above), this only waits for the index. A thrown read error is not a consistency lag and
-      // propagates immediately.
+      // retried successfully by the queue. Poll the read-back boundedly for the requested roles. A thrown read error
+      // is not a consistency lag and propagates immediately.
       const missingRoles = async (): Promise<string[]> => {
-        const grants = await call<{
-          result?: Array<{ grantedOrgId?: string; grantedRoleKeys?: string[] }>;
-        }>(admin, "POST", `/management/v1/projects/${admin.projectId}/grants/_search`, null, {});
-        const mine = grants.result?.find((grant) => grant.grantedOrgId === orgId);
-        const present = mine?.grantedRoleKeys ?? [];
+        const current = await find();
+        const present = current?.grantedRoleKeys ?? [];
         return roleKeys.filter((key) => !present.includes(key));
       };
 
@@ -239,8 +523,9 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
     },
 
     /**
-     * First human admin, invite-first: the account is created inside the tenant org (no password) and made
-     * ORG_OWNER, so the customer owns their own org instead of borrowing a role on our project. Idempotent by email.
+     * Platform operator invite path (RFC §4 non-goal): unchanged — a passwordless INITIAL human in the
+     * platform org, made ORG_OWNER, with `platform_operator` on the platform project. Kept separate from
+     * the tenant first-admin path so platform human invites keep their existing behaviour.
      */
     async ensurePlatformOperator({ orgId, email }) {
       const admin = config();
@@ -249,7 +534,7 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
         throw new ServiceUnavailableError(
           "ZITADEL_PLATFORM_PROJECT_ID is required to grant platform_operator",
         );
-      const { userId } = await this.ensureHumanAdmin({ orgId, email });
+      const { userId } = await ensurePlatformHumanAdmin(admin, orgId, email);
       await call(admin, "POST", `/management/v1/users/${userId}/grants`, orgId, {
         projectId,
         roleKeys: ["platform_operator"],
@@ -259,43 +544,88 @@ export function createZitadelProvisioner(options: ZitadelProvisionerOptions = {}
       return { userId };
     },
 
-    async ensureHumanAdmin({ orgId, email }) {
+    /**
+     * First-admin human (D1/D9, Option A): create the account **ACTIVE** inside the tenant org with a
+     * 32-byte random bootstrap password (generated in memory, passed once to ZITADEL, never stored/logged/
+     * mailed) and a verified email, or reuse an existing ACTIVE user. A legacy INITIAL user is a typed
+     * refusal naming INITIAL and the repair command — never a silent reuse, never delete/recreate in the
+     * request path.
+     */
+    async ensureActiveHumanAdmin({ orgId, email }) {
       const admin = config();
-      const search = await call<{ result?: Array<{ id: string }> }>(
-        admin,
-        "POST",
-        "/management/v1/users/_search",
-        orgId,
-        {
-          queries: [{ emailQuery: { emailAddress: email, method: "TEXT_QUERY_METHOD_EQUALS" } }],
-          limit: 1,
-        },
-      );
-      let userId = search.result?.[0]?.id;
-      if (!userId) {
-        const created = await call<{ userId: string }>(
-          admin,
-          "POST",
-          "/management/v1/users/human",
-          orgId,
-          {
-            userName: email,
-            // `email` is a top-level field of AddHumanUserRequest; nesting it under `profile` is rejected with
-            // "value is required" — learned from the live run, not from the docs.
-            email: { email },
-            profile: { firstName: "Tenant", lastName: "Owner" },
-          },
-        );
-        userId = created.userId;
-      }
-      // AddOrgMember takes a single `userId` (not `userIds`) — the plural form is rejected with
-      // "UserId: value length must be between 1 and 200 runes" because the field never binds.
-      await call(admin, "POST", "/management/v1/orgs/me/members", orgId, {
-        userId,
-        roles: ["ORG_OWNER"],
-      }).catch((cause) => {
+      const existing = await findOrgUserByEmail(admin, orgId, email);
+      if (existing) return { userId: requireActiveUser(existing, email) };
+
+      const password = newPassword();
+      try {
+        const created = await call<{ userId?: string }>(admin, "POST", "/v2/users/human", orgId, {
+          // Same ACTIVE payload `registerHumanUser` uses (live-probed 2026-12-24): v2 accepts the admin
+          // PAT with `x-zitadel-orgid`. `isVerified` is true because the set-password link proves the
+          // mailbox (RFC §9.4); `changeRequired: false` because the invitee sets the password through
+          // the reset code, not a forced-change login.
+          organization: { orgId },
+          username: email,
+          profile: { givenName: "Tenant", familyName: "Owner", displayName: "Tenant Owner" },
+          email: { email, isVerified: true },
+          password: { password, changeRequired: false },
+        });
+        if (!created.userId) {
+          throw new ServiceUnavailableError("ZITADEL did not return a user id");
+        }
+        return { userId: created.userId };
+      } catch (cause) {
         if (!isAlreadyExists(cause)) throw cause;
-      });
+        // Already-Exists on the create: either the search index lagged a prior/racing create in this org,
+        // or the email belongs to a user in another org — ZITADEL usernames are instance-wide (live probe:
+        // same email in a second org → 409 code 6 "User already exists"). Re-search THIS org; only a user
+        // in this org may be reused. Finding none is a typed cross-org conflict, never success.
+        for (let attempt = 0; attempt < userConflictRetries; attempt += 1) {
+          if (attempt > 0) await delay(userConflictRetryMs);
+          const again = await findOrgUserByEmail(admin, orgId, email);
+          if (again) return { userId: requireActiveUser(again, email) };
+        }
+        throw new ConflictError(
+          `cannot invite ${email}: email already exists in another organization (no user with that email exists in org ${orgId})`,
+          { reason: "EMAIL_IN_ANOTHER_ORGANIZATION", email, orgId },
+        );
+      }
+    },
+
+    /**
+     * First tenant admin (D1/D4/D9): ACTIVE human + `ORG_OWNER` org membership (unioned) + `FIRST_ADMIN_ROLE_KEYS`
+     * project roles (unioned with the user's existing project roles; never dropped). The caller must ensure
+     * the tenant project grant carries the catalog before this — the service does so first (D6).
+     */
+    async ensureFirstAdmin({ orgId, email }) {
+      const admin = config();
+      const { userId } = await this.ensureActiveHumanAdmin({ orgId, email });
+      await ensureOrgOwnerMember(admin, orgId, userId, userConflictRetries, userConflictRetryMs);
+
+      // Assign through the existing AuthorizationService writer (the same one Team invites and seeding use):
+      // ZITADEL's UpdateAuthorization/CreateAuthorization replace the whole role set, so the payload is the
+      // union of the user's current project roles and FIRST_ADMIN_ROLE_KEYS. Reusing the one writer keeps
+      // role semantics in a single place (no second grant path to drift).
+      const reconcileRoles = async (): Promise<void> => {
+        const rows = await listProjectAuthorizations(orgId, admin.projectId);
+        const row = rows.find((candidate) => candidate.user?.id === userId);
+        const current = uniqueRoleKeys((row?.roles ?? []).map((role) => role.key));
+        if (FIRST_ADMIN_ROLE_KEYS.every((key) => current.includes(key))) return;
+        const union = uniqueRoleKeys([...current, ...FIRST_ADMIN_ROLE_KEYS]);
+        await upsertUserProjectRoles(orgId, admin.projectId, userId, union);
+      };
+      let lastError: unknown;
+      for (let attempt = 0; attempt < roleGrantRetries; attempt += 1) {
+        try {
+          await reconcileRoles();
+          lastError = undefined;
+          break;
+        } catch (cause) {
+          lastError = cause;
+          if (!isTransientRoleGrantError(cause)) break;
+          if (attempt < roleGrantRetries - 1) await delay(roleGrantRetryMs);
+        }
+      }
+      if (lastError) throw lastError;
       return { userId };
     },
 
