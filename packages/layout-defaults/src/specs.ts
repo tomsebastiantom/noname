@@ -27,6 +27,7 @@ import {
   integrationsCommsInboxLabels,
   integrationsCommsLabels,
   integrationsOAuthLabels,
+  integrationsTabsLabels,
   integrationsWebhooksLabels,
   layoutAdminLabels,
   llmSettingsLabels,
@@ -251,21 +252,10 @@ export const adminIntegrationsSpec = adminPanelSpec(["integrationsTabs"], {
   integrationsTabs: {
     type: "IntegrationsTabs",
     props: panelProps(
-      {
-        tabsAriaLabel: "Integrations sections",
-        emailTabLabel: "Email & delivery",
-        emailTabDescription: "Transactional email provider, delivery log, and retries.",
-        inboxTabLabel: "In-app inbox",
-        inboxTabDescription:
-          "Preview of your signed-in user's inbox feed (same as Account → Notifications).",
-        webhooksTabLabel: "Webhooks",
-        webhooksTabDescription: "Outbound HTTPS subscriptions and delivery log.",
-        oauthTabLabel: "External OAuth",
-        oauthTabDescription: "Third-party connections via Nango (when enabled on server).",
-      },
-      "Integrations",
-      "Email and delivery, the signed-in user's inbox preview, outbound webhooks and external OAuth. AI providers, keys, models and limits live under AI.",
       {},
+      integrationsTabsLabels.title,
+      integrationsTabsLabels.description,
+      integrationsTabsLabels,
     ),
     children: ["emailTab", "inboxTab", "webhooksTab", "oauthTab"],
   },
