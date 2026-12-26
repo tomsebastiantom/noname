@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "noUncheckedIndexedAccess": true
+  },
+  "include": [
+    "./agent-client-helpers.mts",
+    "./agent-client-runtime.mts",
+    "./agent-client.mts",
+    "./agent-client.test.mts",
+    "./agent-client-runtime.test.mts"
+  ]
+}

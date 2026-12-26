@@ -59,6 +59,14 @@ Provisioned on the local ZITADEL (not production):
 `PUT /admin/v1/policies/security {"enableImpersonation":true}` → 200. The previous attempts used the wrong field
 names (`impersonation`, `impersonationAllowed`, `allowImpersonation`) and consequently reported “No changes”.
 
+**Bootstrap script (2026-12-26, D-048).** The manual client/policy provisioning above is now
+idempotent: `pnpm init:agent` finds or creates the confidential `noname-agent` OIDC app in
+`ZITADEL_PROJECT_ID` (basic client-secret auth, token-exchange grant only, JWT access tokens, access
++ ID role assertions), writes `ZITADEL_AGENT_CLIENT_ID` / `ZITADEL_AGENT_CLIENT_SECRET` to the
+untracked `.env` without printing the secret, and enables `enableImpersonation` idempotently. The
+runbook, secret handling, decisions and rollback are in
+[`ZITADEL-AGENT-CLIENT-BOOTSTRAP.md`](../2026-12-26/ZITADEL-AGENT-CLIENT-BOOTSTRAP.md).
+
 **Live exchange now succeeds** (with the actor service account, client auth, and `requested_token_type = jwt`):
 
 ```
