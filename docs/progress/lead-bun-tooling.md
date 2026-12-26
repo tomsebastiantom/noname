@@ -1,7 +1,7 @@
 # lead-bun-tooling — Bun 1.5 tooling trial (typecheck + test runner)
 
 **State:** review
-**Branch / SHA:** main @ 9227daedd7c944e40293c735f8530f2698a292d6 (+ working-tree trial changes)
+**Branch / SHA:** main @ eb7daa9477be657a6d99f17e707ae7e96f22bac6 (trial commit; base 9227daed)
 **Wave:** —
 **Owns:** `docs/2026-12-26/BUN-1.5-TOOLING-TRIAL.md`, `docs/progress/lead-bun-tooling.md`
 **Updated:** 2026-12-26T16:55:00-05:00
@@ -81,7 +81,7 @@
 
 ## Resume here
 
-> Branch from `9227daedd7c944e40293c735f8530f2698a292d6`. Read
+> Branch from `eb7daa9477be657a6d99f17e707ae7e96f22bac6`. Read
 > [BUN-1.5-TOOLING-TRIAL.md](../2026-12-26/BUN-1.5-TOOLING-TRIAL.md). Do not switch scripts/configs until both
 > `bun check` and `bun test` are green. Next action: make the two `toMatchObject` RegExp assertions portable and
 > investigate the three `replay.test.ts` fake-timer failures, then rerun the full Bun suite with
