@@ -70,7 +70,6 @@ export {
   PLATFORM_TENANT_LANGUAGES_HREF_TEMPLATE,
   PLATFORM_TENANT_LIST_PATH,
   platformAdminFallbackLabels,
-  platformLlmAdminLabels,
   platformOnboardingLabels,
   richTextEditorLabels,
   sessionReplayAdminLabels,

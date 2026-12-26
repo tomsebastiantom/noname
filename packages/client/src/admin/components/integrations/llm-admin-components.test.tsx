@@ -2137,7 +2137,7 @@ describe("platform LLM console", () => {
     await setSelectValue(providerFilter, "prov-plat-two");
     expect(card.querySelectorAll("tbody tr")).toHaveLength(5);
     dropped = true;
-    const disable = [...card.querySelectorAll("tbody tr button")].find(
+    const disable = [...card.querySelectorAll<HTMLButtonElement>("tbody tr button")].find(
       (candidate) => candidate.textContent?.trim() === "Disable",
     );
     await act(async () => {

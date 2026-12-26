@@ -2,11 +2,15 @@ import type { LlmModelDto } from "@noname/contracts";
 import { describe, expect, it } from "vitest";
 import {
   availableModelChoices,
+  credentialStatusText,
   fundingText,
   modelCatalogueView,
+  modelSourceText,
+  overrideStateText,
   providerKindText,
   providerScopeText,
   providerStatusText,
+  usageScopeText,
 } from "./llm-admin-model";
 
 const AT = "2026-12-26T10:00:00.000Z";
@@ -165,5 +169,38 @@ describe("LLM admin model helpers", () => {
     expect(providerScopeText({}, "org")).toBe("org");
     expect(providerStatusText({}, "disabled")).toBe("disabled");
     expect(fundingText({}, "platform")).toBe("platform");
+  });
+
+  it("keeps an unknown enum value as the raw value instead of borrowing another member's label", () => {
+    const flat = {
+      providerKindOpenaiCompatibleLabel: "Compatible OpenAI",
+      providerKindAnthropicLabel: "Anthropic",
+      providerScopePlatformLabel: "Plateforme",
+      providerScopeOrgLabel: "Organisation",
+      providerStatusActiveLabel: "Actif",
+      providerStatusDisabledLabel: "Désactivé",
+      fundingPlatformLabel: "Financé par la plateforme",
+      fundingTenantLabel: "Financé par l'organisation (BYOK)",
+      credentialStatusActiveLabel: "Active",
+      credentialStatusDisabledLabel: "Désactivée",
+      credentialStatusRevokedLabel: "Révoquée",
+      modelSourceFetchedLabel: "Récupéré",
+      modelSourceManualLabel: "Manuel",
+      overrideStateNoneLabel: "Aucun",
+      overrideStateActiveLabel: "Actif",
+      overrideStateDisabledLabel: "Désactivé",
+      overrideStateExpiredLabel: "Expiré",
+      overrideStateTrialExpiredLabel: "Essai expiré",
+      usageScopeOrgLabel: "Organisation",
+      usageScopeOwnLabel: "Moi uniquement",
+    };
+    expect(providerKindText(flat, "gemini")).toBe("gemini");
+    expect(providerScopeText(flat, "vertical")).toBe("vertical");
+    expect(providerStatusText(flat, "retired")).toBe("retired");
+    expect(fundingText(flat, "grant")).toBe("grant");
+    expect(credentialStatusText(flat, "paused")).toBe("paused");
+    expect(modelSourceText(flat, "imported")).toBe("imported");
+    expect(overrideStateText(flat, "future_state")).toBe("future_state");
+    expect(usageScopeText(flat, "team")).toBe("team");
   });
 });

@@ -175,6 +175,9 @@ describe("LLM admin specs", () => {
     ]) {
       delete tenantProps[scalar];
     }
+    // D-039's notice copy was added after the pre-flatten spec existed; the schema/component must
+    // keep that old spec parseable and fall back to noticeModelAdded.
+    delete tenantProps.noticeModelsImported;
     const oldTenantProps = {
       ...tenantProps,
       providerKindLabels: { openai_compatible: "OpenAI-compatible", anthropic: "Anthropic" },

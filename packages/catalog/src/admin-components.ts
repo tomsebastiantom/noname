@@ -412,7 +412,8 @@ export const adminComponentSchemas = {
       noticeCredentialEnabled: z.string(),
       noticeCredentialRevoked: z.string(),
       noticeModelAdded: z.string(),
-      noticeModelsImported: z.string(),
+      // Optional so pre-D-039 stored specs stay parseable; the component falls back to modelAdded.
+      noticeModelsImported: z.string().optional(),
       noticeModelAvailabilityUpdated: z.string(),
       noticePolicySaved: z.string(),
       noticeMemberPolicySaved: z.string(),

@@ -6,6 +6,7 @@ import type {
   LlmPlatformPolicyDto,
   LlmProviderDto,
 } from "@noname/contracts";
+import { LLM_FUNDING_SOURCES, LLM_PROVIDER_KINDS, LLM_PROVIDER_STATUSES } from "@noname/contracts";
 import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
@@ -213,7 +214,7 @@ function ProviderForm({
             value={kind}
             onChange={(event) => setKind(event.target.value)}
           >
-            {["openai_compatible", "anthropic"].map((value) => (
+            {LLM_PROVIDER_KINDS.map((value) => (
               <option key={value} value={value}>
                 {providerKindText(labels, value)}
               </option>
@@ -239,7 +240,7 @@ function ProviderForm({
               value={status}
               onChange={(event) => setStatus(event.target.value)}
             >
-              {["active", "disabled"].map((value) => (
+              {LLM_PROVIDER_STATUSES.map((value) => (
                 <option key={value} value={value}>
                   {providerStatusText(labels, value)}
                 </option>
@@ -1643,7 +1644,7 @@ function OrgOverrideForm({
             onChange={(event) => setFundingOverride(event.target.value)}
           >
             <option value="">{labels.noneLabel}</option>
-            {["platform", "tenant"].map((value) => (
+            {LLM_FUNDING_SOURCES.map((value) => (
               <option key={value} value={value}>
                 {fundingText(labels, value)}
               </option>

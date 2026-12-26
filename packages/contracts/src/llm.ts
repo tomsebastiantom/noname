@@ -967,7 +967,8 @@ export const llmPolicyScopeQuerySchema = z.object({
 export type LlmPolicyScopeQuery = z.infer<typeof llmPolicyScopeQuerySchema>;
 
 /** Usage scope: `own` is the acting user's rows only; `org` is the org-wide view. */
-export const llmUsageScopeSchema = z.enum(["org", "own"]);
+export const LLM_USAGE_SCOPES = ["org", "own"] as const;
+export const llmUsageScopeSchema = z.enum(LLM_USAGE_SCOPES);
 export type LlmUsageScope = z.infer<typeof llmUsageScopeSchema>;
 
 /**

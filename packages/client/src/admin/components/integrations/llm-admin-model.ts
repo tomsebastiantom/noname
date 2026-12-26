@@ -250,7 +250,7 @@ export function providerNameFor(
 
 /** Human label for a closed enum value; falls back to the raw key when an older flat label is absent. */
 export function enumLabel(label: string | undefined, value: string): string {
-  return label && label.trim() ? label : value;
+  return label?.trim() ? label : value;
 }
 
 /** The flattened enum-label prop set shared by both LLM consoles (all optional for old specs). */
@@ -278,43 +278,77 @@ export interface EnumLabelSet {
 }
 
 export function providerKindText(labels: EnumLabelSet, kind: string): string {
-  return kind === "anthropic"
-    ? enumLabel(labels.providerKindAnthropicLabel, kind)
-    : enumLabel(labels.providerKindOpenaiCompatibleLabel, kind);
+  switch (kind) {
+    case "openai_compatible":
+      return enumLabel(labels.providerKindOpenaiCompatibleLabel, kind);
+    case "anthropic":
+      return enumLabel(labels.providerKindAnthropicLabel, kind);
+    default:
+      return kind;
+  }
 }
 
 export function providerScopeText(labels: EnumLabelSet, scope: string): string {
-  return scope === "platform"
-    ? enumLabel(labels.providerScopePlatformLabel, scope)
-    : enumLabel(labels.providerScopeOrgLabel, scope);
+  switch (scope) {
+    case "platform":
+      return enumLabel(labels.providerScopePlatformLabel, scope);
+    case "org":
+      return enumLabel(labels.providerScopeOrgLabel, scope);
+    default:
+      return scope;
+  }
 }
 
 export function providerStatusText(labels: EnumLabelSet, status: string): string {
-  return status === "disabled"
-    ? enumLabel(labels.providerStatusDisabledLabel, status)
-    : enumLabel(labels.providerStatusActiveLabel, status);
+  switch (status) {
+    case "active":
+      return enumLabel(labels.providerStatusActiveLabel, status);
+    case "disabled":
+      return enumLabel(labels.providerStatusDisabledLabel, status);
+    default:
+      return status;
+  }
 }
 
 export function fundingText(labels: EnumLabelSet, funding: string): string {
-  return funding === "platform"
-    ? enumLabel(labels.fundingPlatformLabel, funding)
-    : enumLabel(labels.fundingTenantLabel, funding);
+  switch (funding) {
+    case "platform":
+      return enumLabel(labels.fundingPlatformLabel, funding);
+    case "tenant":
+      return enumLabel(labels.fundingTenantLabel, funding);
+    default:
+      return funding;
+  }
 }
 
 export function credentialStatusText(labels: EnumLabelSet, status: string): string {
-  if (status === "disabled") return enumLabel(labels.credentialStatusDisabledLabel, status);
-  if (status === "revoked") return enumLabel(labels.credentialStatusRevokedLabel, status);
-  return enumLabel(labels.credentialStatusActiveLabel, status);
+  switch (status) {
+    case "active":
+      return enumLabel(labels.credentialStatusActiveLabel, status);
+    case "disabled":
+      return enumLabel(labels.credentialStatusDisabledLabel, status);
+    case "revoked":
+      return enumLabel(labels.credentialStatusRevokedLabel, status);
+    default:
+      return status;
+  }
 }
 
 export function modelSourceText(labels: EnumLabelSet, source: string): string {
-  return source === "manual"
-    ? enumLabel(labels.modelSourceManualLabel, source)
-    : enumLabel(labels.modelSourceFetchedLabel, source);
+  switch (source) {
+    case "fetched":
+      return enumLabel(labels.modelSourceFetchedLabel, source);
+    case "manual":
+      return enumLabel(labels.modelSourceManualLabel, source);
+    default:
+      return source;
+  }
 }
 
 export function overrideStateText(labels: EnumLabelSet, state: string): string {
   switch (state) {
+    case "none":
+      return enumLabel(labels.overrideStateNoneLabel, state);
     case "active":
       return enumLabel(labels.overrideStateActiveLabel, state);
     case "disabled":
@@ -324,14 +358,19 @@ export function overrideStateText(labels: EnumLabelSet, state: string): string {
     case "trial_expired":
       return enumLabel(labels.overrideStateTrialExpiredLabel, state);
     default:
-      return enumLabel(labels.overrideStateNoneLabel, state);
+      return state;
   }
 }
 
 export function usageScopeText(labels: EnumLabelSet, scope: string): string {
-  return scope === "own"
-    ? enumLabel(labels.usageScopeOwnLabel, scope)
-    : enumLabel(labels.usageScopeOrgLabel, scope);
+  switch (scope) {
+    case "org":
+      return enumLabel(labels.usageScopeOrgLabel, scope);
+    case "own":
+      return enumLabel(labels.usageScopeOwnLabel, scope);
+    default:
+      return scope;
+  }
 }
 
 export const MODEL_TABLE_PAGE_SIZE = 25;

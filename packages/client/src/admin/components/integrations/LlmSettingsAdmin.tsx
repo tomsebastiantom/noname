@@ -6,6 +6,7 @@ import type {
   LlmOrgPolicyDto,
   LlmProviderDto,
 } from "@noname/contracts";
+import { LLM_PROVIDER_KINDS, LLM_PROVIDER_STATUSES, LLM_USAGE_SCOPES } from "@noname/contracts";
 import { useEffect, useState } from "react";
 import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
 import { sessionHasPermission } from "../../../auth/team-users";
@@ -122,7 +123,7 @@ function noticeText(labels: Labels, notice: LlmNotice | null | undefined): strin
     case "modelAdded":
       return labels.noticeModelAdded;
     case "modelsImported":
-      return labels.noticeModelsImported;
+      return labels.noticeModelsImported ?? labels.noticeModelAdded;
     case "modelAvailabilityUpdated":
       return labels.noticeModelAvailabilityUpdated;
     case "policySaved":
@@ -263,7 +264,7 @@ function ProviderForm({
             value={kind}
             onChange={(event) => setKind(event.target.value)}
           >
-            {["openai_compatible", "anthropic"].map((value) => (
+            {LLM_PROVIDER_KINDS.map((value) => (
               <option key={value} value={value}>
                 {providerKindText(labels, value)}
               </option>
@@ -289,7 +290,7 @@ function ProviderForm({
               value={status}
               onChange={(event) => setStatus(event.target.value)}
             >
-              {["active", "disabled"].map((value) => (
+              {LLM_PROVIDER_STATUSES.map((value) => (
                 <option key={value} value={value}>
                   {providerStatusText(labels, value)}
                 </option>
@@ -2116,7 +2117,7 @@ function UsageSection({
                 reload(event.target.value === "own" ? "own" : "org", credentialId)
               }
             >
-              {["org", "own"].map((value) => (
+              {LLM_USAGE_SCOPES.map((value) => (
                 <option key={value} value={value}>
                   {usageScopeText(labels, value)}
                 </option>

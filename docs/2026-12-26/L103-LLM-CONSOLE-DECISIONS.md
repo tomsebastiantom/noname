@@ -47,7 +47,7 @@ refresh/import). Our selected-preview flow is the narrow slice of that pattern t
 **Rollback.** Remove the route/client call and revert the client loop to manual adds; imported rows
 are ordinary `fetched` rows (refresh retires them), no schema migration is involved.
 
-## D-040 — flat enum copy + full fr-CA AI console
+## D-040 — flat enum copy + full tenant `admin_ai` fr-CA pack
 
 **Decision.** Flatten the eight nested value maps in `llmSettingsLabels` into 20 scalar string props
 (`providerKindOpenaiCompatibleLabel`, `providerScope*`, `providerStatus*`,
@@ -57,13 +57,21 @@ label set's six maps are flattened the same way, and the platform Models filter 
 schemas declare the enum labels as **optional strings** so a pre-flatten stored spec still parses
 with `validateCatalogElement` (unknown nested maps are stripped by Zod), and client reads go
 through `enumLabel`/`*Text` helpers in `llm-admin-model.ts` with a raw-enum fallback until the
-registry seed merges the missing string props.
+registry seed merges the missing string props. A known enum value maps only to **its own** member
+label; an unknown value returns the raw enum value (never another member's label). `noticeModelsImported`
+is optional in the catalog schema and falls back to `noticeModelAdded` for pre-D-039 specs.
 
 The shipped fr-CA pack gains a complete `admin_panel.admin_ai.llmSettings` block covering every
 translatable label (260 keys after flatten plus `noticeModelsImported`) and the new platform enum
 scalars. The pack test now requires `admin_ai` and asserts exact key parity with
 `llmSettingsLabels`, non-empty French values, no nested value maps, and all 20 scalar enum labels.
 Existing pack placeholder/UTF-8 audits remain green.
+
+**fr-CA scope and named residual.** D-040's full-pack closure is the tenant `admin_ai` panel
+(`admin_panel.admin_ai.llmSettings`). The platform console `admin_platform_llm` remains partial:
+50/245 base label keys translated, 195 missing (pre-existing; this lane added the 17 new flattened
+enum/filter keys). The remaining platform translation is a named residual for a later
+admin-language pack pass; this lane does not claim the whole AI console is translated.
 
 **Precedent.** L94's `IntegrationsTabs` flat-string props (language-pack vocabulary sees top-level
 string props only) and AccessAdmin's flat label precedent; OCR/Open WebUI style enum options are
@@ -139,7 +147,7 @@ change.
 | Gate | Result |
 |---|---|
 | `vitest run packages/server/src/domains/llm` | 24 files passed / 1 skipped (real-DB `postgres-apply.integration.test.ts`), 359 tests passed / 3 skipped |
-| `vitest run` client LLM files (`llm-admin-model.test.ts`, `llm-admin-components.test.tsx`, `core/actions/llm.test.ts`, `llm-admin-specs.test.ts`) | 4 files, 84 tests passed |
+| `vitest run` client LLM files (`llm-admin-model.test.ts`, `llm-admin-components.test.tsx`, `core/actions/llm.test.ts`, `llm-admin-specs.test.ts`) | 4 files, 85 tests passed |
 | contracts `llm.test.ts` | 10 passed |
 | catalog tests | 5 files, 18 passed |
 | layout-defaults tests | 4 files, 17 passed |

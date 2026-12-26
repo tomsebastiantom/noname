@@ -83,7 +83,6 @@ export type PageLabels = Pick<
 >;
 
 export const MODEL_PICKER_PAGE_SIZE = 20;
-export { MODEL_TABLE_PAGE_SIZE } from "./llm-admin-model";
 
 /** First / Previous / Page N of Y / Next / Last pager for model pickers and the Models table. */
 export function ModelPager({
