@@ -258,4 +258,36 @@ describe("LLM Postgres insertProviderSetup (L116)", () => {
       }),
     ).rejects.toMatchObject(unrelated);
   });
+
+  it("maps updateProvider 23505 on a provider-name unique index to LLM_PROVIDER_CONFLICT", async () => {
+    function fakeUpdateDb(error: unknown) {
+      const returning = vi.fn(async () => {
+        throw error;
+      });
+      const where = vi.fn(() => ({ returning }));
+      const set = vi.fn(() => ({ where }));
+      const update = vi.fn(() => ({ set }));
+      return { db: { update } as never, update, set, where, returning };
+    }
+
+    for (const constraint of [
+      "llm_providers_platform_name_unique",
+      "llm_providers_platform_name_ci_unique",
+      "llm_providers_org_name_ci_unique",
+    ]) {
+      const fake = fakeUpdateDb({ cause: { code: "23505", constraint } });
+      const storage = createPostgresLlmStorage(fake.db);
+      await expect(
+        storage.updateProvider("prov-new", { name: "PLATFORM OPENAI" }, now),
+        constraint,
+      ).rejects.toMatchObject({ code: "LLM_PROVIDER_CONFLICT", httpStatus: 409 });
+      expect(fake.update).toHaveBeenCalledTimes(1);
+    }
+
+    // A non-name unique violation is not mislabeled; the original error propagates unchanged.
+    const unrelated = { cause: { code: "23505", constraint: "llm_credentials_vault_path_unique" } };
+    const fake = fakeUpdateDb(unrelated);
+    const storage = createPostgresLlmStorage(fake.db);
+    await expect(storage.updateProvider("prov-new", { name: "x" }, now)).rejects.toBe(unrelated);
+  });
 });

@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Database } from "../../drizzle";
+import { throwProviderNameConflict } from "./adapters/provider-name-conflict";
 import { llmModels, llmProviders, platformPolicy } from "./schema";
 
 /**
@@ -58,19 +59,23 @@ export function createPostgresLlmSeedStore(db: Database, now: Date = new Date())
       return rows;
     },
     async insertProvider(input) {
-      await db.insert(llmProviders).values({
-        id: input.id,
-        scope: "platform",
-        orgId: null,
-        name: input.name,
-        kind: input.kind,
-        baseUrl: input.baseUrl,
-        status: "active",
-        capabilities: {},
-        createdBy: "seed:llm",
-        createdAt: now,
-        updatedAt: now,
-      });
+      try {
+        await db.insert(llmProviders).values({
+          id: input.id,
+          scope: "platform",
+          orgId: null,
+          name: input.name,
+          kind: input.kind,
+          baseUrl: input.baseUrl,
+          status: "active",
+          capabilities: {},
+          createdBy: "seed:llm",
+          createdAt: now,
+          updatedAt: now,
+        });
+      } catch (cause) {
+        throwProviderNameConflict(cause);
+      }
     },
     async listModels(providerId) {
       return db
