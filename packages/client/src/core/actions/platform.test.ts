@@ -303,15 +303,25 @@ describe("platform onboarding actions", () => {
     });
   });
 
-  it("runs the existing-tenant notification-template repair and stores its counts", async () => {
+  it("starts the durable notification-template repair, polls its progress and stores its counts", async () => {
     apiMocks.apiFetchDataParsed
+      .mockResolvedValueOnce({ runId: "run-1" })
       .mockResolvedValueOnce({
+        runId: "run-1",
+        state: "completed_with_failures",
+        actorId: "operator-1",
+        cursor: "tenant-3",
+        processed: 5,
         examined: 3,
-        skipped: 1,
         ensured: 2,
         failed: 1,
         noRecord: 1,
-        results: [],
+        skipped: 1,
+        lastError: null,
+        createdAt: "2026-12-26T12:00:00.000Z",
+        startedAt: "2026-12-26T12:00:01.000Z",
+        updatedAt: "2026-12-26T12:00:02.000Z",
+        finishedAt: "2026-12-26T12:00:02.000Z",
       })
       .mockResolvedValueOnce({ tenants: [] });
     const { writes, setState } = harness();
@@ -319,9 +329,12 @@ describe("platform onboarding actions", () => {
     await platformActions.repairPlatformNotificationTemplates({}, setState);
 
     expect(apiMocks.apiFetchDataParsed.mock.calls[0]?.[0]).toBe(
-      "/api/platform/tenants/notification-templates/repair",
+      "/api/platform/tenants/notification-templates/repair-runs",
     );
     expect(apiMocks.apiFetchDataParsed.mock.calls[0]?.[2]).toEqual({ method: "POST" });
+    expect(apiMocks.apiFetchDataParsed.mock.calls[1]?.[0]).toBe(
+      "/api/platform/tenants/notification-templates/repair-runs/run-1",
+    );
     expect(writes.get(ADMIN_STATE.platform.notice)).toEqual({
       kind: "notificationTemplatesRepaired",
       examined: 3,

@@ -232,6 +232,13 @@
       "when": 1798297892679,
       "tag": "0032_content_scope_keyset_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798304350924,
+      "tag": "0035_notification_template_repair_runs",
+      "breakpoints": true
     }
   ]
 }

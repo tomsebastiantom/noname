@@ -171,13 +171,16 @@ export type NotificationTemplateRepairTenant = {
 };
 
 /** Only active tenant rows are repaired; platform, suspended, offboarding and deleted rows are skipped. */
+export function isNotificationTemplateRepairCandidate(
+  tenant: NotificationTemplateRepairTenant,
+): boolean {
+  return (tenant.status === undefined || tenant.status === "active") && tenant.isPlatform !== true;
+}
+
 export function repairTenantCandidates<T extends NotificationTemplateRepairTenant>(
   tenants: readonly T[],
 ): T[] {
-  return tenants.filter(
-    (tenant) =>
-      (tenant.status === undefined || tenant.status === "active") && tenant.isPlatform !== true,
-  );
+  return tenants.filter(isNotificationTemplateRepairCandidate);
 }
 
 export type NotificationTemplateRepairResult = {
@@ -208,6 +211,79 @@ export type NotificationTemplateRepairDeps = {
   now?: () => string;
 };
 
+/**
+ * The per-tenant unit shared by the synchronous route and the durable batched worker: ensure one
+ * tenant, record the `notification_templates` step on its provisioning record when one exists, and
+ * return its result. All failures are captured in the result so one tenant never stops a batch.
+ */
+export type NotificationTemplateTenantRepairOutcome = {
+  result: NotificationTemplateRepairResult;
+  /** True when the store confirmed the tenant has no provisioning record (not when the read threw). */
+  noRecord: boolean;
+};
+
+export async function repairNotificationTemplateTenant(
+  tenant: NotificationTemplateRepairTenant,
+  deps: Pick<NotificationTemplateRepairDeps, "ensure" | "store" | "now">,
+): Promise<NotificationTemplateTenantRepairOutcome> {
+  const at = (deps.now ?? (() => new Date().toISOString()))();
+  let recordPresent = false;
+  let noRecord = false;
+  try {
+    const record = await deps.store.get(tenant.orgId);
+    recordPresent = record !== null;
+    noRecord = !recordPresent;
+
+    const report = await deps.ensure(tenant.orgId);
+    const problem = repairProblem(report);
+    if (recordPresent) {
+      await deps.store.mergeStep(tenant.orgId, "notification_templates", {
+        status: problem ? "failed" : "done",
+        at,
+        ...(problem ? { error: problem } : {}),
+        detail: report,
+      });
+    }
+    return {
+      result: {
+        orgId: tenant.orgId,
+        slug: tenant.slug,
+        ok: problem === undefined,
+        report,
+        ...(problem ? { error: problem } : {}),
+        stepRecorded: recordPresent,
+      },
+      noRecord,
+    };
+  } catch (cause) {
+    const error = errorMessage(cause);
+    let stepRecorded = false;
+    if (recordPresent) {
+      try {
+        await deps.store.mergeStep(tenant.orgId, "notification_templates", {
+          status: "failed",
+          at,
+          error,
+        });
+        stepRecorded = true;
+      } catch (recordCause) {
+        noteSwallowed("provisioning.notification-templates-record", recordCause);
+        // The repair result already carries the failure; a record-write failure cannot erase it.
+      }
+    }
+    return {
+      result: {
+        orgId: tenant.orgId,
+        slug: tenant.slug,
+        ok: false,
+        error,
+        stepRecorded,
+      },
+      noRecord,
+    };
+  }
+}
+
 function repairProblem(report: NotificationTemplateDefaultsReport): string | undefined {
   if (report.missing.length === 0 && report.conflicts.length === 0) return undefined;
   return `notification templates incomplete: missing=[${report.missing.join(", ")}] conflicts=[${report.conflicts.join(", ")}]`;
@@ -226,7 +302,6 @@ function errorMessage(cause: unknown): string {
 export async function repairNotificationTemplates(
   deps: NotificationTemplateRepairDeps,
 ): Promise<NotificationTemplateRepairSummary> {
-  const now = deps.now ?? (() => new Date().toISOString());
   const results: NotificationTemplateRepairResult[] = [];
   const candidates = repairTenantCandidates(deps.tenants);
   const skipped = deps.tenants.length - candidates.length;
@@ -235,52 +310,11 @@ export async function repairNotificationTemplates(
   let noRecord = 0;
 
   for (const tenant of candidates) {
-    const at = now();
-    let recordPresent = false;
-    try {
-      const record = await deps.store.get(tenant.orgId);
-      recordPresent = record !== null;
-      if (!recordPresent) noRecord += 1;
-
-      const report = await deps.ensure(tenant.orgId);
-      const problem = repairProblem(report);
-      if (recordPresent) {
-        await deps.store.mergeStep(tenant.orgId, "notification_templates", {
-          status: problem ? "failed" : "done",
-          at,
-          ...(problem ? { error: problem } : {}),
-          detail: report,
-        });
-      }
-      results.push({
-        orgId: tenant.orgId,
-        slug: tenant.slug,
-        ok: problem === undefined,
-        report,
-        ...(problem ? { error: problem } : {}),
-        stepRecorded: recordPresent,
-      });
-      if (problem) failed += 1;
-      else ensured += 1;
-    } catch (cause) {
-      const error = errorMessage(cause);
-      let stepRecorded = false;
-      if (recordPresent) {
-        try {
-          await deps.store.mergeStep(tenant.orgId, "notification_templates", {
-            status: "failed",
-            at,
-            error,
-          });
-          stepRecorded = true;
-        } catch (cause) {
-          noteSwallowed("provisioning.notification-templates-record", cause);
-          // The repair result already carries the failure; a record-write failure cannot erase it.
-        }
-      }
-      results.push({ orgId: tenant.orgId, slug: tenant.slug, ok: false, error, stepRecorded });
-      failed += 1;
-    }
+    const outcome = await repairNotificationTemplateTenant(tenant, deps);
+    results.push(outcome.result);
+    if (outcome.noRecord) noRecord += 1;
+    if (outcome.result.ok) ensured += 1;
+    else failed += 1;
   }
 
   return { examined: candidates.length, skipped, ensured, failed, noRecord, results };

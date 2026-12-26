@@ -1,6 +1,7 @@
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import type { SetPasswordLinkIssuer } from "../../auth/set-password-link";
 import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./http/api";
+import type { NotificationTemplateRepairRunStatus } from "./notification-template-repair";
 import {
   type NotificationTemplateRepairSummary,
   type NotificationTemplatesEnsurerPort,
@@ -15,6 +16,10 @@ import {
   type SiteLocaleInitializerPort,
 } from "./service";
 
+export type {
+  NotificationTemplateRepairRunStatus,
+  NotificationTemplateRepairRunStore,
+} from "./notification-template-repair";
 export type {
   NotificationTemplateDefaultsReport,
   NotificationTemplateRepairResult,
@@ -65,6 +70,14 @@ export function createTenantProvisioningDomain(deps: {
   }) => Promise<void>;
   /** Queue handoff for a provisioning run; omit only in tests. */
   enqueue?: (orgId: string) => Promise<void>;
+  /** Durable notification-template repair run start (composition wires the store + queue). */
+  startNotificationTemplateRepair?: (input: {
+    actorId: string;
+  }) => Promise<{ runId: string; created: boolean }>;
+  /** Durable notification-template repair progress read. */
+  getNotificationTemplateRepairRun?: (
+    runId: string,
+  ) => Promise<NotificationTemplateRepairRunStatus | null>;
   recordCredential?: (input: {
     orgId: string;
     accountId: string;
@@ -93,6 +106,12 @@ export function createTenantProvisioningDomain(deps: {
       ...(deps.audit ? { audit: deps.audit } : {}),
       ...(deps.inviteMailer ? { inviteMailer: deps.inviteMailer } : {}),
       ...(deps.resolveCurrentSlug ? { resolveCurrentSlug: deps.resolveCurrentSlug } : {}),
+      ...(deps.startNotificationTemplateRepair
+        ? { startNotificationTemplateRepair: deps.startNotificationTemplateRepair }
+        : {}),
+      ...(deps.getNotificationTemplateRepairRun
+        ? { getNotificationTemplateRepairRun: deps.getNotificationTemplateRepairRun }
+        : {}),
       repairNotificationTemplates: async (): Promise<NotificationTemplateRepairSummary> => {
         if (!deps.ensureNotificationTemplates) {
           throw new ServiceUnavailableError(

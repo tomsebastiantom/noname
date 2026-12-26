@@ -1,5 +1,6 @@
 import {
-  notificationTemplateRepairSummarySchema,
+  notificationTemplateRepairRunStartSchema,
+  notificationTemplateRepairRunStatusSchema,
   type PlatformInviteResult,
   type ProvisioningRecordDto,
   platformHistorySchema,
@@ -16,6 +17,7 @@ import {
 import { apiFetchDataParsed, apiFetchVoid } from "../../lib/api";
 import { ADMIN_STATE } from "../admin-state";
 import { actionError } from "./action-error";
+import { runNotificationTemplateRepair } from "./notification-template-repair";
 import type { CatalogActionHandler } from "./types";
 
 /**
@@ -77,6 +79,14 @@ export type PlatformNotice =
   | { kind: "backfill"; examined: number; created: number }
   | {
       kind: "notificationTemplatesRepaired";
+      examined: number;
+      skipped: number;
+      ensured: number;
+      failed: number;
+      noRecord: number;
+    }
+  | {
+      kind: "notificationTemplatesProgress";
       examined: number;
       skipped: number;
       ensured: number;
@@ -305,18 +315,42 @@ export const platformActions = {
 
   repairPlatformNotificationTemplates: (async (_params, setState) => {
     try {
-      const result = await apiFetchDataParsed(
-        platformRouteTable.repairNotificationTemplates.path,
-        notificationTemplateRepairSummarySchema,
-        { method: "POST" },
-      );
+      const result = await runNotificationTemplateRepair({
+        start: () =>
+          apiFetchDataParsed(
+            platformRouteTable.startNotificationTemplateRepairRun.path,
+            notificationTemplateRepairRunStartSchema,
+            { method: "POST" },
+          ),
+        read: (runId) =>
+          apiFetchDataParsed(
+            platformPath(platformRouteTable.getNotificationTemplateRepairRun, { runId }),
+            notificationTemplateRepairRunStatusSchema,
+          ),
+        onProgress: (status) => {
+          setState(STATE.notice, {
+            kind: "notificationTemplatesProgress",
+            examined: status.examined,
+            skipped: status.skipped,
+            ensured: status.ensured,
+            failed: status.failed,
+            noRecord: status.noRecord,
+          } satisfies PlatformNotice);
+        },
+      });
+      if (!result.status) {
+        throw new Error("The notification-template repair run could not be read");
+      }
+      if (result.status.state === "failed") {
+        throw new Error(result.status.lastError ?? "The notification-template repair failed");
+      }
       setState(STATE.notice, {
         kind: "notificationTemplatesRepaired",
-        examined: result.examined,
-        skipped: result.skipped,
-        ensured: result.ensured,
-        failed: result.failed,
-        noRecord: result.noRecord,
+        examined: result.status.examined,
+        skipped: result.status.skipped,
+        ensured: result.status.ensured,
+        failed: result.status.failed,
+        noRecord: result.status.noRecord,
       } satisfies PlatformNotice);
       await loadRows(setState);
     } catch (cause) {

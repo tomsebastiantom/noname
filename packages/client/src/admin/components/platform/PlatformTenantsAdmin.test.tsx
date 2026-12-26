@@ -162,6 +162,23 @@ describe("PlatformTenantsAdmin", () => {
     );
   });
 
+  it("renders the durable repair's progress counts with the same notice copy", async () => {
+    seedRows();
+    store.set(ADMIN_STATE.platform.notice, {
+      kind: "notificationTemplatesProgress",
+      examined: 25,
+      skipped: 1,
+      ensured: 24,
+      failed: 0,
+      noRecord: 0,
+    });
+    await renderAdmin(LEGACY_LABELS);
+
+    expect(container.textContent).toContain(
+      "Notification templates: examined 25, skipped 1, ensured 24, failed 0, no record 0.",
+    );
+  });
+
   it("replaces the inline create form with a link to onboarding and keeps release/backfill/refresh", async () => {
     seedRows();
     await renderAdmin();

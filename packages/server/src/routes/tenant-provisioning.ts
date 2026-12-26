@@ -15,15 +15,26 @@ import {
 import { createTenantProvisioningStore } from "../domains/tenant-registry/provisioning/adapters/postgres";
 import { createZitadelProvisioner } from "../domains/tenant-registry/provisioning/adapters/zitadel";
 import {
+  type NotificationTemplateRepairProcessDeps,
+  notificationTemplateRepairRunStatus,
+  runNotificationTemplateRepairJob,
+  startNotificationTemplateRepairRun,
+} from "../domains/tenant-registry/provisioning/notification-template-repair";
+import {
   createNotificationTemplatesEnsurer,
   NOTIFICATION_TEMPLATES_LOCK_NAMESPACE,
   type NotificationTemplatesEnsurerPort,
 } from "../domains/tenant-registry/provisioning/notification-templates";
 import type { ProvisioningInviteMailer } from "../domains/tenant-registry/provisioning/ports";
+import {
+  enqueueNotificationTemplateRepair,
+  startNotificationTemplateRepairWorker,
+} from "../domains/tenant-registry/provisioning/repair-queue";
 import type { Database } from "../drizzle";
 import type { SiteLocaleSettingsService } from "../kernel/documents/ports";
 import { NotFoundError } from "../kernel/errors/domain-error";
 import type { CursorCodec } from "../kernel/http/pagination";
+import { createNotificationTemplateRepairRunStoreForDb } from "./tenant-provisioning-repair";
 
 type ProvisioningDeps = Parameters<typeof createTenantProvisioningDomain>[0];
 
@@ -94,15 +105,72 @@ export function createTenantProvisioning(options: {
   setPasswordLinks: SetPasswordLinks;
   /** Current site slug at invite time (settings), so a renamed tenant's invite mail uses the live host. */
   currentSlug?: (orgId: string) => Promise<string | null>;
-}): ReturnType<typeof createTenantProvisioningDomain> {
+}): ReturnType<typeof createTenantProvisioningDomain> & {
+  startNotificationTemplateRepairWorker: () => ReturnType<
+    typeof startNotificationTemplateRepairWorker
+  >;
+} {
   const inviteMailer: ProvisioningInviteMailer = {
     // The branded set-password email from the platform org; the shared link issuer minted the URL.
     sendFirstAdminSetPassword: (input) =>
       options.setPasswordLinks.mail.send({ flow: "first_admin_invite", ...input }),
   };
 
-  return createTenantProvisioningDomain({
-    store: createTenantProvisioningStore(options.db),
+  const provisioningStore = createTenantProvisioningStore(options.db);
+  const repairRunStore = createNotificationTemplateRepairRunStoreForDb(options.db);
+  const audit = async (input: {
+    action: string;
+    actorId: string;
+    subjectId?: string;
+    metadata?: Record<string, unknown>;
+  }) => {
+    const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
+    if (!platformOrgId) return;
+    await options.evidence.audit({
+      orgId: platformOrgId,
+      action: input.action,
+      actorType: "service",
+      actorId: input.actorId,
+      subjectType: "platform.tenant_directory",
+      subjectId: input.subjectId ?? "backfill",
+      ...(input.metadata ? { metadata: input.metadata } : {}),
+    });
+  };
+  const directory = {
+    list: async (filter?: { limit?: number; offset?: number; afterSlug?: string }) =>
+      (await options.directoryStore.list({ excludePlatform: false, ...filter })).map((entry) => ({
+        orgId: entry.orgId,
+        slug: entry.slug,
+        status: entry.status,
+        isPlatform: entry.isPlatform,
+      })),
+    setStatus: async (orgId: string, status: "offboarding") => {
+      const entry = await options.directoryStore.get(orgId);
+      if (!entry) throw new NotFoundError("Tenant directory", orgId);
+      await options.directoryStore.upsert({ orgId, slug: entry.slug, status });
+    },
+    upsert: async (input: {
+      orgId: string;
+      slug: string;
+      provisioningState: "in_progress" | "ready";
+    }) => {
+      await options.directoryStore.upsert({
+        orgId: input.orgId,
+        slug: input.slug,
+        provisioningState: input.provisioningState,
+      });
+    },
+  };
+  const repairDeps: NotificationTemplateRepairProcessDeps = {
+    store: repairRunStore,
+    directory,
+    ensure: options.ensureNotificationTemplates,
+    provisioningStore,
+    audit,
+  };
+
+  const domain = createTenantProvisioningDomain({
+    store: provisioningStore,
     // The queue owns the run; the request only records intent and returns 202.
     enqueue: options.enqueue,
     provisioner: createZitadelProvisioner(),
@@ -113,18 +181,19 @@ export function createTenantProvisioning(options: {
     setPasswordLink: options.setPasswordLinks.issuer,
     inviteMailer,
     ...(options.currentSlug ? { resolveCurrentSlug: options.currentSlug } : {}),
-    audit: async (input) => {
-      const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
-      if (!platformOrgId) return;
-      await options.evidence.audit({
-        orgId: platformOrgId,
-        action: input.action,
-        actorType: "service",
-        actorId: input.actorId,
-        subjectType: "platform.tenant_directory",
-        subjectId: input.subjectId ?? "backfill",
-        ...(input.metadata ? { metadata: input.metadata } : {}),
-      });
+    audit,
+    startNotificationTemplateRepair: (input) =>
+      startNotificationTemplateRepairRun(
+        {
+          store: repairRunStore,
+          enqueue: enqueueNotificationTemplateRepair,
+          now: () => new Date(),
+        },
+        input,
+      ),
+    getNotificationTemplateRepairRun: async (runId) => {
+      const run = await repairRunStore.get(runId);
+      return run ? notificationTemplateRepairRunStatus(run) : null;
     },
     recordCredential: async (input) => {
       // Offboarding records a revocation; everything else records the creation and the grant that follows it.
@@ -144,26 +213,22 @@ export function createTenantProvisioning(options: {
         });
       }
     },
-    directory: {
-      list: async (filter) =>
-        (await options.directoryStore.list({ excludePlatform: false, ...filter })).map((entry) => ({
-          orgId: entry.orgId,
-          slug: entry.slug,
-          status: entry.status,
-          isPlatform: entry.isPlatform,
-        })),
-      setStatus: async (orgId, status) => {
-        const entry = await options.directoryStore.get(orgId);
-        if (!entry) throw new NotFoundError("Tenant directory", orgId);
-        await options.directoryStore.upsert({ orgId, slug: entry.slug, status });
-      },
-      upsert: async (input) => {
-        await options.directoryStore.upsert({
-          orgId: input.orgId,
-          slug: input.slug,
-          provisioningState: input.provisioningState,
-        });
-      },
-    },
+    directory,
   });
+
+  return {
+    ...domain,
+    startNotificationTemplateRepairWorker: () =>
+      startNotificationTemplateRepairWorker({
+        processRun: (context) =>
+          runNotificationTemplateRepairJob(repairDeps, {
+            runId: context.runId,
+            isFinalAttempt: context.isFinalAttempt,
+            onProgress: context.updateProgress,
+          }),
+        markFailed: async ({ runId, error }) => {
+          await repairRunStore.fail({ runId, error, at: new Date() });
+        },
+      }),
+  };
 }

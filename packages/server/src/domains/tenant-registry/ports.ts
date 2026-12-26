@@ -1,6 +1,5 @@
 import type { SiteLocaleSettingsService } from "../../kernel/documents/ports";
 import type { TenantStatus } from "./schema";
-
 export type TenantDirectoryEntry = {
   orgId: string;
   slug: string;
@@ -21,8 +20,8 @@ export type TenantListFilter = {
   excludePlatform?: boolean;
   limit?: number;
   offset?: number;
+  afterSlug?: string; // keyset continuation over the unique slug order
 };
-
 export type UpsertTenantInput = {
   orgId: string;
   slug: string;
