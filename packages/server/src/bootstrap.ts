@@ -424,7 +424,7 @@ export async function createApp(): Promise<Hono> {
     evidence: evidence.service,
   });
   const capabilities = createCapabilityRegistry(capabilityEntries(commerce.capabilities));
-  const llmComposition = createLlmComposition({ db });
+  const llmComposition = createLlmComposition({ db, audit: evidence.service.audit });
   const handlerRunTree = createCapabilityHandlerRunTree({
     db,
     registry: capabilities,

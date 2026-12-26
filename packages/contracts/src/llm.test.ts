@@ -55,6 +55,10 @@ describe("LLM HTTP contracts", () => {
       method: "POST",
       path: "/api/integrations/:orgId/llm/credentials/:credentialId/models:refresh",
     });
+    expect(llmOrgRouteTable.refreshCredentialModelsStatus).toMatchObject({
+      method: "GET",
+      path: "/api/integrations/:orgId/llm/credentials/:credentialId/models:refresh",
+    });
     expect(llmOrgRouteTable.previewProviderModels).toMatchObject({
       method: "POST",
       path: "/api/integrations/:orgId/llm/providers/:providerId/models:preview",

@@ -10,7 +10,7 @@ import type {
   LlmModelCreateInput,
   LlmModelDto,
   LlmModelRef,
-  LlmModelRefreshResult,
+  LlmModelRefreshAttempt,
   LlmOrgMemberPolicyDto,
   LlmOrgMemberPolicyInput,
   LlmOrgPolicyDto,
@@ -76,8 +76,14 @@ import type {
   OrgPolicyWrite,
   PlatformOrgPolicyWrite,
   PlatformPolicyWrite,
+  ProviderCredentialVerification,
 } from "./ports";
 import { normalizeProviderBaseUrl } from "./provider-url";
+import {
+  resolveProviderVerificationProfile,
+  validateProviderCapabilities,
+} from "./provider-verification";
+import type { LlmModelRefreshApplyResult, LlmModelRefreshQueuePort } from "./refresh-attempt";
 import {
   type LlmAttemptAdmissionInput,
   type LlmRunSelection,
@@ -129,6 +135,8 @@ export interface LlmServiceDeps {
   vault: LlmVaultPort;
   /** Provider endpoint port (list-models / test); the concrete transport client is an adapter. */
   endpoint: LlmProviderEndpointPort;
+  /** Durable refresh queue (worker-backed); absent means refresh cannot be requested. */
+  refreshQueue?: LlmModelRefreshQueuePort;
   /** Wired by `createLlmDomain`; the service delegates default/eligibility/selection here. */
   selection?: LlmSelectionService;
   /** Defaults to the Vault path prefix (`noname`); tests may pass a different prefix. */
@@ -164,6 +172,7 @@ function assertScopeOrg(ref: ScopeRef): void {
 
 export function createLlmService(deps: LlmServiceDeps) {
   const { storage, vault, endpoint } = deps;
+  const refreshQueue = deps.refreshQueue;
   const now = deps.now ?? (() => new Date());
   const randomId = deps.randomId ?? (() => crypto.randomUUID());
   const pathPrefix = deps.vaultPathPrefix ?? DEFAULT_VAULT_PATH_PREFIX;
@@ -448,7 +457,7 @@ export function createLlmService(deps: LlmServiceDeps) {
       kind: input.body.kind,
       baseUrl,
       status: "active",
-      capabilities: input.body.capabilities ?? {},
+      capabilities: validateProviderCapabilities(input.body.capabilities ?? {}),
       createdBy: input.actorId,
       createdAt: at,
       updatedAt: at,
@@ -500,7 +509,9 @@ export function createLlmService(deps: LlmServiceDeps) {
         ...(input.body.kind !== undefined ? { kind } : {}),
         ...(input.body.baseUrl !== undefined || input.body.kind !== undefined ? { baseUrl } : {}),
         ...(input.body.status !== undefined ? { status: input.body.status } : {}),
-        ...(input.body.capabilities !== undefined ? { capabilities: input.body.capabilities } : {}),
+        ...(input.body.capabilities !== undefined
+          ? { capabilities: validateProviderCapabilities(input.body.capabilities) }
+          : {}),
       },
       now(),
     );
@@ -584,6 +595,8 @@ export function createLlmService(deps: LlmServiceDeps) {
     orgId: string | null;
     body: LlmCredentialCreateInput;
     actorId: string | null;
+    /** Internal seam: the HTTP layer audits the verification outcome beside the created row. */
+    onVerification?: (verification: ProviderCredentialVerification) => void;
   }): Promise<LlmCredentialDto> {
     const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
     assertScopeOrg(ref);
@@ -624,6 +637,9 @@ export function createLlmService(deps: LlmServiceDeps) {
     const allowlist = input.body.modelAllowlist ?? null;
     const defaultModel = input.body.defaultModel ?? null;
     validateCredentialModelPolicy(catalog, provider.id, allowlist, defaultModel);
+    const apiKey = input.body.apiKey.trim();
+    const verification = await assertCredentialVerifiable(provider, apiKey);
+    input.onVerification?.(verification);
 
     const at = now();
     const id = randomId();
@@ -633,7 +649,7 @@ export function createLlmService(deps: LlmServiceDeps) {
       orgId: input.orgId,
       credentialId: id,
     });
-    await vault.put(vaultPath, { apiKey: input.body.apiKey.trim() });
+    await vault.put(vaultPath, { apiKey });
     const record: LlmCredentialRecord = {
       id,
       providerId: provider.id,
@@ -650,7 +666,7 @@ export function createLlmService(deps: LlmServiceDeps) {
       defaultModel,
       limits: normalizeLimitsInput(input.body.limits),
       governance: {},
-      last4: last4Of(input.body.apiKey),
+      last4: last4Of(apiKey),
       createdBy: input.actorId,
       updatedBy: input.actorId,
       createdAt: at,
@@ -757,6 +773,8 @@ export function createLlmService(deps: LlmServiceDeps) {
     credentialId: string;
     body: LlmCredentialRotateInput;
     actorId: string | null;
+    /** Internal seam: the HTTP layer audits the verification outcome beside the rotation. */
+    onVerification?: (verification: ProviderCredentialVerification) => void;
   }): Promise<LlmCredentialDto> {
     const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
     const catalog = await loadCatalog(ref);
@@ -767,6 +785,14 @@ export function createLlmService(deps: LlmServiceDeps) {
       });
     }
     const apiKey = input.body.apiKey.trim();
+    const provider = catalog.providers.get(record.providerId);
+    if (!provider) {
+      throw llmError("LLM_PROVIDER_NOT_FOUND", "The credential's provider was not found", {
+        providerId: record.providerId,
+      });
+    }
+    const verification = await assertCredentialVerifiable(provider, apiKey);
+    input.onVerification?.(verification);
     // Write a new version at the immutable path; the DB row changes only after Vault accepted it.
     await vault.put(record.vaultPath, { apiKey });
     const updated = await storage.updateCredential(
@@ -833,6 +859,39 @@ export function createLlmService(deps: LlmServiceDeps) {
     return secret.apiKey.trim();
   }
 
+  function endpointInputFor(
+    provider: LlmProviderRecord,
+    apiKey: string,
+  ): {
+    providerId: string;
+    providerScope: LlmProviderRecord["scope"];
+    kind: LlmProviderKind;
+    baseUrl: string | null;
+    apiKey: string;
+    verification: ReturnType<typeof resolveProviderVerificationProfile>;
+  } {
+    return {
+      providerId: provider.id,
+      providerScope: provider.scope,
+      kind: provider.kind,
+      baseUrl: provider.baseUrl,
+      apiKey,
+      verification: resolveProviderVerificationProfile(provider),
+    };
+  }
+
+  /**
+   * D-043: a key being stored/rotated gets the same verification profile as a test. A provider
+   * with an authenticated check is validated before the secret is written; a provider with no
+   * authenticated check is stored honestly unverified without a network call.
+   */
+  async function assertCredentialVerifiable(
+    provider: LlmProviderRecord,
+    apiKey: string,
+  ): Promise<ProviderCredentialVerification> {
+    return endpoint.verifyCredential(endpointInputFor(provider, apiKey));
+  }
+
   async function testCredential(input: {
     scope: LlmScope;
     orgId: string | null;
@@ -857,15 +916,11 @@ export function createLlmService(deps: LlmServiceDeps) {
       if (stateError) throw stateError;
       apiKey = await readStoredSecret(record);
     }
-    const listing = await endpoint.listModels({
-      providerId: provider.id,
-      providerScope: provider.scope,
-      kind: provider.kind,
-      baseUrl: provider.baseUrl,
-      apiKey,
-    });
+    const listing = await endpoint.listModels(endpointInputFor(provider, apiKey));
     return {
       ok: true,
+      credentialVerified: listing.credentialVerified,
+      verificationMethod: listing.verificationMethod,
       providerId: provider.id,
       providerKind: provider.kind,
       baseUrl: provider.baseUrl,
@@ -891,15 +946,11 @@ export function createLlmService(deps: LlmServiceDeps) {
     const ref: ScopeRef = { scope: "org", orgId: input.orgId };
     const catalog = await loadCatalog(ref);
     const provider = requireProviderVisible(catalog, input.providerId, ref);
-    const listing = await endpoint.listModels({
-      providerId: provider.id,
-      providerScope: provider.scope,
-      kind: provider.kind,
-      baseUrl: provider.baseUrl,
-      apiKey: input.body.apiKey.trim(),
-    });
+    const listing = await endpoint.listModels(endpointInputFor(provider, input.body.apiKey.trim()));
     return {
       ok: true,
+      credentialVerified: listing.credentialVerified,
+      verificationMethod: listing.verificationMethod,
       providerId: provider.id,
       providerKind: provider.kind,
       // An org-facing preview never exposes a platform provider's internal endpoint; the route
@@ -917,7 +968,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     scope: LlmScope;
     orgId: string | null;
     credentialId: string;
-  }): Promise<LlmModelRefreshResult> {
+  }): Promise<LlmModelRefreshApplyResult> {
     const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
     const catalog = await loadCatalog(ref);
     const record = await requireCredentialInScope(input.credentialId, ref);
@@ -930,13 +981,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     // org-scoped provider; a BYOK key on a platform provider reads the platform catalogue instead.
     const provider = requireProviderOwnedForCatalogue(catalog, record.providerId, ref);
     const apiKey = await readStoredSecret(record);
-    const listing = await endpoint.listModels({
-      providerId: provider.id,
-      providerScope: provider.scope,
-      kind: provider.kind,
-      baseUrl: provider.baseUrl,
-      apiKey,
-    });
+    const listing = await endpoint.listModels(endpointInputFor(provider, apiKey));
     const applied = await storage.applyModelFetch(provider.id, listing.models, now());
     return {
       providerId: provider.id,
@@ -944,7 +989,93 @@ export function createLlmService(deps: LlmServiceDeps) {
       models: applied.models.map(toModelDto),
       fetched: listing.models.length,
       markedUnavailable: applied.markedUnavailable,
+      credentialVerified: listing.credentialVerified,
+      verificationMethod: listing.verificationMethod,
     };
+  }
+
+  /**
+   * D-044: the request path only validates the target and enqueues a provider-keyed job; it never
+   * calls the provider or imports rows inline. The read path reuses the same target validation so
+   * an org cannot probe another provider's attempt.
+   */
+  async function refreshTarget(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    credentialId: string;
+  }): Promise<{ record: LlmCredentialRecord; provider: LlmProviderRecord }> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    const record = await requireCredentialInScope(input.credentialId, ref);
+    if (record.status === "revoked") {
+      throw llmError("LLM_CREDENTIAL_REVOKED", "A revoked LLM credential cannot refresh models", {
+        credentialId: record.id,
+      });
+    }
+    // Catalogue writes require provider ownership: an org may only refresh models for its own
+    // org-scoped provider; a BYOK key on a platform provider reads the platform catalogue instead.
+    const provider = requireProviderOwnedForCatalogue(catalog, record.providerId, ref);
+    return { record, provider };
+  }
+
+  async function requestModelRefresh(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    credentialId: string;
+    actorId: string | null;
+    actorType: "user" | "service";
+    auditOrgId: string;
+  }): Promise<{ enqueued: boolean; attempt: LlmModelRefreshAttempt }> {
+    const { record, provider } = await refreshTarget(input);
+    // Validate the stored secret now so a missing Vault value is a typed request failure instead of
+    // a job that fails later for an operator who cannot see the page again.
+    await readStoredSecret(record);
+    if (!refreshQueue) {
+      throw llmError("LLM_MODEL_REFRESH_UNAVAILABLE", "The model refresh queue is not configured", {
+        providerId: provider.id,
+      });
+    }
+    try {
+      return await refreshQueue.enqueue({
+        providerId: provider.id,
+        credentialId: record.id,
+        scope: input.scope,
+        orgId: input.orgId,
+        auditOrgId: input.auditOrgId,
+        actorId: input.actorId,
+        actorType: input.actorType,
+      });
+    } catch (cause) {
+      if (isLlmError(cause)) throw cause;
+      throw llmError(
+        "LLM_MODEL_REFRESH_UNAVAILABLE",
+        "The model refresh queue is unavailable; retry the refresh",
+        { providerId: provider.id },
+      );
+    }
+  }
+
+  async function getModelRefreshAttempt(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    credentialId: string;
+  }): Promise<LlmModelRefreshAttempt | null> {
+    const { record, provider } = await refreshTarget(input);
+    if (!refreshQueue) {
+      throw llmError("LLM_MODEL_REFRESH_UNAVAILABLE", "The model refresh queue is not configured", {
+        providerId: provider.id,
+      });
+    }
+    try {
+      return await refreshQueue.read(provider.id, record.id);
+    } catch (cause) {
+      if (isLlmError(cause)) throw cause;
+      throw llmError(
+        "LLM_MODEL_REFRESH_UNAVAILABLE",
+        "The model refresh queue is unavailable; retry the refresh",
+        { providerId: provider.id },
+      );
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1607,6 +1738,8 @@ export function createLlmService(deps: LlmServiceDeps) {
     testCredential,
     previewProviderModels,
     refreshModels,
+    requestModelRefresh,
+    getModelRefreshAttempt,
     // models
     listModels,
     addManualModel,

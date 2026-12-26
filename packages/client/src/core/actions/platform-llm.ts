@@ -21,6 +21,7 @@ import {
   createPlatformLlmCredential,
   createPlatformLlmProvider,
   deletePlatformOrgPolicy,
+  fetchPlatformLlmCredentialModelRefresh,
   fetchPlatformLlmCredentials,
   fetchPlatformLlmModels,
   fetchPlatformLlmPolicy,
@@ -51,6 +52,7 @@ import {
   readStateValue,
   withClears,
 } from "./llm";
+import { runModelRefresh } from "./llm-refresh";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 /**
@@ -76,6 +78,8 @@ export type PlatformLlmNotice =
   | { kind: "credentialRotated" }
   | { kind: "credentialRevoked" }
   | { kind: "modelsRefreshed"; fetched: number; markedUnavailable: number }
+  | { kind: "modelsRefreshQueued" }
+  | { kind: "modelsRefreshReconciled" }
   | { kind: "defaultCredentialSet" }
   | { kind: "modelAdded" }
   | { kind: "modelAvailabilityUpdated" }
@@ -115,6 +119,8 @@ export type PlatformOrgUsageView = {
 export type PlatformLlmTestResultView = {
   credentialId: string;
   ok: boolean;
+  credentialVerified: boolean;
+  verificationMethod: "models-endpoint" | "authenticated-endpoint" | "none";
   latencyMs: number | null;
   modelCount: number;
   error: string | null;
@@ -413,6 +419,8 @@ export const platformLlmActions = guardedActions({
       setState(STATE.testResult, {
         credentialId,
         ok: true,
+        credentialVerified: result.credentialVerified,
+        verificationMethod: result.verificationMethod,
         latencyMs: result.latencyMs,
         modelCount: result.models.length,
         error: null,
@@ -422,6 +430,8 @@ export const platformLlmActions = guardedActions({
       setState(STATE.testResult, {
         credentialId,
         ok: false,
+        credentialVerified: false,
+        verificationMethod: "none",
         latencyMs: null,
         modelCount: 0,
         error: describeLlmError(error),
@@ -432,13 +442,31 @@ export const platformLlmActions = guardedActions({
 
   refreshPlatformLlmCredentialModels: (async (params, setState, state) => {
     const input = asRecord(params);
-    const result = await refreshPlatformLlmCredentialModels(String(input.credentialId ?? ""));
-    await refreshLoadedAndOrg(setState, state);
-    success(setState, {
-      kind: "modelsRefreshed",
-      fetched: result.fetched,
-      markedUnavailable: result.markedUnavailable,
-    });
+    const credentialId = String(input.credentialId ?? "");
+    try {
+      await runModelRefresh({
+        trigger: () => refreshPlatformLlmCredentialModels(credentialId),
+        read: () => fetchPlatformLlmCredentialModelRefresh(credentialId),
+        refresh: () => refreshLoadedAndOrg(setState, state),
+        notice: (notice) => {
+          if (notice.kind === "queued") {
+            success(setState, { kind: "modelsRefreshQueued" });
+          } else if (notice.kind === "reconciled") {
+            success(setState, { kind: "modelsRefreshReconciled" });
+          } else {
+            success(setState, {
+              kind: "modelsRefreshed",
+              fetched: notice.fetched,
+              markedUnavailable: notice.markedUnavailable,
+            });
+          }
+        },
+      });
+    } catch (error) {
+      // A failed attempt must not leave the earlier "queued" notice looking like the final state.
+      setState(STATE.notice, null);
+      throw error;
+    }
   }) satisfies CatalogActionHandler,
 
   addPlatformLlmModel: (async (params, setState, state) => {

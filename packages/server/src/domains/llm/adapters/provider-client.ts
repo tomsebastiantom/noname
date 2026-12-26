@@ -1,7 +1,17 @@
 import type { LlmProviderKind, LlmScope } from "@noname/contracts";
 import { llmError } from "../errors";
-import type { FetchedModelInput, LlmProviderEndpointPort, ProviderModelListing } from "../ports";
+import type {
+  FetchedModelInput,
+  LlmProviderEndpointPort,
+  ProviderCredentialVerification,
+  ProviderModelListing,
+} from "../ports";
 import { assertProviderBaseUrlAllowed } from "../provider-url";
+import {
+  type ProviderVerificationProfile,
+  resolveProviderVerificationProfile,
+  verificationUrl,
+} from "../provider-verification";
 
 /**
  * The server-side provider endpoint client: list models for a provider row + key (RFC §10: "test
@@ -29,6 +39,11 @@ export interface ProviderEndpointInput {
   kind: LlmProviderKind;
   baseUrl: string | null;
   apiKey: string;
+  /**
+   * Resolved server-side verification profile. Absent resolves the built-in host preset (no
+   * operator override); the service always passes the row-resolved profile.
+   */
+  verification?: ProviderVerificationProfile;
 }
 
 export type { ProviderModelListing };
@@ -113,37 +128,16 @@ export async function listProviderModels(
   // the service) must not become a server-side request to an internal address.
   assertProviderBaseUrlAllowed(input.kind, input.baseUrl, input.providerScope);
   const url = modelsUrl(input.kind, input.baseUrl);
-  const startedAt = Date.now();
-  let response: Response;
-  try {
-    response = await fetchImpl(url, {
-      method: "GET",
-      headers: headersFor(input.kind, input.apiKey),
-      redirect: "manual",
-      signal: AbortSignal.timeout(LIST_MODELS_TIMEOUT_MS),
+  const profile =
+    input.verification ??
+    resolveProviderVerificationProfile({
+      kind: input.kind,
+      baseUrl: input.baseUrl,
+      capabilities: {},
     });
-  } catch (cause) {
-    void cause;
-    throw llmError(
-      "LLM_PROVIDER_ENDPOINT_FAILED",
-      "The LLM provider endpoint could not be reached",
-      { providerId: input.providerId },
-    );
-  }
-  if (response.status >= 300 && response.status < 400) {
-    throw llmError(
-      "LLM_PROVIDER_ENDPOINT_FAILED",
-      "The LLM provider endpoint answered with a redirect; redirects are not followed",
-      { providerId: input.providerId, status: response.status },
-    );
-  }
-  if (!response.ok) {
-    throw llmError(
-      "LLM_PROVIDER_ENDPOINT_FAILED",
-      `The LLM provider endpoint answered with status ${response.status}`,
-      { providerId: input.providerId, status: response.status },
-    );
-  }
+  const headers = headersFor(input.kind, input.apiKey);
+  const startedAt = Date.now();
+  const response = await providerGet(input.providerId, url, headers, fetchImpl);
   let body: unknown;
   try {
     body = await response.json();
@@ -155,7 +149,105 @@ export async function listProviderModels(
     );
   }
   const models = parseListing(body);
-  return { models, latencyMs: Math.max(0, Date.now() - startedAt) };
+  let credentialVerified = false;
+  if (profile.method === "models-endpoint") {
+    credentialVerified = true;
+  } else if (profile.method === "authenticated-endpoint") {
+    // A public catalogue is not a credential check: confirm the key against the authenticated
+    // path resolved from the provider profile, never against an inferred host or a 2xx alone.
+    const check = verificationUrl(input.baseUrl, input.kind, profile);
+    await providerGet(input.providerId, check, headers, fetchImpl);
+    credentialVerified = true;
+  }
+  return {
+    models,
+    latencyMs: Math.max(0, Date.now() - startedAt),
+    credentialVerified,
+    verificationMethod: profile.method,
+  };
+}
+
+/**
+ * Validate a key without importing a catalogue (credential create/rotate). A profile with an
+ * authenticated check makes one authenticated provider call; a profile with `none` makes no
+ * network call and reports `credentialVerified:false` — an uncheckable provider is never
+ * presented as verified.
+ */
+export async function verifyProviderCredential(
+  input: ProviderEndpointInput,
+  fetchImpl: ProviderFetch = (request, init) => fetch(request, init),
+): Promise<ProviderCredentialVerification> {
+  assertProviderBaseUrlAllowed(input.kind, input.baseUrl, input.providerScope);
+  const profile =
+    input.verification ??
+    resolveProviderVerificationProfile({
+      kind: input.kind,
+      baseUrl: input.baseUrl,
+      capabilities: {},
+    });
+  if (profile.method === "none") {
+    return { credentialVerified: false, verificationMethod: "none" };
+  }
+  const headers = headersFor(input.kind, input.apiKey);
+  const target =
+    profile.method === "models-endpoint"
+      ? modelsUrl(input.kind, input.baseUrl)
+      : verificationUrl(input.baseUrl, input.kind, profile);
+  await providerGet(input.providerId, target, headers, fetchImpl);
+  return {
+    credentialVerified: true,
+    verificationMethod: profile.method,
+  };
+}
+
+/**
+ * One authenticated GET with manual redirects and a bounded timeout. A 401/403 is a typed rejected
+ * credential (the provider answered "this key is not valid"); other non-2xx/redirect/unreachable
+ * answers are endpoint failures. The error never echoes the key or the provider body.
+ */
+async function providerGet(
+  providerId: string,
+  url: string,
+  headers: Record<string, string>,
+  fetchImpl: ProviderFetch,
+): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(LIST_MODELS_TIMEOUT_MS),
+    });
+  } catch {
+    throw llmError(
+      "LLM_PROVIDER_ENDPOINT_FAILED",
+      "The LLM provider endpoint could not be reached",
+      { providerId },
+    );
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw llmError(
+      "LLM_CREDENTIAL_REJECTED",
+      `The LLM provider rejected the credential (status ${response.status})`,
+      { providerId, status: response.status },
+    );
+  }
+  if (response.status >= 300 && response.status < 400) {
+    throw llmError(
+      "LLM_PROVIDER_ENDPOINT_FAILED",
+      "The LLM provider endpoint answered with a redirect; redirects are not followed",
+      { providerId, status: response.status },
+    );
+  }
+  if (!response.ok) {
+    throw llmError(
+      "LLM_PROVIDER_ENDPOINT_FAILED",
+      `The LLM provider endpoint answered with status ${response.status}`,
+      { providerId, status: response.status },
+    );
+  }
+  return response;
 }
 
 /** The provider-endpoint port implementation injected into the service/composition. */
@@ -166,6 +258,9 @@ export function createProviderEndpointClient(
   return {
     listModels(input) {
       return listProviderModels(input, fetchImpl);
+    },
+    verifyCredential(input) {
+      return verifyProviderCredential(input, fetchImpl);
     },
   };
 }

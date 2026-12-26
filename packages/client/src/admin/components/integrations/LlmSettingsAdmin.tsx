@@ -123,6 +123,10 @@ function noticeText(labels: Labels, notice: LlmNotice | null | undefined): strin
         fetched: formatCount(notice.fetched),
         markedUnavailable: formatCount(notice.markedUnavailable),
       });
+    case "modelsRefreshQueued":
+      return labels.noticeModelsRefreshQueued;
+    case "modelsRefreshReconciled":
+      return labels.noticeModelsRefreshReconciled;
   }
 }
 
@@ -691,10 +695,15 @@ function CredentialCreateForm({
           {previewValid && preview ? (
             <div className="space-y-1 rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">
               <p>
-                {fillTemplate(labels.credentialTestOkTemplate, {
-                  count: formatCount(previewModels.length),
-                  latency: formatCount(preview.latencyMs),
-                })}
+                {preview.credentialVerified
+                  ? fillTemplate(labels.credentialTestOkTemplate, {
+                      count: formatCount(previewModels.length),
+                      latency: formatCount(preview.latencyMs),
+                    })
+                  : fillTemplate(labels.credentialModelsListedUnverifiedTemplate, {
+                      count: formatCount(previewModels.length),
+                      latency: formatCount(preview.latencyMs),
+                    })}
               </p>
               {selectedProvider?.scope === "org" ? (
                 <p>{labels.credentialModelPreviewHint}</p>
@@ -1003,10 +1012,15 @@ function CredentialCard({
         <Alert variant={testResult.ok ? "default" : "destructive"}>
           <AlertDescription>
             {testResult.ok
-              ? fillTemplate(labels.credentialTestOkTemplate, {
-                  count: formatCount(testResult.modelCount),
-                  latency: formatCount(testResult.latencyMs ?? 0),
-                })
+              ? testResult.credentialVerified
+                ? fillTemplate(labels.credentialTestOkTemplate, {
+                    count: formatCount(testResult.modelCount),
+                    latency: formatCount(testResult.latencyMs ?? 0),
+                  })
+                : fillTemplate(labels.credentialModelsListedUnverifiedTemplate, {
+                    count: formatCount(testResult.modelCount),
+                    latency: formatCount(testResult.latencyMs ?? 0),
+                  })
               : fillTemplate(labels.credentialTestFailedTemplate, {
                   error: testResult.error ?? "",
                 })}

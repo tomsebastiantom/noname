@@ -1,16 +1,4 @@
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  getTableColumns,
-  gte,
-  inArray,
-  isNull,
-  lte,
-  notInArray,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import type {
   LlmCredentialGovernanceRecord,
@@ -77,6 +65,13 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+/** postgres-js returns a RowList (array-like); drizzle's `execute` surfaces it directly. */
+function rawRows(result: unknown): Record<string, unknown>[] {
+  if (Array.isArray(result)) return result as Record<string, unknown>[];
+  const rows = (result as { rows?: unknown }).rows;
+  return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [];
 }
 
 function asGovernance(value: unknown): LlmCredentialGovernanceRecord {
@@ -516,60 +511,67 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
     },
 
     async applyModelFetch(providerId: string, models: readonly FetchedModelInput[], at: Date) {
-      // NOTE (review round 1, deferred): this is several statements, not one atomic unit. Making it
-      // atomic would add a transaction wrapper call and break `check:surface`'s transactions-in-adapters
-      // budget (10); the budget raise + atomic rewrite is recorded as an L1 follow-up. The failure
-      // mode is bounded: a crash mid-fetch can leave a subset upserted / stale rows still available
-      // until the next successful refresh; policy/allowlist checks still gate every selection.
-      const existing = (
-        await db.select().from(llmModels).where(eq(llmModels.providerId, providerId))
-      ).map(modelOf);
-      const existingByModelId = new Map(existing.map((row) => [row.modelId, row]));
-      const fetchedIds = models.map((entry) => entry.modelId);
-      for (const entry of models) {
-        const prior = existingByModelId.get(entry.modelId);
-        if (prior) {
-          await db
-            .update(llmModels)
-            .set({
-              displayName: entry.displayName ?? prior.displayName,
-              available: true,
-              lastSeenAt: at,
-              metadata: { ...prior.metadata, ...(entry.metadata ?? {}) },
-              updatedAt: at,
-            })
-            .where(eq(llmModels.id, prior.id));
-        } else {
-          await db.insert(llmModels).values({
-            providerId,
-            modelId: entry.modelId,
-            displayName: entry.displayName ?? null,
-            source: "fetched",
-            available: true,
-            lastSeenAt: at,
-            metadata: entry.metadata ?? {},
-            createdAt: at,
-            updatedAt: at,
-          });
-        }
-      }
-      const staleConditions = [
-        eq(llmModels.providerId, providerId),
-        eq(llmModels.source, "fetched"),
-        eq(llmModels.available, true),
-      ];
-      if (fetchedIds.length > 0) staleConditions.push(notInArray(llmModels.modelId, fetchedIds));
-      const stale = await db
-        .update(llmModels)
-        .set({ available: false, updatedAt: at })
-        .where(and(...staleConditions))
-        .returning({ id: llmModels.id });
+      // D-044: ONE data-modifying statement upserts every fetched row and marks vanished fetched
+      // rows unavailable atomically. No transaction wrapper is needed, so `check:surface`'s
+      // transactions-in-adapters budget stays untouched. The CTEs share one snapshot; the response
+      // read below runs after the statement commits (a read, not a second write).
+      // Merge rules are preserved: display name/metadata merge with the stored row (manual rows
+      // stay manual), and only source='fetched' rows are marked unavailable.
+      const atIso = at.toISOString();
+      // jsonb_to_recordset matches JSON object keys to the declared column names **exactly**; keep
+      // these snake_case keys in lockstep with the recordset below (a camelCase mismatch silently
+      // yields NULL model_id and aborts the whole insert).
+      const incoming = JSON.stringify(
+        models.map((entry) => ({
+          model_id: entry.modelId,
+          display_name: entry.displayName ?? null,
+          metadata: entry.metadata ?? {},
+        })),
+      );
+      const result = await db.execute(sql`
+        with incoming as (
+          select model_id, display_name, metadata
+          from jsonb_to_recordset(${incoming}::jsonb)
+            as x(model_id text, display_name text, metadata jsonb)
+        ),
+        upserted as (
+          insert into llm_models (
+            provider_id, model_id, display_name, source, available, last_seen_at, metadata,
+            created_at, updated_at
+          )
+          select
+            ${providerId}::uuid, i.model_id, i.display_name, 'fetched', true,
+            ${atIso}::timestamptz, coalesce(i.metadata, '{}'::jsonb),
+            ${atIso}::timestamptz, ${atIso}::timestamptz
+          from incoming i
+          on conflict (provider_id, model_id) do update set
+            display_name = coalesce(excluded.display_name, llm_models.display_name),
+            available = true,
+            last_seen_at = excluded.last_seen_at,
+            metadata = llm_models.metadata || excluded.metadata,
+            updated_at = excluded.updated_at
+          returning id
+        ),
+        staled as (
+          update llm_models
+          set available = false, updated_at = ${atIso}::timestamptz
+          where provider_id = ${providerId}::uuid
+            and source = 'fetched'
+            and available = true
+            and model_id not in (select model_id from incoming)
+          returning id
+        )
+        select (select count(*)::int from staled) as marked_unavailable,
+               (select count(*)::int from upserted) as upserted
+      `);
+      const summary = rawRows(result)[0];
+      const markedUnavailable = Number(summary?.marked_unavailable ?? 0);
       const rows = await db
         .select()
         .from(llmModels)
         .where(eq(llmModels.providerId, providerId))
         .orderBy(asc(llmModels.modelId));
-      return { models: rows.map(modelOf), markedUnavailable: stale.length };
+      return { models: rows.map(modelOf), markedUnavailable };
     },
 
     async setModelAvailable(providerId, modelId, available, at) {

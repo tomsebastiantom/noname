@@ -1,5 +1,6 @@
 import { createProviderEndpointClient } from "./adapters/provider-client";
 import type { LlmStoragePort, LlmVaultPort } from "./ports";
+import type { LlmModelRefreshQueuePort } from "./refresh-attempt";
 import { createLlmCredentialResolver } from "./resolver";
 import { createLlmSelection } from "./selection";
 import { createLlmService } from "./service";
@@ -30,6 +31,8 @@ export interface LlmDomainDeps {
   /** Injectable fetch for the provider-endpoint client (endpoint test / model listing). */
   fetch?: typeof fetch;
   randomId?: () => string;
+  /** Durable model-refresh queue; when absent, refresh requests fail typed as unavailable. */
+  refreshQueue?: LlmModelRefreshQueuePort;
 }
 
 export function createLlmDomain(deps: LlmDomainDeps) {
@@ -42,6 +45,7 @@ export function createLlmDomain(deps: LlmDomainDeps) {
     storage: deps.storage,
     vault: deps.vault,
     endpoint,
+    ...(deps.refreshQueue ? { refreshQueue: deps.refreshQueue } : {}),
     selection,
     ...(deps.vaultPathPrefix !== undefined ? { vaultPathPrefix: deps.vaultPathPrefix } : {}),
     ...(deps.now ? { now: deps.now } : {}),
@@ -64,6 +68,7 @@ export {
   listProviderModels,
   type ProviderEndpointInput,
   type ProviderFetch,
+  verifyProviderCredential,
 } from "./adapters/provider-client";
 export {
   createLlmVaultFromEnv,
@@ -145,6 +150,26 @@ export {
   normalizeProviderBaseUrl,
   orgProviderHostViolation,
 } from "./provider-url";
+export {
+  type ProviderVerificationProfile,
+  resolveProviderVerificationProfile,
+  validateProviderCapabilities,
+  validateVerificationOverride,
+  verificationUrl,
+} from "./provider-verification";
+export {
+  acceptedAttempt,
+  attemptFromJobSnapshot,
+  LLM_REFRESH_JOB_NAME,
+  type LlmModelRefreshApplyResult,
+  type LlmModelRefreshJobInput,
+  type LlmModelRefreshJobResult,
+  type LlmModelRefreshQueuePort,
+  type LlmRefreshAuditEvent,
+  type LlmRefreshAuditSink,
+  type LlmRefreshJobSnapshot,
+  llmRefreshJobId,
+} from "./refresh-attempt";
 export { createLlmCredentialResolver } from "./resolver";
 export {
   aggregateAttemptUsage,

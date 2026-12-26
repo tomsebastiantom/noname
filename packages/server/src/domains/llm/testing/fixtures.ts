@@ -1,4 +1,9 @@
-import type { LlmLimits, LlmModelRef, LlmScopedPolicy } from "@noname/contracts";
+import type {
+  LlmLimits,
+  LlmModelRef,
+  LlmModelRefreshAttempt,
+  LlmScopedPolicy,
+} from "@noname/contracts";
 import type {
   LlmCredentialRecord,
   LlmModelRecord,
@@ -10,6 +15,7 @@ import type {
   PlatformPolicyRecord,
 } from "../entity";
 import { EMPTY_PLATFORM_POLICY } from "../entity";
+import { llmError } from "../errors";
 import type { LlmPolicyContext } from "../policy";
 import type {
   FetchedModelInput,
@@ -27,6 +33,11 @@ import type {
   LlmUsagePageRow,
   LlmUsageSum,
 } from "../ports";
+import {
+  acceptedAttempt,
+  type LlmModelRefreshJobInput,
+  type LlmModelRefreshQueuePort,
+} from "../refresh-attempt";
 import { usageCursorLiteral } from "../usage";
 
 /**
@@ -606,3 +617,76 @@ export function usageRow(
 }
 
 export type { LlmLimits, LlmScopedPolicy };
+
+export interface MemoryLlmRefreshQueue {
+  port: LlmModelRefreshQueuePort;
+  enqueued: LlmModelRefreshJobInput[];
+  attempts: Map<string, LlmModelRefreshAttempt>;
+  complete(providerId: string, counts: { fetched: number; markedUnavailable: number }): void;
+  fail(providerId: string, error: string, retryable?: boolean): void;
+  markRunning(providerId: string): void;
+}
+
+/**
+ * In-memory refresh queue double: provider-keyed coalescing, a readable attempt, and explicit
+ * completion/failure states for route/client tests without Redis.
+ */
+export function createMemoryLlmRefreshQueue(): MemoryLlmRefreshQueue {
+  const enqueued: LlmModelRefreshJobInput[] = [];
+  const attempts = new Map<string, LlmModelRefreshAttempt>();
+  const port: LlmModelRefreshQueuePort = {
+    async enqueue(input) {
+      const existing = attempts.get(input.providerId);
+      if (existing && (existing.status === "queued" || existing.status === "running")) {
+        if (existing.credentialId !== input.credentialId) {
+          throw llmError(
+            "LLM_MODEL_REFRESH_CONFLICT",
+            "Another credential's model refresh is already queued or running for this provider; retry once it finishes",
+            { providerId: input.providerId, credentialId: input.credentialId },
+          );
+        }
+        return { enqueued: false, attempt: { ...existing } };
+      }
+      enqueued.push({ ...input });
+      const attempt = acceptedAttempt(input, NOW.toISOString());
+      attempts.set(input.providerId, attempt);
+      return { enqueued: true, attempt: { ...attempt } };
+    },
+    async read(providerId, credentialId) {
+      const attempt = attempts.get(providerId);
+      return attempt && attempt.credentialId === credentialId ? { ...attempt } : null;
+    },
+  };
+  return {
+    port,
+    enqueued,
+    attempts,
+    complete(providerId, counts) {
+      const current = attempts.get(providerId);
+      if (!current) return;
+      attempts.set(providerId, {
+        ...current,
+        status: "succeeded",
+        retryable: false,
+        fetched: counts.fetched,
+        markedUnavailable: counts.markedUnavailable,
+        error: null,
+      });
+    },
+    fail(providerId, error, retryable = true) {
+      const current = attempts.get(providerId);
+      if (!current) return;
+      attempts.set(providerId, {
+        ...current,
+        status: "failed",
+        retryable,
+        error,
+      });
+    },
+    markRunning(providerId) {
+      const current = attempts.get(providerId);
+      if (!current) return;
+      attempts.set(providerId, { ...current, status: "running" });
+    },
+  };
+}

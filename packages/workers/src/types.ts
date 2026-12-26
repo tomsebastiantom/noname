@@ -39,6 +39,13 @@ export interface Env {
    * bounded 15–60 seconds. Wrangler vars are strings.
    */
   AGENT_WRITE_UPSTREAM_TIMEOUT_MS?: string;
+  /**
+   * Deadline for synchronous LLM provider probes (credential create/rotate validation, test and
+   * model preview). D-043 can make up to two provider calls on these paths, each bounded at 15 s
+   * on the server. Defaults to 45 seconds, bounded 30-60 seconds. Wrangler vars are strings.
+   * The durable async model-refresh POST is not a probe and keeps the generic edge budget.
+   */
+  LLM_PROBE_UPSTREAM_TIMEOUT_MS?: string;
   /** Reported by /health so an incident can name the deployment (WRK-10). */
   EDGE_BUILD_ID?: string;
   /**

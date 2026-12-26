@@ -703,7 +703,12 @@ export const llmSettingsLabels = {
   noticeMemberPolicySaved: "Team member policy saved.",
   noticeModelsRefreshedTemplate:
     "Models refreshed: {fetched} fetched, {markedUnavailable} marked unavailable.",
+  noticeModelsRefreshQueued: "Models refresh queued. The list updates when it finishes.",
+  noticeModelsRefreshReconciled:
+    "Models reloaded after an unconfirmed refresh. Try again if the list looks stale.",
   credentialTestOkTemplate: "Connection test passed — {count} models in {latency} ms.",
+  credentialModelsListedUnverifiedTemplate:
+    "Models listed — key not verified: {count} models in {latency} ms.",
   credentialTestFailedTemplate: "Connection test failed: {error}",
   providersTitle: "Providers",
   providersDescription:
@@ -1009,7 +1014,12 @@ export const platformLlmAdminLabels = {
   noticeOrgPolicyDeleted: "Organization override removed.",
   noticeModelsRefreshedTemplate:
     "Models refreshed: {fetched} fetched, {markedUnavailable} marked unavailable.",
+  noticeModelsRefreshQueued: "Platform models refresh queued.",
+  noticeModelsRefreshReconciled:
+    "Platform models reloaded after an unconfirmed refresh. Try again if the list looks stale.",
   credentialTestOkTemplate: "Connection test passed — {count} models in {latency} ms.",
+  credentialModelsListedUnverifiedTemplate:
+    "Models listed — key not verified: {count} models in {latency} ms.",
   credentialTestFailedTemplate: "Connection test failed: {error}",
   providersTitle: "Platform providers",
   providersDescription:

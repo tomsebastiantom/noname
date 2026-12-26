@@ -63,11 +63,14 @@ export const LLM_ERROR_CODES = [
   "LLM_CREDENTIAL_EXPIRED",
   "LLM_CREDENTIAL_NOT_FOUND",
   "LLM_CREDENTIAL_INVALID",
+  "LLM_CREDENTIAL_REJECTED",
   "LLM_PROVIDER_NOT_FOUND",
   "LLM_PROVIDER_DISABLED",
   "LLM_PROVIDER_CONFLICT",
   "LLM_PROVIDER_ENDPOINT_FAILED",
   "LLM_MODEL_LIST_FAILED",
+  "LLM_MODEL_REFRESH_UNAVAILABLE",
+  "LLM_MODEL_REFRESH_CONFLICT",
   "LLM_MODEL_NOT_FOUND",
   "LLM_MODEL_NOT_ALLOWED",
   "LLM_NO_DEFAULT_MODEL",
@@ -230,9 +233,17 @@ export type LlmProviderUpdateInput = z.infer<typeof llmProviderUpdateInputSchema
  * **Org-facing responses redact `baseUrl` to `null` when the provider is platform-owned**
  * (the endpoint may be a private/http proxy); platform responses keep the base URL. Org-owned
  * provider tests keep their base URL.
+ *
+ * `credentialVerified` is the truthful verification outcome. It is true only when the provider's
+ * resolved verification profile made an authenticated request that proved the supplied key: an
+ * authenticated verification endpoint (OpenRouter `GET /api/v1/key`) or an auth-gated model list
+ * (OpenAI/Anthropic). A public model catalogue with no authenticated check reports `false` with
+ * `verificationMethod:"none"` — a model-list fetch is never presented as a connection test.
  */
 export const llmProviderTestResultSchema = z.object({
   ok: z.literal(true),
+  credentialVerified: z.boolean(),
+  verificationMethod: z.enum(["models-endpoint", "authenticated-endpoint", "none"]),
   providerId: z.string(),
   providerKind: llmProviderKindSchema,
   baseUrl: z.string().nullable(),
@@ -245,6 +256,8 @@ export const llmProviderTestResultSchema = z.object({
   ),
 });
 export type LlmProviderTestResult = z.infer<typeof llmProviderTestResultSchema>;
+
+export type LlmVerificationMethod = LlmProviderTestResult["verificationMethod"];
 
 // ---------------------------------------------------------------------------
 // Credentials (redacted: no secret ever crosses the wire)
@@ -418,14 +431,33 @@ export const llmModelAvailabilityInputSchema = z
   .strict();
 export type LlmModelAvailabilityInput = z.infer<typeof llmModelAvailabilityInputSchema>;
 
-export const llmModelRefreshResultSchema = z.object({
+/**
+ * Durable model-refresh attempt (D-044). A refresh POST accepts an attempt; the GET beside it
+ * exposes the same attempt state so a client that missed the accepted response (5xx/timeout) can
+ * reconcile instead of guessing. `retryable` is true when the attempt failed or the queue is
+ * unavailable; the client stops polling on any terminal state rather than spinning.
+ *
+ * Deliberate breaking contract change (D-044): this attempt schema replaces the old immediate
+ * `{fetched, markedUnavailable, models}` refresh response. A stale SPA build that still parses the
+ * old shape will fail its refresh click once and reload; a dual response shape would hide the
+ * async truth and is not served.
+ */
+export const LLM_MODEL_REFRESH_STATUSES = ["queued", "running", "succeeded", "failed"] as const;
+export const llmModelRefreshStatusSchema = z.enum(LLM_MODEL_REFRESH_STATUSES);
+export type LlmModelRefreshStatus = z.infer<typeof llmModelRefreshStatusSchema>;
+
+export const llmModelRefreshAttemptSchema = z.object({
   providerId: z.string(),
-  credentialId: z.string(),
-  models: z.array(llmModelDtoSchema),
-  fetched: z.number().int().nonnegative(),
-  markedUnavailable: z.number().int().nonnegative(),
+  credentialId: z.string().nullable(),
+  status: llmModelRefreshStatusSchema,
+  retryable: z.boolean(),
+  fetched: z.number().int().nonnegative().nullable(),
+  markedUnavailable: z.number().int().nonnegative().nullable(),
+  error: z.string().nullable(),
+  acceptedAt: z.string().nullable(),
+  updatedAt: z.string().nullable(),
 });
-export type LlmModelRefreshResult = z.infer<typeof llmModelRefreshResultSchema>;
+export type LlmModelRefreshAttempt = z.infer<typeof llmModelRefreshAttemptSchema>;
 
 // ---------------------------------------------------------------------------
 // Policies
@@ -1025,7 +1057,12 @@ export const llmOrgRouteTable = {
   refreshCredentialModels: {
     method: "POST",
     path: "/api/integrations/:orgId/llm/credentials/:credentialId/models:refresh",
-    response: llmModelRefreshResultSchema,
+    response: llmModelRefreshAttemptSchema,
+  },
+  refreshCredentialModelsStatus: {
+    method: "GET",
+    path: "/api/integrations/:orgId/llm/credentials/:credentialId/models:refresh",
+    response: llmModelRefreshAttemptSchema,
   },
   models: {
     method: "GET",
@@ -1159,7 +1196,12 @@ export const llmPlatformRouteTable = {
   refreshCredentialModels: {
     method: "POST",
     path: "/api/platform/llm/credentials/:credentialId/models:refresh",
-    response: llmModelRefreshResultSchema,
+    response: llmModelRefreshAttemptSchema,
+  },
+  refreshCredentialModelsStatus: {
+    method: "GET",
+    path: "/api/platform/llm/credentials/:credentialId/models:refresh",
+    response: llmModelRefreshAttemptSchema,
   },
   models: {
     method: "GET",

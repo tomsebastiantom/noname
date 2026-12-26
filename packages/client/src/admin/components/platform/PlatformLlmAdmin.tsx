@@ -105,6 +105,10 @@ function noticeText(labels: Labels, notice: PlatformLlmNotice | null | undefined
         fetched: formatCount(notice.fetched),
         markedUnavailable: formatCount(notice.markedUnavailable),
       });
+    case "modelsRefreshQueued":
+      return labels.noticeModelsRefreshQueued;
+    case "modelsRefreshReconciled":
+      return labels.noticeModelsRefreshReconciled;
     case "defaultCredentialSet":
       return labels.noticeDefaultCredentialSet;
     case "modelAdded":
@@ -960,10 +964,15 @@ function TestResultLine({
     <Alert variant={result.ok ? "default" : "destructive"}>
       <AlertDescription>
         {result.ok
-          ? fillTemplate(labels.credentialTestOkTemplate, {
-              count: formatCount(result.modelCount),
-              latency: formatCount(result.latencyMs ?? 0),
-            })
+          ? result.credentialVerified
+            ? fillTemplate(labels.credentialTestOkTemplate, {
+                count: formatCount(result.modelCount),
+                latency: formatCount(result.latencyMs ?? 0),
+              })
+            : fillTemplate(labels.credentialModelsListedUnverifiedTemplate, {
+                count: formatCount(result.modelCount),
+                latency: formatCount(result.latencyMs ?? 0),
+              })
           : fillTemplate(labels.credentialTestFailedTemplate, {
               error: result.error ?? "",
             })}

@@ -18,7 +18,6 @@ import { logLine, requestContextOf } from "../request-context";
 import { EDGE_TOKEN_POLICY } from "../token-policy";
 import type { EdgeContext, Env } from "../types";
 import { classifyUpstreamFailure, upstreamUnavailableResponse } from "../upstream";
-import { agentWriteUpstreamTimeoutMs, isAgentWritePath } from "./agent-write-timeout";
 import { authFlowUpstreamTimeoutMs } from "./auth-flow-timeout";
 import { forwardedCookieHeader } from "./cookie-forward";
 import { refusesCrossSitePreviewMutation } from "./preview-exit-guard";
@@ -35,6 +34,7 @@ import {
   policyFor,
   prefersOptionalAuth,
 } from "./route-manifest";
+import { upstreamPathTimeoutMs } from "./upstream-path-budgets";
 
 /** `/api/edge/schema/:siteId` — the schema response is permission-projected and needs the caller's token. */
 
@@ -418,13 +418,12 @@ export function createApiProxyRoutes() {
       }
 
       const policy = policyFor(c.req.method, pathname);
-      // Auth flows wait on the IdP; the first agent apply/publish can outrun the generic 10-second
-      // origin budget (D-028). Each has its own bounded budget; everything else keeps the default.
+      // Auth flows wait on the IdP; agent apply/publish (D-028) and synchronous LLM provider probes
+      // (D-044) each have their own bounded path budget. Everything else keeps the generic default;
+      // the async LLM refresh POST is deliberately generic.
       const timeoutMs = policy?.authFlow
         ? authFlowUpstreamTimeoutMs(c.env)
-        : isAgentWritePath(c.req.method, pathname)
-          ? agentWriteUpstreamTimeoutMs(c.env)
-          : undefined;
+        : upstreamPathTimeoutMs(c.req.method, pathname, c.env);
       const response = await fetchUpstream(target, init, c.req.method, timeoutMs);
       return new Response(response.body, {
         status: response.status,

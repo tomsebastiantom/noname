@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { isLlmError } from "../errors";
+import { resolveProviderVerificationProfile } from "../provider-verification";
 import {
   createProviderEndpointClient,
   listProviderModels,
   type ProviderFetch,
+  verifyProviderCredential,
 } from "./provider-client";
 
 /**
@@ -136,7 +138,7 @@ describe("provider endpoint client", () => {
       await codeOf(
         listProviderModels(input, fetchReturning(new Response("nope", { status: 401 }))),
       ),
-    ).toBe("LLM_PROVIDER_ENDPOINT_FAILED");
+    ).toBe("LLM_CREDENTIAL_REJECTED");
     expect(
       await codeOf(
         listProviderModels(input, fetchReturning(new Response("not json", { status: 200 }))),
@@ -174,3 +176,132 @@ describe("provider endpoint client", () => {
     expect(listing.models.map((entry) => entry.modelId)).toEqual(["m1"]);
   });
 });
+
+describe("provider verification profiles (D-043)", () => {
+  it("fake OpenRouter catalogue 200 + authenticated /key 401 is a typed rejected credential", async () => {
+    const urls: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.endsWith("/api/v1/key")) return new Response("{}", { status: 401 });
+      return new Response(
+        JSON.stringify({ data: [{ id: "openrouter/auto" }, { id: "openrouter/model" }] }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as unknown as ProviderFetch;
+    const input = {
+      providerId: "prov-openrouter",
+      providerScope: "org" as const,
+      kind: "openai_compatible" as const,
+      baseUrl: "https://openrouter.ai/api/v1",
+      apiKey: "sk-or-invalid-secret",
+      verification: resolveProviderVerificationProfile({
+        kind: "openai_compatible",
+        baseUrl: "https://openrouter.ai/api/v1",
+      }),
+    };
+    const failure = await listProviderModels(input, fetchImpl).catch((cause) => cause);
+    expect((failure as { code?: string }).code).toBe("LLM_CREDENTIAL_REJECTED");
+    expect(String(failure)).not.toContain("sk-or-invalid-secret");
+    expect(urls).toEqual([
+      "https://openrouter.ai/api/v1/models",
+      "https://openrouter.ai/api/v1/key",
+    ]);
+  });
+
+  it("OpenRouter verifyCredential calls only the authenticated key path and proves the key", async () => {
+    const urls: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return new Response("{}", { status: 200 });
+    }) as unknown as ProviderFetch;
+    const verification = await verifyProviderCredential(
+      {
+        providerId: "prov-openrouter",
+        providerScope: "org",
+        kind: "openai_compatible",
+        baseUrl: "https://openrouter.ai/api/v1",
+        apiKey: "sk-or-good-secret",
+        verification: { method: "authenticated-endpoint", checkPath: "/api/v1/key" },
+      },
+      fetchImpl,
+    );
+    expect(verification).toMatchObject({
+      credentialVerified: true,
+      verificationMethod: "authenticated-endpoint",
+    });
+    expect(urls).toEqual(["https://openrouter.ai/api/v1/key"]);
+  });
+
+  it("an unknown provider has no authenticated check: lists models but credentialVerified is false", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ data: [{ id: "m1" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as ProviderFetch;
+    const listing = await listProviderModels(
+      {
+        providerId: "prov-unknown",
+        providerScope: "org",
+        kind: "openai_compatible",
+        baseUrl: "https://api.example.com/v1",
+        apiKey: "sk-test",
+        verification: { method: "none", checkPath: null },
+      },
+      fetchImpl,
+    );
+    expect(listing.credentialVerified).toBe(false);
+    expect(listing.verificationMethod).toBe("none");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    // Creating/rotating against an unknown provider makes no network call and is stored honestly
+    // unverified.
+    const verification = await verifyProviderCredential(
+      {
+        providerId: "prov-unknown",
+        providerScope: "org",
+        kind: "openai_compatible",
+        baseUrl: "https://api.example.com/v1",
+        apiKey: "sk-test",
+        verification: { method: "none", checkPath: null },
+      },
+      fetchImpl,
+    );
+    expect(verification).toMatchObject({
+      credentialVerified: false,
+      verificationMethod: "none",
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("an auth-gated models endpoint (OpenAI/Anthropic) proves the key", async () => {
+    const fetchImpl = fi(
+      async () =>
+        new Response(JSON.stringify({ data: [{ id: "gpt-a" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as ProviderFetch;
+    const listing = await listProviderModels(
+      {
+        providerId: "prov-openai",
+        providerScope: "platform",
+        kind: "openai_compatible",
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-good",
+        verification: { method: "models-endpoint", checkPath: null },
+      },
+      fetchImpl,
+    );
+    expect(listing).toMatchObject({
+      credentialVerified: true,
+      verificationMethod: "models-endpoint",
+    });
+  });
+});
+
+/** `vi` is hoisted in this file's scope; small alias keeps the fetch-mock cast readable. */
+function fi(implementation: () => Promise<Response>): ProviderFetch {
+  return vi.fn(implementation) as unknown as ProviderFetch;
+}

@@ -437,6 +437,8 @@ function defaultResponse(call: ApiCall): StubResponse {
     if (url.includes("/models:preview")) {
       return ok({
         ok: true,
+        credentialVerified: false,
+        verificationMethod: "none",
         providerId: "prov-org",
         providerKind: "openai_compatible",
         baseUrl: "https://llm.acme.example/v1",
@@ -450,6 +452,8 @@ function defaultResponse(call: ApiCall): StubResponse {
     if (url.includes("/credentials/") && url.endsWith("/test")) {
       return ok({
         ok: true,
+        credentialVerified: false,
+        verificationMethod: "none",
         providerId: "prov-org",
         providerKind: "openai_compatible",
         baseUrl: "https://llm.acme.example/v1",
@@ -461,9 +465,13 @@ function defaultResponse(call: ApiCall): StubResponse {
       return ok({
         providerId: "prov-org",
         credentialId: "cred-1",
-        models: [],
-        fetched: 2,
-        markedUnavailable: 0,
+        status: "queued",
+        retryable: false,
+        fetched: null,
+        markedUnavailable: null,
+        error: null,
+        acceptedAt: AT,
+        updatedAt: AT,
       });
     }
     if (
@@ -492,6 +500,20 @@ function defaultResponse(call: ApiCall): StubResponse {
     throw new Error(`unexpected mutation ${method} ${url}`);
   }
   if (url.includes("/api/auth/acme/users")) return ok({ items: [], nextCursor: null });
+  if (url.includes("/models:refresh")) {
+    const platform = url.includes("/api/platform/");
+    return ok({
+      providerId: platform ? "prov-plat" : "prov-org",
+      credentialId: platform ? "cred-plat-SECRET" : "cred-1",
+      status: "succeeded",
+      retryable: false,
+      fetched: 2,
+      markedUnavailable: 0,
+      error: null,
+      acceptedAt: AT,
+      updatedAt: AT,
+    });
+  }
   if (url.includes("/api/integrations/acme/llm/usage")) return ok(USAGE_FILTERED);
   if (url.includes("/api/integrations/acme/llm/effective-policy")) return ok(EFFECTIVE);
   if (url.includes("/api/integrations/acme/llm/members/")) return ok({ policy: null });
@@ -1057,7 +1079,9 @@ describe("tenant AI & LLM console", () => {
     const testCall = calls.find((call) => call.method === "POST" && call.url.endsWith("/test"));
     expect(testCall?.url).toContain("/api/integrations/acme/llm/credentials/cred-1/test");
     await waitFor(
-      () => container.textContent?.includes("Connection test passed — 1 models in 42 ms.") ?? false,
+      () =>
+        container.textContent?.includes("Models listed — key not verified: 1 models in 42 ms.") ??
+        false,
     );
   });
 
@@ -1150,7 +1174,9 @@ describe("tenant AI & LLM console", () => {
     );
     await click("Fetch models");
     await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 17 ms.") ?? false,
+      () =>
+        container.textContent?.includes("Models listed — key not verified: 2 models in 17 ms.") ??
+        false,
     );
     const restrict = container.querySelector("#llm-credential-create-restrict") as HTMLInputElement;
     await act(async () => {
@@ -1181,7 +1207,9 @@ describe("tenant AI & LLM console", () => {
     calls.length = 0;
     await click("Fetch models");
     await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 17 ms.") ?? false,
+      () =>
+        container.textContent?.includes("Models listed — key not verified: 2 models in 17 ms.") ??
+        false,
     );
     const previewCall = calls.find((call) => call.url.includes("/models:preview"));
     expect(previewCall?.url).toContain(
@@ -1269,7 +1297,9 @@ describe("tenant AI & LLM console", () => {
     );
     await click("Fetch models");
     await waitFor(
-      () => container.textContent?.includes("Connection test passed — 2 models in 17 ms.") ?? false,
+      () =>
+        container.textContent?.includes("Models listed — key not verified: 2 models in 17 ms.") ??
+        false,
     );
     const restrict = container.querySelector("#llm-credential-create-restrict") as HTMLInputElement;
     await act(async () => {
