@@ -58,3 +58,58 @@ describe("LLM Postgres applyModelFetch (D-044)", () => {
     expect(applied.models.map((entry) => entry.modelId)).toEqual(["gpt-a", "gpt-b"]);
   });
 });
+
+/**
+ * D-039: importFetchedModels is ONE data-modifying statement (batch upsert of fetched rows), so a
+ * failed import cannot leave a subset committed and the conflict rule can never touch manual rows.
+ */
+describe("LLM Postgres importFetchedModels (D-039)", () => {
+  const NOW = new Date("2026-12-26T12:00:00.000Z");
+  const row = {
+    id: "m1",
+    providerId: "prov-1",
+    modelId: "gpt-a",
+    displayName: "GPT A",
+    source: "fetched",
+    available: true,
+    lastSeenAt: NOW,
+    metadata: {},
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+
+  function fakeDb(rows: unknown[] = [row]) {
+    const execute = vi.fn();
+    const orderBy = vi.fn(async () => rows);
+    const where = vi.fn(() => ({ orderBy }));
+    const from = vi.fn(() => ({ where }));
+    const select = vi.fn(() => ({ from }));
+    return { db: { execute, select } as never, execute, select, from, where, orderBy };
+  }
+
+  it("issues one write statement; an injected failure leaves no partial rows and no read", async () => {
+    const fake = fakeDb();
+    fake.execute.mockRejectedValueOnce(new Error("injected import failure"));
+    const storage = createPostgresLlmStorage(fake.db);
+
+    await expect(
+      storage.importFetchedModels("prov-1", [{ modelId: "gpt-a" }, { modelId: "gpt-b" }], NOW),
+    ).rejects.toThrow("injected import failure");
+    expect(fake.execute).toHaveBeenCalledTimes(1);
+    expect(fake.select).not.toHaveBeenCalled();
+  });
+
+  it("retries converge: one batch statement returns the post-commit provider rows", async () => {
+    const fake = fakeDb([row, { ...row, id: "m2", modelId: "gpt-b" }]);
+    fake.execute.mockResolvedValueOnce([{ upserted: 2 }]);
+    const storage = createPostgresLlmStorage(fake.db);
+    const models = await storage.importFetchedModels(
+      "prov-1",
+      [{ modelId: "gpt-a", displayName: "GPT A" }, { modelId: "gpt-b" }],
+      NOW,
+    );
+    expect(fake.execute).toHaveBeenCalledTimes(1);
+    expect(fake.select).toHaveBeenCalledTimes(1);
+    expect(models.map((entry) => entry.modelId)).toEqual(["gpt-a", "gpt-b"]);
+  });
+});

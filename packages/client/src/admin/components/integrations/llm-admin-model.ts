@@ -129,6 +129,23 @@ export function modelLabel(
 export type ModelChoice = Pick<LlmModelDto, "providerId" | "modelId" | "displayName">;
 
 /**
+ * D-041: the one available-only catalogue list every picker/default (tenant and platform) offers.
+ * An admin-disabled or vanished row is never offered here. Stored refs outside this list stay
+ * visible/selected in `ModelPicker`/`ModelRefSelect` (they append unknown selected refs) and can
+ * be unchecked, so saving never silently drops a stored reference; the server remains the
+ * validator (it rejects unavailable refs on save).
+ */
+export function availableModelChoices(models: ReadonlyArray<LlmModelDto>): ModelChoice[] {
+  return models
+    .filter((model) => model.available)
+    .map((model) => ({
+      providerId: model.providerId,
+      modelId: model.modelId,
+      displayName: model.displayName,
+    }));
+}
+
+/**
  * Provider-scoped choices for the Add API key form: the provider's live catalogue plus the models a
  * draft key just reported. A provider can rename a model or return a model the catalogue has not
  * fetched yet; the picker must show what the key can actually use, not only the catalogue's stale
@@ -136,7 +153,7 @@ export type ModelChoice = Pick<LlmModelDto, "providerId" | "modelId" | "displayN
  */
 export function providerModelChoices(
   providerId: string,
-  catalogue: ReadonlyArray<LlmModelDto>,
+  catalogue: ReadonlyArray<ModelChoice>,
   fetched: ReadonlyArray<{ modelId: string; displayName: string | null }>,
 ): ModelChoice[] {
   const seen = new Set(catalogue.map((model) => model.modelId));
@@ -229,6 +246,192 @@ export function providerNameFor(
   providers: ReadonlyArray<{ id: string; name: string }>,
 ): string {
   return providers.find((provider) => provider.id === providerId)?.name ?? providerId;
+}
+
+/** Human label for a closed enum value; falls back to the raw key when an older flat label is absent. */
+export function enumLabel(label: string | undefined, value: string): string {
+  return label?.trim() ? label : value;
+}
+
+/** The flattened enum-label prop set shared by both LLM consoles (all optional for old specs). */
+export interface EnumLabelSet {
+  providerKindOpenaiCompatibleLabel?: string;
+  providerKindAnthropicLabel?: string;
+  providerScopePlatformLabel?: string;
+  providerScopeOrgLabel?: string;
+  providerStatusActiveLabel?: string;
+  providerStatusDisabledLabel?: string;
+  fundingPlatformLabel?: string;
+  fundingTenantLabel?: string;
+  credentialStatusActiveLabel?: string;
+  credentialStatusDisabledLabel?: string;
+  credentialStatusRevokedLabel?: string;
+  modelSourceFetchedLabel?: string;
+  modelSourceManualLabel?: string;
+  overrideStateNoneLabel?: string;
+  overrideStateActiveLabel?: string;
+  overrideStateDisabledLabel?: string;
+  overrideStateExpiredLabel?: string;
+  overrideStateTrialExpiredLabel?: string;
+  usageScopeOrgLabel?: string;
+  usageScopeOwnLabel?: string;
+}
+
+export function providerKindText(labels: EnumLabelSet, kind: string): string {
+  switch (kind) {
+    case "openai_compatible":
+      return enumLabel(labels.providerKindOpenaiCompatibleLabel, kind);
+    case "anthropic":
+      return enumLabel(labels.providerKindAnthropicLabel, kind);
+    default:
+      return kind;
+  }
+}
+
+export function providerScopeText(labels: EnumLabelSet, scope: string): string {
+  switch (scope) {
+    case "platform":
+      return enumLabel(labels.providerScopePlatformLabel, scope);
+    case "org":
+      return enumLabel(labels.providerScopeOrgLabel, scope);
+    default:
+      return scope;
+  }
+}
+
+export function providerStatusText(labels: EnumLabelSet, status: string): string {
+  switch (status) {
+    case "active":
+      return enumLabel(labels.providerStatusActiveLabel, status);
+    case "disabled":
+      return enumLabel(labels.providerStatusDisabledLabel, status);
+    default:
+      return status;
+  }
+}
+
+export function fundingText(labels: EnumLabelSet, funding: string): string {
+  switch (funding) {
+    case "platform":
+      return enumLabel(labels.fundingPlatformLabel, funding);
+    case "tenant":
+      return enumLabel(labels.fundingTenantLabel, funding);
+    default:
+      return funding;
+  }
+}
+
+export function credentialStatusText(labels: EnumLabelSet, status: string): string {
+  switch (status) {
+    case "active":
+      return enumLabel(labels.credentialStatusActiveLabel, status);
+    case "disabled":
+      return enumLabel(labels.credentialStatusDisabledLabel, status);
+    case "revoked":
+      return enumLabel(labels.credentialStatusRevokedLabel, status);
+    default:
+      return status;
+  }
+}
+
+export function modelSourceText(labels: EnumLabelSet, source: string): string {
+  switch (source) {
+    case "fetched":
+      return enumLabel(labels.modelSourceFetchedLabel, source);
+    case "manual":
+      return enumLabel(labels.modelSourceManualLabel, source);
+    default:
+      return source;
+  }
+}
+
+export function overrideStateText(labels: EnumLabelSet, state: string): string {
+  switch (state) {
+    case "none":
+      return enumLabel(labels.overrideStateNoneLabel, state);
+    case "active":
+      return enumLabel(labels.overrideStateActiveLabel, state);
+    case "disabled":
+      return enumLabel(labels.overrideStateDisabledLabel, state);
+    case "expired":
+      return enumLabel(labels.overrideStateExpiredLabel, state);
+    case "trial_expired":
+      return enumLabel(labels.overrideStateTrialExpiredLabel, state);
+    default:
+      return state;
+  }
+}
+
+export function usageScopeText(labels: EnumLabelSet, scope: string): string {
+  switch (scope) {
+    case "org":
+      return enumLabel(labels.usageScopeOrgLabel, scope);
+    case "own":
+      return enumLabel(labels.usageScopeOwnLabel, scope);
+    default:
+      return scope;
+  }
+}
+
+export const MODEL_TABLE_PAGE_SIZE = 25;
+
+export type ProviderOption = { id: string; name: string };
+
+export interface ModelCatalogueView {
+  /** Providers that currently have at least one model (the only values the filter select offers). */
+  providersWithModels: ProviderOption[];
+  /** The effective provider filter: an option that vanished resets to `""` (All providers). */
+  providerFilter: string;
+  filtered: LlmModelDto[];
+  pageCount: number;
+  page: number;
+  visible: LlmModelDto[];
+}
+
+/**
+ * D-042: the shared catalogue view used by both the tenant and platform Models tables. Searches
+ * `modelId`, `displayName` and the provider name; filters by provider; resets a provider filter
+ * whose option vanished; pages at 25 rows. The callers keep the query in state and render the
+ * normalized `providerFilter` back into the select.
+ */
+export function modelCatalogueView(
+  models: ReadonlyArray<LlmModelDto>,
+  providers: ReadonlyArray<ProviderOption>,
+  query: { search: string; providerFilter: string; page: number },
+): ModelCatalogueView {
+  const providersWithModels = providers.filter((provider) =>
+    models.some((model) => model.providerId === provider.id),
+  );
+  const providerFilter = providersWithModels.some(
+    (provider) => provider.id === query.providerFilter,
+  )
+    ? query.providerFilter
+    : "";
+  const needle = query.search.trim().toLowerCase();
+  const filtered = models.filter((model) => {
+    if (providerFilter && model.providerId !== providerFilter) return false;
+    if (!needle) return true;
+    return [model.modelId, model.displayName ?? "", providerNameFor(model.providerId, providers)]
+      .join(" ")
+      .toLowerCase()
+      .includes(needle);
+  });
+  const pageCount = Math.ceil(filtered.length / MODEL_TABLE_PAGE_SIZE);
+  const page = Math.min(
+    Math.max(0, Math.floor(Number.isFinite(query.page) ? query.page : 0)),
+    Math.max(0, pageCount - 1),
+  );
+  return {
+    providersWithModels,
+    providerFilter,
+    filtered,
+    pageCount,
+    page,
+    visible: filtered.slice(
+      page * MODEL_TABLE_PAGE_SIZE,
+      page * MODEL_TABLE_PAGE_SIZE + MODEL_TABLE_PAGE_SIZE,
+    ),
+  };
 }
 
 /** Fill `{name}` placeholders from a flat copy template held in a label prop. */

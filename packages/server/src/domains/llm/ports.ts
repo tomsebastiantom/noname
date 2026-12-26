@@ -30,10 +30,9 @@ import type {
 } from "./storage-types";
 
 /**
- * Ports of the `llm` domain. The service and the pure policy/selection code depend on these
- * interfaces only; `adapters/postgres.ts` and `adapters/vault.ts` are the real implementations and tests use
- * in-memory fakes. No port names another domain's tables: `llm` owns its rows, the Vault path scheme
- * and the usage ledger. Value shapes live in `storage-types.ts` (re-exported here).
+ * Ports of the `llm` domain (in-memory fakes in tests; value shapes live in `storage-types.ts`,
+ * re-exported here). No port names another domain's tables: `llm` owns its rows, the Vault path
+ * scheme and the usage ledger.
  */
 
 export type {
@@ -64,7 +63,6 @@ export type {
   ProviderCredentialVerification,
   ProviderModelListing,
 } from "./storage-types";
-
 export interface LlmStoragePort {
   listProviders(filter: LlmProviderFilter): Promise<LlmProviderRecord[]>;
   getProvider(id: string): Promise<LlmProviderRecord | null>;
@@ -87,6 +85,12 @@ export interface LlmStoragePort {
     models: readonly FetchedModelInput[],
     at: Date,
   ): Promise<{ models: LlmModelRecord[]; markedUnavailable: number }>;
+  /** D-039: batch import preview-selected rows as fetched; merge rules live in the adapter. */
+  importFetchedModels(
+    providerId: string,
+    models: readonly FetchedModelInput[],
+    at: Date,
+  ): Promise<LlmModelRecord[]>;
   setModelAvailable(
     providerId: string,
     modelId: string,

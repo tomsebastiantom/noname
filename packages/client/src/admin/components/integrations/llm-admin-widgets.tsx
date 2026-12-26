@@ -83,7 +83,6 @@ export type PageLabels = Pick<
 >;
 
 export const MODEL_PICKER_PAGE_SIZE = 20;
-export const MODEL_TABLE_PAGE_SIZE = 25;
 
 /** First / Previous / Page N of Y / Next / Last pager for model pickers and the Models table. */
 export function ModelPager({
@@ -175,7 +174,8 @@ export type UsageBucketLabels = {
 export type CredentialOptionLabelProps = {
   credentialOptionTemplate: string;
   credentialLast4Template: string;
-  fundingLabels: Record<string, string>;
+  fundingPlatformLabel?: string;
+  fundingTenantLabel?: string;
 };
 
 export function limitsSummary(
@@ -214,7 +214,10 @@ export function credentialOptionLabel(
   return fillTemplate(labels.credentialOptionTemplate, {
     label: credential.label,
     provider: providerNameFor(credential.providerId, providers),
-    funding: labels.fundingLabels[credential.funding] ?? credential.funding,
+    funding:
+      credential.funding === "platform"
+        ? labels.fundingPlatformLabel || credential.funding
+        : labels.fundingTenantLabel || credential.funding,
     last4: credential.last4
       ? fillTemplate(labels.credentialLast4Template, { last4: credential.last4 })
       : "",
@@ -398,7 +401,16 @@ export function ModelRefSelect({
           </option>
         );
       })}
-      {value && !known ? <option value={value}>{value}</option> : null}
+      {value && !known ? (
+        <option value={value}>
+          {valueRef
+            ? fillTemplate(labels.modelOptionTemplate, {
+                label: valueRef.modelId,
+                provider: providerNameFor(valueRef.providerId, providers),
+              })
+            : value}
+        </option>
+      ) : null}
     </select>
   );
 }

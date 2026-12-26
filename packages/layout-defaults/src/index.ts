@@ -60,6 +60,7 @@ export {
   formSharePanelLabels,
   hostShellLabels,
   layoutDocumentLabels,
+  llmSettingsLabels,
   logicEditorLabels,
   PLATFORM_INVITE_FAILED_NOTICE_TEMPLATE,
   PLATFORM_ONBOARDING_PATH,

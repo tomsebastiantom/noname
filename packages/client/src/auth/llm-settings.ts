@@ -11,6 +11,7 @@ import {
   type LlmOrgPolicyInput,
   type LlmProviderCreateInput,
   type LlmProviderDto,
+  type LlmProviderModelImportInput,
   type LlmProviderTestResult,
   type LlmProviderUpdateInput,
   type LlmUsagePage,
@@ -281,6 +282,23 @@ export async function addLlmModel(input: {
     llmModelDtoSchema,
     jsonInit("POST", input),
   );
+}
+
+/**
+ * D-039: import the models selected from a draft-key preview as fetched catalogue rows in ONE call,
+ * before the credential is created. The server owns the batch statement and the source/availability
+ * merge rules; the client never loops per model.
+ */
+export async function importLlmProviderModels(
+  providerId: string,
+  input: LlmProviderModelImportInput,
+): Promise<LlmModelDto[]> {
+  const data = await apiFetchDataParsed(
+    orgPath(llmOrgRouteTable.importProviderModels, { providerId }),
+    llmModelListDtoSchema,
+    jsonInit("POST", input),
+  );
+  return data.models;
 }
 
 export async function setLlmModelAvailability(input: {

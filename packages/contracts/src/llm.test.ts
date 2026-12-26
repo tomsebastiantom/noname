@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { apiDeletedSchema } from "./envelope";
 import {
   LLM_ERROR_CODES,
+  LLM_MODEL_IMPORT_MAX,
   llmAlertThresholdsSchema,
   llmCredentialCreateInputSchema,
   llmCredentialGovernanceInputSchema,
@@ -27,6 +28,7 @@ import {
   llmPlatformRouteTable,
   llmPlatformUsageQuerySchema,
   llmProviderCreateInputSchema,
+  llmProviderModelImportInputSchema,
   llmProviderUpdateInputSchema,
   llmUsagePageSchema,
 } from "./llm";
@@ -62,6 +64,10 @@ describe("LLM HTTP contracts", () => {
     expect(llmOrgRouteTable.previewProviderModels).toMatchObject({
       method: "POST",
       path: "/api/integrations/:orgId/llm/providers/:providerId/models:preview",
+    });
+    expect(llmOrgRouteTable.importProviderModels).toMatchObject({
+      method: "POST",
+      path: "/api/integrations/:orgId/llm/providers/:providerId/models:import",
     });
     expect(llmOrgRouteTable.updatePolicy).toMatchObject({
       method: "PATCH",
@@ -99,6 +105,36 @@ describe("LLM HTTP contracts", () => {
       path: "/api/platform/llm/usage",
       response: llmUsagePageSchema,
     });
+  });
+
+  it("bounds the D-039 fetched model import to a unique non-empty list", () => {
+    expect(
+      llmProviderModelImportInputSchema.safeParse({
+        models: [
+          { modelId: "gpt-a", displayName: "GPT A" },
+          { modelId: "gpt-b", displayName: null },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(llmProviderModelImportInputSchema.safeParse({ models: [] }).success).toBe(false);
+    expect(
+      llmProviderModelImportInputSchema.safeParse({
+        models: [{ modelId: "dup" }, { modelId: "dup" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      llmProviderModelImportInputSchema.safeParse({
+        models: Array.from({ length: LLM_MODEL_IMPORT_MAX + 1 }, (_, index) => ({
+          modelId: `model-${index}`,
+        })),
+      }).success,
+    ).toBe(false);
+    // Foreign fields are rejected, not stripped.
+    expect(
+      llmProviderModelImportInputSchema.safeParse({
+        models: [{ modelId: "gpt-a", source: "manual" }],
+      }).success,
+    ).toBe(false);
   });
 
   it("keeps the org credential create wire BYOK-only and strict", () => {

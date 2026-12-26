@@ -449,6 +449,18 @@ function defaultResponse(call: ApiCall): StubResponse {
         ],
       });
     }
+    if (url.includes("/models:import")) {
+      return ok({
+        models: [
+          {
+            ...ORG_MODEL,
+            id: "model-imported",
+            modelId: "fetched-one",
+            displayName: "Fetched One",
+          },
+        ],
+      });
+    }
     if (url.includes("/credentials/") && url.endsWith("/test")) {
       return ok({
         ok: true,
@@ -615,6 +627,7 @@ function seedTenant(
     usage?: Record<string, unknown> | null;
     keySummary?: Record<string, unknown> | null;
     keySummaryError?: string | null;
+    memberPolicy?: Record<string, unknown> | null;
   } = {},
 ): void {
   target.set(ADMIN_STATE.integrations.llm.loaded, {
@@ -642,7 +655,10 @@ function seedTenant(
   target.set(ADMIN_STATE.integrations.llm.error, null);
   target.set(ADMIN_STATE.integrations.llm.notice, null);
   target.set(ADMIN_STATE.integrations.llm.testResult, null);
-  target.set(ADMIN_STATE.integrations.llm.memberPolicy, null);
+  target.set(
+    ADMIN_STATE.integrations.llm.memberPolicy,
+    overrides.memberPolicy === undefined ? null : overrides.memberPolicy,
+  );
   target.set(ADMIN_STATE.integrations.llm.memberPolicyError, null);
   target.set(ADMIN_STATE.integrations.llm.memberPolicyLoading, false);
   target.set(
@@ -1150,7 +1166,7 @@ describe("tenant AI & LLM console", () => {
       (label) => label.textContent ?? "",
     );
     expect(rows.some((text) => text.includes("GPT X"))).toBe(true);
-    expect(rows.some((text) => text.includes("GPT Unavailable"))).toBe(false);
+    expect(rows.some((text) => text.includes("gpt-unavail"))).toBe(false);
   });
 
   it("does not re-offer a previewed model that the catalogue has disabled", async () => {
@@ -1190,7 +1206,7 @@ describe("tenant AI & LLM console", () => {
     expect(rows.some((text) => text.includes("GPT X"))).toBe(false);
   });
 
-  it("fetches models from a draft key, then adds the missing model before creating the key with the allowlist", async () => {
+  it("fetches models from a draft key, then imports the missing model in one batch before creating the key", async () => {
     const calls = await renderTenant();
     await setSelectValue(
       container.querySelector("#llm-credential-create-provider") as HTMLSelectElement,
@@ -1238,13 +1254,13 @@ describe("tenant AI & LLM console", () => {
     });
     calls.length = 0;
     await click("Add API key");
-    const modelAddCall = calls.find(
-      (call) => call.method === "POST" && call.url.endsWith("/api/integrations/acme/llm/models"),
+    const importCall = calls.find(
+      (call) =>
+        call.method === "POST" &&
+        call.url.endsWith("/api/integrations/acme/llm/providers/prov-org/models:import"),
     );
-    expect(modelAddCall?.body).toEqual({
-      providerId: "prov-org",
-      modelId: "fetched-one",
-      displayName: "Fetched One",
+    expect(importCall?.body).toEqual({
+      models: [{ modelId: "fetched-one", displayName: "Fetched One" }],
     });
     const createCall = calls.find(
       (call) =>
@@ -1256,9 +1272,12 @@ describe("tenant AI & LLM console", () => {
       apiKey: "sk-draft-12345",
       modelAllowlist: [{ providerId: "prov-org", modelId: "fetched-one" }],
     });
-    expect(calls.indexOf(modelAddCall as ApiCall)).toBeLessThan(
-      calls.indexOf(createCall as ApiCall),
-    );
+    expect(calls.indexOf(importCall as ApiCall)).toBeLessThan(calls.indexOf(createCall as ApiCall));
+    expect(
+      calls.filter(
+        (call) => call.method === "POST" && call.url.endsWith("/api/integrations/acme/llm/models"),
+      ),
+    ).toHaveLength(0);
     expect(
       calls.some(
         (call) =>
@@ -1276,9 +1295,12 @@ describe("tenant AI & LLM console", () => {
     await waitFor(() => container.textContent?.includes("API key added.") ?? false);
   });
 
-  it("keeps the form error visible and creates no key when importing a fetched model fails", async () => {
+  it("keeps the form error visible and creates no key when the batch import fails", async () => {
     const calls = await renderTenant({}, (call) => {
-      if (call.method === "POST" && call.url.endsWith("/api/integrations/acme/llm/models")) {
+      if (
+        call.method === "POST" &&
+        call.url.endsWith("/api/integrations/acme/llm/providers/prov-org/models:import")
+      ) {
         return fail(403, "LLM_PROVIDER_NOT_FOUND", "not org-owned");
       }
       return undefined;
@@ -1421,6 +1443,173 @@ describe("tenant AI & LLM console", () => {
     // The page-2-only row is found by search, proving the search is not limited to the visible page.
     await setInputValue(search, "not-a-model");
     expect(panel.textContent).toContain("No models match this search.");
+  });
+
+  it("D-041: edit-key pickers/defaults offer only available rows while keeping a stored unavailable ref", async () => {
+    const unavailable = {
+      ...ORG_MODEL,
+      id: "model-unavail",
+      modelId: "gpt-unavail",
+      displayName: "GPT Unavailable",
+      available: false,
+    };
+    const otherUnavailable = {
+      ...ORG_MODEL,
+      id: "model-other-unavailable",
+      modelId: "gpt-other",
+      displayName: "GPT Other Unavailable",
+      available: false,
+    };
+    const storedRef = { providerId: "prov-org", modelId: "gpt-unavail" };
+    const calls = await renderTenant({
+      loaded: {
+        models: [ORG_MODEL, unavailable, otherUnavailable],
+        credentials: [
+          orgCredential({
+            defaultModel: storedRef,
+            modelAllowlist: [storedRef],
+          }),
+        ],
+      },
+    });
+    const panel = container.querySelector("#llm-panel-credentials") as HTMLElement;
+    const edit = [...panel.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Edit key",
+    );
+    await act(async () => {
+      edit?.click();
+    });
+    await settle();
+    const pickerRows = [...panel.querySelectorAll("[data-model-picker] label")];
+    const texts = pickerRows.map((label) => label.textContent ?? "");
+    expect(texts.some((text) => text.includes("GPT X"))).toBe(true);
+    // The stored (now unavailable) ref stays visible and selected so a save cannot drop it.
+    expect(texts.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(texts.some((text) => text.includes("gpt-other"))).toBe(false);
+    const storedRow = pickerRows.find((label) => label.textContent?.includes("gpt-unavail"));
+    expect((storedRow?.querySelector("input") as HTMLInputElement | null)?.checked).toBe(true);
+    const select = panel.querySelector("#llm-credential-default-model-cred-1") as HTMLSelectElement;
+    const optionTexts = [...select.options].map((option) => option.textContent ?? "");
+    expect(optionTexts.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(optionTexts.some((text) => text.includes("gpt-other"))).toBe(false);
+    expect(select.value).toBe(JSON.stringify(["prov-org", "gpt-unavail"]));
+
+    await click("Save key settings");
+    const patchCall = calls.find(
+      (call) =>
+        call.method === "PATCH" &&
+        call.url.endsWith("/api/integrations/acme/llm/credentials/cred-1"),
+    );
+    expect(patchCall?.body).toMatchObject({
+      defaultModel: storedRef,
+      modelAllowlist: [storedRef],
+    });
+  });
+
+  it("D-041: org policy pickers/defaults exclude unoffered unavailable rows and preserve stored refs", async () => {
+    const unavailable = {
+      ...ORG_MODEL,
+      id: "model-unavail",
+      modelId: "gpt-unavail",
+      displayName: "GPT Unavailable",
+      available: false,
+    };
+    const otherUnavailable = {
+      ...ORG_MODEL,
+      id: "model-other-unavailable",
+      modelId: "gpt-other",
+      displayName: "GPT Other Unavailable",
+      available: false,
+    };
+    const storedRef = { providerId: "prov-org", modelId: "gpt-unavail" };
+    const calls = await renderTenant({
+      loaded: {
+        models: [ORG_MODEL, unavailable, otherUnavailable],
+        policy: {
+          ...ORG_POLICY,
+          defaultModel: storedRef,
+          allowedModels: [storedRef],
+        },
+      },
+    });
+    const form = button("Save policy").closest("form") as HTMLFormElement;
+    const pickerRows = [...form.querySelectorAll("[data-model-picker] label")];
+    const texts = pickerRows.map((label) => label.textContent ?? "");
+    expect(texts.some((text) => text.includes("GPT X"))).toBe(true);
+    expect(texts.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(texts.some((text) => text.includes("gpt-other"))).toBe(false);
+    const select = form.querySelector("#llm-policy-default-model") as HTMLSelectElement;
+    const optionTexts = [...select.options].map((option) => option.textContent ?? "");
+    expect(optionTexts.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(optionTexts.some((text) => text.includes("gpt-other"))).toBe(false);
+    expect(select.value).toBe(JSON.stringify(["prov-org", "gpt-unavail"]));
+
+    await click("Save policy");
+    const patchCall = calls.find(
+      (call) => call.method === "PATCH" && call.url.endsWith("/api/integrations/acme/llm/policy"),
+    );
+    expect(patchCall?.body).toMatchObject({
+      defaultModel: storedRef,
+      allowedModels: [storedRef],
+    });
+  });
+
+  it("D-041: member policy pickers/defaults exclude unoffered unavailable rows and preserve stored refs", async () => {
+    const unavailable = {
+      ...ORG_MODEL,
+      id: "model-unavail",
+      modelId: "gpt-unavail",
+      displayName: "GPT Unavailable",
+      available: false,
+    };
+    const otherUnavailable = {
+      ...ORG_MODEL,
+      id: "model-other-unavailable",
+      modelId: "gpt-other",
+      displayName: "GPT Other Unavailable",
+      available: false,
+    };
+    const storedRef = { providerId: "prov-org", modelId: "gpt-unavail" };
+    const calls = await renderTenant({
+      loaded: { models: [ORG_MODEL, unavailable, otherUnavailable] },
+      memberPolicy: {
+        userId: "user-1",
+        policy: {
+          orgId: "org-1",
+          userId: "user-1",
+          limits: LIMITS,
+          allowedModels: [storedRef],
+          defaultModel: storedRef,
+          defaultCredentialId: null,
+          updatedBy: null,
+          updatedAt: null,
+        },
+        loadedAt: 1,
+      },
+    });
+    const form = button("Save member policy").closest("form") as HTMLFormElement;
+    const texts = [...form.querySelectorAll("[data-model-picker] label")].map(
+      (label) => label.textContent ?? "",
+    );
+    expect(texts.some((text) => text.includes("GPT X"))).toBe(true);
+    expect(texts.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(texts.some((text) => text.includes("gpt-other"))).toBe(false);
+    const select = form.querySelector("#llm-member-default-model-user-1") as HTMLSelectElement;
+    const optionTexts = [...select.options].map((option) => option.textContent ?? "");
+    expect(optionTexts.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(optionTexts.some((text) => text.includes("gpt-other"))).toBe(false);
+    expect(select.value).toBe(JSON.stringify(["prov-org", "gpt-unavail"]));
+
+    await click("Save member policy");
+    const putCall = calls.find(
+      (call) =>
+        call.method === "PUT" &&
+        call.url.endsWith("/api/integrations/acme/llm/members/user-1/policy"),
+    );
+    expect(putCall?.body).toMatchObject({
+      defaultModel: storedRef,
+      allowedModels: [storedRef],
+    });
   });
 
   it("shows the member roster failure and loads a policy through the typed user id fallback", async () => {
@@ -1761,6 +1950,204 @@ describe("platform LLM console", () => {
       () =>
         container.textContent?.includes("VALIDATION_ERROR: Invalid platform credential") ?? false,
     );
+  });
+
+  it("D-041 platform parity: pickers/defaults exclude unoffered unavailable rows and preserve stored refs", async () => {
+    const unavailable = {
+      ...PLATFORM_MODEL,
+      id: "model-p-unavail",
+      modelId: "gpt-unavail",
+      displayName: "GPT Unavailable",
+      available: false,
+    };
+    const otherUnavailable = {
+      ...PLATFORM_MODEL,
+      id: "model-p-other",
+      modelId: "gpt-other",
+      displayName: "GPT Other Unavailable",
+      available: false,
+    };
+    const storedRef = { providerId: "prov-plat", modelId: "gpt-unavail" };
+    const platformCredential = {
+      ...PLATFORM_CREDENTIAL,
+      defaultModel: storedRef,
+      modelAllowlist: [storedRef],
+    };
+    const calls = await renderPlatform(
+      {
+        loaded: {
+          models: [PLATFORM_MODEL, unavailable, otherUnavailable],
+          credentials: [platformCredential],
+          policy: {
+            ...PLATFORM_POLICY,
+            defaultModel: storedRef,
+            allowedModels: [storedRef],
+          },
+        },
+      },
+      (call) => {
+        if (call.method === "GET" && call.url.includes("/api/platform/llm/models")) {
+          return ok({ models: [PLATFORM_MODEL, unavailable, otherUnavailable] });
+        }
+        if (call.method === "GET" && call.url.includes("/api/platform/llm/credentials")) {
+          return ok({ credentials: [platformCredential] });
+        }
+        return undefined;
+      },
+    );
+    // Platform policy default + allowlist.
+    const policyForm = button("Save platform policy").closest("form") as HTMLFormElement;
+    const policyTexts = [...policyForm.querySelectorAll("[data-model-picker] label")].map(
+      (label) => label.textContent ?? "",
+    );
+    expect(policyTexts.some((text) => text.includes("GPT A"))).toBe(true);
+    expect(policyTexts.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(policyTexts.some((text) => text.includes("gpt-other"))).toBe(false);
+    const policySelect = policyForm.querySelector(
+      "#platform-policy-default-model",
+    ) as HTMLSelectElement;
+    const policyOptions = [...policySelect.options].map((option) => option.textContent ?? "");
+    expect(policyOptions.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(policyOptions.some((text) => text.includes("gpt-other"))).toBe(false);
+    expect(policySelect.value).toBe(JSON.stringify(["prov-plat", "gpt-unavail"]));
+    await click("Save platform policy");
+    const policyPut = calls.find(
+      (call) => call.method === "PUT" && call.url.endsWith("/api/platform/llm/policy"),
+    );
+    expect(policyPut?.body).toMatchObject({
+      defaultModel: storedRef,
+      allowedModels: [storedRef],
+    });
+
+    // Platform key edit picker/default.
+    const credentialCard = [...container.querySelectorAll("li")].find((item) =>
+      item.textContent?.includes("Platform key"),
+    ) as HTMLLIElement;
+    const edit = [...credentialCard.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Edit",
+    );
+    await act(async () => {
+      edit?.click();
+    });
+    await settle();
+    const credentialTexts = [...credentialCard.querySelectorAll("[data-model-picker] label")].map(
+      (label) => label.textContent ?? "",
+    );
+    expect(credentialTexts.some((text) => text.includes("GPT A"))).toBe(true);
+    expect(credentialTexts.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(credentialTexts.some((text) => text.includes("gpt-other"))).toBe(false);
+    const credentialSelect = credentialCard.querySelector(
+      "#platform-credential-default-model-cred-plat-SECRET",
+    ) as HTMLSelectElement;
+    const credentialOptions = [...credentialSelect.options].map(
+      (option) => option.textContent ?? "",
+    );
+    expect(credentialOptions.some((text) => text.includes("gpt-unavail"))).toBe(true);
+    expect(credentialOptions.some((text) => text.includes("gpt-other"))).toBe(false);
+    expect(credentialSelect.value).toBe(JSON.stringify(["prov-plat", "gpt-unavail"]));
+    await click("Save key settings");
+    const credentialPatch = calls.find(
+      (call) =>
+        call.method === "PATCH" &&
+        call.url.endsWith("/api/platform/llm/credentials/cred-plat-SECRET"),
+    );
+    expect(credentialPatch?.body).toMatchObject({
+      defaultModel: storedRef,
+      modelAllowlist: [storedRef],
+    });
+  });
+
+  it("D-042: platform Models table searches, filters by provider and pages 25 rows at a time", async () => {
+    const providerTwo = {
+      ...PLATFORM_PROVIDER,
+      id: "prov-plat-two",
+      name: "OpenAI Two",
+    };
+    const orgModels = Array.from({ length: 25 }, (_, index) => ({
+      ...PLATFORM_MODEL,
+      id: `model-long-${index}`,
+      modelId: `long-${String(index).padStart(2, "0")}`,
+      displayName: `Long ${index}`,
+    }));
+    const secondProviderModels = Array.from({ length: 5 }, (_, index) => ({
+      ...PLATFORM_MODEL,
+      id: `model-plat-${index}`,
+      providerId: "prov-plat-two",
+      modelId: `plat-${index}`,
+      displayName: `Plat ${index}`,
+    }));
+    let dropped = false;
+    await renderPlatform(
+      {
+        loaded: {
+          providers: [PLATFORM_PROVIDER, providerTwo],
+          models: [...orgModels, ...secondProviderModels],
+        },
+      },
+      (call) => {
+        if (call.method === "GET" && call.url.includes("/api/platform/llm/models")) {
+          return ok({ models: dropped ? orgModels : [...orgModels, ...secondProviderModels] });
+        }
+        if (call.method === "PATCH" && call.url.endsWith("/api/platform/llm/models/availability")) {
+          return ok(PLATFORM_MODEL);
+        }
+        return undefined;
+      },
+    );
+    const heading = [...container.querySelectorAll("h3")].find(
+      (candidate) => candidate.textContent?.trim() === "Platform models",
+    );
+    const card = heading?.closest("div.rounded-lg") as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(card.querySelectorAll("tbody tr")).toHaveLength(25);
+    expect(card.textContent).toContain("Page 1 of 2");
+    const next = [...card.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent?.trim() === "Next",
+    );
+    await act(async () => {
+      next?.click();
+    });
+    await settle();
+    expect(card.querySelectorAll("tbody tr")).toHaveLength(5);
+    expect(card.textContent).toContain("Page 2 of 2");
+    expect(card.textContent).toContain("plat-0");
+
+    const providerFilter = card.querySelector('select[aria-label="Provider"]') as HTMLSelectElement;
+    await setSelectValue(providerFilter, "prov-plat-two");
+    expect(card.querySelectorAll("tbody tr")).toHaveLength(5);
+    expect(card.textContent).toContain("plat-0");
+    expect(card.textContent).not.toContain("Page 1 of 2");
+    await setSelectValue(providerFilter, "");
+    expect(card.querySelectorAll("tbody tr")).toHaveLength(25);
+
+    const search = card.querySelector(
+      'input[aria-label="Search models or providers"]',
+    ) as HTMLInputElement;
+    await setInputValue(search, "OpenAI Two");
+    expect(card.querySelectorAll("tbody tr")).toHaveLength(5);
+    expect(card.textContent).toContain("plat-4");
+    await setInputValue(search, "long-24");
+    expect(card.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(card.textContent).toContain("long-24");
+    await setInputValue(search, "not-a-model");
+    expect(card.textContent).toContain("No models match this search.");
+
+    // A reload that removes the selected provider's models resets the filter to All providers.
+    await setInputValue(search, "");
+    await setSelectValue(providerFilter, "prov-plat-two");
+    expect(card.querySelectorAll("tbody tr")).toHaveLength(5);
+    dropped = true;
+    const disable = [...card.querySelectorAll<HTMLButtonElement>("tbody tr button")].find(
+      (candidate) => candidate.textContent?.trim() === "Disable",
+    );
+    await act(async () => {
+      disable?.click();
+    });
+    await waitFor(() => card.querySelectorAll("tbody tr").length === 25);
+    expect((card.querySelector('select[aria-label="Provider"]') as HTMLSelectElement).value).toBe(
+      "",
+    );
+    expect(card.textContent).toContain("long-00");
   });
 
   it("filters the org model picker to the platform allowlist and explains the replacement rule", async () => {

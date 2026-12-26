@@ -136,4 +136,45 @@ describe.skipIf(!databaseUrl)("LLM Postgres applyModelFetch (D-044 real DB)", ()
     expect(byId.get("gpt-manual")).toMatchObject({ source: "manual", available: true });
     expect(byId.get("gpt-new")).toMatchObject({ available: true });
   });
+
+  it("D-039 imports fetched rows without re-enabling disabled rows or touching manual rows", async () => {
+    await storage.setModelAvailable(PROVIDER_ID, "gpt-new", false, T2);
+    const imported = await storage.importFetchedModels(
+      PROVIDER_ID,
+      [
+        { modelId: "gpt-a", displayName: "GPT A imported", metadata: { imported: true } },
+        { modelId: "gpt-new" },
+        { modelId: "gpt-manual", displayName: "Must not rename" },
+        { modelId: "gpt-imported", displayName: "Imported" },
+      ],
+      T2,
+    );
+    const byId = new Map(imported.map((entry) => [entry.modelId, entry]));
+    expect(byId.get("gpt-imported")).toMatchObject({
+      source: "fetched",
+      available: true,
+      displayName: "Imported",
+      lastSeenAt: T2,
+    });
+    expect(byId.get("gpt-a")).toMatchObject({
+      source: "fetched",
+      available: true,
+      displayName: "GPT A imported",
+      metadata: { fromSeed: true, keep: 2, added: true, imported: true },
+      lastSeenAt: T2,
+    });
+    // An admin-disabled fetched row is never re-enabled by an import.
+    expect(byId.get("gpt-new")).toMatchObject({
+      source: "fetched",
+      available: false,
+      lastSeenAt: T2,
+    });
+    // Manual rows keep source, display name, metadata and availability.
+    expect(byId.get("gpt-manual")).toMatchObject({
+      source: "manual",
+      available: true,
+      displayName: "seed-gpt-manual",
+      metadata: { manual: true },
+    });
+  });
 });

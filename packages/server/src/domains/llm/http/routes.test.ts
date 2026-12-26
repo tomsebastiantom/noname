@@ -190,7 +190,7 @@ describe("org LLM routes — authorization", () => {
     // exercised separately below with its default `scope=own`.
     const allowedToEditor = new Set(["composerEligibility"]);
     const calls = orgTableCalls();
-    expect(calls).toHaveLength(25);
+    expect(calls).toHaveLength(26);
     for (const call of calls) {
       const res = await h.app.request(call.path, {
         method: call.method,
@@ -1040,6 +1040,87 @@ describe("org LLM routes — models", () => {
       "llm.model.added",
       "llm.model.availability_updated",
     ]);
+  });
+
+  it("imports preview-selected models as fetched rows in one batch, validating uniqueness and ownership", async () => {
+    const h = createOrgHarness({
+      seed: {
+        models: [
+          ...DEFAULT_MODELS,
+          model("prov-org", "org-disabled", { available: false }),
+          model("prov-org", "org-manual", { source: "manual", available: false }),
+        ],
+      },
+    });
+    const imported = await h.app.request(url("/providers/prov-org/models:import"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        models: [
+          { modelId: "org-fetched", displayName: "Fetched model" },
+          { modelId: "org-disabled" },
+          { modelId: "org-manual", displayName: "Do not rename" },
+          { modelId: "org-m", displayName: "Already fetched" },
+        ],
+      }),
+    });
+    expect(imported.status).toBe(200);
+    const rows = (await readJson(imported)).data.models as Array<{
+      modelId: string;
+      source: string;
+      available: boolean;
+      displayName: string | null;
+    }>;
+    expect(rows.find((row) => row.modelId === "org-fetched")).toMatchObject({
+      source: "fetched",
+      available: true,
+      displayName: "Fetched model",
+    });
+    expect(rows.find((row) => row.modelId === "org-disabled")).toMatchObject({
+      source: "fetched",
+      available: false,
+    });
+    expect(rows.find((row) => row.modelId === "org-manual")).toMatchObject({
+      source: "manual",
+      available: false,
+      displayName: null,
+    });
+    expect(rows.find((row) => row.modelId === "org-m")).toMatchObject({
+      source: "fetched",
+      available: true,
+      displayName: "Already fetched",
+    });
+    expect(h.auditEvents.map((event) => event.action)).toEqual(["llm.provider.models_imported"]);
+
+    for (const [path, body, status, code] of [
+      ["/providers/prov-org/models:import", { models: [] }, 400, "VALIDATION_ERROR"],
+      [
+        "/providers/prov-org/models:import",
+        { models: [{ modelId: "dup" }, { modelId: "dup" }] },
+        400,
+        "VALIDATION_ERROR",
+      ],
+      [
+        "/providers/prov-platform/models:import",
+        { models: [{ modelId: "shared" }] },
+        404,
+        "LLM_PROVIDER_NOT_FOUND",
+      ],
+      [
+        "/providers/prov-org-two/models:import",
+        { models: [{ modelId: "other" }] },
+        404,
+        "LLM_PROVIDER_NOT_FOUND",
+      ],
+    ] as const) {
+      const res = await h.app.request(url(path), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status, `${path} ${JSON.stringify(body)}`).toBe(status);
+      expect((await readJson(res)).code).toBe(code);
+    }
   });
 });
 

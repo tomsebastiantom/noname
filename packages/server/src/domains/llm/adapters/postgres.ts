@@ -574,6 +574,50 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
       return { models: rows.map(modelOf), markedUnavailable };
     },
 
+    async importFetchedModels(providerId: string, models: readonly FetchedModelInput[], at: Date) {
+      // D-039: ONE data-modifying statement imports the preview-selected rows as fetched models.
+      // Merge rules: a new row is available; an existing **fetched** row refreshes display name,
+      // metadata and lastSeen without touching `available` (an admin-disabled row stays disabled);
+      // a manual row is never touched (the conflict update is filtered to fetched rows), so source
+      // is never flipped and an older manual row cannot be silently re-enabled.
+      const atIso = at.toISOString();
+      const incoming = JSON.stringify(
+        models.map((entry) => ({
+          model_id: entry.modelId,
+          display_name: entry.displayName ?? null,
+          metadata: entry.metadata ?? {},
+        })),
+      );
+      await db.execute(sql`
+        with incoming as (
+          select model_id, display_name, metadata
+          from jsonb_to_recordset(${incoming}::jsonb)
+            as x(model_id text, display_name text, metadata jsonb)
+        )
+        insert into llm_models (
+          provider_id, model_id, display_name, source, available, last_seen_at, metadata,
+          created_at, updated_at
+        )
+        select
+          ${providerId}::uuid, i.model_id, i.display_name, 'fetched', true,
+          ${atIso}::timestamptz, coalesce(i.metadata, '{}'::jsonb),
+          ${atIso}::timestamptz, ${atIso}::timestamptz
+        from incoming i
+        on conflict (provider_id, model_id) do update set
+          display_name = coalesce(excluded.display_name, llm_models.display_name),
+          last_seen_at = excluded.last_seen_at,
+          metadata = llm_models.metadata || excluded.metadata,
+          updated_at = excluded.updated_at
+        where llm_models.source = 'fetched'
+      `);
+      const rows = await db
+        .select()
+        .from(llmModels)
+        .where(eq(llmModels.providerId, providerId))
+        .orderBy(asc(llmModels.modelId), asc(llmModels.id));
+      return rows.map(modelOf);
+    },
+
     async setModelAvailable(providerId, modelId, available, at) {
       const [row] = await db
         .update(llmModels)

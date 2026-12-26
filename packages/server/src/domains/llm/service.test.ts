@@ -810,6 +810,121 @@ describe("endpoint test + list-models client (injected fetch)", () => {
     ).toBe("LLM_CREDENTIAL_REVOKED");
     expect(storage.state.models.get("prov-openai\u0000gpt-a")?.available).toBe(true);
   });
+
+  it("importFetchedModels writes fetched rows in one batch and never flips source or re-enables disabled rows", async () => {
+    const { service, storage } = makeService({
+      models: [
+        model("prov-org", "org-existing", {
+          displayName: "Old name",
+          metadata: { family: "old" },
+        }),
+        model("prov-org", "org-disabled", { available: false }),
+        model("prov-org", "org-manual", {
+          source: "manual",
+          displayName: "Manual row",
+          available: false,
+        }),
+      ],
+    });
+    const imported = await service.importFetchedModels({
+      scope: "org",
+      orgId: "org-1",
+      providerId: "prov-org",
+      body: {
+        models: [
+          { modelId: "org-existing", displayName: "New name" },
+          { modelId: "org-disabled" },
+          { modelId: "org-manual", displayName: "Must not rename" },
+          { modelId: "org-new", displayName: "New" },
+        ],
+      },
+    });
+    expect(imported.map((entry) => entry.modelId).sort()).toEqual([
+      "org-disabled",
+      "org-existing",
+      "org-manual",
+      "org-new",
+    ]);
+    expect(storage.state.models.get("prov-org\u0000org-new")).toMatchObject({
+      source: "fetched",
+      available: true,
+      displayName: "New",
+      lastSeenAt: NOW,
+    });
+    expect(storage.state.models.get("prov-org\u0000org-existing")).toMatchObject({
+      source: "fetched",
+      available: true,
+      displayName: "New name",
+      metadata: { family: "old" },
+      lastSeenAt: NOW,
+    });
+    // Admin-disabled fetched row untouched by availability; manual row completely untouched.
+    expect(storage.state.models.get("prov-org\u0000org-disabled")).toMatchObject({
+      source: "fetched",
+      available: false,
+      lastSeenAt: NOW,
+    });
+    expect(storage.state.models.get("prov-org\u0000org-manual")).toMatchObject({
+      source: "manual",
+      available: false,
+      displayName: "Manual row",
+    });
+  });
+
+  it("importFetchedModels allows org-owned providers only and imported rows are retirable by refresh while manual rows persist", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(openAiModelsBody(["org-imported"]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as typeof fetch;
+    const { service, vault, storage } = makeService(
+      {
+        models: [],
+        credentials: [
+          byokCredential({
+            id: "cred-org",
+            providerId: "prov-org",
+            vaultPath: "noname/orgs/org-1/llm/cred-org",
+          }),
+        ],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-org", "sk-org-refresh-key");
+    await expect(
+      service.importFetchedModels({
+        scope: "org",
+        orgId: "org-1",
+        providerId: "prov-openai",
+        body: { models: [{ modelId: "gpt-a" }] },
+      }),
+    ).rejects.toMatchObject({ code: "LLM_PROVIDER_NOT_FOUND" });
+
+    await service.importFetchedModels({
+      scope: "org",
+      orgId: "org-1",
+      providerId: "prov-org",
+      body: { models: [{ modelId: "org-imported" }, { modelId: "org-gone" }] },
+    });
+    await service.addManualModel({
+      scope: "org",
+      orgId: "org-1",
+      body: { providerId: "prov-org", modelId: "org-manual" },
+    });
+    const result = await service.refreshModels({
+      scope: "org",
+      orgId: "org-1",
+      credentialId: "cred-org",
+    });
+    expect(result.models.map((entry) => [entry.modelId, entry.source, entry.available])).toEqual([
+      ["org-gone", "fetched", false],
+      ["org-imported", "fetched", true],
+      ["org-manual", "manual", true],
+    ]);
+    expect(storage.state.models.get("prov-org\u0000org-gone")?.available).toBe(false);
+  });
 });
 
 describe("policy setters validate against the catalogue and the effective set", () => {
@@ -889,6 +1004,52 @@ describe("policy setters validate against the catalogue and the effective set", 
         }),
       ),
     ).toBe("LLM_CREDENTIAL_NOT_FOUND");
+  });
+
+  it("D-041: retains server rejection of an unavailable catalogue model on credential and policy saves", async () => {
+    const { service } = makeService({
+      models: [
+        model("prov-org", "org-available", { available: true }),
+        model("prov-org", "org-disabled", { available: false }),
+      ],
+      credentials: [
+        byokCredential({
+          id: "cred-byok",
+          providerId: "prov-org",
+          vaultPath: "noname/orgs/org-1/llm/cred-byok",
+        }),
+      ],
+    });
+    expect(
+      await codeOf(
+        service.updateCredential({
+          scope: "org",
+          orgId: "org-1",
+          credentialId: "cred-byok",
+          body: { modelAllowlist: [ref("prov-org", "org-disabled")] },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+    expect(
+      await codeOf(
+        service.setOrgPolicy({
+          orgId: "org-1",
+          body: { defaultModel: ref("prov-org", "org-disabled") },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+    expect(
+      await codeOf(
+        service.setOrgMemberPolicy({
+          orgId: "org-1",
+          userId: "user-1",
+          body: { allowedModels: [ref("prov-org", "org-disabled")] },
+          actorId: "user-1",
+        }),
+      ),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
   });
 
   it("validates org policy defaults against the effective set and its credential references", async () => {

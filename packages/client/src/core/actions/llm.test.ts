@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   setLlmCredentialLifecycle: vi.fn(),
   testLlmCredential: vi.fn(),
   previewLlmProviderModels: vi.fn(),
+  importLlmProviderModels: vi.fn(),
   refreshLlmCredentialModels: vi.fn(),
   addLlmModel: vi.fn(),
   setLlmModelAvailability: vi.fn(),
@@ -73,6 +74,7 @@ vi.mock("../../auth/llm-settings", async (importOriginal) => {
     setLlmCredentialLifecycle: mocks.setLlmCredentialLifecycle,
     testLlmCredential: mocks.testLlmCredential,
     previewLlmProviderModels: mocks.previewLlmProviderModels,
+    importLlmProviderModels: mocks.importLlmProviderModels,
     refreshLlmCredentialModels: mocks.refreshLlmCredentialModels,
     addLlmModel: mocks.addLlmModel,
     setLlmModelAvailability: mocks.setLlmModelAvailability,
@@ -204,6 +206,8 @@ beforeEach(() => {
   mocks.fetchLlmEffectivePolicy.mockResolvedValue(EFFECTIVE);
   mocks.fetchTeamUsers.mockResolvedValue({ items: [], nextCursor: null });
   mocks.fetchLlmUsage.mockResolvedValue(USAGE);
+  mocks.importLlmProviderModels.mockResolvedValue([]);
+  mocks.addLlmModel.mockResolvedValue({ id: "model-manual" });
   mocks.saveLlmOrgPolicy.mockResolvedValue(POLICY);
   mocks.saveLlmMemberPolicy.mockResolvedValue({ orgId: "org-1", userId: "user-1", limits: {} });
   mocks.fetchPlatformLlmProviders.mockResolvedValue([]);
@@ -481,9 +485,9 @@ describe("tenant AI & LLM actions", () => {
     });
   });
 
-  it("adds fetched models to the organization catalogue before creating the key", async () => {
+  it("imports fetched models in one batch before creating the key", async () => {
     const { state, setState } = harness();
-    mocks.addLlmModel.mockResolvedValueOnce({ id: "model-fetched-one" });
+    mocks.importLlmProviderModels.mockResolvedValueOnce([{ id: "model-fetched-one" }]);
     mocks.createLlmCredential.mockResolvedValueOnce({ id: "cred-new" });
     await llmActions.createLlmCredential(
       {
@@ -496,11 +500,11 @@ describe("tenant AI & LLM actions", () => {
       },
       setState,
     );
-    expect(mocks.addLlmModel).toHaveBeenCalledWith({
-      providerId: "prov-1",
-      modelId: "fetched-one",
-      displayName: "Fetched One",
+    expect(mocks.importLlmProviderModels).toHaveBeenCalledTimes(1);
+    expect(mocks.importLlmProviderModels).toHaveBeenCalledWith("prov-1", {
+      models: [{ modelId: "fetched-one", displayName: "Fetched One" }],
     });
+    expect(mocks.addLlmModel).not.toHaveBeenCalled();
     // The catalogue rows exist before the create body is validated, and every selected ref is sent
     // in that one create call (no post-create refresh/PATCH window).
     expect(mocks.createLlmCredential).toHaveBeenCalledWith({
@@ -515,9 +519,9 @@ describe("tenant AI & LLM actions", () => {
     expect(state[STATE.notice]).toEqual({ kind: "credentialCreated" });
   });
 
-  it("leaves no credential behind when a fetched model cannot be added to the catalogue", async () => {
+  it("leaves no credential behind when the batch import fails", async () => {
     const { setState } = harness();
-    mocks.addLlmModel.mockRejectedValueOnce(
+    mocks.importLlmProviderModels.mockRejectedValueOnce(
       new ApiFailureError("not owned", "LLM_PROVIDER_NOT_FOUND", 404),
     );
     await expect(
@@ -532,7 +536,47 @@ describe("tenant AI & LLM actions", () => {
         setState,
       ),
     ).rejects.toThrow("LLM_PROVIDER_NOT_FOUND: not owned");
+    expect(mocks.importLlmProviderModels).toHaveBeenCalledWith("prov-1", {
+      models: [{ modelId: "fetched-one", displayName: "Fetched One" }],
+    });
+    expect(mocks.addLlmModel).not.toHaveBeenCalled();
     expect(mocks.createLlmCredential).not.toHaveBeenCalled();
+  });
+
+  it("imports the batch even when the credential create then fails (only retirable fetched rows remain)", async () => {
+    const { setState } = harness();
+    mocks.importLlmProviderModels.mockResolvedValueOnce([{ id: "model-fetched-one" }]);
+    mocks.createLlmCredential.mockRejectedValueOnce(
+      new ApiFailureError("credential rejected", "LLM_CREDENTIAL_INVALID", 400),
+    );
+    await expect(
+      llmActions.createLlmCredential(
+        {
+          providerId: "prov-1",
+          label: "New key",
+          apiKey: "sk-draft-12345",
+          importModels: [{ modelId: "fetched-one", displayName: "Fetched One" }],
+          modelAllowlist: [{ providerId: "prov-1", modelId: "fetched-one" }],
+        },
+        setState,
+      ),
+    ).rejects.toThrow("LLM_CREDENTIAL_INVALID");
+    expect(mocks.importLlmProviderModels).toHaveBeenCalledTimes(1);
+    expect(mocks.addLlmModel).not.toHaveBeenCalled();
+    expect(mocks.refreshLlmCredentialModels).not.toHaveBeenCalled();
+  });
+
+  it("exposes importLlmProviderModels as a catalog action that reloads the console", async () => {
+    const { state, setState } = harness();
+    mocks.importLlmProviderModels.mockResolvedValueOnce([{ id: "model-1" }]);
+    await llmActions.importLlmProviderModels(
+      { providerId: "prov-1", models: [{ modelId: "fetched-one", displayName: "Fetched One" }] },
+      setState,
+    );
+    expect(mocks.importLlmProviderModels).toHaveBeenCalledWith("prov-1", {
+      models: [{ modelId: "fetched-one", displayName: "Fetched One" }],
+    });
+    expect(state[STATE.notice]).toEqual({ kind: "modelsImported", count: 1 });
   });
 });
 

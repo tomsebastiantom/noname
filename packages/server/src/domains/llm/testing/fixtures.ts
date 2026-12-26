@@ -446,6 +446,41 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
         .map((entry) => ({ ...entry }));
       return { models: rows, markedUnavailable };
     },
+    async importFetchedModels(providerId: string, models: readonly FetchedModelInput[], at: Date) {
+      for (const entry of models) {
+        const key = modelKeyOf(providerId, entry.modelId);
+        const existing = state.models.get(key);
+        if (existing) {
+          // Only fetched rows refresh: a manual row keeps its source/available/display name, and a
+          // fetched row an admin disabled stays disabled (D-039 never re-enables it).
+          if (existing.source !== "fetched") continue;
+          state.models.set(key, {
+            ...existing,
+            displayName: entry.displayName ?? existing.displayName,
+            lastSeenAt: at,
+            metadata: { ...existing.metadata, ...(entry.metadata ?? {}) },
+            updatedAt: at,
+          });
+        } else {
+          state.models.set(key, {
+            id: nextId("model"),
+            providerId,
+            modelId: entry.modelId,
+            displayName: entry.displayName ?? null,
+            source: "fetched",
+            available: true,
+            lastSeenAt: at,
+            metadata: entry.metadata ?? {},
+            createdAt: at,
+            updatedAt: at,
+          });
+        }
+      }
+      return [...state.models.values()]
+        .filter((entry) => entry.providerId === providerId)
+        .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id))
+        .map((entry) => ({ ...entry }));
+    },
     async setModelAvailable(providerId, modelId, available, at) {
       const key = modelKeyOf(providerId, modelId);
       const existing = state.models.get(key);

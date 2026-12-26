@@ -22,6 +22,7 @@ import type {
   LlmProviderCreateInput,
   LlmProviderDto,
   LlmProviderKind,
+  LlmProviderModelImportInput,
   LlmProviderModelPreviewInput,
   LlmProviderTestResult,
   LlmProviderUpdateInput,
@@ -1126,6 +1127,32 @@ export function createLlmService(deps: LlmServiceDeps) {
     return toModelDto(row);
   }
 
+  /**
+   * D-039: write the admin's preview-selected models as fetched catalogue rows in one batch. The
+   * provider must be org-owned (the cataloguing ownership rule is unchanged); the storage port owns
+   * the single-statement merge that never flips source, re-enables a disabled fetched row or
+   * touches manual rows.
+   */
+  async function importFetchedModels(input: {
+    scope: LlmScope;
+    orgId: string | null;
+    providerId: string;
+    body: LlmProviderModelImportInput;
+  }): Promise<LlmModelDto[]> {
+    const ref: ScopeRef = { scope: input.scope, orgId: input.orgId };
+    const catalog = await loadCatalog(ref);
+    requireProviderOwnedForCatalogue(catalog, input.providerId, ref);
+    const rows = await storage.importFetchedModels(
+      input.providerId,
+      input.body.models.map((entry) => ({
+        modelId: entry.modelId,
+        displayName: entry.displayName ?? null,
+      })),
+      now(),
+    );
+    return rows.map(toModelDto);
+  }
+
   async function setModelAvailability(input: {
     scope: LlmScope;
     orgId: string | null;
@@ -1743,6 +1770,7 @@ export function createLlmService(deps: LlmServiceDeps) {
     // models
     listModels,
     addManualModel,
+    importFetchedModels,
     setModelAvailability,
     // policies
     getPlatformPolicy,
