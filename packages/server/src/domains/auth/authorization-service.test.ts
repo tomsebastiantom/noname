@@ -547,38 +547,57 @@ describe("createAuthorizationService", () => {
         { id: "col-b", slug: "beta-col", label: "Beta collection", parentId: null },
         { id: "col-a", slug: "alpha-col", label: "Alpha collection", parentId: null },
       );
-      const listDirectUserEditors = vi.fn(async (_namespace: string, objectId: string) =>
-        objectId === "org-1:alpha" || objectId === "org-1:beta"
-          ? [{ type: "User" as const, id: "user-1" }]
-          : [],
-      );
       const ownerByCollection: Record<string, string> = {
         "org-1:alpha-col": "alpha",
         "org-1:beta-col": "beta",
         "org-1:zeta-col": "zeta",
       };
-      const listRelationTuples = vi.fn(async (filter: { objectId?: string }) => {
-        const owner = filter.objectId ? ownerByCollection[filter.objectId] : undefined;
-        return owner
-          ? [
-              {
-                namespace: "Collection" as const,
-                objectId: filter.objectId!,
-                relation: "editors",
-                subject: {
-                  type: "Team" as const,
-                  id: `org-1:${owner}`,
-                  relation: "editors",
-                },
-              },
-            ]
-          : [];
-      });
+      const listRelationTuples = vi.fn(
+        async (filter: {
+          namespace: string;
+          objectId?: string;
+          subjectId?: string;
+          subjectSet?: { namespace?: string; object?: string; relation?: string };
+        }) => {
+          if (filter.namespace === "Team" && filter.subjectId === "User:user-1") {
+            return ["alpha", "beta"].map((team) => ({
+              namespace: "Team" as const,
+              objectId: `org-1:${team}`,
+              relation: "editors",
+              subject: { type: "User" as const, id: "user-1" },
+            }));
+          }
+          if (
+            filter.namespace === "Collection" &&
+            filter.subjectSet?.namespace === "Team" &&
+            filter.subjectSet.relation === "editors"
+          ) {
+            const owner = filter.subjectSet.object?.slice("org-1:".length);
+            const collection = Object.entries(ownerByCollection).find(
+              ([, team]) => team === owner,
+            )?.[0];
+            return collection
+              ? [
+                  {
+                    namespace: "Collection" as const,
+                    objectId: collection,
+                    relation: "editors",
+                    subject: {
+                      type: "Team" as const,
+                      id: `org-1:${owner}`,
+                      relation: "editors",
+                    },
+                  },
+                ]
+              : [];
+          }
+          return [];
+        },
+      );
       const scope = createAuthorizationService(
         baseScopeDeps({
           tupleReader: {
             ...emptyTupleReader,
-            listDirectUserEditors,
             listRelationTuples,
           },
         }),

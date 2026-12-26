@@ -170,4 +170,23 @@ describe("createKetoAuthorizationAdapter", () => {
       { type: "User", id: "user-2" },
     ]);
   });
+
+  it("queries relation tuples by subject_id for a subject→object reverse read", async () => {
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ relation_tuples: [], next_page_token: undefined }),
+    })) as unknown as typeof fetch;
+    const authz = createKetoAuthorizationAdapter({
+      readUrl: "http://keto-read",
+      writeUrl: "http://keto-write",
+      fetchImpl,
+    });
+
+    await expect(
+      authz.listRelationTuples({ namespace: "Document", subjectId: "User:user-1" }),
+    ).resolves.toEqual([]);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://keto-read/relation-tuples?namespace=Document&subject_id=User%3Auser-1&page_size=100",
+    );
+  });
 });

@@ -269,9 +269,10 @@ export function registerAuthScopeRoutes(routes: Hono, deps: AuthorizationRouteDe
     });
     const position =
       request.position === null ? null : assertUserAccessCursorPosition(request.position);
-    // Read-only summary for the team drawer: teams first, then the folders those teams can edit. This is
-    // intentionally an affordance (scope manager/admin), not a second permission check. It is one
-    // server-ordered cursor page; the client never fetches every page to display the summary.
+    // Read-only summary for the team drawer: teams first, then the folders those teams can edit, then
+    // documents granted directly to the person. This is intentionally an affordance (scope manager/admin),
+    // not a second permission check. It is one server-ordered cursor page; the client never fetches every
+    // page to display the summary.
     const page = await authorization.listUserAccessPage(orgId, userId, {
       limit: request.limit,
       position,

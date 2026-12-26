@@ -744,6 +744,101 @@ describe("admin registry seed", () => {
     );
   });
 
+  it("re-seeds stored admin_access People labels to the truthful copy", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    const id = adminSeedUuid(ORG, "admin_panel.admin_access");
+    const panel = await service.getPanel(ORG, id);
+    const spec = panel?.data.spec as
+      | {
+          root: string;
+          elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
+        }
+      | undefined;
+    if (!panel || !spec) throw new Error("admin_access panel was not seeded as a spec");
+    const props = spec.elements.people?.props ?? {};
+    const oldProps: Record<string, unknown> = {
+      ...props,
+      objectAccessLabel: "Teams & folders",
+      objectAccessHint: "Object access is managed in Access → Folder access.",
+      accessEmptyLabel: "No team or folder access.",
+    };
+    const edited = await service.savePanel({
+      orgId: ORG,
+      id,
+      actor: ACTOR,
+      input: {
+        title: panel.data.title,
+        description: panel.data.description,
+        renderMode: "spec",
+        spec: {
+          ...spec,
+          elements: {
+            ...spec.elements,
+            people: { ...spec.elements.people, props: oldProps },
+          },
+        },
+        contentRefs: panel.data.contentRefs,
+        expectedRevision: panel.revision,
+      },
+    });
+    await service.publishPanel(ORG, id, edited.revision, ACTOR);
+
+    const reseeded = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(reseeded.panels.updated).toBe(1);
+    expect(reseeded.panels.published).toBe(1);
+    const restored = await service.getPanel(ORG, id);
+    const restoredProps =
+      (restored?.data.spec?.elements.people as { props?: Record<string, unknown> } | undefined)
+        ?.props ?? {};
+    expect(restoredProps.objectAccessLabel).toBe("Teams, folders & documents");
+    expect(restoredProps.objectAccessHint).toBe(
+      "Teams are managed in Access → Teams, folder access in Access → Folder access, and direct document access on the document.",
+    );
+    expect(restoredProps.accessEmptyLabel).toBe("No team, folder or direct document grant.");
+    expect(restoredProps.accessDocumentsLabel).toBe("Documents");
+    expect(restored?.publishedRevision).toBe(restored?.revision);
+  });
+
+  it("adds accessDocumentsLabel while migrating the stored admin_access defaults", () => {
+    const seed = ADMIN_PANEL_SEEDS.find((entry) => entry.key === "admin_access");
+    const seedSpec = seed?.spec as
+      | {
+          root: string;
+          elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
+        }
+      | undefined;
+    if (!seed || !seedSpec || !seed.labelMigrations) {
+      throw new Error("admin_access seed has no label migrations");
+    }
+    const seedPeople = seedSpec.elements.people;
+    if (!seedPeople) throw new Error("admin_access seed has no people element");
+    const oldProps: Record<string, unknown> = {
+      ...seedPeople.props,
+      objectAccessLabel: "Teams & folders",
+      objectAccessHint: "Object access is managed in Access → Folder access.",
+      accessEmptyLabel: "No team or folder access.",
+    };
+    delete oldProps.accessDocumentsLabel;
+    const oldSpec = {
+      ...seedSpec,
+      elements: {
+        ...seedSpec.elements,
+        people: { ...seedPeople, props: oldProps },
+      },
+    };
+    const migrated = mergeMissingPanelStringProps(oldSpec, seedSpec, seed.labelMigrations);
+    expect(migrated.changed).toBe(true);
+    const props = (migrated.spec.elements.people as { props?: Record<string, unknown> } | undefined)
+      ?.props;
+    expect(props?.objectAccessLabel).toBe("Teams, folders & documents");
+    expect(props?.objectAccessHint).toBe(
+      "Teams are managed in Access → Teams, folder access in Access → Folder access, and direct document access on the document.",
+    );
+    expect(props?.accessEmptyLabel).toBe("No team, folder or direct document grant.");
+    expect(props?.accessDocumentsLabel).toBe("Documents");
+  });
+
   it("reports a seeded panel with an unpublished draft and migrates after that draft is published", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });

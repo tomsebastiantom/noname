@@ -179,6 +179,23 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
 };
 
 const LABEL_MIGRATIONS: Record<string, readonly AdminLabelMigration[]> = {
+  admin_access: [
+    {
+      elementId: "people",
+      prop: "objectAccessLabel",
+      from: "Teams & folders",
+    },
+    {
+      elementId: "people",
+      prop: "objectAccessHint",
+      from: "Object access is managed in Access → Folder access.",
+    },
+    {
+      elementId: "people",
+      prop: "accessEmptyLabel",
+      from: "No team or folder access.",
+    },
+  ],
   admin_agents_policy: [
     {
       elementId: "agentPolicyForm",
