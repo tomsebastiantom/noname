@@ -22,33 +22,50 @@ repaired those credentials.
 
 `pnpm init:agent` runs [`scripts/init/agent-client.mts`](../../scripts/init/agent-client.mts), whose
 pure rules live in
-[`scripts/init/agent-client-helpers.mts`](../../scripts/init/agent-client-helpers.mts) and are tested
-in [`scripts/init/agent-client.test.mts`](../../scripts/init/agent-client.test.mts) (30 tests, no
-live IdP; the root vitest config collects the file in `pnpm test`).
+[`scripts/init/agent-client-helpers.mts`](../../scripts/init/agent-client-helpers.mts) and whose
+HTTP/atomic-env/guard runtime lives in
+[`scripts/init/agent-client-runtime.mts`](../../scripts/init/agent-client-runtime.mts). Both are
+tested in [`scripts/init/agent-client.test.mts`](../../scripts/init/agent-client.test.mts) and
+[`scripts/init/agent-client-runtime.test.mts`](../../scripts/init/agent-client-runtime.test.mts)
+(58 tests, no live IdP; the root vitest config collects `scripts/**/*.test.mts` in `pnpm test`).
 
 Against `ZITADEL_ISSUER` with `ZITADEL_ADMIN_PAT` and `ZITADEL_PROJECT_ID` from `.env`, it:
 
 1. lists every application in the configured project (v1 `_search`, paged);
 2. creates `noname-agent` when absent, or updates its configuration when present;
 3. sets the OIDC configuration to:
-   - `applicationType: OIDC_APPLICATION_TYPE_WEB`
+   - `applicationType: OIDC_APP_TYPE_WEB` (the v2 enum spelling; the old
+     `OIDC_APPLICATION_TYPE_WEB` is not a defined value and protojson would drop it)
    - `authMethodType: OIDC_AUTH_METHOD_TYPE_BASIC` (client id + secret at the token endpoint)
    - `grantTypes: [OIDC_GRANT_TYPE_TOKEN_EXCHANGE]` only
    - `accessTokenType: OIDC_TOKEN_TYPE_JWT`
    - `accessTokenRoleAssertion: true`, `idTokenRoleAssertion: true`
    - `developmentMode: false`
+   - explicit empty arrays `responseTypes: []`, `postLogoutRedirectUris: []`,
+     `additionalOrigins: []` (so a pre-existing browser-flow application cannot keep them)
    - one inert redirect URI, `http://localhost:5173/agent-client/callback`:
      ZITADEL marks an OIDC application without redirect URIs non-compliant
      (`Application.OIDC.V1.NoRedirectUris`). The app has no authorization-code response type or
      grant, so no browser flow can reach it.
-4. writes `ZITADEL_AGENT_CLIENT_ID` and `ZITADEL_AGENT_CLIENT_SECRET` to the untracked `.env`
-   (default `<repo>/.env`, override with `ENV_FILE`), preserving every other key, comment and the
-   file's line endings;
-5. enables the instance security policy `enableImpersonation: true` idempotently.
+4. **reads the application back** with `GetApplication` after create/update and fails unless
+   `applicationType`, `authMethodType`, `grantTypes`, `accessTokenType`, both role assertions,
+   `developmentMode`, `redirectUris`, `responseTypes`, `postLogoutRedirectUris` and
+   `additionalOrigins` match the desired configuration (`agentApplicationConfigMismatches`).
+   "No changes" from `UpdateApplication` is not accepted as proof by itself, and a wrong enum
+   cannot silently fall back to the zero value;
+5. writes `ZITADEL_AGENT_CLIENT_ID` and `ZITADEL_AGENT_CLIENT_SECRET` to the untracked `.env`
+   (default `<repo>/.env`, override with `ENV_FILE`), preserving every other key, comment,
+   `export ` prefix and each line's ending. The target must be untracked and gitignored inside a
+   work tree; the write is a same-directory temp file + fsync + rename (mode preserved, `0600` for
+   a new file), so an interruption or full disk cannot truncate the rest of the dev secrets or
+   lose the newly generated secret;
+6. enables the instance security policy `enableImpersonation: true` idempotently.
 
 The client secret is written only to `.env`. It is never printed, never placed in an error message
 (any error is redacted against the PAT and the secret before output), and never written to a tracked
-file.
+file. The runtime registers the secret with the redactor the moment it is obtained (including via
+the `onClientSecret` callback before `ensureAgentClient` returns), so a throw after generation
+cannot print it.
 
 ### Idempotency (the secret is not retrievable from the IdP)
 
@@ -58,10 +75,10 @@ list plus the current `.env`:
 
 | State found | Action | Secret |
 |---|---|---|
-| no `noname-agent` in the project | create, then use the create response | the new create secret |
-| `noname-agent` exists; `.env` name its client id **and** has a non-empty secret | update config, reuse the app | keep the `.env` secret (no rotation; a running API keeps working) |
-| `noname-agent` exists; `.env` names another/deleted client, or has no secret | update config, reuse the app | call `GenerateClientSecret`, replace both env values (the D-048 repair) |
-| `noname-agent` exists; `--rotate` passed | update config, reuse the app | generate a new secret |
+| no `noname-agent` in the project | create + readback | the new create secret |
+| `noname-agent` exists; `.env` name its client id **and** has a non-empty secret | update + readback, reuse the app | keep the `.env` secret (no rotation; a running API keeps working) |
+| `noname-agent` exists; `.env` names another/deleted client, or has no secret | update + readback, reuse the app | call `GenerateClientSecret`, replace both env values (the D-048 repair) |
+| `noname-agent` exists; `--rotate` passed | update + readback, reuse the app | generate a new secret |
 
 A second run with a healthy `.env` is a no-op on the secret and leaves the env content byte-identical.
 The secret cannot be validated without performing an exchange; if the coordinator's mint still answers
@@ -73,8 +90,8 @@ The secret cannot be validated without performing an exchange; if the coordinato
 Otherwise the script `PUT`s `enableImpersonation: true` while carrying the current
 `enableIframeEmbedding` and `allowedOrigins` forward (the v1 `SetSecurityPolicy` body is a full
 replace and would otherwise reset those), then does a second `GET` and fails if impersonation is
-still not true. This guards against the historical wrong-field-name failure ("No changes") recorded
-in AGENT-IDENTITY-MIGRATION §2a.
+still not true **or if either preserved field changed**. This guards against the historical
+wrong-field-name failure ("No changes") recorded in AGENT-IDENTITY-MIGRATION §2a.
 
 ## Precedent
 
@@ -87,7 +104,7 @@ in AGENT-IDENTITY-MIGRATION §2a.
   `CreateOIDCApplicationResponse.client_secret` documents the same create-time-only rule.
 - ZITADEL discussion [#9078](https://github.com/zitadel/zitadel/discussions/9078): the API
   application type cannot store OAuth2/OIDC grant types; use a **web** application and enable the
-  token-exchange grant. This is why the app is `OIDC_APPLICATION_TYPE_WEB` rather than `API`.
+  token-exchange grant. This is why the app is `OIDC_APP_TYPE_WEB` rather than `API`.
 - The repo's existing init scripts
   ([`zitadel-oidc.ts`](../../scripts/init/zitadel-oidc.ts),
   [`platform-accounts.ts`](../../scripts/init/platform-accounts.ts)): search-then-create by name,
@@ -104,6 +121,10 @@ in AGENT-IDENTITY-MIGRATION §2a.
 | Keep the `.env` secret when the client id matches; generate on missing/mismatched/`--rotate` | Always generate on reuse | Always generating would break a healthy running API on every idempotent run and force a restart; the IdP cannot return the existing secret, so `.env` is the only usable record. |
 | Preserve iframe settings on the policy write | Send only `{enableImpersonation:true}` | v1 `SetSecurityPolicy` is a full replace; omitting fields resets them. Preserving them keeps this change scoped to impersonation. |
 | Verify policy with a second GET and never treat `No changes` as success on that PUT | Accept 200/"No changes" | The historical failure was exactly a wrong field name answered with "No changes"; a non-sticky update must fail loudly. |
+| Read the application back and require an exact configuration match | Trust `UpdateApplication`/"No changes"/`GenerateClientSecret` | `UpdateApplication` can answer "No changes" without applying an ignored field; an unknown enum is dropped by protojson. The readback catches a wrong enum, a leftover browser flow or a missing role assertion before the coordinator walks the agent. |
+| Explicit empty `responseTypes`/`postLogoutRedirectUris`/`additionalOrigins` on every update | Only set the fields the agent needs | The proto update treats omitted repeated fields as "not changed", so a pre-existing code application could keep a browser flow. Explicit arrays plus readback close that path. |
+| Atomic `.env` rewrite preserving mode, and a git-ignore guard | Direct `writeFileSync` or trust `.gitignore` | An interrupted/full-disk direct write can truncate unrelated dev secrets and lose a newly generated secret that the IdP cannot return again. Same-directory temp + fsync + rename leaves the old file intact; refusing tracked/not-ignored targets prevents committing a secret. |
+| Parse dotenv quoted values with trailing inline comments; preserve `export ` prefix and line endings | Naive regex `^KEY=.*$` | `.env` written by an operator may use `"value" # comment`, `export KEY=value`, CRLF or mixed endings; a rewrite must not corrupt the other values or misread the agent's current client id/secret. |
 
 ## Coordinator runbook (exact action)
 
@@ -146,6 +167,15 @@ not `401 invalid_client`), then use the delegated token for the draft walk. If t
 a step, the script exits non-zero with the exact HTTP status and ZITADEL message (secrets redacted);
 record that status and stop — do not fake success or hand-edit a secret elsewhere.
 
+Restart command: the coordinator owns the local stack; `pnpm dev:stack` is the launcher (a run that
+finds a previous dev stack alive stops it first). Run from `C:\Workspace\noname`:
+
+```powershell
+pnpm dev:stack
+```
+
+Wait for the API health check before the walk. Do not start a second stack beside the existing one.
+
 Force rotation (for example if mint still answers `invalid_client` after a healthy-looking `.env`):
 
 ```powershell
@@ -158,8 +188,9 @@ bound to the same client id; future mints use the new secret.
 
 ## Gates (lane, no live IdP)
 
-- `pnpm exec vitest run scripts/init/agent-client.test.mts` — 30 passed.
-- `pnpm exec biome check scripts/init/agent-client-helpers.mts scripts/init/agent-client.mts scripts/init/agent-client.test.mts`
+- `pnpm exec vitest run scripts/init/agent-client.test.mts scripts/init/agent-client-runtime.test.mts`
+  — 58 passed (41 helper + 17 runtime/HTTP/atomic-env).
+- `pnpm exec biome check scripts/init/agent-client-helpers.mts scripts/init/agent-client-runtime.mts scripts/init/agent-client.mts scripts/init/agent-client.test.mts scripts/init/agent-client-runtime.test.mts`
   — clean.
 - `pnpm --filter @noname/server exec tsc --noEmit -p ../../scripts/init/tsconfig.json` — clean.
 - **Not run in the lane (coordinator):** `pnpm init:agent` against the remote ZITADEL, API restart,
@@ -170,16 +201,58 @@ bound to the same client id; future mints use the new secret.
 - **Stop minting:** remove `ZITADEL_AGENT_CLIENT_ID`/`ZITADEL_AGENT_CLIENT_SECRET` from `.env` and
   restart the API; `mintToken` fails closed with `ZITADEL agent exchange is not configured` (503).
 - **Rotate the secret:** `pnpm init:agent -- --rotate`, then restart the API.
-- **Delete the client:** `POST /zitadel.application.v2.ApplicationService/DeleteApplication` with
-  `{applicationId, projectId}` (or delete `noname-agent` in the console). Remove the two env keys
-  and restart the API. Agents holding a token whose `client_id` no longer matches
+- **Delete the client:** call `DeleteApplication` (Connect protocol, v2 application service) with
+  the admin PAT, `Connect-Protocol-Version: 1`, and body `{applicationId, projectId}`, or delete
+  `noname-agent` in the console. The exact PowerShell, run from `C:\Workspace\noname` on `main`
+  (it reads the three values from `.env` into shell variables without echoing the PAT, searches the
+  project for `noname-agent` to get its application id, then deletes it):
+
+  ```powershell
+  $lines = Get-Content -LiteralPath .env
+  function EnvValue($name) {
+    $line = $lines | Where-Object { $_ -match "^$name=" } | Select-Object -Last 1
+    if (-not $line) { throw "$name is missing from .env" }
+    ($line -split '=', 2)[1].Trim().Trim('"')
+  }
+  $issue = EnvValue 'ZITADEL_ISSUER'
+  $pat = EnvValue 'ZITADEL_ADMIN_PAT'
+  $projectId = EnvValue 'ZITADEL_PROJECT_ID'
+  $headers = @{ Authorization = "Bearer $pat"; "Connect-Protocol-Version" = "1" }
+  $search = Invoke-RestMethod -Method POST `
+    -Uri "$issue/management/v1/projects/$projectId/apps/_search" `
+    -Headers $headers -ContentType "application/json" `
+    -Body '{"queries":[],"limit":100,"offset":0}'
+  $appId = ($search.result | Where-Object { $_.name -eq 'noname-agent' }).id
+  if (-not $appId) { throw "noname-agent not found in project $projectId" }
+  $body = @{ applicationId = $appId; projectId = $projectId } | ConvertTo-Json -Compress
+  Invoke-RestMethod -Method POST `
+    -Uri "$issue/zitadel.application.v2.ApplicationService/DeleteApplication" `
+    -Headers $headers -ContentType "application/json" -Body $body
+  ```
+
+  Then remove the two env keys and restart with `pnpm dev:stack`. Agents holding a token whose
+  `client_id` no longer matches
   `ZITADEL_AGENT_CLIENT_ID` are rejected by the guard and must register/mint again after a new
   client is created (their per-agent machine users are unaffected; the stored
   `zitadel_agent_user_id` remains).
 - **Revert impersonation:** `PUT /admin/v1/policies/security` with `enableImpersonation: false` and
-  the current iframe settings (do not send a partial body — v1 replaces the whole policy). This
-  disables impersonation for every `*_IMPERSONATOR` flow on the instance, not only agents; minting
-  will fail at the IdP until it is enabled again.
+  the current iframe settings (do not send a partial body — v1 replaces the whole policy), with
+  the admin PAT, `Connect-Protocol-Version: 1`, and the same `EnvValue`/`$headers` preamble from the
+  delete snippet:
+
+  ```powershell
+  $policy = Invoke-RestMethod -Method GET -Uri "$issue/admin/v1/policies/security" -Headers $headers
+  $payload = @{
+    enableIframeEmbedding = [bool]$policy.policy.enableIframeEmbedding
+    allowedOrigins        = @($policy.policy.allowedOrigins)
+    enableImpersonation   = $false
+  } | ConvertTo-Json -Compress
+  Invoke-RestMethod -Method PUT -Uri "$issue/admin/v1/policies/security" `
+    -Headers $headers -ContentType "application/json" -Body $payload
+  ```
+
+  Restart with `pnpm dev:stack`. This disables impersonation for every `*_IMPERSONATOR` flow on the
+  instance, not only agents; minting will fail at the IdP until it is enabled again.
 - There is no git-tracked secret to revert; `.env` and `zitadel_keys/` are gitignored.
 
 ## Risks / open items

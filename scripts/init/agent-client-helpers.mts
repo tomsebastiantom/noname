@@ -40,28 +40,34 @@ export const AGENT_OIDC_GRANT_TYPES = [AGENT_OIDC_GRANT_TYPE_TOKEN_EXCHANGE] as 
 
 export interface AgentAppOidcConfiguration {
   redirectUris: readonly string[];
+  responseTypes: readonly string[];
   grantTypes: readonly ["OIDC_GRANT_TYPE_TOKEN_EXCHANGE"];
-  applicationType: "OIDC_APPLICATION_TYPE_WEB";
+  applicationType: "OIDC_APP_TYPE_WEB";
   authMethodType: "OIDC_AUTH_METHOD_TYPE_BASIC";
   version: "OIDC_VERSION_1_0";
   developmentMode: boolean;
   accessTokenType: "OIDC_TOKEN_TYPE_JWT";
   accessTokenRoleAssertion: boolean;
   idTokenRoleAssertion: boolean;
+  postLogoutRedirectUris: readonly string[];
+  additionalOrigins: readonly string[];
 }
 
 /** A fresh configuration object so callers cannot mutate a shared literal. */
 function desiredOidcConfiguration(): AgentAppOidcConfiguration {
   return {
     redirectUris: [AGENT_REDIRECT_URI],
+    responseTypes: [],
     grantTypes: [AGENT_OIDC_GRANT_TYPE_TOKEN_EXCHANGE],
-    applicationType: "OIDC_APPLICATION_TYPE_WEB",
+    applicationType: "OIDC_APP_TYPE_WEB",
     authMethodType: "OIDC_AUTH_METHOD_TYPE_BASIC",
     version: "OIDC_VERSION_1_0",
     developmentMode: false,
     accessTokenType: "OIDC_TOKEN_TYPE_JWT",
     accessTokenRoleAssertion: true,
     idTokenRoleAssertion: true,
+    postLogoutRedirectUris: [],
+    additionalOrigins: [],
   };
 }
 
@@ -185,6 +191,182 @@ export function readGeneratedClientSecret(body: unknown): string | undefined {
   return stringField(asRecord(body), "clientSecret", "client_secret");
 }
 
+export interface AgentApplicationConfiguration {
+  applicationType?: string;
+  authMethodType?: string;
+  grantTypes?: string[];
+  accessTokenType?: string;
+  accessTokenRoleAssertion?: boolean;
+  idTokenRoleAssertion?: boolean;
+  developmentMode?: boolean;
+  redirectUris?: string[];
+  responseTypes?: string[];
+  postLogoutRedirectUris?: string[];
+  additionalOrigins?: string[];
+}
+
+function booleanField(
+  record: Record<string, unknown> | undefined,
+  ...names: string[]
+): boolean | undefined {
+  for (const name of names) {
+    const value = record?.[name];
+    if (typeof value === "boolean") return value;
+  }
+  return undefined;
+}
+
+function stringArrayField(
+  record: Record<string, unknown> | undefined,
+  ...names: string[]
+): string[] | undefined {
+  for (const name of names) {
+    const value = record?.[name];
+    if (Array.isArray(value)) {
+      return value.filter((entry): entry is string => typeof entry === "string");
+    }
+  }
+  return undefined;
+}
+
+function readOidcConfiguration(body: unknown): Record<string, unknown> | undefined {
+  const root = asRecord(body);
+  const holder = asRecord(root?.application) ?? asRecord(root?.app) ?? root;
+  return asRecord(
+    holder?.oidcConfiguration ??
+      holder?.oidcConfig ??
+      holder?.oidc_configuration ??
+      holder?.oidc_config,
+  );
+}
+
+/**
+ * Read the `GetApplication` response back into the fields this bootstrap owns.
+ *
+ * Returns `null` when the response contains no OIDC configuration (wrong app type or wrong
+ * response shape) — the caller must not treat that as success.
+ */
+export function readAgentApplicationConfiguration(
+  body: unknown,
+): AgentApplicationConfiguration | null {
+  const configuration = readOidcConfiguration(body);
+  if (!configuration) return null;
+  return {
+    applicationType: stringField(configuration, "applicationType", "application_type"),
+    authMethodType: stringField(configuration, "authMethodType", "auth_method_type"),
+    grantTypes: stringArrayField(configuration, "grantTypes", "grant_types"),
+    accessTokenType: stringField(configuration, "accessTokenType", "access_token_type"),
+    accessTokenRoleAssertion: booleanField(
+      configuration,
+      "accessTokenRoleAssertion",
+      "access_token_role_assertion",
+    ),
+    idTokenRoleAssertion: booleanField(
+      configuration,
+      "idTokenRoleAssertion",
+      "id_token_role_assertion",
+    ),
+    developmentMode: booleanField(configuration, "developmentMode", "development_mode"),
+    redirectUris: stringArrayField(configuration, "redirectUris", "redirect_uris"),
+    responseTypes: stringArrayField(configuration, "responseTypes", "response_types"),
+    postLogoutRedirectUris: stringArrayField(
+      configuration,
+      "postLogoutRedirectUris",
+      "post_logout_redirect_uris",
+    ),
+    additionalOrigins: stringArrayField(configuration, "additionalOrigins", "additional_origins"),
+  };
+}
+
+function sameStringSet(left: readonly string[], right: readonly string[]): boolean {
+  const leftSorted = [...left].sort();
+  const rightSorted = [...right].sort();
+  return (
+    leftSorted.length === rightSorted.length &&
+    leftSorted.every((value, index) => value === rightSorted[index])
+  );
+}
+
+function displayValue(value: unknown): string {
+  return value === undefined ? "(missing)" : JSON.stringify(value);
+}
+
+/**
+ * Return the differences between the application ZITADEL reports and the configuration this
+ * bootstrap sends. Empty means the readback matches.
+ *
+ * `applicationType` (`OIDC_APP_TYPE_WEB = 0`) and `authMethodType`
+ * (`OIDC_AUTH_METHOD_TYPE_BASIC = 0`) are protobuf zero values, so protojson may omit them;
+ * missing is therefore read as the zero value. Every other desired value is non-default and must
+ * be present. A wrong enum string is a mismatch, not a silent default.
+ */
+export function agentApplicationConfigMismatches(body: unknown): string[] {
+  const actual = readAgentApplicationConfiguration(body);
+  if (!actual) return ["OIDC configuration missing from GetApplication response"];
+
+  const desired = desiredOidcConfiguration();
+  const mismatches: string[] = [];
+  const actualApplicationType = actual.applicationType ?? "OIDC_APP_TYPE_WEB";
+  if (actualApplicationType !== desired.applicationType) {
+    mismatches.push(
+      `applicationType expected ${desired.applicationType}, got ${displayValue(actualApplicationType)}`,
+    );
+  }
+  const actualAuthMethodType = actual.authMethodType ?? "OIDC_AUTH_METHOD_TYPE_BASIC";
+  if (actualAuthMethodType !== desired.authMethodType) {
+    mismatches.push(
+      `authMethodType expected ${desired.authMethodType}, got ${displayValue(actualAuthMethodType)}`,
+    );
+  }
+  if (!sameStringSet(actual.grantTypes ?? [], desired.grantTypes)) {
+    mismatches.push(
+      `grantTypes expected ${displayValue(desired.grantTypes)}, got ${displayValue(actual.grantTypes ?? [])}`,
+    );
+  }
+  const actualAccessTokenType = actual.accessTokenType ?? "OIDC_TOKEN_TYPE_BEARER";
+  if (actualAccessTokenType !== desired.accessTokenType) {
+    mismatches.push(
+      `accessTokenType expected ${desired.accessTokenType}, got ${displayValue(actualAccessTokenType)}`,
+    );
+  }
+  if ((actual.accessTokenRoleAssertion ?? false) !== desired.accessTokenRoleAssertion) {
+    mismatches.push(
+      `accessTokenRoleAssertion expected ${desired.accessTokenRoleAssertion}, got ${displayValue(actual.accessTokenRoleAssertion)}`,
+    );
+  }
+  if ((actual.idTokenRoleAssertion ?? false) !== desired.idTokenRoleAssertion) {
+    mismatches.push(
+      `idTokenRoleAssertion expected ${desired.idTokenRoleAssertion}, got ${displayValue(actual.idTokenRoleAssertion)}`,
+    );
+  }
+  if ((actual.developmentMode ?? false) !== desired.developmentMode) {
+    mismatches.push(
+      `developmentMode expected ${desired.developmentMode}, got ${displayValue(actual.developmentMode)}`,
+    );
+  }
+  if (!sameStringSet(actual.redirectUris ?? [], desired.redirectUris)) {
+    mismatches.push(
+      `redirectUris expected ${displayValue(desired.redirectUris)}, got ${displayValue(actual.redirectUris ?? [])}`,
+    );
+  }
+  if (!sameStringSet(actual.responseTypes ?? [], desired.responseTypes)) {
+    mismatches.push(
+      `responseTypes expected ${displayValue(desired.responseTypes)}, got ${displayValue(actual.responseTypes ?? [])}`,
+    );
+  }
+  if (!sameStringSet(actual.postLogoutRedirectUris ?? [], desired.postLogoutRedirectUris)) {
+    mismatches.push(
+      `postLogoutRedirectUris expected ${displayValue(desired.postLogoutRedirectUris)}, got ${displayValue(actual.postLogoutRedirectUris ?? [])}`,
+    );
+  }
+  if (!sameStringSet(actual.additionalOrigins ?? [], desired.additionalOrigins)) {
+    mismatches.push(
+      `additionalOrigins expected ${displayValue(desired.additionalOrigins)}, got ${displayValue(actual.additionalOrigins ?? [])}`,
+    );
+  }
+  return mismatches;
+}
+
 export type AgentClientPlan =
   | { action: "create" }
   | { action: "reuse"; secret: "keep" | "generate" };
@@ -234,12 +416,26 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
   return redacted;
 }
 
-const ASSIGNMENT_PATTERN = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
+const ASSIGNMENT_PATTERN = /^(\s*(?:export\s+)?)([A-Za-z_][A-Za-z0-9_]*)\s*=/;
 const UNQUOTED_ENV_VALUE = /^[A-Za-z0-9._~:/@%+=,-]+$/;
 
-/** Read an assignment's key from an env line, or `null` for comments/blank lines. */
-function envAssignmentKey(line: string): string | null {
-  return ASSIGNMENT_PATTERN.exec(line)?.[1] ?? null;
+interface EnvAssignment {
+  /** Leading whitespace plus an optional `export ` prefix, preserved on updates. */
+  prefix: string;
+  key: string;
+  /** Index in the line where the value starts. */
+  valueStart: number;
+}
+
+/** Parse an env assignment; `null` for comments, blank lines and other non-assignments. */
+function envAssignment(line: string): EnvAssignment | null {
+  const match = ASSIGNMENT_PATTERN.exec(line);
+  if (!match) return null;
+  return {
+    prefix: match[1] ?? "",
+    key: match[2] ?? "",
+    valueStart: match[0].length,
+  };
 }
 
 /**
@@ -258,38 +454,47 @@ export function formatEnvValue(value: string): string {
     .replace(/\n/g, "\\n")}"`;
 }
 
-function unescapeQuotedValue(raw: string): string {
-  let value = "";
-  for (let index = 0; index < raw.length; index += 1) {
-    const character = raw[index] ?? "";
-    if (character !== "\\" || index + 1 >= raw.length) {
-      value += character;
-      continue;
+/**
+ * Parse the value part of a dotenv line.
+ *
+ * Quoted values end at their closing quote, so a trailing inline comment (`"cid" # keep`) is not
+ * part of the value. Unquoted values end at `#`.
+ */
+function parseEnvValueToken(raw: string): string {
+  const trimmed = raw.trimStart();
+  if (trimmed.startsWith('"')) {
+    let value = "";
+    for (let index = 1; index < trimmed.length; index += 1) {
+      const character = trimmed[index] ?? "";
+      if (character === '"') return value;
+      if (character !== "\\" || index + 1 >= trimmed.length) {
+        value += character;
+        continue;
+      }
+      index += 1;
+      const escaped = trimmed[index] ?? "";
+      if (escaped === "n") value += "\n";
+      else if (escaped === "r") value += "\r";
+      else if (escaped === '"') value += '"';
+      else if (escaped === "\\") value += "\\";
+      else value += `\\${escaped}`;
     }
-    index += 1;
-    const escaped = raw[index] ?? "";
-    if (escaped === "n") value += "\n";
-    else if (escaped === "r") value += "\r";
-    else if (escaped === '"') value += '"';
-    else if (escaped === "\\") value += "\\";
-    else value += `\\${escaped}`;
+    return trimmed.replace(/#.*$/, "").trim();
   }
-  return value;
+  if (trimmed.startsWith("'")) {
+    const end = trimmed.indexOf("'", 1);
+    return end === -1 ? trimmed.replace(/#.*$/, "").trim() : trimmed.slice(1, end);
+  }
+  return trimmed.replace(/#.*$/, "").trim();
 }
 
 /** Read one value from dotenv-style content; the last assignment wins, as with dotenv. */
 export function readEnvValue(content: string, key: string): string | undefined {
   let value: string | undefined;
   for (const line of content.split(/\r?\n/)) {
-    if (envAssignmentKey(line) !== key) continue;
-    const raw = line.slice(line.indexOf("=") + 1).trim();
-    if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
-      value = unescapeQuotedValue(raw.slice(1, -1));
-    } else if (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2) {
-      value = raw.slice(1, -1);
-    } else {
-      value = raw.replace(/#.*$/, "").trim();
-    }
+    const assignment = envAssignment(line);
+    if (!assignment || assignment.key !== key) continue;
+    value = parseEnvValueToken(line.slice(assignment.valueStart));
   }
   return value;
 }
@@ -306,33 +511,50 @@ function validateEnvKey(key: string): void {
  * - Existing assignments of an updated key are replaced in place (all duplicates, so no stale
  *   line can win later).
  * - Missing keys are appended in update order.
- * - Comments, blank lines, unrelated keys and the file's line-ending style are kept.
- * - The result always ends with a newline.
+ * - Comments, blank lines, unrelated keys, leading whitespace, an `export ` prefix and each
+ *   line's own ending (CRLF, LF or CR) are kept; a final newline is added only when appending.
  */
 export function upsertEnvContent(content: string, updates: Record<string, string>): string {
   const entries = Object.entries(updates);
   for (const [key] of entries) validateEnvKey(key);
 
-  const eol = content.includes("\r\n") ? "\r\n" : "\n";
-  const lines = content.length > 0 ? content.split(/\r?\n/) : [];
-  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  const eol = content.includes("\r\n")
+    ? "\r\n"
+    : content.includes("\n")
+      ? "\n"
+      : content.includes("\r")
+        ? "\r"
+        : "\n";
+  interface EnvLine {
+    text: string;
+    ending: string;
+  }
+  const lines: EnvLine[] = [];
+  let rest = content;
+  while (rest.length > 0) {
+    const match = /^([^\r\n]*)(\r\n|\n|\r|$)/.exec(rest);
+    if (!match || match[0].length === 0) break;
+    lines.push({ text: match[1] ?? "", ending: match[2] ?? "" });
+    rest = rest.slice(match[0].length);
+  }
 
   const updateMap = new Map(entries.map(([key, value]) => [key, formatEnvValue(value)]));
   const present = new Set<string>();
-  const nextLines: string[] = [];
   for (const line of lines) {
-    const key = envAssignmentKey(line);
-    if (key && updateMap.has(key)) {
-      present.add(key);
-      nextLines.push(`${key}=${updateMap.get(key)}`);
-    } else {
-      nextLines.push(line);
+    const assignment = envAssignment(line.text);
+    if (!assignment || !updateMap.has(assignment.key)) continue;
+    present.add(assignment.key);
+    line.text = `${assignment.prefix}${assignment.key}=${updateMap.get(assignment.key)}`;
+  }
+  const missing = entries.filter(([key]) => !present.has(key));
+  if (missing.length > 0) {
+    const last = lines[lines.length - 1];
+    if (last && last.ending === "") last.ending = eol;
+    for (const [key] of missing) {
+      lines.push({ text: `${key}=${updateMap.get(key)}`, ending: eol });
     }
   }
-  for (const [key, formatted] of updateMap) {
-    if (!present.has(key)) nextLines.push(`${key}=${formatted}`);
-  }
-  return `${nextLines.join(eol)}${eol}`;
+  return lines.map((line) => `${line.text}${line.ending}`).join("");
 }
 
 /** Instance security policy, v1 admin shape (`GET /admin/v1/policies/security`). */
@@ -407,6 +629,8 @@ export interface AgentClientApi {
   listApplications(): Promise<readonly AgentApplicationSummary[]>;
   createApplication(body: AgentApplicationCreateBody): Promise<CreatedAgentApplication>;
   updateApplication(body: AgentApplicationUpdateBody): Promise<void>;
+  /** Raw `GetApplication` response; `agentApplicationConfigMismatches` reads it back. */
+  getApplication(applicationId: string): Promise<unknown>;
   generateClientSecret(input: { appId: string; projectId: string }): Promise<string>;
 }
 
@@ -415,6 +639,12 @@ export interface AgentClientInitInput {
   projectId: string;
   envContent: string;
   rotate?: boolean;
+  /**
+   * Called as soon as a client secret is known (from the create response, from `.env`, or from
+   * `GenerateClientSecret`) and before any later operation can throw. Redaction registers it
+   * here so a failure after generation cannot print it.
+   */
+  onClientSecret?: (secret: string) => void;
 }
 
 export interface AgentClientInitResult {
@@ -468,12 +698,25 @@ export async function ensureAgentClient(
     }
     clientId = created.clientId;
     appAction = "created";
-    clientSecret =
-      created.clientSecret ??
-      (await input.api.generateClientSecret({
+    const returnedSecret = created.clientSecret;
+    if (returnedSecret) input.onClientSecret?.(returnedSecret);
+    const mismatches = agentApplicationConfigMismatches(
+      await input.api.getApplication(created.appId),
+    );
+    if (mismatches.length > 0) {
+      throw new Error(
+        `ZITADEL application "${AGENT_APP_NAME}" readback does not match the desired configuration: ${mismatches.join("; ")}`,
+      );
+    }
+    if (returnedSecret) {
+      clientSecret = returnedSecret;
+    } else {
+      clientSecret = await input.api.generateClientSecret({
         appId: created.appId,
         projectId,
-      }));
+      });
+      input.onClientSecret?.(clientSecret);
+    }
     secretAction = "created";
     logs.push(`Created confidential OIDC app "${AGENT_APP_NAME}" (client ${clientId}).`);
     if (created.nonCompliant) {
@@ -488,8 +731,17 @@ export async function ensureAgentClient(
     await input.api.updateApplication(updateAgentApplicationBody(projectId, existing.appId));
     clientId = existing.clientId;
     appAction = "reused";
+    const mismatches = agentApplicationConfigMismatches(
+      await input.api.getApplication(existing.appId),
+    );
+    if (mismatches.length > 0) {
+      throw new Error(
+        `ZITADEL application "${AGENT_APP_NAME}" readback does not match the desired configuration: ${mismatches.join("; ")}`,
+      );
+    }
     if (plan.secret === "keep" && envClientSecret?.trim()) {
       clientSecret = envClientSecret.trim();
+      input.onClientSecret?.(clientSecret);
       secretAction = "kept";
       logs.push(
         `Reused OIDC app "${AGENT_APP_NAME}" (client ${clientId}); kept the existing ${AGENT_CLIENT_SECRET_ENV} from .env.`,
@@ -499,6 +751,7 @@ export async function ensureAgentClient(
         appId: existing.appId,
         projectId,
       });
+      input.onClientSecret?.(clientSecret);
       secretAction = "regenerated";
       logs.push(
         `Reused OIDC app "${AGENT_APP_NAME}" (client ${clientId}); generated a new client secret.`,
@@ -548,6 +801,16 @@ export async function ensureImpersonationPolicy(
   if (after.enableImpersonation !== true) {
     throw new Error(
       "Security policy update did not take effect: enableImpersonation is still not true",
+    );
+  }
+  if ((after.enableIframeEmbedding ?? false) !== update.enableIframeEmbedding) {
+    throw new Error(
+      "Security policy update did not preserve enableIframeEmbedding (the v1 policy write is a full replace)",
+    );
+  }
+  if (!sameStringSet(after.allowedOrigins ?? [], update.allowedOrigins)) {
+    throw new Error(
+      "Security policy update did not preserve allowedOrigins (the v1 policy write is a full replace)",
     );
   }
   return { status: "enabled", logs: ["Security policy: enableImpersonation enabled."] };

@@ -14,6 +14,7 @@ import {
   type AgentClientApi,
   type AgentClientInitResult,
   type AgentClientPlan,
+  agentApplicationConfigMismatches,
   buildSecurityPolicyUpdate,
   createAgentApplicationBody,
   ensureAgentClient,
@@ -23,6 +24,7 @@ import {
   formatEnvValue,
   isNoChangesError,
   planAgentClient,
+  readAgentApplicationConfiguration,
   readCreatedAgentApplication,
   readEnvValue,
   readGeneratedClientSecret,
@@ -47,15 +49,18 @@ interface FakeAgentClientOptions {
     complianceProblems: string[];
   }>;
   generatedSecret?: string;
+  getApplicationResponse?: (applicationId: string) => unknown;
 }
 
 function fakeAgentClient(options: FakeAgentClientOptions = {}) {
   const applications = [...(options.applications ?? [])];
+  let currentOidcConfiguration: unknown;
   const calls = {
     list: 0,
     create: [] as ReturnType<typeof createAgentApplicationBody>[],
     update: [] as ReturnType<typeof updateAgentApplicationBody>[],
     generate: [] as { appId: string; projectId: string }[],
+    get: [] as string[],
   };
   const api: AgentClientApi = {
     async listApplications() {
@@ -64,6 +69,7 @@ function fakeAgentClient(options: FakeAgentClientOptions = {}) {
     },
     async createApplication(body) {
       calls.create.push(body);
+      currentOidcConfiguration = body.oidcConfiguration;
       const created = {
         appId: "app-created",
         clientId: "client-created",
@@ -81,6 +87,19 @@ function fakeAgentClient(options: FakeAgentClientOptions = {}) {
     },
     async updateApplication(body) {
       calls.update.push(body);
+      currentOidcConfiguration = body.oidcConfiguration;
+    },
+    async getApplication(applicationId) {
+      calls.get.push(applicationId);
+      if (options.getApplicationResponse) {
+        return options.getApplicationResponse(applicationId);
+      }
+      return {
+        application: {
+          applicationId,
+          oidcConfiguration: currentOidcConfiguration,
+        },
+      };
     },
     async generateClientSecret(input) {
       calls.generate.push(input);
@@ -153,16 +172,20 @@ describe("agent application payloads", () => {
       name: "noname-agent",
       oidcConfiguration: {
         redirectUris: ["http://localhost:5173/agent-client/callback"],
+        responseTypes: [],
         grantTypes: ["OIDC_GRANT_TYPE_TOKEN_EXCHANGE"],
-        applicationType: "OIDC_APPLICATION_TYPE_WEB",
+        applicationType: "OIDC_APP_TYPE_WEB",
         authMethodType: "OIDC_AUTH_METHOD_TYPE_BASIC",
         version: "OIDC_VERSION_1_0",
         developmentMode: false,
         accessTokenType: "OIDC_TOKEN_TYPE_JWT",
         accessTokenRoleAssertion: true,
         idTokenRoleAssertion: true,
+        postLogoutRedirectUris: [],
+        additionalOrigins: [],
       },
     });
+    expect(JSON.stringify(body)).not.toContain("OIDC_APPLICATION_TYPE");
     expect(JSON.stringify(body)).not.toContain("secret");
   });
 
@@ -232,6 +255,77 @@ describe("agent application payloads", () => {
   });
 });
 
+describe("application configuration readback", () => {
+  const desired = createAgentApplicationBody(PROJECT_ID).oidcConfiguration;
+
+  function readback(configuration: Record<string, unknown>): unknown {
+    return {
+      application: {
+        applicationId: "app-1",
+        oidcConfiguration: { clientId: "client-1", ...configuration },
+      },
+    };
+  }
+
+  it("accepts the desired configuration, including omitted protobuf zero enum defaults", () => {
+    expect(agentApplicationConfigMismatches(readback({ ...desired }))).toEqual([]);
+    const { applicationType: _applicationType, authMethodType: _authMethodType, ...rest } = desired;
+    expect(agentApplicationConfigMismatches(readback({ ...rest }))).toEqual([]);
+  });
+
+  it("rejects the wrong OIDC application enum instead of trusting the dropped field", () => {
+    const mismatches = agentApplicationConfigMismatches(
+      readback({ ...desired, applicationType: "OIDC_APPLICATION_TYPE_WEB" }),
+    );
+    expect(mismatches).toEqual([
+      'applicationType expected OIDC_APP_TYPE_WEB, got "OIDC_APPLICATION_TYPE_WEB"',
+    ]);
+  });
+
+  it("rejects a pre-existing browser flow left on the app", () => {
+    const mismatches = agentApplicationConfigMismatches(
+      readback({
+        ...desired,
+        responseTypes: ["OIDC_RESPONSE_TYPE_CODE"],
+        grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_TOKEN_EXCHANGE"],
+        postLogoutRedirectUris: ["http://localhost:5173/"],
+        additionalOrigins: ["http://localhost:5173"],
+        redirectUris: ["http://localhost:5173/auth/callback", desired.redirectUris[0]],
+      }),
+    );
+    expect(mismatches.some((line) => line.startsWith("grantTypes"))).toBe(true);
+    expect(mismatches.some((line) => line.startsWith("responseTypes"))).toBe(true);
+    expect(mismatches.some((line) => line.startsWith("postLogoutRedirectUris"))).toBe(true);
+    expect(mismatches.some((line) => line.startsWith("additionalOrigins"))).toBe(true);
+    expect(mismatches.some((line) => line.startsWith("redirectUris"))).toBe(true);
+  });
+
+  it("rejects wrong auth method, audit mode, token type, role assertions or missing OIDC config", () => {
+    expect(
+      agentApplicationConfigMismatches(
+        readback({
+          ...desired,
+          authMethodType: "OIDC_AUTH_METHOD_TYPE_NONE",
+          developmentMode: true,
+          accessTokenType: "OIDC_TOKEN_TYPE_BEARER",
+          accessTokenRoleAssertion: false,
+          idTokenRoleAssertion: false,
+        }),
+      ),
+    ).toEqual([
+      'authMethodType expected OIDC_AUTH_METHOD_TYPE_BASIC, got "OIDC_AUTH_METHOD_TYPE_NONE"',
+      'accessTokenType expected OIDC_TOKEN_TYPE_JWT, got "OIDC_TOKEN_TYPE_BEARER"',
+      "accessTokenRoleAssertion expected true, got false",
+      "idTokenRoleAssertion expected true, got false",
+      "developmentMode expected false, got true",
+    ]);
+    expect(agentApplicationConfigMismatches({ application: { applicationId: "app-1" } })).toEqual([
+      "OIDC configuration missing from GetApplication response",
+    ]);
+    expect(readAgentApplicationConfiguration({ application: {} })).toBeNull();
+  });
+});
+
 describe("upsertEnvContent / readEnvValue", () => {
   it("updates the two agent keys in place and preserves other keys, comments and order", () => {
     const content = `# local only\nFOO=bar\n${AGENT_CLIENT_ID_ENV}=old\nOTHER=keep\n${AGENT_CLIENT_SECRET_ENV}=old-secret\nTAIL=1\n`;
@@ -292,6 +386,27 @@ describe("upsertEnvContent / readEnvValue", () => {
     expect(readEnvValue(content, "D")).toBe("single");
     expect(readEnvValue(content, "E")).toBe("second");
     expect(readEnvValue(content, "MISSING")).toBeUndefined();
+  });
+
+  it("parses quoted values followed by dotenv-style inline comments", () => {
+    const content =
+      'A="cid" # keep\nB=\'single\' # keep\nC=plain # keep\nD="a\\"b" # keep\nE="escaped \\n value" # keep\n';
+    expect(readEnvValue(content, "A")).toBe("cid");
+    expect(readEnvValue(content, "B")).toBe("single");
+    expect(readEnvValue(content, "C")).toBe("plain");
+    expect(readEnvValue(content, "D")).toBe('a"b');
+    expect(readEnvValue(content, "E")).toBe("escaped \n value");
+  });
+
+  it("preserves an export prefix, leading whitespace and each line's own ending", () => {
+    const content = `  export FOO=old\r\nBAR=keep\r\nBAZ=keep\n`;
+    const next = upsertEnvContent(content, { FOO: "new", BAZ: "changed" });
+    expect(next).toBe(`  export FOO=new\r\nBAR=keep\r\nBAZ=changed\n`);
+  });
+
+  it("adds a final newline only when appending, preserving a no-trailing-newline file otherwise", () => {
+    expect(upsertEnvContent("A=old", { A: "new" })).toBe("A=new");
+    expect(upsertEnvContent("A=old", { A: "new", B: "added" })).toBe("A=new\nB=added\n");
   });
 });
 
@@ -359,6 +474,30 @@ describe("ensureAgentClient — create path", () => {
       /no OIDC client id/,
     );
     expect(calls.create).toEqual([]);
+  });
+
+  it("fails when the create readback is wrong and registers the returned secret before throwing", async () => {
+    const desired = createAgentApplicationBody(PROJECT_ID).oidcConfiguration;
+    const { api, calls } = fakeAgentClient({
+      getApplicationResponse: () => ({
+        application: {
+          applicationId: "app-created",
+          oidcConfiguration: { ...desired, applicationType: "OIDC_APP_TYPE_NATIVE" },
+        },
+      }),
+    });
+    const seen: string[] = [];
+    await expect(
+      ensureAgentClient({
+        api,
+        projectId: PROJECT_ID,
+        envContent: "",
+        onClientSecret: (secret) => seen.push(secret),
+      }),
+    ).rejects.toThrow(/readback does not match the desired configuration/);
+    expect(seen).toEqual(["created-secret"]);
+    expect(calls.get).toEqual(["app-created"]);
+    expect(calls.generate).toEqual([]);
   });
 });
 
@@ -444,6 +583,30 @@ describe("ensureAgentClient — reuse paths", () => {
     expect(result.secretAction).toBe("regenerated");
     expect(result.envContent).toBe(ENV_WITH_CLIENT.replace("env-secret", "generated-secret"));
   });
+
+  it("fails when the update readback still carries browser-flow settings, before generating a secret", async () => {
+    const desired = createAgentApplicationBody(PROJECT_ID).oidcConfiguration;
+    const { api, calls } = fakeAgentClient({
+      applications: existingApplication,
+      generatedSecret: "generated-secret",
+      getApplicationResponse: () => ({
+        application: {
+          applicationId: "app-existing",
+          oidcConfiguration: { ...desired, responseTypes: ["OIDC_RESPONSE_TYPE_CODE"] },
+        },
+      }),
+    });
+    await expect(
+      ensureAgentClient({
+        api,
+        projectId: PROJECT_ID,
+        envContent: ENV_WITH_CLIENT,
+      }),
+    ).rejects.toThrow(/readback does not match the desired configuration.*responseTypes/);
+    expect(calls.update).toHaveLength(1);
+    expect(calls.get).toEqual(["app-existing"]);
+    expect(calls.generate).toEqual([]);
+  });
 });
 
 describe("impersonation policy", () => {
@@ -518,5 +681,35 @@ describe("impersonation policy", () => {
     };
     await expect(ensureImpersonationPolicy(api)).rejects.toThrow(/did not take effect/);
     expect(reads).toBe(2);
+  });
+
+  it("fails when the PUT resets enableIframeEmbedding instead of preserving it", async () => {
+    let reads = 0;
+    const api: SecurityPolicyApi = {
+      async getSecurityPolicy() {
+        reads += 1;
+        return reads === 1
+          ? { policy: { enableImpersonation: false, enableIframeEmbedding: true } }
+          : { policy: { enableImpersonation: true, enableIframeEmbedding: false } };
+      },
+      async setSecurityPolicy() {},
+    };
+    await expect(ensureImpersonationPolicy(api)).rejects.toThrow(
+      /did not preserve enableIframeEmbedding/,
+    );
+  });
+
+  it("fails when the PUT drops allowedOrigins instead of preserving them", async () => {
+    let reads = 0;
+    const api: SecurityPolicyApi = {
+      async getSecurityPolicy() {
+        reads += 1;
+        return reads === 1
+          ? { policy: { enableImpersonation: false, allowedOrigins: ["https://console.example"] } }
+          : { policy: { enableImpersonation: true, allowedOrigins: [] } };
+      },
+      async setSecurityPolicy() {},
+    };
+    await expect(ensureImpersonationPolicy(api)).rejects.toThrow(/did not preserve allowedOrigins/);
   });
 });
