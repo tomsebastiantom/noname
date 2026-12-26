@@ -193,8 +193,9 @@ function userAccessPosition(entry: TeamUserAccessEntry): readonly string[] {
  * A person's read-only content-access summary, as one stable keyed stream.
  *
  * It is a subject→object reverse read of the same authoritative Keto tuples the scope page writes:
- * one query for the user's Team memberships, one reverse expansion per member team for the
- * Collection bindings that team holds, and one query for direct Document grants. The catalog is
+ * one query for the user's Team memberships, one reverse expansion per member team slot the user
+ * holds (editors or publishers) for the Collection bindings that slot carries, and one query for
+ * direct Document grants. The catalog is
  * read to resolve slugs to labels, and direct documents are fetched in one batched storage read.
  *
  * Ordered teams first, collections second, then directly granted documents, each by `slug` (documents
