@@ -40,6 +40,7 @@ export interface ContentEntryToolbarProps {
   types: ContentTypeSummary[];
   folderLabels: ReadonlyMap<string, string>;
   onFoldersLoaded: (entries: readonly ScopeCatalogEntry[]) => void;
+  canBrowseFolders: boolean;
   labels: ContentEntryAdminLabels;
   onChange: (filters: ContentListFilters) => void;
 }
@@ -49,6 +50,7 @@ export function ContentEntryToolbar({
   types,
   folderLabels,
   onFoldersLoaded,
+  canBrowseFolders,
   labels,
   onChange,
 }: ContentEntryToolbarProps) {
@@ -284,6 +286,7 @@ export function ContentEntryToolbar({
               ariaLabel={labels.folderFilterLabel}
               valueLabel={filters.folder ? folderLabels.get(filters.folder) : undefined}
               onPageItems={onFoldersLoaded}
+              canBrowseFolders={canBrowseFolders}
             />
           </div>
 

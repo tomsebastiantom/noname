@@ -48,6 +48,7 @@ export interface ContentEntryListProps {
   folderLabels: ReadonlyMap<string, string>;
   hasFolders: boolean;
   onFoldersLoaded: (entries: readonly ScopeCatalogEntry[]) => void;
+  canBrowseFolders: boolean;
   labels: ContentEntryAdminLabels;
   canCreate: boolean;
   metaLoading: boolean;
@@ -78,6 +79,7 @@ export function ContentEntryList({
   folderLabels,
   hasFolders,
   onFoldersLoaded,
+  canBrowseFolders,
   labels,
   canCreate,
   metaLoading,
@@ -247,6 +249,7 @@ export function ContentEntryList({
         types={types}
         folderLabels={folderLabels}
         onFoldersLoaded={onFoldersLoaded}
+        canBrowseFolders={canBrowseFolders}
         labels={labels}
         onChange={onChangeFilters}
       />

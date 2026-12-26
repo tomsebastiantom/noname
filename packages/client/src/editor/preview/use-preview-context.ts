@@ -29,6 +29,13 @@ export type PreviewShareState = {
   status: Awaited<ReturnType<typeof loadReviewShareStatus>> | null;
 };
 
+export type PreviewPermissions = {
+  /** Reading audience definitions requires `tenant:manage`. */
+  canPreviewAudiences: boolean;
+  /** Listing changesets and sharing them for review requires `content:publish`. */
+  canListSnapshots: boolean;
+};
+
 /**
  * The preview toolbar's state.
  *
@@ -41,7 +48,7 @@ export type PreviewShareState = {
  * The share link is the other half: created here against an explicit changeset, approved by the reviewer
  * there, and revocable from here.
  */
-export function usePreviewContext(labels: EditorShellLabels) {
+export function usePreviewContext(labels: EditorShellLabels, permissions: PreviewPermissions) {
   const [ready, setReady] = useState(false);
   const [active, setActive] = useState(false);
   const [axes, setAxes] = useState<PreviewAxes>(DEFAULT_PREVIEW_AXES);
@@ -50,6 +57,7 @@ export function usePreviewContext(labels: EditorShellLabels) {
   const [audienceKeys, setAudienceKeys] = useState<string[]>([]);
   const [audienceLocked, setAudienceLocked] = useState(false);
   const [snapshots, setSnapshots] = useState<Awaited<ReturnType<typeof loadOpenSnapshots>>>([]);
+  const [snapshotsLocked, setSnapshotsLocked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -62,8 +70,10 @@ export function usePreviewContext(labels: EditorShellLabels) {
       const [session, localesResult, audiences, changesets] = await Promise.allSettled([
         loadPreviewSession(),
         loadLocaleOptions(),
-        loadAudienceKeys(),
-        loadOpenSnapshots(),
+        permissions.canPreviewAudiences ? loadAudienceKeys() : Promise.resolve<string[]>([]),
+        permissions.canListSnapshots
+          ? loadOpenSnapshots()
+          : Promise.resolve<Awaited<ReturnType<typeof loadOpenSnapshots>>>([]),
       ]);
       if (!mounted.current) return;
       if (session.status === "fulfilled") {
@@ -76,17 +86,30 @@ export function usePreviewContext(labels: EditorShellLabels) {
       }
       // A caller who cannot list audiences cannot preview one either: the menu would be a control that
       // always answers 403. Say so instead of rendering an empty select that looks broken.
-      if (audiences.status === "fulfilled") setAudienceKeys(audiences.value);
-      else setAudienceLocked(true);
+      if (!permissions.canPreviewAudiences) {
+        setAudienceKeys([]);
+        setAudienceLocked(true);
+      } else if (audiences.status === "fulfilled") {
+        setAudienceKeys(audiences.value);
+      } else {
+        setAudienceLocked(true);
+      }
       // A caller without `content:publish` cannot list changesets, and therefore cannot share one. The
-      // toolbar says "no open changeset" rather than picking one silently.
-      if (changesets.status === "fulfilled") setSnapshots(changesets.value);
+      // toolbar locks the selector and the share action rather than asking the server for a 403.
+      if (!permissions.canListSnapshots) {
+        setSnapshots([]);
+        setSnapshotsLocked(true);
+      } else if (changesets.status === "fulfilled") {
+        setSnapshots(changesets.value);
+      } else {
+        setSnapshotsLocked(true);
+      }
       setReady(true);
     })();
     return () => {
       mounted.current = false;
     };
-  }, []);
+  }, [permissions.canPreviewAudiences, permissions.canListSnapshots]);
 
   /** Mint the whole context, then navigate to the clean URL so no query parameter outranks it. */
   const applyAxes = useCallback(
@@ -191,6 +214,7 @@ export function usePreviewContext(labels: EditorShellLabels) {
     audienceKeys,
     audienceLocked,
     snapshots,
+    snapshotsLocked,
     busy,
     error,
     notice,

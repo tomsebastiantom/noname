@@ -13,11 +13,13 @@ export function DocumentFolderField({
   value,
   onChange,
   labels,
+  canBrowseFolders,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   labels: DocumentFolderFieldLabels;
+  canBrowseFolders: boolean;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -28,6 +30,7 @@ export function DocumentFolderField({
         onChange={onChange}
         labels={labels}
         emptyLabel={labels.folderNoneLabel}
+        canBrowseFolders={canBrowseFolders}
       />
       <p className="text-xs text-muted-foreground">{labels.folderHint}</p>
     </div>

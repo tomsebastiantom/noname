@@ -71,6 +71,27 @@ describe("createLayoutService update If-Match", () => {
     expect(result).toBe(updated);
     expect(storage.updateDocument).toHaveBeenCalledOnce();
   });
+
+  it("leaves a published layout published when its spec is saved", async () => {
+    const spec = { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } };
+    const layout = {
+      ...documentRow("layout-1", "layout"),
+      key: "home",
+      status: "published",
+      data: { spec },
+    };
+    const updated = { ...layout, data: { spec } };
+    const storage = {
+      findDocumentById: vi.fn(async () => layout),
+      updateDocument: vi.fn(async () => updated),
+    };
+
+    const service = createLayoutService(storage as never);
+    const result = await service.update(ORG, "layout-1", { spec });
+
+    expect(result.status).toBe("published");
+    expect(storage.updateDocument).toHaveBeenCalledOnce();
+  });
 });
 
 describe("createLayoutService document_ops payload", () => {

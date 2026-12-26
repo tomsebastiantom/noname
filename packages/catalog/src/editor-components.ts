@@ -20,6 +20,8 @@ const editorShellChromeLabels = {
   lastEditAgentLabel: z.string().min(1),
   lastEditSomeoneLabel: z.string().min(1),
   saveLabel: z.string().min(1),
+  saveChangesLabel: z.string().min(1).default("Save changes"),
+  savedLabel: z.string().min(1).default("Saved."),
   savingLabel: z.string().min(1),
   publishLabel: z.string().min(1),
   publishingLabel: z.string().min(1),
@@ -190,6 +192,7 @@ const editorShellChromeLabels = {
   collabCollapseGroupLabel: z.string().min(1),
   collabConnectedTitle: z.string().min(1),
   collabReconnectingTitle: z.string().min(1),
+  collabUnavailableLabel: z.string().min(1).default("Live collaboration unavailable"),
   previewBarAriaLabel: z.string().min(1),
   previewFullLabel: z.string().min(1),
   previewTabletLabel: z.string().min(1),
@@ -209,6 +212,12 @@ const editorShellChromeLabels = {
   previewShareLabel: z.string().min(1),
   previewExitLabel: z.string().min(1),
   previewAudienceLockedHint: z.string().min(1),
+  previewChangesetLockedHint: z
+    .string()
+    .min(1)
+    .default(
+      "Changesets and review links need content publish permission; the selector and share action are off for this account.",
+    ),
   previewShareLinkAriaLabel: z.string().min(1),
   previewCopyLabel: z.string().min(1),
   previewRefreshShareLabel: z.string().min(1),

@@ -19,6 +19,7 @@ export interface EditorPersistenceHistory {
 export interface EditorPersistenceShellLabels {
   draftSavedLabel: string;
   publishedLabel: string;
+  savedLabel: string;
   saveConflictMessage: string;
   noLayoutToSaveError: string;
 }
@@ -78,7 +79,7 @@ export function useEditorPersistence({
         if (!specAfterPending) throw new Error(shellLabels.noLayoutToSaveError);
         await saveDraft(specAfterPending);
       }
-      setSaveSuccess(shellLabels.draftSavedLabel);
+      setSaveSuccess(shellLabels.savedLabel);
       history.clearHistory();
       setActivityRefreshKey((key) => key + 1);
       onReload();

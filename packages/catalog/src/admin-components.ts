@@ -1818,7 +1818,8 @@ export const adminComponentSchemas = {
     props: z.object({
       ...panelLabels,
       loadingLabel: z.string(),
-      draftSavedMessage: z.string(),
+      savedMessage: z.string().default("Layout saved."),
+      saveChangesLabel: z.string().default("Save changes"),
       publishedMessage: z.string(),
       saveLabel: z.string(),
       savingLabel: z.string(),

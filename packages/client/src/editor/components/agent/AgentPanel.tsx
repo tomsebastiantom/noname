@@ -56,6 +56,7 @@ export function AgentPanel({
   canSubmit,
   collabConnected = false,
   collabError = null,
+  collabUnavailable = false,
   agentInPresence = false,
   agentTaskRunning = false,
   approvalsByTask = {},
@@ -95,6 +96,7 @@ export function AgentPanel({
   canSubmit: boolean;
   collabConnected?: boolean;
   collabError?: string | null;
+  collabUnavailable?: boolean;
   agentInPresence?: boolean;
   agentTaskRunning?: boolean;
   approvalsByTask?: Record<string, AgentApprovalRequestDto[]>;
@@ -120,6 +122,9 @@ export function AgentPanel({
   ].filter(Boolean);
 
   const liveStatusText = (() => {
+    if (collabUnavailable) {
+      return labels.collabUnavailableLabel;
+    }
     if (!collabConnected) {
       return collabError
         ? labels.agentCanvasOfflineTemplate.replace("{error}", collabError)

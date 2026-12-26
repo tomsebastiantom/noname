@@ -4,6 +4,7 @@ import { type AutomergeSpecDoc, applyLocalSpecToDraft } from "@noname/collab";
 import { specValueEqual } from "@noname/collab/spec-equal";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sessionUserId } from "../../auth/session";
+import { ApiFailureError } from "../../lib/api";
 import { awaitCollabDocHandle } from "./await-collab-doc-handle";
 import { layoutCollabWsUrl, mintLayoutCollabTicket } from "./collab-api";
 import { collabHumanDisplayName } from "./collab-display-name";
@@ -63,6 +64,7 @@ export function useLayoutCollab({
 }) {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [selfPeerId, setSelfPeerId] = useState<string | null>(null);
   const [peers, setPeers] = useState<CollabPeerPresence[]>([]);
   const [agentTaskActivity, setAgentTaskActivity] = useState<LayoutAgentActivity | null>(null);
@@ -85,6 +87,7 @@ export function useLayoutCollab({
   useEffect(() => {
     if (!enabled || !layoutDocumentId || !initialSpecRef.current) {
       setConnected(false);
+      setUnavailable(false);
       setSelfPeerId(null);
       setPeers([]);
       setAgentTaskActivity(null);
@@ -162,6 +165,11 @@ export function useLayoutCollab({
           if (!isConnected) {
             setSelfPeerId(null);
             if (close?.code === 1000) return;
+            if (close?.code === 4403) {
+              setUnavailable(true);
+              setError(null);
+              return;
+            }
             scheduleReconnect();
           }
         };
@@ -241,12 +249,22 @@ export function useLayoutCollab({
         reconnectAttempt = 0;
         setConnected(true);
         setError(null);
+        setUnavailable(false);
         sendJoinPresence(adapter);
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
           setConnected(false);
-          scheduleReconnect();
+          // A 403 is an authorization decision, not a transient transport failure: retrying mints
+          // the same refused ticket forever. Keep local editing working and say collaboration is
+          // unavailable rather than looping.
+          if (err instanceof ApiFailureError && err.status === 403) {
+            setUnavailable(true);
+            setError(null);
+          } else {
+            setUnavailable(false);
+            setError(err instanceof Error ? err.message : String(err));
+            scheduleReconnect();
+          }
         }
       }
     };
@@ -258,6 +276,7 @@ export function useLayoutCollab({
       clearReconnectTimer();
       teardownSession();
       setConnected(false);
+      setUnavailable(false);
       setSelfPeerId(null);
       setPeers([]);
       setAgentTaskActivity(null);
@@ -300,5 +319,14 @@ export function useLayoutCollab({
     }
   }, []);
 
-  return { connected, error, peers, selfPeerId, agentTaskActivity, applyLocalSpec, updatePresence };
+  return {
+    connected,
+    error,
+    unavailable,
+    peers,
+    selfPeerId,
+    agentTaskActivity,
+    applyLocalSpec,
+    updatePresence,
+  };
 }

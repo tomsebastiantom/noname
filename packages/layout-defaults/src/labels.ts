@@ -230,6 +230,7 @@ export const documentFolderLabels = {
   folderLoadingLabel: "Loading folders…",
   folderLoadErrorLabel: "Folders could not be loaded.",
   folderNoMatchesLabel: "No folders match.",
+  folderReadOnlyHint: "Your role can keep this folder but cannot browse the folder list.",
 };
 
 export const documentShareLabels = {
@@ -1545,7 +1546,8 @@ export const layoutAdminLabels = {
   ...documentShareLabels,
   ...documentPublisherShareLabels,
   loadingLabel: "Loading layouts…",
-  draftSavedMessage: "Layout saved as draft.",
+  savedMessage: "Layout saved.",
+  saveChangesLabel: "Save changes",
   publishedMessage: "Layout published. Site and login will use the new spec on next load.",
   forbiddenLabel: "Layout admin requires draft write access.",
   allLayoutsLinkLabel: "← All layouts",
@@ -3138,7 +3140,7 @@ export const agentPolicyAdminLabels = {
   killSwitchOnLabel: "Stopped",
   killSwitchOffLabel: "Running",
   killSwitchReasonColumnHeader: "Reason",
-  killSwitchUpdatedColumnHeader: "Changed",
+  killSwitchUpdatedColumnHeader: "Updated",
   enableSwitchLabel: "Stop runs",
   clearSwitchLabel: "Clear stop",
   killSwitchEnabledMessage:
@@ -3733,6 +3735,8 @@ export const visualEditorShellLabels = {
   lastEditAgentLabel: "Agent",
   lastEditSomeoneLabel: "Someone",
   saveLabel: "Save draft",
+  saveChangesLabel: "Save changes",
+  savedLabel: "Saved.",
   savingLabel: "Saving…",
   publishLabel: "Publish",
   publishingLabel: "Publishing…",
@@ -3741,7 +3745,7 @@ export const visualEditorShellLabels = {
   hideToolbarLabel: "Hide editor toolbar",
   saveHelpText: "Saves layout changes and page content fields.",
   pendingBlockHelpText:
-    "For a new block preview, use Save to page in the right panel first (or Save draft commits it too).",
+    "For a new block preview, use Save to page in the right panel first (or Save commits it too).",
   uploadFileLabel: "Upload file",
   uploadingLabel: "Uploading…",
   pickExistingLabel: "Pick existing",
@@ -3755,14 +3759,13 @@ export const visualEditorShellLabels = {
   scopeContentBody: "fields marked Content in the panel save for this page only.",
   scopeNoContentBody: "This page has no linked content entry — all fields save to the layout.",
   propsSelectBlockHint:
-    "Select a block on the page, or drop one from the palette. Use Save to page in this panel for new blocks; Save draft in the top bar for everything else.",
+    "Select a block on the page, or drop one from the palette. Use Save to page in this panel for new blocks; Save in the top bar for everything else.",
   propsElementMissing: "Selected element not found in layout.",
   propsNoFieldsHint: "No editor fields for this component yet.",
   propsPendingHint: "Preview only — not saved until you commit.",
   propsSaveToPageLabel: "Save to page",
   propsSavingLabel: "Saving…",
-  propsSaveToPageHelp:
-    "Commits this block to the layout and runs the same save as Save draft above.",
+  propsSaveToPageHelp: "Commits this block to the layout and runs the same save as Save above.",
   propsCancelLabel: "Cancel",
   propsDuplicateLabel: "Duplicate block",
   propsRemoveLabel: "Remove from layout",
@@ -3770,7 +3773,7 @@ export const visualEditorShellLabels = {
     "Removes this block from the page layout when you save. Does not delete CMS content.",
   propsNoContentRef: "This page has no content entry linked.",
   propsLoadingContent: "Loading content…",
-  propsFieldSaveHint: "Saved with Save draft in the top bar.",
+  propsFieldSaveHint: "Saved with Save in the top bar.",
   blocksPanelTitle: "Blocks",
   layersPanelTitle: "Layers",
   propertiesPanelTitle: "Properties",
@@ -3905,6 +3908,7 @@ export const visualEditorShellLabels = {
   collabCollapseGroupLabel: "Hide list",
   collabConnectedTitle: "Connected",
   collabReconnectingTitle: "Reconnecting",
+  collabUnavailableLabel: "Live collaboration unavailable",
   previewBarAriaLabel: "Canvas preview width",
   previewFullLabel: "Desktop",
   previewTabletLabel: "Tablet",
@@ -3928,6 +3932,8 @@ export const visualEditorShellLabels = {
   previewExitLabel: "Exit preview",
   previewAudienceLockedHint:
     "Audience previews need tenant administration; the audience selector is off for this account.",
+  previewChangesetLockedHint:
+    "Changesets and review links need content publish permission; the selector and share action are off for this account.",
   previewShareLinkAriaLabel: "Review link",
   previewCopyLabel: "Copy",
   previewRefreshShareLabel: "Refresh status",

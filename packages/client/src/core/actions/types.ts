@@ -4,6 +4,6 @@ export type CatalogActionHandler = (
   params: unknown,
   setState: CatalogSetState,
   state: Record<string, unknown>,
-) => Promise<void>;
+) => Promise<unknown>;
 
 export type CatalogActionMap = Record<string, CatalogActionHandler>;

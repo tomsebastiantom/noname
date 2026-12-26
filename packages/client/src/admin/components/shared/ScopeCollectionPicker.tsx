@@ -14,6 +14,7 @@ export type ScopeCollectionPickerLabels = {
   folderLoadingLabel: string;
   folderLoadErrorLabel: string;
   folderNoMatchesLabel: string;
+  folderReadOnlyHint: string;
 };
 
 type CollectionPickerQuery = { q?: string };
@@ -25,17 +26,7 @@ type CollectionPickerQuery = { q?: string };
  * searches slug/label on the server. The current value always stays an option even when it is not
  * on the visible page, so opening the editor never clears or hides a saved folder.
  */
-export function ScopeCollectionPicker({
-  id,
-  value,
-  onChange,
-  labels,
-  emptyLabel,
-  valueLabel,
-  ariaLabel,
-  onPageItems,
-  className,
-}: {
+type ScopeCollectionPickerProps = {
   id: string;
   value: string;
   onChange: (value: string) => void;
@@ -45,7 +36,54 @@ export function ScopeCollectionPicker({
   ariaLabel?: string;
   onPageItems?: (items: readonly ScopeCatalogEntry[]) => void;
   className?: string;
-}) {
+  /**
+   * The collection catalogue is a scope-management read. A document editor without `scope:manage`
+   * or `auth:manage` keeps the current folder value but must not ask for the catalogue (D-046).
+   */
+  canBrowseFolders: boolean;
+};
+
+function ReadOnlyFolder({
+  id,
+  value,
+  labels,
+  emptyLabel,
+  ariaLabel,
+  className,
+}: Pick<
+  ScopeCollectionPickerProps,
+  "id" | "value" | "labels" | "emptyLabel" | "ariaLabel" | "className"
+>) {
+  const hintId = `${id}-read-only-hint`;
+  return (
+    <div className={className ?? "flex min-w-0 flex-col gap-1.5"}>
+      <Input
+        id={id}
+        value={value}
+        readOnly
+        placeholder={emptyLabel}
+        aria-label={ariaLabel}
+        aria-describedby={hintId}
+        aria-readonly="true"
+      />
+      <p id={hintId} className="text-xs text-muted-foreground">
+        {labels.folderReadOnlyHint}
+      </p>
+    </div>
+  );
+}
+
+function ScopeCollectionPickerCatalog({
+  id,
+  value,
+  onChange,
+  labels,
+  emptyLabel,
+  valueLabel,
+  ariaLabel,
+  onPageItems,
+  className,
+}: ScopeCollectionPickerProps) {
   const [draft, setDraft] = useState("");
   const [q, setQ] = useState("");
   const query = useMemo<CollectionPickerQuery>(() => (q ? { q } : {}), [q]);
@@ -159,4 +197,11 @@ export function ScopeCollectionPicker({
       ) : null}
     </div>
   );
+}
+
+export function ScopeCollectionPicker(props: ScopeCollectionPickerProps) {
+  if (!props.canBrowseFolders) {
+    return <ReadOnlyFolder {...props} />;
+  }
+  return <ScopeCollectionPickerCatalog {...props} />;
 }

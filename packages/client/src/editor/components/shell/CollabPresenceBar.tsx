@@ -98,11 +98,13 @@ function CollabPeerGroup({
 
 export function CollabPresenceBar({
   connected,
+  unavailable = false,
   peers,
   selfDisplayName,
   labels,
 }: Readonly<{
   connected: boolean;
+  unavailable?: boolean;
   peers: CollabPeerPresence[];
   selfDisplayName: string;
   labels: EditorShellLabels;
@@ -112,10 +114,20 @@ export function CollabPresenceBar({
 
   return (
     <div className="editor-collab-presence">
-      <span className="editor-collab-presence-live">{labels.collabLiveLabel}</span>
+      <span className="editor-collab-presence-live">
+        {unavailable ? labels.collabUnavailableLabel : labels.collabLiveLabel}
+      </span>
       <span
-        className={`editor-collab-presence-dot ${connected ? "bg-emerald-500" : "bg-amber-500"}`}
-        title={connected ? labels.collabConnectedTitle : labels.collabReconnectingTitle}
+        className={`editor-collab-presence-dot ${
+          unavailable ? "bg-slate-400" : connected ? "bg-emerald-500" : "bg-amber-500"
+        }`}
+        title={
+          unavailable
+            ? labels.collabUnavailableLabel
+            : connected
+              ? labels.collabConnectedTitle
+              : labels.collabReconnectingTitle
+        }
       />
       <span className="editor-collab-presence-sep" aria-hidden>
         ·

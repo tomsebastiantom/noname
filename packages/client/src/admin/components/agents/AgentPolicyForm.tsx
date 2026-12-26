@@ -1,10 +1,5 @@
 import { useActions, useStateValue } from "@json-render/react";
-import {
-  AGENT_CATALOGUE,
-  type AgentPolicies,
-  agentActorLabel,
-  agentDisplayName,
-} from "@noname/contracts";
+import { AGENT_CATALOGUE, type AgentPolicies, agentDisplayName } from "@noname/contracts";
 import { useMemo, useState } from "react";
 import { permissionAccessState, useAdminSession } from "../../../auth/admin-access";
 import type { AgentKillSwitch, RegisteredAgent } from "../../../auth/agents";
@@ -24,6 +19,7 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import { AdminWriteStateNotice } from "../shared/AdminWriteScope";
+import { AuditStamp } from "../shared/AuditStamp";
 import { DataTable } from "../shared/DataTable";
 import type { AgentPolicyAdminLabels } from "./agent-policy-labels";
 import {
@@ -404,16 +400,13 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
                 key: "updated",
                 header: labels.killSwitchUpdatedColumnHeader,
                 cell: (row: KillSwitchRow) =>
-                  row.switch
-                    ? [
-                        row.switch.updatedBy
-                          ? agentActorLabel(row.switch.updatedBy, labels.unknownUserLabel)
-                          : "",
-                        new Date(row.switch.updatedAt).toLocaleString(),
-                      ]
-                        .filter(Boolean)
-                        .join(" ")
-                    : "",
+                  row.switch ? (
+                    <AuditStamp
+                      actor={row.switch.updatedBy}
+                      at={row.switch.updatedAt}
+                      unknownUserLabel={labels.unknownUserLabel}
+                    />
+                  ) : null,
               },
               {
                 key: "actions",
@@ -495,7 +488,13 @@ export function AgentPolicyForm({ props }: ComponentCtx<AgentPolicyAdminLabels>)
                   </Badge>
                 ) : null}
                 <span>{tenant?.reason ?? ""}</span>
-                <span>{tenant ? new Date(tenant.updatedAt).toLocaleString() : ""}</span>
+                {tenant ? (
+                  <AuditStamp
+                    actor={tenant.updatedBy}
+                    at={tenant.updatedAt}
+                    unknownUserLabel={labels.unknownUserLabel}
+                  />
+                ) : null}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">

@@ -12,6 +12,7 @@ export function DocumentAccessFields({
   labels,
   documentId,
   showShare = false,
+  canBrowseFolders,
 }: {
   folderFieldId: string;
   folderInput: string;
@@ -19,6 +20,7 @@ export function DocumentAccessFields({
   labels: DocumentAccessLabels;
   documentId?: string;
   showShare?: boolean;
+  canBrowseFolders: boolean;
 }) {
   return (
     <>
@@ -27,6 +29,7 @@ export function DocumentAccessFields({
         value={folderInput}
         onChange={onFolderInputChange}
         labels={labels}
+        canBrowseFolders={canBrowseFolders}
       />
       {showShare && documentId ? (
         <div className="flex flex-col gap-4">

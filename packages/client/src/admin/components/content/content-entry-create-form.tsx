@@ -32,6 +32,7 @@ export function ContentEntryCreateForm({
   error,
   success,
   creating,
+  canBrowseFolders,
   labels,
   onValuesChange,
   onFolderInputChange,
@@ -53,6 +54,7 @@ export function ContentEntryCreateForm({
   error: string | null;
   success: string | null;
   creating: boolean;
+  canBrowseFolders: boolean;
   labels: DocumentAccessLabels & {
     title: string;
     createDraftLabel: string;
@@ -106,6 +108,7 @@ export function ContentEntryCreateForm({
               folderInput={folderInput}
               onFolderInputChange={onFolderInputChange}
               labels={labels}
+              canBrowseFolders={canBrowseFolders}
             />
 
             {error && (

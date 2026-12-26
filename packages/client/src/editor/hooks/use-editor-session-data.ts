@@ -24,6 +24,7 @@ export interface EditorSessionHistory {
 export interface EditorSessionLayoutCollab {
   connected: boolean;
   error: string | null;
+  unavailable: boolean;
   peers: CollabPeerPresence[];
   agentTaskActivity: LayoutAgentActivity | null;
 }
@@ -51,6 +52,8 @@ export function useEditorSessionData({
   dirty,
   draftStatus,
   canPublish,
+  canPreviewAudiences,
+  canListSnapshots,
   chromeError,
   saveSuccess,
   saveConflict,
@@ -89,6 +92,8 @@ export function useEditorSessionData({
   dirty: boolean;
   draftStatus: string | null;
   canPublish: boolean;
+  canPreviewAudiences: boolean;
+  canListSnapshots: boolean;
   chromeError: string | null;
   saveSuccess: string | null;
   saveConflict: boolean;
@@ -186,6 +191,8 @@ export function useEditorSessionData({
       dirty,
       draftStatus,
       canPublish,
+      canPreviewAudiences,
+      canListSnapshots,
       chromeError,
       saveSuccess,
       saveConflict,
@@ -195,6 +202,7 @@ export function useEditorSessionData({
       collabEnabled,
       collabConnected: layoutCollab.connected,
       collabError: layoutCollab.error,
+      collabUnavailable: layoutCollab.unavailable,
       collabPeers: layoutCollab.peers,
       agentTaskActivity: layoutCollab.agentTaskActivity,
       layoutDocumentId,
@@ -213,6 +221,8 @@ export function useEditorSessionData({
     dirty,
     draftStatus,
     canPublish,
+    canPreviewAudiences,
+    canListSnapshots,
     chromeError,
     saveSuccess,
     saveConflict,
@@ -222,6 +232,7 @@ export function useEditorSessionData({
     collabEnabled,
     layoutCollab.connected,
     layoutCollab.error,
+    layoutCollab.unavailable,
     layoutCollab.peers,
     layoutCollab.agentTaskActivity,
     layoutDocumentId,

@@ -6,7 +6,7 @@ import {
   layoutRouteTable,
 } from "@noname/contracts";
 import { layoutDocumentLabels } from "@noname/layout-defaults";
-import { apiFetchDataParsed, apiFetchVoid } from "../lib/api";
+import { apiFetchDataParsed } from "../lib/api";
 import { clientOpHeaders } from "../lib/client-op";
 import { buildPageUrl, parseCursorPage } from "../lib/pagination";
 
@@ -270,10 +270,13 @@ export async function saveLayout(input: {
   return layoutRowFromDto(saved);
 }
 
-export async function publishLayout(id: string): Promise<void> {
-  await apiFetchVoid(layoutRouteTable.publish.path.replace(":id", encodeURIComponent(id)), {
-    method: "PUT",
-  });
+export async function publishLayout(id: string): Promise<LayoutRow> {
+  const published = await apiFetchDataParsed(
+    layoutRouteTable.publish.path.replace(":id", encodeURIComponent(id)),
+    layoutDtoSchema,
+    { method: "PUT" },
+  );
+  return layoutRowFromDto(published);
 }
 
 /** Create a draft layout row and return it for the editor. */

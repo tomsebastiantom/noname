@@ -49,6 +49,7 @@ export interface ContentEntryEditorProps {
   fallbackLocale: string;
   canPublish: boolean;
   canManageAccess: boolean;
+  canBrowseFolders: boolean;
   backHref: string;
   onBack: () => void;
   onLocaleChange: (locale: string) => void;
@@ -126,6 +127,7 @@ export function ContentEntryEditor({
   fallbackLocale,
   canPublish,
   canManageAccess,
+  canBrowseFolders,
   backHref,
   onBack,
   onLocaleChange,
@@ -724,6 +726,7 @@ export function ContentEntryEditor({
             labels={labels}
             documentId={entry?.id ?? undefined}
             showShare={canManageAccess && !isNew}
+            canBrowseFolders={canBrowseFolders}
           />
 
           {skippedFields.length > 0 ? (

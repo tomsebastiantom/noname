@@ -49,6 +49,7 @@ function EditorTopChrome() {
             session.collabEnabled ? (
               <CollabPresenceBar
                 connected={session.collabConnected}
+                unavailable={session.collabUnavailable}
                 peers={session.collabPeers}
                 selfDisplayName={collabHumanDisplayName()}
                 labels={labels}
@@ -76,6 +77,7 @@ function EditorTopChrome() {
       dirty={session.dirty}
       hasError={Boolean(session.chromeError)}
       activityLabel={session.lastActivity}
+      saveLabel={session.draftStatus === "published" ? labels.saveChangesLabel : labels.saveLabel}
       labels={labels}
       onExpand={() => setLayout((current) => ({ ...current, chromeOpen: true }))}
       onExitEdit={session.exitEditMode}
@@ -147,6 +149,8 @@ export function EditorCanvasSlot() {
     canRedo,
     collabEnabled,
     collabPeers,
+    canPreviewAudiences,
+    canListSnapshots,
     templateName,
     layoutDocumentId,
   } = useEditorSessionData();
@@ -170,6 +174,8 @@ export function EditorCanvasSlot() {
         labels={shellLabels}
         pageKey={templateName}
         selectedElementId={selection?.elementId ?? null}
+        canPreviewAudiences={canPreviewAudiences}
+        canListSnapshots={canListSnapshots}
       />
       <EditorCanvas
         previewSpec={previewSpec}
@@ -298,6 +304,7 @@ export function EditorAgentPanelSlot() {
       canSubmit={agent.canSubmit}
       collabConnected={session.collabEnabled && session.collabConnected}
       collabError={session.collabError}
+      collabUnavailable={session.collabEnabled && session.collabUnavailable}
       agentInPresence={agentInPresence}
       agentTaskRunning={agentTaskRunning}
     />

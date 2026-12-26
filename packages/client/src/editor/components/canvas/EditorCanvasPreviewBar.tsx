@@ -71,15 +71,19 @@ export function EditorCanvasPreviewBar({
   labels,
   pageKey,
   selectedElementId,
+  canPreviewAudiences,
+  canListSnapshots,
 }: Readonly<{
   labels: EditorShellLabels;
   /** The layout template being edited: the thread is per page. Passed in, so the bar does not subscribe to
    * the whole editor session just to read two fields. */
   pageKey: string;
   selectedElementId: string | null;
+  canPreviewAudiences: boolean;
+  canListSnapshots: boolean;
 }>) {
   const { layout, setLayout } = useEditorPrefs();
-  const preview = usePreviewContext(labels);
+  const preview = usePreviewContext(labels, { canPreviewAudiences, canListSnapshots });
   const review = usePreviewReview({
     snapshotId: preview.axes.snapshotId,
     pageKey,
@@ -161,7 +165,7 @@ export function EditorCanvasPreviewBar({
             label={labels.previewChangesetLabel}
             value={preview.axes.snapshotId ?? ""}
             options={changesetChoices}
-            disabled={!preview.ready || preview.busy}
+            disabled={!preview.ready || preview.busy || preview.snapshotsLocked}
             hint={labels.previewChangesetHint}
             onChange={(value) => void preview.setAxis({ snapshotId: value || null })}
           />
@@ -179,7 +183,7 @@ export function EditorCanvasPreviewBar({
           <button
             type="button"
             className="rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-            disabled={!preview.ready || preview.busy}
+            disabled={!preview.ready || preview.busy || preview.snapshotsLocked}
             onClick={() => void preview.createShare()}
           >
             {labels.previewShareLabel}
@@ -199,6 +203,9 @@ export function EditorCanvasPreviewBar({
 
       {preview.audienceLocked ? (
         <p className="mt-1 text-xs text-muted-foreground">{labels.previewAudienceLockedHint}</p>
+      ) : null}
+      {preview.snapshotsLocked ? (
+        <p className="mt-1 text-xs text-muted-foreground">{labels.previewChangesetLockedHint}</p>
       ) : null}
       {preview.share ? (
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">

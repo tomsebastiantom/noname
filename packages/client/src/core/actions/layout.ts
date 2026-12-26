@@ -1,4 +1,9 @@
-import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
+import {
+  fetchAuthSessionStatus,
+  PERMISSIONS,
+  sessionCanBrowseFolders,
+  sessionHasPermission,
+} from "../../auth/team-users";
 import {
   type LoginBrandingValues,
   loadLoginBrandingSettings,
@@ -22,11 +27,13 @@ export type LayoutAdminLoaded = {
   segment: string;
   layoutId: string | null;
   status: string;
+  updatedAt: string;
   specJson: string;
   contentRef: string;
   folderInput: string;
   canPublish: boolean;
   canManageAccess: boolean;
+  canBrowseFolders: boolean;
 };
 
 export type LoginBrandingLoaded = {
@@ -82,6 +89,7 @@ export const layoutActions = {
       const session = await fetchAuthSessionStatus().catch(() => null);
       const canPublish = sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH);
       const canManageAccess = sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE);
+      const canBrowseFolders = sessionCanBrowseFolders(session);
 
       // The list workspace owns its paged query locally; this action loads one editor row.
       if (!templateName) {
@@ -96,11 +104,13 @@ export const layoutActions = {
         segment,
         layoutId: row?.id ?? null,
         status: row?.status ?? "draft",
+        updatedAt: row?.updatedAt ?? "",
         specJson: row ? specToJson(row.data.spec) : "",
         contentRef: row?.data.contentRef ?? "",
         folderInput: formatCollectionId(row?.collectionId),
         canPublish,
         canManageAccess,
+        canBrowseFolders,
       };
       setState(ADMIN_STATE.layout.loaded, loaded);
     } catch (err) {
@@ -111,7 +121,7 @@ export const layoutActions = {
     }
   }) satisfies CatalogActionHandler,
 
-  saveLayoutEntry: (async (params) => {
+  saveLayoutEntry: (async (params, setState, state) => {
     const { id, specJson, contentRef, collectionId } = params as {
       id: string;
       specJson: string;
@@ -119,11 +129,29 @@ export const layoutActions = {
       collectionId?: string | null;
     };
     const spec = parseSpecJson(specJson);
-    await saveLayout({ id, spec, contentRef, collectionId });
+    const saved = await saveLayout({ id, spec, contentRef, collectionId });
+    const current = state[ADMIN_STATE.layout.loaded] as LayoutAdminLoaded | null | undefined;
+    if (current?.mode === "detail" && current.layoutId === id) {
+      setState(ADMIN_STATE.layout.loaded, {
+        ...current,
+        status: saved.status,
+        updatedAt: saved.updatedAt,
+      } satisfies LayoutAdminLoaded);
+    }
+    return saved;
   }) satisfies CatalogActionHandler,
 
-  publishLayoutEntry: (async (params) => {
+  publishLayoutEntry: (async (params, setState, state) => {
     const { id } = params as { id: string };
-    await publishLayout(id);
+    const published = await publishLayout(id);
+    const current = state[ADMIN_STATE.layout.loaded] as LayoutAdminLoaded | null | undefined;
+    if (current?.mode === "detail" && current.layoutId === id) {
+      setState(ADMIN_STATE.layout.loaded, {
+        ...current,
+        status: published.status,
+        updatedAt: published.updatedAt,
+      } satisfies LayoutAdminLoaded);
+    }
+    return published;
   }) satisfies CatalogActionHandler,
 };

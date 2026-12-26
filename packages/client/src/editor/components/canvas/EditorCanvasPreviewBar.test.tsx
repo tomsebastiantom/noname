@@ -51,6 +51,7 @@ vi.mock("../../preview/use-preview-context", () => ({
     audienceKeys: [],
     audienceLocked: false,
     snapshots: [],
+    snapshotsLocked: false,
     busy: false,
     error: null,
     notice: null,
@@ -83,7 +84,13 @@ import { EditorCanvasPreviewBar } from "./EditorCanvasPreviewBar";
 describe("the preview bar's review mount", () => {
   it("renders the toolbar and the review panel as siblings, with the page and selection wired", () => {
     const html = renderToStaticMarkup(
-      <EditorCanvasPreviewBar labels={LABELS} pageKey="home" selectedElementId="hero" />,
+      <EditorCanvasPreviewBar
+        labels={LABELS}
+        pageKey="home"
+        selectedElementId="hero"
+        canPreviewAudiences
+        canListSnapshots
+      />,
     );
     // The toolbar is still its own region (the panel is not nested inside it).
     expect(html).toContain('role="toolbar"');

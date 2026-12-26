@@ -1,6 +1,6 @@
 import { type AuthActor, actorHasPermission, PERMISSIONS } from "@noname/auth";
+import { hasDocumentEditGrant } from "../../kernel/auth/document-edit";
 import type { AuthorizationPort } from "../../kernel/auth/ports";
-import { scopedId } from "../../kernel/auth/scoped-id";
 import type { DocumentStorage } from "../../kernel/documents/ports";
 import { authSubjectFromActor, isStoreAdmin } from "../auth/http/middleware";
 
@@ -25,25 +25,16 @@ export async function canEditLayoutDocument(
     return true;
   }
 
-  const subject = authSubjectFromActor(actor);
   const collectionSlug = doc.collectionId
     ? await storage.findCollectionSlug(orgId, doc.collectionId)
     : null;
 
-  if (collectionSlug) {
-    const onCollection = await authorization.check({
-      subject,
-      permission: "edit",
-      namespace: "Collection",
-      objectId: scopedId(orgId, collectionSlug),
-    });
-    if (onCollection) return true;
-  }
-
-  return authorization.check({
-    subject,
-    permission: "edit",
-    namespace: "Document",
-    objectId: scopedId(orgId, doc.id),
-  });
+  // The collab ticket must answer the same edit-grant question as the human layout write, so it
+  // uses the one shared rule instead of carrying a second copy that can drift.
+  return hasDocumentEditGrant(
+    authorization,
+    authSubjectFromActor(actor),
+    { id: doc.id, collectionSlug },
+    orgId,
+  );
 }

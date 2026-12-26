@@ -46,7 +46,8 @@ type LayoutEntryLabels = {
   publishLabel: string;
   publishingLabel: string;
   loadingLabel: string;
-  draftSavedMessage: string;
+  savedMessage: string;
+  saveChangesLabel: string;
   publishedMessage: string;
   allLayoutsLinkLabel: string;
   contentRefLabel: string;
@@ -489,10 +490,11 @@ function LayoutEntryDetailFields({
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [layoutId] = useState(loaded.layoutId);
-  const [status, setStatus] = useState(loaded.status);
   const [specJson, setSpecJson] = useState(loaded.specJson);
   const [contentRef, setContentRef] = useState(loaded.contentRef);
   const [folderInput, setFolderInput] = useState(loaded.folderInput);
+  const status = loaded.status;
+  const saveLabel = status === "published" ? labels.saveChangesLabel : labels.saveLabel;
 
   async function onPublish() {
     if (!layoutId) return;
@@ -507,7 +509,6 @@ function LayoutEntryDetailFields({
           collectionId: parseCollectionId(folderInput),
         });
         await executeAction("publishLayoutEntry", { id: layoutId });
-        setStatus("published");
       },
       {
         successMessage: labels.publishedMessage,
@@ -528,10 +529,9 @@ function LayoutEntryDetailFields({
           contentRef: contentRef || null,
           collectionId: parseCollectionId(folderInput),
         });
-        setStatus("draft");
       },
       {
-        successMessage: labels.draftSavedMessage,
+        successMessage: labels.savedMessage,
         onPendingChange: setSaving,
       },
     );
@@ -579,6 +579,7 @@ function LayoutEntryDetailFields({
           labels={labels}
           documentId={layoutId ?? undefined}
           showShare={loaded.canManageAccess}
+          canBrowseFolders={loaded.canBrowseFolders}
         />
 
         <div className="flex flex-col gap-1.5">
@@ -607,7 +608,7 @@ function LayoutEntryDetailFields({
 
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={saving || publishing}>
-            {saving ? labels.savingLabel : labels.saveLabel}
+            {saving ? labels.savingLabel : saveLabel}
           </Button>
           {loaded.canPublish && (
             <Button

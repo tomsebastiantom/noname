@@ -2,7 +2,11 @@ import type { ContentAdminEntryDto } from "@noname/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
 import type { ScopeCatalogEntry } from "../../../auth/document-scope";
-import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
+import {
+  PERMISSIONS,
+  sessionCanBrowseFolders,
+  sessionHasPermission,
+} from "../../../auth/team-users";
 import type { ComponentCtx } from "../../../core/components/types";
 import { type ContentTypeSummary, listContentTypes } from "../../../documents/content-entries";
 import { formatApiError } from "../../../lib/api";
@@ -49,6 +53,7 @@ function ContentEntryAdminBody({
   const { session } = useAdminSession();
   const canPublish = sessionHasPermission(session, PERMISSIONS.CONTENT_PUBLISH);
   const canManageAccess = sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE);
+  const canBrowseFolders = sessionCanBrowseFolders(session);
   const canCreate = write.state === "allowed";
 
   const [location, setLocation] = useState<ContentAdminLocation>(() => readLocation());
@@ -226,6 +231,7 @@ function ContentEntryAdminBody({
         folderLabels={folderLabels}
         hasFolders={hasFolders}
         onFoldersLoaded={rememberFolders}
+        canBrowseFolders={canBrowseFolders}
         labels={labels}
         canCreate={canCreate}
         metaLoading={metaLoading}
@@ -246,6 +252,7 @@ function ContentEntryAdminBody({
             fallbackLocale={fallbackLocale}
             canPublish={canPublish}
             canManageAccess={canManageAccess}
+            canBrowseFolders={canBrowseFolders}
             backHref={backHref}
             onBack={closeEditor}
             onLocaleChange={changeLocale}

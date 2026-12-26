@@ -8,6 +8,7 @@ export function EditorChromeRail({
   dirty,
   hasError,
   activityLabel,
+  saveLabel,
   labels,
   onExpand,
   onExitEdit,
@@ -16,6 +17,7 @@ export function EditorChromeRail({
   dirty: boolean;
   hasError: boolean;
   activityLabel?: string | null;
+  saveLabel: string;
   labels: EditorShellLabels;
   onExpand: () => void;
   onExitEdit: () => void;
@@ -48,7 +50,7 @@ export function EditorChromeRail({
             className="h-7 px-2 text-xs"
             onClick={() => void onSave()}
           >
-            {labels.saveLabel}
+            {saveLabel}
           </Button>
         ) : null}
         <Button
