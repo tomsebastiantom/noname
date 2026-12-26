@@ -21,6 +21,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../../drizzle";
+import { throwIfNotificationTemplateKeyConflict } from "../../../kernel/documents/notification-template-key";
 import type {
   AssetListPageQuery,
   AssetListRow,
@@ -345,7 +346,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       const segment = input.segment || "default";
       const environment = input.environment ?? "live";
       // One transaction: the insert and its announcement commit together (SRV-C-03).
-      return db.transaction(async (tx) => {
+      const write = db.transaction(async (tx) => {
         const latest = await latestVersion(
           tx,
           input.orgId,
@@ -388,6 +389,9 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
 
         return mapDocument(row);
       });
+      return write.catch((cause): never =>
+        throwIfNotificationTemplateKeyConflict(cause, input.orgId, { type: input.type }),
+      );
     },
     async listDocuments(orgId, filters = {}) {
       const conditions = [eq(documents.orgId, orgId)];
@@ -695,7 +699,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       return row?.count ?? 0;
     },
     async publishContentLocales(input: ContentPublicationWrite) {
-      return db.transaction(async (tx) => {
+      const write = db.transaction(async (tx) => {
         const now = input.now ?? new Date();
         // Conditional update: the revision predicate makes a stale publish a no-op and the row lock
         // serializes concurrent publishes/saves of this entry for the rest of the transaction.
@@ -750,6 +754,13 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         await refreshContentAdminProjection(tx, input.orgId, input.documentId);
         return { slices, revision: row.revision, status: row.status };
       });
+      return write.catch((cause): never =>
+        throwIfNotificationTemplateKeyConflict(cause, input.orgId, {
+          documentId: input.documentId,
+          type: input.documentType,
+          operation: "publish",
+        }),
+      );
     },
     // ---- preview changesets (PREVIEW-IMPLEMENTATION-PLAN P0) ----
     async createSnapshot(orgId, label, createdBy) {
@@ -881,7 +892,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       });
     },
     async promoteSnapshot(orgId, snapshotId) {
-      return db.transaction(async (tx) => {
+      const write = db.transaction(async (tx) => {
         const [snapshot] = await tx
           .select()
           .from(contentSnapshots)
@@ -975,6 +986,12 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
           .where(and(eq(contentSnapshots.orgId, orgId), eq(contentSnapshots.id, snapshotId)));
         return { promoted };
       });
+      return write.catch((cause): never =>
+        throwIfNotificationTemplateKeyConflict(cause, orgId, {
+          snapshotId,
+          operation: "promote",
+        }),
+      );
     },
 
     async findDocument(orgId, type, key, segment, environment = "live") {
@@ -1187,7 +1204,7 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
       if (meta !== undefined) patch.meta = meta;
       if (collectionId !== undefined) patch.collectionId = collectionId;
       // One transaction: the update and its announcement commit together (SRV-C-03).
-      return db.transaction(async (tx) => {
+      const write = db.transaction(async (tx) => {
         const [row] = await tx
           .update(documents)
           .set(patch)
@@ -1206,10 +1223,16 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
 
         return mapDocument(row);
       });
+      return write.catch((cause): never =>
+        throwIfNotificationTemplateKeyConflict(cause, orgId, {
+          documentId: id,
+          operation: "update",
+        }),
+      );
     },
     async publishDocument(orgId, id, announce) {
       // One transaction: the archive, the publish and the announcement commit together (SRV-C-03).
-      return db.transaction(async (tx) => {
+      const write = db.transaction(async (tx) => {
         const existing = await findById(tx, id);
         if (!existing || existing.orgId !== orgId) throw new NotFoundError("Document", id);
 
@@ -1266,6 +1289,12 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
 
         return mapDocument(row);
       });
+      return write.catch((cause): never =>
+        throwIfNotificationTemplateKeyConflict(cause, orgId, {
+          documentId: id,
+          operation: "publish",
+        }),
+      );
     },
     /**
      * The history of a document's live content (SRV-CX-03), newest first.

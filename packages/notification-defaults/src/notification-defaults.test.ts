@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   NOTIFICATION_EMAIL_CONTENT_TYPE,
+  normalizeNotificationTemplateKey,
   notificationEmailContentType,
   WELCOME_NOTIFICATION_TEMPLATE_KEY,
   welcomeEmailSpec,
@@ -47,5 +48,14 @@ describe("notification defaults", () => {
       "body",
       "container",
     ]);
+  });
+
+  it("normalises template keys with the same JS-trim whitespace set as the database index", () => {
+    expect(normalizeNotificationTemplateKey(" Welcome ")).toBe("welcome");
+    expect(normalizeNotificationTemplateKey("AGENT-TASK-COMPLETE")).toBe("agent-task-complete");
+    expect(normalizeNotificationTemplateKey(null)).toBe("");
+    // Tabs/newlines/Unicode spaces are trimmed everywhere, matching the index's btrim charset.
+    expect(normalizeNotificationTemplateKey("\twelcome\n")).toBe("welcome");
+    expect(normalizeNotificationTemplateKey("\u00a0Welcome\u3000")).toBe("welcome");
   });
 });

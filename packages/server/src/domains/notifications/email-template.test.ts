@@ -41,6 +41,36 @@ describe("notification email template", () => {
     ).toBeNull();
   });
 
+  it("normalises legacy whitespace-wrapped template keys for parsing and live fallback lookup", async () => {
+    const parsed = parseNotificationEmailEntry({
+      template_key: "\twelcome\n",
+      subject: "Welcome",
+      spec: agentTaskCompleteEmailSpec,
+    });
+    expect(parsed?.templateKey).toBe("welcome");
+
+    const legacyRow = {
+      id: "legacy-welcome",
+      environment: "live",
+      status: "published",
+      type: "notification_email",
+      data: {
+        template_key: "\twelcome\u00a0",
+        subject: "Welcome",
+        spec: agentTaskCompleteEmailSpec,
+        category: "transactional",
+      },
+    };
+    const content = {
+      findById: async () => null,
+      listEntriesPage: async () => ({ items: [legacyRow], nextCursor: null }),
+      resolve: async () => legacyRow.data,
+    } as never;
+
+    const loaded = await loadPublishedNotificationEmail(content, "org-1", "welcome");
+    expect(loaded).toMatchObject({ templateKey: "welcome", subject: "Welcome" });
+  });
+
   it("renderNotificationEmail uses json-render react-email with $state", async () => {
     const parsed = parseNotificationEmailEntry({
       template_key: "agent-task-complete",
