@@ -1517,3 +1517,26 @@ o-zitadel-email guard widened to non-test packages/+scripts/; contract comment; 
 **Next action:** triage `D-043`/`D-044` (and optionally `D-045`–`D-047`), or accept the P2s as open
 follow-ups. **Command:** none for the walk itself; the stack is still running (`pnpm dev:stack` from
 the owner). **SHA:** `main` `aba6fdec`; walk doc uncommitted as of this note.
+
+---
+
+## 2026-12-25 22:35 — new run `2026-12-25-open-discoveries` (owner asks to fix the listed open findings)
+
+- **Prior run closed:** `2026-12-25-access-authz` state was already `complete`; snapshot
+  `docs/progress/run-state-snapshots/2026-12-25-access-authz-close.json` committed (`4391aa6f`), old run dir removed.
+  The completed combined walk (`a8a0e68e`) and its D-043..D-047 evidence are committed; `main`/`origin` is the base.
+- **Owner decision:** tooling debt **D-007 / D-009 / D-015 / D-017 is SKIPPED by owner** (2026-12-25) — rows updated,
+  not in this run. Scope is D-004, D-005, D-019, D-021, D-022, D-034, D-043, D-044, D-045, D-046, D-047.
+- **Verification:** D-043..D-047 and the older rows were re-read at HEAD. D-022 was narrowed: the membership summary
+  shipped in `af7457ff`; the real residual is direct document grants, always-on hint copy and the unbounded
+  team×binding scan. All other scoped rows are genuinely open.
+- **Plan:** `docs/2026-12-25/OPEN-DISCOVERIES-FIX-PLAN.md`. Wave 1: L96 LLM D-043/D-044; L97 authz D-005/D-004;
+  L98 admin/editor D-045/D-046/D-047. Wave 2: L99 D-019 (after L97), L100 D-021. Wave 3: L101 D-022 (after L100).
+- **Worktrees:** reuse merged L62 (L95), L63 (L87-p2), L64 (L90), retargeted to origin/main for L96/L97/L98.
+- **Stack:** not running at run start (no listeners 3300/8787/5173); coordinator starts it once for final gates/walk.
+- **Next:** commit plan + lane briefs, retarget worktrees, dispatch L96/L97/L98 fresh workers; then dual reviews.
+
+### Resume
+
+**Next action:** retarget the three merged worktrees and dispatch L96/L97/L98; collect lane ledgers, then run
+Standards + Spec/DDD reviews. **Command:** `pnpm verify` after merge. **SHA:** `main` at this commit.
