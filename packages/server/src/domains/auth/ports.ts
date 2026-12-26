@@ -57,6 +57,11 @@ export interface PasswordResetRequestInput {
   email: string;
 }
 
+/** The admin path's settings preflight is resolved before the org lock; the slug is part of the command. */
+export interface AdminPasswordResetInput extends PasswordResetRequestInput {
+  slug: string;
+}
+
 export interface PasswordResetConfirmInput {
   orgId: string;
   userId: string;
@@ -206,7 +211,8 @@ export interface AvatarStorage {
  */
 export interface IdentitySessionStatus {
   requireMfaForAdmin: boolean;
-  mfaEnrolled: boolean;
+  /** `null` is a failed factors read — unknown, not "not enrolled". */
+  mfaEnrolled: boolean | null;
   userId: string;
   email: string | null;
   displayName: string | null;
@@ -231,7 +237,8 @@ export interface TeamUser {
   displayName: string;
   state: string;
   role: StaffRole;
-  mfaEnrolled: boolean;
+  /** `null` is unknown: the factors read failed; the drawer renders it as such and audit omits the before fact. */
+  mfaEnrolled: boolean | null;
 }
 
 /**
@@ -302,13 +309,15 @@ export interface IdentityService {
   }): Promise<{ uri: string; secret: string }>;
   confirmTotpEnrollment(input: MfaEnrollmentConfirmInput): Promise<void>;
   requestPasswordReset(input: PasswordResetRequestInput): Promise<void>;
+  /** Resolve the admin-reset auth gate and store slug **before** taking the org lock. */
+  prepareAdminPasswordReset(orgId: string): Promise<{ slug: string }>;
   /**
    * Authenticated admin-initiated reset (strict): same guard/slug/lookup/code/mail path as `requestPasswordReset`,
    * but failures throw typed instead of returning the public constant success — absent user → NotFound,
    * code-request refusal → typed ZITADEL error, mail not queued/thrown → ServiceUnavailable. Callers audit
    * success only after this resolves. The public Forgot route keeps `requestPasswordReset` (no enumeration).
    */
-  requestAdminPasswordReset(input: PasswordResetRequestInput): Promise<void>;
+  requestAdminPasswordReset(input: AdminPasswordResetInput): Promise<void>;
   confirmPasswordReset(input: PasswordResetConfirmInput): Promise<void>;
   register(input: RegisterInput): Promise<{ userId: string }>;
   getConfig(orgId: string): Promise<AuthConfig>;
@@ -345,6 +354,8 @@ export interface IdentityService {
   /** Block sign-in without deleting anything; reversible with `reactivateUser`. */
   deactivateUser(orgId: string, userId: string): Promise<void>;
   reactivateUser(orgId: string, userId: string): Promise<void>;
+  /** Lift a ZITADEL `LOCKED` lockout; `SUSPENDED` is a different state with no unlock transition here. */
+  unlockUser(orgId: string, userId: string): Promise<void>;
   /**
    * Revoke the staff project roles while keeping the ZITADEL account and its storefront/customer access. The
    * account survives; only the grant that made them staff is cleared.

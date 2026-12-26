@@ -56,6 +56,22 @@ import { platformSurfaceFor, storefrontRegistry } from "./registry";
 
 export type AdminShellProps = Record<string, unknown>;
 
+/** How the admin shell's required-MFA policy treats the session's factor state. */
+export type AdminMfaGate = "allow" | "enroll" | "unknown";
+
+/**
+ * `null` is an unverified factor state, not "not enrolled": an admin whose factors read failed must not be sent to
+ * enrollment as if they had no factor. The shell fails closed to the security page's unknown/retry state instead.
+ */
+export function adminMfaGate(
+  session: Pick<AuthSessionStatus, "requireMfaForAdmin" | "mfaEnrolled">,
+): AdminMfaGate {
+  if (!session.requireMfaForAdmin) return "allow";
+  if (session.mfaEnrolled === true) return "allow";
+  if (session.mfaEnrolled === false) return "enroll";
+  return "unknown";
+}
+
 /** The wire contract and its render modes come from `@noname/contracts`; this module declares neither. */
 import {
   type EdgeSchemaResponse,
@@ -360,14 +376,17 @@ export function useAppPageLoader(input: AppRouteInput): AppPageLoader {
         const mfaEnrollPath = "/admin/settings/security";
         const needsMfaGate =
           (editMode || pathname.startsWith("/admin")) && !pathname.startsWith(mfaEnrollPath);
-        if (needsMfaGate && session.requireMfaForAdmin && !session.mfaEnrolled) {
-          const redirect = encodeURIComponent(pathname + window.location.search);
-          redirectTo(
-            `${mfaEnrollPath}?redirect=${redirect}&mfaRequired=1`,
-            setLoading,
-            setNavigating,
-          );
-          return;
+        if (needsMfaGate) {
+          const gate = adminMfaGate(session);
+          if (gate !== "allow") {
+            const redirect = encodeURIComponent(pathname + window.location.search);
+            const destination =
+              gate === "enroll"
+                ? `${mfaEnrollPath}?redirect=${redirect}&mfaRequired=1`
+                : `${mfaEnrollPath}?redirect=${redirect}`;
+            redirectTo(destination, setLoading, setNavigating);
+            return;
+          }
         }
       } catch (err) {
         if (isStale()) return;

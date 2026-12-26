@@ -142,6 +142,10 @@ export function reactivateTeamUser(userId: string): Promise<void> {
   return lifecyclePath(teamRouteTable.reactivate, userId, "POST");
 }
 
+export function unlockTeamUser(userId: string): Promise<void> {
+  return lifecyclePath(teamRouteTable.unlock, userId, "POST");
+}
+
 export function removeTeamUserFromStore(userId: string): Promise<void> {
   return lifecyclePath(teamRouteTable.removeRole, userId, "DELETE");
 }
@@ -259,6 +263,7 @@ export type TeamMemberWriteAction =
   | "change_role"
   | "deactivate"
   | "reactivate"
+  | "unlock"
   | "remove_role"
   | "reset_mfa"
   | "password_reset"

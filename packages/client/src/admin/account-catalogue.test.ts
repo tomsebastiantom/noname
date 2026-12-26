@@ -28,6 +28,7 @@ const NEW_ACTIONS = [
   "updateOwnProfile",
   "deactivateTeamUser",
   "reactivateTeamUser",
+  "unlockTeamUser",
   "removeTeamUserFromStore",
   "resetTeamUserMfa",
   "sendTeamUserPasswordReset",

@@ -119,6 +119,16 @@ export async function reactivateUser(orgId: string, userId: string): Promise<voi
 }
 
 /**
+ * Unlock a user who is in `USER_STATE_LOCKED` (v2 `POST /v2/users/{id}/unlock`).
+ *
+ * ZITADEL documents this endpoint as changing the state to active and returning an error for any other state; it is
+ * not the inverse of deactivation and does nothing for `SUSPENDED` (the route keeps that state out of this transition).
+ */
+export async function unlockUser(orgId: string, userId: string): Promise<void> {
+  await v2Request(orgId, "POST", `/users/${encodeURIComponent(userId)}/unlock`);
+}
+
+/**
  * Remove a user's TOTP factor (v2 `DELETE /v2/users/{id}/totp`).
  *
  * Normalised to a boolean at this boundary: `false` means the factor was already gone, which is the end state the

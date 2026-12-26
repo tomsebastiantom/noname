@@ -1,0 +1,1 @@
+ALTER TABLE "auth_lifecycle_attempts" ADD COLUMN "target_role" text;

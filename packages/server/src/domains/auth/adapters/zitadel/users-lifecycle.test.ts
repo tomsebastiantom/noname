@@ -17,9 +17,8 @@ vi.mock("../../../../kernel/auth/zitadel/management", () => ({
   v2RequestAllowingNotFound: (...args: unknown[]) => v2RequestAllowingNotFound(...args),
 }));
 
-const { deactivateUser, reactivateUser, removeTotpFactor, updateUserDisplayName } = await import(
-  "./users"
-);
+const { deactivateUser, reactivateUser, removeTotpFactor, unlockUser, updateUserDisplayName } =
+  await import("./users");
 
 describe("ZITADEL v2 lifecycle adapter", () => {
   beforeEach(() => {
@@ -37,6 +36,11 @@ describe("ZITADEL v2 lifecycle adapter", () => {
   it("reactivates with POST /users/{id}/reactivate", async () => {
     await reactivateUser("org-1", "user-1");
     expect(v2Request).toHaveBeenCalledWith("org-1", "POST", "/users/user-1/reactivate");
+  });
+
+  it("unlocks with POST /users/{id}/unlock", async () => {
+    await unlockUser("org-1", "user-1");
+    expect(v2Request).toHaveBeenCalledWith("org-1", "POST", "/users/user-1/unlock");
   });
 
   it("removes the TOTP factor with DELETE /users/{id}/totp and reports a removal", async () => {

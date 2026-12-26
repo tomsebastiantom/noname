@@ -21,7 +21,7 @@ import {
 } from "../../../core/login-state";
 import { useCatalogSubmit } from "../../../core/use-catalog-submit";
 
-type Step = "idle" | "setup" | "enabled";
+type Step = "idle" | "setup" | "enabled" | "unknown";
 
 type AccountSecurityLabels = {
   title: string;
@@ -31,6 +31,7 @@ type AccountSecurityLabels = {
   backToStorefrontLabel: string;
   enabledBadgeLabel: string;
   enabledDescription: string;
+  statusUnknownDescription: string;
   checkingLabel: string;
   mfaRequiredAlert: string;
   idleDescription: string;
@@ -56,8 +57,21 @@ function resolveCardDescription(
   labels: AccountSecurityLabels,
 ): string | null {
   if (step === "enabled") return labels.enabledDescription;
+  if (step === "unknown") return labels.statusUnknownDescription;
   if (sessionLoading) return null;
   return labels.description;
+}
+
+/**
+ * Map the tri-state session value to the card's step. `false` is the only value that offers enrollment; `null`
+ * (failed factors read) and an absent/loading session are unknown and must not present the setup button.
+ */
+export function accountSecurityStep(
+  mfaEnrolled: boolean | null | undefined,
+): "idle" | "enabled" | "unknown" {
+  if (mfaEnrolled === true) return "enabled";
+  if (mfaEnrolled === false) return "idle";
+  return "unknown";
 }
 
 function SecurityCardHeader({
@@ -95,6 +109,9 @@ function mfaStepContent(options: {
   onStart: () => void;
 }): ReactNode {
   const { labels } = options;
+  if (options.step === "unknown") {
+    return <p className="text-sm text-muted-foreground">{labels.statusUnknownDescription}</p>;
+  }
   if (options.step === "enabled") {
     return (
       <div className="flex flex-col gap-3">
@@ -236,7 +253,7 @@ function AccountSecurityEnrollment({
 
   useEffect(() => {
     if (sessionLoading) return;
-    if (session?.mfaEnrolled) setStep("enabled");
+    setStep(accountSecurityStep(session?.mfaEnrolled));
   }, [session, sessionLoading]);
 
   async function handleStart() {

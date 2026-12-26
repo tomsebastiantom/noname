@@ -8,10 +8,11 @@ import {
 /**
  * Cursor bindings and decoded-position validation for evidence/audit collection pages.
  *
- * Every evidence list is ordered `recordedAt DESC, id DESC`; the position is `[exact microsecond
- * timestamp literal, uuid]`. Permission-derived exclusions (record/subject types the caller may
- * not read) are applied by the store query *before* the page boundary; they are authorization,
- * not user filters, so they do not change the cursor binding.
+ * Record/link lists are ordered `recordedAt DESC, id DESC`; audit lists use the event's occurrence
+ * time (`occurredAt DESC, id DESC`) so a late-written row cannot invert lifecycle order. The
+ * position is `[exact microsecond timestamp literal, uuid]`. Permission-derived exclusions
+ * (record/subject types the caller may not read) are applied by the store query *before* the page
+ * boundary; they are authorization, not user filters, so they do not change the cursor binding.
  */
 export type EvidenceCursorPosition = readonly [at: string, id: string];
 
@@ -25,6 +26,7 @@ export const EVIDENCE_AUDIT_CURSOR_KIND = "evidence.audit";
 export const PLATFORM_AUDIT_CURSOR_KIND = "platform.audit";
 export const EVIDENCE_LINKS_CURSOR_KIND = "evidence.links";
 export const EVIDENCE_LIST_SORT = "recordedAt:desc,id:desc";
+export const EVIDENCE_AUDIT_SORT = "occurredAt:desc,id:desc";
 export const EVIDENCE_LINK_SORT = "createdAt:desc,id:desc";
 
 export interface EvidenceRecordListFilter {
@@ -57,7 +59,7 @@ export function evidenceAuditFingerprint(filter: EvidenceAuditListFilter): strin
       subjectType: filter.subjectType ?? null,
       subjectId: filter.subjectId ?? null,
     },
-    sort: EVIDENCE_LIST_SORT,
+    sort: EVIDENCE_AUDIT_SORT,
   });
 }
 
@@ -94,7 +96,7 @@ export function platformAuditFingerprint(filter: PlatformAuditListFilter): strin
       from: filter.from ? filter.from.toISOString() : null,
       to: filter.to ? filter.to.toISOString() : null,
     },
-    sort: EVIDENCE_LIST_SORT,
+    sort: EVIDENCE_AUDIT_SORT,
   });
 }
 

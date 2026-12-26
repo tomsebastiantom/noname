@@ -75,3 +75,49 @@ jobs:
             echo "::error::malformed relative import (doubled slash)"
             exit 1
           fi
+
+  verify-db:
+    # Accepted DB gate (D-021): `pnpm verify` is deliberately infrastructure-free and unit tests skip DB-gated
+    # files without DATABASE_URL. This required job supplies Postgres, applies the real migration entrypoint
+    # (journaled Drizzle + concurrent indexes), and runs every DB-backed integration test so the cross-replica
+    # lock proof cannot pass as 0 tests.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: noname
+          POSTGRES_PASSWORD: noname_dev
+          POSTGRES_DB: app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U noname -d app"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://noname:noname_dev@127.0.0.1:5432/app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.12.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply database migrations
+        run: pnpm --filter @noname/server db:migrate
+
+      - name: Verify DB gate (no silent skips)
+        run: pnpm verify:db

@@ -31,6 +31,11 @@ describe("evidence keyset indexes", () => {
         "evidence_audit_recorded_id_idx",
         "evidence_audit_action_recorded_id_idx",
         "evidence_audit_actor_recorded_id_idx",
+        "evidence_audit_org_occurred_id_idx",
+        "evidence_audit_org_subject_occurred_id_idx",
+        "evidence_audit_occurred_id_idx",
+        "evidence_audit_action_occurred_id_idx",
+        "evidence_audit_actor_occurred_id_idx",
       ]),
     );
   });

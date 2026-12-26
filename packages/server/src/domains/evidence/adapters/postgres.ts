@@ -215,28 +215,28 @@ export function createEvidencePostgresService(
     }
     if (page.position) {
       conditions.push(
-        sql`(${evidenceAuditEvents.recordedAt}, ${evidenceAuditEvents.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        sql`(${evidenceAuditEvents.occurredAt}, ${evidenceAuditEvents.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
       );
     }
     const rows = await db
       .select({
         ...getTableColumns(evidenceAuditEvents),
-        cursorRecordedAt: sql<string>`to_char(${evidenceAuditEvents.recordedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        cursorOccurredAt: sql<string>`to_char(${evidenceAuditEvents.occurredAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
       })
       .from(evidenceAuditEvents)
       .where(and(...conditions))
-      .orderBy(desc(evidenceAuditEvents.recordedAt), desc(evidenceAuditEvents.id))
+      .orderBy(desc(evidenceAuditEvents.occurredAt), desc(evidenceAuditEvents.id))
       .limit(page.limit + 1);
     const built =
       rows.length <= page.limit
         ? { items: rows, nextCursor: null }
-        : pageFromRows(rows, page.limit, (row) => [row.cursorRecordedAt, row.id] as const, {
+        : pageFromRows(rows, page.limit, (row) => [row.cursorOccurredAt, row.id] as const, {
             codec: resolveCursorCodec(),
             kind: EVIDENCE_AUDIT_CURSOR_KIND,
             fingerprint: evidenceAuditFingerprint(query),
           });
     return {
-      items: built.items.map(({ cursorRecordedAt: _cursor, ...row }) => mapAudit(row)),
+      items: built.items.map(({ cursorOccurredAt: _cursor, ...row }) => mapAudit(row)),
       nextCursor: built.nextCursor,
     };
   };
@@ -254,32 +254,32 @@ export function createEvidencePostgresService(
     if (query.actorId) conditions.push(eq(evidenceAuditEvents.actorId, query.actorId));
     if (query.subjectType) conditions.push(eq(evidenceAuditEvents.subjectType, query.subjectType));
     if (query.subjectId) conditions.push(eq(evidenceAuditEvents.subjectId, query.subjectId));
-    if (query.from) conditions.push(gte(evidenceAuditEvents.recordedAt, query.from));
-    if (query.to) conditions.push(lt(evidenceAuditEvents.recordedAt, query.to));
+    if (query.from) conditions.push(gte(evidenceAuditEvents.occurredAt, query.from));
+    if (query.to) conditions.push(lt(evidenceAuditEvents.occurredAt, query.to));
     if (page.position) {
       conditions.push(
-        sql`(${evidenceAuditEvents.recordedAt}, ${evidenceAuditEvents.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
+        sql`(${evidenceAuditEvents.occurredAt}, ${evidenceAuditEvents.id}) < (${page.position[0]}::timestamp, ${page.position[1]}::uuid)`,
       );
     }
     const rows = await db
       .select({
         ...getTableColumns(evidenceAuditEvents),
-        cursorRecordedAt: sql<string>`to_char(${evidenceAuditEvents.recordedAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+        cursorOccurredAt: sql<string>`to_char(${evidenceAuditEvents.occurredAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
       })
       .from(evidenceAuditEvents)
       .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(evidenceAuditEvents.recordedAt), desc(evidenceAuditEvents.id))
+      .orderBy(desc(evidenceAuditEvents.occurredAt), desc(evidenceAuditEvents.id))
       .limit(page.limit + 1);
     const built =
       rows.length <= page.limit
         ? { items: rows, nextCursor: null }
-        : pageFromRows(rows, page.limit, (row) => [row.cursorRecordedAt, row.id] as const, {
+        : pageFromRows(rows, page.limit, (row) => [row.cursorOccurredAt, row.id] as const, {
             codec: resolveCursorCodec(),
             kind: PLATFORM_AUDIT_CURSOR_KIND,
             fingerprint: platformAuditFingerprint(query),
           });
     return {
-      items: built.items.map(({ cursorRecordedAt: _cursor, ...row }) => mapAudit(row)),
+      items: built.items.map(({ cursorOccurredAt: _cursor, ...row }) => mapAudit(row)),
       nextCursor: built.nextCursor,
     };
   };

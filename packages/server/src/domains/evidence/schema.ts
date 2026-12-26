@@ -196,6 +196,31 @@ export const evidenceAuditEvents = pgTable(
       table.recordedAt.desc(),
       table.id.desc(),
     ),
+    // Audit pages order by occurrence time (D-021): a late-written row must not invert lifecycle history.
+    index("evidence_audit_org_occurred_id_idx").on(
+      table.orgId,
+      table.occurredAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_audit_org_subject_occurred_id_idx").on(
+      table.orgId,
+      table.subjectType,
+      table.subjectId,
+      table.occurredAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_audit_occurred_id_idx").on(table.occurredAt.desc(), table.id.desc()),
+    index("evidence_audit_action_occurred_id_idx").on(
+      table.action,
+      table.occurredAt.desc(),
+      table.id.desc(),
+    ),
+    index("evidence_audit_actor_occurred_id_idx").on(
+      table.actorType,
+      table.actorId,
+      table.occurredAt.desc(),
+      table.id.desc(),
+    ),
     // The chain is read and verified in sequence order; this is also what makes the head lookup O(1).
     index("evidence_audit_org_sequence_idx").on(table.orgId, table.sequence),
     uniqueIndex("evidence_audit_org_action_idempotency_idx")

@@ -15,6 +15,7 @@ import {
   sendTeamUserPasswordReset,
   type TeamUser,
   teamMemberWriteRefusal,
+  unlockTeamUser,
   updateOwnProfile,
   updateTeamUserProfile,
   uploadOwnAvatar,
@@ -189,6 +190,7 @@ describe("team route calls", () => {
     fetchMock.mockImplementation(async () => jsonResponse({ data: { ok: true } }));
     await deactivateTeamUser("e1");
     await reactivateTeamUser("e1");
+    await unlockTeamUser("e1");
     await removeTeamUserFromStore("e1");
     await sendTeamUserPasswordReset("e1");
     await updateTeamUserProfile("e1", "Eve Editor");
@@ -197,6 +199,7 @@ describe("team route calls", () => {
     expect(calls.map(([url]) => url)).toEqual([
       "/api/auth/yogastore/users/e1/deactivate",
       "/api/auth/yogastore/users/e1/reactivate",
+      "/api/auth/yogastore/users/e1/unlock",
       "/api/auth/yogastore/users/e1/role",
       "/api/auth/yogastore/users/e1/password-reset",
       "/api/auth/yogastore/users/e1/profile",
@@ -204,11 +207,12 @@ describe("team route calls", () => {
     expect(calls.map(([, init]) => init.method)).toEqual([
       "POST",
       "POST",
+      "POST",
       "DELETE",
       "POST",
       "PATCH",
     ]);
-    expect(JSON.parse(String(calls[4]?.[1].body))).toEqual({ displayName: "Eve Editor" });
+    expect(JSON.parse(String(calls[5]?.[1].body))).toEqual({ displayName: "Eve Editor" });
   });
 
   it("returns the MFA reset outcome from the contract", async () => {

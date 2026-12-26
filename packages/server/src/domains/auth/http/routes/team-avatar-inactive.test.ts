@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import type { TeamUser } from "../../ports";
+import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts";
 import type { OrgLock } from "./deps";
 import { registerAuthTeamRoutes } from "./team";
 
@@ -134,6 +135,7 @@ describe("deactivation/upload race (H1 round 2)", () => {
     registerAuthTeamRoutes(routes, {
       identity,
       audit: async () => undefined,
+      lifecycleAttempts: createMemoryLifecycleAttemptStore(),
       withOrgLock: serializingLock(),
       tenantSettings: {
         resolveStoreSlug: async (slug: string) => (slug === "org-1" ? "org-1" : null),

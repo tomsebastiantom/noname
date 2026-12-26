@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
+import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts";
 import { registerAuthTeamRoutes } from "./team";
 
 /**
@@ -28,9 +30,18 @@ function app(options: { audit?: boolean } = {}) {
   const identity = {
     listTeamUsers: vi.fn(async () => []),
     updateProfile: vi.fn(async () => undefined),
+    getSessionStatus: vi.fn(async () => ({
+      userId: "user-1",
+      requireMfaForAdmin: false,
+      mfaEnrolled: false,
+      email: "me@example.com",
+      displayName: "Ada Admin",
+      avatarVisibility: "team",
+    })),
   };
   const audit = vi.fn(async () => undefined);
   const withOrgLock = vi.fn(async (_orgId: string, work: () => Promise<unknown>) => work());
+  const attempts = createMemoryLifecycleAttemptStore();
 
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
@@ -42,13 +53,14 @@ function app(options: { audit?: boolean } = {}) {
   registerAuthTeamRoutes(routes, {
     identity,
     audit: options.audit === false ? undefined : audit,
+    lifecycleAttempts: attempts,
     withOrgLock,
     tenantSettings: {
       resolveStoreSlug: async (slug: string) => (slug === "org-1" ? "org-1" : null),
     },
   } as never);
 
-  return { routes, identity, audit, withOrgLock };
+  return { routes, identity, audit, withOrgLock, attempts };
 }
 
 async function patchProfile(
@@ -87,18 +99,21 @@ describe("PATCH /:orgId/me/profile — self only", () => {
     expect(identity.updateProfile).toHaveBeenCalledWith("org-1", "user-1", {
       displayName: "Ada Lovelace",
     });
-    expect(audit).toHaveBeenCalledWith({
-      orgId: "org-1",
-      action: "auth.user.profile_updated",
-      actorType: "user",
-      subjectType: "user",
-      actorId: "user-1",
-      subjectId: "user-1",
-      metadata: {
-        targetEmail: "me@example.com",
-        after: { displayName: "Ada Lovelace" },
-      },
-    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        action: "auth.user.profile_updated",
+        actorType: "user",
+        subjectType: "user",
+        actorId: "user-1",
+        subjectId: "user-1",
+        occurredAt: expect.any(Date),
+        metadata: {
+          targetEmail: "me@example.com",
+          after: { displayName: "Ada Lovelace" },
+        },
+      }),
+    );
   });
 
   it("ignores a body id — the session is the target, so a caller cannot rename someone else", async () => {
@@ -190,5 +205,65 @@ describe("PATCH /:orgId/me/profile — self only", () => {
 
     expect(response.status).toBe(404);
     expect(identity.updateProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe("PATCH /:orgId/me/profile — durable attempt audit", () => {
+  it("finalizes a provider-applied self-profile attempt on retry after an audit failure", async () => {
+    const { routes, identity, audit, attempts } = app();
+    audit.mockRejectedValueOnce(new ServiceUnavailableError("audit sink unavailable"));
+
+    const first = await patchProfile(routes, "/org-1/me/profile", {
+      displayName: "Ada Lovelace",
+    });
+    expect(first.response.status).toBe(503);
+    expect(identity.updateProfile).toHaveBeenCalledTimes(1);
+    expect(attempts.attempts[0]?.status).toBe("provider_applied");
+    expect(attempts.attempts[0]?.metadata).toBeTruthy();
+    expect(audit).toHaveBeenCalledTimes(1);
+
+    const retry = await patchProfile(routes, "/org-1/me/profile", {
+      displayName: "Ada Lovelace",
+    });
+    expect(retry.response.status).toBe(200);
+    expect(identity.updateProfile).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(2);
+    const firstAudit = audit.mock.calls[0]?.[0] as { idempotencyKey?: string };
+    const retryAudit = audit.mock.calls[1]?.[0] as { idempotencyKey?: string };
+    expect(retryAudit.idempotencyKey).toBe(firstAudit.idempotencyKey);
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+  });
+
+  it("lets the acting user finalize an admin-originated profile attempt for themselves", async () => {
+    const { routes, identity, audit, attempts } = app();
+    const attempt = await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.profile_updated",
+      targetUserId: "user-1",
+      targetRole: "admin",
+      actorId: "admin-original",
+      occurredAt: new Date("2026-12-25T12:00:00.000Z"),
+      metadata: {
+        targetEmail: "me@example.com",
+        before: { displayName: "Old Name" },
+        after: { displayName: "Self Name" },
+      },
+    });
+    await attempts.markProviderApplied(attempt.id, attempt.metadata ?? {});
+
+    const retry = await patchProfile(routes, "/org-1/me/profile", {
+      displayName: "Self Name",
+    });
+
+    expect(retry.response.status).toBe(200);
+    expect(identity.updateProfile).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: "admin-original",
+        subjectId: "user-1",
+        idempotencyKey: attempt.idempotencyKey,
+      }),
+    );
+    expect(attempts.attempts[0]?.status).toBe("finalized");
   });
 });

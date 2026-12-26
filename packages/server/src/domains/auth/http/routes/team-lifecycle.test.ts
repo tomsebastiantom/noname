@@ -1,9 +1,15 @@
 import type { StaffRole } from "@noname/auth";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
+import {
+  ConflictError,
+  ServiceUnavailableError,
+  StorageError,
+  ValidationError,
+} from "../../../../kernel/errors/domain-error";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import type { TeamUser } from "../../ports";
+import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts";
 import type { OrgLock } from "./deps";
 import { registerAuthTeamRoutes } from "./team";
 
@@ -47,8 +53,17 @@ function user(
   role: StaffRole,
   state = "USER_STATE_ACTIVE",
   email = `${userId}@example.com`,
+  overrides: Partial<TeamUser> = {},
 ): TeamUser {
-  return { userId, email, displayName: userId.toUpperCase(), state, role, mfaEnrolled: false };
+  return {
+    userId,
+    email,
+    displayName: userId.toUpperCase(),
+    state,
+    role,
+    mfaEnrolled: false,
+    ...overrides,
+  };
 }
 
 let roster: TeamUser[] = [];
@@ -69,13 +84,23 @@ function makeIdentity() {
         entry.userId === userId ? { ...entry, state: "USER_STATE_ACTIVE" } : entry,
       );
     }),
+    unlockUser: vi.fn(async (_orgId: string, userId: string) => {
+      roster = roster.map((entry) =>
+        entry.userId === userId ? { ...entry, state: "USER_STATE_ACTIVE" } : entry,
+      );
+    }),
     removeStaffRole: vi.fn(async (_orgId: string, userId: string) => {
       roster = roster.filter((entry) => entry.userId !== userId);
     }),
     resetMfa: vi.fn(async () => ({ removed: true })),
     requestPasswordReset: vi.fn(async () => undefined),
     requestAdminPasswordReset: vi.fn(async () => undefined),
-    updateProfile: vi.fn(async () => undefined),
+    prepareAdminPasswordReset: vi.fn(async () => ({ slug: "org-1" })),
+    updateProfile: vi.fn(async (_orgId: string, userId: string, input: { displayName: string }) => {
+      roster = roster.map((entry) =>
+        entry.userId === userId ? { ...entry, displayName: input.displayName } : entry,
+      );
+    }),
     // Deactivation now cleans the avatar afterwards (H1); no pointer in these fixtures.
     removeAvatar: vi.fn(async () => null),
   };
@@ -112,6 +137,7 @@ function app(initial: TeamUser[], options: { audit?: boolean } = {}) {
   const identity = makeIdentity();
   const audit = vi.fn(async () => undefined);
   const withOrgLock = serializingLock();
+  const attempts = createMemoryLifecycleAttemptStore();
 
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
@@ -122,13 +148,14 @@ function app(initial: TeamUser[], options: { audit?: boolean } = {}) {
   registerAuthTeamRoutes(routes, {
     identity,
     audit: options.audit === false ? undefined : audit,
+    lifecycleAttempts: attempts,
     withOrgLock,
     tenantSettings: {
       resolveStoreSlug: async (slug: string) => (slug === "org-1" ? "org-1" : null),
     },
   } as never);
 
-  return { routes, identity, audit, withOrgLock };
+  return { routes, identity, audit, withOrgLock, attempts };
 }
 
 type Actor = { actor?: string; permissions?: "admin" | "access_manager" };
@@ -167,20 +194,24 @@ describe("deactivate / reactivate", () => {
     expect(response.status).toBe(200);
     expect(body.data).toEqual({ ok: true });
     expect(identity.deactivateUser).toHaveBeenCalledWith("org-1", "e1");
-    expect(audit).toHaveBeenCalledWith({
-      orgId: "org-1",
-      action: "auth.user.deactivated",
-      // The row describes a human acting on a human, so `evidence.listAudit(org, "user", id)` finds it.
-      actorType: "user",
-      subjectType: "user",
-      actorId: "admin-1",
-      subjectId: "e1",
-      metadata: {
-        targetEmail: "e1@example.com",
-        before: { state: "USER_STATE_ACTIVE", role: "editor" },
-        after: { state: "USER_STATE_INACTIVE", role: "editor" },
-      },
-    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        action: "auth.user.deactivated",
+        // The row describes a human acting on a human, so `evidence.listAudit(org, "user", id)` finds it.
+        actorType: "user",
+        subjectType: "user",
+        actorId: "admin-1",
+        subjectId: "e1",
+        occurredAt: expect.any(Date),
+        idempotencyKey: expect.stringMatching(/^auth\.lifecycle:/),
+        metadata: {
+          targetEmail: "e1@example.com",
+          before: { state: "USER_STATE_ACTIVE", role: "editor" },
+          after: { state: "USER_STATE_INACTIVE", role: "editor" },
+        },
+      }),
+    );
   });
 
   it("runs the lifecycle write inside the injected org lock", async () => {
@@ -316,6 +347,438 @@ describe("deactivate / reactivate", () => {
 
     expect(response.status).toBe(503);
     expect(identity.deactivateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("unlock LOCKED accounts", () => {
+  it("unlocks a LOCKED user through ZITADEL and audits the transition", async () => {
+    const { routes, identity, audit } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", "USER_STATE_LOCKED"),
+    ]);
+
+    const { response, body } = await call(routes, "/org-1/users/e1/unlock");
+
+    expect(response.status).toBe(200);
+    expect(body.data).toEqual({ ok: true });
+    expect(identity.unlockUser).toHaveBeenCalledWith("org-1", "e1");
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "auth.user.unlocked",
+        actorType: "user",
+        subjectType: "user",
+        actorId: "admin-1",
+        subjectId: "e1",
+        occurredAt: expect.any(Date),
+        metadata: expect.objectContaining({
+          before: { state: "USER_STATE_LOCKED", role: "editor" },
+          after: { state: "USER_STATE_ACTIVE", role: "editor" },
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    "USER_STATE_ACTIVE",
+    "USER_STATE_INACTIVE",
+    "USER_STATE_SUSPENDED",
+    "USER_STATE_INITIAL",
+  ])("answers 409 naming %s and does not call unlock", async (state) => {
+    const { routes, identity, audit } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", state),
+    ]);
+
+    const { response, body } = await call(routes, "/org-1/users/e1/unlock");
+
+    expect(response.status).toBe(409);
+    expect(String(body.error)).toContain(state === "USER_STATE_ACTIVE" ? "already active" : state);
+    expect(identity.unlockUser).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the access-manager cap over an admin lockout", async () => {
+    const { routes, identity } = app([
+      user("a1", "admin", "USER_STATE_LOCKED"),
+      user("am", "access_manager"),
+    ]);
+
+    const { response } = await call(routes, "/org-1/users/a1/unlock", {
+      actor: { actor: "am", permissions: "access_manager" },
+    });
+
+    expect(response.status).toBe(400);
+    expect(identity.unlockUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("durable lifecycle attempt protocol (D-021)", () => {
+  it("retries by finalizing the provider-applied attempt after an audit failure, without calling ZITADEL twice", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    audit.mockRejectedValueOnce(new ServiceUnavailableError("audit sink unavailable"));
+
+    const first = await call(routes, "/org-1/users/e1/deactivate");
+    expect(first.response.status).toBe(503);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(roster.find((entry) => entry.userId === "e1")?.state).toBe("USER_STATE_INACTIVE");
+    expect(attempts.attempts[0]?.status).toBe("provider_applied");
+    expect(attempts.attempts[0]?.metadata).toBeTruthy();
+
+    const second = await call(routes, "/org-1/users/e1/deactivate");
+    expect(second.response.status).toBe(200);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(2);
+    const firstAudit = audit.mock.calls[0]?.[0] as {
+      idempotencyKey?: string;
+      occurredAt?: Date;
+    };
+    const secondAudit = audit.mock.calls[1]?.[0] as {
+      idempotencyKey?: string;
+      occurredAt?: Date;
+    };
+    expect(secondAudit.idempotencyKey).toBe(firstAudit.idempotencyKey);
+    expect(secondAudit.occurredAt).toEqual(firstAudit.occurredAt);
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+    expect(attempts.attempts[0]?.metadata).toBeNull();
+  });
+
+  it("finalizes a pending attempt when the IdP state already reflects the write", async () => {
+    const occurredAt = new Date("2026-12-25T12:00:00.000Z");
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", "USER_STATE_INACTIVE"),
+    ]);
+    const attempt = await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.deactivated",
+      targetUserId: "e1",
+      actorId: "admin-1",
+      occurredAt,
+      metadata: {
+        targetEmail: "e1@example.com",
+        before: { state: "USER_STATE_ACTIVE", role: "editor" },
+        after: { state: "USER_STATE_INACTIVE", role: "editor" },
+      },
+    });
+
+    const { response } = await call(routes, "/org-1/users/e1/deactivate");
+
+    expect(response.status).toBe(200);
+    expect(identity.deactivateUser).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "auth.user.deactivated",
+        idempotencyKey: attempt.idempotencyKey,
+        occurredAt,
+      }),
+    );
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+  });
+
+  it("refuses a different action while another action's pending attempt is unresolved", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.role_changed",
+      targetUserId: "e1",
+      actorId: "admin-1",
+      occurredAt: new Date(),
+      metadata: { before: { role: "editor" }, after: { role: "publisher" } },
+    });
+
+    const { response, body } = await call(routes, "/org-1/users/e1/deactivate");
+
+    expect(response.status).toBe(409);
+    expect(String(body.error)).toContain("awaiting confirmation");
+    expect(identity.deactivateUser).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("finalizes an old provider-applied role attempt and applies a changed role payload as a fresh command", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("p1", "editor"),
+    ]);
+    audit.mockRejectedValueOnce(new ServiceUnavailableError("audit sink unavailable"));
+
+    const first = await call(routes, "/org-1/users/p1/role", {
+      method: "PUT",
+      body: { role: "publisher" },
+    });
+    expect(first.response.status).toBe(503);
+    expect(roster.find((entry) => entry.userId === "p1")?.role).toBe("publisher");
+
+    const second = await call(routes, "/org-1/users/p1/role", {
+      method: "PUT",
+      body: { role: "editor" },
+    });
+
+    expect(second.response.status).toBe(200);
+    expect(identity.updateTeamUserRole.mock.calls).toEqual([
+      ["org-1", "p1", "publisher"],
+      ["org-1", "p1", "editor"],
+    ]);
+    expect(audit).toHaveBeenCalledTimes(3);
+    const audits = audit.mock.calls.map(
+      ([input]) =>
+        input as {
+          idempotencyKey?: string;
+          metadata?: { before?: { role?: unknown }; after?: { role?: unknown } };
+        },
+    );
+    expect(audits[0]?.metadata?.after?.role).toBe("publisher");
+    expect(audits[1]?.metadata?.after?.role).toBe("publisher");
+    expect(audits[2]?.metadata?.before?.role).toBe("publisher");
+    expect(audits[2]?.metadata?.after?.role).toBe("editor");
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+    expect(attempts.attempts[1]?.status).toBe("finalized");
+  });
+
+  it("reconciles a pending role attempt against its recorded after-state, not the new body", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("p1", "publisher"),
+    ]);
+    const attempt = await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.role_changed",
+      targetUserId: "p1",
+      targetRole: "editor",
+      actorId: "admin-1",
+      occurredAt: new Date("2026-12-25T12:00:00.000Z"),
+      metadata: {
+        before: { state: "USER_STATE_ACTIVE", role: "editor" },
+        after: { state: "USER_STATE_ACTIVE", role: "publisher" },
+      },
+    });
+
+    const { response } = await call(routes, "/org-1/users/p1/role", {
+      method: "PUT",
+      body: { role: "editor" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(identity.updateTeamUserRole).toHaveBeenCalledWith("org-1", "p1", "editor");
+    expect(audit).toHaveBeenCalledTimes(2);
+    expect(audit.mock.calls[0]?.[0]).toMatchObject({
+      idempotencyKey: attempt.idempotencyKey,
+      metadata: { after: { role: "publisher" } },
+    });
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+    expect(attempts.attempts[1]?.status).toBe("finalized");
+  });
+
+  it("applies a changed profile payload after finalizing an old provider-applied attempt", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    audit.mockRejectedValueOnce(new ServiceUnavailableError("audit sink unavailable"));
+
+    const first = await call(routes, "/org-1/users/e1/profile", {
+      method: "PATCH",
+      body: { displayName: "Publisher Name" },
+    });
+    expect(first.response.status).toBe(503);
+    expect(roster.find((entry) => entry.userId === "e1")?.displayName).toBe("Publisher Name");
+
+    const second = await call(routes, "/org-1/users/e1/profile", {
+      method: "PATCH",
+      body: { displayName: "Admin Name" },
+    });
+
+    expect(second.response.status).toBe(200);
+    expect(identity.updateProfile.mock.calls).toEqual([
+      ["org-1", "e1", { displayName: "Publisher Name" }],
+      ["org-1", "e1", { displayName: "Admin Name" }],
+    ]);
+    expect(audit).toHaveBeenCalledTimes(3);
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+    expect(attempts.attempts[1]?.status).toBe("finalized");
+  });
+
+  it("keeps an ambiguous provider failure pending and reconciles the applied state on retry", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    identity.deactivateUser.mockImplementationOnce(async (_orgId: string, userId: string) => {
+      roster = roster.map((entry) =>
+        entry.userId === userId ? { ...entry, state: "USER_STATE_INACTIVE" } : entry,
+      );
+      throw new ServiceUnavailableError("ZITADEL timeout after applying the write");
+    });
+
+    const first = await call(routes, "/org-1/users/e1/deactivate");
+    expect(first.response.status).toBe(503);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(attempts.attempts[0]?.status).toBe("pending");
+    expect(attempts.attempts[0]?.metadata).toBeTruthy();
+    expect(audit).not.toHaveBeenCalled();
+
+    const retry = await call(routes, "/org-1/users/e1/deactivate");
+    expect(retry.response.status).toBe(200);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+  });
+
+  it("marks a definitive provider rejection failed with its provider status", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    identity.deactivateUser.mockRejectedValueOnce(new ConflictError("User is already inactive"));
+
+    const { response } = await call(routes, "/org-1/users/e1/deactivate");
+
+    expect(response.status).toBe(409);
+    expect(audit).not.toHaveBeenCalled();
+    expect(attempts.attempts[0]?.status).toBe("failed");
+    expect(attempts.attempts[0]?.failureReason).toBe("provider_rejected:409:CONFLICT");
+    expect(attempts.attempts[0]?.metadata).toBeNull();
+  });
+
+  it("classifies a 4xx wrapped by the ZITADEL adapter as definitive and records its upstream status", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    identity.deactivateUser.mockRejectedValueOnce(
+      new ServiceUnavailableError("ZITADEL v2 /users/e1/deactivate → 400: invalid state", {
+        status: 400,
+        code: 7,
+      }),
+    );
+
+    const { response } = await call(routes, "/org-1/users/e1/deactivate");
+
+    expect(response.status).toBe(503);
+    expect(audit).not.toHaveBeenCalled();
+    expect(attempts.attempts[0]?.status).toBe("failed");
+    expect(attempts.attempts[0]?.failureReason).toBe("provider_rejected:400:7");
+  });
+
+  it("keeps a provider-applied attempt retryable when markProviderApplied fails", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    const originalApplied = attempts.markProviderApplied;
+    attempts.markProviderApplied = vi
+      .fn(originalApplied)
+      .mockRejectedValueOnce(new StorageError("attempt store write failed"));
+
+    const first = await call(routes, "/org-1/users/e1/deactivate");
+    expect(first.response.status).toBe(500);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(attempts.attempts[0]?.status).toBe("pending");
+    expect(audit).not.toHaveBeenCalled();
+
+    const retry = await call(routes, "/org-1/users/e1/deactivate");
+    expect(retry.response.status).toBe(200);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+  });
+
+  it("re-finalizes the same audit event when markFinalized fails", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    const originalFinalized = attempts.markFinalized;
+    attempts.markFinalized = vi
+      .fn(originalFinalized)
+      .mockRejectedValueOnce(new StorageError("attempt finalize write failed"));
+
+    const first = await call(routes, "/org-1/users/e1/deactivate");
+    expect(first.response.status).toBe(500);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(attempts.attempts[0]?.status).toBe("provider_applied");
+
+    const retry = await call(routes, "/org-1/users/e1/deactivate");
+    expect(retry.response.status).toBe(200);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(2);
+    const firstAudit = audit.mock.calls[0]?.[0] as { idempotencyKey?: string };
+    const retryAudit = audit.mock.calls[1]?.[0] as { idempotencyKey?: string };
+    expect(retryAudit.idempotencyKey).toBe(firstAudit.idempotencyKey);
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+  });
+
+  it("refuses a lower-privileged retry of an admin profile attempt using the stored target role", async () => {
+    const { routes, audit, attempts } = app([user("a1", "admin"), user("am", "access_manager")]);
+    await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.profile_updated",
+      targetUserId: "a1",
+      targetRole: "admin",
+      actorId: "admin-original",
+      occurredAt: new Date("2026-12-25T12:00:00.000Z"),
+      metadata: {
+        targetEmail: "a1@example.com",
+        before: { displayName: "Old Name" },
+        after: { displayName: "New Name" },
+      },
+    });
+    const [attempt] = attempts.attempts;
+    // Mark provider-applied through the store while keeping the admin target role recorded.
+    await attempts.markProviderApplied(attempt!.id, attempt!.metadata ?? {});
+
+    const { response } = await call(routes, "/org-1/users/a1/profile", {
+      method: "PATCH",
+      body: { displayName: "New Name" },
+      actor: { actor: "am", permissions: "access_manager" },
+    });
+
+    expect(response.status).toBe(400);
+    expect(audit).not.toHaveBeenCalled();
+    expect(attempts.attempts[0]?.status).toBe("provider_applied");
+  });
+
+  it("preserves the original attempt actor when a retry finalizes the audit row", async () => {
+    const { routes, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("admin-2", "admin"),
+      user("e1", "editor"),
+    ]);
+    const attempt = await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.profile_updated",
+      targetUserId: "e1",
+      targetRole: "editor",
+      actorId: "admin-1",
+      occurredAt: new Date("2026-12-25T12:00:00.000Z"),
+      metadata: {
+        targetEmail: "e1@example.com",
+        before: { displayName: "E1" },
+        after: { displayName: "New Name" },
+      },
+    });
+    await attempts.markProviderApplied(attempt.id, attempt.metadata ?? {});
+
+    const { response } = await call(routes, "/org-1/users/e1/profile", {
+      method: "PATCH",
+      body: { displayName: "New Name" },
+      actor: { actor: "admin-2" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: "admin-1",
+        subjectId: "e1",
+        idempotencyKey: attempt.idempotencyKey,
+      }),
+    );
   });
 });
 
@@ -630,6 +1093,69 @@ describe("reset MFA", () => {
     expect(response.status).toBe(500);
     expect(audit).not.toHaveBeenCalled();
   });
+
+  it("omits before.mfaEnrolled when the roster's factors read was unknown", async () => {
+    const { routes, audit } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", "USER_STATE_ACTIVE", "e1@example.com", { mfaEnrolled: null }),
+    ]);
+
+    const { response } = await call(routes, "/org-1/users/e1/mfa/reset");
+
+    expect(response.status).toBe(200);
+    const input = audit.mock.calls[0]?.[0] as { metadata?: Record<string, unknown> };
+    expect(input.metadata).toBeDefined();
+    expect(input.metadata?.before).toBeUndefined();
+    expect(input.metadata?.after).toEqual({ mfaEnrolled: false, removed: true });
+  });
+
+  it("keeps a pending reset pending while the retry factors read is unknown, then finalizes from the recorded before-state", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", "USER_STATE_ACTIVE", "e1@example.com", { mfaEnrolled: null }),
+    ]);
+    await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.mfa_reset",
+      targetUserId: "e1",
+      targetRole: "editor",
+      actorId: "admin-1",
+      occurredAt: new Date("2026-12-25T12:00:00.000Z"),
+      metadata: {
+        targetEmail: "e1@example.com",
+        before: { mfaEnrolled: true },
+        extra: { factor: "totp" },
+        after: { mfaEnrolled: false },
+      },
+    });
+
+    const unknown = await call(routes, "/org-1/users/e1/mfa/reset");
+    expect(unknown.response.status).toBe(503);
+    expect(identity.resetMfa).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+    expect(attempts.attempts[0]?.status).toBe("pending");
+    expect(attempts.attempts[0]?.metadata).toBeTruthy();
+
+    // The provider already removed the factor; once the read recovers the retry finalizes instead of resetting again.
+    roster = roster.map((entry) =>
+      entry.userId === "e1" ? { ...entry, mfaEnrolled: false } : entry,
+    );
+    const retry = await call(routes, "/org-1/users/e1/mfa/reset");
+
+    expect(retry.response.status).toBe(200);
+    expect(retry.body.data).toEqual({ ok: true, removed: true });
+    expect(identity.resetMfa).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledOnce();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          before: { mfaEnrolled: true },
+          after: { mfaEnrolled: false, removed: true },
+        }),
+      }),
+    );
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+  });
 });
 
 describe("admin-initiated password reset", () => {
@@ -642,7 +1168,9 @@ describe("admin-initiated password reset", () => {
     expect(identity.requestAdminPasswordReset).toHaveBeenCalledWith({
       orgId: "org-1",
       email: "e1@example.com",
+      slug: "org-1",
     });
+    expect(identity.prepareAdminPasswordReset).toHaveBeenCalledWith("org-1");
     // The public constant-success path is not used by the authenticated admin route.
     expect(identity.requestPasswordReset).not.toHaveBeenCalled();
     expect(audit).toHaveBeenCalledWith(
@@ -689,6 +1217,26 @@ describe("admin-initiated password reset", () => {
     expect(response.status).toBe(503);
     expect(identity.requestPasswordReset).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("resolves settings before taking the org lock", async () => {
+    const { routes, identity, withOrgLock } = app([user("admin-1", "admin"), user("e1", "editor")]);
+    const order: string[] = [];
+    identity.prepareAdminPasswordReset.mockImplementation(async () => {
+      order.push("prepare");
+      return { slug: "org-1" };
+    });
+    const lock = withOrgLock.getMockImplementation();
+    if (!lock) throw new Error("the test lock lost its implementation");
+    withOrgLock.mockImplementation(async (orgId, work) => {
+      order.push("lock");
+      return lock(orgId, work);
+    });
+
+    const { response } = await call(routes, "/org-1/users/e1/password-reset");
+
+    expect(response.status).toBe(200);
+    expect(order.slice(0, 2)).toEqual(["prepare", "lock"]);
   });
 });
 

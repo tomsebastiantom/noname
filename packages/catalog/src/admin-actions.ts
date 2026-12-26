@@ -563,6 +563,10 @@ export const adminActionSchemas = {
     params: z.object({ userId: z.string().min(1) }),
     description: "Reactivate a deactivated team member",
   },
+  unlockTeamUser: {
+    params: z.object({ userId: z.string().min(1) }),
+    description: "Lift a ZITADEL lockout for a LOCKED team member",
+  },
   removeTeamUserFromStore: {
     params: z.object({ userId: z.string().min(1) }),
     description: "Remove a person from the store: revokes the staff role, keeps the account",

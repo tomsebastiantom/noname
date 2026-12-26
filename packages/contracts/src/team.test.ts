@@ -6,6 +6,7 @@ import {
   teamAvatarUrl,
   teamPath,
   teamRouteTable,
+  teamUserSchema,
 } from "./team";
 
 /**
@@ -80,6 +81,21 @@ describe("session identity contract", () => {
       authSessionStatusSchema.safeParse({ ...SESSION, avatarVisibility: "everyone" }).success,
     ).toBe(false);
   });
+
+  it("accepts an unknown MFA state without treating it as false", () => {
+    const parsed = authSessionStatusSchema.parse({ ...SESSION, mfaEnrolled: null });
+    expect(parsed.mfaEnrolled).toBeNull();
+    expect(
+      teamUserSchema.parse({
+        userId: "user-1",
+        email: "user@example.com",
+        displayName: "User One",
+        state: "USER_STATE_ACTIVE",
+        role: "editor",
+        mfaEnrolled: null,
+      }).mfaEnrolled,
+    ).toBeNull();
+  });
 });
 
 describe("avatar route descriptors (L60/H1)", () => {
@@ -133,7 +149,7 @@ describe("avatar route descriptors (L60/H1)", () => {
 });
 
 describe("lifecycle route descriptors", () => {
-  it("describes the six lifecycle paths under /api/auth/:orgId/users/:userId", () => {
+  it("describes the lifecycle paths under /api/auth/:orgId/users/:userId", () => {
     expect(teamRouteTable.deactivate).toMatchObject({
       method: "POST",
       path: "/api/auth/:orgId/users/:userId/deactivate",
@@ -141,6 +157,10 @@ describe("lifecycle route descriptors", () => {
     expect(teamRouteTable.reactivate).toMatchObject({
       method: "POST",
       path: "/api/auth/:orgId/users/:userId/reactivate",
+    });
+    expect(teamRouteTable.unlock).toMatchObject({
+      method: "POST",
+      path: "/api/auth/:orgId/users/:userId/unlock",
     });
     expect(teamRouteTable.removeRole).toMatchObject({
       method: "DELETE",

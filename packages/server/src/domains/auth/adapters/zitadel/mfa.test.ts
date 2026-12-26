@@ -20,6 +20,12 @@ describe("mfa", () => {
     await expect(userHasTotpFactor("org-1", "user-1")).resolves.toBe(true);
   });
 
+  it("reports an unknown factor state when the factors endpoint fails", async () => {
+    vi.mocked(v2Request).mockRejectedValueOnce(new Error("factors unavailable"));
+
+    await expect(userHasTotpFactor("org-1", "user-1")).resolves.toBeNull();
+  });
+
   it("starts TOTP registration with user token", async () => {
     vi.stubGlobal(
       "fetch",
