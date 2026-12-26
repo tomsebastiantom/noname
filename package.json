@@ -23,6 +23,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "node scripts/test-db.mjs",
+    "verify:db": "node scripts/test-db.mjs",
     "seed:demo": "tsx packages/seeding/src/cli.ts platform",
     "seed:demo:commerce": "tsx packages/seeding/src/cli.ts commerce",
     "seed:demo:full": "tsx packages/seeding/src/cli.ts full",

@@ -89,4 +89,83 @@ describe.skipIf(!databaseUrl)("org lock and pointer write on a one-connection po
     release();
     await lock;
   }, 20_000);
+
+  it("rolls the pointer write back with the lock transaction", async () => {
+    const userId = `user-rollback-${randomUUID()}`;
+    await expect(
+      withOrgLock(ORG, async ({ avatarPointers }) => {
+        await avatarPointers.upsert(ORG, userId, {
+          key: `avatars/v1/${ORG}/${userId}/v1`,
+          version: "v1",
+        });
+        throw new Error("abort after pointer write");
+      }),
+    ).rejects.toThrow("abort after pointer write");
+
+    // If the store were built from the main pool (autocommit), this row would survive the rolled-back lock tx.
+    await expect(createAvatarPointerStore(mainDb).get(ORG, userId)).resolves.toBeNull();
+  }, 20_000);
+});
+
+describe.skipIf(!databaseUrl)("org lock contention across replicas", () => {
+  it("does not pin lock-pool connections while waiting on another replica", async () => {
+    const replicaA = createDatabase(databaseUrl as string, 2);
+    const replicaB = createDatabase(databaseUrl as string, 2);
+    const lockA = createOrgLock(replicaA);
+    const lockB = createOrgLock(replicaB);
+    const run = randomUUID().slice(0, 8);
+    const [org1, org2, org3] = [`org-l100-a-${run}`, `org-l100-b-${run}`, `org-l100-c-${run}`];
+    let release1: () => void = () => {};
+    let release2: () => void = () => {};
+    const hold1 = new Promise<void>((resolve) => {
+      release1 = resolve;
+    });
+    const hold2 = new Promise<void>((resolve) => {
+      release2 = resolve;
+    });
+    let started1: () => void = () => {};
+    let started2: () => void = () => {};
+    const entered1 = new Promise<void>((resolve) => {
+      started1 = resolve;
+    });
+    const entered2 = new Promise<void>((resolve) => {
+      started2 = resolve;
+    });
+
+    try {
+      // Replica A holds both of its pool connections for two orgs.
+      const held1 = lockA(org1, async () => {
+        started1();
+        await hold1;
+      });
+      const held2 = lockA(org2, async () => {
+        started2();
+        await hold2;
+      });
+      await Promise.all([entered1, entered2]);
+
+      // Replica B queues waiters for both held orgs. Old blocking locks pinned both B connections here.
+      const waiter1 = lockB(org1, async () => "waiter-1");
+      const waiter2 = lockB(org2, async () => "waiter-2");
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      // A third, unrelated org must still be able to use a B connection while those waiters are blocked.
+      const unrelated = await Promise.race([
+        lockB(org3, async () => "unrelated-ran"),
+        new Promise<string>((resolve) =>
+          setTimeout(() => resolve("TIMED_OUT_WAITING_FOR_LOCK_POOL_CONNECTION"), 5000),
+        ),
+      ]);
+      expect(unrelated).toBe("unrelated-ran");
+
+      release1();
+      release2();
+      await expect(Promise.all([held1, held2, waiter1, waiter2])).resolves.toBeDefined();
+    } finally {
+      release1();
+      release2();
+      await replicaA.$client.end({ timeout: 5 });
+      await replicaB.$client.end({ timeout: 5 });
+    }
+  }, 30_000);
 });

@@ -42,6 +42,7 @@ export function createMemoryLifecycleAttemptStore(): LifecycleAttemptStore & {
         orgId: input.orgId,
         action: input.action,
         targetUserId: input.targetUserId,
+        targetRole: input.targetRole ?? null,
         actorId: input.actorId,
         idempotencyKey: `auth.lifecycle:${id}`,
         status: "pending",

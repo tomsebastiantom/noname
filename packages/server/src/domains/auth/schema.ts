@@ -56,6 +56,11 @@ export const authLifecycleAttempts = pgTable(
     orgId: text("org_id").notNull(),
     action: text("action").notNull(),
     targetUserId: text("target_user_id").notNull(),
+    /**
+     * The target's staff role when the attempt began, for retry authority checks. Self-service profile attempts carry
+     * null because the caller is the target and the admin cap does not apply.
+     */
+    targetRole: text("target_role"),
     actorId: text("actor_id").notNull(),
     idempotencyKey: text("idempotency_key").notNull(),
     /** pending → provider_applied → finalized, or pending → failed when the IdP refused the write. */

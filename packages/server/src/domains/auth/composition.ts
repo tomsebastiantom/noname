@@ -26,7 +26,7 @@ import {
   createAvatarUploadRateLimit,
 } from "./avatar-rate-limit";
 import { createAuthRoutes } from "./http/api";
-import type { IdentityRouteDeps, OrgLock } from "./http/routes/deps";
+import type { IdentityRouteDeps, OrgLock, OrgLockTransaction } from "./http/routes/deps";
 import { createIdentityService } from "./identity-service";
 import type { AvatarStorage } from "./ports";
 import { createAuthProviderPublishHandler } from "./providers/publish";
@@ -51,16 +51,47 @@ export const ADMIN_LOCK_NAMESPACE = "noname:auth:admin-lifecycle";
  */
 export const AUTH_LOCK_POOL_SIZE = 2;
 
+/** Delay between try-lock polls for a replica waiting on another replica's org lock. */
+export const AUTH_LOCK_RETRY_MS = 25;
+
 /**
  * The cross-replica lock the lifecycle routes run their roster read → guard → write inside (L57 review R1).
  *
- * `pg_advisory_xact_lock` is transaction-scoped: it is held until the transaction commits or rolls back, so a refused
- * or failed action releases it. The transaction runs on the dedicated lock pool (`lockDb`), not the main request pool,
- * so an IdP call inside it cannot starve ordinary database work. A per-org in-process queue (the same per-key shape
- * Temporal uses for task queues) means waiters do not each hold a connection while another replica finishes.
+ * `pg_try_advisory_xact_lock` is tried in a short transaction: if another replica owns the org lock, that transaction
+ * commits without work and the caller waits **without holding a lock-pool connection** before polling again. Once the
+ * lock is acquired, the transaction stays open for the work (roster read → guard → IdP write) and rollback/commit
+ * releases it. The transaction runs on the dedicated lock pool (`lockDb`), not the main request pool, so an IdP call
+ * inside it cannot starve ordinary database work. A per-org in-process queue (the same per-key shape Temporal uses for
+ * task queues) additionally orders same-replica waiters; cross-replica waiters poll rather than pin a pool slot.
  */
 export function createOrgLock(lockDb: Database): OrgLock {
   const tails = new Map<string, Promise<void>>();
+
+  type LockAttempt<T> = { acquired: true; value: T } | { acquired: false };
+  const waitForLock = async <T>(
+    orgId: string,
+    work: (tx: OrgLockTransaction) => Promise<T>,
+  ): Promise<T> => {
+    for (;;) {
+      const attempt = await lockDb.transaction(async (tx): Promise<LockAttempt<T>> => {
+        const rows = await tx.execute(
+          sql`select pg_try_advisory_xact_lock(hashtext(${ADMIN_LOCK_NAMESPACE}), hashtext(${orgId})) as acquired`,
+        );
+        const acquired = Boolean(
+          (rows as unknown as Array<{ acquired?: boolean | string }>)[0]?.acquired,
+        );
+        if (!acquired) return { acquired: false };
+        return {
+          acquired: true,
+          value: await work({
+            avatarPointers: createAvatarPointerStore(tx as unknown as AvatarPointerDatabase),
+          }),
+        };
+      });
+      if (attempt.acquired) return attempt.value;
+      await new Promise((resolve) => setTimeout(resolve, AUTH_LOCK_RETRY_MS));
+    }
+  };
 
   const enqueue = <T>(orgId: string, task: () => Promise<T>): Promise<T> => {
     const previous = tails.get(orgId) ?? Promise.resolve();
@@ -77,19 +108,7 @@ export function createOrgLock(lockDb: Database): OrgLock {
     return run;
   };
 
-  return (orgId, work) =>
-    enqueue(orgId, () =>
-      lockDb.transaction(async (tx) => {
-        await tx.execute(
-          sql`select pg_advisory_xact_lock(hashtext(${ADMIN_LOCK_NAMESPACE}), hashtext(${orgId}))`,
-        );
-        // The pointer store is bound to this transaction: the upload's replace-read + upsert run on the connection the
-        // lock already holds, so they cannot borrow a second pooled connection while the lock is held.
-        return work({
-          avatarPointers: createAvatarPointerStore(tx as unknown as AvatarPointerDatabase),
-        });
-      }),
-    );
+  return (orgId, work) => enqueue(orgId, () => waitForLock(orgId, work));
 }
 
 /**

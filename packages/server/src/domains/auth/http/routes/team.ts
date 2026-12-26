@@ -212,11 +212,31 @@ function attemptTarget(attempt: LifecycleAttempt): { userId: string; email?: str
  */
 function assertCanResumeAuthority(scope: LifecycleScope, attempt: LifecycleAttempt): void {
   const before = attempt.metadata?.before;
-  const role =
+  const legacyRole =
     before && typeof before === "object" && "role" in before
       ? (before as { role?: unknown }).role
       : null;
+  const role = attempt.targetRole ?? (typeof legacyRole === "string" ? legacyRole : null);
   if (typeof role === "string") assertCanManageRole(scope.actor.permissions, role as StaffRole);
+}
+
+/** The requested end-state recorded in the attempt, used to key retries by payload and not just by action. */
+function recordedAfterValue(attempt: LifecycleAttempt, key: string): unknown {
+  const after = attempt.metadata?.after;
+  return after && typeof after === "object" ? (after as Record<string, unknown>)[key] : undefined;
+}
+
+/**
+ * A definitive provider rejection is a 4xx (except timeout/rate-limit) domain error; the IdP answered "no" and did
+ * not apply the change, so the intent can be retired. Timeouts, network failures and 5xx responses are ambiguous:
+ * ZITADEL may have applied the write before the answer was lost, so the attempt must stay open for observed-state
+ * reconciliation on retry (D-021 P2-1).
+ */
+function definitiveProviderRejection(cause: unknown): string | null {
+  if (!(cause instanceof DomainError)) return null;
+  if (cause.httpStatus < 400 || cause.httpStatus >= 500) return null;
+  if (cause.httpStatus === 408 || cause.httpStatus === 429) return null;
+  return `provider_rejected:${cause.httpStatus}:${cause.code}`;
 }
 
 /**
@@ -276,13 +296,15 @@ async function resolveOpenAttempt(
 
 /**
  * The attempt protocol around one provider write: intent (with occurredAt) before the IdP call, a durable
- * `provider_applied` marker after it, then the audit and finalization. A provider failure retires the intent; an
- * audit failure must **not**, because that is exactly the evidence the next retry finalizes.
+ * `provider_applied` marker after it, then the audit and finalization. Only a definitive provider rejection retires the
+ * intent; ambiguous timeouts/5xx leave it pending for observed-state reconciliation. An audit failure must **not**
+ * retire it either, because that is exactly the evidence the next retry finalizes.
  */
 async function executeLifecycleWrite<T>(
   scope: LifecycleScope,
   input: {
     action: string;
+    targetRole?: string | null;
     metadata: Record<string, unknown>;
     run: () => Promise<T>;
     metadataAfter?: (value: T) => Record<string, unknown>;
@@ -292,6 +314,7 @@ async function executeLifecycleWrite<T>(
     orgId: scope.orgId,
     action: input.action,
     targetUserId: scope.targetUserId,
+    targetRole: input.targetRole ?? null,
     actorId: scope.actor.userId,
     occurredAt: new Date(),
     metadata: input.metadata,
@@ -300,13 +323,13 @@ async function executeLifecycleWrite<T>(
   try {
     value = await input.run();
   } catch (cause) {
-    try {
-      await scope.attempts.markProviderFailed(
-        attempt.id,
-        cause instanceof Error ? cause.name : "provider_failed",
-      );
-    } catch (markCause) {
-      noteSwallowed("auth.lifecycle-attempt-mark-failed", markCause);
+    const rejection = definitiveProviderRejection(cause);
+    if (rejection) {
+      try {
+        await scope.attempts.markProviderFailed(attempt.id, rejection);
+      } catch (markCause) {
+        noteSwallowed("auth.lifecycle-attempt-mark-failed", markCause);
+      }
     }
     throw cause;
   }
@@ -513,10 +536,13 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     await assertCanAssignRole(c, body.role);
 
     await withOrgLock(orgId, async () => {
-      const open = await resolveOpenAttempt(scope, "auth.user.role_changed");
+      let open = await resolveOpenAttempt(scope, "auth.user.role_changed");
       if (open?.status === "provider_applied") {
+        const requestedMatches = recordedAfterValue(open, "role") === body.role;
         await finalizeProviderApplied(scope, open);
-        return;
+        // The old provider write happened and is audited; a retry with a different requested role is a fresh command.
+        if (requestedMatches) return;
+        open = null;
       }
 
       const roster = await identity.listTeamUsers(orgId);
@@ -524,15 +550,17 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       // when there is a current staff role to examine.
       const current = roster.find((entry) => entry.userId === targetUserId) ?? null;
       if (open?.status === "pending") {
-        // A crash between the IdP write and the applied marker: if the role already is the requested one, the write
-        // happened. Finalize it instead of tripping a guard or issuing the same provider write twice.
-        if (current?.role === body.role) {
+        const recordedRole = recordedAfterValue(open, "role");
+        // Reconcile against the attempt's recorded requested role, not a possibly different retry body.
+        if (typeof recordedRole === "string" && current?.role === recordedRole) {
           assertCanResumeAuthority(scope, open);
           const applied = await attempts.markProviderApplied(open.id, open.metadata ?? {});
           await finalizeAttempt(scope, applied);
-          return;
+          if (recordedRole === body.role) return;
+        } else {
+          await attempts.markProviderFailed(open.id, "provider_not_applied");
         }
-        await attempts.markProviderFailed(open.id, "provider_not_applied");
+        open = null;
       }
       if (current) {
         assertCanManageTarget(actor.permissions, current);
@@ -547,6 +575,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
 
       await executeLifecycleWrite(scope, {
         action: "auth.user.role_changed",
+        targetRole: current?.role ?? null,
         metadata: lifecycleMetadata({
           target: current
             ? { userId: targetUserId, email: current.email }
@@ -603,6 +632,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
 
       await executeLifecycleWrite(scope, {
         action: "auth.user.deactivated",
+        targetRole: current.role,
         metadata: lifecycleMetadata({
           target: current,
           before: { state: current.state, role: current.role },
@@ -683,6 +713,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
 
       await executeLifecycleWrite(scope, {
         action: "auth.user.reactivated",
+        targetRole: current.role,
         metadata: lifecycleMetadata({
           target: current,
           before: { state: current.state, role: current.role },
@@ -726,6 +757,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
 
       await executeLifecycleWrite(scope, {
         action: "auth.user.staff_role_removed",
+        targetRole: current.role,
         metadata: lifecycleMetadata({
           target: current,
           before: { state: current.state, role: current.role },
@@ -819,6 +851,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
           : {};
       const result = await executeLifecycleWrite(scope, {
         action: "auth.user.mfa_reset",
+        targetRole: current.role,
         // The public route stays `mfa/reset`; the row names the factor and the target's known prior state.
         metadata: lifecycleMetadata({
           target: current,
@@ -869,6 +902,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
       // a typed failure when the code/mail cannot be issued, and is audited as "requested" only on success.
       await executeLifecycleWrite(scope, {
         action: "auth.user.password_reset_requested",
+        targetRole: current.role,
         metadata: lifecycleMetadata({
           target: current,
           before: { state: current.state, role: current.role },
@@ -892,27 +926,33 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     );
 
     await withOrgLock(orgId, async () => {
-      const open = await resolveOpenAttempt(scope, "auth.user.profile_updated");
+      let open = await resolveOpenAttempt(scope, "auth.user.profile_updated");
       if (open?.status === "provider_applied") {
+        const requestedMatches = recordedAfterValue(open, "displayName") === body.displayName;
         await finalizeProviderApplied(scope, open);
-        return;
+        if (requestedMatches) return;
+        open = null;
       }
 
       const roster = await identity.listTeamUsers(orgId);
       const current = requireTeamTarget(roster, targetUserId);
       if (open?.status === "pending") {
-        if (current.displayName === body.displayName) {
+        const recordedName = recordedAfterValue(open, "displayName");
+        if (typeof recordedName === "string" && current.displayName === recordedName) {
           assertCanResumeAuthority(scope, open);
           const applied = await attempts.markProviderApplied(open.id, open.metadata ?? {});
           await finalizeAttempt(scope, applied);
-          return;
+          if (recordedName === body.displayName) return;
+        } else {
+          await attempts.markProviderFailed(open.id, "provider_not_applied");
         }
-        await attempts.markProviderFailed(open.id, "provider_not_applied");
+        open = null;
       }
       assertCanManageTarget(actor.permissions, current);
 
       await executeLifecycleWrite(scope, {
         action: "auth.user.profile_updated",
+        targetRole: current.role,
         metadata: lifecycleMetadata({
           target: current,
           before: { displayName: current.displayName },
@@ -965,6 +1005,7 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
 
       await executeLifecycleWrite(scope, {
         action: "auth.user.unlocked",
+        targetRole: current.role,
         metadata: lifecycleMetadata({
           target: current,
           before: { state: current.state, role: current.role },
@@ -981,10 +1022,10 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
    * The caller's own display-name edit (L59, ADMIN-ACCESS §5.3).
    *
    * A different authority from the manager route above: there is no `:userId` to point at someone else and no admin
-   * capability — the target **is** the verified session user. It is therefore the one team route that does not take
-   * the org lock: it does not read a roster or count admins, it just updates one profile. Email, username and
-   * password remain separate flows. The audit row names one person twice (actor = subject), which is how
-   * `evidence.listAudit(org, "user", id)` finds a self action.
+   * capability — the target **is** the verified session user. It still uses the org lock and durable attempt protocol
+   * so an audit-sink failure leaves the profile change recoverable; it reads no roster and applies no admin cap.
+   * Email, username and password remain separate flows. The audit row names one person twice (actor = subject),
+   * which is how `evidence.listAudit(org, "user", id)` finds a self action.
    */
   routes.patch("/:orgId/me/profile", async (c) => {
     const siteId = c.req.param("orgId");
@@ -1004,22 +1045,56 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     );
     // Refuse before applying if the change could not be audited (same rule as every lifecycle write).
     const audit = requireAuditSink(deps);
-
-    const occurredAt = new Date();
-    await identity.updateProfile(orgId, auth.userId, { displayName: body.displayName });
-
+    const attempts = requireLifecycleAttempts(deps);
+    const selfScope: LifecycleScope = {
+      orgId,
+      targetUserId: auth.userId,
+      // Self-service has no admin capability; targetRole is null on its attempts so the cap is not applied to self.
+      actor: { userId: auth.userId, permissions: [] },
+      audit,
+      attempts,
+      withOrgLock: deps.withOrgLock,
+    };
     const email =
       typeof auth.payload.email === "string" && auth.payload.email.trim()
         ? auth.payload.email
         : undefined;
-    await recordLifecycle(audit, {
-      orgId,
-      action: "auth.user.profile_updated",
-      actorId: auth.userId,
-      // The session is the target and the actor: a self edit has no other person in it.
-      target: email ? { userId: auth.userId, email } : { userId: auth.userId },
-      after: { displayName: body.displayName },
-      occurredAt,
+    const target = email ? { userId: auth.userId, email } : { userId: auth.userId };
+
+    await deps.withOrgLock(orgId, async () => {
+      let open = await resolveOpenAttempt(selfScope, "auth.user.profile_updated");
+      if (open?.status === "provider_applied") {
+        const requestedMatches = recordedAfterValue(open, "displayName") === body.displayName;
+        await finalizeProviderApplied(selfScope, open);
+        if (requestedMatches) return;
+        open = null;
+      }
+      if (open?.status === "pending") {
+        const recordedName = recordedAfterValue(open, "displayName");
+        const status =
+          typeof recordedName === "string"
+            ? await identity.getSessionStatus(orgId, auth.userId)
+            : null;
+        if (typeof recordedName === "string" && status?.displayName === recordedName) {
+          assertCanResumeAuthority(selfScope, open);
+          const applied = await attempts.markProviderApplied(open.id, open.metadata ?? {});
+          await finalizeAttempt(selfScope, applied);
+          if (recordedName === body.displayName) return;
+        } else {
+          await attempts.markProviderFailed(open.id, "provider_not_applied");
+        }
+        open = null;
+      }
+
+      await executeLifecycleWrite(selfScope, {
+        action: "auth.user.profile_updated",
+        targetRole: null,
+        metadata: lifecycleMetadata({
+          target,
+          after: { displayName: body.displayName },
+        }),
+        run: () => identity.updateProfile(orgId, auth.userId, { displayName: body.displayName }),
+      });
     });
 
     return ok(c, teamRouteTable.updateOwnProfile.response.parse({ ok: true }));

@@ -722,6 +722,8 @@
         "deactivateLabel": "Désactiver",
         "reactivateLabel": "Réactiver",
         "unlockLabel": "Déverrouiller",
+        "stateActionUnavailableNotice": "Ce compte ne peut pas être désactivé, réactivé ou déverrouillé dans cet état.",
+        "actionUnlockedMessage": "Membre déverrouillé.",
         "resetMfaLabel": "Réinitialiser l'A2F",
         "sendPasswordResetLabel": "Envoyer une réinitialisation du mot de passe",
         "inviteButtonLabel": "Inviter un membre"

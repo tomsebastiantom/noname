@@ -38,13 +38,14 @@ describe.skipIf(!databaseUrl)("lifecycle attempts against a real database", () =
       orgId: ORG,
       action: "auth.user.deactivated",
       targetUserId: TARGET,
+      targetRole: "editor",
       actorId: "admin-1",
       occurredAt,
       metadata,
     });
     expect(attempt.status).toBe("pending");
     expect(await store.findOpenForTarget(ORG, TARGET)).toMatchObject([
-      { id: attempt.id, status: "pending", occurredAt, metadata },
+      { id: attempt.id, status: "pending", occurredAt, metadata, targetRole: "editor" },
     ]);
 
     await store.markProviderApplied(attempt.id, metadata);
@@ -54,6 +55,7 @@ describe.skipIf(!databaseUrl)("lifecycle attempts against a real database", () =
         status: "provider_applied",
         idempotencyKey: attempt.idempotencyKey,
         metadata,
+        targetRole: "editor",
       },
     ]);
 

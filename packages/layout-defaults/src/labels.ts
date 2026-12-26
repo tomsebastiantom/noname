@@ -467,6 +467,8 @@ export const accountSecurityLabels = {
   backToStorefrontLabel: "← Back to storefront",
   enabledBadgeLabel: "Enabled",
   enabledDescription: "Your account is protected with an authenticator app.",
+  statusUnknownDescription:
+    "We couldn't check your two-factor status. Reload the page or try again.",
   checkingLabel: "Checking security settings…",
   mfaRequiredAlert:
     "Your store requires an authenticator app before you can use the admin dashboard.",

@@ -17,7 +17,7 @@ import { config } from "dotenv";
  *   ENV_FILE=… pnpm test:db <optional integration test paths>
  *
  * With no paths it runs every `*.integration.test.ts` under `packages/server/src` (Redis-backed files still gate
- * themselves on `REDIS_URL`). Lanes pass their scoped files explicitly.
+ * themselves on `REDIS_URL`). `pnpm verify:db` is the accepted CI job form; lanes pass their scoped files explicitly.
  */
 
 const envFile = process.env.ENV_FILE;

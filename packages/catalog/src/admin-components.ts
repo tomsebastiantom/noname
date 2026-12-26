@@ -975,6 +975,7 @@ export const adminComponentSchemas = {
       backToStorefrontLabel: z.string(),
       enabledBadgeLabel: z.string(),
       enabledDescription: z.string(),
+      statusUnknownDescription: z.string(),
       checkingLabel: z.string(),
       mfaRequiredAlert: z.string(),
       idleDescription: z.string(),

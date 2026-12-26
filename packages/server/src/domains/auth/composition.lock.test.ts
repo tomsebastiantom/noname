@@ -9,10 +9,12 @@ import { ADMIN_LOCK_NAMESPACE, createOrgLock } from "./composition";
  * function inside the same transaction, and failures propagating. `composition.lock.integration.test.ts` proves the
  * serialization itself against Postgres when `DATABASE_URL` is set.
  */
-function fakeDatabase() {
+function fakeDatabase(options: { acquired?: boolean[] } = {}) {
   const events: string[] = [];
+  const acquired = [...(options.acquired ?? [])];
   const execute = vi.fn(async (_statement: unknown) => {
     events.push("lock");
+    return [{ acquired: acquired.shift() ?? true }];
   });
   const transaction = vi.fn(async (work: (tx: { execute: typeof execute }) => Promise<unknown>) => {
     events.push("begin");
@@ -72,7 +74,7 @@ describe("createOrgLock", () => {
     await withOrgLock("org-1", async () => undefined);
 
     const statement = JSON.stringify(execute.mock.calls[0]?.[0]);
-    expect(statement).toContain("pg_advisory_xact_lock");
+    expect(statement).toContain("pg_try_advisory_xact_lock");
     expect(statement).toContain("hashtext");
     expect(statement).toContain(ADMIN_LOCK_NAMESPACE);
   });
@@ -111,6 +113,21 @@ describe("createOrgLock", () => {
     hold.open();
     await Promise.all([first, second]);
     expect(transaction).toHaveBeenCalledTimes(2);
+  });
+
+  it("polls for the advisory lock without running work until it is acquired", async () => {
+    const { db, transaction, execute, events } = fakeDatabase({ acquired: [false, false, true] });
+    const withOrgLock = createOrgLock(db);
+
+    const result = await withOrgLock("org-1", async () => {
+      events.push("work");
+      return "done";
+    });
+
+    expect(result).toBe("done");
+    expect(transaction).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(events.filter((event) => event === "work")).toHaveLength(1);
   });
 
   it("releases the per-org queue when an action fails and lets other orgs use their own slot", async () => {

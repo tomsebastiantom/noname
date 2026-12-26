@@ -159,6 +159,7 @@ describe("concurrent index runner retry safety", () => {
     expect(files).toEqual([
       "0017_platform_admin_registry_indexes.sql",
       "0023_comms_inbox_idempotency.sql",
+      "0028_lifecycle_attempts_audit_order.sql",
     ]);
     const statements = splitConcurrentStatements(
       fs.readFileSync(path.join(DRIZZLE, "concurrent", files[0]!), "utf8"),
@@ -188,6 +189,38 @@ describe("concurrent index runner retry safety", () => {
       'CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "comms_inbox_org_idempotency_idx"',
     );
     expect(splitConcurrentStatements(concurrent)).toHaveLength(1);
+  });
+
+  it("keeps 0028 hot-table index DDL out of the journaled migration", () => {
+    const journaled = fs.readFileSync(
+      path.join(DRIZZLE, "0028_lifecycle_attempts_audit_order.sql"),
+      "utf8",
+    );
+    expect(statements(journaled)).toHaveLength(1);
+    expect(statements(journaled)[0]).toMatch(/^CREATE TABLE "auth_lifecycle_attempts"/);
+    expect(statements(journaled)[0]).not.toMatch(/CREATE (?:UNIQUE )?INDEX/i);
+
+    const concurrent = fs.readFileSync(
+      path.join(DRIZZLE, "concurrent", "0028_lifecycle_attempts_audit_order.sql"),
+      "utf8",
+    );
+    const concurrentStatements = statements(concurrent);
+    expect(concurrentStatements).toHaveLength(8);
+    for (const statement of concurrentStatements) {
+      expect(statement).toMatch(/^CREATE (?:UNIQUE )?INDEX CONCURRENTLY IF NOT EXISTS/i);
+    }
+    for (const index of [
+      "auth_lifecycle_attempts_org_idempotency_idx",
+      "auth_lifecycle_attempts_open_target_idx",
+      "auth_lifecycle_attempts_org_target_idx",
+      "evidence_audit_org_occurred_id_idx",
+      "evidence_audit_org_subject_occurred_id_idx",
+      "evidence_audit_occurred_id_idx",
+      "evidence_audit_action_occurred_id_idx",
+      "evidence_audit_actor_occurred_id_idx",
+    ]) {
+      expect(concurrent).toContain(index);
+    }
   });
 
   it("fails loudly when the expected concurrent-index directory is missing", () => {

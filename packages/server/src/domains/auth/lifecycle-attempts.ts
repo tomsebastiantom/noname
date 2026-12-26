@@ -12,6 +12,7 @@ export interface LifecycleAttempt {
   orgId: string;
   action: string;
   targetUserId: string;
+  targetRole: string | null;
   actorId: string;
   idempotencyKey: string;
   status: LifecycleAttemptStatus;
@@ -29,6 +30,8 @@ export interface BeginLifecycleAttemptInput {
   orgId: string;
   action: string;
   targetUserId: string;
+  /** Target role at attempt start; null for a first grant or a self-service write. */
+  targetRole?: string | null;
   actorId: string;
   /** Captured inside the org lock, immediately before the provider write. */
   occurredAt: Date;

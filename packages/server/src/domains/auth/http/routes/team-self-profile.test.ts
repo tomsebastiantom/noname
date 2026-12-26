@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ServiceUnavailableError } from "../../../../kernel/errors/domain-error";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
+import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts";
 import { registerAuthTeamRoutes } from "./team";
 
 /**
@@ -28,9 +30,18 @@ function app(options: { audit?: boolean } = {}) {
   const identity = {
     listTeamUsers: vi.fn(async () => []),
     updateProfile: vi.fn(async () => undefined),
+    getSessionStatus: vi.fn(async () => ({
+      userId: "user-1",
+      requireMfaForAdmin: false,
+      mfaEnrolled: false,
+      email: "me@example.com",
+      displayName: "Ada Admin",
+      avatarVisibility: "team",
+    })),
   };
   const audit = vi.fn(async () => undefined);
   const withOrgLock = vi.fn(async (_orgId: string, work: () => Promise<unknown>) => work());
+  const attempts = createMemoryLifecycleAttemptStore();
 
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
@@ -42,13 +53,14 @@ function app(options: { audit?: boolean } = {}) {
   registerAuthTeamRoutes(routes, {
     identity,
     audit: options.audit === false ? undefined : audit,
+    lifecycleAttempts: attempts,
     withOrgLock,
     tenantSettings: {
       resolveStoreSlug: async (slug: string) => (slug === "org-1" ? "org-1" : null),
     },
   } as never);
 
-  return { routes, identity, audit, withOrgLock };
+  return { routes, identity, audit, withOrgLock, attempts };
 }
 
 async function patchProfile(
@@ -193,5 +205,32 @@ describe("PATCH /:orgId/me/profile — self only", () => {
 
     expect(response.status).toBe(404);
     expect(identity.updateProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe("PATCH /:orgId/me/profile — durable attempt audit", () => {
+  it("finalizes a provider-applied self-profile attempt on retry after an audit failure", async () => {
+    const { routes, identity, audit, attempts } = app();
+    audit.mockRejectedValueOnce(new ServiceUnavailableError("audit sink unavailable"));
+
+    const first = await patchProfile(routes, "/org-1/me/profile", {
+      displayName: "Ada Lovelace",
+    });
+    expect(first.response.status).toBe(503);
+    expect(identity.updateProfile).toHaveBeenCalledTimes(1);
+    expect(attempts.attempts[0]?.status).toBe("provider_applied");
+    expect(attempts.attempts[0]?.metadata).toBeTruthy();
+    expect(audit).toHaveBeenCalledTimes(1);
+
+    const retry = await patchProfile(routes, "/org-1/me/profile", {
+      displayName: "Ada Lovelace",
+    });
+    expect(retry.response.status).toBe(200);
+    expect(identity.updateProfile).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(2);
+    const firstAudit = audit.mock.calls[0]?.[0] as { idempotencyKey?: string };
+    const retryAudit = audit.mock.calls[1]?.[0] as { idempotencyKey?: string };
+    expect(retryAudit.idempotencyKey).toBe(firstAudit.idempotencyKey);
+    expect(attempts.attempts[0]?.status).toBe("finalized");
   });
 });
