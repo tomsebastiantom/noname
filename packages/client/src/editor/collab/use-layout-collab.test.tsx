@@ -9,10 +9,17 @@ const hoisted = vi.hoisted(() => ({
   mint: vi.fn(),
   getLayoutCollabRepo: vi.fn(),
   awaitCollabDocHandle: vi.fn(),
+  adapters: [] as Array<{
+    onConnectionChange:
+      | ((connected: boolean, close?: { code: number; reason: string }) => void)
+      | null;
+    onPresenceMessage: ((raw: string) => void) | null;
+  }>,
   adapter: null as {
     onConnectionChange:
       | ((connected: boolean, close?: { code: number; reason: string }) => void)
       | null;
+    onPresenceMessage: ((raw: string) => void) | null;
   } | null,
 }));
 
@@ -28,6 +35,7 @@ vi.mock("./layout-collab-ws-adapter", () => ({
     whenReady = async () => {};
     sendPresence = () => {};
     constructor() {
+      hoisted.adapters.push(this as never);
       hoisted.adapter = this as never;
     }
   },
@@ -62,6 +70,7 @@ beforeEach(() => {
   hoisted.mint.mockReset();
   hoisted.getLayoutCollabRepo.mockReset();
   hoisted.awaitCollabDocHandle.mockReset();
+  hoisted.adapters = [];
   hoisted.adapter = null;
   container = document.createElement("div");
   document.body.append(container);
@@ -187,5 +196,45 @@ describe("layout collab ticket failures", () => {
     });
     await flush();
     expect(hoisted.mint).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a stale adapter's 4000 after a reconnect replaced it", async () => {
+    hoisted.mint.mockResolvedValue({ ticket: "ticket", expiresIn: 60 });
+    const removeNetworkAdapter = vi.fn();
+    hoisted.getLayoutCollabRepo.mockReturnValue({
+      networkSubsystem: {
+        addNetworkAdapter: vi.fn(),
+        removeNetworkAdapter,
+      },
+    });
+    hoisted.awaitCollabDocHandle.mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await flush();
+    expect(hoisted.adapters).toHaveLength(1);
+    const stale = hoisted.adapters[0]?.onConnectionChange;
+    expect(stale).toBeTypeOf("function");
+
+    await act(async () => {
+      stale?.(false, { code: 1006, reason: "network" });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    await flush();
+
+    expect(hoisted.mint).toHaveBeenCalledTimes(2);
+    expect(hoisted.adapters).toHaveLength(2);
+    expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      stale?.(false, { code: 4000, reason: "replaced" });
+    });
+
+    expect(latest.unavailable).toBe(false);
+    expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
+    expect(hoisted.adapters[1]?.onConnectionChange).not.toBeNull();
   });
 });

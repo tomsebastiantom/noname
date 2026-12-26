@@ -122,11 +122,15 @@ export function useLayoutCollab({
       }, delayMs);
     };
 
-    const teardownSession = () => {
-      handleRef.current = null;
+    const teardownSession = (expectedAdapter?: LayoutCollabWsAdapter) => {
       const adapter = adapterRef.current;
+      if (expectedAdapter && adapter !== expectedAdapter) return;
+      handleRef.current = null;
       adapterRef.current = null;
       if (adapter) {
+        // A queued close/error from a removed adapter must not reach the UI or the repo.
+        adapter.onConnectionChange = null;
+        adapter.onPresenceMessage = null;
         // Detach from the shared repo. disconnect() emits peer-disconnected,
         // clearing the server peer mapping so the next adapter can claim it.
         getLayoutCollabRepo().networkSubsystem.removeNetworkAdapter(adapter);
@@ -161,14 +165,14 @@ export function useLayoutCollab({
         const adapter = new LayoutCollabWsAdapter(layoutCollabWsUrl(ticket));
         adapterRef.current = adapter;
         adapter.onConnectionChange = (isConnected, close) => {
-          if (cancelled) return;
+          if (cancelled || adapterRef.current !== adapter) return;
           setConnected(isConnected);
           if (!isConnected) {
             setSelfPeerId(null);
             if (close?.code === 1000) return;
             if (close?.code === 4000 || close?.code === 4403) {
               adapter.onConnectionChange = null;
-              teardownSession();
+              teardownSession(adapter);
               setUnavailable(true);
               setError(null);
               return;
@@ -177,6 +181,7 @@ export function useLayoutCollab({
           }
         };
         adapter.onPresenceMessage = (raw) => {
+          if (cancelled || adapterRef.current !== adapter) return;
           const agentTask = parseCollabAgentTaskServerMessage(raw);
           if (agentTask) {
             if (agentTask.phase === "started") {
