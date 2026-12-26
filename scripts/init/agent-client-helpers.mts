@@ -659,8 +659,11 @@ export interface AgentClientApi {
   listApplications(): Promise<readonly AgentApplicationSummary[]>;
   createApplication(body: AgentApplicationCreateBody): Promise<CreatedAgentApplication>;
   updateApplication(body: AgentApplicationUpdateBody): Promise<void>;
-  /** Raw `GetApplication` response; `agentApplicationConfigMismatches` reads it back. */
-  getApplication(applicationId: string): Promise<unknown>;
+  /**
+   * Raw `GetApplication` response; `agentApplicationConfigMismatches` reads it back. `null` means
+   * the IdP answered 404 (the id is absent/stale) and the bootstrap must re-resolve by name.
+   */
+  getApplication(applicationId: string): Promise<unknown | null>;
   reactivateApplication(input: { appId: string; projectId: string }): Promise<void>;
   generateClientSecret(input: { appId: string; projectId: string }): Promise<string>;
 }
@@ -697,130 +700,158 @@ export async function ensureAgentClient(
 ): Promise<AgentClientInitResult> {
   const projectId = input.projectId.trim();
   if (!projectId) throw new Error("ZITADEL_PROJECT_ID is empty — run pnpm init:zitadel first");
-
-  const applications = await input.api.listApplications();
-  const envClientId = readEnvValue(input.envContent, AGENT_CLIENT_ID_ENV);
-  const envClientSecret = readEnvValue(input.envContent, AGENT_CLIENT_SECRET_ENV);
-
-  const namedApplications = applications.filter(
-    (application) => application.name === AGENT_APP_NAME,
-  );
-  let named = namedApplications[0];
-  if (namedApplications.length > 1) {
-    const configuredId = envClientId?.trim() ?? "";
-    const matching = namedApplications.filter(
-      (application) => existingAgentApplication(application)?.clientId === configuredId,
-    );
-    if (!configuredId || matching.length !== 1) {
-      throw new Error(
-        `ZITADEL has ${namedApplications.length} applications named "${AGENT_APP_NAME}" and ${
-          configuredId ? matching.length : 0
-        } match ${AGENT_CLIENT_ID_ENV}; refusing to choose — delete/rename the extras or set ${AGENT_CLIENT_ID_ENV} to the intended client id`,
-      );
-    }
-    named = matching[0];
-  }
-  const existing = existingAgentApplication(named);
-  if (named && !existing) {
-    throw new Error(
-      `ZITADEL application "${AGENT_APP_NAME}" exists but has no OIDC client id — refusing to create a duplicate; inspect it in the console`,
-    );
-  }
-
-  const plan = planAgentClient({
-    existing,
-    envClientId,
-    envClientSecret,
-    rotate: input.rotate,
-  });
-
   const logs: string[] = [];
-  let clientId: string;
-  let clientSecret: string;
-  let appAction: AgentClientInitResult["appAction"];
-  let secretAction: AgentClientInitResult["secretAction"];
+  const missingApplicationIds = new Set<string>();
+  const maxAttempts = 3;
 
-  const verifyApplication = async (applicationId: string): Promise<void> => {
-    let readback = await input.api.getApplication(applicationId);
-    let state = readAgentApplicationState(readback);
-    if (state === "APPLICATION_STATE_INACTIVE") {
-      await input.api.reactivateApplication({ appId: applicationId, projectId });
-      readback = await input.api.getApplication(applicationId);
-      state = readAgentApplicationState(readback);
-      logs.push(`Reactivated OIDC app "${AGENT_APP_NAME}" (${applicationId}).`);
-    }
-    const mismatches = agentApplicationConfigMismatches(readback);
-    if (mismatches.length > 0) {
-      throw new Error(
-        `ZITADEL application "${AGENT_APP_NAME}" readback does not match the desired configuration: ${mismatches.join("; ")}`,
-      );
-    }
-    if (state !== "APPLICATION_STATE_ACTIVE") {
-      throw new Error(
-        `ZITADEL application "${AGENT_APP_NAME}" is not active (state ${state ?? "(missing)"}); reactivate it in the console or delete it before retrying`,
-      );
-    }
-  };
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const applications = (await input.api.listApplications()).filter(
+      (application) => !application.id || !missingApplicationIds.has(application.id),
+    );
+    const envClientId = readEnvValue(input.envContent, AGENT_CLIENT_ID_ENV);
+    const envClientSecret = readEnvValue(input.envContent, AGENT_CLIENT_SECRET_ENV);
 
-  if (plan.action === "create") {
-    const created = await input.api.createApplication(createAgentApplicationBody(projectId));
-    if (!created.appId || !created.clientId) {
-      throw new Error("CreateApplication succeeded but returned no application/client id");
+    const namedApplications = applications.filter(
+      (application) => application.name === AGENT_APP_NAME,
+    );
+    let named = namedApplications[0];
+    if (namedApplications.length > 1) {
+      const configuredId = envClientId?.trim() ?? "";
+      const matching = namedApplications.filter(
+        (application) => existingAgentApplication(application)?.clientId === configuredId,
+      );
+      if (!configuredId || matching.length !== 1) {
+        throw new Error(
+          `ZITADEL has ${namedApplications.length} applications named "${AGENT_APP_NAME}" and ${
+            configuredId ? matching.length : 0
+          } match ${AGENT_CLIENT_ID_ENV}; refusing to choose — delete/rename the extras or set ${AGENT_CLIENT_ID_ENV} to the intended client id`,
+        );
+      }
+      named = matching[0];
     }
-    clientId = created.clientId;
-    appAction = "created";
-    const returnedSecret = created.clientSecret;
-    if (returnedSecret) input.onClientSecret?.(returnedSecret);
-    await verifyApplication(created.appId);
-    if (returnedSecret) {
-      clientSecret = returnedSecret;
+    const existing = existingAgentApplication(named);
+    if (named && !existing) {
+      throw new Error(
+        `ZITADEL application "${AGENT_APP_NAME}" exists but has no OIDC client id — refusing to create a duplicate; inspect it in the console`,
+      );
+    }
+
+    const plan = planAgentClient({
+      existing,
+      envClientId,
+      envClientSecret,
+      rotate: input.rotate,
+    });
+
+    /**
+     * Read the application back. `null` is a 404: the id is stale/absent, so the outer loop
+     * excludes it and re-resolves `noname-agent` by name (create or reuse) instead of aborting.
+     */
+    const verifyApplication = async (applicationId: string): Promise<boolean> => {
+      let readback = await input.api.getApplication(applicationId);
+      if (readback === null) return false;
+      let state = readAgentApplicationState(readback);
+      if (state === "APPLICATION_STATE_INACTIVE") {
+        await input.api.reactivateApplication({ appId: applicationId, projectId });
+        readback = await input.api.getApplication(applicationId);
+        if (readback === null) return false;
+        state = readAgentApplicationState(readback);
+        logs.push(`Reactivated OIDC app "${AGENT_APP_NAME}" (${applicationId}).`);
+      }
+      const mismatches = agentApplicationConfigMismatches(readback);
+      if (mismatches.length > 0) {
+        throw new Error(
+          `ZITADEL application "${AGENT_APP_NAME}" readback does not match the desired configuration: ${mismatches.join("; ")}`,
+        );
+      }
+      if (state !== "APPLICATION_STATE_ACTIVE") {
+        throw new Error(
+          `ZITADEL application "${AGENT_APP_NAME}" is not active (state ${state ?? "(missing)"}); reactivate it in the console or delete it before retrying`,
+        );
+      }
+      return true;
+    };
+
+    let clientId: string;
+    let clientSecret: string;
+    let appAction: AgentClientInitResult["appAction"];
+    let secretAction: AgentClientInitResult["secretAction"];
+
+    if (plan.action === "create") {
+      const created = await input.api.createApplication(createAgentApplicationBody(projectId));
+      if (!created.appId || !created.clientId) {
+        throw new Error("CreateApplication succeeded but returned no application/client id");
+      }
+      clientId = created.clientId;
+      appAction = "created";
+      const returnedSecret = created.clientSecret;
+      if (returnedSecret) input.onClientSecret?.(returnedSecret);
+      if (!(await verifyApplication(created.appId))) {
+        logs.push(
+          `GetApplication answered 404 for created application ${created.appId} — treating it as missing and re-resolving "${AGENT_APP_NAME}" by name.`,
+        );
+        continue;
+      }
+      if (returnedSecret) {
+        clientSecret = returnedSecret;
+      } else {
+        clientSecret = await input.api.generateClientSecret({
+          appId: created.appId,
+          projectId,
+        });
+        input.onClientSecret?.(clientSecret);
+      }
+      secretAction = "created";
+      logs.push(`Created confidential OIDC app "${AGENT_APP_NAME}" (client ${clientId}).`);
+      if (created.nonCompliant) {
+        logs.push(
+          `Warning: ZITADEL reports this application configuration non-compliant: ${
+            created.complianceProblems.join("; ") || "no detail"
+          }`,
+        );
+      }
     } else {
-      clientSecret = await input.api.generateClientSecret({
-        appId: created.appId,
-        projectId,
-      });
-      input.onClientSecret?.(clientSecret);
+      if (!existing) throw new Error("reuse plan without an existing application");
+      await input.api.updateApplication(updateAgentApplicationBody(projectId, existing.appId));
+      if (!(await verifyApplication(existing.appId))) {
+        missingApplicationIds.add(existing.appId);
+        logs.push(
+          `GetApplication answered 404 for application ${existing.appId} — treating it as missing and re-resolving "${AGENT_APP_NAME}" by name.`,
+        );
+        continue;
+      }
+      clientId = existing.clientId;
+      appAction = "reused";
+      if (plan.secret === "keep" && envClientSecret?.trim()) {
+        clientSecret = envClientSecret.trim();
+        input.onClientSecret?.(clientSecret);
+        secretAction = "kept";
+        logs.push(
+          `Reused OIDC app "${AGENT_APP_NAME}" (client ${clientId}); kept the existing ${AGENT_CLIENT_SECRET_ENV} from .env.`,
+        );
+      } else {
+        clientSecret = await input.api.generateClientSecret({
+          appId: existing.appId,
+          projectId,
+        });
+        input.onClientSecret?.(clientSecret);
+        secretAction = "regenerated";
+        logs.push(
+          `Reused OIDC app "${AGENT_APP_NAME}" (client ${clientId}); generated a new client secret.`,
+        );
+      }
     }
-    secretAction = "created";
-    logs.push(`Created confidential OIDC app "${AGENT_APP_NAME}" (client ${clientId}).`);
-    if (created.nonCompliant) {
-      logs.push(
-        `Warning: ZITADEL reports this application configuration non-compliant: ${
-          created.complianceProblems.join("; ") || "no detail"
-        }`,
-      );
-    }
-  } else {
-    if (!existing) throw new Error("reuse plan without an existing application");
-    await input.api.updateApplication(updateAgentApplicationBody(projectId, existing.appId));
-    clientId = existing.clientId;
-    appAction = "reused";
-    await verifyApplication(existing.appId);
-    if (plan.secret === "keep" && envClientSecret?.trim()) {
-      clientSecret = envClientSecret.trim();
-      input.onClientSecret?.(clientSecret);
-      secretAction = "kept";
-      logs.push(
-        `Reused OIDC app "${AGENT_APP_NAME}" (client ${clientId}); kept the existing ${AGENT_CLIENT_SECRET_ENV} from .env.`,
-      );
-    } else {
-      clientSecret = await input.api.generateClientSecret({
-        appId: existing.appId,
-        projectId,
-      });
-      input.onClientSecret?.(clientSecret);
-      secretAction = "regenerated";
-      logs.push(
-        `Reused OIDC app "${AGENT_APP_NAME}" (client ${clientId}); generated a new client secret.`,
-      );
-    }
+
+    const envContent = upsertEnvContent(input.envContent, {
+      [AGENT_CLIENT_ID_ENV]: clientId,
+      [AGENT_CLIENT_SECRET_ENV]: clientSecret,
+    });
+    return { envContent, clientId, clientSecret, appAction, secretAction, logs };
   }
 
-  const envContent = upsertEnvContent(input.envContent, {
-    [AGENT_CLIENT_ID_ENV]: clientId,
-    [AGENT_CLIENT_SECRET_ENV]: clientSecret,
-  });
-  return { envContent, clientId, clientSecret, appAction, secretAction, logs };
+  throw new Error(
+    `Could not resolve ZITADEL application "${AGENT_APP_NAME}": GetApplication kept answering 404 after ${maxAttempts} attempts — check that ZITADEL_ADMIN_PAT can read the project's applications`,
+  );
 }
 
 export interface SecurityPolicyApi {

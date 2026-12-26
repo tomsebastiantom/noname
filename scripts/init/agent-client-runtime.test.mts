@@ -216,6 +216,21 @@ describe("ZITADEL HTTP adapter", () => {
     expect(requests[2]?.body).toEqual({ applicationId: "app-1", projectId: PROJECT_ID });
   });
 
+  it("maps GetApplication 404 (stale id) to null instead of a fatal error", async () => {
+    const { fetchImpl, requests } = fakeFetch((request) => {
+      if (request.url.endsWith("/GetApplication")) {
+        return {
+          status: 404,
+          body: { code: "QUERY-pCP8P", message: "Errors.App.NotExisting" },
+        };
+      }
+      throw new Error(`unexpected ${request.method} ${request.url}`);
+    });
+    const api = createZitadelAgentClientApi(runtimeOptions(fetchImpl));
+    await expect(api.getApplication("deleted-app-id")).resolves.toBeNull();
+    expect(requests[0]?.body).toEqual({ applicationId: "deleted-app-id" });
+  });
+
   it("reads and writes the v1 security policy with the Connect header", async () => {
     const { fetchImpl, requests } = fakeFetch((request) => {
       if (request.method === "GET") return { body: { policy: { enableImpersonation: false } } };
@@ -470,6 +485,71 @@ describe("runAgentClientBootstrap", () => {
     });
     expect(readFileSync(envFile, "utf8")).toBe(envContent);
     expect(requests.some((request) => request.method === "PUT")).toBe(false);
+  });
+
+  it("treats a stale existing app's GetApplication 404 as missing and creates by name", async () => {
+    const dir = tempDir();
+    const envFile = join(dir, ".env");
+    writeFileSync(
+      envFile,
+      `${AGENT_CLIENT_ID_ENV}=client-stale\n${AGENT_CLIENT_SECRET_ENV}=env-secret\n`,
+    );
+    let listCalls = 0;
+    const { fetchImpl, requests } = fakeFetch((request) => {
+      if (request.url.endsWith("/apps/_search")) {
+        listCalls += 1;
+        return {
+          body: {
+            result: [
+              {
+                id: "app-stale",
+                name: AGENT_APP_NAME,
+                oidcConfig: { clientId: "client-stale" },
+              },
+            ],
+          },
+        };
+      }
+      if (request.url.endsWith("/UpdateApplication")) return { body: {} };
+      if (request.url.endsWith("/GetApplication")) {
+        if ((request.body as { applicationId: string }).applicationId === "app-stale") {
+          return {
+            status: 404,
+            body: { code: "QUERY-pCP8P", message: "Errors.App.NotExisting" },
+          };
+        }
+        return { body: readback("app-1") };
+      }
+      if (request.url.endsWith("/CreateApplication")) {
+        return {
+          body: {
+            applicationId: "app-1",
+            oidcConfiguration: { clientId: "client-1", clientSecret: GENERATED_SECRET },
+          },
+        };
+      }
+      if (request.url.endsWith("/admin/v1/policies/security")) {
+        return { body: { policy: { enableImpersonation: true } } };
+      }
+      throw new Error(`unexpected ${request.method} ${request.url}`);
+    });
+    const result = await runAgentClientBootstrap({
+      ...runtimeOptions(fetchImpl),
+      envFile,
+      runGit: outsideRepo,
+      log: () => {},
+    });
+    expect(result).toEqual({
+      clientId: "client-1",
+      appAction: "created",
+      secretAction: "created",
+      policyStatus: "already-enabled",
+    });
+    expect(listCalls).toBe(2);
+    expect(requests.some((request) => request.url.endsWith("/CreateApplication"))).toBe(true);
+    expect(readFileSync(envFile, "utf8")).toBe(
+      `${AGENT_CLIENT_ID_ENV}=client-1\n${AGENT_CLIENT_SECRET_ENV}=${GENERATED_SECRET}\n`,
+    );
   });
 
   it("redacts the PAT and env secret when UpdateApplication fails before a new secret exists", async () => {

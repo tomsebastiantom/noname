@@ -54,6 +54,8 @@ export interface ZitadelRuntimeOptions {
 interface ApiRequestOptions {
   /** ZITADEL answers "No changes" for an idempotent UpdateApplication; that is success. */
   allowNoChanges?: boolean;
+  /** A 404 means the application is absent (a stale id), not a fatal IdP error. */
+  allowNotFound?: boolean;
 }
 
 function normalizedIssuer(issuer: string): string {
@@ -91,6 +93,9 @@ async function request<T>(
     } catch {
       parsed = { message: text };
     }
+  }
+  if (response.status === 404 && requestOptions.allowNotFound === true) {
+    return null as T;
   }
   if (!response.ok && !(requestOptions.allowNoChanges === true && isNoChangesError(parsed))) {
     const error = parsed as { code?: string; message?: string };
@@ -170,11 +175,12 @@ export function createZitadelAgentClientApi(options: ZitadelRuntimeOptions): Age
     },
 
     getApplication: (applicationId: string) =>
-      request<unknown>(
+      request<unknown | null>(
         options,
         "POST",
         "/zitadel.application.v2.ApplicationService/GetApplication",
         { applicationId },
+        { allowNotFound: true },
       ),
 
     async reactivateApplication(input: { appId: string; projectId: string }): Promise<void> {
