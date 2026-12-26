@@ -29,6 +29,7 @@ const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
 vi.mock("../../../kernel/auth/http/guards", () => ({
   requireAuthenticatedUser: requireAuthMock,
   requireActorPermission: requireActorPermissionMock,
+  requireAuthenticatedActor: requireActorPermissionMock,
 }));
 
 const NOW = new Date("2026-12-05T10:00:00.000Z");

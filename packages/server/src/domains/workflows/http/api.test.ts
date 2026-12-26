@@ -43,6 +43,7 @@ const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
 vi.mock("../../../kernel/auth/http/guards", () => ({
   requireAuthenticatedUser: requireAuthMock,
   requireActorPermission: requireActorPermissionMock,
+  requireAuthenticatedActor: requireActorPermissionMock,
 }));
 
 function app(service?: WorkflowService) {
@@ -215,7 +216,7 @@ describe("workflow definitions and runs (P1)", () => {
       type: "human",
       userId: "admin-1",
       userToken: "t",
-      permissions: [],
+      permissions: ["runtime:define", "runtime:read", "workflows:draft"],
       verticalPermissions: [],
     });
   });

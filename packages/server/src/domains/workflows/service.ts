@@ -982,9 +982,10 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
   /**
    * The service's own capability gate (RFC-WORKFLOW-005 §D5).
    *
-   * The HTTP edge checks `runtime:define` **and** the actor kind, but the edge is not the only caller: a seed, the
-   * RFC-006 translator or an agent tool holds the service, not the route. Enforcing the transition's declared actors here
-   * is what makes "human only" a rule the domain states rather than a property of one transport.
+   * The HTTP edge checks the capability (`workflows:draft` for drafts; `runtime:define` **and** a human kind for
+   * publish/retire/start), but the edge is not the only caller: a seed, the RFC-006 translator or an agent tool holds
+   * the service, not the route. Enforcing the transition's declared actors here is what makes "an agent may author but
+   * not publish" a rule the domain states rather than a property of one transport.
    */
   function transitionRefusal(
     transition: WorkflowTransition,

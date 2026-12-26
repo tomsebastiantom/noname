@@ -8,9 +8,11 @@ import {
   workflowDisplayNameSchema,
 } from "@noname/contracts/workflows";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAdminSession } from "../../../auth/admin-access";
 import type { WorkflowNotice } from "../../../core/actions/workflows";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
+import { workflowAuthoringGate } from "../../../core/workflows/authoring";
 import { draftOf, liveOf, newestVersion, workflowStatus } from "../../../core/workflows/grouping";
 import {
   type AudienceOption,
@@ -44,6 +46,8 @@ export function WorkflowEditorAdmin({
   const executeRef = useRef(execute);
   executeRef.current = execute;
   const { set, get } = useStateStore();
+  const { session: adminSession } = useAdminSession();
+  const authoring = workflowAuthoringGate(adminSession?.permissions ?? []);
 
   const workflow = useStateValue<WorkflowDto | null>(ADMIN_STATE.workflows.current) ?? null;
   const workflows = useStateValue<WorkflowDto[] | null>(ADMIN_STATE.workflows.workflows) ?? null;
@@ -161,7 +165,9 @@ export function WorkflowEditorAdmin({
     setRevision((current) => current + 1);
   };
 
-  const readOnly = workflow !== null && workflow.source !== null;
+  const generatedReadOnly = workflow !== null && workflow.source !== null;
+  // Fail closed while the session is unresolved: a draft-only session must never see the publish/start affordances.
+  const readOnly = generatedReadOnly || !authoring.canDraft;
 
   const save = async (publish: boolean) => {
     if (!draft || !workflow) return;
@@ -306,7 +312,7 @@ export function WorkflowEditorAdmin({
         <span className="ml-auto flex flex-wrap items-center gap-2">
           {workflow && readOnly === false ? (
             <>
-              {aiOpen ? null : (
+              {authoring.canPublish && !aiOpen ? (
                 <button
                   type="button"
                   className="rounded border border-border px-3 py-1 text-sm"
@@ -314,7 +320,7 @@ export function WorkflowEditorAdmin({
                 >
                   {labels.aiButtonLabel}
                 </button>
-              )}
+              ) : null}
               <button
                 type="button"
                 className="rounded border border-border px-3 py-1 text-sm"
@@ -323,20 +329,22 @@ export function WorkflowEditorAdmin({
               >
                 {saving ? labels.savingDraftLabel : labels.saveDraftButtonLabel}
               </button>
-              <button
-                type="button"
-                className="rounded border border-border px-3 py-1 text-sm"
-                disabled={saving || verdict === null || !verdict.valid}
-                onClick={() => void save(true)}
-              >
-                {saving ? labels.publishingWorkflowLabel : labels.publishButtonLabel}
-              </button>
+              {authoring.canPublish ? (
+                <button
+                  type="button"
+                  className="rounded border border-border px-3 py-1 text-sm"
+                  disabled={saving || verdict === null || !verdict.valid}
+                  onClick={() => void save(true)}
+                >
+                  {saving ? labels.publishingWorkflowLabel : labels.publishButtonLabel}
+                </button>
+              ) : null}
             </>
           ) : null}
         </span>
       </header>
 
-      {readOnly ? (
+      {generatedReadOnly ? (
         <p className="rounded border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
           {labels.workflowReadOnlyGeneratedLabel}
         </p>
@@ -422,13 +430,13 @@ export function WorkflowEditorAdmin({
               onValidateNow={() => setRevision((current) => current + 1)}
               onSave={(publish) => void save(publish)}
               readOnly={readOnly}
-              readOnlyNotice={readOnly ? labels.workflowReadOnlyGeneratedLabel : null}
+              readOnlyNotice={generatedReadOnly ? labels.workflowReadOnlyGeneratedLabel : null}
             />
           ) : (
             <p className="text-sm text-muted-foreground">{labels.loadingWorkflowLabel}</p>
           )}
 
-          {!readOnly && workflow && live ? (
+          {!readOnly && workflow && live && authoring.canReadRuns && authoring.canPublish ? (
             <details className="rounded border border-border p-2 text-xs">
               <summary className="cursor-pointer font-medium">{labels.runHistoryTitle}</summary>
               <div className="mt-2 flex flex-wrap items-end gap-2">
@@ -472,7 +480,7 @@ export function WorkflowEditorAdmin({
             </details>
           ) : null}
 
-          {!readOnly && aiOpen ? (
+          {!readOnly && aiOpen && authoring.canPublish ? (
             <WorkflowAiPanel
               labels={labels}
               proposal={aiProposal}
@@ -499,7 +507,7 @@ export function WorkflowEditorAdmin({
             />
           ) : null}
 
-          {workflow ? (
+          {workflow && authoring.canDraft ? (
             <div className="flex flex-wrap items-end gap-2 text-xs">
               <label className="text-xs">
                 <span className="block text-muted-foreground">
@@ -556,6 +564,8 @@ function NewWorkflowPage({ labels }: { labels: WorkflowsAdminLabels }) {
   const executeRef = useRef(execute);
   executeRef.current = execute;
   const { set, get } = useStateStore();
+  const { session: adminSession } = useAdminSession();
+  const authoring = workflowAuthoringGate(adminSession?.permissions ?? []);
   const aiProposal =
     useStateValue<GeneratedWorkflowDto | null>(ADMIN_STATE.workflows.aiProposal) ?? null;
   const aiError = useStateValue<string | null>(ADMIN_STATE.workflows.aiError) ?? null;
@@ -618,7 +628,7 @@ function NewWorkflowPage({ labels }: { labels: WorkflowsAdminLabels }) {
         <button
           type="button"
           className="rounded border border-border p-3 text-left text-sm"
-          disabled={creating}
+          disabled={creating || !authoring.canDraft}
           onClick={() => {
             void create({ ...emptyDocument(), name: name.trim() });
           }}
@@ -639,7 +649,7 @@ function NewWorkflowPage({ labels }: { labels: WorkflowsAdminLabels }) {
               <button
                 type="button"
                 className="mt-2 rounded border border-border px-2 py-1 text-xs"
-                disabled={creating}
+                disabled={creating || !authoring.canDraft}
                 onClick={() => setTemplateId(template.id)}
               >
                 {labels.templateUseLabel}
@@ -652,7 +662,7 @@ function NewWorkflowPage({ labels }: { labels: WorkflowsAdminLabels }) {
             <button
               type="button"
               className="rounded border border-border px-2 py-1"
-              disabled={creating}
+              disabled={creating || !authoring.canDraft}
               onClick={() => {
                 const template = templates.find((entry) => entry.id === templateId);
                 if (template) {
@@ -666,67 +676,69 @@ function NewWorkflowPage({ labels }: { labels: WorkflowsAdminLabels }) {
         ) : null}
       </section>
 
-      <section className="rounded border border-border p-3">
-        <h2 className="text-sm font-semibold">{labels.aiStartCardTitle}</h2>
-        <p className="text-xs text-muted-foreground">{labels.aiStartCardHint}</p>
-        <label className="mt-2 block text-xs">
-          <span className="block text-muted-foreground">{labels.aiPromptLabel}</span>
-          <textarea
-            className="mt-1 h-20 w-full rounded border border-border px-2 py-1 text-sm"
-            value={aiPrompt}
-            placeholder={labels.aiPromptPlaceholder}
-            onChange={(event) => setAiPrompt(event.target.value)}
-          />
-        </label>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="rounded border border-border px-3 py-1 text-sm"
-            disabled={
-              aiLoading || !aiPrompt.trim() || !workflowDisplayNameSchema.safeParse(name).success
-            }
-            onClick={() => {
-              void executeRef.current({
-                action: "generateWorkflowProposal",
-                params: { prompt: aiPrompt.trim() },
-              });
-            }}
-          >
-            {aiLoading ? labels.aiRegeneratingLabel : labels.aiGenerateLabel}
-          </button>
-          {aiError ? (
-            <p className="text-xs text-destructive">
-              {fillWorkflowLabel(labels.aiErrorTemplate, { error: aiError })}
-            </p>
-          ) : null}
-        </div>
-        {aiProposal ? (
-          <div className="mt-2 rounded border border-border p-2 text-xs">
-            <p className="text-muted-foreground">
-              {fillWorkflowLabel(labels.aiProposalSummaryTemplate, {
-                steps: aiProposal.summary.steps,
-                event: aiProposal.summary.event,
-              })}
-            </p>
-            {aiProposal.mode === "mock" ? (
-              <p className="mt-1 text-amber-600">{labels.aiSampleLabel}</p>
+      {authoring.canPublish ? (
+        <section className="rounded border border-border p-3">
+          <h2 className="text-sm font-semibold">{labels.aiStartCardTitle}</h2>
+          <p className="text-xs text-muted-foreground">{labels.aiStartCardHint}</p>
+          <label className="mt-2 block text-xs">
+            <span className="block text-muted-foreground">{labels.aiPromptLabel}</span>
+            <textarea
+              className="mt-1 h-20 w-full rounded border border-border px-2 py-1 text-sm"
+              value={aiPrompt}
+              placeholder={labels.aiPromptPlaceholder}
+              onChange={(event) => setAiPrompt(event.target.value)}
+            />
+          </label>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="rounded border border-border px-3 py-1 text-sm"
+              disabled={
+                aiLoading || !aiPrompt.trim() || !workflowDisplayNameSchema.safeParse(name).success
+              }
+              onClick={() => {
+                void executeRef.current({
+                  action: "generateWorkflowProposal",
+                  params: { prompt: aiPrompt.trim() },
+                });
+              }}
+            >
+              {aiLoading ? labels.aiRegeneratingLabel : labels.aiGenerateLabel}
+            </button>
+            {aiError ? (
+              <p className="text-xs text-destructive">
+                {fillWorkflowLabel(labels.aiErrorTemplate, { error: aiError })}
+              </p>
             ) : null}
-            <div className="mt-2">
-              <button
-                type="button"
-                className="rounded border border-border px-3 py-1 text-sm"
-                disabled={creating || aiProposal.mode === "mock"}
-                onClick={() => {
-                  set(ADMIN_STATE.workflows.aiProposal, null);
-                  void create({ ...aiProposal.proposal.document, name: name.trim() });
-                }}
-              >
-                {labels.createWorkflowLabel}
-              </button>
-            </div>
           </div>
-        ) : null}
-      </section>
+          {aiProposal ? (
+            <div className="mt-2 rounded border border-border p-2 text-xs">
+              <p className="text-muted-foreground">
+                {fillWorkflowLabel(labels.aiProposalSummaryTemplate, {
+                  steps: aiProposal.summary.steps,
+                  event: aiProposal.summary.event,
+                })}
+              </p>
+              {aiProposal.mode === "mock" ? (
+                <p className="mt-1 text-amber-600">{labels.aiSampleLabel}</p>
+              ) : null}
+              <div className="mt-2">
+                <button
+                  type="button"
+                  className="rounded border border-border px-3 py-1 text-sm"
+                  disabled={creating || !authoring.canDraft || aiProposal.mode === "mock"}
+                  onClick={() => {
+                    set(ADMIN_STATE.workflows.aiProposal, null);
+                    void create({ ...aiProposal.proposal.document, name: name.trim() });
+                  }}
+                >
+                  {labels.createWorkflowLabel}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
     </section>

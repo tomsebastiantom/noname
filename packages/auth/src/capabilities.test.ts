@@ -90,6 +90,26 @@ describe("capability tables", () => {
     expect(matchesPermissionRule(ADMIN_ROUTE_PERMISSIONS.forms, customer)).toBe(false);
   });
 
+  it("opens the workflow surface to a workflow drafter, while publish stays a separate capability", () => {
+    // D-019: an editor/publisher role holds workflows:draft and may author through the UI, but its session has no
+    // runtime:define — the component/route gate must not imply the publish right, and the customer gets neither.
+    const editor = new Set<string>(expandPermissions(["editor"]));
+    const customer = new Set<string>(expandPermissions(["customer"]));
+    expect(editor.has(PERMISSIONS.WORKFLOWS_DRAFT)).toBe(true);
+    expect(editor.has(PERMISSIONS.RUNTIME_DEFINE)).toBe(false);
+    for (const rule of [
+      ADMIN_ROUTE_PERMISSIONS.workflows,
+      COMPONENT_PERMISSIONS.WorkflowsAdmin,
+      COMPONENT_PERMISSIONS.WorkflowEditorAdmin,
+    ]) {
+      expect(matchesPermissionRule(rule, editor)).toBe(true);
+      expect(matchesPermissionRule(rule, customer)).toBe(false);
+    }
+    const admin = new Set<string>(expandPermissions(["admin"]));
+    expect(admin.has(PERMISSIONS.WORKFLOWS_DRAFT)).toBe(true);
+    expect(admin.has(PERMISSIONS.RUNTIME_DEFINE)).toBe(true);
+  });
+
   it("classifies the account-security link as explicit self-service, not unlisted", () => {
     // `{}` is a deliberate public rule; an unlisted id is indistinguishable from a forgotten one (decision 17).
     expect(Object.hasOwn(ADMIN_ROUTE_PERMISSIONS, "account_security")).toBe(true);

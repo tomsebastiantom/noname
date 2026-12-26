@@ -19,15 +19,25 @@ import type { WorkflowActorKind } from "./lifecycle";
  */
 
 export type WorkflowDocumentAuditAction =
+  | "workflow.definition.drafted"
+  | "workflow.definition.draft_saved"
   | "workflow.definition.published"
   | "workflow.definition.retired";
 
 export type WorkflowDocumentAuditEvent = {
   orgId: string;
   action: WorkflowDocumentAuditAction;
-  /** The actor the service's gate admitted (a human identity; the gate refuses agents, RFC-005 §D5). */
+  /**
+   * The actor the service's gate admitted. A draft can be authored by a human or an agent (RFC-005 §D7); publish and
+   * retire are human-only, so their rows always carry `human`.
+   */
   actorId: string;
   actorKind: WorkflowActorKind;
+  /**
+   * The person an agent acted for, from the verified `onBehalfOf` claim. Present only for agent actors; publish/retire
+   * never carry it because those transitions refuse agents.
+   */
+  onBehalfOf?: string;
   /** The version's stable id: the subject of the event. */
   definitionId: string;
   /** The workflow item id: the identity every reference uses. */
@@ -116,6 +126,7 @@ export function createEvidenceWorkflowDocumentAudit(
         workflow: event.workflow,
         version: event.version,
         actorKind: event.actorKind,
+        ...(event.onBehalfOf ? { onBehalfOf: event.onBehalfOf } : {}),
         // `null` and absent mean different things (not measured vs not applicable), so the key is written whenever the
         // service answered the question at all.
         ...(event.stateMachineInstances !== undefined

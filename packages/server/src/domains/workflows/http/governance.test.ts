@@ -34,14 +34,16 @@ import {
  * (`AGENT_ALLOWED_PERMISSIONS` has no runtime key), so a test proving it against a mock would be asserting a path the
  * production authorization stack cannot reach. The test below proves the opposite, and that is the honest claim.
  */
-const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
+const { requireAuthMock, requireActorPermissionMock, requireActorMock } = vi.hoisted(() => ({
   requireAuthMock: vi.fn(),
   requireActorPermissionMock: vi.fn(),
+  requireActorMock: vi.fn(),
 }));
 
 vi.mock("../../../kernel/auth/http/guards", () => ({
   requireAuthenticatedUser: requireAuthMock,
   requireActorPermission: requireActorPermissionMock,
+  requireAuthenticatedActor: requireActorMock,
 }));
 
 function app(
@@ -106,8 +108,16 @@ function service(): WorkflowService {
   } as unknown as WorkflowService;
 }
 
+type TestActor = Record<string, unknown>;
+
+/** Every guard in this file receives the same actor: the permission-enforcing path is covered by the real guard tests. */
+function setActor(value: TestActor) {
+  requireActorPermissionMock.mockResolvedValue(value);
+  requireActorMock.mockResolvedValue(value);
+}
+
 function actor(type: "human" | "agent" = "human") {
-  requireActorPermissionMock.mockResolvedValue(
+  setActor(
     type === "human"
       ? {
           type: "human",
@@ -119,11 +129,23 @@ function actor(type: "human" | "agent" = "human") {
       : {
           type: "agent",
           agentSlug: "review-agent",
+          onBehalfOf: "user-1",
           orgId: "org-1",
-          permissions: ["runtime:define"],
+          permissions: ["workflows:draft"],
           verticalPermissions: [],
         },
   );
+}
+
+function agentActor(permissions: string[], onBehalfOf = "user-1") {
+  setActor({
+    type: "agent",
+    agentSlug: "review-agent",
+    onBehalfOf,
+    orgId: "org-1",
+    permissions,
+    verticalPermissions: [],
+  });
 }
 
 describe("the governance routes", () => {
@@ -131,6 +153,7 @@ describe("the governance routes", () => {
     requireAuthMock.mockReset();
     requireAuthMock.mockResolvedValue({ userId: "admin-1", userToken: "t", payload: {} });
     requireActorPermissionMock.mockReset();
+    requireActorMock.mockReset();
     actor("human");
   });
 
@@ -204,10 +227,10 @@ describe("the governance routes", () => {
     expect(response.status).toBe(200);
   });
 
-  it("refuses an agent identity on the authoring routes even when it holds the capability", async () => {
-    // The guard is mocked to hand the agent `runtime:define`; the route's human requirement is what refuses it. That is
-    // defense in depth over the real grant table (which could not produce this) and over the service's `mayPerform`.
-    actor("agent");
+  it("admits an agent holding workflows:draft to create and save drafts", async () => {
+    // D-019: the drafter routes ask the guard for the draft-only key and admit the agent kind. The actor's onBehalfOf is
+    // the verified person the agent acts for; it is attribution, not an authority.
+    agentActor(["workflows:draft"]);
     const instance = service();
 
     const authored = await app(instance).request("/api/workflows", {
@@ -215,20 +238,121 @@ describe("the governance routes", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ document: validDocument }),
     });
-    expect(authored.status).toBe(403);
-    expect(instance.createWorkflow).not.toHaveBeenCalled();
+    expect(authored.status).toBe(200);
+    expect(requireActorPermissionMock).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "workflows:draft",
+    );
+    expect(instance.createWorkflow).toHaveBeenCalledWith(
+      "org-1",
+      { kind: "agent", id: "review-agent", onBehalfOf: "user-1" },
+      validDocument,
+    );
+
+    const saved = await app(instance).request("/api/workflows/wf-1/draft", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ document: validDocument }),
+    });
+    expect(saved.status).toBe(200);
+    expect(requireActorPermissionMock).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "workflows:draft",
+    );
+    expect(instance.saveDraft).toHaveBeenCalledWith(
+      "org-1",
+      { kind: "agent", id: "review-agent", onBehalfOf: "user-1" },
+      "wf-1",
+      validDocument,
+    );
+  });
+
+  it("refuses an agent identity publish, retire and start", async () => {
+    // The writer routes keep `runtime:define` + a human. The guard is mocked to hand the agent the actor (even with
+    // runtime:define); the route's human requirement and the service's `mayPerform` are the defense in depth.
+    agentActor(["workflows:draft", "runtime:define"]);
+    const instance = service();
 
     const publish = await app(instance).request("/api/workflows/wf-1/publish", {
       method: "POST",
     });
     expect(publish.status).toBe(403);
     expect(instance.publishWorkflow).not.toHaveBeenCalled();
+    expect(requireActorPermissionMock).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "runtime:define",
+    );
 
     const retire = await app(instance).request("/api/workflows/wf-1/versions/def-1/retire", {
       method: "POST",
     });
     expect(retire.status).toBe(403);
     expect(instance.retire).not.toHaveBeenCalled();
+
+    const start = await app(instance).request("/api/workflows/runs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ workflowId: "wf-1" }),
+    });
+    expect(start.status).toBe(403);
+    expect(instance.startRun).not.toHaveBeenCalled();
+  });
+
+  it("records agent-authored drafts with the agent and the person it acted for", async () => {
+    const recorded: WorkflowDocumentAuditEvent[] = [];
+    agentActor(["workflows:draft"], "user-1");
+    const instance = service();
+    const client = app(instance, (event) => {
+      recorded.push(event);
+    });
+
+    expect(
+      (
+        await client.request("/api/workflows", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ document: validDocument }),
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await client.request("/api/workflows/wf-1/draft", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ document: validDocument }),
+        })
+      ).status,
+    ).toBe(200);
+
+    expect(recorded).toHaveLength(2);
+    expect(recorded[0]).toMatchObject({
+      orgId: "org-1",
+      action: "workflow.definition.drafted",
+      actorId: "review-agent",
+      actorKind: "agent",
+      onBehalfOf: "user-1",
+      workflowId: "wf-1",
+      definitionId: "def-1",
+      workflow: "order-thanks",
+      version: 1,
+    });
+    expect(recorded[1]).toMatchObject({
+      action: "workflow.definition.draft_saved",
+      actorKind: "agent",
+      onBehalfOf: "user-1",
+    });
+  });
+
+  it("lets a workflow drafter read the definition list and one workflow", async () => {
+    // The editor has to load what it drafts; the definition read accepts `workflows:draft` without `runtime:read`, and
+    // it never uses the run/token read capability.
+    agentActor(["workflows:draft"]);
+    const instance = service();
+    expect((await app(instance).request("/api/workflows")).status).toBe(200);
+    expect((await app(instance).request("/api/workflows/wf-1")).status).toBe(200);
+    expect(requireActorMock).toHaveBeenCalled();
+    expect(requireActorPermissionMock).not.toHaveBeenCalled();
   });
 
   it("refuses a caller without the capability, without calling the service", async () => {

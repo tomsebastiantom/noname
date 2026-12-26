@@ -165,9 +165,15 @@ export const COMPONENT_PERMISSIONS: Record<string, PermissionRule> = {
   FormsAdmin: { all: [PERMISSIONS.CONTENT_DRAFT_WRITE] },
   SiteDomainForm: { all: [PERMISSIONS.TENANT_MANAGE] },
   SiteLocalesForm: { all: [PERMISSIONS.TENANT_MANAGE] },
-  WorkflowsAdmin: { any: [PERMISSIONS.RUNTIME_DEFINE, PERMISSIONS.RUNTIME_READ] },
+  // A workflow drafter may open the list and editor to author drafts; `runtime:define` remains the publish/start
+  // capability (the editor hides those controls unless the session holds it — D-019).
+  WorkflowsAdmin: {
+    any: [PERMISSIONS.WORKFLOWS_DRAFT, PERMISSIONS.RUNTIME_DEFINE, PERMISSIONS.RUNTIME_READ],
+  },
   // The editor is the same surface as the list — its capability is the workflow panel's, not a second rule.
-  WorkflowEditorAdmin: { any: [PERMISSIONS.RUNTIME_DEFINE, PERMISSIONS.RUNTIME_READ] },
+  WorkflowEditorAdmin: {
+    any: [PERMISSIONS.WORKFLOWS_DRAFT, PERMISSIONS.RUNTIME_DEFINE, PERMISSIONS.RUNTIME_READ],
+  },
 
   // platform console
   PlatformTenantsAdmin: READ_PLATFORM,
@@ -206,7 +212,9 @@ export const ADMIN_ROUTE_PERMISSIONS: Record<string, PermissionRule> = {
   audiences: { all: [PERMISSIONS.TENANT_MANAGE] },
   domain: { all: [PERMISSIONS.TENANT_MANAGE] },
   languages: { all: [PERMISSIONS.TENANT_MANAGE] },
-  workflows: { all: [PERMISSIONS.RUNTIME_READ, PERMISSIONS.TENANT_MANAGE] },
+  // Drafters author; `runtime:define` keeps the pre-existing admin access (an admin holds it and `workflows:draft`)
+  // without exposing the surface to a read-only runtime viewer.
+  workflows: { any: [PERMISSIONS.WORKFLOWS_DRAFT, PERMISSIONS.RUNTIME_DEFINE] },
   analytics: { all: [PERMISSIONS.ANALYTICS_VIEW] },
   flags: { all: [PERMISSIONS.FLAGS_WRITE] },
   replay: { all: [PERMISSIONS.SESSION_REPLAY] },

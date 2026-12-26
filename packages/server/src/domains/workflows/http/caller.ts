@@ -1,11 +1,16 @@
-import type { PermissionName } from "@noname/auth";
+import { actorHasPermission, type PermissionName } from "@noname/auth";
 import { WORKFLOW_TOKEN_ERROR_CODES, type WorkflowTokenScope } from "@noname/contracts/workflows";
 import type { Context } from "hono";
 import { error } from "../../../kernel/http/respond";
 import { getOrgId } from "../../../platform/org";
-import { bearerToken, requireActorPermission } from "../../auth/http/middleware";
+import {
+  bearerToken,
+  requireActorPermission,
+  requireAuthenticatedActor,
+} from "../../auth/http/middleware";
 import {
   WORKFLOW_DEFINE_CAPABILITY,
+  WORKFLOW_DRAFT_CAPABILITY,
   WORKFLOW_READ_CAPABILITY,
   type WorkflowActor,
 } from "../lifecycle";
@@ -19,10 +24,10 @@ import { WORKFLOW_TOKEN_STORE_UNAVAILABLE, type WorkflowTokenService } from "../
  * so the difference between a browser and an aggregate cannot be a second surface that drifts from the first. It is
  * one function choosing how the caller proved who it is:
  *
- * - **session (JWT)** — `runtime:read` to read; `runtime:define` + a human identity to write (author, publish, retire,
- *   start, resume, cancel). The capability names come from the domain's lifecycle table (`lifecycle.ts`) rather than
- *   from this file, so "who may publish" has one declaration — and the service enforces the same table again, because an
- *   in-process caller never crosses this edge;
+ * - **session (JWT)** — `runtime:read` to read runs; `workflows:draft` to author (create / save a draft; humans and
+ *   agents); `runtime:define` + a human identity to publish, retire, start, resume or cancel. The capability names come
+ *   from the domain's lifecycle table (`lifecycle.ts`) rather than from this file, so "who may publish" has one
+ *   declaration — and the service enforces the same table again, because an in-process caller never crosses this edge;
  * - **workflow token** (`nnwf_…`) — `token.ts` + `token-service.ts` decide; the credential carries its tenant, its
  *   one workflow and its verbs, so the route gets an org and a workflow to compare against instead of a permission.
  *
@@ -64,14 +69,15 @@ export type WorkflowCaller =
  * What a **session** caller must hold, and whether it must be a person:
  *
  * - `reader` — `runtime:read`, any actor type (a service reads the tenant's runs today);
- * - `writer` — `runtime:define` + a human: author, publish, retire, start, resume, cancel. An agent holding the same
- *   permission is not an accountable actor for a transition that changes what every new run executes.
- *
- * There is no `drafter` mode. RFC-WORKFLOW-005 §D7 records why: a draft-only widening ("an agent may propose, a human
- * publishes") needs an agent-holdable capability, and `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts:50`) has
- * none — so the widening would be unreachable, and a mode no real authorization path can reach is a lie in the type.
+ * - `definition-reader` — a workflow **drafter** (`workflows:draft`) or a runtime reader (`runtime:read`) may read the
+ *   workflow list and definitions. A drafter needs this to open the editor; it does not grant run or token reads;
+ * - `drafter` — `workflows:draft`, human or agent: create a workflow and save its working draft. A draft runs nothing
+ *   and edits nothing published, so an agent is accountable for its own proposal here (RFC-WORKFLOW-005 §D7, D-019);
+ * - `writer` — `runtime:define` + a human: publish, retire, start, resume, cancel, deliver events and manage tokens.
+ *   An agent holding `runtime:define` is refused here (it never can in production; see `actors.ts`), and the service
+ *   repeats the publishing/retiring/starting rule through `mayPerform`.
  */
-export type WorkflowSessionMode = "reader" | "writer";
+export type WorkflowSessionMode = "reader" | "definition-reader" | "drafter" | "writer";
 
 export interface WorkflowCallerOptions {
   /** What a **session** caller must hold — see {@link WorkflowSessionMode}. */
@@ -105,15 +111,31 @@ export async function resolveWorkflowCaller(
     return resolveTokenCaller(c, credential, options.scope, options.tokens);
   }
 
-  const required =
-    options.session === "reader" ? WORKFLOW_READ_CAPABILITY : WORKFLOW_DEFINE_CAPABILITY;
-  const auth = await requireActorPermission(c, required);
+  // The definition list/read is the one route a drafter may read without `runtime:read`: the editor has to load the
+  // workflow it is drafting. The guard is asked once, then the single shared vocabulary decides.
+  const auth =
+    options.session === "definition-reader"
+      ? await requireAuthenticatedActor(c)
+      : await requireActorPermission(
+          c,
+          options.session === "reader"
+            ? WORKFLOW_READ_CAPABILITY
+            : options.session === "drafter"
+              ? WORKFLOW_DRAFT_CAPABILITY
+              : WORKFLOW_DEFINE_CAPABILITY,
+        );
   if (auth instanceof Response) return auth;
-  // Authoring, publishing, retiring and starting are human acts, so an **agent** identity is refused here even when the
-  // guard would hand it the capability. The check is explicit rather than implied by the grant table:
-  // `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts:50`) contains no `runtime:define` today, so an agent is
-  // usually stopped by `requireActorPermission` above — but a future grant change must not silently widen the lifecycle,
-  // and an in-process caller never reaches this edge at all (the service checks `mayPerform` itself, RFC-005 §D5).
+  if (
+    options.session === "definition-reader" &&
+    !actorHasPermission(auth, WORKFLOW_READ_CAPABILITY) &&
+    !actorHasPermission(auth, WORKFLOW_DRAFT_CAPABILITY)
+  ) {
+    return error(c, "Forbidden", 403, "FORBIDDEN");
+  }
+  // Publishing, retiring and starting are human acts, so an **agent** identity is refused here even when the guard
+  // would hand it `runtime:define`. The check is explicit rather than implied by the grant table: an agent grant is
+  // intersected with `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts`), which holds no `runtime:define`, and
+  // the service repeats the rule in `mayPerform` for callers that never cross this edge (RFC-005 §D5).
   if (options.session === "writer" && auth.type !== "human") {
     return error(c, "Forbidden", 403, "FORBIDDEN");
   }
@@ -138,6 +160,9 @@ export async function resolveWorkflowCaller(
           : auth.type === "agent"
             ? auth.agentSlug
             : auth.serviceId,
+      // Attribution only: the agent's own id is `id`, and this is the verified person it acted for. The transition
+      // gate still looks at `kind`, never at this field.
+      ...(auth.type === "agent" ? { onBehalfOf: auth.onBehalfOf } : {}),
     },
     permissions: [...auth.permissions, ...(auth.verticalPermissions ?? [])],
   };

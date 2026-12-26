@@ -26,6 +26,7 @@ const { requireAuthMock, requireActorPermissionMock } = vi.hoisted(() => ({
 vi.mock("../../../kernel/auth/http/guards", () => ({
   requireAuthenticatedUser: requireAuthMock,
   requireActorPermission: requireActorPermissionMock,
+  requireAuthenticatedActor: requireActorPermissionMock,
 }));
 
 function harness() {

@@ -361,4 +361,106 @@ describe("createAgentRegistryService", () => {
       }),
     );
   });
+
+  it("does not mint workflows:draft for a creator who does not hold it", async () => {
+    // D-019: the minting intersection is the second gate. A creator with content drafting (or runtime:define) but no
+    // workflows:draft cannot hand that capability to an agent token, even when the request asks for it.
+    const storage = {
+      create: vi.fn(),
+      list: vi.fn(),
+      findById: vi.fn(async () => ({
+        id: "agent-1",
+        orgId: "org-1",
+        slug: SCOPED,
+        label: "Landing helper",
+        ownerUserId: "user-alice",
+        allowedTools: [],
+        createdAt: new Date(),
+      })),
+      findBySlug: vi.fn(),
+      delete: vi.fn(),
+    };
+    const registry = createAgentRegistryService({
+      provisioner: fakeProvisioner,
+      storage,
+      authorization: {
+        check: vi.fn(),
+        grant: vi.fn(),
+        revoke: vi.fn(),
+        listDirectUserEditors: vi.fn(),
+        listDirectUserPublishers: vi.fn(),
+        listRelationTuples: vi.fn(async () => []),
+      },
+      resolveCreatorPermissions: vi.fn(async () => [
+        PERMISSIONS.CONTENT_DRAFT_WRITE,
+        PERMISSIONS.RUNTIME_DEFINE,
+      ]),
+    });
+
+    await expect(
+      registry.mintToken(
+        "org-1",
+        "agent-1",
+        {
+          userId: "user-alice",
+          userToken: "token",
+          permissions: [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.RUNTIME_DEFINE],
+        },
+        [PERMISSIONS.WORKFLOWS_DRAFT, PERMISSIONS.RUNTIME_DEFINE],
+      ),
+    ).rejects.toThrow(/no delegated permissions/);
+  });
+
+  it("mints workflows:draft when both the creator and the agent grant include it", async () => {
+    // The positive half of the minting policy: a creator holding the draft key may delegate it, and the request's
+    // allowlist keeps the grant to agent-holdable keys. The exchange is deliberately not reached in this unit test.
+    vi.stubEnv("ZITADEL_PROJECT_ID", "");
+    vi.stubEnv("ZITADEL_AGENT_CLIENT_ID", "");
+    vi.stubEnv("ZITADEL_AGENT_CLIENT_SECRET", "");
+    try {
+      const storage = {
+        create: vi.fn(),
+        list: vi.fn(),
+        findById: vi.fn(async () => ({
+          id: "agent-2",
+          orgId: "org-1",
+          slug: SCOPED,
+          label: "Landing helper",
+          ownerUserId: "user-alice",
+          allowedTools: [],
+          createdAt: new Date(),
+        })),
+        findBySlug: vi.fn(),
+        delete: vi.fn(),
+      };
+      const registry = createAgentRegistryService({
+        provisioner: fakeProvisioner,
+        storage,
+        authorization: {
+          check: vi.fn(),
+          grant: vi.fn(),
+          revoke: vi.fn(),
+          listDirectUserEditors: vi.fn(),
+          listDirectUserPublishers: vi.fn(),
+          listRelationTuples: vi.fn(async () => []),
+        },
+        resolveCreatorPermissions: vi.fn(async () => [PERMISSIONS.WORKFLOWS_DRAFT]),
+      });
+
+      await expect(
+        registry.mintToken(
+          "org-1",
+          "agent-2",
+          {
+            userId: "user-alice",
+            userToken: "token",
+            permissions: [PERMISSIONS.WORKFLOWS_DRAFT],
+          },
+          [PERMISSIONS.WORKFLOWS_DRAFT],
+        ),
+      ).rejects.toThrow(/ZITADEL agent exchange is not configured/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

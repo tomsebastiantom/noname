@@ -46,12 +46,20 @@ export interface ServiceActor extends VerticalActorPermissions {
 
 export type AuthActor = HumanActor | AgentActor | ServiceActor;
 
-/** Platform permissions an agent may ever receive (no publish, admin, or scope). */
+/**
+ * Platform permissions an agent may ever receive (no publish, admin, or scope).
+ *
+ * `workflows:draft` is deliberately here: it is the draft-only half of workflow authoring and never includes
+ * `runtime:define`, which still gates publish, retire, start and the legacy runtime definition routes. A creator must
+ * hold the same key for the intersection at mint time to leave it in the grant, and the HTTP guard re-intersects with
+ * that recorded grant (RFC-WORKFLOW-005 §D7, discoveries D-019).
+ */
 export const AGENT_ALLOWED_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.STOREFRONT_VIEW,
   PERMISSIONS.CONTENT_DRAFT_WRITE,
   PERMISSIONS.LAYOUT_DRAFT_WRITE,
   PERMISSIONS.PAGE_DRAFT_WRITE,
+  PERMISSIONS.WORKFLOWS_DRAFT,
 ];
 
 const AGENT_ALLOWED = new Set<PermissionKey>(AGENT_ALLOWED_PERMISSIONS);

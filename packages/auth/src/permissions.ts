@@ -42,6 +42,12 @@ export const PERMISSIONS = {
   /** LLM/comms BYOK and external connection settings. */
   INTEGRATIONS_MANAGE: "integrations:manage",
   AGENT_MANAGE: "agent:manage",
+  /**
+   * Create and edit workflow **drafts** only. Deliberately distinct from `runtime:define`: it is the one workflow
+   * capability an agent may hold, and it never permits publishing, retiring or starting a workflow (RFC-WORKFLOW-005
+   * §D7, discoveries D-019).
+   */
+  WORKFLOWS_DRAFT: "workflows:draft",
   RUNTIME_DEFINE: "runtime:define",
   /** Read aggregate definitions without being able to change them. Granted to the eval service. */
   RUNTIME_READ: "runtime:read",
@@ -141,6 +147,7 @@ export const TENANT_GRANTABLE_PERMISSIONS: ReadonlySet<PermissionKey> = new Set<
   PERMISSIONS.TENANT_MANAGE,
   PERMISSIONS.INTEGRATIONS_MANAGE,
   PERMISSIONS.AGENT_MANAGE,
+  PERMISSIONS.WORKFLOWS_DRAFT,
   PERMISSIONS.RUNTIME_DEFINE,
   PERMISSIONS.RUNTIME_READ,
   PERMISSIONS.AUDIT_READ,
@@ -170,16 +177,26 @@ const DRAFT_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.PAGE_DRAFT_WRITE,
 ];
 
+/**
+ * Workflow drafting is its own capability, not part of the content/layout/page draft bundle: a workflow draft is a
+ * different authoring surface with its own publish gate (`runtime:define`), and agents may hold only this half.
+ */
+const WORKFLOW_DRAFT_PERMISSIONS: readonly PermissionKey[] = [PERMISSIONS.WORKFLOWS_DRAFT];
+
 const PUBLISH_PERMISSIONS: readonly PermissionKey[] = [
   PERMISSIONS.CONTENT_PUBLISH,
   PERMISSIONS.LAYOUT_PUBLISH,
   PERMISSIONS.PAGE_PUBLISH,
 ];
 
-const EDITOR_PERMISSIONS: readonly PermissionKey[] = DRAFT_PERMISSIONS;
+const EDITOR_PERMISSIONS: readonly PermissionKey[] = [
+  ...DRAFT_PERMISSIONS,
+  ...WORKFLOW_DRAFT_PERMISSIONS,
+];
 
 const PUBLISHER_PERMISSIONS: readonly PermissionKey[] = [
   ...DRAFT_PERMISSIONS,
+  ...WORKFLOW_DRAFT_PERMISSIONS,
   ...PUBLISH_PERMISSIONS,
 ];
 

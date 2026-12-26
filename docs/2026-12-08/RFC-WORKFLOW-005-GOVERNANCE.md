@@ -1,7 +1,8 @@
 # RFC — WORKFLOW-005: definition governance (draft → publish → pin → retire)
 
-**Status:** **Implemented** in `domains/workflows` on `lane/L25` — **seven of eight decisions delivered; D7 is
-explicitly not delivered** (see §D7 and §7). §10 maps every rule to the test that proves it.
+**Status:** **Implemented** in `domains/workflows` on `lane/L25`; **all eight decisions are now delivered** — D7 was
+re-delivered by L99 on 2026-12-25 once the grant gap in D-019 closed (see §0 Round 4, §D7 and §7). §10 maps every rule
+to the test that proves it.
 **Date:** 2026-12-08 (round 2: review fixes; see §0)
 **Depends on:** [RFC-WORKFLOW-001](../2026-11-25/RFC-WORKFLOW-001-EXECUTION-MODEL.md) (the model) ·
 [RFC-WORKFLOW-002](../2026-11-25/RFC-WORKFLOW-002-RUNNER.md) (the run record and the pin) ·
@@ -21,7 +22,7 @@ prose, because "the RFC said X and the code did Y" is the failure this document 
 | **Attribution was claimed, not built** — §D6 said lifecycle acts "belong to the evidence chain", and the service discarded the actor | **Built**: `definition-audit.ts` (its own seam, mirroring `token-audit.ts`), called by both routes with `{orgId, action, actorId, actorKind, definitionId, workflow, version, requestId}`; a failed sink is swallowed and counted, never fails the act. §D6 now says this, and names what composition must wire. |
 | **"Human only" was edge-only** — `lifecycle.ts` declared the actors and only the HTTP guard enforced them | **Built**: the service takes a `WorkflowActor` descriptor and calls `mayPerform` for author/publish/retire/start (and cancel, under the start rule). An in-process caller (a seed, the RFC-006 translator, an agent tool) is now held to the same table. §D5 says so. |
 | **Retirement's blast radius was invisible** — retiring a callee silently re-resolves or fails its published callers, and D3's fallback was unobservable | **Built**: the retire response carries `callers: {published, names}`; the start resolver reports `fallbackFrom`, which the runner records on the run's first-tick event. §2 and §D3 say so. |
-| **D7 ("an agent may author a draft") is unreachable in the real authorization stack** — no non-human actor can hold `machines:define` | **Reverted and declared not delivered**: the route is `writer`, the transition table says `human`, and §D7 records the prerequisite (a security-reviewed draft-only capability) and the revisit trigger. The ledger's D-019 records the grant gap. |
+| **D7 ("an agent may author a draft") is unreachable in the real authorization stack** — no non-human actor can hold `machines:define` | **Reverted and declared not delivered** at that time: the route is `writer`, the transition table says `human`, and §D7 records the prerequisite (a security-reviewed draft-only capability) and the revisit trigger. The ledger's D-019 records the grant gap. **Closed by Round 4 / L99** (`workflows:draft`). |
 
 **Round 3** (delta review of round 2) closed five precision defects in the same shape — the code said something the storage or the grammar could not make true:
 
@@ -38,6 +39,17 @@ retire is no longer mislabelled as "already published", a by-id definition read 
 direct read), the store CAS predicates are derived from the transition table, the start resolution no longer transfers
 every historical document, and the settlement rule's state list matches the code.
 
+**Round 4** (2026-12-25, L99 / `lane/L99-workflow-draft`, discoveries D-019) closed D7's prerequisite and delivered the
+agent-drafting rule without widening `runtime:define`:
+
+| Finding | What changed |
+|---|---|
+| **D7 was unreachable** — no non-human identity could hold the workflow-authoring capability | **Delivered**: a distinct tenant-grantable `workflows:draft` (agent-allowable; never `runtime:define`) joined the agent allowlist, the editor/publisher/admin role bundles and the client capability map. `author` now declares `workflows:draft` and actors `human`/`agent`; publish, retire and start keep `runtime:define` + a human (start also token/engine). The HTTP session modes are `reader` (runtime runs), `definition-reader` (runtime read or draft), `drafter` (draft-only; human or agent) and `writer` (runtime define + human). |
+| **A draft still needs an accountable author and a review gate** | Draft create/save is recorded in the evidence chain (`workflow.definition.drafted` / `.draft_saved`) with the agent id, kind and verified `onBehalfOf`; publish/retire remain human-only audited acts. The service enforces the actor rule through `mayPerform` on every entry point, not only the edge. |
+
+The capability/route/model split is recorded in
+[L99-WORKFLOW-DRAFT-CAPABILITY](../2026-12-25/L99-WORKFLOW-DRAFT-CAPABILITY.md).
+
 ---
 
 ## 1. The gap this RFC closes
@@ -50,7 +62,7 @@ The engine could already *run* a published version and pin it on a run. What it 
 | A start resolved "the newest **published** row", so a retired workflow would have answered **404 "No published workflow named …"** — indistinguishable from a typo. | `service.ts:508-510`, `store.ts:103-117` |
 | A `workflow` step resolved its callee the same way, so a retired callee would have failed as "not found". | `service.ts:294` |
 | Publishing a non-draft answered `Definition is published` with **no code**, so a caller could not branch on "already published" versus a real conflict. | `service.ts:480` |
-| Every write route required a **human** actor and the *service* had no actor model at all, so "who may publish" lived only at the edge — any in-process caller could publish or retire as anyone. (The epic's *agent drafts* half is a **grant-table** gap, not a routes gap: no non-human identity can hold `machines:define`. It is recorded as **D7, not delivered** — §D7, and discoveries D-019.) | `http/caller.ts:83`, `http/api.ts:249`, `service.ts` (no actor anywhere) |
+| Every write route required a **human** actor and the *service* had no actor model at all, so "who may publish" lived only at the edge — any in-process caller could publish or retire as anyone. (At that base the epic's *agent drafts* half was a **grant-table** gap: no non-human identity could hold `machines:define`. D7 was delivered later by L99 — §D7, D-019.) | `http/caller.ts:83`, `http/api.ts:249`, `service.ts` (no actor anywhere) |
 | Nothing defined what happens to a run **in flight** when its version changes, or is retired. The answer was implied by code (reads are by `definition_id`) and written nowhere. | `service.ts:423` (read by id) vs. the absent rule |
 
 The mechanism, in one paragraph: **the lifecycle was a column with no transition function.** `status` existed, so a
@@ -78,10 +90,10 @@ the resolution; the service, the routes and the store call it.
 
 | Transition | From → to | Capability | Who may perform it | Effect |
 |---|---|---|---|---|
-| **author** | → `draft` | `machines:define` | **human session** (D7's agent arm is not delivered) | Inserts version `N+1`. Runs nothing. |
-| **publish** | `draft` → `published` | `machines:define` | **human session** — enforced at the edge **and in the service** (`mayPerform`) | Re-runs the vocabulary gate; stamps `published_at`; the version becomes startable and immutable; recorded in the evidence chain. |
-| **retire** | `published` → `archived`, `draft` → `archived` | `machines:define` | **human session** — edge + service | Status-only CAS. The version stops being startable and can never be published again; the document is not touched; answered with its blast radius; recorded in the evidence chain. |
-| **start** | `published` → a run | `machines:define` | human session, or a scoped workflow token (`start` scope) | Resolves the newest startable version, copies `definition_id` + `version` onto the run. |
+| **author** | → `draft` | `workflows:draft` | **human or agent session** holding `workflows:draft` (the issuer/minting policy and the guard intersect the grant) | Creates or saves the working draft. Runs nothing; a person holding `runtime:define` publishes it. |
+| **publish** | `draft` → `published` | `runtime:define` | **human session** — enforced at the edge **and in the service** (`mayPerform`) | Re-runs the vocabulary gate; stamps `published_at`; the version becomes startable and immutable; recorded in the evidence chain. |
+| **retire** | `published` → `archived`, `draft` → `archived` | `runtime:define` | **human session** — edge + service | Status-only CAS. The version stops being startable and can never be published again; the document is not touched; answered with its blast radius; recorded in the evidence chain. |
+| **start** | `published` → a run | `runtime:define` | human session, a scoped workflow token (`start` scope), or the engine | Resolves the newest startable version, copies `definition_id` + `version` onto the run. |
 | **call** | `published` → a child run | — (engine) | engine, inside a `workflow` step | Pins the callee's newest startable version on the child run. Refused for a retired callee. |
 | **settle** | any state → a run advances | — (engine) | engine | A run that pinned a version keeps reading it; retirement never strands it. **Not a coded response**: the callee half of a refusal lands on the run as a failed step, not as an HTTP code. |
 
@@ -260,9 +272,10 @@ operation with a different capability).
 
 | Option | Cost | Blast radius | Rollback |
 |---|---|---|---|
-| **A. Reuse the kernel keys `machines:read` / `machines:define`, declared once in a transition table** (chosen) | 0 new keys, 0 client change | one module; `http/caller.ts` reads the constants | → B is additive |
+| **A. Reuse the kernel keys `runtime:read` / `runtime:define` (the renamed `machines:*` pair), declared once in a transition table** (chosen) | 0 new keys, 0 client change | one module; `http/caller.ts` reads the constants | → B is additive |
 | B. New `workflows:define` / `workflows:publish` / `workflows:retire` keys | permission catalogue + role grants + the client's capability map + a live-session problem (issued JWTs lack the new key until re-login) | `packages/auth`, every role grant, the client, every deployed session | **not** reversible: a key granted to issued tokens cannot be recalled by a rename |
 | C. No capability model in the domain; each route decides | lowest code cost | drift — the bug class this repo keeps paying for ("two sources of truth") | — |
+| **D. Add only the distinct draft-only `workflows:draft` for `author`; keep `runtime:define` for publish/retire/start** (chosen for D7 by L99, D-019) | one tenant-grantable key, role grants, agent allowlist and client capability map | `packages/auth`, editor/publisher/admin role bundles, workflow `author`/route modes, client editor gating | code-only: remove the key/grants; no stored format or IdP data; role names expand server-side |
 
 **Precedent.** GitHub Actions: authoring/committing a workflow file needs repo write, and *running* it against production
 is gated by environment reviewers — the capability is coarse and the gate is the accountability, not a per-step key.
@@ -270,22 +283,26 @@ Kubernetes RBAC grants verbs on a resource (`get/list/watch/create/update/delete
 served versions is a cluster-admin act, which is a **role**, not a new permission. Stripe gates live-mode changes by key
 type, not by a granular "publish" scope.
 
-**Decision: A**, and the mapping lives in `lifecycle.ts` (`WORKFLOW_DEFINE_CAPABILITY`, `WORKFLOW_READ_CAPABILITY`) so
-that the reader/publisher distinction the routes enforce and the capability the transition declares cannot drift — a test
-asserts every mutation transition uses the writer key.
+**Decision: A for publish/retire/start/read, and D for authoring (L99).** The mapping lives in `lifecycle.ts`
+(`WORKFLOW_DRAFT_CAPABILITY`, `WORKFLOW_DEFINE_CAPABILITY`, `WORKFLOW_READ_CAPABILITY`) so that the mode/publisher
+distinction the routes enforce and the capability a transition declares cannot drift — a test asserts `author` uses
+the draft key while publish/retire/start keep the define key. The draft key was added *without* renaming the existing
+keys, exactly to avoid the migration B warned about.
 
 **Enforced in the service, not only at the edge.** Round 1 declared the actors in the table and enforced them in
 `http/caller.ts`, which made "human only" a property of one transport: any in-process caller (a seed, the RFC-006
 translator, an agent tool) could publish as anyone, and the RFC's "cannot drift" claim was false. The service now takes a
-`WorkflowActor` (`{kind: "human" | "agent" | "workflow-token" | "engine", id}` — `engine` added by D9 for RFC-006's cutover
-seam) on every mutating method and calls `mayPerform`
+`WorkflowActor` (`{kind: "human" | "agent" | "workflow-token" | "engine", id, onBehalfOf?}` — `engine` added by D9 for
+RFC-006's cutover seam and `onBehalfOf` added by L99 for agent attribution) on every mutating method and calls `mayPerform`
 before it reads anything; the edge check stays as the first gate. What "human" means precisely, because it is not
 obvious from the name: **not an agent identity**. A service account resolves through the kernel's human arm
 (`guards.ts:221-227`), so it is admitted wherever a human is — that is the kernel's existing grain (the capability is
 checked, not the principal's kind beyond agentness), and a narrower rule would be a new authorization model, not a
-governance rule. The rename to `workflows:*` is deliberately **deferred to the
-`domains/machines` deletion** (RFC-006), because a permission rename is a client + session migration and bundling it with
-a table drop makes both harder to review. Recorded trigger: when `machines:*` has no remaining code consumer.
+governance rule. `author` admits the explicit `agent` kind (with `onBehalfOf` attribution); publish/retire/start do not
+list it, so an agent grant cannot reach them. The bulk rename of `runtime:*` to `workflows:*` is still deliberately
+**deferred to the `domains/machines` deletion** (RFC-006), because a permission rename is a client + session migration
+and bundling it with a table drop makes both harder to review. Recorded trigger: when `machines:*` has no remaining
+code consumer for the bulk `runtime:*` → `workflows:*` rename.
 
 ### D6 — Attribution and timestamps of a lifecycle transition
 
@@ -316,27 +333,49 @@ per-transition attribution**, add C.
 `createEvidenceWorkflowDefinitionAudit(write)` is unaudited, and says so with a production warning at route
 construction (`workflows.definition.audit.missing`), exactly like the token surface's rule.
 
-### D7 — Who may author a draft — **NOT DELIVERED** (the finding that changed the shape)
+### D7 — Who may author a draft — **DELIVERED** (L99, 2026-12-25; D-019)
 
 | Option | Cost | Blast radius | Rollback |
 |---|---|---|---|
-| **A. Human-only authoring** (the delivered rule) | 0 | the epic's "agent drafts" stays a product intention; an agent's proposal must be re-posted by a person, so the attribution it existed for is lost | — |
-| B. A `drafter` mode: any session actor holding the capability may create a draft, publish/retire stay human | one branch in the credential resolver, one route mode | **unreachable**: no non-human identity can hold `machines:define` (agents intersect with `AGENT_ALLOWED_PERMISSIONS`, which has no machines key; service-account project roles do not carry it) | one line |
-| C. A separate agent-draft endpoint, or a new **agent-holdable** capability (`workflows:draft`) | a second authoring surface (C1), or a permission + role grant + client map + live-session migration (C2) | C1 drifts from the route table; C2 touches `packages/auth` and every deployed session — a **security change** needing its own review | C2 is not reversible for issued tokens |
+| **A. Human-only authoring** (the original delivery) | 0 | the epic's "agent drafts" stays a product intention; an agent's proposal must be re-posted by a person, so the attribution it existed for is lost | — |
+| B. A `drafter` mode on `runtime:define`: any session actor holding the capability may create a draft, publish/retire stay human | one branch in the credential resolver, one route mode | **unreachable**: no non-human identity can hold `runtime:define` (agents intersect with `AGENT_ALLOWED_PERMISSIONS`, which excludes it; service-account project roles do not carry it) | one line |
+| **C. A separate agent-draft endpoint (C1), or a new agent-holdable capability `workflows:draft` (C2, chosen)** | C1 adds a second authoring surface; C2 adds a permission + role grants + agent allowlist + client capability map + route/lifecycle mode | C1 drifts from the route table; C2 touches `packages/auth` and the workflow surface — the security review is D-019 | code-only: remove the key and role grants (role claims expand server-side; no stored format or IdP change) |
 
-**Precedent.** GitHub Actions: a bot with write may **author** a workflow file on a branch, and running it where secrets
-live is gated by environment protection rules — authoring and gating are separate decisions. Kubernetes: any controller
+**Precedent.** **GitHub App draft PR authoring vs protected merge:** an installation may create and update draft pull
+requests under its own identity, while merging to a protected branch requires a human with the merge capability or
+required reviewers; authoring and merging are separate grants. GitHub Actions: a bot with write may **author** a workflow
+file on a branch, and running it where secrets live is gated by environment protection rules. Kubernetes: any controller
 may propose an object; admission decides whether it takes effect. Stripe: test-mode objects are free, live-mode is a gated
-key. **In all three the capability is grantable.** Ours is not: `AGENT_ALLOWED_PERMISSIONS` deliberately excludes
-`machines:define`, and widening it would also open the legacy `/api/machines` authoring routes an agent should not reach.
+key. **In all four the capability is grantable and the human gate is separate.** Ours was not: `AGENT_ALLOWED_PERMISSIONS`
+deliberately excluded `runtime:define`, and widening it would also open the legacy runtime-definition routes an agent
+should not reach. `workflows:draft` is the draft-PR half; `runtime:define` remains the protected merge.
 
-**Decision: A — and D7's widening is recorded as not delivered.** Round 1 declared option B and shipped the route mode;
-the Standards review found the mode could never be reached by the real authorization stack, so a test proving it against a
-mock was asserting a path production cannot produce. The honest delivery is: the transition table says `human`, the route
-is `writer`, and a test proves an agent is refused. The prerequisite is named, not hand-waved: a security-reviewed
-**draft-only** capability (`workflows:draft`, granted to agents, never `machines:define`), tracked as discoveries
-**D-019**. When it lands, D7 is one row in `WORKFLOW_TRANSITIONS.author` plus one route mode — the shape is already
-there, which is why the revert cost nothing.
+**Decision: C2, delivered by L99 (2026-12-25).** Round 1 declared B and shipped the route mode; the Standards review
+found the mode could never be reached by the real authorization stack, so the honest interim delivery was A: authoring
+human-only, with the widening recorded as discoveries **D-019**. L99 closed that prerequisite without widening
+`runtime:define`:
+
+- **`workflows:draft`** is a distinct **tenant-grantable** permission, added to `TENANT_GRANTABLE_PERMISSIONS`,
+  `AGENT_ALLOWED_PERMISSIONS`, and the editor/publisher human drafting bundles (admin receives every tenant-grantable
+  key). `runtime:define` is unchanged: no agent may hold it and it still gates publish, retire, start and the legacy
+  runtime routes. A creator without `workflows:draft` cannot mint it into an agent grant; the guard re-intersects the
+  recorded grant.
+- **The lifecycle table** declares `author` with capability `workflows:draft` and actors `human`/`agent`; `publish`,
+  `retire` and `start` keep `runtime:define` and do **not** list `agent`. The service enforces the actor rule through
+  `mayPerform` at every entry point.
+- **The route modes** are `reader` (`runtime:read`), `definition-reader` (`runtime:read` **or** `workflows:draft`, for
+  the list and one workflow so the editor can load) and `drafter` (`workflows:draft`, human or agent) for create/save;
+  `writer` (`runtime:define` + a human) remains for publish, retire, start, resume, cancel, events and token management.
+  A workflow token reaches none of them.
+- **Accountability:** the draft's `createdBy` is the agent identity; create/save also record
+  `workflow.definition.drafted` / `.draft_saved` in the evidence chain with `actorKind` and the verified `onBehalfOf`.
+  Publish and retire remain the human, audited review gate; a draft never executes until a person publishes it.
+- **The client** reads the same keys: a `workflows:draft` session opens the workflow list/editor and sees Save, while
+  Publish, start/run history and AI generation are hidden unless the session holds `runtime:define`. The server remains
+  the authority; the UI just does not offer an action it would refuse.
+
+The full decision record (alternatives, precedent, rollback, shape changes) is
+[L99-WORKFLOW-DRAFT-CAPABILITY](../2026-12-25/L99-WORKFLOW-DRAFT-CAPABILITY.md).
 
 ### D8 — Retention of retired versions
 
@@ -356,7 +395,7 @@ its own rule and is unaffected.
 ### D9 — The engine actor and the pinned start (added by L29, RFC-006 §7 step 5)
 
 RFC-006's cutover needs the commerce transition path to start a run, and two rules from D5/§D3 stood in the way: `start`
-required a `human` or `workflow-token` actor holding `machines:define`, and `startRun` resolves the newest startable version
+required a `human` or `workflow-token` actor holding `runtime:define` (then `machines:define`), and `startRun` resolves the newest startable version
 by name (so a machine instance pinned to v1 would execute v2). Neither is a gap in the governance model — both are the model
 working — so they are **extended by decision**, in the table, not bypassed in a caller.
 
@@ -402,16 +441,17 @@ rule, not a narrower meaning smuggled into this one.
 | D3 | resolution | newest published, non-retired; head retire falls back | per-name retire: no rollback, one click stops a workflow |
 | D3b | a retirement's callers | retire anyway, answer `callers`, record `fallbackFrom` on affected runs; **and (L29) answer the machine versions it serves + live instances pinned, in the audit metadata; `null` when not measured** | refuse-while-called: an incident cannot stop a bad callee; silent retire: the operator learns from a customer |
 | D4 | in-flight runs | settle on the pinned version | cancel-on-retire: governance as data loss |
-| D5 | capabilities | `machines:define` (human) / `machines:read`, one table, enforced **at the edge and in the service** | new `workflows:*` keys: live-session and client migration |
-| D6 | attribution | status only; **publish/retire recorded in the evidence chain** (`definition-audit.ts`) | `retired_at/by` columns: a wire change for a field nothing reads |
-| D7 | draft authorship | **not delivered** — authoring is human-only; the widening is blocked by the grant table | the widening: it needs an agent-holdable capability, which is a security change (D-019) |
+| D5 | capabilities | `runtime:define` (human: publish/retire/start) and `workflows:draft` (human/agent: author), one table, enforced **at the edge and in the service** | a bulk `workflows:*` key rename: live-session and client migration |
+| D6 | attribution | status only; **draft create/save, publish and retire recorded in the evidence chain** (`definition-audit.ts`) | `retired_at/by` columns: a wire change for a field nothing reads |
+| D7 | draft authorship | **delivered (L99)** — `workflows:draft` (agent-holdable), `author` admits human/agent; publish/retire/start stay human `runtime:define` | B: the unreachable `runtime:define` drafter mode; C1: a second agent-draft surface |
 | D8 | retention | retired rows are kept forever | purge: it deletes the evidence a historical run points at |
 | D9 | the engine actor + pinned start (L29) | an `engine` actor kind listed on `start`/`call`/`settle` only, plus `startEngineRun(definitionId)`; recorded on `run_started` | a minted engine token (B): a credential to rotate for an in-process caller; a `system` flag (C): makes `mayPerform` decoration |
 
 ## 5. The implemented surface
 
 `packages/server/src/domains/workflows/lifecycle.ts` — the state machine as data: `WORKFLOW_TRANSITIONS` (from/to,
-capability, actors), `EDITABLE_DEFINITION_STATUSES` (**empty** — the immutability rule as a value),
+capability, actors; `author` uses `WORKFLOW_DRAFT_CAPABILITY` with `human`/`agent`, publish/retire/start keep
+`WORKFLOW_DEFINE_CAPABILITY` and list no agent), `EDITABLE_DEFINITION_STATUSES` (**empty** — the immutability rule as a value),
 `STARTABLE/PUBLISHABLE/RETIRABLE_DEFINITION_STATUSES` (the last two are what the store CAS predicates are **built from**,
 so a "retirable status" cannot drift from the table), `nextDefinitionStatuses`, `isTerminalDefinitionStatus`,
 `mayPerform` (the service's actor gate), `decideStartTarget` (with `fallbackFrom`), `publishedCallersOf`, and the
@@ -419,7 +459,7 @@ refusal codes/messages. Every transition *predicate* below is derived from it; t
 status in (…)` from the same arrays, which is the one place the round-1 wording ("every file calls it") was too strong and
 is now exact.
 
-`service.ts` — every mutating method takes a `WorkflowActor` and calls `mayPerform` first (`transitionRefusal`);
+`service.ts` — every mutating method takes a `WorkflowActor` (an agent actor may also carry `onBehalfOf` attribution) and calls `mayPerform` first (`transitionRefusal`);
 `retire()` computes its **published callers before** the status-only CAS (so a failed read cannot strand an unanswered retirement) and answers the version plus that blast radius; `publish()` refuses with a code,
 consults the transition table, and re-reads the row when the CAS loses (a concurrent **retire** is no longer reported as
 "already published"); `getDefinition()` serves the by-id read; `startRun()` and `runSubWorkflow()` both resolve through
@@ -433,11 +473,19 @@ document**) replaces `findPublishedByName` (the old query was the 404 bug); `mar
 from `WORKFLOW_TRANSITIONS.publish/retire.from`, and `markRetired` never names the `document` column; the memory adapter
 answers **copies** on definition reads, so an immutability test cannot compare an object to itself.
 
-`http/api.ts` — `POST /api/workflows/definitions/:id/retire` (answers version + callers), `GET
-/api/workflows/definitions/:id` (the by-id read: a lifecycle change had no direct read before), and both write routes
-record to the evidence chain. `POST /definitions` stays `writer` (D7 not delivered). `http/caller.ts` — the session arm
+`http/api.ts` — `POST /api/workflows/:workflowId/versions/:versionId/retire` (answers version + callers), `GET
+/api/workflows/:workflowId` (the by-id read: a lifecycle change had no direct read before). The list and by-id read use
+the `definition-reader` mode (`runtime:read` **or** `workflows:draft`); `POST /api/workflows` and
+`PUT /api/workflows/:workflowId/draft` use `drafter` (`workflows:draft`; human or agent) and record the draft evidence;
+publish/retire stay `writer` (`runtime:define` + human) and record their audit rows. `http/caller.ts` — the session arm
 is named `session` (a service account resolves there too), it carries a `WorkflowActor`, and `WorkflowSessionMode` is
-`"reader" | "writer"`. `respondFailure` preserves a refusal's own `code`.
+`"reader" | "definition-reader" | "drafter" | "writer"`; an agent actor carries its verified `onBehalfOf`. `respondFailure`
+preserves a refusal's own `code`.
+
+`packages/auth/src` — `PERMISSIONS.WORKFLOWS_DRAFT` (tenant-grantable, in editor/publisher/admin bundles and
+`AGENT_ALLOWED_PERMISSIONS`; never `runtime:define`); `capabilities.ts` opens the workflow components/nav to a
+`workflows:draft` session. `packages/client/src/core/workflows/authoring.ts` + the workflow list/editor gate Save on
+`workflows:draft` and hide Publish, start/run history and AI generation unless the session holds `runtime:define`.
 
 `packages/contracts/src/workflows.ts` — `WORKFLOW_DEFINITION_ERROR_CODES` (the wire codes, so the browser and the SDK do
 not duplicate literals), the `definition` (GET by id) route-table entry, and `retireDefinition` answering
@@ -467,7 +515,7 @@ revisit trigger recorded there.
 | Version GC | D8: retired versions are evidence | storage pressure on the definitions table |
 | `workflows:*` permission rename | D5: a client + session migration, not a domain change | `domains/machines` deletion (RFC-006) |
 | A panel control for retire | client is out of this lane's scope; the route and the `archived` status it already renders are the handoff | the operator client's version list |
-| **Agent-drafted versions (D7)** | the *policy* could allow it (a draft runs nothing), but no non-human identity can hold `machines:define`, so a route mode would be unreachable policy — discoveries **D-019** records the grant gap | a security-reviewed **draft-only** capability for agents (not `machines:define`, which also gates the legacy machine definitions); then D7 is one table row + one route mode |
+| Agent-drafted versions (D7) | **Delivered by L99 (2026-12-25)**: `workflows:draft` is the draft-only agent capability, separate from `runtime:define`; see §D7 and the [L99 decision record](../2026-12-25/L99-WORKFLOW-DRAFT-CAPABILITY.md) | a separate publish/retire capability would be its own security-reviewed decision |
 | A wired audit sink | composition (`bootstrap.ts`) is outside this lane; the route warns in production when it is missing | the composition handoff: `createEvidenceWorkflowDefinitionAudit(write)` passed as `definitionAudit` |
 | Mint refusing a retired name | a token is not only a `start` verb: `read`/`deliver` for a retired workflow is exactly what an operator needs after retiring one; the `start` verb is refused where the decision is (the service, `WORKFLOW_RETIRED`) | never — recorded as intended behaviour, with a test |
 | A **callee version pin** on a `workflow` step (`params.version`) | the grammar is RFC-004's published contract and the step's params are `{ name, input }` (`document.ts:225-229`); adding a field is a grammar + manifest + builder change, and the pin this RFC governs is the **run's** pin (which holds). Today the callee resolves at call time — `uses: …@main`, not `@sha` | a tenant flow that must be reproducible across a callee publish: add the optional field, validated against a startable version, and teach the builder to offer it |
@@ -487,7 +535,7 @@ lifecycle can be un-shipped without an irreversible storage decision.
 
 | System | What it does | What we took | What we did not |
 |---|---|---|---|
-| **GitHub Actions** | a reusable workflow is pinned by `uses: …@ref`; a SHA pin is immutable, a branch/tag is not, which is why the docs recommend SHA pinning; running where secrets live is gated by environment reviewers | pin is copied at call time; **authoring ≠ publishing**; a human gate on publish. (We did *not* take the authoring half: their "anyone with write may author" needs a capability our grant table cannot give an agent — D7/D-019.) | no ref mutability: our version is a row, not a moving branch |
+| **GitHub App draft PRs / GitHub Actions** | an App installation may create and update draft PRs under its own identity; merging to a protected branch still requires a human merge capability or required reviewers. A reusable workflow is pinned by `uses: …@ref`; running where secrets live is gated by environment reviewers | pin is copied at call time; **authoring ≠ publishing**; `workflows:draft` is the draft-PR grant and `runtime:define` is the protected merge/review gate | no ref mutability: our version is a row, not a moving branch |
 | **Temporal** | workflow code is versioned by deployment; in-flight executions keep the build they started on (worker versioning pins by build id); schedules pause, they do not version | an in-flight run keeps its pinned version; retirement never moves a running execution | no replay/`GetVersion` patching: our definitions are data |
 | **Stripe API versions** | dated, **immutable** versions; a request pins one; old versions keep working indefinitely; upgrades are explicit | `published` is one-way; a pinned version keeps working; retirement = new requests stop, old requests keep their version | no per-request version header: the pin is on the run |
 | **Kubernetes CRD versions** | `spec.versions[]` with `served`/`storage`; `served: false` stops new requests while an older served version takes over; removal is a later, separate step with a deprecation window | retirement is "not startable for new runs", **existing objects keep working**, and the head falls back to the previous published version; a second, later step would be deletion (we do not do it) | no conversion webhooks: retired versions are never rewritten |
@@ -519,10 +567,12 @@ All in `packages/server/src/domains/workflows/` unless stated. The **operation**
 | a retirement answers its **published callers** (§D3b) | `governance.test.ts` → "answers a retirement with the published callers it affects"; `lifecycle.test.ts` → "counts published callers by name, and ignores drafts and the callee itself", and "counts a caller only when the version a run would execute calls the callee" (top-level steps only: the `foreach` body runs the nestable tier, which has no `workflow` kind — `FOREACH_STEP_VARIANTS`) |
 | **a `workflow` step cannot pin a retired callee**, and says withdrawn vs retired (§D4) | `governance.test.ts` → "refuses a `workflow` step that would pin a retired callee", `says "withdrawn" when a callee never published, and "retired" when it did` |
 | the service's refusals name the **request**, not just the transition (§D5) | `governance.test.ts` → "says what the agent actually tried to do (cancel is not start)" |
-| the agent refusals leave the **whole** definition set untouched (§D5) | `governance.test.ts` → "refuses an agent identity every lifecycle mutation, without touching the store" (compares the full `listDefinitions` set, not one row) |
-| the state machine, the capability table, `mayPerform` and the resolution union (§2, §D5) | `lifecycle.test.ts` (15 cases) |
-| **the service enforces the transition actors itself** — no in-process bypass (§D5) | `governance.test.ts` → "refuses an agent identity every lifecycle mutation, without touching the store", "admits a scoped workflow token to start but not to publish" |
-| **capability refusal** on the wire; an agent is refused on the authoring routes (§D5, §D7) | `http/governance.test.ts` → "refuses a caller without the capability…", "refuses an agent identity on the authoring routes even when it holds the capability" |
+| the agent publish/retire/start refusals leave the **whole** definition set untouched (§D5) | `governance.test.ts` → "refuses an agent identity publish, retire and start, without touching the store" (compares the full `listDefinitions` set, not one row) |
+| the state machine, the capability table, `mayPerform` and the resolution union (§2, §D5) | `lifecycle.test.ts` (18 cases) |
+| **the service enforces the transition actors itself** — an agent may author, never publish/retire/start (§D5, §D7) | `governance.test.ts` → "lets an agent author and save a draft, attributed to the agent", "refuses an agent identity publish, retire and start, without touching the store", "admits a scoped workflow token to start but not to publish" |
+| **capability refusal** on the wire; an agent with `workflows:draft` creates/saves but is refused publish/retire/start (§D5, §D7) | `http/governance.test.ts` → "refuses a caller without the capability…", "admits an agent holding workflows:draft to create and save drafts", "refuses an agent identity publish, retire and start" |
+| **D-019 grant split** — the draft key is agent-holdable and tenant-grantable, `runtime:define` is not (§D7) | `packages/auth/src/actors.test.ts` → "allows workflow drafting to agents but never runtime:define", "does not mint workflows:draft from a creator without the key"; `permissions.test.ts` → "gives workflow drafting its own tenant-grantable key, separate from runtime:define"; `capabilities.test.ts` → "opens the workflow surface to a workflow drafter…"; `domains/agent/registry-service.test.ts` → "does not mint workflows:draft for a creator who does not hold it"; `packages/client/src/core/workflows/authoring.test.ts` |
+| agent-authored drafts are **attributed and audited** (§D6, §D7) | `http/governance.test.ts` → "records agent-authored drafts with the agent and the person it acted for" |
 | publish and retire are **recorded in the evidence chain** (§D6) | `http/governance.test.ts` → "records a publish and a retire in the evidence chain with the actor and the version", "still answers the state change when the audit sink throws" |
 | refusals keep their code through the shared responder (§2) | `http/governance.test.ts` → "keeps a retire refusal's code…", "keeps a publish refusal's code…", "answers a retired-workflow start with 409 and its code" |
 | the read API exposes the lifecycle state, the by-id read, and nothing beyond the DTOs (§5) | `http/governance.test.ts` → "reads one version by id…", "publishes the lifecycle state on the definition read, and nothing beyond the DTO" |
@@ -541,8 +591,8 @@ All in `packages/server/src/domains/workflows/` unless stated. The **operation**
    not its rules;
 6. a tenant flow must be reproducible across a **callee** publish → the optional `params.version` on the `workflow` step
    (§7), which is RFC-004's grammar, not this document's;
-7. **an agent-holdable draft capability is approved** (a security-reviewed `workflows:draft` — discoveries D-019) → D7
-   becomes one row in `WORKFLOW_TRANSITIONS.author` plus the route mode; nothing else changes;
+7. **an agent-holdable draft capability** — delivered by L99 (2026-12-25) as `workflows:draft`; a future separate
+   publish/retire capability is a new reviewed decision, not a widening of this key;
 8. the operator client's version list needs a retire affordance → the route, the `archived` status and the `callers`
    answer already exist; this is client work (WALKS row W15);
 9. composition wires the evidence sink → the production warning `workflows.definition.audit.missing` disappears; nothing
