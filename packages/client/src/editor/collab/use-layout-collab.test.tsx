@@ -9,6 +9,11 @@ const hoisted = vi.hoisted(() => ({
   mint: vi.fn(),
   getLayoutCollabRepo: vi.fn(),
   awaitCollabDocHandle: vi.fn(),
+  adapter: null as {
+    onConnectionChange:
+      | ((connected: boolean, close?: { code: number; reason: string }) => void)
+      | null;
+  } | null,
 }));
 
 vi.mock("./collab-api", () => ({
@@ -22,6 +27,9 @@ vi.mock("./layout-collab-ws-adapter", () => ({
     onPresenceMessage = null;
     whenReady = async () => {};
     sendPresence = () => {};
+    constructor() {
+      hoisted.adapter = this as never;
+    }
   },
 }));
 vi.mock("./await-collab-doc-handle", () => ({
@@ -54,6 +62,7 @@ beforeEach(() => {
   hoisted.mint.mockReset();
   hoisted.getLayoutCollabRepo.mockReset();
   hoisted.awaitCollabDocHandle.mockReset();
+  hoisted.adapter = null;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -95,10 +104,11 @@ describe("layout collab ticket failures", () => {
 
   it("classifies an unavailable handle as unavailable without retrying or exposing doc()", async () => {
     hoisted.mint.mockResolvedValue({ ticket: "ticket", expiresIn: 60 });
+    const removeNetworkAdapter = vi.fn();
     hoisted.getLayoutCollabRepo.mockReturnValue({
       networkSubsystem: {
         addNetworkAdapter: vi.fn(),
-        removeNetworkAdapter: vi.fn(),
+        removeNetworkAdapter,
       },
     });
     hoisted.awaitCollabDocHandle.mockRejectedValue(new CollabDocumentUnavailableError());
@@ -111,10 +121,37 @@ describe("layout collab ticket failures", () => {
     expect(hoisted.awaitCollabDocHandle).toHaveBeenCalledTimes(1);
     expect(latest.unavailable).toBe(true);
     expect(latest.error).toBeNull();
+    expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
     await flush();
     expect(hoisted.mint).toHaveBeenCalledTimes(1);
+  });
+
+  it("tears down the adapter on a terminal WS 4403 close", async () => {
+    hoisted.mint.mockResolvedValue({ ticket: "ticket", expiresIn: 60 });
+    const removeNetworkAdapter = vi.fn();
+    hoisted.getLayoutCollabRepo.mockReturnValue({
+      networkSubsystem: {
+        addNetworkAdapter: vi.fn(),
+        removeNetworkAdapter,
+      },
+    });
+    hoisted.awaitCollabDocHandle.mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await flush();
+    expect(hoisted.adapter).not.toBeNull();
+
+    await act(async () => {
+      hoisted.adapter?.onConnectionChange?.(false, { code: 4403, reason: "forbidden" });
+    });
+
+    expect(latest.unavailable).toBe(true);
+    expect(latest.error).toBeNull();
+    expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
   });
 });

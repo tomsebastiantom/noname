@@ -1,6 +1,6 @@
 import type { ContentAdminEntryDto } from "@noname/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import type { ScopeCatalogEntry } from "../../../auth/document-scope";
 import {
   PERMISSIONS,
@@ -51,14 +51,16 @@ function ContentEntryAdminBody({
 }) {
   const labels = props;
   const fallbackLocale = props.locale || "en-US";
-  const { session, loading: sessionLoading } = useAdminSession();
+  // One session authority: the route state's shared read also supplies the narrower content
+  // capabilities, so its retry updates publish/share/folder together (D-046/D-047).
+  const session = write.session;
   const canPublish = sessionHasPermission(session, PERMISSIONS.CONTENT_PUBLISH);
   const canManageAccess = sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE);
   const folderAccess: FolderAccessState = session
     ? sessionCanBrowseFolders(session)
       ? "allowed"
       : "denied"
-    : sessionLoading
+    : write.state === "loading"
       ? "loading"
       : "unavailable";
   const canCreate = write.state === "allowed";

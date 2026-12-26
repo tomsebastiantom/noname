@@ -12,9 +12,9 @@ const hoisted = vi.hoisted(() => ({
   publishLayout: vi.fn(),
 }));
 
-vi.mock("../../auth/team-users", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../auth/team-users")>();
-  return { ...actual, fetchAuthSessionStatus: hoisted.fetchSession };
+vi.mock("../../auth/session-snapshot", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../auth/session-snapshot")>();
+  return { ...actual, readSessionSnapshot: hoisted.fetchSession };
 });
 vi.mock("../layout-entries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../layout-entries")>();
@@ -179,5 +179,6 @@ describe("useLayoutDraft server-sourced status", () => {
     expect(latest.canEditLayout).toBe(true);
     expect(latest.canPublish).toBe(true);
     expect(hoisted.getLayoutForTemplate).toHaveBeenCalledTimes(1);
+    expect(hoisted.fetchSession).toHaveBeenLastCalledWith({ fresh: true });
   });
 });

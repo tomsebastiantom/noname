@@ -1,7 +1,8 @@
 import type { Spec } from "@json-render/core";
 import { visualEditorShellLabels } from "@noname/layout-defaults";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
+import { readSessionSnapshot } from "../../auth/session-snapshot";
+import { PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
 import { ApiFailureError, formatApiError } from "../../lib/api";
 import {
   getLayoutForTemplate,
@@ -39,12 +40,11 @@ export function useLayoutDraft(
   const labelsRef = useRef(labels);
   labelsRef.current = labels;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: sessionRetryToken is the retry trigger, not read in the body.
   useEffect(() => {
     let cancelled = false;
     setSessionLoading(true);
     setSessionUnavailable(false);
-    void fetchAuthSessionStatus()
+    void readSessionSnapshot({ fresh: sessionRetryToken > 0 })
       .then((session) => {
         if (cancelled) return;
         setCanPublish(sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH));

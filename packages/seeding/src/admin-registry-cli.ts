@@ -51,7 +51,7 @@ try {
     log: (line) => console.log(line),
   });
   console.log(
-    `Admin registry seed complete for platform org ${platformOrgId}: panels created=${summary.panels.created} updated=${summary.panels.updated} published=${summary.panels.published} unchanged=${summary.panels.unchanged}; routes created=${summary.routes.created} updated=${summary.routes.updated} published=${summary.routes.published} unchanged=${summary.routes.unchanged}.`,
+    `Admin registry seed complete for platform org ${platformOrgId}: panels created=${summary.panels.created} updated=${summary.panels.updated} published=${summary.panels.published} unchanged=${summary.panels.unchanged} pendingDrafts=${summary.panels.pendingDrafts.join(",") || "none"}; routes created=${summary.routes.created} updated=${summary.routes.updated} published=${summary.routes.published} unchanged=${summary.routes.unchanged}.`,
   );
   await (db as unknown as { $client?: { end?: () => Promise<void> } }).$client
     ?.end?.()

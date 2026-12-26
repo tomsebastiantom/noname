@@ -8,9 +8,9 @@ const hoisted = vi.hoisted(() => ({
   fetchSession: vi.fn(),
 }));
 
-vi.mock("../../auth/team-users", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../auth/team-users")>();
-  return { ...actual, fetchAuthSessionStatus: hoisted.fetchSession };
+vi.mock("../../auth/session-snapshot", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../auth/session-snapshot")>();
+  return { ...actual, readSessionSnapshot: hoisted.fetchSession };
 });
 
 vi.mock("../../documents/layout-entries", async (importOriginal) => {
@@ -172,6 +172,7 @@ describe("layout action server response", () => {
     await layoutActions.refreshLayoutAdminSession({}, setState, state);
 
     expect(hoisted.getLayoutForTemplate).not.toHaveBeenCalled();
+    expect(hoisted.fetchSession).toHaveBeenCalledWith({ fresh: true });
     expect(setState).toHaveBeenCalledWith(
       ADMIN_STATE.layout.loaded,
       expect.objectContaining({

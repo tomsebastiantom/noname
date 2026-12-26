@@ -167,6 +167,8 @@ export function useLayoutCollab({
             setSelfPeerId(null);
             if (close?.code === 1000) return;
             if (close?.code === 4403) {
+              adapter.onConnectionChange = null;
+              teardownSession();
               setUnavailable(true);
               setError(null);
               return;
@@ -254,6 +256,9 @@ export function useLayoutCollab({
         sendJoinPresence(adapter);
       } catch (err) {
         if (!cancelled) {
+          // Every failure leaves the optional session unattached; a terminal path must not leave
+          // its adapter/presence callback live until unmount.
+          teardownSession();
           setConnected(false);
           // A 403 is an authorization decision, not a transient transport failure: retrying mints
           // the same refused ticket forever. Keep local editing working and say collaboration is

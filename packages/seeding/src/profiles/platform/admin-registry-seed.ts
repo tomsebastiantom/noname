@@ -11,7 +11,14 @@ import {
 } from "./admin-registry-seed-data";
 
 export interface AdminRegistrySeedSummary {
-  panels: { created: number; updated: number; published: number; unchanged: number };
+  panels: {
+    created: number;
+    updated: number;
+    published: number;
+    unchanged: number;
+    /** Seeded panels with a newer unpublished draft; live label migration waits for a publish + rerun. */
+    pendingDrafts: string[];
+  };
   routes: { created: number; updated: number; published: number; unchanged: number };
 }
 
@@ -157,7 +164,7 @@ export async function seedAdminRegistry(
   const actor = options.actor ?? SEED_ACTOR;
   const log = options.log ?? (() => undefined);
   const summary: AdminRegistrySeedSummary = {
-    panels: { created: 0, updated: 0, published: 0, unchanged: 0 },
+    panels: { created: 0, updated: 0, published: 0, unchanged: 0, pendingDrafts: [] },
     routes: { created: 0, updated: 0, published: 0, unchanged: 0 },
   };
 
@@ -193,6 +200,18 @@ export async function seedAdminRegistry(
     }
     if (current.status === "archived") {
       summary.panels.unchanged += 1;
+      continue;
+    }
+    if (
+      current.status === "published" &&
+      current.publishedRevision !== null &&
+      current.publishedRevision !== current.revision
+    ) {
+      summary.panels.pendingDrafts.push(seed.key);
+      summary.panels.unchanged += 1;
+      log(
+        `panel ${seed.key}: unpublished draft (revision ${current.revision}, live ${current.publishedRevision}); label migration skipped until the draft is published and the seed is re-run`,
+      );
       continue;
     }
     if (

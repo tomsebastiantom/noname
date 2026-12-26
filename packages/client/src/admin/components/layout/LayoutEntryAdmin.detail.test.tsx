@@ -177,4 +177,26 @@ describe("LayoutEntryAdmin server truth and permission-gated folder", () => {
     expect(hoisted.routeAccess.retry).toHaveBeenCalledTimes(1);
     expect(hoisted.execute).toHaveBeenCalledWith({ action: "refreshLayoutAdminSession" });
   });
+
+  it("keeps the permission retry clickable outside the disabled route fieldset", async () => {
+    hoisted.routeAccess.state = "unavailable";
+    hoisted.state[ADMIN_STATE.layout.loaded] = {
+      ...(hoisted.state[ADMIN_STATE.layout.loaded] as Record<string, unknown>),
+      sessionUnavailable: true,
+    };
+    await render();
+
+    const retry = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === LABELS.retryLabel,
+    );
+    expect(retry).toBeDefined();
+    expect(retry?.disabled).toBe(false);
+    expect(retry?.closest("fieldset")?.disabled ?? false).toBe(false);
+    await act(async () => {
+      retry?.click();
+    });
+
+    expect(hoisted.routeAccess.retry).toHaveBeenCalledTimes(1);
+    expect(hoisted.execute).toHaveBeenCalledWith({ action: "refreshLayoutAdminSession" });
+  });
 });

@@ -1,3 +1,4 @@
+import { readSessionSnapshot } from "../../auth/session-snapshot";
 import {
   fetchAuthSessionStatus,
   PERMISSIONS,
@@ -51,9 +52,9 @@ type LayoutAdminPermissions = Pick<
 >;
 
 /** One session read for the layout editor's writable affordances; a failed read is unknown, never denial. */
-async function readLayoutAdminPermissions(): Promise<LayoutAdminPermissions> {
+async function readLayoutAdminPermissions(fresh = false): Promise<LayoutAdminPermissions> {
   try {
-    const session = await fetchAuthSessionStatus();
+    const session = await readSessionSnapshot({ fresh });
     return {
       canPublish: sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH),
       canManageAccess: sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE),
@@ -148,7 +149,7 @@ export const layoutActions = {
     if (current?.mode !== "detail") return;
     setState(ADMIN_STATE.layout.loaded, {
       ...current,
-      ...(await readLayoutAdminPermissions()),
+      ...(await readLayoutAdminPermissions(true)),
     } satisfies LayoutAdminLoaded);
   }) satisfies CatalogActionHandler,
 

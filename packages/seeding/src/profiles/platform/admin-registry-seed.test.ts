@@ -388,6 +388,7 @@ describe("admin registry seed", () => {
       updated: 0,
       published: 0,
       unchanged: ADMIN_PANEL_SEEDS.length,
+      pendingDrafts: [],
     });
     expect(second.routes).toEqual({
       created: 0,
@@ -450,6 +451,7 @@ describe("admin registry seed", () => {
       updated: 0,
       published: 0,
       unchanged: ADMIN_PANEL_SEEDS.length,
+      pendingDrafts: [],
     });
     const restored = (await allRoutes(service)).find((route) => route.id === home.id)!;
     expect(restored.data.title).toBe("Operator title");
@@ -733,6 +735,74 @@ describe("admin registry seed", () => {
     );
   });
 
+  it("reports a seeded panel with an unpublished draft and migrates after that draft is published", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    const policyId = adminSeedUuid(ORG, "admin_panel.admin_agents_policy");
+    const initial = await service.getPanel(ORG, policyId);
+    const initialSpec = initial?.data.spec as
+      | {
+          root: string;
+          elements: Record<string, { type?: string; props?: Record<string, unknown> }>;
+        }
+      | undefined;
+    if (!initial || !initialSpec) throw new Error("policy panel was not seeded as a spec");
+    const initialProps = initialSpec.elements.agentPolicyForm?.props ?? {};
+
+    const saveDraft = async (revision: number, props: Record<string, unknown>) => {
+      return service.savePanel({
+        orgId: ORG,
+        id: policyId,
+        actor: ACTOR,
+        input: {
+          title: initial.data.title,
+          description: initial.data.description,
+          renderMode: "spec",
+          spec: {
+            ...initialSpec,
+            elements: {
+              ...initialSpec.elements,
+              agentPolicyForm: {
+                ...initialSpec.elements.agentPolicyForm,
+                props,
+              },
+            },
+          },
+          contentRefs: initial.data.contentRefs,
+          expectedRevision: revision,
+        },
+      });
+    };
+
+    // Live panel has the old copy; a newer draft already exists.
+    const oldLive = await saveDraft(initial.revision, {
+      ...initialProps,
+      killSwitchUpdatedColumnHeader: "Changed",
+    });
+    const oldPublished = await service.publishPanel(ORG, policyId, oldLive.revision, ACTOR);
+    const pending = await saveDraft(oldPublished.revision, {
+      ...initialProps,
+      killSwitchUpdatedColumnHeader: "Changed",
+      policySectionTitle: "Operator draft",
+    });
+
+    const skipped = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(skipped.panels.pendingDrafts).toContain("admin_agents_policy");
+    expect(skipped.panels.updated).toBe(0);
+    expect((await service.getPanel(ORG, policyId))?.revision).toBe(pending.revision);
+
+    await service.publishPanel(ORG, policyId, pending.revision, ACTOR);
+    const restored = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(restored.panels.updated).toBe(1);
+    const liveProps = (
+      (await service.getPanel(ORG, policyId))?.data.spec?.elements.agentPolicyForm as
+        | { props?: Record<string, unknown> }
+        | undefined
+    )?.props;
+    expect(liveProps?.killSwitchUpdatedColumnHeader).toBe("Updated");
+    expect(liveProps?.policySectionTitle).toBe("Operator draft");
+  });
+
   it("retries publication of a draft seed record left by an earlier failed create/publish run", async () => {
     const { service } = setup();
     let failPanelPublish = true;
@@ -781,6 +851,7 @@ describe("admin registry seed", () => {
       updated: 0,
       published: 0,
       unchanged: ADMIN_PANEL_SEEDS.length,
+      pendingDrafts: [],
     });
     const finalPanels = await allPanels(service);
     const finalRoutes = await allRoutes(service);

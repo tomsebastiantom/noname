@@ -481,14 +481,12 @@ function LayoutEntryDetailFields({
   templateName,
   segment,
   loadError,
-  onRetrySession,
 }: {
   loaded: LayoutDetailLoaded;
   labels: LayoutEntryLabels;
   templateName: string;
   segment: string;
   loadError: string | null | undefined;
-  onRetrySession: () => void;
 }) {
   const { run, executeAction, error, success } = useCatalogSubmit();
   const [saving, setSaving] = useState(false);
@@ -610,17 +608,6 @@ function LayoutEntryDetailFields({
           </Alert>
         )}
 
-        {loaded.sessionUnavailable && labels.sessionUnavailableLabel ? (
-          <Alert>
-            <AlertDescription className="flex flex-wrap items-center gap-2">
-              <span>{labels.sessionUnavailableLabel}</span>
-              <Button type="button" size="sm" variant="outline" onClick={onRetrySession}>
-                {labels.retryLabel}
-              </Button>
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
         {success && (
           <Alert>
             <AlertDescription>{success}</AlertDescription>
@@ -651,12 +638,10 @@ function LayoutDetail({
   labels,
   templateName,
   segment,
-  onRetrySession,
 }: {
   labels: LayoutEntryLabels;
   templateName: string;
   segment: string;
-  onRetrySession: () => void;
 }) {
   const loadParams = useMemo(() => ({ templateName, segment }), [templateName, segment]);
   useMountAction("loadLayoutAdmin", loadParams);
@@ -691,27 +676,16 @@ function LayoutDetail({
       templateName={templateName}
       segment={segment}
       loadError={loadError}
-      onRetrySession={onRetrySession}
     />
   );
 }
 
-function LayoutEntryAdminBody({
-  props,
-  onRetrySession,
-}: LayoutEntryAdminProps & { onRetrySession: () => void }) {
+function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
   const labels = props;
   const segment = layoutSegmentFromSearch(window.location.search, props.segment);
   const templateName = layoutTemplateFromPath(window.location.pathname);
   if (!templateName) return <LayoutsList labels={labels} />;
-  return (
-    <LayoutDetail
-      labels={labels}
-      templateName={templateName}
-      segment={segment}
-      onRetrySession={onRetrySession}
-    />
-  );
+  return <LayoutDetail labels={labels} templateName={templateName} segment={segment} />;
 }
 
 /**
@@ -721,13 +695,27 @@ function LayoutEntryAdminBody({
 export function LayoutEntryAdmin(props: LayoutEntryAdminProps) {
   const write = useAdminRouteState("layout");
   const { execute } = useActions();
+  const loaded = useStateValue(ADMIN_STATE.layout.loaded) as LayoutAdminLoaded | null | undefined;
+  const sessionUnavailableLabel = props.props.sessionUnavailableLabel;
   const retrySession = useCallback(() => {
     write.retry();
     void execute({ action: "refreshLayoutAdminSession" });
   }, [execute, write.retry]);
   return (
-    <AdminWriteScope state={write.state} onRetry={retrySession}>
-      <LayoutEntryAdminBody {...props} onRetrySession={retrySession} />
-    </AdminWriteScope>
+    <>
+      {loaded?.mode === "detail" && loaded.sessionUnavailable && sessionUnavailableLabel ? (
+        <Alert>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>{sessionUnavailableLabel}</span>
+            <Button type="button" size="sm" variant="outline" onClick={retrySession}>
+              {props.props.retryLabel}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <AdminWriteScope state={write.state} onRetry={retrySession}>
+        <LayoutEntryAdminBody {...props} />
+      </AdminWriteScope>
+    </>
   );
 }
