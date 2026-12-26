@@ -4,15 +4,15 @@ import {
   WELCOME_NOTIFICATION_TEMPLATE_KEY,
   welcomeNotificationTemplate,
 } from "@noname/notification-defaults";
+import {
+  isNotificationTemplateKeyConflict,
+  normalizeNotificationTemplateKey,
+} from "../../../kernel/documents/notification-template-key";
 import type {
   ContentDocumentService,
   ContentTypeDocumentService,
 } from "../../../kernel/documents/ports";
 import { noteSwallowed } from "../../../platform/swallowed";
-import {
-  isNotificationTemplateKeyConflict,
-  normalizeNotificationTemplateKey,
-} from "../../documents/shared/notification-template-key";
 import type { ProvisioningStore } from "./ports";
 
 /**
@@ -170,15 +170,25 @@ export function createNotificationTemplatesEnsurer(
       }
 
       const welcomeRows = await liveWelcomeRows(orgId, content);
+      // Archived rows are outside the unique index (the migration archives duplicate losers), so
+      // they must not make a tenant with one active welcome look duplicated. A lone archived row
+      // still reports the historical "template is archived" conflict.
+      const activeWelcomeRows = welcomeRows.filter((row) => row.status !== "archived");
 
-      if (welcomeRows.length > 1) {
+      if (activeWelcomeRows.length > 1) {
         return welcomeConflict(
           contentType,
-          `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: ${welcomeRows.length} template rows claim the same key`,
+          `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: ${activeWelcomeRows.length} template rows claim the same key`,
         );
       }
 
-      const existing = welcomeRows[0];
+      const existing = activeWelcomeRows[0];
+      if (!existing && welcomeRows.length > 0) {
+        return welcomeConflict(
+          contentType,
+          `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template is archived`,
+        );
+      }
       if (!existing) {
         try {
           const created = await content.create(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
@@ -196,17 +206,24 @@ export function createNotificationTemplatesEnsurer(
           // The failed content write ran in a savepoint, so this lock-holding transaction is still
           // usable: re-list once and describe the winner instead of duplicating the row or failing.
           const afterRace = await liveWelcomeRows(orgId, content);
-          if (afterRace.length > 1) {
+          const activeAfterRace = afterRace.filter((row) => row.status !== "archived");
+          if (activeAfterRace.length > 1) {
             return welcomeConflict(
               contentType,
-              `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: ${afterRace.length} template rows claim the same key after a concurrent write`,
+              `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: ${activeAfterRace.length} template rows claim the same key after a concurrent write`,
             );
           }
-          const winner = afterRace[0];
+          const winner = activeAfterRace[0];
           if (!winner) {
+            if (afterRace.length > 0) {
+              return welcomeConflict(
+                contentType,
+                `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template is archived`,
+              );
+            }
             return welcomeConflict(
               contentType,
-              `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template key conflicted but no live row was found on re-list`,
+              `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template key conflicted but no active live row was found on re-list`,
             );
           }
           if (winner.status === "published") {

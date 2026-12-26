@@ -8,6 +8,12 @@ import {
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../../drizzle";
+import {
+  isNotificationTemplateKeyConflict,
+  NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX,
+  NOTIFICATION_TEMPLATE_KEY_CONFLICT_REASON,
+  normalizeNotificationTemplateKey,
+} from "../../../kernel/documents/notification-template-key";
 import { ConflictError } from "../../../kernel/errors/domain-error";
 import {
   isPostgresUniqueViolation,
@@ -20,11 +26,6 @@ import {
 } from "../../tenant-registry/provisioning/notification-templates";
 import { documents } from "../schema";
 import { createDocumentsService } from "../service";
-import {
-  isNotificationTemplateKeyConflict,
-  NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX,
-  NOTIFICATION_TEMPLATE_KEY_CONFLICT_REASON,
-} from "../shared/notification-template-key";
 import { createPostgresDocumentStorage } from "./postgres";
 
 const TEST_CURSOR_CODEC = createCursorCodec({
@@ -67,6 +68,7 @@ describe.skipIf(!databaseUrl)(
         await db.execute(sql`delete from document_versions where org_id = ${orgId}`);
         await db.execute(sql`delete from outbox_events where org_id = ${orgId}`);
         await db.execute(sql`delete from documents where org_id = ${orgId}`);
+        await db.execute(sql`delete from content_snapshots where org_id = ${orgId}`);
         await db.execute(sql`delete from document_types where org_id = ${orgId}`);
       }
       await db.$client.end({ timeout: 5 });
@@ -90,6 +92,7 @@ describe.skipIf(!databaseUrl)(
       type?: string;
       key?: string;
       revision?: number;
+      snapshotId?: string;
     }): Promise<string> {
       const [row] = await db
         .insert(documents)
@@ -101,6 +104,7 @@ describe.skipIf(!databaseUrl)(
           status: input.status ?? "draft",
           revision: input.revision ?? 1,
           data: input.data,
+          snapshotId: input.snapshotId ?? null,
         })
         .returning({ id: documents.id });
       if (!row) throw new Error("insertNotificationRow returned no row");
@@ -132,6 +136,14 @@ describe.skipIf(!databaseUrl)(
         insertNotificationRow({
           orgId: orgA,
           data: { template_key: " welcome " },
+          status: "draft",
+        }),
+      );
+      // Legacy tab/Unicode whitespace variants are the same canonical key (JS-trim parity).
+      await expectTemplateKeyUniqueViolation(() =>
+        insertNotificationRow({
+          orgId: orgA,
+          data: { template_key: "\twelcome\u00a0" },
           status: "draft",
         }),
       );
@@ -208,6 +220,12 @@ describe.skipIf(!databaseUrl)(
       // Empty/missing/whitespace-only keys are not templates and stay unconstrained.
       await insertNotificationRow({ orgId: orgA, data: { template_key: "" }, status: "draft" });
       await insertNotificationRow({ orgId: orgA, data: { template_key: "   " }, status: "draft" });
+      await insertNotificationRow({ orgId: orgA, data: { template_key: "\t" }, status: "draft" });
+      await insertNotificationRow({
+        orgId: orgA,
+        data: { template_key: "\u00a0\u3000" },
+        status: "draft",
+      });
       await insertNotificationRow({ orgId: orgA, data: {}, status: "draft" });
     });
 
@@ -277,6 +295,98 @@ describe.skipIf(!databaseUrl)(
       expect((await docs.content.findById(orgId, archivedId))?.status).toBe("archived");
     });
 
+    it("maps tenant content update and preview promotion template-key duplicates to the typed 409", async () => {
+      const orgId = newOrg("typed-409-writers");
+      await docs.siteLocales.initialize(orgId, { defaultLocale: "en-US" });
+      await docs.contentTypes.create(
+        orgId,
+        NOTIFICATION_EMAIL_CONTENT_TYPE,
+        notificationEmailContentType,
+      );
+
+      const welcome = await docs.content.create(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
+        ...welcomeNotificationTemplate,
+      });
+      const other = await docs.content.create(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
+        ...welcomeNotificationTemplate,
+        template_key: "second-template",
+        subject: "Second",
+      });
+      expect(welcome.status).toBe("draft");
+      expect(other.data.template_key).toBe("second-template");
+
+      // updateDocument: moving the second entry's template_key onto the live key is a typed 409
+      // and leaves the existing draft data untouched (the transaction rolled back).
+      let updateError: unknown;
+      try {
+        await docs.content.updateById(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, other.id, {
+          ...welcomeNotificationTemplate,
+          template_key: "welcome",
+        });
+      } catch (cause) {
+        updateError = cause;
+      }
+      expect(updateError).toBeInstanceOf(ConflictError);
+      expect(isNotificationTemplateKeyConflict(updateError)).toBe(true);
+      expect(updateError).toMatchObject({
+        code: "CONFLICT",
+        httpStatus: 409,
+        details: {
+          reason: NOTIFICATION_TEMPLATE_KEY_CONFLICT_REASON,
+          orgId,
+          documentId: other.id,
+          operation: "update",
+        },
+      });
+      expect((await docs.content.findById(orgId, other.id))?.data.template_key).toBe(
+        "second-template",
+      );
+
+      // promoteSnapshot: promoting a preview copy whose template_key collides with a live entry
+      // inserts a new live row and hits the same index. It must be a typed 409 with the snapshot
+      // context, and the snapshot/preview row must remain untouched.
+      const snapshot = await storage.createSnapshot(orgId, "L109 promotion", "user-1");
+      const previewId = await insertNotificationRow({
+        orgId,
+        data: {
+          ...welcomeNotificationTemplate,
+          template_key: " Welcome ",
+          subject: "Preview welcome",
+        },
+        status: "published",
+        environment: "preview",
+        snapshotId: snapshot.id,
+      });
+      let promoteError: unknown;
+      try {
+        await storage.promoteSnapshot(orgId, snapshot.id);
+      } catch (cause) {
+        promoteError = cause;
+      }
+      expect(promoteError).toBeInstanceOf(ConflictError);
+      expect(isNotificationTemplateKeyConflict(promoteError)).toBe(true);
+      expect(promoteError).toMatchObject({
+        code: "CONFLICT",
+        httpStatus: 409,
+        details: {
+          reason: NOTIFICATION_TEMPLATE_KEY_CONFLICT_REASON,
+          orgId,
+          snapshotId: snapshot.id,
+          operation: "promote",
+        },
+      });
+      expect((await storage.getSnapshot(orgId, snapshot.id))?.state).toBe("open");
+      expect((await storage.findDocumentById(orgId, previewId))?.environment).toBe("preview");
+      const liveWelcomes = (
+        await docs.content.findByType(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE)
+      ).filter(
+        (row) =>
+          row.environment === "live" &&
+          normalizeNotificationTemplateKey(row.data.template_key) === "welcome",
+      );
+      expect(liveWelcomes).toHaveLength(1);
+    });
+
     it("re-lists once when a concurrent tenant write wins the welcome key and publishes its draft", async () => {
       const orgId = newOrg("race");
       await docs.siteLocales.initialize(orgId, { defaultLocale: "en-US" });
@@ -333,9 +443,7 @@ describe.skipIf(!databaseUrl)(
       ).filter(
         (row) =>
           row.environment === "live" &&
-          String(row.data.template_key ?? "")
-            .trim()
-            .toLowerCase() === "welcome",
+          normalizeNotificationTemplateKey(row.data.template_key) === "welcome",
       );
       expect(liveWelcomes).toHaveLength(1);
       expect(liveWelcomes[0]).toMatchObject({
@@ -372,6 +480,8 @@ describe.skipIf(!databaseUrl)(
         a5: "00000000-0000-4000-8000-000000000005",
         a6: "00000000-0000-4000-8000-000000000006",
         a7: "00000000-0000-4000-8000-000000000007",
+        a8: "00000000-0000-4000-8000-000000000008",
+        a9: "00000000-0000-4000-8000-000000000009",
         b1: "00000000-0000-4000-8000-000000000011",
         b2: "00000000-0000-4000-8000-000000000012",
         c1: "00000000-0000-4000-8000-000000000021",
@@ -384,6 +494,8 @@ describe.skipIf(!databaseUrl)(
         a5: { template_key: "welcome", subject: "preview copy" },
         a6: { template_key: "welcome", subject: "other document type" },
         a7: { template_key: "", subject: "empty key" },
+        a8: { template_key: "\twelcome", subject: "legacy tab variant" },
+        a9: { template_key: "\t", subject: "whitespace-only key" },
         b1: { template_key: "agent_invite", subject: "older draft" },
         b2: { template_key: "agent_invite", subject: "newer draft" },
         c1: { template_key: "welcome", subject: "other org" },
@@ -396,6 +508,8 @@ describe.skipIf(!databaseUrl)(
         [ids.a5]: expectedData.a5,
         [ids.a6]: expectedData.a6,
         [ids.a7]: expectedData.a7,
+        [ids.a8]: expectedData.a8,
+        [ids.a9]: expectedData.a9,
         [ids.b1]: expectedData.b1,
         [ids.b2]: expectedData.b2,
         [ids.c1]: expectedData.c1,
@@ -489,6 +603,16 @@ describe.skipIf(!databaseUrl)(
           revision: 1,
           updatedAt: "2026-01-01T00:00:00Z",
         });
+        await seed(ids.a8, orgA, expectedData.a8, {
+          status: "published",
+          revision: 1,
+          updatedAt: "2026-01-15T00:00:00Z",
+        });
+        await seed(ids.a9, orgA, expectedData.a9, {
+          status: "draft",
+          revision: 1,
+          updatedAt: "2026-01-02T00:00:00Z",
+        });
         await seed(ids.b1, orgA, expectedData.b1, {
           status: "draft",
           revision: 3,
@@ -539,12 +663,14 @@ describe.skipIf(!databaseUrl)(
         expect(statusById.get(ids.a5)).toBe("published");
         expect(statusById.get(ids.a6)).toBe("draft");
         expect(statusById.get(ids.a7)).toBe("draft");
+        expect(statusById.get(ids.a8)).toBe("archived");
+        expect(statusById.get(ids.a9)).toBe("draft");
         expect(statusById.get(ids.b1)).toBe("archived");
         expect(statusById.get(ids.b2)).toBe("draft");
         expect(statusById.get(ids.c1)).toBe("published");
 
         // Archiving is reversible and preserves content/revision: no row or data was lost.
-        expect(rows).toHaveLength(10);
+        expect(rows).toHaveLength(12);
         for (const row of rows) {
           expect(row.data).toEqual(expectedById[String(row.id)]);
         }
@@ -572,6 +698,8 @@ describe.skipIf(!databaseUrl)(
         );
         expect(projectionById.get(ids.a5)?.status).toBe("published");
         expect(projectionById.get(ids.a6)?.status).toBe("draft");
+        expect(projectionById.get(ids.a8)?.status).toBe("archived");
+        expect(projectionById.get(ids.a9)?.status).toBe("draft");
         expect(projectionById.get(ids.c1)?.status).toBe("published");
 
         // Running the backfill again (e.g. an operator re-applying the SQL) changes nothing.

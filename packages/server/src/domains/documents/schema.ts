@@ -12,7 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX } from "./shared/notification-template-key";
+import { NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX } from "../../kernel/documents/notification-template-key";
 
 /** Postgres full-text vector for the admin content projection (no built-in Drizzle column type). */
 const tsvector = customType<{ data: string }>({
@@ -161,15 +161,20 @@ export const documents = pgTable(
      * The provisioning ensurer's advisory lock only serialises the ensurer; tenant content
      * create/update/publish and preview promotion write the same rows without it. This partial
      * unique index is the durable invariant for those writers. The `template_key` lives in `data`
-     * (the row `key` is a per-row UUID), so the index is on the expression `lower(btrim(...))`;
-     * `welcome`, ` Welcome ` and `WELCOME` are the same template. Empty/missing keys, preview
-     * copies, archived rows and other document types are outside the index — archived rows stay
-     * archived and free the key for a later replacement.
+     * (the row `key` is a per-row UUID), so the index is on `lower(btrim(...))` with the ECMAScript
+     * trim whitespace set (space, tabs/newlines, NBSP and Unicode spaces): `welcome`, ` Welcome `,
+     * `WELCOME` and a legacy `"\twelcome"` are the same template in the index, the backfill, the
+     * ensurer, the loader and the seeder. Empty/missing keys, preview copies, archived rows and
+     * other document types are outside the index — archived rows stay archived and free the key
+     * for a later replacement.
      */
     notificationEmailLiveKeyUnique: uniqueIndex(NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX)
-      .on(t.orgId, sql`lower(btrim(${t.data}->>'template_key'))`)
+      .on(
+        t.orgId,
+        sql`lower(btrim(${t.data}->>'template_key', U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF'))`,
+      )
       .where(
-        sql`${t.type} = 'notification_email' AND ${t.environment} = 'live' AND ${t.status} <> 'archived' AND btrim(${t.data}->>'template_key') <> ''`,
+        sql`${t.type} = 'notification_email' AND ${t.environment} = 'live' AND ${t.status} <> 'archived' AND btrim(${t.data}->>'template_key', U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF') <> ''`,
       ),
     tenantTypeKey: uniqueIndex("documents_tenant_type_key").on(
       t.orgId,

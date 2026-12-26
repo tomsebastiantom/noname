@@ -298,6 +298,14 @@ describe("concurrent index runner retry safety", () => {
       expect(statement).toMatch(/^UPDATE\b/i);
     }
     expect(journaledStatements.join("\n")).not.toMatch(/CREATE (?:UNIQUE )?INDEX/i);
+    const btrimCharset =
+      "U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF'";
+    expect(journaledStatements.join("\n")).toContain(
+      `lower(btrim("data"->>'template_key', ${btrimCharset}))`,
+    );
+    expect(journaledStatements.join("\n")).toContain(
+      `btrim("data"->>'template_key', ${btrimCharset}) <> ''`,
+    );
 
     const concurrent = fs.readFileSync(
       path.join(DRIZZLE, "concurrent", "0033_notification_template_live_key_unique.sql"),
@@ -306,12 +314,17 @@ describe("concurrent index runner retry safety", () => {
     const concurrentStatements = statements(concurrent);
     expect(concurrentStatements).toHaveLength(1);
     expect(concurrentStatements[0]).toMatch(
-      /^CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "documents_notification_email_live_key_unique" ON "documents" USING btree \("org_id",lower\(btrim\("data"->>'template_key'\)\)\)/,
+      /^CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "documents_notification_email_live_key_unique" ON "documents" USING btree \(/,
+    );
+    expect(concurrentStatements[0]).toContain(
+      `"org_id",lower(btrim("data"->>'template_key', ${btrimCharset}))`,
     );
     expect(concurrentStatements[0]).toContain(`"type" = 'notification_email'`);
     expect(concurrentStatements[0]).toContain(`"environment" = 'live'`);
     expect(concurrentStatements[0]).toContain(`"status" <> 'archived'`);
-    expect(concurrentStatements[0]).toContain(`btrim("documents"."data"->>'template_key') <> ''`);
+    expect(concurrentStatements[0]).toContain(
+      `btrim("documents"."data"->>'template_key', ${btrimCharset}) <> ''`,
+    );
   });
 
   it("fails loudly when the expected concurrent-index directory is missing", () => {

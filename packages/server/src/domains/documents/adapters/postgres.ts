@@ -21,6 +21,7 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../../drizzle";
+import { throwIfNotificationTemplateKeyConflict } from "../../../kernel/documents/notification-template-key";
 import type {
   AssetListPageQuery,
   AssetListRow,
@@ -62,7 +63,6 @@ import {
   documentVersions,
 } from "../schema";
 import { composePublishedBlobs } from "../shared/content-publication";
-import { throwIfNotificationTemplateKeyConflict } from "../shared/notification-template-key";
 import { DEFAULT_TENANT_AUTH, normalizeAuthConfig } from "../tenant/auth-config";
 import { isAdminRegistryDocumentType } from "../validation/document-type-rules";
 import {
