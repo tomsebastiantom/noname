@@ -26,10 +26,10 @@ const DB_EXCEPTIONS = new Set(["auth"]);
 // over-120 port or a new value cycle still fails. The target is to split these ports and break the two cycles in a
 // dedicated architecture slice (owner: coordinator; D-012).
 export const BUDGETS = {
-  // D-012 accepted debt refreshed 2026-12-22 after the domain/agent work: measured 10 and 19.
-  // Still a no-growth ratchet; splitting these ports and moving the three transaction adapters
-  // out is the dedicated architecture slice.
-  transactionFilesInAdapters: 10,
+  // D-012 accepted debt refreshed 2026-12-26 after L116 added the transactional provider setup
+  // port: measured 11 transaction adapter files and 19 port files. Still a no-growth ratchet;
+  // splitting these ports and moving the transaction adapters out is the dedicated architecture slice.
+  transactionFilesInAdapters: 11,
   largePortFiles: 19,
   adapterFactoryCallsOutsideRoot: 0,
 };

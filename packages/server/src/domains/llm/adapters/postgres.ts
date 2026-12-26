@@ -55,6 +55,7 @@ import {
   parseStringListJson,
   parseStringMapJson,
 } from "./policy-json";
+import { throwProviderNameConflict } from "./provider-name-conflict";
 
 /**
  * Drizzle adapter for the `llm` storage port. Every query is scoped by `org_id` (or platform scope)
@@ -344,35 +345,122 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
     },
 
     async insertProvider(record) {
-      await db.insert(llmProviders).values({
-        id: record.id,
-        scope: record.scope,
-        orgId: record.orgId,
-        name: record.name,
-        kind: record.kind,
-        baseUrl: record.baseUrl,
-        status: record.status,
-        capabilities: record.capabilities,
-        createdBy: record.createdBy,
-        createdAt: record.createdAt,
-        updatedAt: record.updatedAt,
-      });
+      try {
+        await db.insert(llmProviders).values({
+          id: record.id,
+          scope: record.scope,
+          orgId: record.orgId,
+          name: record.name,
+          kind: record.kind,
+          baseUrl: record.baseUrl,
+          status: record.status,
+          capabilities: record.capabilities,
+          createdBy: record.createdBy,
+          createdAt: record.createdAt,
+          updatedAt: record.updatedAt,
+        });
+      } catch (cause) {
+        throwProviderNameConflict(cause);
+      }
     },
 
     async updateProvider(id, patch: LlmProviderPatch, at) {
-      const [row] = await db
-        .update(llmProviders)
-        .set({
-          ...(patch.name !== undefined ? { name: patch.name } : {}),
-          ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
-          ...(patch.baseUrl !== undefined ? { baseUrl: patch.baseUrl } : {}),
-          ...(patch.status !== undefined ? { status: patch.status } : {}),
-          ...(patch.capabilities !== undefined ? { capabilities: patch.capabilities } : {}),
-          updatedAt: at,
-        })
-        .where(eq(llmProviders.id, id))
-        .returning();
-      return row ? providerOf(row) : null;
+      try {
+        const [row] = await db
+          .update(llmProviders)
+          .set({
+            ...(patch.name !== undefined ? { name: patch.name } : {}),
+            ...(patch.kind !== undefined ? { kind: patch.kind } : {}),
+            ...(patch.baseUrl !== undefined ? { baseUrl: patch.baseUrl } : {}),
+            ...(patch.status !== undefined ? { status: patch.status } : {}),
+            ...(patch.capabilities !== undefined ? { capabilities: patch.capabilities } : {}),
+            updatedAt: at,
+          })
+          .where(eq(llmProviders.id, id))
+          .returning();
+        return row ? providerOf(row) : null;
+      } catch (cause) {
+        throwProviderNameConflict(cause);
+      }
+    },
+
+    async insertProviderSetup(write) {
+      // L116 guided setup: the provider row, its first platform credential and the selected
+      // fetched models are one unit. `db.transaction` commits all three on success and rolls back
+      // every row when any insert fails, so a provider never exists without its key/model rows.
+      try {
+        return await db.transaction(async (tx) => {
+          const [providerRow] = await tx
+            .insert(llmProviders)
+            .values({
+              id: write.provider.id,
+              scope: write.provider.scope,
+              orgId: write.provider.orgId,
+              name: write.provider.name,
+              kind: write.provider.kind,
+              baseUrl: write.provider.baseUrl,
+              status: write.provider.status,
+              capabilities: write.provider.capabilities,
+              createdBy: write.provider.createdBy,
+              createdAt: write.provider.createdAt,
+              updatedAt: write.provider.updatedAt,
+            })
+            .returning();
+          const [credentialRow] = await tx
+            .insert(llmCredentials)
+            .values({
+              id: write.credential.id,
+              providerId: write.credential.providerId,
+              scope: write.credential.scope,
+              orgId: write.credential.orgId,
+              label: write.credential.label,
+              vaultPath: write.credential.vaultPath,
+              vaultKey: write.credential.vaultKey,
+              funding: write.credential.funding,
+              status: write.credential.status,
+              trial: write.credential.trial,
+              expiresAt: write.credential.expiresAt,
+              modelAllowlist: write.credential.modelAllowlist,
+              defaultModel: write.credential.defaultModel,
+              limits: write.credential.limits,
+              governance: write.credential.governance,
+              last4: write.credential.last4,
+              createdBy: write.credential.createdBy,
+              updatedBy: write.credential.updatedBy,
+              createdAt: write.credential.createdAt,
+              updatedAt: write.credential.updatedAt,
+            })
+            .returning();
+          const modelRows =
+            write.models.length === 0
+              ? []
+              : await tx
+                  .insert(llmModels)
+                  .values(
+                    write.models.map((entry) => ({
+                      providerId: write.provider.id,
+                      modelId: entry.modelId,
+                      displayName: entry.displayName ?? null,
+                      source: "fetched" as const,
+                      available: true,
+                      lastSeenAt: write.at,
+                      metadata: entry.metadata ?? {},
+                      createdAt: write.at,
+                      updatedAt: write.at,
+                    })),
+                  )
+                  .returning();
+          return {
+            provider: providerOf(providerRow!),
+            credential: credentialOf(credentialRow!),
+            models: modelRows
+              .map(modelOf)
+              .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
+          };
+        });
+      } catch (cause) {
+        throwProviderNameConflict(cause);
+      }
     },
 
     async listCredentials(filter: LlmCredentialFilter) {

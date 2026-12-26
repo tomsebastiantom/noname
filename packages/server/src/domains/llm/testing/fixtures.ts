@@ -288,6 +288,26 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
     return `${prefix}-${sequence}`;
   };
 
+  /** Mirror the case-insensitive provider-name unique indexes (platform and per-org scope). */
+  function assertProviderNameAvailable(
+    record: Pick<LlmProviderRecord, "scope" | "orgId" | "name">,
+    excludeId?: string,
+  ): void {
+    const name = record.name.trim().toLowerCase();
+    const duplicate = [...state.providers.values()].some(
+      (existing) =>
+        existing.id !== excludeId &&
+        existing.scope === record.scope &&
+        existing.orgId === record.orgId &&
+        existing.name.trim().toLowerCase() === name,
+    );
+    if (duplicate) {
+      throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
+        field: "name",
+      });
+    }
+  }
+
   function matchesUsage(entry: LlmUsageRecord, filter: LlmUsageFilter): boolean {
     if (entry.orgId !== filter.orgId) return false;
     if (filter.period && entry.period !== filter.period) return false;
@@ -327,11 +347,65 @@ export function createMemoryLlmStorage(seed: MemoryLlmStorageSeed = {}): MemoryL
       return entry ? { ...entry } : null;
     },
     async insertProvider(record) {
+      assertProviderNameAvailable(record);
       state.providers.set(record.id, { ...record });
+    },
+    async insertProviderSetup(write) {
+      // L116 fake mirrors the Postgres transaction: validate everything first, then commit all
+      // three row sets. A conflict (duplicate provider/credential id or model key) throws before
+      // any state is written, so a failed setup leaves no provider with an orphaned key.
+      assertProviderNameAvailable(write.provider);
+      if (state.providers.has(write.provider.id)) {
+        throw llmError("LLM_PROVIDER_CONFLICT", "The LLM provider already exists", {
+          providerId: write.provider.id,
+        });
+      }
+      if (state.credentials.has(write.credential.id)) {
+        throw llmError("LLM_CREDENTIAL_INVALID", "The LLM credential already exists", {
+          credentialId: write.credential.id,
+        });
+      }
+      const seen = new Set<string>();
+      for (const entry of write.models) {
+        const key = modelKeyOf(write.provider.id, entry.modelId);
+        if (seen.has(entry.modelId) || state.models.has(key)) {
+          throw llmError(
+            "LLM_MODEL_NOT_ALLOWED",
+            `Model ${entry.modelId} is already present in this provider setup`,
+            { providerId: write.provider.id, modelId: entry.modelId },
+          );
+        }
+        seen.add(entry.modelId);
+      }
+      const models: LlmModelRecord[] = write.models.map((entry) => ({
+        id: nextId("model"),
+        providerId: write.provider.id,
+        modelId: entry.modelId,
+        displayName: entry.displayName ?? null,
+        source: "fetched",
+        available: true,
+        lastSeenAt: write.at,
+        metadata: entry.metadata ?? {},
+        createdAt: write.at,
+        updatedAt: write.at,
+      }));
+      state.providers.set(write.provider.id, { ...write.provider });
+      state.credentials.set(write.credential.id, { ...write.credential });
+      for (const entry of models) {
+        state.models.set(modelKeyOf(entry.providerId, entry.modelId), { ...entry });
+      }
+      return {
+        provider: { ...write.provider },
+        credential: { ...write.credential },
+        models: models.map((entry) => ({ ...entry })),
+      };
     },
     async updateProvider(id, patch: LlmProviderPatch, at) {
       const entry = state.providers.get(id);
       if (!entry) return null;
+      if (patch.name !== undefined) {
+        assertProviderNameAvailable({ ...entry, name: patch.name }, id);
+      }
       const next = { ...entry, ...patch, updatedAt: at };
       state.providers.set(id, next);
       return { ...next };

@@ -1,35 +1,43 @@
-import type {
-  CursorPage,
-  LlmCredentialCreateInput,
-  LlmCredentialDto,
-  LlmCredentialGovernanceInput,
-  LlmCredentialRotateInput,
-  LlmCredentialTestInput,
-  LlmCredentialUpdateInput,
-  LlmModelAvailabilityInput,
-  LlmModelCreateInput,
-  LlmModelDto,
-  LlmModelRef,
-  LlmModelRefreshAttempt,
-  LlmOrgMemberPolicyDto,
-  LlmOrgMemberPolicyInput,
-  LlmOrgPolicyDto,
-  LlmOrgPolicyInput,
-  LlmPlatformOrgPolicyDto,
-  LlmPlatformOrgPolicyInput,
-  LlmPlatformPolicyDto,
-  LlmPlatformPolicyInput,
-  LlmProviderCreateInput,
-  LlmProviderDto,
-  LlmProviderKind,
-  LlmProviderModelImportInput,
-  LlmProviderModelPreviewInput,
-  LlmProviderTestResult,
-  LlmProviderUpdateInput,
-  LlmScope,
-  LlmScopedPolicy,
-  LlmUsageRowDto,
-  LlmUsageSummaryDto,
+import {
+  type CursorPage,
+  LLM_API_KEY_MAX_LENGTH,
+  LLM_API_KEY_MIN_LENGTH,
+  LLM_CREDENTIAL_LABEL_MAX_LENGTH,
+  LLM_MODEL_IMPORT_MAX,
+  type LlmCredentialCreateInput,
+  type LlmCredentialDto,
+  type LlmCredentialGovernanceInput,
+  type LlmCredentialRotateInput,
+  type LlmCredentialTestInput,
+  type LlmCredentialUpdateInput,
+  type LlmModelAvailabilityInput,
+  type LlmModelCreateInput,
+  type LlmModelDto,
+  type LlmModelRef,
+  type LlmModelRefreshAttempt,
+  type LlmOrgMemberPolicyDto,
+  type LlmOrgMemberPolicyInput,
+  type LlmOrgPolicyDto,
+  type LlmOrgPolicyInput,
+  type LlmPlatformOrgPolicyDto,
+  type LlmPlatformOrgPolicyInput,
+  type LlmPlatformPolicyDto,
+  type LlmPlatformPolicyInput,
+  type LlmPlatformProviderSetup,
+  type LlmPlatformProviderSetupInput,
+  type LlmPlatformProviderSetupPreview,
+  type LlmPlatformProviderSetupPreviewInput,
+  type LlmProviderCreateInput,
+  type LlmProviderDto,
+  type LlmProviderKind,
+  type LlmProviderModelImportInput,
+  type LlmProviderModelPreviewInput,
+  type LlmProviderTestResult,
+  type LlmProviderUpdateInput,
+  type LlmScope,
+  type LlmScopedPolicy,
+  type LlmUsageRowDto,
+  type LlmUsageSummaryDto,
 } from "@noname/contracts";
 import type { CursorCodec } from "../../kernel/http/pagination";
 import { noteSwallowed } from "../../platform/swallowed";
@@ -71,6 +79,7 @@ import {
 import { type LlmEffectivePolicy, resolveEffectivePolicy } from "./policy";
 import type {
   LlmProviderEndpointPort,
+  LlmProviderSetupResult,
   LlmStoragePort,
   LlmVaultPort,
   OrgMemberPolicyWrite,
@@ -78,6 +87,7 @@ import type {
   PlatformOrgPolicyWrite,
   PlatformPolicyWrite,
   ProviderCredentialVerification,
+  ProviderModelListing,
 } from "./ports";
 import { normalizeProviderBaseUrl } from "./provider-url";
 import {
@@ -417,6 +427,62 @@ export function createLlmService(deps: LlmServiceDeps) {
   // Providers
   // -------------------------------------------------------------------------
 
+  async function assertProviderNameAvailable(
+    scope: LlmScope,
+    orgId: string | null,
+    name: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const siblings = await storage.listProviders(
+      scope === "platform" ? { scope: "platform" } : { scope: "org", orgId },
+    );
+    const normalized = name.trim().toLowerCase();
+    if (
+      siblings.some(
+        (provider) =>
+          provider.id !== excludeId && provider.name.trim().toLowerCase() === normalized,
+      )
+    ) {
+      throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
+        field: "name",
+      });
+    }
+  }
+
+  function newProviderRecord(input: {
+    id: string;
+    scope: LlmScope;
+    orgId: string | null;
+    body: LlmProviderCreateInput;
+    baseUrl: string | null;
+    actorId: string | null;
+    at: Date;
+  }): LlmProviderRecord {
+    return {
+      id: input.id,
+      scope: input.scope,
+      orgId: input.orgId,
+      name: input.body.name.trim(),
+      kind: input.body.kind,
+      baseUrl: input.baseUrl,
+      status: "active",
+      capabilities: validateProviderCapabilities(input.body.capabilities ?? {}),
+      createdBy: input.actorId,
+      createdAt: input.at,
+      updatedAt: input.at,
+    };
+  }
+
+  function listingModelDtos(listing: ProviderModelListing): Array<{
+    modelId: string;
+    displayName: string | null;
+  }> {
+    return listing.models.map((entry) => ({
+      modelId: entry.modelId,
+      displayName: entry.displayName ?? null,
+    }));
+  }
+
   async function listProviders(ref: ScopeRef): Promise<LlmProviderDto[]> {
     const providers = await visibleProviders(ref);
     return providers
@@ -437,32 +503,17 @@ export function createLlmService(deps: LlmServiceDeps) {
       input.body.baseUrl ?? null,
       input.scope,
     );
-    const existing = await storage.listProviders(
-      input.scope === "platform" ? { scope: "platform" } : { scope: "org", orgId: input.orgId },
-    );
-    if (
-      existing.some(
-        (provider) => provider.name.toLowerCase() === input.body.name.trim().toLowerCase(),
-      )
-    ) {
-      throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
-        field: "name",
-      });
-    }
+    await assertProviderNameAvailable(input.scope, input.orgId, input.body.name);
     const at = now();
-    const record: LlmProviderRecord = {
+    const record = newProviderRecord({
       id: randomId(),
       scope: input.scope,
       orgId: input.orgId,
-      name: input.body.name.trim(),
-      kind: input.body.kind,
+      body: input.body,
       baseUrl,
-      status: "active",
-      capabilities: validateProviderCapabilities(input.body.capabilities ?? {}),
-      createdBy: input.actorId,
-      createdAt: at,
-      updatedAt: at,
-    };
+      actorId: input.actorId,
+      at,
+    });
     await storage.insertProvider(record);
     return toProviderDto(record);
   }
@@ -486,22 +537,12 @@ export function createLlmService(deps: LlmServiceDeps) {
           )
         : provider.baseUrl;
     if (input.body.name !== undefined) {
-      const siblings = await storage.listProviders(
-        provider.scope === "platform"
-          ? { scope: "platform" }
-          : { scope: "org", orgId: provider.orgId },
+      await assertProviderNameAvailable(
+        provider.scope,
+        provider.orgId,
+        input.body.name,
+        provider.id,
       );
-      if (
-        siblings.some(
-          (entry) =>
-            entry.id !== provider.id &&
-            entry.name.toLowerCase() === input.body.name!.trim().toLowerCase(),
-        )
-      ) {
-        throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
-          field: "name",
-        });
-      }
     }
     const updated = await storage.updateProvider(
       provider.id,
@@ -522,6 +563,246 @@ export function createLlmService(deps: LlmServiceDeps) {
       });
     }
     return toProviderDto(updated);
+  }
+
+  // -------------------------------------------------------------------------
+  // Guided platform provider setup (L116)
+  // -------------------------------------------------------------------------
+
+  /**
+   * A draft provider record for preview only: validated exactly like a platform provider create
+   * (base URL/SSRF posture + capabilities) but never written to storage. The synthetic id is used
+   * only in typed endpoint errors; it is not a real provider reference.
+   */
+  function draftPlatformProvider(input: LlmProviderCreateInput): LlmProviderRecord {
+    const at = now();
+    return newProviderRecord({
+      id: "draft-provider",
+      scope: "platform",
+      orgId: null,
+      body: input,
+      baseUrl: normalizeProviderBaseUrl(input.kind, input.baseUrl ?? null, "platform"),
+      actorId: null,
+      at,
+    });
+  }
+
+  /**
+   * Preview the models a draft provider/key (or an existing platform provider with a new key)
+   * lists. This is a read-only domain operation: no Vault write, no provider/credential/model row,
+   * and the key never appears in the response. The endpoint client re-validates the base URL and
+   * uses the same verification profile as the provider test/create path.
+   */
+  async function previewPlatformProviderSetup(input: {
+    body: LlmPlatformProviderSetupPreviewInput;
+  }): Promise<LlmPlatformProviderSetupPreview> {
+    const body = input.body;
+    const provider =
+      "provider" in body
+        ? draftPlatformProvider(body.provider)
+        : await requireProviderInScope(body.providerId, { scope: "platform", orgId: null });
+    const listing = await endpoint.listModels(endpointInputFor(provider, body.apiKey.trim()));
+    return {
+      ok: true,
+      credentialVerified: listing.credentialVerified,
+      verificationMethod: listing.verificationMethod,
+      // Platform scope is the only preview caller: the operator may see the endpoint they own.
+      baseUrl: provider.baseUrl,
+      latencyMs: listing.latencyMs,
+      models: listingModelDtos(listing),
+    };
+  }
+
+  /**
+   * Commit one guided platform provider setup: provider + its first platform credential + the
+   * selected fetched model rows. Validation (provider name/base URL/capabilities, credential key
+   * bounds/expiry, model allowlist/default against the selected catalogue) happens before any
+   * secret is written. Order: verify draft key → Vault put → one storage transaction. A failed
+   * transaction retires the Vault secret; a Vault failure never reaches storage.
+   */
+  async function createPlatformProviderSetup(input: {
+    body: LlmPlatformProviderSetupInput;
+    actorId: string | null;
+    /** Internal seam: the HTTP layer audits the verification outcome once the setup committed. */
+    onVerification?: (verification: ProviderCredentialVerification) => void;
+  }): Promise<LlmPlatformProviderSetup> {
+    const body = input.body;
+    const at = now();
+    const providerInput = body.provider;
+    const baseUrl = normalizeProviderBaseUrl(
+      providerInput.kind,
+      providerInput.baseUrl ?? null,
+      "platform",
+    );
+    await assertProviderNameAvailable("platform", null, providerInput.name);
+    const providerId = randomId();
+    const providerRecord = newProviderRecord({
+      id: providerId,
+      scope: "platform",
+      orgId: null,
+      body: providerInput,
+      baseUrl,
+      actorId: input.actorId,
+      at,
+    });
+
+    const credentialInput = body.credential;
+    const label = credentialInput.label.trim();
+    if (label.length === 0 || label.length > LLM_CREDENTIAL_LABEL_MAX_LENGTH) {
+      throw llmError("LLM_CREDENTIAL_INVALID", "The credential label is invalid", {
+        field: "label",
+      });
+    }
+    const apiKey = credentialInput.apiKey.trim();
+    if (apiKey.length < LLM_API_KEY_MIN_LENGTH || apiKey.length > LLM_API_KEY_MAX_LENGTH) {
+      throw llmError(
+        "LLM_CREDENTIAL_INVALID",
+        `apiKey must be ${LLM_API_KEY_MIN_LENGTH}-${LLM_API_KEY_MAX_LENGTH} characters`,
+        { field: "apiKey" },
+      );
+    }
+    const expiresAt = parseOptionalDate(credentialInput.expiresAt, "expiresAt") ?? null;
+    if (expiresAt && expiresAt.getTime() <= at.getTime()) {
+      throw llmError("LLM_CREDENTIAL_INVALID", "expiresAt must be in the future", {
+        field: "expiresAt",
+      });
+    }
+
+    if (body.models.length === 0 || body.models.length > LLM_MODEL_IMPORT_MAX) {
+      throw llmError(
+        "LLM_INVALID_SELECTION",
+        `A provider setup selects 1-${LLM_MODEL_IMPORT_MAX} fetched models`,
+        { field: "models" },
+      );
+    }
+    const seenModelIds = new Set<string>();
+    const selectedModels = body.models.map((entry) => {
+      const modelId = entry.modelId.trim();
+      if (modelId.length === 0 || modelId.length > 200) {
+        throw llmError("LLM_INVALID_SELECTION", "Each selected model needs a valid modelId", {
+          field: "models",
+        });
+      }
+      if (seenModelIds.has(modelId)) {
+        throw llmError("LLM_INVALID_SELECTION", "Each selected model must be unique", {
+          field: "models",
+          modelId,
+        });
+      }
+      seenModelIds.add(modelId);
+      const displayName = entry.displayName ?? null;
+      if (displayName !== null && (displayName.trim().length === 0 || displayName.length > 200)) {
+        throw llmError("LLM_INVALID_SELECTION", "A selected model displayName is invalid", {
+          field: "models",
+          modelId,
+        });
+      }
+      return { modelId, displayName };
+    });
+
+    // Expand the setup's `{ modelId }` refs to the new provider id and validate them through the
+    // same credential policy rules as `createCredential`: own-provider, selected/available, and
+    // default inside the allowlist when one is configured.
+    const setupCatalog: Catalog = {
+      providers: new Map([[providerId, providerRecord]]),
+      models: new Map(
+        selectedModels.map((entry, index) => {
+          const row: LlmModelRecord = {
+            id: `setup-model-${index}`,
+            providerId,
+            modelId: entry.modelId,
+            displayName: entry.displayName,
+            source: "fetched",
+            available: true,
+            lastSeenAt: at,
+            metadata: {},
+            createdAt: at,
+            updatedAt: at,
+          };
+          return [modelKey({ providerId, modelId: entry.modelId }), row] as const;
+        }),
+      ),
+    };
+    const allowlist =
+      credentialInput.modelAllowlist === null
+        ? null
+        : credentialInput.modelAllowlist.map((entry) => ({
+            providerId,
+            modelId: entry.modelId.trim(),
+          }));
+    const defaultModel =
+      credentialInput.defaultModel === null
+        ? null
+        : { providerId, modelId: credentialInput.defaultModel.modelId.trim() };
+    validateCredentialModelPolicy(setupCatalog, providerId, allowlist, defaultModel);
+
+    const verification = await assertCredentialVerifiable(providerRecord, apiKey);
+
+    const credentialId = randomId();
+    const vaultPath = credentialVaultPath({
+      prefix: pathPrefix,
+      scope: "platform",
+      orgId: null,
+      credentialId,
+    });
+    await vault.put(vaultPath, { apiKey });
+    const credentialRecord: LlmCredentialRecord = {
+      id: credentialId,
+      providerId,
+      scope: "platform",
+      orgId: null,
+      label,
+      vaultPath,
+      vaultKey: "apiKey",
+      funding: "platform",
+      status: "active",
+      trial: credentialInput.trial ?? false,
+      expiresAt,
+      modelAllowlist: allowlist,
+      defaultModel,
+      limits: normalizeLimitsInput(credentialInput.limits),
+      governance: {},
+      last4: last4Of(apiKey),
+      createdBy: input.actorId,
+      updatedBy: input.actorId,
+      createdAt: at,
+      updatedAt: at,
+    };
+    let stored: LlmProviderSetupResult;
+    try {
+      stored = await storage.insertProviderSetup({
+        provider: providerRecord,
+        credential: credentialRecord,
+        models: selectedModels.map((entry) => ({
+          modelId: entry.modelId,
+          displayName: entry.displayName,
+          metadata: {},
+        })),
+        at,
+      });
+    } catch (cause) {
+      // The provider row is the source of truth; a secret without a committed setup must not
+      // linger in Vault. Only the storage transaction is in this try: a DTO-mapping failure after
+      // commit must not retire the secret for rows that exist. Best-effort retire, then rethrow.
+      try {
+        await vault.retire(vaultPath);
+      } catch (retireCause) {
+        noteSwallowed("llm.service#create-provider-setup-vault-rollback", retireCause);
+      }
+      throw cause;
+    }
+    // The setup committed: publish the verification outcome now (the route audits after commit).
+    input.onVerification?.(verification);
+    return {
+      provider: toProviderDto(stored.provider),
+      credential: toCredentialDto(stored.credential, {
+        name: stored.provider.name,
+        kind: stored.provider.kind,
+      }),
+      models: stored.models
+        .map(toModelDto)
+        .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -926,10 +1207,7 @@ export function createLlmService(deps: LlmServiceDeps) {
       providerKind: provider.kind,
       baseUrl: provider.baseUrl,
       latencyMs: listing.latencyMs,
-      models: listing.models.map((model) => ({
-        modelId: model.modelId,
-        displayName: model.displayName ?? null,
-      })),
+      models: listingModelDtos(listing),
     };
   }
 
@@ -958,10 +1236,7 @@ export function createLlmService(deps: LlmServiceDeps) {
       // therefore needs no second provider read.
       baseUrl: provider.scope === "platform" ? null : provider.baseUrl,
       latencyMs: listing.latencyMs,
-      models: listing.models.map((model) => ({
-        modelId: model.modelId,
-        displayName: model.displayName ?? null,
-      })),
+      models: listingModelDtos(listing),
     };
   }
 
@@ -1747,6 +2022,8 @@ export function createLlmService(deps: LlmServiceDeps) {
     listProviders,
     createProvider,
     updateProvider,
+    previewPlatformProviderSetup,
+    createPlatformProviderSetup,
     // credentials
     listCredentials,
     getCredential,

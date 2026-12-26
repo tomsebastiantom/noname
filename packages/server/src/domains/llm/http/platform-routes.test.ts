@@ -119,7 +119,7 @@ function bucketsByKey(buckets: LlmUsageBucket[]): Record<string, LlmUsageBucket>
 describe("platform LLM routes — authorization", () => {
   it("requires a platform operator (401 anonymous, 403 non-operator) on every route", async () => {
     const calls = platformTableCalls();
-    expect(calls).toHaveLength(24);
+    expect(calls).toHaveLength(26);
 
     authState.failureStatus = 401;
     authState.operator = null;
@@ -244,6 +244,265 @@ describe("platform LLM routes — providers", () => {
     expect(malformed.status).toBe(400);
     expect((await readJson(malformed)).code).toBe("VALIDATION_ERROR");
     expect(h.auditEvents).toHaveLength(2);
+  });
+});
+
+describe("platform LLM routes — guided provider setup (L116)", () => {
+  const SETUP_PROVIDER = {
+    name: "Platform Setup",
+    kind: "openai_compatible",
+    baseUrl: "https://api.openai.com/v1",
+  };
+  const setupBody = (
+    overrides: { provider?: Record<string, unknown>; credential?: Record<string, unknown> } = {},
+  ) => ({
+    provider: { ...SETUP_PROVIDER, ...(overrides.provider ?? {}) },
+    credential: {
+      label: "Primary key",
+      apiKey: "sk-setup-key-123456",
+      trial: true,
+      expiresAt: "2027-01-01T00:00:00.000Z",
+      limits: { monthlyTokens: 500 },
+      defaultModel: { modelId: "gpt-a" },
+      modelAllowlist: [{ modelId: "gpt-a" }],
+      ...(overrides.credential ?? {}),
+    },
+    models: [{ modelId: "gpt-a", displayName: "GPT A" }, { modelId: "gpt-b" }],
+  });
+
+  it("refuses the setup and preview routes without platform:llm_manage and touches nothing", async () => {
+    signInOperator([PERMISSIONS.PLATFORM_AUDIT_READ, PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE]);
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    for (const [path, body] of [
+      ["/provider-setups:preview", { provider: SETUP_PROVIDER, apiKey: "sk-preview-key-123456" }],
+      ["/provider-setups", setupBody()],
+    ] as const) {
+      const res = await call(h, "POST", path, body);
+      expect(res.status, path).toBe(403);
+    }
+    expect(calls).toEqual([]);
+    expect(h.auditEvents).toEqual([]);
+    expect(h.storage.state.providers.size).toBe(3);
+    expect(h.storage.state.credentials.size).toBe(0);
+    expect(h.storage.state.models.size).toBe(4);
+    expect(h.entries?.size ?? 0).toBe(0);
+  });
+
+  it("previews a draft provider or existing platform provider, audits each success, and stores no rows or key", async () => {
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    const draft = await call(h, "POST", "/provider-setups:preview", {
+      provider: SETUP_PROVIDER,
+      apiKey: "sk-draft-preview-123456",
+    });
+    expect(draft.status).toBe(200);
+    expect((await readJson(draft)).data).toMatchObject({
+      ok: true,
+      credentialVerified: true,
+      verificationMethod: "models-endpoint",
+      baseUrl: "https://api.openai.com/v1",
+      models: [
+        { modelId: "gpt-a", displayName: null },
+        { modelId: "gpt-b", displayName: null },
+      ],
+    });
+    // Existing platform provider: stored config, draft key; the org provider is not addressable.
+    const existing = await call(h, "POST", "/provider-setups:preview", {
+      providerId: PLATFORM_PROVIDER.id,
+      apiKey: "sk-existing-preview-key",
+    });
+    expect(existing.status).toBe(200);
+    expect((await readJson(existing)).data).toMatchObject({
+      baseUrl: PLATFORM_PROVIDER.baseUrl,
+    });
+    const orgOwned = await call(h, "POST", "/provider-setups:preview", {
+      providerId: "prov-org",
+      apiKey: "sk-org-preview-key",
+    });
+    expect(orgOwned.status).toBe(404);
+    expect((await readJson(orgOwned)).code).toBe("LLM_PROVIDER_NOT_FOUND");
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.authorization).toBe("Bearer sk-draft-preview-123456");
+    // Preview is read-only (no rows, no Vault secret) but audited like the tenant draft-key
+    // preview: the draft key left the server. The failed org-owned preview above writes no row.
+    expect(h.auditEvents).toEqual([
+      expect.objectContaining({
+        orgId: PLATFORM_ORG,
+        action: "platform.llm.provider_setup.previewed",
+        actorType: "service",
+        actorId: OPERATOR,
+        subjectType: "llm.provider_setup",
+        subjectId: "draft",
+        metadata: {
+          draftProviderName: "Platform Setup",
+          draftProviderKind: "openai_compatible",
+          modelCount: 2,
+          credentialVerified: true,
+          verificationMethod: "models-endpoint",
+        },
+      }),
+      expect.objectContaining({
+        orgId: PLATFORM_ORG,
+        action: "platform.llm.provider_setup.previewed",
+        actorType: "service",
+        actorId: OPERATOR,
+        subjectType: "llm.provider",
+        subjectId: PLATFORM_PROVIDER.id,
+        metadata: {
+          providerId: PLATFORM_PROVIDER.id,
+          modelCount: 2,
+          credentialVerified: true,
+          verificationMethod: "models-endpoint",
+        },
+      }),
+    ]);
+    expect(h.storage.state.providers.size).toBe(3);
+    expect(h.storage.state.credentials.size).toBe(0);
+    expect(h.storage.state.models.size).toBe(4);
+    expect(h.entries?.size ?? 0).toBe(0);
+  });
+
+  it("commits one setup, returns 201 with provider/credential/models, and audits exactly once", async () => {
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    const res = await call(h, "POST", "/provider-setups", setupBody());
+    expect(res.status).toBe(201);
+    const data = (await readJson(res)).data;
+    expect(data.provider).toMatchObject({
+      id: "id-1",
+      scope: "platform",
+      orgId: null,
+      name: "Platform Setup",
+      baseUrl: "https://api.openai.com/v1",
+      status: "active",
+      createdBy: OPERATOR,
+    });
+    expect(data.credential).toMatchObject({
+      id: "id-2",
+      providerId: "id-1",
+      scope: "platform",
+      funding: "platform",
+      label: "Primary key",
+      trial: true,
+      expiresAt: "2027-01-01T00:00:00.000Z",
+      limits: { monthlyTokens: 500 },
+      defaultModel: { providerId: "id-1", modelId: "gpt-a" },
+      modelAllowlist: [{ providerId: "id-1", modelId: "gpt-a" }],
+      last4: "3456",
+    });
+    expect(data.models).toEqual([
+      expect.objectContaining({
+        providerId: "id-1",
+        modelId: "gpt-a",
+        displayName: "GPT A",
+        source: "fetched",
+        available: true,
+      }),
+      expect.objectContaining({
+        providerId: "id-1",
+        modelId: "gpt-b",
+        displayName: null,
+        source: "fetched",
+        available: true,
+      }),
+    ]);
+    expect(JSON.stringify(data)).not.toContain("sk-setup-key-123456");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("https://api.openai.com/v1/models");
+    // Exactly one audit row, written after the transaction committed.
+    expect(h.auditEvents).toEqual([
+      expect.objectContaining({
+        orgId: PLATFORM_ORG,
+        action: "platform.llm.provider_setup.created",
+        actorType: "service",
+        actorId: OPERATOR,
+        subjectType: "llm.provider_setup",
+        subjectId: "id-1",
+        metadata: {
+          providerId: "id-1",
+          credentialId: "id-2",
+          modelIds: ["gpt-a", "gpt-b"],
+          modelCount: 2,
+          credentialVerified: true,
+          verificationMethod: "models-endpoint",
+        },
+      }),
+    ]);
+    expect(h.storage.state.providers.has("id-1")).toBe(true);
+    expect(h.storage.state.credentials.has("id-2")).toBe(true);
+    expect(h.storage.state.models.size).toBe(6);
+    expect(h.entries?.get("noname/platform/llm/id-2")).toEqual({
+      apiKey: "sk-setup-key-123456",
+    });
+  });
+
+  it("rejects a duplicate provider name with one typed 409 and writes nothing or audits", async () => {
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    const res = await call(
+      h,
+      "POST",
+      "/provider-setups",
+      setupBody({ provider: { name: "Platform OpenAI" } }),
+    );
+    expect(res.status).toBe(409);
+    expect((await readJson(res)).code).toBe("LLM_PROVIDER_CONFLICT");
+    expect(calls).toEqual([]);
+    expect(h.auditEvents).toEqual([]);
+    expect(h.storage.state.providers.size).toBe(3);
+    expect(h.storage.state.credentials.size).toBe(0);
+    expect(h.storage.state.models.size).toBe(4);
+    expect(h.entries?.size ?? 0).toBe(0);
+  });
+
+  it("rejects duplicate selected modelIds as a 400 validation error and emits no audit", async () => {
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    const body = setupBody();
+    body.models = [{ modelId: "gpt-a" }, { modelId: "gpt-a" }];
+    const res = await call(h, "POST", "/provider-setups", body);
+    expect(res.status).toBe(400);
+    expect((await readJson(res)).code).toBe("VALIDATION_ERROR");
+    expect(calls).toEqual([]);
+    expect(h.auditEvents).toEqual([]);
+    expect(h.storage.state.providers.size).toBe(3);
+    expect(h.storage.state.credentials.size).toBe(0);
+    expect(h.entries?.size ?? 0).toBe(0);
+  });
+
+  it("rejects a default model outside the selected models before verification and emits no audit", async () => {
+    const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    const res = await call(
+      h,
+      "POST",
+      "/provider-setups",
+      setupBody({ credential: { defaultModel: { modelId: "gpt-missing" } } }),
+    );
+    expect(res.status).toBe(404);
+    expect((await readJson(res)).code).toBe("LLM_MODEL_NOT_FOUND");
+    expect(calls).toEqual([]);
+    expect(h.auditEvents).toEqual([]);
+    expect(h.storage.state.providers.size).toBe(3);
+    expect(h.storage.state.credentials.size).toBe(0);
+    expect(h.entries?.size ?? 0).toBe(0);
+  });
+
+  it("does not audit or leave a Vault secret when the storage transaction fails", async () => {
+    const { fetch } = scriptedModelFetch(["gpt-a", "gpt-b"]);
+    const h = createPlatformHarness({ fetch });
+    vi.spyOn(h.storage, "insertProviderSetup").mockRejectedValueOnce(
+      new Error("injected setup transaction failure"),
+    );
+    const res = await call(h, "POST", "/provider-setups", setupBody());
+    expect(res.status).toBe(500);
+    expect(h.auditEvents).toEqual([]);
+    expect(h.storage.state.providers.size).toBe(3);
+    expect(h.storage.state.credentials.size).toBe(0);
+    expect(h.storage.state.models.size).toBe(4);
+    expect(h.entries?.size ?? 0).toBe(0);
   });
 });
 

@@ -164,6 +164,7 @@ describe("concurrent index runner retry safety", () => {
       "0031_documents_live_key_id_index.sql",
       "0032_content_scope_keyset_indexes.sql",
       "0033_notification_template_live_key_unique.sql",
+      "0035_llm_provider_name_ci_unique.sql",
     ]);
     const statements = splitConcurrentStatements(
       fs.readFileSync(path.join(DRIZZLE, "concurrent", files[0]!), "utf8"),
@@ -324,6 +325,43 @@ describe("concurrent index runner retry safety", () => {
     expect(concurrentStatements[0]).toContain(`"status" <> 'archived'`);
     expect(concurrentStatements[0]).toContain(
       `btrim("documents"."data"->>'template_key', ${btrimCharset}) <> ''`,
+    );
+  });
+
+  it("dedupes case-variant provider names before building the 0035 case-insensitive unique indexes", () => {
+    const journaled = fs.readFileSync(
+      path.join(DRIZZLE, "0035_llm_provider_name_ci_unique.sql"),
+      "utf8",
+    );
+    const journaledStatements = statements(journaled);
+    expect(journaledStatements).toHaveLength(2);
+    for (const statement of journaledStatements) {
+      expect(statement).toMatch(/^UPDATE\b/i);
+      expect(statement).toContain("row_number() OVER (");
+      expect(statement).toContain(`rtrim(left(p."name", 37)) || ' [dup ' || p."id"::text || ']'`);
+    }
+    const journaledSql = journaledStatements.join("\n");
+    expect(journaledSql).not.toMatch(/CREATE (?:UNIQUE )?INDEX/i);
+    expect(journaledSql).toContain(`PARTITION BY lower("name")`);
+    expect(journaledSql).toContain('WHERE "org_id" IS NULL');
+    expect(journaledSql).toContain('PARTITION BY "org_id", lower("name")');
+    expect(journaledSql).toContain('WHERE "org_id" IS NOT NULL');
+    expect(journaledSql).toContain('ORDER BY "created_at" ASC, "id" ASC');
+
+    const concurrent = fs.readFileSync(
+      path.join(DRIZZLE, "concurrent", "0035_llm_provider_name_ci_unique.sql"),
+      "utf8",
+    );
+    const concurrentStatements = statements(concurrent);
+    expect(concurrentStatements).toHaveLength(2);
+    for (const statement of concurrentStatements) {
+      expect(statement).toMatch(/^CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS/i);
+    }
+    expect(concurrentStatements[0]).toContain(
+      'CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "llm_providers_platform_name_ci_unique" ON "llm_providers" USING btree (lower("name")) WHERE "llm_providers"."org_id" is null',
+    );
+    expect(concurrentStatements[1]).toContain(
+      'CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "llm_providers_org_name_ci_unique" ON "llm_providers" USING btree ("org_id",lower("name")) WHERE "llm_providers"."org_id" is not null',
     );
   });
 

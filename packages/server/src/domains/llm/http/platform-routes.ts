@@ -13,6 +13,8 @@ import {
   llmPlatformCredentialGovernanceInputSchema,
   llmPlatformOrgPolicyInputSchema,
   llmPlatformPolicyInputSchema,
+  llmPlatformProviderSetupInputSchema,
+  llmPlatformProviderSetupPreviewInputSchema,
   llmPlatformRouteTable,
   llmPlatformUsageQuerySchema,
   llmPolicyScopeQuerySchema,
@@ -164,6 +166,95 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
     return ok(
       c,
       parseWire(llmPlatformRouteTable.updateProvider.response, provider, "llm provider"),
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // Guided platform provider setup (L116): draft-key preview + atomic commit
+  // -------------------------------------------------------------------------
+
+  routes.post("/provider-setups:preview", async (c) => {
+    const operator = await requireLlmOperator(c);
+    if (operator instanceof Response) return operator;
+    const body = parseBody(
+      llmPlatformProviderSetupPreviewInputSchema.safeParse(await c.req.json()),
+      "llm provider setup preview",
+    );
+    // Read-only discovery: the draft key is sent to the provider endpoint and never stored. Audit
+    // parity with the tenant preview: a draft key left the server, so record the outcome (never the
+    // key or base URL).
+    const preview = await service.previewPlatformProviderSetup({ body });
+    await auditOperator(c, operator, {
+      action: "platform.llm.provider_setup.previewed",
+      ...("providerId" in body
+        ? {
+            subjectType: "llm.provider",
+            subjectId: body.providerId,
+            metadata: {
+              providerId: body.providerId,
+              modelCount: preview.models.length,
+              credentialVerified: preview.credentialVerified,
+              verificationMethod: preview.verificationMethod,
+            },
+          }
+        : {
+            subjectType: "llm.provider_setup",
+            subjectId: "draft",
+            metadata: {
+              draftProviderName: body.provider.name,
+              draftProviderKind: body.provider.kind,
+              modelCount: preview.models.length,
+              credentialVerified: preview.credentialVerified,
+              verificationMethod: preview.verificationMethod,
+            },
+          }),
+    });
+    return ok(
+      c,
+      parseWire(
+        llmPlatformRouteTable.previewProviderSetup.response,
+        preview,
+        "llm provider setup preview",
+      ),
+    );
+  });
+
+  routes.post("/provider-setups", async (c) => {
+    const operator = await requireLlmOperator(c);
+    if (operator instanceof Response) return operator;
+    const body = parseBody(
+      llmPlatformProviderSetupInputSchema.safeParse(await c.req.json()),
+      "llm provider setup",
+    );
+    let verification: ProviderCredentialVerification | undefined;
+    const setup = await service.createPlatformProviderSetup({
+      body,
+      actorId: operator.userId,
+      onVerification: (result) => {
+        verification = result;
+      },
+    });
+    // Exactly one event, after the storage transaction committed. Never emitted before commit.
+    await auditOperator(c, operator, {
+      action: "platform.llm.provider_setup.created",
+      subjectType: "llm.provider_setup",
+      subjectId: setup.provider.id,
+      metadata: {
+        providerId: setup.provider.id,
+        credentialId: setup.credential.id,
+        modelIds: setup.models.map((model) => model.modelId),
+        modelCount: setup.models.length,
+        ...(verification
+          ? {
+              credentialVerified: verification.credentialVerified,
+              verificationMethod: verification.verificationMethod,
+            }
+          : {}),
+      },
+    });
+    return created(
+      c,
+      parseWire(llmPlatformRouteTable.createProviderSetup.response, setup, "llm provider setup"),
     );
   });
 

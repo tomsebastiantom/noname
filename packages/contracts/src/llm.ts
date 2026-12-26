@@ -240,10 +240,17 @@ export type LlmProviderUpdateInput = z.infer<typeof llmProviderUpdateInputSchema
  * (OpenAI/Anthropic). A public model catalogue with no authenticated check reports `false` with
  * `verificationMethod:"none"` — a model-list fetch is never presented as a connection test.
  */
+export const llmVerificationMethodSchema = z.enum([
+  "models-endpoint",
+  "authenticated-endpoint",
+  "none",
+]);
+export type LlmVerificationMethod = z.infer<typeof llmVerificationMethodSchema>;
+
 export const llmProviderTestResultSchema = z.object({
   ok: z.literal(true),
   credentialVerified: z.boolean(),
-  verificationMethod: z.enum(["models-endpoint", "authenticated-endpoint", "none"]),
+  verificationMethod: llmVerificationMethodSchema,
   providerId: z.string(),
   providerKind: llmProviderKindSchema,
   baseUrl: z.string().nullable(),
@@ -256,8 +263,6 @@ export const llmProviderTestResultSchema = z.object({
   ),
 });
 export type LlmProviderTestResult = z.infer<typeof llmProviderTestResultSchema>;
-
-export type LlmVerificationMethod = LlmProviderTestResult["verificationMethod"];
 
 // ---------------------------------------------------------------------------
 // Credentials (redacted: no secret ever crosses the wire)
@@ -460,6 +465,103 @@ export const llmProviderModelImportInputSchema = z
     });
   });
 export type LlmProviderModelImportInput = z.infer<typeof llmProviderModelImportInputSchema>;
+
+/**
+ * L116: guided platform provider setup. A platform operator previews a draft provider/key (or an
+ * existing platform provider with a new draft key), then commits the provider, its first platform
+ * credential and the selected fetched models as one atomic setup. The model references in the
+ * setup body are `{ modelId }` only because the provider row does not exist yet; the service
+ * expands them to the new provider id. A `providerId` in a reference is a 400 (cross-provider
+ * references are not expressible).
+ */
+export const llmProviderSetupModelRefSchema = z
+  .object({ modelId: z.string().trim().min(1).max(200) })
+  .strict();
+export type LlmProviderSetupModelRef = z.infer<typeof llmProviderSetupModelRefSchema>;
+
+const llmSetupApiKeySchema = llmCredentialCreateInputSchema.shape.apiKey;
+
+export const llmPlatformProviderSetupPreviewInputSchema = z.union([
+  z
+    .object({
+      provider: llmProviderCreateInputSchema,
+      apiKey: llmSetupApiKeySchema,
+    })
+    .strict(),
+  z
+    .object({
+      providerId: z.string().trim().min(1),
+      apiKey: llmSetupApiKeySchema,
+    })
+    .strict(),
+]);
+export type LlmPlatformProviderSetupPreviewInput = z.infer<
+  typeof llmPlatformProviderSetupPreviewInputSchema
+>;
+
+/**
+ * Preview response. Platform scope is the only caller, so the provider's `baseUrl` is visible (the
+ * org-facing `llmProviderTestResultSchema` keeps it for platform tests too; a draft provider has no
+ * provider id to echo). Models are the provider's listing, never persisted rows.
+ */
+export const llmPlatformProviderSetupPreviewSchema = z.object({
+  ok: z.literal(true),
+  credentialVerified: z.boolean(),
+  verificationMethod: llmVerificationMethodSchema,
+  baseUrl: z.string().nullable(),
+  latencyMs: z.number().int().nonnegative(),
+  models: z.array(
+    z.object({
+      modelId: z.string(),
+      displayName: z.string().nullable(),
+    }),
+  ),
+});
+export type LlmPlatformProviderSetupPreview = z.infer<typeof llmPlatformProviderSetupPreviewSchema>;
+
+export const llmPlatformProviderSetupCredentialInputSchema = z
+  .object({
+    label: llmCredentialCreateInputSchema.shape.label,
+    apiKey: llmCredentialCreateInputSchema.shape.apiKey,
+    trial: llmCredentialCreateInputSchema.shape.trial,
+    expiresAt: llmCredentialCreateInputSchema.shape.expiresAt,
+    limits: llmCredentialCreateInputSchema.shape.limits,
+    defaultModel: llmProviderSetupModelRefSchema.nullable(),
+    modelAllowlist: z.array(llmProviderSetupModelRefSchema).max(LLM_MODEL_IMPORT_MAX).nullable(),
+  })
+  .strict();
+export type LlmPlatformProviderSetupCredentialInput = z.infer<
+  typeof llmPlatformProviderSetupCredentialInputSchema
+>;
+
+export const llmPlatformProviderSetupInputSchema = z
+  .object({
+    provider: llmProviderCreateInputSchema,
+    credential: llmPlatformProviderSetupCredentialInputSchema,
+    models: z.array(llmModelImportItemSchema).min(1).max(LLM_MODEL_IMPORT_MAX),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.models.forEach((entry, index) => {
+      if (seen.has(entry.modelId)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["models", index, "modelId"],
+          message: "duplicate modelId in one provider setup",
+        });
+      }
+      seen.add(entry.modelId);
+    });
+  });
+export type LlmPlatformProviderSetupInput = z.infer<typeof llmPlatformProviderSetupInputSchema>;
+
+export const llmPlatformProviderSetupSchema = z.object({
+  provider: llmProviderDtoSchema,
+  credential: llmCredentialDtoSchema,
+  models: z.array(llmModelDtoSchema),
+});
+export type LlmPlatformProviderSetup = z.infer<typeof llmPlatformProviderSetupSchema>;
 
 export const llmModelAvailabilityInputSchema = z
   .object({
@@ -1190,6 +1292,16 @@ export const llmPlatformRouteTable = {
     method: "PATCH",
     path: "/api/platform/llm/providers/:providerId",
     response: llmProviderDtoSchema,
+  },
+  previewProviderSetup: {
+    method: "POST",
+    path: "/api/platform/llm/provider-setups:preview",
+    response: llmPlatformProviderSetupPreviewSchema,
+  },
+  createProviderSetup: {
+    method: "POST",
+    path: "/api/platform/llm/provider-setups",
+    response: llmPlatformProviderSetupSchema,
   },
   credentials: {
     method: "GET",

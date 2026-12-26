@@ -2671,6 +2671,376 @@ describe("durable async model refresh (D-044)", () => {
   });
 });
 
+describe("guided platform provider setup (L116)", () => {
+  const newProvider = {
+    name: "Platform Draft",
+    kind: "openai_compatible" as const,
+    baseUrl: "https://api.openai.com/v1",
+  };
+  const setupCredential = (overrides: Record<string, unknown> = {}) => ({
+    label: "Draft key",
+    apiKey: "sk-provider-setup-123456",
+    trial: true,
+    expiresAt: "2027-01-01T00:00:00.000Z",
+    limits: { monthlyTokens: 1000 },
+    defaultModel: { modelId: "gpt-a" },
+    modelAllowlist: [{ modelId: "gpt-a" }],
+    ...overrides,
+  });
+  const selectedModels = [{ modelId: "gpt-a", displayName: "GPT A" }, { modelId: "gpt-b" }];
+
+  function recordingFetch(ids = ["gpt-a", "gpt-b"]) {
+    const calls: Array<{ url: string; authorization: string | null }> = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      calls.push({ url, authorization: headers.get("authorization") });
+      return new Response(openAiModelsBody(ids), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    return { fetch, calls };
+  }
+
+  it("previews a draft provider/key read-only, with the draft base URL and models, and never stores it", async () => {
+    const { fetch, calls } = recordingFetch(["gpt-a", "gpt-b"]);
+    const { service, storage } = makeService({ providers: [], models: [] }, { fetch });
+    const preview = await service.previewPlatformProviderSetup({
+      body: { provider: newProvider, apiKey: "sk-draft-preview-123456" },
+    });
+    expect(preview).toMatchObject({
+      ok: true,
+      credentialVerified: true,
+      verificationMethod: "models-endpoint",
+      baseUrl: "https://api.openai.com/v1",
+      models: [
+        { modelId: "gpt-a", displayName: null },
+        { modelId: "gpt-b", displayName: null },
+      ],
+    });
+    expect(calls).toEqual([
+      {
+        url: "https://api.openai.com/v1/models",
+        authorization: "Bearer sk-draft-preview-123456",
+      },
+    ]);
+    // Read-only: no provider/credential/model row and no Vault secret.
+    expect(storage.state.providers.size).toBe(0);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
+  });
+
+  it("previews with an existing platform provider's stored config but refuses an org provider", async () => {
+    const { fetch, calls } = recordingFetch(["gpt-a"]);
+    const { service, storage } = makeService(
+      {
+        providers: [
+          provider({
+            id: "prov-platform",
+            name: "Platform OpenAI",
+            baseUrl: "https://api.openai.com/v1",
+          }),
+          ORG_GATEWAY,
+        ],
+        models: [model("prov-platform", "gpt-a"), model("prov-org", "org-m")],
+      },
+      { fetch },
+    );
+    const preview = await service.previewPlatformProviderSetup({
+      body: { providerId: "prov-platform", apiKey: "sk-existing-provider-key" },
+    });
+    expect(preview).toMatchObject({
+      baseUrl: "https://api.openai.com/v1",
+      models: [{ modelId: "gpt-a", displayName: null }],
+    });
+    expect(calls[0]?.authorization).toBe("Bearer sk-existing-provider-key");
+    expect(storage.state.providers.size).toBe(2);
+    expect(storage.state.credentials.size).toBe(0);
+
+    expect(
+      await codeOf(
+        service.previewPlatformProviderSetup({
+          body: { providerId: "prov-org", apiKey: "sk-org-provider-key" },
+        }),
+      ),
+    ).toBe("LLM_PROVIDER_NOT_FOUND");
+  });
+
+  it("rejects a draft provider without its required base URL or an unsafe verification profile", async () => {
+    const { service } = makeService(
+      { providers: [], models: [] },
+      { fetch: recordingFetch().fetch },
+    );
+    expect(
+      await codeOf(
+        service.previewPlatformProviderSetup({
+          body: {
+            provider: { name: "Missing URL", kind: "openai_compatible", baseUrl: null },
+            apiKey: "sk-draft-preview-123456",
+          },
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_INVALID");
+    expect(
+      await codeOf(
+        service.previewPlatformProviderSetup({
+          body: {
+            provider: {
+              name: "Bad profile",
+              kind: "openai_compatible",
+              baseUrl: "https://api.openai.com/v1",
+              capabilities: {
+                verification: { method: "authenticated-endpoint", path: "//evil.example" },
+              },
+            },
+            apiKey: "sk-draft-preview-123456",
+          },
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_INVALID");
+  });
+
+  it("commits provider + credential + selected fetched models atomically, with Vault-only secret and expanded refs", async () => {
+    const { fetch, calls } = recordingFetch(["gpt-a", "gpt-b"]);
+    const { service, storage, vault } = makeService({ providers: [], models: [] }, { fetch });
+    let verification: { credentialVerified: boolean; verificationMethod: string } | undefined;
+    const setup = await service.createPlatformProviderSetup({
+      body: {
+        provider: newProvider,
+        credential: setupCredential(),
+        models: selectedModels,
+      },
+      actorId: "operator-1",
+      onVerification: (result) => {
+        verification = result;
+      },
+    });
+    expect(calls).toHaveLength(1);
+    expect(verification).toEqual({
+      credentialVerified: true,
+      verificationMethod: "models-endpoint",
+    });
+    expect(setup.provider).toMatchObject({
+      id: "id-1",
+      scope: "platform",
+      orgId: null,
+      name: "Platform Draft",
+      kind: "openai_compatible",
+      baseUrl: "https://api.openai.com/v1",
+      status: "active",
+      createdBy: "operator-1",
+    });
+    expect(setup.credential).toMatchObject({
+      id: "id-2",
+      providerId: "id-1",
+      scope: "platform",
+      orgId: null,
+      label: "Draft key",
+      funding: "platform",
+      status: "active",
+      trial: true,
+      expiresAt: "2027-01-01T00:00:00.000Z",
+      limits: { monthlyTokens: 1000 },
+      defaultModel: { providerId: "id-1", modelId: "gpt-a" },
+      modelAllowlist: [{ providerId: "id-1", modelId: "gpt-a" }],
+      last4: "3456",
+      createdBy: "operator-1",
+      updatedBy: "operator-1",
+    });
+    expect(setup).not.toHaveProperty("credential.vaultPath");
+    expect(JSON.stringify(setup)).not.toContain("sk-provider-setup-123456");
+    expect(setup.models).toEqual([
+      expect.objectContaining({
+        id: "model-1",
+        providerId: "id-1",
+        modelId: "gpt-a",
+        displayName: "GPT A",
+        source: "fetched",
+        available: true,
+        lastSeenAt: NOW.toISOString(),
+        metadata: {},
+      }),
+      expect.objectContaining({
+        id: "model-2",
+        providerId: "id-1",
+        modelId: "gpt-b",
+        displayName: null,
+        source: "fetched",
+        available: true,
+      }),
+    ]);
+    // Vault holds the only secret; the rows are all present after the single commit.
+    expect(await vault.get("noname/platform/llm/id-2")).toEqual({
+      apiKey: "sk-provider-setup-123456",
+    });
+    expect(storage.state.providers.size).toBe(1);
+    expect(storage.state.credentials.size).toBe(1);
+    expect(storage.state.credentials.get("id-2")?.vaultPath).toBe("noname/platform/llm/id-2");
+    expect(storage.state.models.size).toBe(2);
+  });
+
+  it("rejects a duplicate provider name before verification/Vault, with no partial rows", async () => {
+    const fetch = vi.fn();
+    const { service, storage, vault } = makeService(
+      { providers: [provider({ id: "prov-existing", name: "Platform Draft" })], models: [] },
+      { fetch: fetch as unknown as typeof fetch },
+    );
+    expect(
+      await codeOf(
+        service.createPlatformProviderSetup({
+          body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+          actorId: "operator-1",
+        }),
+      ),
+    ).toBe("LLM_PROVIDER_CONFLICT");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+    expect(storage.state.providers.size).toBe(1);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
+  });
+
+  it("verifies the draft key before Vault/storage and stores nothing when the provider rejects it", async () => {
+    const fetch = (async () =>
+      new Response(JSON.stringify({ error: "invalid key" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+    const { service, storage, vault } = makeService({ providers: [], models: [] }, { fetch });
+    const verification = vi.fn();
+    expect(
+      await codeOf(
+        service.createPlatformProviderSetup({
+          body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+          actorId: "operator-1",
+          onVerification: verification,
+        }),
+      ),
+    ).toBe("LLM_CREDENTIAL_REJECTED");
+    expect(verification).not.toHaveBeenCalled();
+    expect(await vault.get("noname/platform/llm/id-2")).toBeNull();
+    expect(storage.state.providers.size).toBe(0);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
+  });
+
+  it("validates default/allowlist against the selected models and expiresAt/key bounds before verification", async () => {
+    const fetch = vi.fn();
+    const { service, storage, vault } = makeService(
+      { providers: [], models: [] },
+      {
+        fetch: fetch as unknown as typeof fetch,
+      },
+    );
+    const run = (body: { credential?: Record<string, unknown>; models?: unknown[] }) =>
+      codeOf(
+        service.createPlatformProviderSetup({
+          body: {
+            provider: newProvider,
+            credential: setupCredential(body.credential),
+            models: body.models ?? selectedModels,
+          } as never,
+          actorId: "operator-1",
+        }),
+      );
+    expect(await run({ credential: { defaultModel: { modelId: "gpt-missing" } } })).toBe(
+      "LLM_MODEL_NOT_FOUND",
+    );
+    expect(
+      await run({
+        credential: {
+          modelAllowlist: [{ modelId: "gpt-a" }],
+          defaultModel: { modelId: "gpt-b" },
+        },
+      }),
+    ).toBe("LLM_MODEL_NOT_ALLOWED");
+    expect(await run({ credential: { apiKey: "short" } })).toBe("LLM_CREDENTIAL_INVALID");
+    expect(await run({ credential: { expiresAt: "2020-01-01T00:00:00.000Z" } })).toBe(
+      "LLM_CREDENTIAL_INVALID",
+    );
+    expect(await run({ models: [{ modelId: "gpt-a" }, { modelId: "gpt-a" }] })).toBe(
+      "LLM_INVALID_SELECTION",
+    );
+    // No verification call and no rows/secrets for any rejected setup.
+    expect(fetch).not.toHaveBeenCalled();
+    expect(storage.state.providers.size).toBe(0);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
+    expect(await vault.get("noname/platform/llm/id-1")).toBeNull();
+  });
+
+  it("does not write DB rows when Vault is unconfigured (Vault failure before the transaction)", async () => {
+    const { fetch } = recordingFetch();
+    const { service, storage } = makeService(
+      { providers: [], models: [] },
+      { fetch, vault: createVaultSecretStore(null) },
+    );
+    const insert = vi.spyOn(storage, "insertProviderSetup");
+    expect(
+      await codeOf(
+        service.createPlatformProviderSetup({
+          body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+          actorId: "operator-1",
+        }),
+      ),
+    ).toBe("LLM_VAULT_UNCONFIGURED");
+    expect(insert).not.toHaveBeenCalled();
+    expect(storage.state.providers.size).toBe(0);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
+  });
+
+  it("retires the Vault secret and leaves no rows when the atomic storage transaction fails", async () => {
+    const { fetch } = recordingFetch(["gpt-a"]);
+    const { service, storage, vault } = makeService({ providers: [], models: [] }, { fetch });
+    vi.spyOn(storage, "insertProviderSetup").mockRejectedValueOnce(
+      new Error("injected setup transaction failure"),
+    );
+    const verification = vi.fn();
+    await expect(
+      service.createPlatformProviderSetup({
+        body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+        actorId: "operator-1",
+        onVerification: verification,
+      }),
+    ).rejects.toThrow("injected setup transaction failure");
+    expect(verification).not.toHaveBeenCalled();
+    expect(await vault.get("noname/platform/llm/id-2")).toBeNull();
+    expect(storage.state.providers.size).toBe(0);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
+  });
+
+  it("keeps the committed rows and Vault secret when DTO mapping fails after the transaction commit", async () => {
+    const { fetch } = recordingFetch(["gpt-a"]);
+    const { service, storage, vault } = makeService({ providers: [], models: [] }, { fetch });
+    const insert = storage.insertProviderSetup.bind(storage);
+    vi.spyOn(storage, "insertProviderSetup").mockImplementation(async (write) => {
+      const stored = await insert(write);
+      // Simulate a post-commit DTO-mapping failure: the rows are committed, but sorting a model
+      // without a modelId throws before the response is built. The Vault secret must stay.
+      return {
+        ...stored,
+        models: stored.models.map((entry) => ({ ...entry, modelId: undefined as never })),
+      };
+    });
+    await expect(
+      service.createPlatformProviderSetup({
+        body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+        actorId: "operator-1",
+      }),
+    ).rejects.toThrow();
+    expect(storage.state.providers.size).toBe(1);
+    expect(storage.state.credentials.size).toBe(1);
+    expect(storage.state.models.size).toBe(2);
+    expect(await vault.get("noname/platform/llm/id-2")).toEqual({
+      apiKey: "sk-provider-setup-123456",
+    });
+  });
+});
+
 async function vaultGet(vault: LlmVaultPort, path: string) {
   return vault.get(path);
 }

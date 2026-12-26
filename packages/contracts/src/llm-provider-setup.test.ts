@@ -1,0 +1,176 @@
+import { describe, expect, it } from "vitest";
+import {
+  LLM_MODEL_IMPORT_MAX,
+  llmPlatformProviderSetupInputSchema,
+  llmPlatformProviderSetupPreviewInputSchema,
+  llmPlatformProviderSetupPreviewSchema,
+  llmPlatformProviderSetupSchema,
+  llmPlatformRouteTable,
+} from "./llm";
+
+const provider = {
+  name: "Platform LiteLLM",
+  kind: "openai_compatible" as const,
+  baseUrl: "https://api.openai.com/v1",
+};
+const apiKey = "sk-provider-setup-123456";
+const selectedModels = [{ modelId: "gpt-a", displayName: "GPT A" }, { modelId: "gpt-b" }];
+const setup = {
+  provider,
+  credential: {
+    label: "Primary key",
+    apiKey,
+    trial: false,
+    expiresAt: null,
+    limits: { monthlyTokens: 1000 },
+    defaultModel: { modelId: "gpt-a" },
+    modelAllowlist: [{ modelId: "gpt-a" }, { modelId: "gpt-b" }],
+  },
+  models: selectedModels,
+};
+
+describe("L116 platform provider setup contracts", () => {
+  it("pins the preview and atomic-commit routes in the platform table", () => {
+    expect(llmPlatformRouteTable.previewProviderSetup).toMatchObject({
+      method: "POST",
+      path: "/api/platform/llm/provider-setups:preview",
+      response: llmPlatformProviderSetupPreviewSchema,
+    });
+    expect(llmPlatformRouteTable.createProviderSetup).toMatchObject({
+      method: "POST",
+      path: "/api/platform/llm/provider-setups",
+      response: llmPlatformProviderSetupSchema,
+    });
+    // The existing resource actions stay: Add key to an existing provider and manual model add.
+    expect(llmPlatformRouteTable.createCredential.path).toBe("/api/platform/llm/credentials");
+    expect(llmPlatformRouteTable.addModel.path).toBe("/api/platform/llm/models");
+  });
+
+  it("accepts either a draft provider or an existing providerId preview body, strictly", () => {
+    expect(llmPlatformProviderSetupPreviewInputSchema.safeParse({ provider, apiKey }).success).toBe(
+      true,
+    );
+    expect(
+      llmPlatformProviderSetupPreviewInputSchema.safeParse({
+        providerId: "prov-platform",
+        apiKey,
+      }).success,
+    ).toBe(true);
+
+    for (const invalid of [
+      { provider, apiKey, providerId: "prov-platform" },
+      { apiKey },
+      { provider, apiKey, extra: true },
+      { providerId: "prov-platform", apiKey, extra: true },
+      { provider, apiKey: "short" },
+      { providerId: "prov-platform", apiKey: "short" },
+      { provider: { ...provider, extra: true }, apiKey },
+    ]) {
+      expect(
+        llmPlatformProviderSetupPreviewInputSchema.safeParse(invalid).success,
+        JSON.stringify(invalid),
+      ).toBe(false);
+    }
+  });
+
+  it("previews verification outcome, base URL and the model listing", () => {
+    const parsed = llmPlatformProviderSetupPreviewSchema.parse({
+      ok: true,
+      credentialVerified: true,
+      verificationMethod: "models-endpoint",
+      baseUrl: "https://api.openai.com/v1",
+      latencyMs: 12,
+      models: [
+        { modelId: "gpt-a", displayName: "GPT A" },
+        { modelId: "gpt-b", displayName: null },
+      ],
+    });
+    expect(parsed).toMatchObject({
+      credentialVerified: true,
+      verificationMethod: "models-endpoint",
+      baseUrl: "https://api.openai.com/v1",
+    });
+    expect(
+      llmPlatformProviderSetupPreviewSchema.safeParse({
+        ...parsed,
+        verificationMethod: "guessed",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts a bounded setup body with modelId-only credential refs and trims inputs", () => {
+    const parsed = llmPlatformProviderSetupInputSchema.parse({
+      provider: { ...provider, name: " Platform LiteLLM " },
+      credential: {
+        ...setup.credential,
+        label: " Primary key ",
+        apiKey: ` ${apiKey} `,
+      },
+      models: [{ modelId: " gpt-a ", displayName: " GPT A " }, { modelId: "gpt-b" }],
+    });
+    expect(parsed.provider.name).toBe("Platform LiteLLM");
+    expect(parsed.credential.label).toBe("Primary key");
+    expect(parsed.credential.apiKey).toBe(apiKey);
+    expect(parsed.credential.defaultModel).toEqual({ modelId: "gpt-a" });
+    expect(parsed.models).toEqual([
+      { modelId: "gpt-a", displayName: "GPT A" },
+      { modelId: "gpt-b" },
+    ]);
+  });
+
+  it("rejects duplicate/empty/oversized selected models and cross-provider refs", () => {
+    const duplicate = llmPlatformProviderSetupInputSchema.safeParse({
+      ...setup,
+      models: [{ modelId: "gpt-a" }, { modelId: "gpt-a" }],
+    });
+    expect(duplicate.success).toBe(false);
+    expect(llmPlatformProviderSetupInputSchema.safeParse({ ...setup, models: [] }).success).toBe(
+      false,
+    );
+    const oversized = llmPlatformProviderSetupInputSchema.safeParse({
+      ...setup,
+      models: Array.from({ length: LLM_MODEL_IMPORT_MAX + 1 }, (_, index) => ({
+        modelId: `model-${index}`,
+      })),
+    });
+    expect(oversized.success).toBe(false);
+    // A reference naming another provider must not be expressible: `{ providerId, modelId }` is
+    // rejected by the strict modelId-only ref schema.
+    expect(
+      llmPlatformProviderSetupInputSchema.safeParse({
+        ...setup,
+        credential: {
+          ...setup.credential,
+          defaultModel: { providerId: "prov-other", modelId: "gpt-a" },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      llmPlatformProviderSetupInputSchema.safeParse({
+        ...setup,
+        credential: {
+          ...setup.credential,
+          modelAllowlist: [{ providerId: "prov-other", modelId: "gpt-a" }],
+        },
+      }).success,
+    ).toBe(false);
+    for (const invalid of [
+      { ...setup, extra: true },
+      { ...setup, credential: { ...setup.credential, extra: true } },
+      { ...setup, credential: { ...setup.credential, apiKey: "short" } },
+      { ...setup, credential: { ...setup.credential, defaultModel: { modelId: "" } } },
+    ]) {
+      expect(
+        llmPlatformProviderSetupInputSchema.safeParse(invalid).success,
+        JSON.stringify(invalid),
+      ).toBe(false);
+    }
+  });
+
+  it("rejects the setup response without the full provider/credential/model DTOs", () => {
+    expect(
+      llmPlatformProviderSetupSchema.safeParse({ provider, credential: {}, models: [] }).success,
+    ).toBe(false);
+    expect(llmPlatformProviderSetupSchema.safeParse({}).success).toBe(false);
+  });
+});
