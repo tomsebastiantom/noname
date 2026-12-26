@@ -1,0 +1,432 @@
+{
+  "base": "http://yogastore.localhost:5173",
+  "startedAt": "2026-12-26T02:25:30.832Z",
+  "addendum": {
+    "integrationsNoAiForm": {
+      "providerNameInput": false,
+      "credentialKeyInput": false,
+      "addOrganizationProvider": false,
+      "fetchModels": false,
+      "apiKeysNavLike": true
+    },
+    "hiddenAfterSwitch": "Keep this draft",
+    "hiddenBack": "Keep this draft",
+    "originalFromName": "",
+    "integrations1440": {
+      "url": "/admin/settings/integrations",
+      "innerWidth": 1440,
+      "docScrollWidth": 1440,
+      "bodyScrollWidth": 1440,
+      "mainWidth": 1216,
+      "noPageScroll": true,
+      "scrollContainers": [
+        {
+          "tag": "DIV",
+          "cls": "-mb-px flex gap-1 overflow-x-auto border-b border-border",
+          "scrollWidth": 1152,
+          "clientWidth": 1152,
+          "scrollable": false
+        }
+      ],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    }
+  },
+  "b11": {
+    "ai1440": {
+      "url": "/admin/settings/ai",
+      "innerWidth": 1440,
+      "docScrollWidth": 1440,
+      "bodyScrollWidth": 1440,
+      "mainWidth": 1216,
+      "noPageScroll": true,
+      "scrollContainers": [
+        {
+          "tag": "DIV",
+          "cls": "-mb-px flex gap-1 overflow-x-auto border-b border-border",
+          "scrollWidth": 1102,
+          "clientWidth": 1102,
+          "scrollable": false
+        },
+        {
+          "tag": "DIV",
+          "cls": "overflow-x-auto",
+          "scrollWidth": 0,
+          "clientWidth": 0,
+          "scrollable": false
+        }
+      ],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "ai1440Tabs": {
+      "tablist": [
+        "AI & LLM sections"
+      ],
+      "tabs": [
+        "Providers",
+        "API keys",
+        "Models",
+        "Organization policy",
+        "Usage"
+      ]
+    },
+    "integrations1440": {
+      "url": "/admin/settings/integrations",
+      "innerWidth": 1440,
+      "docScrollWidth": 1440,
+      "bodyScrollWidth": 1440,
+      "mainWidth": 1216,
+      "noPageScroll": true,
+      "scrollContainers": [
+        {
+          "tag": "DIV",
+          "cls": "-mb-px flex gap-1 overflow-x-auto border-b border-border",
+          "scrollWidth": 1152,
+          "clientWidth": 1152,
+          "scrollable": false
+        }
+      ],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "composer1440": {
+      "url": "/admin/agents/create?agentType=site_builder",
+      "innerWidth": 1440,
+      "docScrollWidth": 1440,
+      "bodyScrollWidth": 1440,
+      "mainWidth": 1216,
+      "noPageScroll": true,
+      "scrollContainers": [],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "agents1440": {
+      "url": "/admin/settings/agents",
+      "innerWidth": 1440,
+      "docScrollWidth": 1440,
+      "bodyScrollWidth": 1440,
+      "mainWidth": 1216,
+      "noPageScroll": true,
+      "scrollContainers": [],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "ai375": {
+      "url": "/admin/settings/ai",
+      "innerWidth": 375,
+      "docScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "mainWidth": 375,
+      "noPageScroll": true,
+      "scrollContainers": [
+        {
+          "tag": "DIV",
+          "cls": "-mb-px flex gap-1 overflow-x-auto border-b border-border",
+          "scrollWidth": 459,
+          "clientWidth": 293,
+          "scrollable": true
+        },
+        {
+          "tag": "DIV",
+          "cls": "overflow-x-auto",
+          "scrollWidth": 0,
+          "clientWidth": 0,
+          "scrollable": false
+        }
+      ],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "providerBadgeWrap": [
+      {
+        "text": "Anthropic\nAnthropic\nPlatform\nActive\nNo platform-funded models\n\nManaged by the platform",
+        "clientWidth": 241,
+        "scrollWidth": 241,
+        "fits": true
+      },
+      {
+        "text": "OpenAI\nOpenAI-compatible\nPlatform\nActive\nNo platform-funded models\n\nManaged by the platform",
+        "clientWidth": 241,
+        "scrollWidth": 241,
+        "fits": true
+      },
+      {
+        "text": "Walk OpenRouter\nOpenAI-compatible\nOrganization\nActive\nYour key attached\n\nhttps://openrouter.ai/api/v",
+        "clientWidth": 241,
+        "scrollWidth": 241,
+        "fits": true
+      },
+      {
+        "text": "Walk OpenRouter keyWalk OpenRouterOrganization-funded (BYOK)Active••••649eKey limits: Monthly Unlimi",
+        "clientWidth": 0,
+        "scrollWidth": 0,
+        "fits": true
+      }
+    ],
+    "keyboard375": {
+      "selected": [
+        "API keys"
+      ],
+      "focused": "API keys",
+      "focusVisible": true,
+      "focusTag": "BUTTON"
+    },
+    "models375": {
+      "url": "/admin/settings/ai",
+      "innerWidth": 375,
+      "docScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "mainWidth": 375,
+      "noPageScroll": true,
+      "scrollContainers": [
+        {
+          "tag": "DIV",
+          "cls": "-mb-px flex gap-1 overflow-x-auto border-b border-border",
+          "scrollWidth": 459,
+          "clientWidth": 293,
+          "scrollable": true
+        },
+        {
+          "tag": "DIV",
+          "cls": "overflow-x-auto",
+          "scrollWidth": 453,
+          "clientWidth": 243,
+          "scrollable": true
+        }
+      ],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "modelsTable375": {
+      "hasTable": true,
+      "wrapScrollWidth": 453,
+      "wrapClientWidth": 243,
+      "wrapScrollable": true,
+      "tableRight": 519
+    },
+    "apiKeys375": {
+      "url": "/admin/settings/ai",
+      "innerWidth": 375,
+      "docScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "mainWidth": 375,
+      "noPageScroll": true,
+      "scrollContainers": [
+        {
+          "tag": "DIV",
+          "cls": "-mb-px flex gap-1 overflow-x-auto border-b border-border",
+          "scrollWidth": 459,
+          "clientWidth": 293,
+          "scrollable": true
+        },
+        {
+          "tag": "DIV",
+          "cls": "overflow-x-auto",
+          "scrollWidth": 0,
+          "clientWidth": 0,
+          "scrollable": false
+        }
+      ],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "apiKeyForm375": {
+      "formRight": 309,
+      "fields": [
+        {
+          "tag": "SELECT",
+          "id": "llm-credential-create-provider",
+          "right": 296,
+          "width": 217,
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "id": "llm-credential-create-label",
+          "right": 296,
+          "width": 217,
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "id": "llm-credential-create-api-key",
+          "right": 296,
+          "width": 217,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "right": 189,
+          "width": 110,
+          "visible": true
+        },
+        {
+          "tag": "SELECT",
+          "id": "llm-credential-create-default-model",
+          "right": 296,
+          "width": 217,
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "id": "llm-credential-create-monthlyTokens",
+          "right": 296,
+          "width": 217,
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "id": "llm-credential-create-runTokens",
+          "right": 296,
+          "width": 217,
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "id": "llm-credential-create-ratePerMinute",
+          "right": 296,
+          "width": 217,
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "id": "llm-credential-create-concurrency",
+          "right": 296,
+          "width": 217,
+          "visible": true
+        },
+        {
+          "tag": "INPUT",
+          "id": "llm-credential-create-restrict",
+          "right": 92,
+          "width": 13,
+          "visible": true
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "right": 180,
+          "width": 101,
+          "visible": true
+        }
+      ]
+    },
+    "editPicker375": {
+      "pickerWidth": 191,
+      "pickerRight": 283,
+      "searchVisible": true,
+      "pageText": "Page 1 of 24",
+      "pager": [
+        {
+          "text": "First",
+          "width": 53,
+          "visible": true
+        },
+        {
+          "text": "Previous",
+          "width": 80,
+          "visible": true
+        },
+        {
+          "text": "Next",
+          "width": 56,
+          "visible": true
+        },
+        {
+          "text": "Last",
+          "width": 51,
+          "visible": true
+        }
+      ],
+      "selected": "2"
+    },
+    "editPickerPageScroll": {
+      "url": "/admin/settings/ai",
+      "innerWidth": 375,
+      "docScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "mainWidth": 375,
+      "noPageScroll": true,
+      "scrollContainers": [
+        {
+          "tag": "DIV",
+          "cls": "-mb-px flex gap-1 overflow-x-auto border-b border-border",
+          "scrollWidth": 459,
+          "clientWidth": 293,
+          "scrollable": true
+        },
+        {
+          "tag": "DIV",
+          "cls": "overflow-x-auto",
+          "scrollWidth": 0,
+          "clientWidth": 0,
+          "scrollable": false
+        }
+      ],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "integrations375": {
+      "url": "/admin/settings/integrations",
+      "innerWidth": 375,
+      "docScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "mainWidth": 375,
+      "noPageScroll": true,
+      "scrollContainers": [
+        {
+          "tag": "DIV",
+          "cls": "-mb-px flex gap-1 overflow-x-auto border-b border-border",
+          "scrollWidth": 455,
+          "clientWidth": 343,
+          "scrollable": true
+        }
+      ],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "composer375": {
+      "url": "/admin/agents/create?agentType=site_builder",
+      "innerWidth": 375,
+      "docScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "mainWidth": 375,
+      "noPageScroll": true,
+      "scrollContainers": [],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "agents375": {
+      "url": "/admin/settings/agents",
+      "innerWidth": 375,
+      "docScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "mainWidth": 375,
+      "noPageScroll": true,
+      "scrollContainers": [],
+      "hasMissingLabel": false,
+      "hasRawBraces": false,
+      "blank": false
+    },
+    "consoleErrorsByPage": {},
+    "consoleErrorTotal": 0,
+    "allMissingOrRaw": {
+      "hasMissingLabel": false,
+      "hasRawBraces": false
+    }
+  },
+  "finishedAt": "2026-12-26T02:26:20.097Z"
+}

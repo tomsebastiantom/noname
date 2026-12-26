@@ -1,0 +1,206 @@
+{
+  "base": "http://yogastore.localhost:5173",
+  "startedAt": "2026-12-26T02:15:42.028Z",
+  "b7": {
+    "initialTable": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nAnthropic\tclaude-sonnet-4-20250514\tClaude Sonnet 4\tManual\tAvailable\tRead-only (platform)\nOpenAI\tgpt-4o-mini\tGPT-4o mini\tManual\tAvailable\tRead-only (platform)\nWalk OpenRouter\topenai/gpt-4.1-mini\t\tManual\tAvailable\tDisable\nWalk OpenRouter\topenai/gpt-4o-mini\t\tManual\tAvailable\tDisable\n\nAdd manual model\n\nProvider\nChoose an organization provider\nWalk OpenRouter\nModel ID\nDisplay name\nAdd model",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 4,
+      "rows": [
+        [
+          "Anthropic",
+          "claude-sonnet-4-20250514",
+          "Claude Sonnet 4",
+          "Manual",
+          "Available",
+          "Read-only (platform)"
+        ],
+        [
+          "OpenAI",
+          "gpt-4o-mini",
+          "GPT-4o mini",
+          "Manual",
+          "Available",
+          "Read-only (platform)"
+        ],
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4.1-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4o-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": null,
+      "searchValue": "",
+      "providerFilter": "",
+      "pagerButtons": []
+    },
+    "search4oMini": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nOpenAI\tgpt-4o-mini\tGPT-4o mini\tManual\tAvailable\tRead-only (platform)\nWalk OpenRouter\topenai/gpt-4o-mini\t\tManual\tAvailable\tDisable\n\nAdd manual model\n\nProvider\nChoose an organization provider\nWalk OpenRouter\nModel ID\nDisplay name\nAdd model",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 2,
+      "rows": [
+        [
+          "OpenAI",
+          "gpt-4o-mini",
+          "GPT-4o mini",
+          "Manual",
+          "Available",
+          "Read-only (platform)"
+        ],
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4o-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": null,
+      "searchValue": "gpt-4o-mini",
+      "providerFilter": "",
+      "pagerButtons": []
+    },
+    "search41Mini": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\topenai/gpt-4.1-mini\t\tManual\tAvailable\tDisable\n\nAdd manual model\n\nProvider\nChoose an organization provider\nWalk OpenRouter\nModel ID\nDisplay name\nAdd model",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 1,
+      "rows": [
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4.1-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": null,
+      "searchValue": "gpt-4.1-mini",
+      "providerFilter": "",
+      "pagerButtons": []
+    },
+    "filterWalk": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\topenai/gpt-4.1-mini\t\tManual\tAvailable\tDisable\nWalk OpenRouter\topenai/gpt-4o-mini\t\tManual\tAvailable\tDisable\n\nAdd manual model\n\nProvider\nChoose an organization provider\nWalk OpenRouter\nModel ID\nDisplay name\nAdd model",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 2,
+      "rows": [
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4.1-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4o-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": null,
+      "searchValue": "",
+      "providerFilter": "1af5370f-2441-4786-b510-bf948ad35905",
+      "pagerButtons": []
+    },
+    "filterCleared": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nAnthropic\tclaude-sonnet-4-20250514\tClaude Sonnet 4\tManual\tAvailable\tRead-only (platform)\nOpenAI\tgpt-4o-mini\tGPT-4o mini\tManual\tAvailable\tRead-only (platform)\nWalk OpenRouter\topenai/gpt-4.1-mini\t\tManual\tAvailable\tDisable\nWalk OpenRouter\topenai/gpt-4o-mini\t\tManual\tAvailable\tDisable\n\nAdd manual model\n\nProvider\nChoose an organization provider\nWalk OpenRouter\nModel ID\nDisplay name\nAdd model",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 4,
+      "rows": [
+        [
+          "Anthropic",
+          "claude-sonnet-4-20250514",
+          "Claude Sonnet 4",
+          "Manual",
+          "Available",
+          "Read-only (platform)"
+        ],
+        [
+          "OpenAI",
+          "gpt-4o-mini",
+          "GPT-4o mini",
+          "Manual",
+          "Available",
+          "Read-only (platform)"
+        ],
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4.1-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4o-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": null,
+      "searchValue": "",
+      "providerFilter": "",
+      "pagerButtons": []
+    },
+    "refreshStatus": 503,
+    "refreshBody": {
+      "modelsCount": null
+    }
+  },
+  "b8": {},
+  "finishedAt": "2026-12-26T02:17:06.845Z"
+}

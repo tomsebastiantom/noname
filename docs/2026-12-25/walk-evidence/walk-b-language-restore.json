@@ -1,0 +1,81 @@
+{
+  "before": {
+    "status": 200,
+    "body": {
+      "data": {
+        "preferences": {
+          "displayLocale": "fr-CA"
+        },
+        "displayLanguage": {
+          "effectiveLocale": "fr-CA",
+          "fallbackLocale": null,
+          "baseLocale": "en-US",
+          "options": [
+            {
+              "locale": "en-US",
+              "label": "English (United States)",
+              "isBase": true
+            },
+            {
+              "locale": "fr-CA",
+              "label": "Français (Canada)"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "patch": {
+    "status": 200,
+    "body": {
+      "data": {
+        "preferences": {
+          "displayLocale": null
+        },
+        "displayLanguage": {
+          "effectiveLocale": "en-US",
+          "fallbackLocale": null,
+          "baseLocale": "en-US",
+          "options": [
+            {
+              "locale": "en-US",
+              "label": "English (United States)",
+              "isBase": true
+            },
+            {
+              "locale": "fr-CA",
+              "label": "Français (Canada)"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "afterTitle": "Integrations",
+  "afterPrefs": {
+    "status": 200,
+    "body": {
+      "data": {
+        "preferences": {
+          "displayLocale": null
+        },
+        "displayLanguage": {
+          "effectiveLocale": "en-US",
+          "fallbackLocale": null,
+          "baseLocale": "en-US",
+          "options": [
+            {
+              "locale": "en-US",
+              "label": "English (United States)",
+              "isBase": true
+            },
+            {
+              "locale": "fr-CA",
+              "label": "Français (Canada)"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -144,3 +144,14 @@ and `approved_actor_type='human'`, `approved_actor_id=...` (plus an
 after the walk; confirm `GET /api/agents/tasks?limit=5` and `GET /api/agents/reviews` are empty.
 
 No temporary fixtures are left from the previous walk (verified empty after cleanup).
+
+## Result — 2026-12-25
+
+Run in the combined pass. Checks 1–4 and 6–9 **passed**: authority line/API, run-history reviewer
+column, reviewer queue, run workspace, approval `decidedBy`, draft audits, notification copy and
+page/label sanity all render actor objects or neutral copy and no raw user id. Check 5's API is
+correct and an agent-switch row renders `ZITADEL Admin …` under the **Changed** column, but the
+separate **tenant switch card does not display the actor** (P3 `D-045`, non-blocking); the checklist
+text says "Updated" while the shipped column label is "Changed". All temporary fixtures were deleted;
+`GET /api/agents/tasks?limit=5`, `/reviews`, `/drafts` and `/kill-switches` are empty afterwards.
+Full result/evidence: [`WALK-COMBINED-AFTER-L95.md`](./WALK-COMBINED-AFTER-L95.md).

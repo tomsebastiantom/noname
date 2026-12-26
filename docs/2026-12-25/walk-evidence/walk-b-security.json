@@ -1,0 +1,406 @@
+{
+  "base": "http://yogastore.localhost:5173",
+  "startedAt": "2026-12-26T02:22:21.294Z",
+  "b9": {
+    "composer": {
+      "url": "/admin/agents/create?agentType=site_builder",
+      "heading": "Create with AI",
+      "text": "Create with AI\n\nDescribe what to build. The agent proposes drafts; you review them before anything is applied.\n\nCreate with AI\n\nDescribe what to build. The agent proposes drafts; you review them before anything is applied.\n\n← Dashboard\nWhat should the agent build?\n\nThis prompt is the request. The agent can only propose drafts within your authority.\n\nYOUR AUTHORITY\n\nRunning as: ZITADEL Admin · can read + propose drafts · can apply Layout, Content · cannot publish\n\nWhat should the agent build?\nBuild a landing page\nModel\nopenai/gpt-4.1-mini · Walk OpenRouter\nopenai/gpt-4o-mini · Walk OpenRouter\nDefault model problem — LLM_NO_DEFAULT_MODEL: No default model is configured for this organization's LLM credentials. Choose a model explicitly to continue.\nPage address\nyogastore.localhost:5173\n\nChoose where this page will live. The address is checked before the run starts.\n\nLanguage: American English (en-US)\n\nEnter a page address before starting.\n\nMode\nGenerate drafts\nCreates drafts you can review. Nothing is applied.\nGenerate + request review\nCreates drafts and opens a review request for someone with the apply permission. Nothing is applied.\nNo agent of this type is registered. Register one in Agent settings.\nStart run\nDrafts to review\nAgent settings",
+      "modelSelect": {
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4.1-mini\"]",
+        "options": [
+          {
+            "text": "openai/gpt-4.1-mini · Walk OpenRouter",
+            "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4.1-mini\"]"
+          },
+          {
+            "text": "openai/gpt-4o-mini · Walk OpenRouter",
+            "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4o-mini\"]"
+          }
+        ]
+      },
+      "startDisabled": true
+    },
+    "eligibility": {
+      "status": 200,
+      "body": {
+        "data": {
+          "orgId": "404294781938761764",
+          "userId": "404321864576401444",
+          "agentType": "site_builder",
+          "channel": null,
+          "models": [
+            {
+              "model": {
+                "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                "modelId": "openai/gpt-4.1-mini"
+              },
+              "displayName": null,
+              "providerName": "Walk OpenRouter",
+              "providerKind": "openai_compatible",
+              "funding": [
+                "tenant"
+              ],
+              "isDefault": false,
+              "credentialChoices": [
+                {
+                  "credentialId": "a4d47b23-fb2c-42b4-8a6e-162fd6e83380",
+                  "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                  "providerName": "Walk OpenRouter",
+                  "label": "Walk OpenRouter key",
+                  "funding": "tenant",
+                  "last4": "649e",
+                  "remainingMonthlyTokens": null
+                }
+              ]
+            },
+            {
+              "model": {
+                "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                "modelId": "openai/gpt-4o-mini"
+              },
+              "displayName": null,
+              "providerName": "Walk OpenRouter",
+              "providerKind": "openai_compatible",
+              "funding": [
+                "tenant"
+              ],
+              "isDefault": false,
+              "credentialChoices": [
+                {
+                  "credentialId": "a4d47b23-fb2c-42b4-8a6e-162fd6e83380",
+                  "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                  "providerName": "Walk OpenRouter",
+                  "label": "Walk OpenRouter key",
+                  "funding": "tenant",
+                  "last4": "649e",
+                  "remainingMonthlyTokens": null
+                }
+              ]
+            }
+          ],
+          "defaultModel": null,
+          "defaultCredentialId": null,
+          "fundingPreference": null,
+          "blocked": null,
+          "defaultIssue": {
+            "code": "LLM_NO_DEFAULT_MODEL",
+            "message": "No default model is configured for this organization's LLM credentials"
+          }
+        }
+      },
+      "text": "{\"data\":{\"orgId\":\"404294781938761764\",\"userId\":\"404321864576401444\",\"agentType\":\"site_builder\",\"channel\":null,\"models\":[{\"model\":{\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"modelId\":\"openai/gpt-4.1-mini\"},\"displayName\":null,\"providerName\":\"Walk OpenRouter\",\"providerKind\":\"openai_compatible\",\"funding\":[\"tenant\"],\"isDefault\":false,\"credentialChoices\":[{\"credentialId\":\"a4d47b23-fb2c-42b4-8a6e-162fd6e83380\",\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"providerName\":\"Walk OpenRouter\",\"label\":\"Walk OpenRouter key\",\"funding\":\"tenant\",\"last4\":\"649e\",\"remainingMonthlyTokens\":null}]},{\"model\":{\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"modelId\":\"openai/gpt-4o-mini\"},\"displayName\":null,\"providerName\":\"Walk OpenRouter\",\"providerKind\":\"openai_compatible\",\"funding\":[\"tenant\"],\"isDefault\":false,\"credentialChoices\":[{\"credentialId\":\"a4d47b23-fb2c-42b4-8a6e-162fd6e83380\",\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"providerName\":\"Walk OpenRouter\",\"label\":\"Walk OpenRouter key\",\"funding\":\"tenant\",\"last4\":\"649e\",\"remainingMonthlyTokens\":null}]}],\"defaultModel\":null,\"defaultCredentialId\":null,\"fundingPreference\":null,\"blocked\":null,\"defaultIssue\":{\"code\":\"LLM_NO_DEFA"
+    },
+    "authority": {
+      "status": 200,
+      "body": {
+        "data": {
+          "agentType": "site_builder",
+          "actor": {
+            "userId": "404321864576401444",
+            "displayName": "ZITADEL Admin",
+            "email": "admin@zitadel.localhost"
+          },
+          "allowedTools": [
+            "readContentInventory",
+            "generateLayoutDraft",
+            "generateContentDraft",
+            "readDocument"
+          ],
+          "canPropose": true,
+          "canApply": {
+            "layout": true,
+            "content": true
+          },
+          "cannot": []
+        }
+      },
+      "text": "{\"data\":{\"agentType\":\"site_builder\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"allowedTools\":[\"readContentInventory\",\"generateLayoutDraft\",\"generateContentDraft\",\"readDocument\"],\"canPropose\":true,\"canApply\":{\"layout\":true,\"content\":true},\"cannot\":[]}}"
+    }
+  },
+  "b10": {
+    "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+    "tenantProviders": {
+      "data": {
+        "providers": [
+          {
+            "id": "b476a3ed-d1be-4db7-9435-c21df7d24478",
+            "scope": "platform",
+            "orgId": null,
+            "name": "Anthropic",
+            "kind": "anthropic",
+            "baseUrl": null,
+            "status": "active",
+            "capabilities": {},
+            "createdBy": null,
+            "createdAt": "2026-12-25T21:45:20.089Z",
+            "updatedAt": "2026-12-25T21:45:20.089Z"
+          },
+          {
+            "id": "e4bfb368-533f-4aa8-a82f-97623b0c65b4",
+            "scope": "platform",
+            "orgId": null,
+            "name": "OpenAI",
+            "kind": "openai_compatible",
+            "baseUrl": null,
+            "status": "active",
+            "capabilities": {},
+            "createdBy": null,
+            "createdAt": "2026-12-25T21:45:20.089Z",
+            "updatedAt": "2026-12-25T21:45:20.089Z"
+          },
+          {
+            "id": "1af5370f-2441-4786-b510-bf948ad35905",
+            "scope": "org",
+            "orgId": "404294781938761764",
+            "name": "Walk OpenRouter",
+            "kind": "openai_compatible",
+            "baseUrl": "https://openrouter.ai/api/v1",
+            "status": "active",
+            "capabilities": {},
+            "createdBy": "404321864576401444",
+            "createdAt": "2026-12-26T02:06:26.417Z",
+            "updatedAt": "2026-12-26T02:06:26.417Z"
+          }
+        ]
+      }
+    },
+    "tenantCredentials": {
+      "data": {
+        "credentials": [
+          {
+            "id": "a4d47b23-fb2c-42b4-8a6e-162fd6e83380",
+            "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+            "providerName": "Walk OpenRouter",
+            "providerKind": "openai_compatible",
+            "scope": "org",
+            "orgId": "404294781938761764",
+            "label": "Walk OpenRouter key",
+            "funding": "tenant",
+            "status": "active",
+            "trial": false,
+            "expiresAt": null,
+            "modelAllowlist": [
+              {
+                "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                "modelId": "openai/gpt-4o-mini"
+              },
+              {
+                "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                "modelId": "openai/gpt-4.1-mini"
+              }
+            ],
+            "defaultModel": null,
+            "limits": {},
+            "last4": "649e",
+            "governance": {
+              "platformManaged": false,
+              "disabledReason": null,
+              "disabledAt": null,
+              "disabledBy": null,
+              "revokedAt": null,
+              "revokedBy": null,
+              "notes": {}
+            },
+            "createdBy": "404321864576401444",
+            "updatedBy": "404321864576401444",
+            "createdAt": "2026-12-26T02:10:56.224Z",
+            "updatedAt": "2026-12-26T02:10:56.224Z"
+          }
+        ]
+      }
+    },
+    "platformBaseUrls": [
+      {
+        "name": "Anthropic",
+        "baseUrl": null,
+        "createdBy": null
+      },
+      {
+        "name": "OpenAI",
+        "baseUrl": null,
+        "createdBy": null
+      }
+    ],
+    "platformCredentialIdsLeaked": {
+      "vaultMention": false,
+      "secretPath": false,
+      "platformCredential": true
+    },
+    "adminNonexistentProvider": {
+      "status": 404,
+      "body": {
+        "error": "The LLM provider was not found",
+        "code": "LLM_PROVIDER_NOT_FOUND",
+        "details": {
+          "providerId": "00000000-0000-4000-8000-000000000000"
+        }
+      },
+      "text": "{\"error\":\"The LLM provider was not found\",\"code\":\"LLM_PROVIDER_NOT_FOUND\",\"details\":{\"providerId\":\"00000000-0000-4000-8000-000000000000\"}}"
+    },
+    "adminOtherOrg": {
+      "status": 404,
+      "body": {
+        "error": "not found",
+        "code": "NOT_FOUND"
+      },
+      "text": "{\"error\":\"not found\",\"code\":\"NOT_FOUND\"}"
+    },
+    "adminResponsesEchoDraftKey": false,
+    "editorNav": [
+      {
+        "heading": "(root)",
+        "links": [
+          {
+            "text": "Dashboard",
+            "href": "/admin"
+          },
+          {
+            "text": "Routes",
+            "href": "/admin/routes"
+          },
+          {
+            "text": "Content",
+            "href": "/admin/content"
+          },
+          {
+            "text": "Forms",
+            "href": "/admin/forms"
+          },
+          {
+            "text": "Layouts",
+            "href": "/admin/layout"
+          }
+        ]
+      },
+      {
+        "heading": "AI",
+        "links": [
+          {
+            "text": "Agents",
+            "href": "/admin/settings/agents"
+          }
+        ]
+      },
+      {
+        "heading": "ACCOUNT",
+        "links": [
+          {
+            "text": "My account",
+            "href": "/admin/settings/account"
+          },
+          {
+            "text": "← Site",
+            "href": "/"
+          }
+        ]
+      }
+    ],
+    "editorAiNav": [
+      {
+        "text": "Agents",
+        "href": "/admin/settings/agents"
+      }
+    ],
+    "editorAiPage": {
+      "url": "http://yogastore.localhost:5173/admin/settings/ai",
+      "text": "Error: This admin page is not available for your account."
+    },
+    "editorAgentsPage": {
+      "url": "http://yogastore.localhost:5173/admin/settings/agents",
+      "heading": "Agents",
+      "text": "Agents\n\nRegister agents with a catalogue type and open their runs. Token, rate and model limits live in AI & LLM settings.\n\nReview queue →\nPer-agent policy and kill switches →\n\nRegistered agents\n\nCreate agents that draft on your behalf. Permissions are capped to what you hold.\n\nSlug\nDisplay name\nAgent type\nUntyped (legacy)\nAutomation agent\nSite builder agent\nAudience agent\nMigration agent\nLocalization agent\nOps agent\nAnalyst agent\nInbox/reply agent\n\nThe catalogue type caps what this agent may propose and read.\n\nRegister agent\n\nNo agents yet — register one above.\n\nAgent tasks\n\nRun history for t"
+    },
+    "editorApi": {
+      "providers": {
+        "status": 403,
+        "error": "Forbidden",
+        "body": "{\"error\":\"Forbidden\"}"
+      },
+      "credentials": {
+        "status": 403,
+        "error": "Forbidden",
+        "body": "{\"error\":\"Forbidden\"}"
+      },
+      "models": {
+        "status": 403,
+        "error": "Forbidden",
+        "body": "{\"error\":\"Forbidden\"}"
+      },
+      "policy": {
+        "status": 403,
+        "error": "Forbidden",
+        "body": "{\"error\":\"Forbidden\"}"
+      },
+      "effectivePolicy": {
+        "status": 403,
+        "error": "Forbidden",
+        "body": "{\"error\":\"Forbidden\"}"
+      },
+      "composerEligibility": {
+        "status": 200,
+        "error": null,
+        "body": "{\"data\":{\"orgId\":\"404294781938761764\",\"userId\":\"404314800965812260\",\"agentType\":\"site_builder\",\"channel\":null,\"models\":[{\"model\":{\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"modelId\":\"openai/gpt-4.1-mini\"},\"displayName\":null,\"providerName\":\"Walk OpenRouter\",\"providerKind\":\"openai_compatible"
+      },
+      "usageOrg": {
+        "status": 403,
+        "error": "Forbidden",
+        "body": "{\"error\":\"Forbidden\"}"
+      },
+      "usageOwn": {
+        "status": 200,
+        "error": null,
+        "body": "{\"data\":{\"items\":[],\"nextCursor\":null,\"summary\":{\"orgId\":\"404294781938761764\",\"period\":\"2026-12\",\"total\":{\"tokensIn\":0,\"tokensOut\":0,\"tokensTotal\":0,\"runs\":0},\"byCredential\":[],\"byUser\":[],\"byModel\":[],\"byFunding\":[]}}}"
+      },
+      "preview": {
+        "status": 403,
+        "error": "Forbidden",
+        "body": "{\"error\":\"Forbidden\"}"
+      },
+      "agentsTasks": {
+        "status": 200,
+        "error": null,
+        "body": "{\"data\":{\"items\":[],\"nextCursor\":null}}"
+      },
+      "agentsAuthority": {
+        "status": 200,
+        "error": null,
+        "body": "{\"data\":{\"agentType\":\"site_builder\",\"actor\":{\"userId\":\"404314800965812260\",\"displayName\":\"Demo Editor\",\"email\":\"editor@zitadel.localhost\"},\"allowedTools\":[\"readContentInventory\",\"generateLayoutDraft\",\"generateContentDraft\",\"readDocument\"],\"canPropose\":true,\"canApply\":{\"layout\":true,\"content\":true},\""
+      }
+    },
+    "editorResponsesEchoDraftKey": false,
+    "editorConsoleErrors": []
+  },
+  "b12": {
+    "langId": "_r_0_-display-language",
+    "frIntegrations": {
+      "title": "Intégrations",
+      "text": "Intégrations\n\nCourriel et livraison, aperçu de la boîte de réception de la personne connectée, webhooks sortants et OAuth externe. Les fournisseurs d'IA, les clés, les modèles et les limites se trouvent dans IA.\n\nCourriel et livraison\nBoîte de réception dans l'application\nWebhooks\nOAuth externe\n\nFournisseur de courriel transactionnel, journal des livraisons et nouvelles tentatives.\n\nEmail / comms\n\nConfigure Resend or Twilio for transactional email. API keys go to Vault; from-address stays in tenant settings.\n\nEmail provider\nResend\nAmazon SES\nSendgrid\nMailgun\nPostmark\nBrevo\nTwilio (SMS)\nAPI key (optional BYOK)\nFrom email\nFrom name\nSave comms settings\nDelivery log\n\nRecent outbound email for this organization. Retry failed deliveries after fixing provider credentials.\n\nRefresh\nStatus\nAll\nqueu",
+      "tabs": [
+        "Courriel et livraison",
+        "Boîte de réception dans l'application",
+        "Webhooks",
+        "OAuth externe"
+      ],
+      "tablist": [
+        "Sections d'intégrations"
+      ],
+      "bodySnippet": "Aller au contenu\n\nADMINISTRATION\n\nNoname\nTableau de bord\nRoutes\nContenu\nFormulaires\nFlux de travail\nMises en page\nPARAMÈTRES\nParamètres d'authentification\nLangues\nDomaine du site\nIntégrations\nAccès\nAudiences\nIA\nIA et LLM\nAgents\nOBSERVABILITÉ\nAnalytique\nIndicateurs de fonctionnalité\nRelecture de session\nTraces\nCOMPTE\nMon compte\n← Site\nSe déconnecter\nIntégrations\n\nCourriel et livraison, aperçu de la boîte de réception de la personne connectée, webhooks sortants et OAuth externe. Les fournisseurs d'IA, les clés, les modèles et les limites se trouvent dans IA.\n\nCourriel et livraison\nBoîte de réception dans l'application\nWebhooks\nOAuth externe\n\nFournisseur de courriel transactionnel, journal des livraisons et nouvelles tentatives.\n\nEmail / comms\n\nConfigure Resend or Twilio for transactional email. API keys go to Vault; from-address stays in tenant settings.\n\nEmail provider\nResend\nAmazon SES\nSendgrid\nMailgun\nPostmark\nBrevo\nTwilio (SMS)\nAPI key (optional BYOK)\nFrom email\nFrom name\nSave comms settings\nDelivery log\n\nRecent outbound email for this organization. Retry failed deliveries after fixing provider credentials.\n\nRefresh\nStatus\nAll\nqueued\nsent\nfailed\n\nNo deliveries yet.\n\nPeople\n\nEveryone this organization can message, with consent and suppression state. Use “Why send?” to ask the gate.\n\nRefresh\n\nNo people yet."
+    },
+    "frAi": {
+      "title": "AI & LLM",
+      "tabs": [
+        "Providers",
+        "API keys",
+        "Models",
+        "Organization policy",
+        "Usage"
+      ],
+      "tablist": [
+        "AI & LLM sections"
+      ],
+      "text": "AI & LLM\n\nProviders, API keys, models, limits and usage for AI features. Keys are stored in Vault and never returned to the browser.\n\nAI & LLM\n\nProviders, API keys, models, limits and usage for AI features. Keys are stored in Vault and never returned to the browser.\n\nRefresh\nProviders\nAPI keys\nModels\nOrganization policy\nUsage\nProviders\n\nProviders are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API k"
+    }
+  },
+  "finishedAt": "2026-12-26T02:23:33.685Z"
+}

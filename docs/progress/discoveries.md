@@ -43,6 +43,11 @@ lanes may add a row for something outside their scope but do not fix it.
 | **D-033** | 2026-12-25 B1 W5b repair apply | project-owning tenant (`yogastore`) in repair scope | repair completes without failing on a tenant that needs no grant | demo tenant owns `ZITADEL_PROJECT_ID`; `ensureProjectGrant` POST answered 400 `Project Grant is invalid` → apply exit 1 | **In-scope defect** (L91 scope) | P2 | B1 coordinator | fixed | **CLOSED** — `a4b260d4` reads project owner and reports owner tenant grant-complete (no read/write/truth-up); `repair.test.ts` 30; second apply exit 0 |
 | **D-034** | 2026-12-25 B1 W3 Team invite | fresh platform-provisioned tenant welcome notification | welcome notification unchanged (delivered) alongside set-password mail | fresh tenant has no published `welcome` `notification_email` template (`seed:demo` seeds templates for the demo tenant only), so `notifications.notify` throws NotFound and `inviteTeamUser` warns; only set-password is queued. Pre-existing; L90 kept the call unchanged | **Out-of-scope / pre-existing boundary** (notification template provisioning) | P3 | coordinator | seed notification_email templates during tenant provisioning or make welcome-template presence explicit | **OPEN** — re-verified 2026-12-25: provisioning still has no notification-template step and only the demo seed writes those templates; `inviteTeamUser` still catches the warning. |
 | **D-035** | 2026-12-25 B1 merge | shared main worktree git index | a B1 docs commit contains only B1 files | `be7cd542` swept 5 staged L92 renames (shared index); main briefly inconsistent until L92 `cb22631c`; B1 fix `91fbdbaf` kept L92's staged renames uncommitted via `--only` | **Process/tooling** (shared worktree) | P2 | coordinator | always `git add <own files>` + `git commit --only <own paths>` in the shared worktree | **CLOSED** — L92 completed renames; rule applied for all later B1 commits |
+| **D-043** | 2026-12-25 combined walk B5.5 | AI & LLM API keys: Fetch models / `POST .../providers/:id/models:preview` | an invalid draft key produces a typed failure and no preview | `sk-invalid-walk` and `sk-this-is-definitely-not-a-real-key-1234567890` both returned **200 ok:true, 490 models**; UI said "Connection test passed — 490 models in 2246 ms." OpenRouter's `/api/v1/models` is public (200 with no/invalid bearer), so the preview proves only the model list, not the key | **In-scope verification gap** (credential validation semantics) | P2 | coordinator / AI settings | next LLM credential-validation pass: validate via an authenticated endpoint or label discovery as model-list-only and never "Connection test passed" | **OPEN** — Walk B5.5 acceptance not met; evidence `docs/2026-12-25/walk-evidence/walk-b-models.json` and direct preview probe |
+| **D-044** | 2026-12-25 combined walk B7.2 | AI & LLM: Refresh models / Models table | refresh returns the fetched/marked-unavailable notice and the table reflects it | `POST .../credentials/:id/models:refresh` returned **503 `origin_timeout` / "Upstream unavailable" at 10053 ms**; retry returned 503 at 10 s; UI showed the error and no notice. Server completed the import: 458 fetched + 2 manual org models, global 462, allowlist still 2 | **Operational/UX** (edge origin budget vs slow full-catalogue import; no client reconcile) | P2 | coordinator / edge + LLM | give model refresh a longer/async budget and reconcile an ambiguous failure; record the completed state | **OPEN** — Walk B7.2 acceptance not met; evidence `walk-b-tables.json` (refresh 503) and `walk-b-tables-after.json` (imported state) |
+| **D-045** | 2026-12-25 combined walk C5 | `/admin/settings/agents/policy` kill switches | the switch row displays the acting admin in the updated/changed column; API already returns the actor object | Agent switch table renders `ZITADEL Admin 12/25/2026, 9:37:59 PM` under a column labelled **Changed** (not "Updated"); the **tenant switch card** shows state/reason/timestamp only and omits the actor | **UI identity/copy gap** | P3 | coordinator / agents UI | include `updatedBy` in the tenant-switch card; align the checklist/column label | **OPEN** — non-blocking, no raw id leak; evidence `walk-c-agent-actors.json` and `walk-c-agent-switch-extra.json` |
+| **D-046** | 2026-12-25 combined walk A3 | folder-only marketing editor: `/admin/layout/home` + `/?edit=true` | editor loads without a folder/403 error and edit/save works | Allows edit/save (UI PUT **200**, API PUT **200**), but `/admin/layout/home` shows "Folders could not be loaded." because `GET /api/auth/yogastore/scope/collections?limit=25` is **403**; the storefront editor also gets 403 on `audiences/definitions`, `documents/snapshots?limit=200`, `collab/layout/ticket` and document-ops and shows "DocHandle is not ready" | **Degraded UX / permission surface** (ancillary features) | P3 | coordinator / Access + editor | hide or gracefully degrade scope/audience/snapshot/collab controls for folder-only editors | **OPEN** — non-blocking; save path verified; evidence `walk-a-access.json` |
+| **D-047** | 2026-12-25 combined walk A3 | `/admin/layout/home` Save draft | the displayed status matches the server row | Save draft returns `PUT` **200** with server `status:"published"` and the admin sees the change, but the page sets its local label to `Status: draft` / "Layout saved as draft."; reload returns to published | **UI state/copy drift** | P3 | client / layout owner | set the status from the server response or label the action truthfully | **OPEN** — non-blocking; evidence `walk-a-access.json` (`marketing.uiSave`) |
 
 ## Verification pass — 2026-12-25 (`a4be4ce5`)
 
@@ -200,3 +205,55 @@ L94 paged, searched and provider-filtered the tenant Models table and pickers, b
 the platform console's Models table unbounded (decision exemption). Owner: coordinator; target:
 platform console pass (apply the shared pager/search/filter). **OPEN** — non-blocking; not a Walk B
 failure.
+
+## D-043 — Fetch models reports success for an invalid key (P2)
+
+Found live in the combined walk: `POST /api/integrations/yogastore/llm/providers/:id/models:preview`
+with a draft key is only a model-list read. On OpenRouter the model list is public: both
+`sk-invalid-walk` and `sk-this-is-definitely-not-a-real-key-1234567890` returned **200 ok:true** with
+**490 models**, and the UI displayed "Connection test passed — 490 models in 2246 ms." The real `.env`
+key returned 460 models at 604 ms. This is not a replayable credential check, and the UI copy claims a
+connection test that did not happen. Owner: coordinator / AI settings; target: validate a draft key
+through an authenticated request (or label the action as a read-only model-list fetch and never
+"Connection test passed"). **OPEN** — P2; Walk B5.5 acceptance not met. Evidence
+`docs/2026-12-25/walk-evidence/walk-b-models.json`; direct `GET https://openrouter.ai/api/v1/models`
+also returns 200 with no auth or an invalid bearer.
+
+## D-044 — Refresh models returns edge 503 while the server completes the import (P2)
+
+Clicking **Refresh models** on the Walk OpenRouter key returned **503** with
+`{"code":"origin_timeout","error":"Upstream unavailable"}` after **10053 ms**; a retry returned the
+same at ~10 s. The UI showed the error and no fetched/marked-unavailable notice. The server did
+complete the full-catalogue import: 458 fetched + 2 manual models for the org provider (462 total with
+the two platform rows), and the key allowlist stayed the two selected IDs. The first import exceeds
+the edge origin budget and the client does not reconcile the completed slow write. Owner:
+coordinator / edge + LLM; target: give model refresh an adequate/async budget and reconcile ambiguous
+completion; record the applied state. **OPEN** — P2; Walk B7.2 acceptance not met. Evidence
+`walk-b-tables.json` (503) and `walk-b-tables-after.json` (imported state).
+
+## D-045 — Tenant kill-switch card omits the acting admin (P3)
+
+The kill-switch API returns `updatedBy` as an actor object on GET and PUT, and a temporary agent-switch
+row renders `ZITADEL Admin 12/25/2026, 9:37:59 PM` in the **Kill switches** table (column label is
+**Changed**, not "Updated"). The separate tenant-switch card renders state, reason and timestamp but
+not the actor. Owner: coordinator / agents UI; target: include `updatedBy` in the tenant card and align
+the checklist/column wording. **OPEN** — P3, non-blocking, no raw id leak. Evidence
+`walk-c-agent-actors.json` and `walk-c-agent-switch-extra.json`.
+
+## D-046 — Folder-only layout editor gets ancillary 403s and a folder-load error (P3)
+
+The marketing user can load `/admin/layout/home` and save (UI PUT **200**, API PUT **200**), and gets
+**403** on an outside-folder layout as required. However `/admin/layout/home` shows "Folders could
+not be loaded." because `GET /api/auth/yogastore/scope/collections?limit=25` is 403, and the
+storefront editor also gets 403 on `audiences/definitions`, `documents/snapshots?limit=200`,
+`collab/layout/ticket` and document-ops and shows "DocHandle is not ready". Owner: coordinator /
+Access + editor; target: hide or gracefully degrade those controls for folder-only editors. **OPEN**
+— P3, non-blocking; save path verified. Evidence `walk-a-access.json`.
+
+## D-047 — Layout Save draft displays status draft while the server row stays published (P3)
+
+For a folder-only marketing save, `PUT /api/documents/layout/:id` returned 200 with server
+`status:"published"` and the admin saw the changed spec, but the admin Layout page set its local
+label to `Status: draft` and "Layout saved as draft."; reload showed published again. Owner: client /
+layout; target: set the displayed status from the server response or label the action truthfully.
+**OPEN** — P3, non-blocking. Evidence `walk-a-access.json` (`marketing.uiSave`).

@@ -1,0 +1,122 @@
+{
+  "tables": [
+    {
+      "headers": [
+        "Agent",
+        "Catalogue type",
+        "May propose",
+        "Effective tools",
+        "Actions per run",
+        "Override",
+        "Kill state",
+        ""
+      ],
+      "rows": [
+        [
+          "Automation agent",
+          "automation",
+          "aggregate_type, template, audience",
+          "generateStateMachineDraft, generateContentDraft, readDocument",
+          "24",
+          "Inherited",
+          "Running",
+          "Edit policy"
+        ],
+        [
+          "Site builder agent",
+          "site_builder",
+          "layout, content",
+          "readContentInventory, generateLayoutDraft, generateContentDraft, readDocument",
+          "24",
+          "Inherited",
+          "Agent switch",
+          "Edit policy"
+        ],
+        [
+          "Audience agent",
+          "audience",
+          "audience",
+          "readActivityTypes, readReportDataset, generateAudienceDraft",
+          "24",
+          "Inherited",
+          "Running",
+          "Edit policy"
+        ],
+        [
+          "Migration agent",
+          "migration",
+          "layout, content",
+          "readExternalSite, readContentInventory, generateLayoutDraft, generateContentDraft, generateRedirectMapDraft",
+          "24",
+          "Inherited",
+          "Running",
+          "Edit policy"
+        ],
+        [
+          "Localization agent",
+          "localization",
+          "content",
+          "readContentInventory, readDocument, generateTranslatedContentDraft",
+          "24",
+          "Inherited",
+          "Running",
+          "Edit policy"
+        ],
+        [
+          "Ops agent",
+          "ops",
+          "aggregate_type, template, audience",
+          "readReportDataset, readDeliveries, generateTemplateDraft, generateStateMachineDraft, generateAudienceDraft",
+          "24",
+          "Inherited",
+          "Running",
+          "Edit policy"
+        ],
+        [
+          "Analyst agent",
+          "analyst",
+          "Read-only",
+          "readAnalytics, readReportDataset, readOrders, readReplaySessions, readFeatureFlags, readDocument",
+          "24",
+          "Inherited",
+          "Running",
+          "Edit policy"
+        ],
+        [
+          "Inbox/reply agent",
+          "inbox_reply",
+          "template",
+          "generateContentDraft",
+          "24",
+          "Inherited",
+          "Running",
+          "Edit policy"
+        ]
+      ]
+    },
+    {
+      "headers": [
+        "Scope",
+        "State",
+        "Reason",
+        "Changed",
+        ""
+      ],
+      "rows": [
+        [
+          "Walk C Switch Agent",
+          "Stopped",
+          "Walk C agent switch",
+          "ZITADEL Admin 12/25/2026, 9:37:59 PM",
+          "Stop runsClear stop"
+        ]
+      ]
+    }
+  ],
+  "text": " readReportDataset, generateAudienceDraft\t24\tInherited\tRunning\tEdit policy\nMigration agent\tmigration\tlayout, content\treadExternalSite, readContentInventory, generateLayoutDraft, generateContentDraft, generateRedirectMapDraft\t24\tInherited\tRunning\tEdit policy\nLocalization agent\tlocalization\tcontent\treadContentInventory, readDocument, generateTranslatedContentDraft\t24\tInherited\tRunning\tEdit policy\nOps agent\tops\taggregate_type, template, audience\treadReportDataset, readDeliveries, generateTemplateDraft, generateStateMachineDraft, generateAudienceDraft\t24\tInherited\tRunning\tEdit policy\nAnalyst agent\tanalyst\tRead-only\treadAnalytics, readReportDataset, readOrders, readReplaySessions, readFeatureFlags, readDocument\t24\tInherited\tRunning\tEdit policy\nInbox/reply agent\tinbox_reply\ttemplate\tgenerateContentDraft\t24\tInherited\tRunning\tEdit policy\nKill switches\n\nA tenant switch stops every run in the org; an agent switch stops only that registration. Both are checked before a run starts and before each step.\n\nScope\tState\tReason\tChanged\t\nWalk C Switch Agent\tStopped\tWalk C agent switch\tZITADEL Admin 12/25/2026, 9:37:59 PM\t\nStop runs\nClear stop\nPrevious\nNext\n\nTenant switch\n\nRunning\nStop runs\nClear stop",
+  "rawIdPresent": false,
+  "cleanup": {
+    "switches": 0,
+    "agents": 0
+  }
+}

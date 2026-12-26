@@ -1,0 +1,618 @@
+{
+  "base": "http://yogastore.localhost:5173",
+  "startedAt": "2026-12-26T01:58:06.224Z",
+  "admin": {
+    "nav": [
+      "Dashboard",
+      "Routes",
+      "Content",
+      "Forms",
+      "Workflows",
+      "Layouts",
+      "Auth settings",
+      "Languages",
+      "Site domain",
+      "Integrations",
+      "Access",
+      "Audiences",
+      "AI & LLM",
+      "Agents",
+      "Analytics",
+      "Feature flags",
+      "Session replay",
+      "Traces",
+      "My account",
+      "← Site"
+    ],
+    "accessNavCount": 1,
+    "tabs": [
+      {
+        "text": "People",
+        "href": "/admin/settings/access",
+        "current": "page"
+      },
+      {
+        "text": "Teams",
+        "href": "/admin/settings/access/teams",
+        "current": null
+      },
+      {
+        "text": "Folder access",
+        "href": "/admin/settings/access/folder-access",
+        "current": null
+      }
+    ],
+    "folderInitial": {
+      "rows": {
+        "heads": [
+          "Folder",
+          "Team",
+          "Edit",
+          "Publish"
+        ],
+        "rows": [
+          [
+            "marketing",
+            "marketing-team",
+            "On",
+            "On"
+          ]
+        ]
+      },
+      "buttons": [
+        "Edit: On",
+        "Publish: On"
+      ]
+    },
+    "editCycle": {
+      "afterOff": {
+        "rows": {
+          "heads": [
+            "Folder",
+            "Team",
+            "Edit",
+            "Publish"
+          ],
+          "rows": [
+            [
+              "marketing",
+              "marketing-team",
+              "Off",
+              "On"
+            ]
+          ]
+        },
+        "buttons": [
+          "Edit: Off",
+          "Publish: On"
+        ]
+      },
+      "afterOffReload": {
+        "rows": {
+          "heads": [
+            "Folder",
+            "Team",
+            "Edit",
+            "Publish"
+          ],
+          "rows": [
+            [
+              "marketing",
+              "marketing-team",
+              "Off",
+              "On"
+            ]
+          ]
+        },
+        "buttons": [
+          "Edit: Off",
+          "Publish: On"
+        ]
+      },
+      "afterOn": {
+        "rows": {
+          "heads": [
+            "Folder",
+            "Team",
+            "Edit",
+            "Publish"
+          ],
+          "rows": [
+            [
+              "marketing",
+              "marketing-team",
+              "On",
+              "On"
+            ]
+          ]
+        },
+        "buttons": [
+          "Edit: On",
+          "Publish: On"
+        ]
+      },
+      "afterOnReload": {
+        "rows": {
+          "heads": [
+            "Folder",
+            "Team",
+            "Edit",
+            "Publish"
+          ],
+          "rows": [
+            [
+              "marketing",
+              "marketing-team",
+              "On",
+              "On"
+            ]
+          ]
+        },
+        "buttons": [
+          "Edit: On",
+          "Publish: On"
+        ]
+      }
+    },
+    "publishCycle": {
+      "afterOff": {
+        "rows": {
+          "heads": [
+            "Folder",
+            "Team",
+            "Edit",
+            "Publish"
+          ],
+          "rows": [
+            [
+              "marketing",
+              "marketing-team",
+              "On",
+              "Off"
+            ]
+          ]
+        },
+        "buttons": [
+          "Edit: On",
+          "Publish: Off"
+        ]
+      },
+      "afterOffReload": {
+        "rows": {
+          "heads": [
+            "Folder",
+            "Team",
+            "Edit",
+            "Publish"
+          ],
+          "rows": [
+            [
+              "marketing",
+              "marketing-team",
+              "On",
+              "Off"
+            ]
+          ]
+        },
+        "buttons": [
+          "Edit: On",
+          "Publish: Off"
+        ]
+      },
+      "afterOn": {
+        "rows": {
+          "heads": [
+            "Folder",
+            "Team",
+            "Edit",
+            "Publish"
+          ],
+          "rows": [
+            [
+              "marketing",
+              "marketing-team",
+              "On",
+              "On"
+            ]
+          ]
+        },
+        "buttons": [
+          "Edit: On",
+          "Publish: On"
+        ]
+      },
+      "afterOnReload": {
+        "rows": {
+          "heads": [
+            "Folder",
+            "Team",
+            "Edit",
+            "Publish"
+          ],
+          "rows": [
+            [
+              "marketing",
+              "marketing-team",
+              "On",
+              "On"
+            ]
+          ]
+        },
+        "buttons": [
+          "Edit: On",
+          "Publish: On"
+        ]
+      }
+    },
+    "bothOff": {
+      "rows": null,
+      "text": "\nCreate folders and connect a folder to a team to turn edit or publish access on. Agent access is managed on Settings → Agents.\n\nFolders\n\nGroup content by area (Marketing, Legal, …). Each page or layout belongs to one folder.\n\nFolder\nTop-level folder\nMarketing\nAdd folder\nMarketing\nDelete folder\nFolder access\n\nConnect a folder to a team or view agent folder access. Edit = draft in that folder. Publish = go live (teams only; agents never publish).\n\nNo rules yet — pick a folder and team below, then turn access on.\n\nNo agents have folder access yet — grant access on Settings → Agents.\n\nFolder\nSelect folder…\nMarketing\nTeam\nSelect team…\nMarketing team (marketing-team)\nEdit: Off\nPublish: Off\nSaved."
+    },
+    "bothOffReload": {
+      "rows": null,
+      "text": "access\n\nCreate folders and connect a folder to a team to turn edit or publish access on. Agent access is managed on Settings → Agents.\n\nFolders\n\nGroup content by area (Marketing, Legal, …). Each page or layout belongs to one folder.\n\nFolder\nTop-level folder\nMarketing\nAdd folder\nMarketing\nDelete folder\nFolder access\n\nConnect a folder to a team or view agent folder access. Edit = draft in that folder. Publish = go live (teams only; agents never publish).\n\nNo rules yet — pick a folder and team below, then turn access on.\n\nNo agents have folder access yet — grant access on Settings → Agents.\n\nFolder\nSelect folder…\nMarketing\nTeam\nSelect team…\nMarketing team (marketing-team)\nEdit: Off\nPublish: Off"
+    },
+    "restoredBothOn": {
+      "rows": {
+        "heads": [
+          "Folder",
+          "Team",
+          "Edit",
+          "Publish"
+        ],
+        "rows": [
+          [
+            "marketing",
+            "marketing-team",
+            "On",
+            "On"
+          ]
+        ]
+      }
+    },
+    "legacyUsers": {
+      "url": "http://yogastore.localhost:5173/admin/settings/users",
+      "activeTab": "People"
+    },
+    "legacyScope": {
+      "url": "http://yogastore.localhost:5173/admin/settings/scope",
+      "activeTab": "Folder access"
+    },
+    "teamInitial": {
+      "rows": {
+        "heads": [
+          "Person",
+          "Org role",
+          "On team as",
+          ""
+        ],
+        "rows": [
+          [
+            "marketing@zitadel.localhost",
+            "editor",
+            "Edit",
+            "Remove editor"
+          ],
+          [
+            "publisher@zitadel.localhost",
+            "publisher",
+            "Publish",
+            "Remove publisher"
+          ]
+        ]
+      },
+      "buttons": [
+        "Remove editor",
+        "Remove publisher"
+      ]
+    },
+    "teamAfterRemove": {
+      "rows": {
+        "heads": [
+          "Person",
+          "Org role",
+          "On team as",
+          ""
+        ],
+        "rows": [
+          [
+            "publisher@zitadel.localhost",
+            "publisher",
+            "Publish",
+            "Remove publisher"
+          ]
+        ]
+      }
+    },
+    "teamAfterRemoveReload": {
+      "rows": {
+        "heads": [
+          "Person",
+          "Org role",
+          "On team as",
+          ""
+        ],
+        "rows": [
+          [
+            "publisher@zitadel.localhost",
+            "publisher",
+            "Publish",
+            "Remove publisher"
+          ]
+        ]
+      }
+    },
+    "teamAfterRestore": {
+      "rows": {
+        "heads": [
+          "Person",
+          "Org role",
+          "On team as",
+          ""
+        ],
+        "rows": [
+          [
+            "marketing@zitadel.localhost",
+            "editor",
+            "Edit",
+            "Remove editor"
+          ],
+          [
+            "publisher@zitadel.localhost",
+            "publisher",
+            "Publish",
+            "Remove publisher"
+          ]
+        ]
+      },
+      "textTail": "rom the list.\nZITADEL Admin (admin@zitadel.192.168.2.16)\n✓\nDemo Editor (editor@zitadel.localhost)\n✓\nDemo Marketing (marketing@zitadel.localhost)\n✓\nDemo Publisher (publisher@zitadel.localhost)\n✓\nCarol Access (access@zitadel.localhost)\n✓\nEve Analyst (analyst@zitadel.localhost)\n✓\nFrank Replay (replay@zitadel.localhost)\n✓\nGrace Flags (flags@zitadel.localhost)\n✓\nHenry Trace (trace@zitadel.localhost)\n✓\nZITADEL Admin (admin@zitadel.localhost)\n✓\nAdd as editor\nAdd as publisher\nAdd 0 people to team\nSaved."
+    },
+    "teamRestoredReload": {
+      "rows": {
+        "heads": [
+          "Person",
+          "Org role",
+          "On team as",
+          ""
+        ],
+        "rows": [
+          [
+            "marketing@zitadel.localhost",
+            "editor",
+            "Edit",
+            "Remove editor"
+          ],
+          [
+            "publisher@zitadel.localhost",
+            "publisher",
+            "Publish",
+            "Remove publisher"
+          ]
+        ]
+      }
+    },
+    "badSlug": {
+      "status": 400,
+      "body": "{\"error\":\"Validation failed for slug: Slug may not contain ':'\",\"code\":\"VALIDATION_ERROR\",\"details\":{\"field\":\"slug\",\"message\":\"Slug may not contain ':'\"}}",
+      "collections": {
+        "data": {
+          "items": [
+            {
+              "id": "0e1b4037-9e24-4872-b754-d4c2d4da3bab",
+              "slug": "marketing",
+              "label": "Marketing",
+              "parentId": null
+            }
+          ],
+          "nextCursor": null
+        }
+      }
+    },
+    "width375": {
+      "innerWidth": 375,
+      "documentScrollWidth": 375,
+      "bodyScrollWidth": 375,
+      "mainWidth": 375
+    },
+    "mobileMenuVisible": true,
+    "mobileNav": {
+      "dialogLabel": "Admin navigation",
+      "hasAccessLink": 1
+    },
+    "consoleErrorsOnAccess": [
+      "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    ],
+    "collectionsAfterBadSlug": {
+      "data": {
+        "items": [
+          {
+            "id": "0e1b4037-9e24-4872-b754-d4c2d4da3bab",
+            "slug": "marketing",
+            "label": "Marketing",
+            "parentId": null
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  },
+  "accessManager": {
+    "nav": [
+      "Dashboard",
+      "Access",
+      "My account",
+      "← Site"
+    ],
+    "hasAccess": true,
+    "folderInitial": {
+      "rows": {
+        "heads": [
+          "Folder",
+          "Team",
+          "Edit",
+          "Publish"
+        ],
+        "rows": [
+          [
+            "marketing",
+            "marketing-team",
+            "On",
+            "On"
+          ]
+        ]
+      }
+    },
+    "afterOff": {
+      "rows": {
+        "heads": [
+          "Folder",
+          "Team",
+          "Edit",
+          "Publish"
+        ],
+        "rows": [
+          [
+            "marketing",
+            "marketing-team",
+            "Off",
+            "On"
+          ]
+        ]
+      }
+    },
+    "afterOffReload": {
+      "rows": {
+        "heads": [
+          "Folder",
+          "Team",
+          "Edit",
+          "Publish"
+        ],
+        "rows": [
+          [
+            "marketing",
+            "marketing-team",
+            "Off",
+            "On"
+          ]
+        ]
+      }
+    },
+    "afterRestoreReload": {
+      "rows": {
+        "heads": [
+          "Folder",
+          "Team",
+          "Edit",
+          "Publish"
+        ],
+        "rows": [
+          [
+            "marketing",
+            "marketing-team",
+            "On",
+            "On"
+          ]
+        ]
+      }
+    }
+  },
+  "editor": {
+    "nav": [
+      "Dashboard",
+      "Routes",
+      "Content",
+      "Forms",
+      "Layouts",
+      "Agents",
+      "My account",
+      "← Site"
+    ],
+    "hasAccess": false,
+    "accessPathText": "Error: This admin page is not available for your account."
+  },
+  "marketing": {
+    "adminLayout": {
+      "body": "Skip to content\n\nADMIN\n\nNoname\nDashboard\nRoutes\nContent\nForms\nLayouts\nAI\nAgents\nACCOUNT\nMy account\n← Site\nSign out\nLayouts\n\nPresentation templates that render routes, with segment variants and publish state.\n\n← All layouts\n\nTemplate: home·Segment: default·Status: published\n\nTemplate is the layout routes choose. Segment selects a variant of that template: default is the normal layout, and other segments are used by audience bindings.\n\ncontentRef (optional)\n\nStorefront templates only. Login/admin specs usually leave this empty.\n\nFolder\nSearch folders\nNo folder\n0e1b4037-9e24-4872-b754-d4c2d4da3bab\n\nFolders could not be loaded.\n\nOne folder per document. Team access is granted on folders in Access → Folder access.\n\njson-render spec (JSON)\nSave draft",
+      "saveExists": true,
+      "discardedDisabled": [],
+      "nav": [
+        "Dashboard",
+        "Routes",
+        "Content",
+        "Forms",
+        "Layouts",
+        "Agents",
+        "My account",
+        "← Site"
+      ]
+    },
+    "adminLayoutBad": [
+      {
+        "status": 403,
+        "method": "GET",
+        "url": "http://yogastore.localhost:5173/api/auth/yogastore/scope/collections?limit=25"
+      }
+    ],
+    "adminLayoutConsoleErrors": [
+      "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    ],
+    "storefrontEditor": {
+      "body": "Preferences\nNotifications\nSecurity\nSigned in\nSign out\n×\nEdit page\nAdmin edited 4 hours ago\nLive\n·\nYou\n·\nEditing alone\nExit edit\nDiscard\nSave draft\nPublish (admin only)\n\nSave draft — Saves layout changes and page content fields.\n\nDocHandle is not ready\n\nLayout template: home — block structure and layout fields apply to all pages using this template.\n\nThis page has no linked content entry — all fields save to the layout.\n\nLAYERS\nBLOCKS\n×\n\n51 in catalog · drag blocks into Pinned to keep them handy.\n\nPINNED\n\nDrop a block here to pin it.\n\nALL BLOCKS\n\n+ Accordion\n+ AccountNotificationPrefsForm\n+ AccountNotificationsInbox\n+ Alert\n+ Avatar\n+ Badge\n+ Button\n+ ButtonBase\n+ ButtonGroup\n+ Card\n+ Carousel\n+ Checkbox\n+ Collapsible\n+ Dialog\n+ Drawer\n+ DropdownMenu\n+ FieldChoiceGroup\n+ FieldConsent\n+ FieldDate\n+ FieldHoneypot\n+ FieldPhone\n+ FieldRating\n+ FieldUrl\n+ FormBlock\n+ Grid\n+ GridBase\n+ Heading\n+ Image\n+ ImageBase\n+ Input\n+ Link\n+ Pagination\n+ Popover\n+ Progress\n+ Radio\n+ Select\n+ Separator\n+ Skeleton\n+ Slider\n+ Spinner\n+ Stack\n+ StackBase\n+ Switch\n+ Table\n+ Tabs\n+ Text\n+ Text block\n+ Textarea\n+ Toggle\n+ ToggleGroup\n+ Tooltip\nDesktop\nTablet\nMobile\nLocale: Default (en-US)\nAudience\nAll visitors\nRevision\nPreview — published changeset\nLive — what visitors see\nChangeset\nNo open changeset\nOpen preview\nShare for review\n\nAudience previews need tenant administration; the audience selector is off for this account.\n\nReview\n0 open · 0 resolved on this page\nRefresh\nWelcome to Noname\n\nPlatform dem",
+      "saveDraft": true,
+      "discard": true,
+      "hasNotAuthorized": false
+    },
+    "storefrontBad": [
+      {
+        "status": 403,
+        "method": "GET",
+        "url": "http://yogastore.localhost:5173/api/audiences/definitions"
+      },
+      {
+        "status": 403,
+        "method": "GET",
+        "url": "http://yogastore.localhost:5173/api/documents/snapshots?limit=200"
+      }
+    ],
+    "storefrontConsoleErrors": [
+      "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+      "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    ],
+    "uiSave": {
+      "status": 200,
+      "responseText": "{\"data\":{\"id\":\"4e2481c4-c039-4a4a-9c0f-7628941a5835\",\"orgId\":\"404294781938761764\",\"key\":\"home\",\"version\":1,\"schemaVersion\":1,\"segment\":\"default\",\"environment\":\"live\",\"snapshotId\":null,\"status\":\"published\",\"baseVersion\":null,\"data\":{\"spec\":{\"root\":\"main\",\"elements\":{\"cta\":{\"type\":\"ButtonBase\",\"props\":{\"label\":\"Get started\",\"action\":null,\"variant\":\"primary\"}},\"main\":{\"type\":\"StackBase\",\"props\":{\"gap\":24,\"align\":\"stretch\",\"direction\":\"column\"},\"children\":[\"header\",\"promo\",\"intro\",\"actions\"]},\"intro\":{\"type\":\"TextBase\",\"props\":{\"align\":\"center\",\"content\":\"Platform demo — core layout components only. Enable an extension via catalog manifest for domain-specific UI. Marketing walk check\",\"variant\":\"body\"}},\"promo\":{\"type\":\"TextBase\",\"props\":{\"align\":\"center\",\"content\":\"Summer sale — 20% off yoga mats this week!\",\"variant\":\"h3\"},\"visible\":{\"$state\":\"/flags/show_summer_sale\"}},\"header\":{\"type\":\"TextBase\",\"props\":{\"align\":\"center\",\"content\":\"Welcome to Noname\",\"variant\":\"h1\"}},\"actions\":{\"type\":\"StackBase\",\"props\":{\"gap\":12,\"align\":\"center\",\"direction\":\"row\"},\"children\":[\"cta\"]}}},\"renderAs\":\"standalone\"},\"meta\":{},\"collectionId\":\"0e1b4037-9e24-4872-b754-d4c2d4da3bab\",\"createdAt\":\"2026-12-25",
+      "bodyAfterSave": "Layouts\n\nPresentation templates that render routes, with segment variants and publish state.\n\n← All layouts\n\nTemplate: home·Segment: default·Status: draft\n\nTemplate is the layout routes choose. Segment selects a variant of that template: default is the normal layout, and other segments are used by audience bindings.\n\ncontentRef (optional)\n\nStorefront templates only. Login/admin specs usually leave this empty.\n\nFolder\nSearch folders\nNo folder\n0e1b4037-9e24-4872-b754-d4c2d4da3bab\n\nFolders could not be loaded.\n\nOne folder per document. Team access is granted on folders in Access → Folder access.\n\njson-render spec (JSON)\nLayout saved as draft.\nSave draft"
+    },
+    "adminSeesChange": true,
+    "restoreSave": {
+      "status": 200
+    },
+    "adminSeesRestored": true,
+    "apiCorroboration": {
+      "itemId": "4e2481c4-c039-4a4a-9c0f-7628941a5835",
+      "status": 200,
+      "body": "{\"data\":{\"id\":\"4e2481c4-c039-4a4a-9c0f-7628941a5835\",\"orgId\":\"404294781938761764\",\"key\":\"home\",\"version\":1,\"schemaVersion\":1,\"segment\":\"default\",\"environment\":\"live\",\"snapshotId\":null,\"status\":\"published\",\"baseVersion\":null,\"data\":{\"spec\":{\"root\":\"main\",\"elements\":{\"cta\":{\"type\":\"ButtonBase\",\"props\":{\"label\":\"Get started\",\"action\":null,\"variant\":\"primary\"}},\"main\":{\"type\":\"StackBase\",\"props\":{\"gap\":24,\"align\":\"stretch\",\"direction\":\"column\"},\"children\":[\"header\",\"promo\",\"intro\",\"actions\"]},\"intro\":{\"type\":\"TextBase\",\"props\":{\"align\":\"center\",\"content\":\"Platform demo — core layout components only. Enable an extension via catalog manifest for domain-specific UI.\",\"variant\":\"body\"}},\"promo\":{\"type\":\"TextBase\",\"props\":{\"align\":\"center\",\"content\":\"Summer sale — 20% off yoga mats this week!\",\"variant\":\"h3\"},\"visible\":{\"$state\":\"/flags/show_summer_sale\"}},\"header\":{\"type\":\"TextBase\",\"props\":{\"align\":\"center\",\"content\":\"Welcome to Noname\",\"variant\":\"h1\"}},\"actions\":{\"type\":\"StackBase\",\"props\":{\"gap\":12,\"align\":\"center\",\"direction\":\"row\"},\"children\":[\"cta\"]}}},\"renderAs\":\"standalone\"},\"meta\":{},\"collectionId\":\"0e1b4037-9e24-4872-b754-d4c2d4da3bab\",\"createdAt\":\"2026-12-25T21:45:02.840Z\",\"updatedAt\":\"2026-12-26T02:00:06.338Z\",\"type\":\"layout\"}}"
+    },
+    "outsideSave": {
+      "status": 403,
+      "body": "{\"error\":\"Forbidden\"}",
+      "rowId": "0a065df5-6e4b-4606-96fb-e35bfa9cde2c",
+      "collectionId": null
+    },
+    "consoleErrorsAdminLayout": [
+      "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+      "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+      "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+      "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+    ]
+  },
+  "fixtures": {
+    "outsideLayout": {
+      "status": 201,
+      "body": "{\"data\":{\"id\":\"0a065df5-6e4b-4606-96fb-e35bfa9cde2c\",\"orgId\":\"404294781938761764\",\"key\":\"walk-outside-1798250341100\",\"version\":1,\"schemaVersion\":1,\"segment\":\"default\",\"environment\":\"live\",\"snapshotId\":null,\"status\":\"draft\",\"baseVersion\":null,\"data\":{\"spec\":{\"root\":\"main\",\"elements\":{\"cta\":{\"type\":\"ButtonBase\",\"props\":{\"label\":\"Get started\",\"action\":null,\"variant\":\"primary\"}},\"main\":{\"type\":\"StackBase\",\"props\":{\"gap\":24,\"align\":\"stretch\",\"direction\":\"column\"},\"children\":[\"header\",\"promo\",\"intro\",\"actions\"]},\"intro\":{\"type\":\"TextBase\",\"props\":{\"align\":\"center\",\"content\":\"Platform demo — core layout components only. Enable an extension via catalog manifest for domain-specific UI.\",\"variant\":\"body\"}},\"promo\":{\"type\":\"TextBase\",\"props\":{\"align\":\"center\",\"content\":\"Summer sale — 20% off yoga mats this week!\",\"variant\":\"h3\"},\"visible\":{\"$state\":\"/flags/show_summer_sale\"}},\"header\":{\"type\":\"TextBase\",\"props\":{\"align\":\"center\",\"content\":\"Welcome to Noname\",\"variant\":\"h1\"}},\"actions\":{\"type\":\"StackBase\",\"props\":{\"gap\":12,\"align\":\"center\",\"direction\":\"row\"},\"children\":[\"cta\"]}}}},\"meta\":{},\"collectionId\":null,\"createdAt\":\"2026-12-26T01:59:01.293Z\",\"updatedAt\":\"2026-12-26T01:59:01.293Z\",\"type\":\"layout\"}}",
+      "templateName": "walk-outside-1798250341100"
+    }
+  },
+  "finishedAt": "2026-12-26T02:00:07.602Z"
+}

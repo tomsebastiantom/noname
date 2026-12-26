@@ -1,0 +1,1033 @@
+{
+  "base": "http://yogastore.localhost:5173",
+  "startedAt": "2026-12-26T02:05:41.253Z",
+  "b1": {
+    "navSections": [
+      {
+        "heading": "(root)",
+        "links": [
+          {
+            "text": "Dashboard",
+            "href": "/admin"
+          },
+          {
+            "text": "Routes",
+            "href": "/admin/routes"
+          },
+          {
+            "text": "Content",
+            "href": "/admin/content"
+          },
+          {
+            "text": "Forms",
+            "href": "/admin/forms"
+          },
+          {
+            "text": "Workflows",
+            "href": "/admin/workflows"
+          },
+          {
+            "text": "Layouts",
+            "href": "/admin/layout"
+          }
+        ]
+      },
+      {
+        "heading": "SETTINGS",
+        "links": [
+          {
+            "text": "Auth settings",
+            "href": "/admin/settings/auth"
+          },
+          {
+            "text": "Languages",
+            "href": "/admin/settings/languages"
+          },
+          {
+            "text": "Site domain",
+            "href": "/admin/settings/domain"
+          },
+          {
+            "text": "Integrations",
+            "href": "/admin/settings/integrations"
+          },
+          {
+            "text": "Access",
+            "href": "/admin/settings/access"
+          },
+          {
+            "text": "Audiences",
+            "href": "/admin/settings/audiences"
+          }
+        ]
+      },
+      {
+        "heading": "AI",
+        "links": [
+          {
+            "text": "AI & LLM",
+            "href": "/admin/settings/ai"
+          },
+          {
+            "text": "Agents",
+            "href": "/admin/settings/agents"
+          }
+        ]
+      },
+      {
+        "heading": "OBSERVABILITY",
+        "links": [
+          {
+            "text": "Analytics",
+            "href": "/admin/settings/analytics"
+          },
+          {
+            "text": "Feature flags",
+            "href": "/admin/settings/flags"
+          },
+          {
+            "text": "Session replay",
+            "href": "/admin/settings/replay"
+          },
+          {
+            "text": "Traces",
+            "href": "/admin/settings/traces"
+          }
+        ]
+      },
+      {
+        "heading": "ACCOUNT",
+        "links": [
+          {
+            "text": "My account",
+            "href": "/admin/settings/account"
+          },
+          {
+            "text": "← Site",
+            "href": "/"
+          }
+        ]
+      }
+    ],
+    "settingsHasAi": false,
+    "aiSection": {
+      "heading": "AI",
+      "links": [
+        {
+          "text": "AI & LLM",
+          "href": "/admin/settings/ai"
+        },
+        {
+          "text": "Agents",
+          "href": "/admin/settings/agents"
+        }
+      ]
+    },
+    "settingsLinks": {
+      "heading": "SETTINGS",
+      "links": [
+        {
+          "text": "Auth settings",
+          "href": "/admin/settings/auth"
+        },
+        {
+          "text": "Languages",
+          "href": "/admin/settings/languages"
+        },
+        {
+          "text": "Site domain",
+          "href": "/admin/settings/domain"
+        },
+        {
+          "text": "Integrations",
+          "href": "/admin/settings/integrations"
+        },
+        {
+          "text": "Access",
+          "href": "/admin/settings/access"
+        },
+        {
+          "text": "Audiences",
+          "href": "/admin/settings/audiences"
+        }
+      ]
+    },
+    "aiTitleAfterReload": "AI & LLM",
+    "aiAfterReload": {
+      "labels": [
+        "AI & LLM sections"
+      ],
+      "tabs": [
+        {
+          "text": "Providers",
+          "selected": "true",
+          "tabIndex": "0"
+        },
+        {
+          "text": "API keys",
+          "selected": "false",
+          "tabIndex": "-1"
+        },
+        {
+          "text": "Models",
+          "selected": "false",
+          "tabIndex": "-1"
+        },
+        {
+          "text": "Organization policy",
+          "selected": "false",
+          "tabIndex": "-1"
+        },
+        {
+          "text": "Usage",
+          "selected": "false",
+          "tabIndex": "-1"
+        }
+      ],
+      "focused": "Skip to contentAdminNonameDashboardRoutesContentFormsWorkflowsLayoutsSettingsAuth settingsLanguagesSite domainIntegrationsAccessAudiencesAIAI & LLMAgentsObservabilityAnalyticsFeature flagsSession replayTracesAccountMy account← SiteSign outNonameAI & LLMProviders, API keys, models, limits and usage for AI features. Keys are stored in Vault and never returned to the browser.AI & LLMProviders, API keys, models, limits and usage for AI features. Keys are stored in Vault and never returned to the browser.RefreshProvidersAPI keysModelsOrganization policyUsageProvidersProviders are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API keys tab.Platform providersShared, read-only endpoints. A provider is platform-funded only when the platform has enabled models for your organization; otherwise attach your own key.AnthropicAnthropicPlatformActiveNo platform-funded modelsManaged by the platformOpenAIOpenAI-compatiblePlatformActiveNo platform-funded modelsManaged by the platformAdd organization providerProvider nameProvider kindAnthropicOpenAI-compatibleBase URL (https)Required for an OpenAI-compatible provider; must be a public https endpoint. Leave blank for Anthropic's default endpoint.Add providerAPI keysBring your own keys (BYOK) per provider. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.No API keys yet. Add one below to bring your own key.Add API key (BYOK)ProviderChoose a providerAnthropic · PlatformOpenAI · PlatformLabelAPI keyStored in Vault; only the last four characters are ever shown.Fetch modelsDefault modelNo default modelKey limitsMonthly tokensTokens per runRequests per minuteConcurrent runsRestrict this key to selected modelsUnrestricted keys can use every model the provider offers. A restricted key fails closed for models outside its list.Add API keyModelsModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.All providersAnthropicOpenAIProviderModel IDDisplay nameSourceAvailabilityAnthropicclaude-sonnet-4-20250514Claude Sonnet 4ManualAvailableRead-only (platform)OpenAIgpt-4o-miniGPT-4o miniManualAvailableRead-only (platform)Organization policyDefaults, limits, allowlists, scoped overrides and alert thresholds for everyone in this organization.Allow platform-funded fallbackWhen enabled, runs with an organization key may fall back to the platform-funded path if configured. An organization with no key always uses the platform path when available.Default modelNo default modelClaude Sonnet 4 · AnthropicGPT-4o mini · OpenAIDefault API keyNo default keyRestrict the organization to selected modelsA restricted allowlist replaces the effective model list. Defaults and scoped overrides outside the list are rejected.Default key per providerPin the key used when a model is offered by more than one key of the same provider.Organization limitsMonthly tokensTokens per runRequests per minuteConcurrent runsDefault limits per memberMonthly tokensTokens per runRequests per minuteConcurrent runsAlert threshold (% of monthly cap)Notify-only: crossing this percentage raises an alert, it never blocks a run.Agent type overrides (JSON){}Channel overrides (JSON){}Overrides are keyed by agent type or channel. Each entry can set limits, allowedModels, defaultModel and defaultCredentialId; use null to remove an entry or clear a field. The server merges every scope on each save and rejects the whole change if any stored or supplied scope becomes invalid.Save policyTeam member policyOptional per-user limits, allowlist, default model and default key over the organization policy.Team memberChoose a team memberZITADEL Admin (admin@zitadel.192.168.2.16)Demo Editor (editor@zitadel.localhost)Demo Marketing (marketing@zitadel.localhost)Demo Publisher (publisher@zitadel.localhost)Carol Access (access@zitadel.localhost)Eve Analyst (analyst@zitadel.localhost)Frank Replay (replay@zitadel.localhost)Grace Flags (flags@zitadel.localhost)Henry Trace (trace@zitadel.localhost)ZITADEL Admin (admin@zitadel.localhost)User IDLoad policyEffective policyWhat applies right now, after platform caps, overrides, organization and member policy are combined.Flags: Platform fallback allowed — NoFunding override: NonePlatform funding forced: NoPlatform override: NonePlatform-funded pathUnavailableLLM_NO_ELIGIBLE_CREDENTIALNo active platform credential is availableDefault model: No default modelDefault key: Routed by the platformAllowed models: NoneLimits: Monthly 500000 · per run 50000 · rate 60/min · concurrency 4Alert threshold: 80% of the monthly capOrganization BYOK pathUnavailableLLM_NO_ELIGIBLE_CREDENTIALNo active organization credential is availableDefault model: No default modelDefault key: Routed by the platformAllowed models: NoneLimits: Monthly Unlimited · per run Unlimited · rate Unlimited/min · concurrency UnlimitedAlert threshold: 80% of the monthly capUsageToken usage for the current period, by key, user, model and funding source.ScopeOrganizationOnly meAPI keyAll keysRefreshPeriod 2026-12 · Page 1Total: 0 tokens across 0 runs (0 in / 0 out)By keyBy userBy modelBy funding sourceNo usage recorded for this period.Previous pageNext page",
+      "visiblePanel": [
+        "Providers\n\nProviders are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API keys tab.\n\nPlatform providers\n\nShared, read-only endpoints. A provider is platform-funded only when the platform has enabled mode"
+      ]
+    },
+    "integrations": {
+      "title": "Integrations",
+      "hasProviderForm": true,
+      "detailsCount": 0,
+      "tablistLabels": [
+        "Integrations sections"
+      ],
+      "tabs": [
+        "Email & delivery",
+        "In-app inbox",
+        "Webhooks",
+        "External OAuth"
+      ]
+    },
+    "agentsTitle": "Agents"
+  },
+  "b2": {
+    "aiInitial": {
+      "labels": [
+        "AI & LLM sections"
+      ],
+      "tabs": [
+        {
+          "text": "Providers",
+          "selected": "true",
+          "tabIndex": "0"
+        },
+        {
+          "text": "API keys",
+          "selected": "false",
+          "tabIndex": "-1"
+        },
+        {
+          "text": "Models",
+          "selected": "false",
+          "tabIndex": "-1"
+        },
+        {
+          "text": "Organization policy",
+          "selected": "false",
+          "tabIndex": "-1"
+        },
+        {
+          "text": "Usage",
+          "selected": "false",
+          "tabIndex": "-1"
+        }
+      ],
+      "focused": "Skip to contentAdminNonameDashboardRoutesContentFormsWorkflowsLayoutsSettingsAuth settingsLanguagesSite domainIntegrationsAccessAudiencesAIAI & LLMAgentsObservabilityAnalyticsFeature flagsSession replayTracesAccountMy account← SiteSign outNonameAI & LLMProviders, API keys, models, limits and usage for AI features. Keys are stored in Vault and never returned to the browser.AI & LLMProviders, API keys, models, limits and usage for AI features. Keys are stored in Vault and never returned to the browser.RefreshProvidersAPI keysModelsOrganization policyUsageProvidersProviders are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API keys tab.Platform providersShared, read-only endpoints. A provider is platform-funded only when the platform has enabled models for your organization; otherwise attach your own key.AnthropicAnthropicPlatformActiveNo platform-funded modelsManaged by the platformOpenAIOpenAI-compatiblePlatformActiveNo platform-funded modelsManaged by the platformAdd organization providerProvider nameProvider kindAnthropicOpenAI-compatibleBase URL (https)Required for an OpenAI-compatible provider; must be a public https endpoint. Leave blank for Anthropic's default endpoint.Add providerAPI keysBring your own keys (BYOK) per provider. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.No API keys yet. Add one below to bring your own key.Add API key (BYOK)ProviderChoose a providerAnthropic · PlatformOpenAI · PlatformLabelAPI keyStored in Vault; only the last four characters are ever shown.Fetch modelsDefault modelNo default modelKey limitsMonthly tokensTokens per runRequests per minuteConcurrent runsRestrict this key to selected modelsUnrestricted keys can use every model the provider offers. A restricted key fails closed for models outside its list.Add API keyModelsModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.All providersAnthropicOpenAIProviderModel IDDisplay nameSourceAvailabilityAnthropicclaude-sonnet-4-20250514Claude Sonnet 4ManualAvailableRead-only (platform)OpenAIgpt-4o-miniGPT-4o miniManualAvailableRead-only (platform)Organization policyDefaults, limits, allowlists, scoped overrides and alert thresholds for everyone in this organization.Allow platform-funded fallbackWhen enabled, runs with an organization key may fall back to the platform-funded path if configured. An organization with no key always uses the platform path when available.Default modelNo default modelClaude Sonnet 4 · AnthropicGPT-4o mini · OpenAIDefault API keyNo default keyRestrict the organization to selected modelsA restricted allowlist replaces the effective model list. Defaults and scoped overrides outside the list are rejected.Default key per providerPin the key used when a model is offered by more than one key of the same provider.Organization limitsMonthly tokensTokens per runRequests per minuteConcurrent runsDefault limits per memberMonthly tokensTokens per runRequests per minuteConcurrent runsAlert threshold (% of monthly cap)Notify-only: crossing this percentage raises an alert, it never blocks a run.Agent type overrides (JSON){}Channel overrides (JSON){}Overrides are keyed by agent type or channel. Each entry can set limits, allowedModels, defaultModel and defaultCredentialId; use null to remove an entry or clear a field. The server merges every scope on each save and rejects the whole change if any stored or supplied scope becomes invalid.Save policyTeam member policyOptional per-user limits, allowlist, default model and default key over the organization policy.Team memberChoose a team memberZITADEL Admin (admin@zitadel.192.168.2.16)Demo Editor (editor@zitadel.localhost)Demo Marketing (marketing@zitadel.localhost)Demo Publisher (publisher@zitadel.localhost)Carol Access (access@zitadel.localhost)Eve Analyst (analyst@zitadel.localhost)Frank Replay (replay@zitadel.localhost)Grace Flags (flags@zitadel.localhost)Henry Trace (trace@zitadel.localhost)ZITADEL Admin (admin@zitadel.localhost)User IDLoad policyEffective policyWhat applies right now, after platform caps, overrides, organization and member policy are combined.Flags: Platform fallback allowed — NoFunding override: NonePlatform funding forced: NoPlatform override: NonePlatform-funded pathUnavailableLLM_NO_ELIGIBLE_CREDENTIALNo active platform credential is availableDefault model: No default modelDefault key: Routed by the platformAllowed models: NoneLimits: Monthly 500000 · per run 50000 · rate 60/min · concurrency 4Alert threshold: 80% of the monthly capOrganization BYOK pathUnavailableLLM_NO_ELIGIBLE_CREDENTIALNo active organization credential is availableDefault model: No default modelDefault key: Routed by the platformAllowed models: NoneLimits: Monthly Unlimited · per run Unlimited · rate Unlimited/min · concurrency UnlimitedAlert threshold: 80% of the monthly capUsageToken usage for the current period, by key, user, model and funding source.ScopeOrganizationOnly meAPI keyAll keysRefreshPeriod 2026-12 · Page 1Total: 0 tokens across 0 runs (0 in / 0 out)By keyBy userBy modelBy funding sourceNo usage recorded for this period.Previous pageNext page",
+      "visiblePanel": [
+        "Providers\n\nProviders are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API keys tab.\n\nPlatform providers\n\nShared, read-only endpoints. A provider is platform-funded only when the platform has enabled mode"
+      ]
+    },
+    "clicked": {
+      "Providers": {
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "API keys",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "Providers",
+        "visiblePanel": [
+          "Providers\n\nProviders are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API keys tab.\n\nPlatform providers\n\nShared, read-only endpoints. A provider is platform-funded only when the platform has enabled mode"
+        ]
+      },
+      "API keys": {
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "API keys",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "API keys",
+        "visiblePanel": [
+          "API keys\n\nBring your own keys (BYOK) per provider. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.\n\nNo API keys yet. Add one below to bring your own key.\n\nAdd API key (BYOK)\n\nProvider\nChoose a provider\nAnthropic · Platform\nOpenAI · Platform\nLabel\nAPI key\n\nSto"
+        ]
+      },
+      "Models": {
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "API keys",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Models",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "Models",
+        "visiblePanel": [
+          "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nAnthropic\tclaude-sonnet-4-"
+        ]
+      },
+      "Organization policy": {
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "API keys",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "Usage",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "Organization policy",
+        "visiblePanel": [
+          "Organization policy\n\nDefaults, limits, allowlists, scoped overrides and alert thresholds for everyone in this organization.\n\nAllow platform-funded fallback\n\nWhen enabled, runs with an organization key may fall back to the platform-funded path if configured. An organization with no key always uses th"
+        ]
+      },
+      "Usage": {
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "API keys",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "true",
+            "tabIndex": "0"
+          }
+        ],
+        "focused": "Usage",
+        "visiblePanel": [
+          "Usage\n\nToken usage for the current period, by key, user, model and funding source.\n\nScope\nOrganization\nOnly me\nAPI key\nAll keys\nRefresh\n\nPeriod 2026-12 · Page 1\n\nTotal: 0 tokens across 0 runs (0 in / 0 out)\n\nBy key\n\nBy user\n\nBy model\n\nBy funding source\n\nNo usage recorded for this period.\n\nPrevious p"
+        ]
+      }
+    },
+    "hiddenValueAfterSwitch": "Keep this draft",
+    "hiddenValueBack": "Keep this draft",
+    "keyboardAI": [
+      {
+        "key": "ArrowRight",
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "API keys",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "API keys",
+        "visiblePanel": [
+          "API keys\n\nBring your own keys (BYOK) per provider. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.\n\nNo API keys yet. Add one below to bring your own key.\n\nAdd API key (BYOK)\n\nProvider\nChoose a provider\nAnthropic · Platform\nOpenAI · Platform\nLabel\nAPI key\n\nSto"
+        ]
+      },
+      {
+        "key": "ArrowRight",
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "API keys",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Models",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "Models",
+        "visiblePanel": [
+          "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nAnthropic\tclaude-sonnet-4-"
+        ]
+      },
+      {
+        "key": "ArrowLeft",
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "API keys",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "API keys",
+        "visiblePanel": [
+          "API keys\n\nBring your own keys (BYOK) per provider. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.\n\nNo API keys yet. Add one below to bring your own key.\n\nAdd API key (BYOK)\n\nProvider\nChoose a provider\nAnthropic · Platform\nOpenAI · Platform\nLabel\nAPI key\n\nSto"
+        ]
+      },
+      {
+        "key": "End",
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "API keys",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "true",
+            "tabIndex": "0"
+          }
+        ],
+        "focused": "Usage",
+        "visiblePanel": [
+          "Usage\n\nToken usage for the current period, by key, user, model and funding source.\n\nScope\nOrganization\nOnly me\nAPI key\nAll keys\nRefresh\n\nPeriod 2026-12 · Page 1\n\nTotal: 0 tokens across 0 runs (0 in / 0 out)\n\nBy key\n\nBy user\n\nBy model\n\nBy funding source\n\nNo usage recorded for this period.\n\nPrevious p"
+        ]
+      },
+      {
+        "key": "Home",
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "API keys",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "Providers",
+        "visiblePanel": [
+          "Providers\n\nProviders are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API keys tab.\n\nPlatform providers\n\nShared, read-only endpoints. A provider is platform-funded only when the platform has enabled mode"
+        ]
+      },
+      {
+        "key": "ArrowLeft",
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "API keys",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "true",
+            "tabIndex": "0"
+          }
+        ],
+        "focused": "Usage",
+        "visiblePanel": [
+          "Usage\n\nToken usage for the current period, by key, user, model and funding source.\n\nScope\nOrganization\nOnly me\nAPI key\nAll keys\nRefresh\n\nPeriod 2026-12 · Page 1\n\nTotal: 0 tokens across 0 runs (0 in / 0 out)\n\nBy key\n\nBy user\n\nBy model\n\nBy funding source\n\nNo usage recorded for this period.\n\nPrevious p"
+        ]
+      },
+      {
+        "key": "ArrowRight",
+        "labels": [
+          "AI & LLM sections"
+        ],
+        "tabs": [
+          {
+            "text": "Providers",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "API keys",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Models",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Organization policy",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Usage",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "Providers",
+        "visiblePanel": [
+          "Providers\n\nProviders are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API keys tab.\n\nPlatform providers\n\nShared, read-only endpoints. A provider is platform-funded only when the platform has enabled mode"
+        ]
+      }
+    ],
+    "policyText": "Organization policy\n\nDefaults, limits, allowlists, scoped overrides and alert thresholds for everyone in this organization.\n\nAllow platform-funded fallback\n\nWhen enabled, runs with an organization key may fall back to the platform-funded path if configured. An organization with no key always uses the platform path when available.\n\nDefault model\nNo default model\nClaude Sonnet 4 · Anthropic\nGPT-4o mini · OpenAI\nDefault API key\nNo default key\nRestrict the organization to selected models\n\nA restricted allowlist replaces the effective model list. Defaults and scoped overrides outside the list are rejected.\n\nDefault key per provider\n\nPin the key used when a model is offered by more than one key of the same provider.\n\nOrganization limits\n\nMonthly tokens\nTokens per run\nRequests per minute\nConcurrent runs\n\nDefault limits per member\n\nMonthly tokens\nTokens per run\nRequests per minute\nConcurrent runs\nAlert threshold (% of monthly cap)\n\nNotify-only: crossing this percentage raises an alert, it never blocks a run.\n\nAgent type overrides (JSON)\nChannel overrides (JSON)\n\nOverrides are keyed by agent type or channel. Each entry can set limits, allowedModels, defaultModel and defaultCredentialId; use null to remove an entry or clear a field. The server merges every scope on each save and rejects the whole change if any stored or supplied scope becomes invalid.\n\nSave policy\nTeam member policy\n\nOptional per-user limits, allowlist, default model and default key over the organization policy.\n\nTeam member\nChoose a team member\nZITADEL Admin (admin@zitadel.192.168.2.16)\nDemo Editor (editor@zitadel.localhost)\nDemo Marketing (marketing@zitadel.localhost)\nDemo Publisher (publisher@zitadel.localhost)\nCarol Access (access@zitadel.localhost)\nEve Analyst (analyst@zitadel.localhost)\nFrank Replay (replay@zitadel.localhost)\nGrace Flags (flags@zitadel.localhost)\nHenry Trace (trace@zitadel.localhost)\nZITADEL Admin (admin@zitadel.localhost)\nUser ID\nLoad policy\nEffective policy\n\nWhat applies right now, after platform caps, overrides, organization and member policy are combined.\n\nFlags: Platform fallback allowed — No\n\nFunding override: None\n\nPlatform funding forced: No\n\nPlatform override: None\n\nPlatform-funded path\nUnavailable\nLLM_NO_ELIGIBLE_CREDENTIAL\n\nNo active platform credential is available\n\nDefault model: No default model\n\nDefault key: Routed by the platform\n\nAllowed models: None\n\nLimits: Monthly 500000 · per run 50000 · rate 60/min · concurrency 4\n\nAlert threshold: 80% of the monthly cap\n",
+    "integrationsInitial": {
+      "labels": [
+        "Integrations sections"
+      ],
+      "tabs": [
+        {
+          "text": "Email & delivery",
+          "selected": "true",
+          "tabIndex": "0"
+        },
+        {
+          "text": "In-app inbox",
+          "selected": "false",
+          "tabIndex": "-1"
+        },
+        {
+          "text": "Webhooks",
+          "selected": "false",
+          "tabIndex": "-1"
+        },
+        {
+          "text": "External OAuth",
+          "selected": "false",
+          "tabIndex": "-1"
+        }
+      ],
+      "focused": "Skip to contentAdminNonameDashboardRoutesContentFormsWorkflowsLayoutsSettingsAuth settingsLanguagesSite domainIntegrationsAccessAudiencesAIAI & LLMAgentsObservabilityAnalyticsFeature flagsSession replayTracesAccountMy account← SiteSign outNonameIntegrationsEmail and delivery, the signed-in user's inbox preview, outbound webhooks and external OAuth. AI providers, keys, models and limits live under AI.Email & deliveryIn-app inboxWebhooksExternal OAuthTransactional email provider, delivery log, and retries.Email / commsConfigure Resend or Twilio for transactional email. API keys go to Vault; from-address stays in tenant settings.Email providerResendAmazon SESSendgridMailgunPostmarkBrevoTwilio (SMS)API key (optional BYOK)From emailFrom nameSave comms settingsDelivery logRecent outbound email for this organization. Retry failed deliveries after fixing provider credentials.RefreshStatusAllqueuedsentfailedNo deliveries yet.PeopleEveryone this organization can message, with consent and suppression state. Use “Why send?” to ask the gate.RefreshNo people yet.In-app inboxYour signed-in user's in-app notifications (same feed as Account → Notifications). Org delivery config is above; use the storefront account page for end-customer inbox.UnreadAllRefreshNo notifications yet.Outbound webhooksRegister HTTPS endpoints that receive signed JSON events from this organization.Endpoint URLEvent typesComma-separated. Use * to receive all event types.Description (optional)Signing secret is generated automatically and stored in Vault.Add subscriptionOutbound webhooksRefreshNo webhook subscriptions yet.Outbound delivery logNo outbound deliveries yet.External integrationsConnect third-party services for this organization. Available apps and logos are loaded automatically — only connection references are stored here; credentials stay encrypted off-platform.StripeProvider: stripe-api-keystripeConnectRefresh status",
+      "visiblePanel": [
+        "Email / comms\n\nConfigure Resend or Twilio for transactional email. API keys go to Vault; from-address stays in tenant settings.\n\nEmail provider\nResend\nAmazon SES\nSendgrid\nMailgun\nPostmark\nBrevo\nTwilio (SMS)\nAPI key (optional BYOK)\nFrom email\nFrom name\nSave comms settings\nDelivery log\n\nRecent outboun"
+      ]
+    },
+    "integrationsKeyboard": [
+      {
+        "key": "ArrowRight",
+        "labels": [
+          "Integrations sections"
+        ],
+        "tabs": [
+          {
+            "text": "Email & delivery",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "In-app inbox",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "Webhooks",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "External OAuth",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "In-app inbox",
+        "visiblePanel": [
+          "In-app inbox\n\nYour signed-in user's in-app notifications (same feed as Account → Notifications). Org delivery config is above; use the storefront account page for end-customer inbox.\n\nUnread\nAll\nRefresh\n\nNo notifications yet."
+        ]
+      },
+      {
+        "key": "ArrowRight",
+        "labels": [
+          "Integrations sections"
+        ],
+        "tabs": [
+          {
+            "text": "Email & delivery",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "In-app inbox",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Webhooks",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "External OAuth",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "Webhooks",
+        "visiblePanel": [
+          "Outbound webhooks\n\nRegister HTTPS endpoints that receive signed JSON events from this organization.\n\nEndpoint URL\nEvent types\n\nComma-separated. Use * to receive all event types.\n\nDescription (optional)\n\nSigning secret is generated automatically and stored in Vault.\n\nAdd subscription\nOutbound webhook"
+        ]
+      },
+      {
+        "key": "ArrowRight",
+        "labels": [
+          "Integrations sections"
+        ],
+        "tabs": [
+          {
+            "text": "Email & delivery",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "In-app inbox",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Webhooks",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "External OAuth",
+            "selected": "true",
+            "tabIndex": "0"
+          }
+        ],
+        "focused": "External OAuth",
+        "visiblePanel": [
+          "External integrations\n\nConnect third-party services for this organization. Available apps and logos are loaded automatically — only connection references are stored here; credentials stay encrypted off-platform.\n\nStripe\n\nProvider: stripe-api-key\n\nstripe\n\nConnect\nRefresh status"
+        ]
+      },
+      {
+        "key": "ArrowRight",
+        "labels": [
+          "Integrations sections"
+        ],
+        "tabs": [
+          {
+            "text": "Email & delivery",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "In-app inbox",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Webhooks",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "External OAuth",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "Email & delivery",
+        "visiblePanel": [
+          "Email / comms\n\nConfigure Resend or Twilio for transactional email. API keys go to Vault; from-address stays in tenant settings.\n\nEmail provider\nResend\nAmazon SES\nSendgrid\nMailgun\nPostmark\nBrevo\nTwilio (SMS)\nAPI key (optional BYOK)\nFrom email\nFrom name\nSave comms settings\nDelivery log\n\nRecent outboun"
+        ]
+      },
+      {
+        "key": "ArrowLeft",
+        "labels": [
+          "Integrations sections"
+        ],
+        "tabs": [
+          {
+            "text": "Email & delivery",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "In-app inbox",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Webhooks",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "External OAuth",
+            "selected": "true",
+            "tabIndex": "0"
+          }
+        ],
+        "focused": "External OAuth",
+        "visiblePanel": [
+          "External integrations\n\nConnect third-party services for this organization. Available apps and logos are loaded automatically — only connection references are stored here; credentials stay encrypted off-platform.\n\nStripe\n\nProvider: stripe-api-key\n\nstripe\n\nConnect\nRefresh status"
+        ]
+      },
+      {
+        "key": "End",
+        "labels": [
+          "Integrations sections"
+        ],
+        "tabs": [
+          {
+            "text": "Email & delivery",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "In-app inbox",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Webhooks",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "External OAuth",
+            "selected": "true",
+            "tabIndex": "0"
+          }
+        ],
+        "focused": "External OAuth",
+        "visiblePanel": [
+          "External integrations\n\nConnect third-party services for this organization. Available apps and logos are loaded automatically — only connection references are stored here; credentials stay encrypted off-platform.\n\nStripe\n\nProvider: stripe-api-key\n\nstripe\n\nConnect\nRefresh status"
+        ]
+      },
+      {
+        "key": "Home",
+        "labels": [
+          "Integrations sections"
+        ],
+        "tabs": [
+          {
+            "text": "Email & delivery",
+            "selected": "true",
+            "tabIndex": "0"
+          },
+          {
+            "text": "In-app inbox",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "Webhooks",
+            "selected": "false",
+            "tabIndex": "-1"
+          },
+          {
+            "text": "External OAuth",
+            "selected": "false",
+            "tabIndex": "-1"
+          }
+        ],
+        "focused": "Email & delivery",
+        "visiblePanel": [
+          "Email / comms\n\nConfigure Resend or Twilio for transactional email. API keys go to Vault; from-address stays in tenant settings.\n\nEmail provider\nResend\nAmazon SES\nSendgrid\nMailgun\nPostmark\nBrevo\nTwilio (SMS)\nAPI key (optional BYOK)\nFrom email\nFrom name\nSave comms settings\nDelivery log\n\nRecent outboun"
+        ]
+      }
+    ],
+    "integrationsFormField": null
+  },
+  "b3": {
+    "providersBefore": {
+      "cards": [
+        {
+          "text": "Anthropic\nAnthropic\nPlatform\nActive\nNo platform-funded models\n\nManaged by the platform",
+          "controls": []
+        },
+        {
+          "text": "OpenAI\nOpenAI-compatible\nPlatform\nActive\nNo platform-funded models\n\nManaged by the platform",
+          "controls": []
+        }
+      ],
+      "platformHeading": 1,
+      "orgHeading": 0,
+      "hasPlatformDefault": false,
+      "hasPlatformFunded": false
+    },
+    "providersApi": {
+      "status": 200,
+      "body": {
+        "data": {
+          "providers": [
+            {
+              "id": "b476a3ed-d1be-4db7-9435-c21df7d24478",
+              "scope": "platform",
+              "orgId": null,
+              "name": "Anthropic",
+              "kind": "anthropic",
+              "baseUrl": null,
+              "status": "active",
+              "capabilities": {},
+              "createdBy": null,
+              "createdAt": "2026-12-25T21:45:20.089Z",
+              "updatedAt": "2026-12-25T21:45:20.089Z"
+            },
+            {
+              "id": "e4bfb368-533f-4aa8-a82f-97623b0c65b4",
+              "scope": "platform",
+              "orgId": null,
+              "name": "OpenAI",
+              "kind": "openai_compatible",
+              "baseUrl": null,
+              "status": "active",
+              "capabilities": {},
+              "createdBy": null,
+              "createdAt": "2026-12-25T21:45:20.089Z",
+              "updatedAt": "2026-12-25T21:45:20.089Z"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "b4": {
+    "existing": [],
+    "createStatus": 201,
+    "createBody": "{\"data\":{\"id\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"scope\":\"org\",\"orgId\":\"404294781938761764\",\"name\":\"Walk OpenRouter\",\"kind\":\"openai_compatible\",\"baseUrl\":\"https://openrouter.ai/api/v1\",\"status\":\"active\",\"capabilities\":{},\"createdBy\":\"404321864576401444\",\"createdAt\":\"2026-12-26T02:06:26.417Z\",\"updatedAt\":\"2026-12-26T02:06:26.417Z\"}}",
+    "afterCreateText": "AI & LLM\n\nProviders, API keys, models, limits and usage for AI features. Keys are stored in Vault and never returned to the browser.\n\nAI & LLM\n\nProviders, API keys, models, limits and usage for AI features. Keys are stored in Vault and never returned to the browser.\n\nProvider created.\nRefresh\nProviders\nAPI keys\nModels\nOrganization policy\nUsage\nProviders\n\nProviders are the upstream AI APIs. Platform providers are shared, read-only endpoints; organization providers are your own endpoints. API keys live on the API keys tab.\n\nPlatform providers\n\nShared, read-only endpoints. A provider is platform-funded only when the platform has enabled models for your organization; otherwise attach your own key.\n\nAnthropic\nAnthropic\nPlatform\nActive\nNo platform-funded models\n\nManaged by the platform\n\nOpenAI\nOpenAI-compatible\nPlatform\nActive\nNo platform-funded models\n\nManaged by the platform\n\nOrganization providers\n\nYour own endpoints. Add one to use a custom gateway or an OpenAI-compatible service with your own key.\n\nWalk OpenRouter\nOpenAI-compatible\nOrganization\nActive\nNo key yet — add one on API keys\n\nhttps://openrouter.ai/api/v1\n\nEdit\n\nAdd organization provider\n\nProvider name\nProvider kind\nAnthropic\nOpenAI-compatible\nBase URL (https)\n\nRequired for an OpenAI-compatible provider; must be a public https endpoint. Leave blank for Anthropic's default endpoint.\n\nAdd provider",
+    "providersAfter": {
+      "orgHeading": 1,
+      "cards": [
+        {
+          "text": "Anthropic\nAnthropic\nPlatform\nActive\nNo platform-funded models\n\nManaged by the platform",
+          "hasEdit": false
+        },
+        {
+          "text": "OpenAI\nOpenAI-compatible\nPlatform\nActive\nNo platform-funded models\n\nManaged by the platform",
+          "hasEdit": false
+        },
+        {
+          "text": "Walk OpenRouter\nOpenAI-compatible\nOrganization\nActive\nNo key yet — add one on API keys\n\nhttps://openrouter.ai/api/v1\n\nEdit",
+          "hasEdit": true
+        }
+      ]
+    },
+    "afterReload": {
+      "orgHeading": 1,
+      "orgCards": [
+        "Walk OpenRouter\nOpenAI-compatible\nOrganization\nActive\nNo key yet — add one on API keys\n\nhttps://openrouter.ai/api/v1\n\nEdit"
+      ]
+    }
+  },
+  "finishedAt": "2026-12-26T02:06:33.994Z"
+}

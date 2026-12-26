@@ -1,0 +1,1158 @@
+{
+  "base": "http://yogastore.localhost:5173",
+  "startedAt": "2026-12-26T02:32:17.637Z",
+  "authority": {
+    "api": {
+      "status": 200,
+      "body": {
+        "data": {
+          "agentType": "site_builder",
+          "actor": {
+            "userId": "404321864576401444",
+            "displayName": "ZITADEL Admin",
+            "email": "admin@zitadel.localhost"
+          },
+          "allowedTools": [
+            "readContentInventory",
+            "generateLayoutDraft",
+            "generateContentDraft",
+            "readDocument"
+          ],
+          "canPropose": true,
+          "canApply": {
+            "layout": true,
+            "content": true
+          },
+          "cannot": []
+        }
+      },
+      "text": "{\"data\":{\"agentType\":\"site_builder\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"allowedTools\":[\"readContentInventory\",\"generateLayoutDraft\",\"generateContentDraft\",\"readDocument\"],\"canPropose\":true,\"canApply\":{\"layout\":true,\"content\":true},\"cannot\":[]}}"
+    },
+    "uiText": "Create with AI\n\nDescribe what to build. The agent proposes drafts; you review them before anything is applied.\n\nCreate with AI\n\nDescribe what to build. The agent proposes drafts; you review them before anything is applied.\n\n← Dashboard\nWhat should the agent build?\n\nThis prompt is the request. The agent can only propose drafts within your authority.\n\nYOUR AUTHORITY\n\nRunning as: ZITADEL Admin · can read + propose drafts · can apply Layout, Content · cannot publish\n\nWhat should the agent build?\nBuild a landing page\nModel\nopenai/gpt-4.1-mini · Walk OpenRouter\nopenai/gpt-4o-mini · Walk OpenRouter\nDefault model problem — LLM_NO_DEFAULT_MODEL: No default model is configured for this organization's LLM credentials. Choose a model explicitly to continue.\nPage address\nyogastore.localhost:5173\n\nChoose where this page will live. The address is checked before the run starts.\n\nLanguage: American Engli",
+    "uiContainsRawUserId": false,
+    "uiContainsRawOrgId": false
+  },
+  "taskAudit": {
+    "list": {
+      "status": 200,
+      "body": {
+        "data": {
+          "items": [
+            {
+              "id": "03a10e63-b3ab-4636-8299-ced7bea4684b",
+              "orgId": "404294781938761764",
+              "type": "generate_content",
+              "status": "completed",
+              "prompt": "Walk C agent-authored fixture",
+              "input": {},
+              "output": null,
+              "error": null,
+              "model": null,
+              "providerId": null,
+              "credentialId": null,
+              "funding": null,
+              "tokens": null,
+              "heartbeatAt": null,
+              "usageBudgetState": null,
+              "killSwitch": null,
+              "registeredAgentId": null,
+              "createdBy": {
+                "actorType": "agent",
+                "actor": {
+                  "userId": "agent-walk-c-1",
+                  "displayName": null,
+                  "email": null
+                },
+                "at": "2026-12-26T01:30:52.327Z"
+              },
+              "approvedBy": null,
+              "rejectedBy": null,
+              "createdAt": "2026-12-26T01:30:52.327Z",
+              "updatedAt": "2026-12-26T01:30:52.327Z"
+            },
+            {
+              "id": "7c57af26-8870-47ac-ba56-9f452417fa97",
+              "orgId": "404294781938761764",
+              "type": "orchestrate",
+              "status": "awaiting_approval",
+              "prompt": "Walk C approval fixture",
+              "input": {
+                "actorGrant": {
+                  "permissions": [
+                    "layout:draft_write"
+                  ]
+                },
+                "allowedTools": [
+                  "patchLayoutDraft"
+                ]
+              },
+              "output": null,
+              "error": "Awaiting approval for: patchLayoutDraft",
+              "model": null,
+              "providerId": null,
+              "credentialId": null,
+              "funding": null,
+              "tokens": null,
+              "heartbeatAt": null,
+              "usageBudgetState": null,
+              "killSwitch": null,
+              "registeredAgentId": null,
+              "createdBy": {
+                "actorType": "human",
+                "actor": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "at": "2026-12-26T00:30:52.356Z"
+              },
+              "approvedBy": null,
+              "rejectedBy": null,
+              "createdAt": "2026-12-26T00:30:52.356Z",
+              "updatedAt": "2026-12-26T02:20:52.356Z"
+            },
+            {
+              "id": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+              "orgId": "404294781938761764",
+              "type": "generate_layout",
+              "status": "completed",
+              "prompt": "Walk C reviewer fixture",
+              "input": {},
+              "output": null,
+              "error": null,
+              "model": null,
+              "providerId": null,
+              "credentialId": null,
+              "funding": null,
+              "tokens": null,
+              "heartbeatAt": null,
+              "usageBudgetState": null,
+              "killSwitch": null,
+              "registeredAgentId": null,
+              "createdBy": {
+                "actorType": "human",
+                "actor": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "at": "2026-12-26T00:30:52.292Z"
+              },
+              "approvedBy": {
+                "actorType": "human",
+                "actor": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "at": "2026-12-26T02:00:52.292Z"
+              },
+              "rejectedBy": null,
+              "createdAt": "2026-12-26T00:30:52.292Z",
+              "updatedAt": "2026-12-26T02:00:52.292Z"
+            }
+          ],
+          "nextCursor": null
+        }
+      },
+      "text": "{\"data\":{\"items\":[{\"id\":\"03a10e63-b3ab-4636-8299-ced7bea4684b\",\"orgId\":\"404294781938761764\",\"type\":\"generate_content\",\"status\":\"completed\",\"prompt\":\"Walk C agent-authored fixture\",\"input\":{},\"output\":null,\"error\":null,\"model\":null,\"providerId\":null,\"credentialId\":null,\"funding\":null,\"tokens\":null,\"heartbeatAt\":null,\"usageBudgetState\":null,\"killSwitch\":null,\"registeredAgentId\":null,\"createdBy\":{\"actorType\":\"agent\",\"actor\":{\"userId\":\"agent-walk-c-1\",\"displayName\":null,\"email\":null},\"at\":\"2026-12-26T01:30:52.327Z\"},\"approvedBy\":null,\"rejectedBy\":null,\"createdAt\":\"2026-12-26T01:30:52.327Z\",\"updatedAt\":\"2026-12-26T01:30:52.327Z\"},{\"id\":\"7c57af26-8870-47ac-ba56-9f452417fa97\",\"orgId\":\"404294781938761764\",\"type\":\"orchestrate\",\"status\":\"awaiting_approval\",\"prompt\":\"Walk C approval fixture\",\"input\":{\"actorGrant\":{\"permissions\":[\"layout:draft_write\"]},\"allowedTools\":[\"patchLayoutDraft\"]},\"output\":null,\"error\":\"Awaiting approval for: patchLayoutDraft\",\"model\":null,\"providerId\":null,\"credentialId\":null,\"funding\":null,\"tokens\":null,\"heartbeatAt\":null,\"usageBudgetState\":null,\"killSwitch\":null,\"registeredAgentId\":null,\"createdBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T00:30:52.356Z\"},\"approvedBy\":null,\"rejectedBy\":null,\"createdAt\":\"2026-12-26T00:30:52.356Z\",\"updatedAt\":\"2026-12-26T02:20:52.356Z\"},{\"id\":\"3f870e0e-ca9a-47b2-a218-be07555599a5\",\"orgId\":\"404294781938761764\",\"type\":\"generate_layout\",\"status\":\"completed\",\"prompt\":\"Walk C reviewer fixture\",\"input\":{},\"output\":null,\"error\":null,\"model\":null,\"providerId\":null,\"credentialId\":null,\"funding\":null,\"tokens\":null,\"heartbeatAt\":null,\"usageBudgetState\":null,\"killSwitch\":null,\"registeredAgentId\":null,\"createdBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T00:30:52.292Z\"},\"approvedBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T02:00:52.292Z\"},\"rejectedBy\":null,\"createdAt\":\"2026-12-26T00:30:52.292Z\",\"updatedAt\":\"2026-12-26T02:00:52.292Z\"}],\"nextCursor\":null}}"
+    },
+    "detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "id": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+          "orgId": "404294781938761764",
+          "type": "generate_layout",
+          "status": "completed",
+          "prompt": "Walk C reviewer fixture",
+          "input": {},
+          "output": null,
+          "error": null,
+          "model": null,
+          "providerId": null,
+          "credentialId": null,
+          "funding": null,
+          "tokens": null,
+          "heartbeatAt": null,
+          "usageBudgetState": null,
+          "killSwitch": null,
+          "registeredAgentId": null,
+          "createdBy": {
+            "actorType": "human",
+            "actor": {
+              "userId": "404321864576401444",
+              "displayName": "ZITADEL Admin",
+              "email": "admin@zitadel.localhost"
+            },
+            "at": "2026-12-26T00:30:52.292Z"
+          },
+          "approvedBy": {
+            "actorType": "human",
+            "actor": {
+              "userId": "404321864576401444",
+              "displayName": "ZITADEL Admin",
+              "email": "admin@zitadel.localhost"
+            },
+            "at": "2026-12-26T02:00:52.292Z"
+          },
+          "rejectedBy": null,
+          "createdAt": "2026-12-26T00:30:52.292Z",
+          "updatedAt": "2026-12-26T02:00:52.292Z"
+        }
+      },
+      "text": "{\"data\":{\"id\":\"3f870e0e-ca9a-47b2-a218-be07555599a5\",\"orgId\":\"404294781938761764\",\"type\":\"generate_layout\",\"status\":\"completed\",\"prompt\":\"Walk C reviewer fixture\",\"input\":{},\"output\":null,\"error\":null,\"model\":null,\"providerId\":null,\"credentialId\":null,\"funding\":null,\"tokens\":null,\"heartbeatAt\":null,\"usageBudgetState\":null,\"killSwitch\":null,\"registeredAgentId\":null,\"createdBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T00:30:52.292Z\"},\"approvedBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T02:00:52.292Z\"},\"rejectedBy\":null,\"createdAt\":\"2026-12-26T00:30:52.292Z\",\"updatedAt\":\"2026-12-26T02:00:52.292Z\"}}"
+    },
+    "nonHumanTask": {
+      "createdBy": {
+        "actorType": "agent",
+        "actor": {
+          "userId": "agent-walk-c-1",
+          "displayName": null,
+          "email": null
+        },
+        "at": "2026-12-26T01:30:52.327Z"
+      },
+      "approvedBy": null,
+      "rejectedBy": null
+    },
+    "rawKeysPresent": false
+  },
+  "reviewQueue": {
+    "api": {
+      "status": 200,
+      "body": {
+        "data": {
+          "reviews": [
+            {
+              "id": "eedd1d2e-a503-49f5-9991-fca757676903",
+              "runId": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+              "runStatus": "completed",
+              "requestedBy": {
+                "userId": "404321864576401444",
+                "displayName": "ZITADEL Admin",
+                "email": "admin@zitadel.localhost"
+              },
+              "requestedAt": "2026-12-26T02:32:28.949Z",
+              "note": "Walk C fixture",
+              "drafts": [
+                {
+                  "id": "80b9e3b1-b29b-4959-99e0-13d33be58f51",
+                  "kind": "layout",
+                  "operation": "create",
+                  "status": "draft",
+                  "validated": false,
+                  "summary": "Walk C open draft",
+                  "appliedRef": null,
+                  "title": null,
+                  "locale": null,
+                  "target": null,
+                  "applyPermission": "layout:draft_write",
+                  "canApprove": true,
+                  "canApply": true,
+                  "diff": null
+                },
+                {
+                  "id": "418ea815-70a5-4453-9ab4-29f31d2b1991",
+                  "kind": "content",
+                  "operation": "create",
+                  "status": "rejected",
+                  "validated": false,
+                  "summary": "Walk C rejected content",
+                  "appliedRef": null,
+                  "title": null,
+                  "locale": null,
+                  "target": null,
+                  "applyPermission": "content:draft_write",
+                  "canApprove": false,
+                  "canApply": false,
+                  "diff": null
+                },
+                {
+                  "id": "e620a073-043f-4c6a-b309-378a14464556",
+                  "kind": "layout",
+                  "operation": "create",
+                  "status": "applied",
+                  "validated": true,
+                  "summary": "Walk C applied layout",
+                  "appliedRef": "walk-c-applied-ref",
+                  "title": null,
+                  "locale": null,
+                  "target": null,
+                  "applyPermission": "layout:draft_write",
+                  "canApprove": false,
+                  "canApply": false,
+                  "diff": {
+                    "hasBase": false,
+                    "baseHash": null,
+                    "currentHash": null,
+                    "drifted": false,
+                    "entries": [
+                      {
+                        "path": "$.elements",
+                        "change": "added",
+                        "before": null,
+                        "after": {}
+                      },
+                      {
+                        "path": "$.root",
+                        "change": "added",
+                        "before": null,
+                        "after": "main"
+                      }
+                    ],
+                    "truncated": false
+                  }
+                }
+              ],
+              "canReview": true,
+              "canApplyAll": true
+            }
+          ]
+        }
+      },
+      "text": "{\"data\":{\"reviews\":[{\"id\":\"eedd1d2e-a503-49f5-9991-fca757676903\",\"runId\":\"3f870e0e-ca9a-47b2-a218-be07555599a5\",\"runStatus\":\"completed\",\"requestedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"requestedAt\":\"2026-12-26T02:32:28.949Z\",\"note\":\"Walk C fixture\",\"drafts\":[{\"id\":\"80b9e3b1-b29b-4959-99e0-13d33be58f51\",\"kind\":\"layout\",\"operation\":\"create\",\"status\":\"draft\",\"validated\":false,\"summary\":\"Walk C open draft\",\"appliedRef\":null,\"title\":null,\"locale\":null,\"target\":null,\"applyPermission\":\"layout:draft_write\",\"canApprove\":true,\"canApply\":true,\"diff\":null},{\"id\":\"418ea815-70a5-4453-9ab4-29f31d2b1991\",\"kind\":\"content\",\"operation\":\"create\",\"status\":\"rejected\",\"validated\":false,\"summary\":\"Walk C rejected content\",\"appliedRef\":null,\"title\":null,\"locale\":null,\"target\":null,\"applyPermission\":\"content:draft_write\",\"canApprove\":false,\"canApply\":false,\"diff\":null},{\"id\":\"e620a073-043f-4c6a-b309-378a14464556\",\"kind\":\"layout\",\"operation\":\"create\",\"status\":\"applied\",\"validated\":true,\"summary\":\"Walk C applied layout\",\"appliedRef\":\"walk-c-applied-ref\",\"title\":null,\"locale\":null,\"target\":null,\"applyPermission\":\"layout:draft_write\",\"canApprove\":false,\"canApply\":false,\"diff\":{\"hasBase\":false,\"baseHash\":null,\"currentHash\":null,\"drifted\":false,\"entries\":[{\"path\":\"$.elements\",\"change\":\"added\",\"before\":null,\"after\":{}},{\"path\":\"$.root\",\"change\":\"added\",\"before\":null,\"after\":\"main\"}],\"truncated\":false}}],\"canReview\":true,\"canApplyAll\":true}]}}"
+    }
+  },
+  "runWorkspace": {
+    "api": {
+      "status": 200,
+      "body": {
+        "data": {
+          "run": {
+            "id": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+            "status": "completed"
+          },
+          "drafts": [
+            {
+              "id": "80b9e3b1-b29b-4959-99e0-13d33be58f51",
+              "kind": "layout",
+              "operation": "create",
+              "status": "draft",
+              "validated": false,
+              "summary": "Walk C open draft",
+              "appliedRef": null,
+              "title": null,
+              "locale": null,
+              "target": null,
+              "applyPermission": "layout:draft_write",
+              "canApprove": true,
+              "canApply": true,
+              "diff": null
+            },
+            {
+              "id": "418ea815-70a5-4453-9ab4-29f31d2b1991",
+              "kind": "content",
+              "operation": "create",
+              "status": "rejected",
+              "validated": false,
+              "summary": "Walk C rejected content",
+              "appliedRef": null,
+              "title": null,
+              "locale": null,
+              "target": null,
+              "applyPermission": "content:draft_write",
+              "canApprove": false,
+              "canApply": false,
+              "diff": null
+            },
+            {
+              "id": "e620a073-043f-4c6a-b309-378a14464556",
+              "kind": "layout",
+              "operation": "create",
+              "status": "applied",
+              "validated": true,
+              "summary": "Walk C applied layout",
+              "appliedRef": "walk-c-applied-ref",
+              "title": null,
+              "locale": null,
+              "target": null,
+              "applyPermission": "layout:draft_write",
+              "canApprove": false,
+              "canApply": false,
+              "diff": {
+                "hasBase": false,
+                "baseHash": null,
+                "currentHash": null,
+                "drifted": false,
+                "entries": [
+                  {
+                    "path": "$.elements",
+                    "change": "added",
+                    "before": null,
+                    "after": {}
+                  },
+                  {
+                    "path": "$.root",
+                    "change": "added",
+                    "before": null,
+                    "after": "main"
+                  }
+                ],
+                "truncated": false
+              }
+            }
+          ],
+          "canApplyAll": true,
+          "canPublishPage": false,
+          "canPreviewPage": false,
+          "review": {
+            "requested": true,
+            "requestId": "eedd1d2e-a503-49f5-9991-fca757676903",
+            "status": "open",
+            "requestedBy": {
+              "userId": "404321864576401444",
+              "displayName": "ZITADEL Admin",
+              "email": "admin@zitadel.localhost"
+            },
+            "requestedAt": "2026-12-26T02:32:28.949Z",
+            "note": "Walk C fixture"
+          }
+        }
+      },
+      "text": "{\"data\":{\"run\":{\"id\":\"3f870e0e-ca9a-47b2-a218-be07555599a5\",\"status\":\"completed\"},\"drafts\":[{\"id\":\"80b9e3b1-b29b-4959-99e0-13d33be58f51\",\"kind\":\"layout\",\"operation\":\"create\",\"status\":\"draft\",\"validated\":false,\"summary\":\"Walk C open draft\",\"appliedRef\":null,\"title\":null,\"locale\":null,\"target\":null,\"applyPermission\":\"layout:draft_write\",\"canApprove\":true,\"canApply\":true,\"diff\":null},{\"id\":\"418ea815-70a5-4453-9ab4-29f31d2b1991\",\"kind\":\"content\",\"operation\":\"create\",\"status\":\"rejected\",\"validated\":false,\"summary\":\"Walk C rejected content\",\"appliedRef\":null,\"title\":null,\"locale\":null,\"target\":null,\"applyPermission\":\"content:draft_write\",\"canApprove\":false,\"canApply\":false,\"diff\":null},{\"id\":\"e620a073-043f-4c6a-b309-378a14464556\",\"kind\":\"layout\",\"operation\":\"create\",\"status\":\"applied\",\"validated\":true,\"summary\":\"Walk C applied layout\",\"appliedRef\":\"walk-c-applied-ref\",\"title\":null,\"locale\":null,\"target\":null,\"applyPermission\":\"layout:draft_write\",\"canApprove\":false,\"canApply\":false,\"diff\":{\"hasBase\":false,\"baseHash\":null,\"currentHash\":null,\"drifted\":false,\"entries\":[{\"path\":\"$.elements\",\"change\":\"added\",\"before\":null,\"after\":{}},{\"path\":\"$.root\",\"change\":\"added\",\"before\":null,\"after\":\"main\"}],\"truncated\":false}}],\"canApplyAll\":true,\"canPublishPage\":false,\"canPreviewPage\":false,\"review\":{\"requested\":true,\"requestId\":\"eedd1d2e-a503-49f5-9991-fca757676903\",\"status\":\"open\",\"requestedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"requestedAt\":\"2026-12-26T02:32:28.949Z\",\"note\":\"Walk C fixture\"}}}"
+    }
+  },
+  "killSwitch": {
+    "before": {
+      "status": 200,
+      "body": {
+        "data": {
+          "items": [],
+          "nextCursor": null
+        }
+      },
+      "text": "{\"data\":{\"items\":[],\"nextCursor\":null}}"
+    },
+    "putEnable": {
+      "status": 200,
+      "body": {
+        "data": {
+          "orgId": "404294781938761764",
+          "scope": "tenant",
+          "agentId": null,
+          "enabled": true,
+          "reason": "Walk C fixture",
+          "updatedBy": {
+            "userId": "404321864576401444",
+            "displayName": "ZITADEL Admin",
+            "email": "admin@zitadel.localhost"
+          },
+          "updatedAt": "2026-12-26T02:32:45.173Z"
+        }
+      },
+      "text": "{\"data\":{\"orgId\":\"404294781938761764\",\"scope\":\"tenant\",\"agentId\":null,\"enabled\":true,\"reason\":\"Walk C fixture\",\"updatedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"updatedAt\":\"2026-12-26T02:32:45.173Z\"}}"
+    },
+    "listWhileEnabled": {
+      "status": 200,
+      "body": {
+        "data": {
+          "items": [
+            {
+              "orgId": "404294781938761764",
+              "scope": "tenant",
+              "agentId": null,
+              "enabled": true,
+              "reason": "Walk C fixture",
+              "updatedBy": {
+                "userId": "404321864576401444",
+                "displayName": "ZITADEL Admin",
+                "email": "admin@zitadel.localhost"
+              },
+              "updatedAt": "2026-12-26T02:32:45.173Z"
+            }
+          ],
+          "nextCursor": null
+        }
+      },
+      "text": "{\"data\":{\"items\":[{\"orgId\":\"404294781938761764\",\"scope\":\"tenant\",\"agentId\":null,\"enabled\":true,\"reason\":\"Walk C fixture\",\"updatedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"updatedAt\":\"2026-12-26T02:32:45.173Z\"}],\"nextCursor\":null}}"
+    },
+    "putDisable": {
+      "status": 200,
+      "body": {
+        "data": {
+          "orgId": "404294781938761764",
+          "scope": "tenant",
+          "agentId": null,
+          "enabled": false,
+          "reason": "Walk C fixture restored",
+          "updatedBy": {
+            "userId": "404321864576401444",
+            "displayName": "ZITADEL Admin",
+            "email": "admin@zitadel.localhost"
+          },
+          "updatedAt": "2026-12-26T02:32:50.098Z"
+        }
+      },
+      "text": "{\"data\":{\"orgId\":\"404294781938761764\",\"scope\":\"tenant\",\"agentId\":null,\"enabled\":false,\"reason\":\"Walk C fixture restored\",\"updatedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"updatedAt\":\"2026-12-26T02:32:50.098Z\"}}"
+    },
+    "afterDisable": {
+      "status": 200,
+      "body": {
+        "data": {
+          "items": [
+            {
+              "orgId": "404294781938761764",
+              "scope": "tenant",
+              "agentId": null,
+              "enabled": false,
+              "reason": "Walk C fixture restored",
+              "updatedBy": {
+                "userId": "404321864576401444",
+                "displayName": "ZITADEL Admin",
+                "email": "admin@zitadel.localhost"
+              },
+              "updatedAt": "2026-12-26T02:32:50.098Z"
+            }
+          ],
+          "nextCursor": null
+        }
+      },
+      "text": "{\"data\":{\"items\":[{\"orgId\":\"404294781938761764\",\"scope\":\"tenant\",\"agentId\":null,\"enabled\":false,\"reason\":\"Walk C fixture restored\",\"updatedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"updatedAt\":\"2026-12-26T02:32:50.098Z\"}],\"nextCursor\":null}}"
+    }
+  },
+  "approval": {
+    "before": {
+      "status": 200,
+      "body": {
+        "data": {
+          "requests": [
+            {
+              "id": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+              "taskId": "7c57af26-8870-47ac-ba56-9f452417fa97",
+              "runId": "7c57af26-8870-47ac-ba56-9f452417fa97",
+              "status": "pending",
+              "createdAt": "2026-12-26T02:15:52.467Z",
+              "expiresAt": null,
+              "resolvedAt": null,
+              "items": [
+                {
+                  "id": "1a01fa4c-69d1-40c5-a584-b528cfddcc37",
+                  "requestId": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+                  "tool": "patchLayoutDraft",
+                  "toolCallId": "call_walk_c_1",
+                  "argsHash": "hash_walk_c_1",
+                  "argsPreview": {},
+                  "effect": "live_write",
+                  "decision": "approved",
+                  "canDecide": false,
+                  "reason": null,
+                  "decidedBy": {
+                    "userId": "404321864576401444",
+                    "displayName": "ZITADEL Admin",
+                    "email": "admin@zitadel.localhost"
+                  },
+                  "decidedAt": "2026-12-26T02:20:52.521Z"
+                },
+                {
+                  "id": "6d8fe7a8-7ccf-43d5-9a72-905a618b3002",
+                  "requestId": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+                  "tool": "patchLayoutDraft",
+                  "toolCallId": "call_walk_c_2",
+                  "argsHash": "hash_walk_c_2",
+                  "argsPreview": {},
+                  "effect": "live_write",
+                  "decision": "pending",
+                  "canDecide": true,
+                  "reason": null,
+                  "decidedBy": null,
+                  "decidedAt": null
+                },
+                {
+                  "id": "f7a08a1c-3bb3-4bcc-aaa1-d3edd0853df2",
+                  "requestId": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+                  "tool": "patchLayoutDraft",
+                  "toolCallId": "call_walk_c_3",
+                  "argsHash": "hash_walk_c_3",
+                  "argsPreview": {},
+                  "effect": "live_write",
+                  "decision": "pending",
+                  "canDecide": true,
+                  "reason": null,
+                  "decidedBy": null,
+                  "decidedAt": null
+                }
+              ],
+              "canDecide": true
+            }
+          ]
+        }
+      },
+      "text": "{\"data\":{\"requests\":[{\"id\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"taskId\":\"7c57af26-8870-47ac-ba56-9f452417fa97\",\"runId\":\"7c57af26-8870-47ac-ba56-9f452417fa97\",\"status\":\"pending\",\"createdAt\":\"2026-12-26T02:15:52.467Z\",\"expiresAt\":null,\"resolvedAt\":null,\"items\":[{\"id\":\"1a01fa4c-69d1-40c5-a584-b528cfddcc37\",\"requestId\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"tool\":\"patchLayoutDraft\",\"toolCallId\":\"call_walk_c_1\",\"argsHash\":\"hash_walk_c_1\",\"argsPreview\":{},\"effect\":\"live_write\",\"decision\":\"approved\",\"canDecide\":false,\"reason\":null,\"decidedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"decidedAt\":\"2026-12-26T02:20:52.521Z\"},{\"id\":\"6d8fe7a8-7ccf-43d5-9a72-905a618b3002\",\"requestId\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"tool\":\"patchLayoutDraft\",\"toolCallId\":\"call_walk_c_2\",\"argsHash\":\"hash_walk_c_2\",\"argsPreview\":{},\"effect\":\"live_write\",\"decision\":\"pending\",\"canDecide\":true,\"reason\":null,\"decidedBy\":null,\"decidedAt\":null},{\"id\":\"f7a08a1c-3bb3-4bcc-aaa1-d3edd0853df2\",\"requestId\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"tool\":\"patchLayoutDraft\",\"toolCallId\":\"call_walk_c_3\",\"argsHash\":\"hash_walk_c_3\",\"argsPreview\":{},\"effect\":\"live_write\",\"decision\":\"pending\",\"canDecide\":true,\"reason\":null,\"decidedBy\":null,\"decidedAt\":null}],\"canDecide\":true}]}}"
+    },
+    "decision": {
+      "status": 200,
+      "body": {
+        "data": {
+          "request": {
+            "id": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+            "taskId": "7c57af26-8870-47ac-ba56-9f452417fa97",
+            "runId": "7c57af26-8870-47ac-ba56-9f452417fa97",
+            "status": "partially_decided",
+            "createdAt": "2026-12-26T02:15:52.467Z",
+            "expiresAt": null,
+            "resolvedAt": null,
+            "items": [
+              {
+                "id": "1a01fa4c-69d1-40c5-a584-b528cfddcc37",
+                "requestId": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+                "tool": "patchLayoutDraft",
+                "toolCallId": "call_walk_c_1",
+                "argsHash": "hash_walk_c_1",
+                "argsPreview": {},
+                "effect": "live_write",
+                "decision": "approved",
+                "canDecide": false,
+                "reason": null,
+                "decidedBy": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "decidedAt": "2026-12-26T02:20:52.521Z"
+              },
+              {
+                "id": "6d8fe7a8-7ccf-43d5-9a72-905a618b3002",
+                "requestId": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+                "tool": "patchLayoutDraft",
+                "toolCallId": "call_walk_c_2",
+                "argsHash": "hash_walk_c_2",
+                "argsPreview": {},
+                "effect": "live_write",
+                "decision": "approved",
+                "canDecide": false,
+                "reason": null,
+                "decidedBy": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "decidedAt": "2026-12-26T02:32:50.425Z"
+              },
+              {
+                "id": "f7a08a1c-3bb3-4bcc-aaa1-d3edd0853df2",
+                "requestId": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+                "tool": "patchLayoutDraft",
+                "toolCallId": "call_walk_c_3",
+                "argsHash": "hash_walk_c_3",
+                "argsPreview": {},
+                "effect": "live_write",
+                "decision": "pending",
+                "canDecide": true,
+                "reason": null,
+                "decidedBy": null,
+                "decidedAt": null
+              }
+            ],
+            "canDecide": true
+          },
+          "resumed": false
+        }
+      },
+      "text": "{\"data\":{\"request\":{\"id\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"taskId\":\"7c57af26-8870-47ac-ba56-9f452417fa97\",\"runId\":\"7c57af26-8870-47ac-ba56-9f452417fa97\",\"status\":\"partially_decided\",\"createdAt\":\"2026-12-26T02:15:52.467Z\",\"expiresAt\":null,\"resolvedAt\":null,\"items\":[{\"id\":\"1a01fa4c-69d1-40c5-a584-b528cfddcc37\",\"requestId\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"tool\":\"patchLayoutDraft\",\"toolCallId\":\"call_walk_c_1\",\"argsHash\":\"hash_walk_c_1\",\"argsPreview\":{},\"effect\":\"live_write\",\"decision\":\"approved\",\"canDecide\":false,\"reason\":null,\"decidedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"decidedAt\":\"2026-12-26T02:20:52.521Z\"},{\"id\":\"6d8fe7a8-7ccf-43d5-9a72-905a618b3002\",\"requestId\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"tool\":\"patchLayoutDraft\",\"toolCallId\":\"call_walk_c_2\",\"argsHash\":\"hash_walk_c_2\",\"argsPreview\":{},\"effect\":\"live_write\",\"decision\":\"approved\",\"canDecide\":false,\"reason\":null,\"decidedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"decidedAt\":\"2026-12-26T02:32:50.425Z\"},{\"id\":\"f7a08a1c-3bb3-4bcc-aaa1-d3edd0853df2\",\"requestId\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"tool\":\"patchLayoutDraft\",\"toolCallId\":\"call_walk_c_3\",\"argsHash\":\"hash_walk_c_3\",\"argsPreview\":{},\"effect\":\"live_write\",\"decision\":\"pending\",\"canDecide\":true,\"reason\":null,\"decidedBy\":null,\"decidedAt\":null}],\"canDecide\":true},\"resumed\":false}}"
+    },
+    "after": {
+      "status": 200,
+      "body": {
+        "data": {
+          "requests": [
+            {
+              "id": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+              "taskId": "7c57af26-8870-47ac-ba56-9f452417fa97",
+              "runId": "7c57af26-8870-47ac-ba56-9f452417fa97",
+              "status": "partially_decided",
+              "createdAt": "2026-12-26T02:15:52.467Z",
+              "expiresAt": null,
+              "resolvedAt": null,
+              "items": [
+                {
+                  "id": "1a01fa4c-69d1-40c5-a584-b528cfddcc37",
+                  "requestId": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+                  "tool": "patchLayoutDraft",
+                  "toolCallId": "call_walk_c_1",
+                  "argsHash": "hash_walk_c_1",
+                  "argsPreview": {},
+                  "effect": "live_write",
+                  "decision": "approved",
+                  "canDecide": false,
+                  "reason": null,
+                  "decidedBy": {
+                    "userId": "404321864576401444",
+                    "displayName": "ZITADEL Admin",
+                    "email": "admin@zitadel.localhost"
+                  },
+                  "decidedAt": "2026-12-26T02:20:52.521Z"
+                },
+                {
+                  "id": "6d8fe7a8-7ccf-43d5-9a72-905a618b3002",
+                  "requestId": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+                  "tool": "patchLayoutDraft",
+                  "toolCallId": "call_walk_c_2",
+                  "argsHash": "hash_walk_c_2",
+                  "argsPreview": {},
+                  "effect": "live_write",
+                  "decision": "approved",
+                  "canDecide": false,
+                  "reason": null,
+                  "decidedBy": {
+                    "userId": "404321864576401444",
+                    "displayName": "ZITADEL Admin",
+                    "email": "admin@zitadel.localhost"
+                  },
+                  "decidedAt": "2026-12-26T02:32:50.425Z"
+                },
+                {
+                  "id": "f7a08a1c-3bb3-4bcc-aaa1-d3edd0853df2",
+                  "requestId": "57b9ee69-8f89-4172-bd52-4f84eed90a95",
+                  "tool": "patchLayoutDraft",
+                  "toolCallId": "call_walk_c_3",
+                  "argsHash": "hash_walk_c_3",
+                  "argsPreview": {},
+                  "effect": "live_write",
+                  "decision": "pending",
+                  "canDecide": true,
+                  "reason": null,
+                  "decidedBy": null,
+                  "decidedAt": null
+                }
+              ],
+              "canDecide": true
+            }
+          ]
+        }
+      },
+      "text": "{\"data\":{\"requests\":[{\"id\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"taskId\":\"7c57af26-8870-47ac-ba56-9f452417fa97\",\"runId\":\"7c57af26-8870-47ac-ba56-9f452417fa97\",\"status\":\"partially_decided\",\"createdAt\":\"2026-12-26T02:15:52.467Z\",\"expiresAt\":null,\"resolvedAt\":null,\"items\":[{\"id\":\"1a01fa4c-69d1-40c5-a584-b528cfddcc37\",\"requestId\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"tool\":\"patchLayoutDraft\",\"toolCallId\":\"call_walk_c_1\",\"argsHash\":\"hash_walk_c_1\",\"argsPreview\":{},\"effect\":\"live_write\",\"decision\":\"approved\",\"canDecide\":false,\"reason\":null,\"decidedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"decidedAt\":\"2026-12-26T02:20:52.521Z\"},{\"id\":\"6d8fe7a8-7ccf-43d5-9a72-905a618b3002\",\"requestId\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"tool\":\"patchLayoutDraft\",\"toolCallId\":\"call_walk_c_2\",\"argsHash\":\"hash_walk_c_2\",\"argsPreview\":{},\"effect\":\"live_write\",\"decision\":\"approved\",\"canDecide\":false,\"reason\":null,\"decidedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"decidedAt\":\"2026-12-26T02:32:50.425Z\"},{\"id\":\"f7a08a1c-3bb3-4bcc-aaa1-d3edd0853df2\",\"requestId\":\"57b9ee69-8f89-4172-bd52-4f84eed90a95\",\"tool\":\"patchLayoutDraft\",\"toolCallId\":\"call_walk_c_3\",\"argsHash\":\"hash_walk_c_3\",\"argsPreview\":{},\"effect\":\"live_write\",\"decision\":\"pending\",\"canDecide\":true,\"reason\":null,\"decidedBy\":null,\"decidedAt\":null}],\"canDecide\":true}]}}"
+    },
+    "decidedByShape": [
+      {
+        "id": "1a01fa4c-69d1-40c5-a584-b528cfddcc37",
+        "decision": "approved",
+        "decidedBy": {
+          "userId": "404321864576401444",
+          "displayName": "ZITADEL Admin",
+          "email": "admin@zitadel.localhost"
+        },
+        "hasActorIdKey": false,
+        "hasOnBehalfKey": false
+      },
+      {
+        "id": "6d8fe7a8-7ccf-43d5-9a72-905a618b3002",
+        "decision": "approved",
+        "decidedBy": {
+          "userId": "404321864576401444",
+          "displayName": "ZITADEL Admin",
+          "email": "admin@zitadel.localhost"
+        },
+        "hasActorIdKey": false,
+        "hasOnBehalfKey": false
+      },
+      {
+        "id": "f7a08a1c-3bb3-4bcc-aaa1-d3edd0853df2",
+        "decision": "pending",
+        "decidedBy": null,
+        "hasActorIdKey": false,
+        "hasOnBehalfKey": false
+      }
+    ],
+    "postDecidedByShape": [
+      {
+        "id": "1a01fa4c-69d1-40c5-a584-b528cfddcc37",
+        "decision": "approved",
+        "decidedBy": {
+          "userId": "404321864576401444",
+          "displayName": "ZITADEL Admin",
+          "email": "admin@zitadel.localhost"
+        }
+      },
+      {
+        "id": "6d8fe7a8-7ccf-43d5-9a72-905a618b3002",
+        "decision": "approved",
+        "decidedBy": {
+          "userId": "404321864576401444",
+          "displayName": "ZITADEL Admin",
+          "email": "admin@zitadel.localhost"
+        }
+      },
+      {
+        "id": "f7a08a1c-3bb3-4bcc-aaa1-d3edd0853df2",
+        "decision": "pending",
+        "decidedBy": null
+      }
+    ],
+    "rawKeysPresent": false
+  },
+  "drafts": {
+    "list": {
+      "status": 200,
+      "body": {
+        "data": {
+          "items": [
+            {
+              "id": "80b9e3b1-b29b-4959-99e0-13d33be58f51",
+              "orgId": "404294781938761764",
+              "taskId": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+              "registeredAgentId": null,
+              "agentType": "site_builder",
+              "kind": "layout",
+              "status": "draft",
+              "summary": "Walk C open draft",
+              "payload": {},
+              "baseHash": null,
+              "appliedRef": null,
+              "applyClaimedAt": null,
+              "createdBy": {
+                "actorType": "agent",
+                "actor": {
+                  "userId": "agent-walk-c-1",
+                  "displayName": null,
+                  "email": null
+                },
+                "at": "2026-12-26T01:30:52.438Z"
+              },
+              "approvedBy": null,
+              "appliedBy": null,
+              "rejectedBy": null,
+              "createdAt": "2026-12-26T01:30:52.438Z",
+              "updatedAt": "2026-12-26T01:30:52.438Z"
+            },
+            {
+              "id": "418ea815-70a5-4453-9ab4-29f31d2b1991",
+              "orgId": "404294781938761764",
+              "taskId": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+              "registeredAgentId": null,
+              "agentType": "site_builder",
+              "kind": "content",
+              "status": "rejected",
+              "summary": "Walk C rejected content",
+              "payload": {},
+              "baseHash": null,
+              "appliedRef": null,
+              "applyClaimedAt": null,
+              "createdBy": {
+                "actorType": "human",
+                "actor": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "at": "2026-12-26T00:30:52.412Z"
+              },
+              "approvedBy": null,
+              "appliedBy": null,
+              "rejectedBy": {
+                "actorType": "human",
+                "actor": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "at": "2026-12-26T01:55:52.412Z"
+              },
+              "createdAt": "2026-12-26T00:30:52.412Z",
+              "updatedAt": "2026-12-26T01:55:52.412Z"
+            },
+            {
+              "id": "e620a073-043f-4c6a-b309-378a14464556",
+              "orgId": "404294781938761764",
+              "taskId": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+              "registeredAgentId": null,
+              "agentType": "site_builder",
+              "kind": "layout",
+              "status": "applied",
+              "summary": "Walk C applied layout",
+              "payload": {
+                "spec": {
+                  "root": "main",
+                  "elements": {}
+                },
+                "operation": "create"
+              },
+              "baseHash": null,
+              "appliedRef": "walk-c-applied-ref",
+              "applyClaimedAt": null,
+              "createdBy": {
+                "actorType": "human",
+                "actor": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "at": "2026-12-26T00:30:52.386Z"
+              },
+              "approvedBy": {
+                "actorType": "human",
+                "actor": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "at": "2026-12-26T01:45:52.386Z"
+              },
+              "appliedBy": {
+                "actorType": "human",
+                "actor": {
+                  "userId": "404321864576401444",
+                  "displayName": "ZITADEL Admin",
+                  "email": "admin@zitadel.localhost"
+                },
+                "at": "2026-12-26T01:50:52.386Z"
+              },
+              "rejectedBy": null,
+              "createdAt": "2026-12-26T00:30:52.386Z",
+              "updatedAt": "2026-12-26T01:50:52.386Z"
+            }
+          ],
+          "nextCursor": null
+        }
+      },
+      "text": "{\"data\":{\"items\":[{\"id\":\"80b9e3b1-b29b-4959-99e0-13d33be58f51\",\"orgId\":\"404294781938761764\",\"taskId\":\"3f870e0e-ca9a-47b2-a218-be07555599a5\",\"registeredAgentId\":null,\"agentType\":\"site_builder\",\"kind\":\"layout\",\"status\":\"draft\",\"summary\":\"Walk C open draft\",\"payload\":{},\"baseHash\":null,\"appliedRef\":null,\"applyClaimedAt\":null,\"createdBy\":{\"actorType\":\"agent\",\"actor\":{\"userId\":\"agent-walk-c-1\",\"displayName\":null,\"email\":null},\"at\":\"2026-12-26T01:30:52.438Z\"},\"approvedBy\":null,\"appliedBy\":null,\"rejectedBy\":null,\"createdAt\":\"2026-12-26T01:30:52.438Z\",\"updatedAt\":\"2026-12-26T01:30:52.438Z\"},{\"id\":\"418ea815-70a5-4453-9ab4-29f31d2b1991\",\"orgId\":\"404294781938761764\",\"taskId\":\"3f870e0e-ca9a-47b2-a218-be07555599a5\",\"registeredAgentId\":null,\"agentType\":\"site_builder\",\"kind\":\"content\",\"status\":\"rejected\",\"summary\":\"Walk C rejected content\",\"payload\":{},\"baseHash\":null,\"appliedRef\":null,\"applyClaimedAt\":null,\"createdBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T00:30:52.412Z\"},\"approvedBy\":null,\"appliedBy\":null,\"rejectedBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T01:55:52.412Z\"},\"createdAt\":\"2026-12-26T00:30:52.412Z\",\"updatedAt\":\"2026-12-26T01:55:52.412Z\"},{\"id\":\"e620a073-043f-4c6a-b309-378a14464556\",\"orgId\":\"404294781938761764\",\"taskId\":\"3f870e0e-ca9a-47b2-a218-be07555599a5\",\"registeredAgentId\":null,\"agentType\":\"site_builder\",\"kind\":\"layout\",\"status\":\"applied\",\"summary\":\"Walk C applied layout\",\"payload\":{\"spec\":{\"root\":\"main\",\"elements\":{}},\"operation\":\"create\"},\"baseHash\":null,\"appliedRef\":\"walk-c-applied-ref\",\"applyClaimedAt\":null,\"createdBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T00:30:52.386Z\"},\"approvedBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T01:45:52.386Z\"},\"appliedBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T01:50:52.386Z\"},\"rejectedBy\":null,\"createdAt\":\"2026-12-26T00:30:52.386Z\",\"updatedAt\":\"2026-12-26T01:50:52.386Z\"}],\"nextCursor\":null}}"
+    },
+    "detail": {
+      "status": 200,
+      "body": {
+        "data": {
+          "id": "e620a073-043f-4c6a-b309-378a14464556",
+          "orgId": "404294781938761764",
+          "taskId": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+          "registeredAgentId": null,
+          "agentType": "site_builder",
+          "kind": "layout",
+          "status": "applied",
+          "summary": "Walk C applied layout",
+          "payload": {
+            "spec": {
+              "root": "main",
+              "elements": {}
+            },
+            "operation": "create"
+          },
+          "baseHash": null,
+          "appliedRef": "walk-c-applied-ref",
+          "applyClaimedAt": null,
+          "createdBy": {
+            "actorType": "human",
+            "actor": {
+              "userId": "404321864576401444",
+              "displayName": "ZITADEL Admin",
+              "email": "admin@zitadel.localhost"
+            },
+            "at": "2026-12-26T00:30:52.386Z"
+          },
+          "approvedBy": {
+            "actorType": "human",
+            "actor": {
+              "userId": "404321864576401444",
+              "displayName": "ZITADEL Admin",
+              "email": "admin@zitadel.localhost"
+            },
+            "at": "2026-12-26T01:45:52.386Z"
+          },
+          "appliedBy": {
+            "actorType": "human",
+            "actor": {
+              "userId": "404321864576401444",
+              "displayName": "ZITADEL Admin",
+              "email": "admin@zitadel.localhost"
+            },
+            "at": "2026-12-26T01:50:52.386Z"
+          },
+          "rejectedBy": null,
+          "createdAt": "2026-12-26T00:30:52.386Z",
+          "updatedAt": "2026-12-26T01:50:52.386Z",
+          "diff": {
+            "hasBase": false,
+            "baseHash": null,
+            "currentHash": null,
+            "drifted": false,
+            "entries": [
+              {
+                "path": "$.elements",
+                "change": "added",
+                "before": null,
+                "after": {}
+              },
+              {
+                "path": "$.root",
+                "change": "added",
+                "before": null,
+                "after": "main"
+              }
+            ],
+            "truncated": false
+          }
+        }
+      },
+      "text": "{\"data\":{\"id\":\"e620a073-043f-4c6a-b309-378a14464556\",\"orgId\":\"404294781938761764\",\"taskId\":\"3f870e0e-ca9a-47b2-a218-be07555599a5\",\"registeredAgentId\":null,\"agentType\":\"site_builder\",\"kind\":\"layout\",\"status\":\"applied\",\"summary\":\"Walk C applied layout\",\"payload\":{\"spec\":{\"root\":\"main\",\"elements\":{}},\"operation\":\"create\"},\"baseHash\":null,\"appliedRef\":\"walk-c-applied-ref\",\"applyClaimedAt\":null,\"createdBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T00:30:52.386Z\"},\"approvedBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T01:45:52.386Z\"},\"appliedBy\":{\"actorType\":\"human\",\"actor\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"at\":\"2026-12-26T01:50:52.386Z\"},\"rejectedBy\":null,\"createdAt\":\"2026-12-26T00:30:52.386Z\",\"updatedAt\":\"2026-12-26T01:50:52.386Z\",\"diff\":{\"hasBase\":false,\"baseHash\":null,\"currentHash\":null,\"drifted\":false,\"entries\":[{\"path\":\"$.elements\",\"change\":\"added\",\"before\":null,\"after\":{}},{\"path\":\"$.root\",\"change\":\"added\",\"before\":null,\"after\":\"main\"}],\"truncated\":false}}}"
+    },
+    "rawKeysPresent": false,
+    "agentDraft": {
+      "id": "80b9e3b1-b29b-4959-99e0-13d33be58f51",
+      "orgId": "404294781938761764",
+      "taskId": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+      "registeredAgentId": null,
+      "agentType": "site_builder",
+      "kind": "layout",
+      "status": "draft",
+      "summary": "Walk C open draft",
+      "payload": {},
+      "baseHash": null,
+      "appliedRef": null,
+      "applyClaimedAt": null,
+      "createdBy": {
+        "actorType": "agent",
+        "actor": {
+          "userId": "agent-walk-c-1",
+          "displayName": null,
+          "email": null
+        },
+        "at": "2026-12-26T01:30:52.438Z"
+      },
+      "approvedBy": null,
+      "appliedBy": null,
+      "rejectedBy": null,
+      "createdAt": "2026-12-26T01:30:52.438Z",
+      "updatedAt": "2026-12-26T01:30:52.438Z"
+    }
+  },
+  "notification": {
+    "inbox": [
+      {
+        "id": "deab7827-eb8a-4751-a7f7-fd6a1bb8629b",
+        "user_id": "404294781939417124",
+        "title": "Drafts ready for review",
+        "body": "ZITADEL Admin requested a review of 3 draft(s) for Walk C reviewer fixture (content, layout). Walk C fixture",
+        "trigger": "agent-review-requested",
+        "metadata": {
+          "deepLink": "/admin/settings/agents/review",
+          "variables": {
+            "name": "ZITADEL Admin",
+            "note": "Walk C fixture",
+            "prompt": "Walk C reviewer fixture",
+            "runTitle": "Walk C reviewer fixture",
+            "requester": "ZITADEL Admin",
+            "draftCount": "3",
+            "draftKinds": "content, layout"
+          },
+          "templateId": "agent-review-requested"
+        },
+        "idempotency_key": "agent-review-requested:eedd1d2e-a503-49f5-9991-fca757676903:404294781939417124:in_app",
+        "created_at": "2026-12-26T07:32:30.361Z"
+      }
+    ],
+    "deliveries": [
+      {
+        "id": "0ae252d0-9bab-4f6d-937d-ff2429768121",
+        "user_id": "404294781939417124",
+        "channel": "email",
+        "to_address": "admin@zitadel.192.168.2.16",
+        "subject": "Drafts ready for review",
+        "status": "queued",
+        "error": null,
+        "trigger": "agent-review-requested",
+        "template_id": "agent-review-requested",
+        "body_text": "ZITADEL Admin\n\n\nWALK C REVIEWER FIXTURE\n\nZITADEL Admin requested 3 draft(s): content, layout.\n\nWalk C fixture\n\nOpen Agents → Review to approve or apply the drafts.",
+        "idempotency_key": "agent-review-requested:eedd1d2e-a503-49f5-9991-fca757676903:404294781939417124:email",
+        "created_at": "2026-12-26T07:32:29.982Z"
+      }
+    ],
+    "requesterDisplayed": "ZITADEL Admin requested a review of 3 draft(s) for Walk C reviewer fixture (content, layout). Walk C fixture Drafts ready for review Drafts ready for review ZITADEL Admin\n\n\nWALK C REVIEWER FIXTURE\n\nZITADEL Admin requested 3 draft(s): content, layout.\n\nWalk C fixture\n\nOpen Agents → Review to approve or apply the drafts.",
+    "rawRequesterPresent": false
+  },
+  "ui": {
+    "runHistory": {
+      "tables": [
+        {
+          "headers": [
+            "Type",
+            "Status",
+            "Prompt",
+            "Reviewed by",
+            ""
+          ],
+          "rows": [
+            [
+              "generate_content",
+              "succeeded",
+              "Walk C agent-authored fixture",
+              "—",
+              "Open run"
+            ],
+            [
+              "orchestrate",
+              "waiting",
+              "Walk C approval fixture",
+              "—",
+              "Open run"
+            ],
+            [
+              "generate_layout",
+              "succeeded",
+              "Walk C reviewer fixture",
+              "ZITADEL Admin · 12/25/2026, 9:00:52 PM",
+              "Open run"
+            ]
+          ]
+        }
+      ],
+      "text": "Agents\n\nRegister agents with a catalogue type and open their runs. Token, rate and model limits live in AI & LLM settings.\n\nReview queue →\nPer-agent policy and kill switches →\n\nRegistered agents\n\nCreate agents that draft on your behalf. Permissions are capped to what you hold.\n\nSlug\nDisplay name\nAgent type\nUntyped (legacy)\nAutomation agent\nSite builder agent\nAudience agent\nMigration agent\nLocalization agent\nOps agent\nAnalyst agent\nInbox/reply agent\n\nThe catalogue type caps what this agent may propose and read.\n\nRegister agent\n\nNo agents yet — register one above.\n\nAgent tasks\n\nRun history for this inventory. Open a run to review its drafts and any effect approvals.\n\nType\tStatus\tPrompt\tReviewed by\t\ngenerate_content\t\nsucceeded\n\t\nWalk C agent-authored fixture\n\t—\tOpen run\norchestrate\t\nwaiting\n\t\nWalk C approval fixture\n\t—\tOpen run\ngenerate_layout\t\nsucceeded\n\t\nWalk C reviewer fixture\n\tZITADEL Admin · 12/25/2026, 9:00:52 PM\tOpen run\nPrevious\nNext"
+    },
+    "reviewerCell": "ZITADEL Admin · 12/25/2026, 9:00:52 PM",
+    "reviewerHasRawId": false,
+    "reviewerHasName": true,
+    "reviewerRow": [
+      "generate_layout",
+      "succeeded",
+      "Walk C reviewer fixture",
+      "ZITADEL Admin · 12/25/2026, 9:00:52 PM",
+      "Open run"
+    ],
+    "reviewQueue": {
+      "url": "http://yogastore.localhost:5173/admin/settings/agents/review",
+      "text": "Review queue\n\nOpen review requests for drafts, filtered by what you can review and apply. Apply needs the draft-kind permission; review alone does not apply.\n\nReview queue\n\nOpen review requests for drafts, filtered by what you can review and apply. Apply needs the draft-kind permission; review alone does not apply.\n\nRefresh\nReview request\n\nRun: 3f870e0e-ca9a-47b2-a218-be07555599a5\n\nSucceeded\nRequested by ZITADEL Admin\n\nRequested: 12/25/2026, 9:32:28 PM\n\nNote: Walk C fixture\n\nOpen run\nYou can review these drafts.\n\nYou can apply: Layout ✓\n\nApprove all & apply (1)\nLayout\n\nWalk C open draft\n\nDraft\nNeeds review\nOperation\ncreate\nValidation\nNeeds review\nChanges\nApprove & apply\nApprove only\nReject\nContent\n\nWalk C rejected content\n\nRejected\nNeeds review\nOperation\ncreate\nValidation\nNeeds review\nChanges\nLayout\n\nWalk C applied layout\n\nApplied\nValid\nOperation\ncreate\nValidation\nValid\nChanges (2 / 0 / 0)"
+    },
+    "reviewQueueRequestedLine": "Requested by ZITADEL Admin",
+    "reviewQueueHasRawId": false,
+    "reviewQueueHasName": true,
+    "runWorkspace": {
+      "url": "http://yogastore.localhost:5173/admin/agents/runs/3f870e0e-ca9a-47b2-a218-be07555599a5",
+      "text": "Agent run\n\nWhat the agent is doing, the effects it is waiting to perform, and the drafts it has proposed.\n\nAgent run\n\nWhat the agent is doing, the effects it is waiting to perform, and the drafts it has proposed.\n\nRefresh\nCreate another\nReview queue\nAgent settings\nRun\n\n3f870e0e-ca9a-47b2-a218-be07555599a5\n\nSucceeded\n\nRequest\n\nWalk C reviewer fixture\n\nStatus\nSucceeded\nStarted\n12/25/2026, 7:30:52 PM\nUpdated\n12/25/2026, 9:00:52 PM\nTimeline\n\nWhat the agent has done so far.\n\nDraft created\nLayout\nWalk C open draft\nDraft created\nContent\nWalk C rejected content\nDraft created\nLayout\nWalk C applied layout\nDrafts to review\n\nProposals from this run. Applying one is your decision and runs with your own permission.\n\nReview status\n\nReview requested\n\nRequested by ZITADEL Admin · 12/25/2026, 9:32:28 PM\n\nWalk C fixture\n\nAwaiting review by a reviewer with the needed permission.\n\nYou can apply: Layout ✓\n\nApprove all & apply (1)\nLayout\n\nWalk C open draft\n\nDraft\nNeeds review\nOperation\ncreate\nValidation\nNeeds review\nChanges\nApprove & apply\nApprove only\nReject\nContent\n\nWalk C rejected content\n\nRejected\nNeeds review\nOperation\ncreate\nValidation\nNeeds review\nChanges\nLayout\n\nWalk C applied layout\n\nApplied\nValid\nOperation\ncreate\nValidation\nValid\nChanges (2 / 0 / 0)"
+    },
+    "runWorkspaceReviewLine": "Requested by ZITADEL Admin · 12/25/2026, 9:32:28 PM",
+    "runWorkspaceHasReviewRequested": true,
+    "runWorkspaceHasRawId": false,
+    "runWorkspaceHasName": true,
+    "policy": {
+      "url": "http://yogastore.localhost:5173/admin/settings/agents/policy",
+      "text": "Agent policy\n\nThe per-run action ceiling for each agent type, its stored overrides, and the stop switches. Token, rate, concurrency and model limits live in AI & LLM settings.\n\nAction ceiling per agent\n\nA blank field inherits the shipped default (24 tool calls per run). An override names only the ceiling it changes.\n\nAgent\tCatalogue type\tMay propose\tEffective tools\tActions per run\tOverride\tKill state\t\nAutomation agent\tautomation\taggregate_type, template, audience\tgenerateStateMachineDraft, generateContentDraft, readDocument\t24\tInherited\tTenant switch\tEdit policy\nSite builder agent\tsite_builder\tlayout, content\treadContentInventory, generateLayoutDraft, generateContentDraft, readDocument\t24\tInherited\tTenant switch\tEdit policy\nAudience agent\taudience\taudience\treadActivityTypes, readReportDataset, generateAudienceDraft\t24\tInherited\tTenant switch\tEdit policy\nMigration agent\tmigration\tlayout, content\treadExternalSite, readContentInventory, generateLayoutDraft, generateContentDraft, generateRedirectMapDraft\t24\tInherited\tTenant switch\tEdit policy\nLocalization agent\tlocalization\tcontent\treadContentInventory, readDocument, generateTranslatedContentDraft\t24\tInherited\tTenant switch\tEdit policy\nOps agent\tops\taggregate_type, template, audience\treadReportDataset, readDeliveries, generateTemplateDraft, generateStateMachineDraft, generateAudienceDraft\t24\tInherited\tTenant switch\tEdit policy\nAnalyst agent\tanalyst\tRead-only\treadAnalytics, readReportDataset, readOrders, readReplaySessions, readFeatureFlags, readDocument\t24\tInherited\tTenant switch\tEdit policy\nInbox/reply agent\tinbox_reply\ttemplate\tgenerateContentDraft\t24\tInherited\tTenant switch\tEdit policy\nKill switches\n\nA tenant switch stops every run in the org; an agent switch stops only that registration. Both are checked before a run starts and before each step.\n\nNo registered agents to stop individually.\n\nPrevious\nNext\n\nTenant switch\n\nStopped\nWalk C fixture\n12/25/2026, 9:32:45 PM\nStop runs\nClear stop"
+    },
+    "policyHasRawId": false,
+    "policyHasName": false,
+    "consoleErrors": []
+  },
+  "violations": [],
+  "reviewTrigger": {
+    "status": 200,
+    "body": {
+      "data": {
+        "id": "eedd1d2e-a503-49f5-9991-fca757676903",
+        "runId": "3f870e0e-ca9a-47b2-a218-be07555599a5",
+        "draftIds": [
+          "e620a073-043f-4c6a-b309-378a14464556",
+          "418ea815-70a5-4453-9ab4-29f31d2b1991",
+          "80b9e3b1-b29b-4959-99e0-13d33be58f51"
+        ],
+        "requestedBy": {
+          "userId": "404321864576401444",
+          "displayName": "ZITADEL Admin",
+          "email": "admin@zitadel.localhost"
+        },
+        "requestedAt": "2026-12-26T02:32:28.949Z",
+        "status": "open",
+        "note": "Walk C fixture"
+      }
+    },
+    "text": "{\"data\":{\"id\":\"eedd1d2e-a503-49f5-9991-fca757676903\",\"runId\":\"3f870e0e-ca9a-47b2-a218-be07555599a5\",\"draftIds\":[\"e620a073-043f-4c6a-b309-378a14464556\",\"418ea815-70a5-4453-9ab4-29f31d2b1991\",\"80b9e3b1-b29b-4959-99e0-13d33be58f51\"],\"requestedBy\":{\"userId\":\"404321864576401444\",\"displayName\":\"ZITADEL Admin\",\"email\":\"admin@zitadel.localhost\"},\"requestedAt\":\"2026-12-26T02:32:28.949Z\",\"status\":\"open\",\"note\":\"Walk C fixture\"}}"
+  },
+  "reviewRequestId": "eedd1d2e-a503-49f5-9991-fca757676903",
+  "finishedAt": "2026-12-26T02:32:50.658Z"
+}

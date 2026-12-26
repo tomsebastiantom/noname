@@ -1464,3 +1464,56 @@ o-zitadel-email guard widened to non-test packages/+scripts/; contract comment; 
   combined pass must reset+seed before Walk B.
 - **Next:** run the combined live verification from a fresh reset+seed on `main`; then close L94 and the
   combined run. No L94 code work remains.
+
+---
+
+## 2026-12-25 21:44 — combined live walk run (A/B/C); not fully green
+
+- **Run:** owner restarted the Dev stack after a Debian host hard reset; all remote k3s ports/services
+  (Postgres, Zitadel, Keto, Vault, Redis, ClickHouse, Nango) were reachable. Walk ran against the
+  owner-seeded DB (28 migrations / 99 tables; 31 panels / 42 routes published; 2 language packs;
+  `marketing` / `marketing-team`; layout `home` published in the marketing folder). API is on
+  `:3300` (the pasted `dev.cmd` banner said `:3100`; health/tenant checks used `:3300`).
+- **Method/evidence:** Playwright-core + installed Chrome at 1440/375, authenticated API calls and
+  read-only DB checks; all captures under `docs/2026-12-25/walk-evidence/`; result doc
+  [`WALK-COMBINED-AFTER-L95.md`](../2026-12-25/WALK-COMBINED-AFTER-L95.md). The walk started at
+  `main` `a4970284`; unrelated forms/workflows commits `a4be4ce5`/`aba6fdec` landed during the long
+  run (no walked Access/AI/Agents source changed).
+- **Walk A — PASS on core acceptance.** Edit/Publish cycles persist; both-off removes the rule and
+  reload keeps it absent; teams remove/restore persist; marketing layout UI save **200**, admin sees
+  the change, restore **200**, API PUT **200**; outside-folder save **403**; colon slug create **400**
+  ("Slug may not contain ':'"); Access nav/roles/375 pass. P3 observations: folder-only editor gets
+  ancillary 403s ("Folders could not be loaded.", "DocHandle is not ready") and the admin Layout page
+  says `Status: draft` after save while the server row stays `published` (`D-046`, `D-047`).
+- **Walk B — B1–B12 run; B5.5 and B7.2 FAIL (P2).** Passed: nav sections; tab order/keyboard/hidden
+  state; fresh-seed truthful provider badges; add provider; 460-model preview; paged/searchable
+  picker with 2 selected; import-before-credential; credential card/last4; Edit key 2 selected;
+  Models exactly two Manual; eligibility; Models table 462 total / 25 per page / 19 pages; policy,
+  member and effective panels; composer only 2 allowlisted models; editor management APIs 403;
+  admin 404/editor 403 cross-tenant previews; 1440/375 and fr-CA live + restored. **D-043 (P2):**
+  invalid draft keys (`sk-invalid-walk`, a second bogus key) returned **200 / 490 models** and the UI
+  said "Connection test passed"; OpenRouter's `/models` is public. **D-044 (P2):** Refresh models
+  returned **503 `origin_timeout`** at 10053 ms (retry 503 at 10 s) while the server imported 458
+  fetched + 2 manual models; UI showed an error and no refresh notice.
+- **Walk C — actor assertions PASS; tenant kill-switch UI P3.** Reviewer column
+  `ZITADEL Admin · …`; queue `Requested by ZITADEL Admin`; run workspace `Review requested` /
+  `Requested by ZITADEL Admin · …`; task/draft/approval audit objects have no `actorId`/
+  `onBehalfOf`; agent actor `{displayName:null,email:null}`; notification body
+  `ZITADEL Admin requested a review of 3 draft(s) …` (other admin recipient, requester excluded).
+  Kill-switch API/PUT `updatedBy` actor object correct; agent-switch row displays actor under
+  **Changed**; the **tenant switch card omits the actor** (`D-045`, P3).
+- **Cleanup:** all Walk C tasks/drafts/approval requests+items/review requests, notification
+  inbox/delivery rows, temporary agent/switch and the Walk A outside layout are deleted. Verified:
+  tasks/reviews/drafts/kill-switches empty via API; collections **only** `marketing`; teams only
+  `marketing-team`; home layout restored (published, original intro); display locale null. Walk B
+  artifacts remain by design: `Walk OpenRouter` org provider, BYOK credential (`••••649e`), 2 manual +
+  458 fetched models; the draft key was checked absent from DOM/console/responses.
+- **Next:** owner decides on the two P2 findings (`D-043` credential-validation semantics, `D-044`
+  edge timeout/async refresh) and whether to fix the P3s. Do not call the combined pass green until
+  those two are resolved or explicitly accepted. No source change was made by this walk.
+
+### Resume
+
+**Next action:** triage `D-043`/`D-044` (and optionally `D-045`–`D-047`), or accept the P2s as open
+follow-ups. **Command:** none for the walk itself; the stack is still running (`pnpm dev:stack` from
+the owner). **SHA:** `main` `aba6fdec`; walk doc uncommitted as of this note.

@@ -1,0 +1,121 @@
+{
+  "tasks": {
+    "status": 200,
+    "body": {
+      "data": {
+        "items": [],
+        "nextCursor": null
+      }
+    }
+  },
+  "reviews": {
+    "status": 200,
+    "body": {
+      "data": {
+        "reviews": []
+      }
+    }
+  },
+  "drafts": {
+    "status": 200,
+    "body": {
+      "data": {
+        "items": [],
+        "nextCursor": null
+      }
+    }
+  },
+  "killSwitches": {
+    "status": 200,
+    "body": {
+      "data": {
+        "items": [],
+        "nextCursor": null
+      }
+    }
+  },
+  "collections": {
+    "status": 200,
+    "body": {
+      "data": {
+        "items": [
+          {
+            "id": "0e1b4037-9e24-4872-b754-d4c2d4da3bab",
+            "slug": "marketing",
+            "label": "Marketing",
+            "parentId": null
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  },
+  "teams": {
+    "status": 200,
+    "body": {
+      "data": {
+        "items": [
+          {
+            "slug": "marketing-team",
+            "label": "Marketing team"
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  },
+  "teamMembers": {
+    "status": 200,
+    "body": {
+      "data": {
+        "items": [
+          {
+            "userId": "404314804304478244",
+            "editors": true,
+            "publishers": false
+          },
+          {
+            "userId": "404314807844470820",
+            "editors": false,
+            "publishers": true
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  },
+  "preferences": {
+    "status": 200,
+    "body": {
+      "data": {
+        "preferences": {
+          "displayLocale": null
+        },
+        "displayLanguage": {
+          "effectiveLocale": "en-US",
+          "fallbackLocale": null,
+          "baseLocale": "en-US",
+          "options": [
+            {
+              "locale": "en-US",
+              "label": "English (United States)",
+              "isBase": true
+            },
+            {
+              "locale": "fr-CA",
+              "label": "Français (Canada)"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "home": {
+    "status": 200,
+    "id": "4e2481c4-c039-4a4a-9c0f-7628941a5835",
+    "key": "home",
+    "statusValue": "published",
+    "collectionId": "0e1b4037-9e24-4872-b754-d4c2d4da3bab",
+    "intro": "Platform demo — core layout components only. Enable an extension via catalog manifest for domain-specific UI."
+  }
+}

@@ -1,0 +1,3802 @@
+{
+  "base": "http://yogastore.localhost:5173",
+  "startedAt": "2026-12-26T02:19:05.157Z",
+  "b7after": {
+    "table": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\taion-labs/aion-2.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.0-mini\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.5-mini\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-rp-llama-3.1-8b\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0:tee\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/nova-2-lite-v1\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/nova-lite-v1\t\tFetched\tAvailable\tDisable\nW",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 25,
+      "rows": [
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-2.0",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.0",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.0-mini",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.5-mini",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-rp-llama-3.1-8b",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/ergo-1.0",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/ergo-1.0:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/ergo-1.0:tee",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-2-lite-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-lite-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-micro-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-pro-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.1:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.2",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.2:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-haiku-4.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-haiku-5.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-haiku-5.5:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.6",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.7",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": "Page 1 of 19",
+      "pagerButtons": [
+        {
+          "text": "First",
+          "disabled": true
+        },
+        {
+          "text": "Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next",
+          "disabled": false
+        },
+        {
+          "text": "Last",
+          "disabled": false
+        }
+      ]
+    },
+    "search4o": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nOpenAI\tgpt-4o-mini\tGPT-4o mini\tManual\tAvailable\tRead-only (platform)\nWalk OpenRouter\topenai/gpt-4o-mini\t\tManual\tAvailable\tDisable\nWalk OpenRouter\topenai/gpt-4o-mini-2024-07-18\t\tFetched\tAvailable\tDisable\n\nAdd manual model\n\nProvider\nChoose an organization provider\nWalk OpenRouter\nModel ID\nDisplay name\nAdd model",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 3,
+      "rows": [
+        [
+          "OpenAI",
+          "gpt-4o-mini",
+          "GPT-4o mini",
+          "Manual",
+          "Available",
+          "Read-only (platform)"
+        ],
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4o-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4o-mini-2024-07-18",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": null,
+      "pagerButtons": []
+    },
+    "search41": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\topenai/gpt-4.1-mini\t\tManual\tAvailable\tDisable\n\nAdd manual model\n\nProvider\nChoose an organization provider\nWalk OpenRouter\nModel ID\nDisplay name\nAdd model",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 1,
+      "rows": [
+        [
+          "Walk OpenRouter",
+          "openai/gpt-4.1-mini",
+          "",
+          "Manual",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": null,
+      "pagerButtons": []
+    },
+    "filterWalk": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\taion-labs/aion-2.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.0-mini\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.5-mini\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-rp-llama-3.1-8b\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0:tee\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/nova-2-lite-v1\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/nova-lite-v1\t\tFetched\tAvailable\tDisable\nW",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 25,
+      "rows": [
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-2.0",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.0",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.0-mini",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.5-mini",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-rp-llama-3.1-8b",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/ergo-1.0",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/ergo-1.0:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/ergo-1.0:tee",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-2-lite-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-lite-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-micro-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-pro-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.1:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.2",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.2:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-haiku-4.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-haiku-5.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-haiku-5.5:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.6",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.7",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": "Page 1 of 19",
+      "pagerButtons": [
+        {
+          "text": "First",
+          "disabled": true
+        },
+        {
+          "text": "Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next",
+          "disabled": false
+        },
+        {
+          "text": "Last",
+          "disabled": false
+        }
+      ]
+    },
+    "paging": [
+      {
+        "clicked": "Next",
+        "state": {
+          "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\tanthropic/claude-opus-4.8\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5.5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5.5:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5.6\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5.6:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-sonnet-4.5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-sonnet-4.6\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-sonnet-5\t\tFetched\tAvailable\tDisable\nWa",
+          "headers": [
+            "Provider",
+            "Model ID",
+            "Display name",
+            "Source",
+            "Availability",
+            ""
+          ],
+          "rowCount": 25,
+          "rows": [
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-4.8",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5.5:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5.6",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5.6:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-4.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-4.6",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5.5:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5.6",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5.6:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "baidu/ernie-5.5-flash-preview",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "baidu/ernie-light-dt-1.0-intl",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "bytedance-seed/seed-2-1-turbo",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "bytedance-seed/seed-2.0-lite",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "bytedance-seed/seed-2.0-mini",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "bytedance/ui-tars-1.5-7b",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cohere/command-a",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cohere/command-a-plus",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cohere/command-r-08-2024",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cohere/command-r-plus-08-2024",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ]
+          ],
+          "pageText": "Page 2 of 19",
+          "pagerButtons": [
+            {
+              "text": "First",
+              "disabled": false
+            },
+            {
+              "text": "Previous",
+              "disabled": false
+            },
+            {
+              "text": "Next",
+              "disabled": false
+            },
+            {
+              "text": "Last",
+              "disabled": false
+            }
+          ]
+        }
+      },
+      {
+        "clicked": "Next",
+        "state": {
+          "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\tcohere/command-r7b-12-2024\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tdeepseek/deepseek-chat\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tdeepseek/deepseek-chat-v3-0324\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tdeepseek/deepseek-chat-v3.1\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tdeepseek/deepseek-r1-0528\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tdeepseek/deepseek-v3.1-terminus\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tdeepseek/deepseek-v3.2\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tdeepseek/deepseek-v3.2-exp\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tdeepseek/deepseek-v4-flash\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tdeepseek/deepseek-v4-flash-0731\t\tFetched\tAvailable\tDisable\nWalk",
+          "headers": [
+            "Provider",
+            "Model ID",
+            "Display name",
+            "Source",
+            "Availability",
+            ""
+          ],
+          "rowCount": 25,
+          "rows": [
+            [
+              "Walk OpenRouter",
+              "cohere/command-r7b-12-2024",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-chat",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-chat-v3-0324",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-chat-v3.1",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-r1-0528",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v3.1-terminus",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v3.2",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v3.2-exp",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4-flash",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4-flash-0731",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4-flash-0731:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4-flash-vision-exp",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4-pro",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4-pro-0813",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4.1-flash",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4.1-flash-1017",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4.1-flash-1017:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4.1-flash-1017:tee",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4.1-flash-1214",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4.1-flash-1214:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4.1-flash-1214:tee",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "deepseek/deepseek-v4.1-flash:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "elorian/glimpse",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "fireworks/ember-1",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "google/gemini-2.5-flash-image",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ]
+          ],
+          "pageText": "Page 3 of 19",
+          "pagerButtons": [
+            {
+              "text": "First",
+              "disabled": false
+            },
+            {
+              "text": "Previous",
+              "disabled": false
+            },
+            {
+              "text": "Next",
+              "disabled": false
+            },
+            {
+              "text": "Last",
+              "disabled": false
+            }
+          ]
+        }
+      },
+      {
+        "clicked": "Previous",
+        "state": {
+          "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\tanthropic/claude-opus-4.8\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5.5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5.5:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5.6\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5.6:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-opus-5:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-sonnet-4.5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-sonnet-4.6\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tanthropic/claude-sonnet-5\t\tFetched\tAvailable\tDisable\nWa",
+          "headers": [
+            "Provider",
+            "Model ID",
+            "Display name",
+            "Source",
+            "Availability",
+            ""
+          ],
+          "rowCount": 25,
+          "rows": [
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-4.8",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5.5:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5.6",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5.6:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-5:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-4.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-4.6",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5.5:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5.6",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-sonnet-5.6:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "baidu/ernie-5.5-flash-preview",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "baidu/ernie-light-dt-1.0-intl",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "bytedance-seed/seed-2-1-turbo",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "bytedance-seed/seed-2.0-lite",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "bytedance-seed/seed-2.0-mini",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "bytedance/ui-tars-1.5-7b",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cohere/command-a",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cohere/command-a-plus",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cohere/command-r-08-2024",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "cohere/command-r-plus-08-2024",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ]
+          ],
+          "pageText": "Page 2 of 19",
+          "pagerButtons": [
+            {
+              "text": "First",
+              "disabled": false
+            },
+            {
+              "text": "Previous",
+              "disabled": false
+            },
+            {
+              "text": "Next",
+              "disabled": false
+            },
+            {
+              "text": "Last",
+              "disabled": false
+            }
+          ]
+        }
+      },
+      {
+        "clicked": "Last",
+        "state": {
+          "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\t~openai/gpt-mini-latest\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\t~openai/gpt-sol-latest\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\t~openai/gpt-terra-latest\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\t~recursive/flint-latest:free\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\t~x-ai/grok-latest\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\t~z-ai/glm-flash-latest\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\t~z-ai/glm-flash-latest:tee\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\t~z-ai/glm-latest\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\t~z-ai/glm-latest:free\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\t~z-ai/glm-latest:tee\t\tFetched\tAvailable\tDisable\nFirst\nPrevious\nPage 19 of 19\nNext\nLast\n\nAdd manual ",
+          "headers": [
+            "Provider",
+            "Model ID",
+            "Display name",
+            "Source",
+            "Availability",
+            ""
+          ],
+          "rowCount": 10,
+          "rows": [
+            [
+              "Walk OpenRouter",
+              "~openai/gpt-mini-latest",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "~openai/gpt-sol-latest",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "~openai/gpt-terra-latest",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "~recursive/flint-latest:free",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "~x-ai/grok-latest",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "~z-ai/glm-flash-latest",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "~z-ai/glm-flash-latest:tee",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "~z-ai/glm-latest",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "~z-ai/glm-latest:free",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "~z-ai/glm-latest:tee",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ]
+          ],
+          "pageText": "Page 19 of 19",
+          "pagerButtons": [
+            {
+              "text": "First",
+              "disabled": false
+            },
+            {
+              "text": "Previous",
+              "disabled": false
+            },
+            {
+              "text": "Next",
+              "disabled": true
+            },
+            {
+              "text": "Last",
+              "disabled": true
+            }
+          ]
+        }
+      },
+      {
+        "clicked": "First",
+        "state": {
+          "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\taion-labs/aion-2.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.0-mini\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.5-mini\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-rp-llama-3.1-8b\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0:tee\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/nova-2-lite-v1\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/nova-lite-v1\t\tFetched\tAvailable\tDisable\nW",
+          "headers": [
+            "Provider",
+            "Model ID",
+            "Display name",
+            "Source",
+            "Availability",
+            ""
+          ],
+          "rowCount": 25,
+          "rows": [
+            [
+              "Walk OpenRouter",
+              "aion-labs/aion-2.0",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "aion-labs/aion-3.0",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "aion-labs/aion-3.0-mini",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "aion-labs/aion-3.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "aion-labs/aion-3.5-mini",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "aion-labs/aion-rp-llama-3.1-8b",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "amazon/ergo-1.0",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "amazon/ergo-1.0:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "amazon/ergo-1.0:tee",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "amazon/nova-2-lite-v1",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "amazon/nova-lite-v1",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "amazon/nova-micro-v1",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "amazon/nova-pro-v1",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-fable-5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-fable-5.1",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-fable-5.1:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-fable-5.2",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-fable-5.2:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-haiku-4.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-haiku-5.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-haiku-5.5:batch",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-4.1",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-4.5",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-4.6",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ],
+            [
+              "Walk OpenRouter",
+              "anthropic/claude-opus-4.7",
+              "",
+              "Fetched",
+              "Available",
+              "Disable"
+            ]
+          ],
+          "pageText": "Page 1 of 19",
+          "pagerButtons": [
+            {
+              "text": "First",
+              "disabled": true
+            },
+            {
+              "text": "Previous",
+              "disabled": true
+            },
+            {
+              "text": "Next",
+              "disabled": false
+            },
+            {
+              "text": "Last",
+              "disabled": false
+            }
+          ]
+        }
+      }
+    ],
+    "filterCleared": {
+      "panelText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nWalk OpenRouter\taion-labs/aion-2.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.0-mini\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.5\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-3.5-mini\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\taion-labs/aion-rp-llama-3.1-8b\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0:batch\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/ergo-1.0:tee\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/nova-2-lite-v1\t\tFetched\tAvailable\tDisable\nWalk OpenRouter\tamazon/nova-lite-v1\t\tFetched\tAvailable\tDisable\nW",
+      "headers": [
+        "Provider",
+        "Model ID",
+        "Display name",
+        "Source",
+        "Availability",
+        ""
+      ],
+      "rowCount": 25,
+      "rows": [
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-2.0",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.0",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.0-mini",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-3.5-mini",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "aion-labs/aion-rp-llama-3.1-8b",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/ergo-1.0",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/ergo-1.0:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/ergo-1.0:tee",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-2-lite-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-lite-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-micro-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "amazon/nova-pro-v1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.1:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.2",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-fable-5.2:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-haiku-4.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-haiku-5.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-haiku-5.5:batch",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.1",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.5",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.6",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ],
+        [
+          "Walk OpenRouter",
+          "anthropic/claude-opus-4.7",
+          "",
+          "Fetched",
+          "Available",
+          "Disable"
+        ]
+      ],
+      "pageText": "Page 1 of 19",
+      "pagerButtons": [
+        {
+          "text": "First",
+          "disabled": true
+        },
+        {
+          "text": "Previous",
+          "disabled": true
+        },
+        {
+          "text": "Next",
+          "disabled": false
+        },
+        {
+          "text": "Last",
+          "disabled": false
+        }
+      ]
+    },
+    "api": {
+      "totalModels": 462,
+      "unavailable": [],
+      "fetched": 458,
+      "manual": 4,
+      "allowlist": [
+        {
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "modelId": "openai/gpt-4o-mini"
+        },
+        {
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "modelId": "openai/gpt-4.1-mini"
+        }
+      ],
+      "allowlistCount": 2
+    },
+    "usageText": "Usage\n\nToken usage for the current period, by key, user, model and funding source.\n\nScope\nOrganization\nOnly me\nAPI key\nAll keys\nWalk OpenRouter key · Walk OpenRouter · Organization-funded (BYOK) · ••••649e\nRefresh\n\nPeriod 2026-12 · Page 1\n\nTotal: 0 tokens across 0 runs (0 in / 0 out)\n\nBy key\n\nBy user\n\nBy model\n\nBy funding source\n\nNo usage recorded for this period.\n\nPrevious page\nNext page"
+  },
+  "b8": {
+    "policyText": "Organization policy\n\nDefaults, limits, allowlists, scoped overrides and alert thresholds for everyone in this organization.\n\nAllow platform-funded fallback\n\nWhen enabled, runs with an organization key may fall back to the platform-funded path if configured. An organization with no key always uses the platform path when available.\n\nDefault model\nNo default model\naion-labs/aion-2.0 · Walk OpenRouter\naion-labs/aion-3.0 · Walk OpenRouter\naion-labs/aion-3.0-mini · Walk OpenRouter\naion-labs/aion-3.5 · Walk OpenRouter\naion-labs/aion-3.5-mini · Walk OpenRouter\naion-labs/aion-rp-llama-3.1-8b · Walk OpenRouter\namazon/ergo-1.0 · Walk OpenRouter\namazon/ergo-1.0:batch · Walk OpenRouter\namazon/ergo-1.0:tee · Walk OpenRouter\namazon/nova-2-lite-v1 · Walk OpenRouter\namazon/nova-lite-v1 · Walk OpenRouter\namazon/nova-micro-v1 · Walk OpenRouter\namazon/nova-pro-v1 · Walk OpenRouter\nanthropic/claude-fable-5 · Walk OpenRouter\nanthropic/claude-fable-5.1 · Walk OpenRouter\nanthropic/claude-fable-5.1:batch · Walk OpenRouter\nanthropic/claude-fable-5.2 · Walk OpenRouter\nanthropic/claude-fable-5.2:batch · Walk OpenRouter\nanthropic/claude-haiku-4.5 · Walk OpenRouter\nanthropic/claude-haiku-5.5 · Walk OpenRouter\nanthropic/claude-haiku-5.5:batch · Walk OpenRouter\nanthropic/claude-opus-4.1 · Walk OpenRouter\nanthropic/claude-opus-4.5 · Walk OpenRouter\nanthropic/claude-opus-4.6 · Walk OpenRouter\nanthropic/claude-opus-4.7 · Walk OpenRouter\nanthropic/claude-opus-4.8 · Walk OpenRouter\nanthropic/claude-opus-5 · Walk OpenRouter\nanthropic/claude-opus-5.5 · Walk OpenRouter\nanthropic/claude-opus-5.5:batch · Walk OpenRouter\nanthropic/claude-opus-5.6 · Walk OpenRouter\nanthropic/claude-opus-5.6:batch · Walk OpenRouter\nanthropic/claude-opus-5:batch · Walk OpenRouter\nanthropic/claude-sonnet-4.5 · Walk OpenRouter\nanthropic/claude-sonnet-4.6 · Walk OpenRouter\nanthropic/claude-sonnet-5 · Walk OpenRouter\nanthropic/claude-sonnet-5.5 · Walk OpenRouter\nanthropic/claude-sonnet-5.5:batch · Walk OpenRouter\nanthropic/claude-sonnet-5.6 · Walk OpenRouter\nanthropic/claude-sonnet-5.6:batch · Walk OpenRouter\nbaidu/ernie-5.5-flash-preview · Walk OpenRouter\nbaidu/ernie-light-dt-1.0-intl · Walk OpenRouter\nbytedance-seed/seed-2-1-",
+    "policyDefaultModelOptions": [
+      {
+        "text": "No default model",
+        "value": ""
+      },
+      {
+        "text": "aion-labs/aion-2.0 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"aion-labs/aion-2.0\"]"
+      },
+      {
+        "text": "aion-labs/aion-3.0 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"aion-labs/aion-3.0\"]"
+      },
+      {
+        "text": "aion-labs/aion-3.0-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"aion-labs/aion-3.0-mini\"]"
+      },
+      {
+        "text": "aion-labs/aion-3.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"aion-labs/aion-3.5\"]"
+      },
+      {
+        "text": "aion-labs/aion-3.5-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"aion-labs/aion-3.5-mini\"]"
+      },
+      {
+        "text": "aion-labs/aion-rp-llama-3.1-8b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"aion-labs/aion-rp-llama-3.1-8b\"]"
+      },
+      {
+        "text": "amazon/ergo-1.0 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"amazon/ergo-1.0\"]"
+      },
+      {
+        "text": "amazon/ergo-1.0:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"amazon/ergo-1.0:batch\"]"
+      },
+      {
+        "text": "amazon/ergo-1.0:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"amazon/ergo-1.0:tee\"]"
+      },
+      {
+        "text": "amazon/nova-2-lite-v1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"amazon/nova-2-lite-v1\"]"
+      },
+      {
+        "text": "amazon/nova-lite-v1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"amazon/nova-lite-v1\"]"
+      },
+      {
+        "text": "amazon/nova-micro-v1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"amazon/nova-micro-v1\"]"
+      },
+      {
+        "text": "amazon/nova-pro-v1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"amazon/nova-pro-v1\"]"
+      },
+      {
+        "text": "anthropic/claude-fable-5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-fable-5\"]"
+      },
+      {
+        "text": "anthropic/claude-fable-5.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-fable-5.1\"]"
+      },
+      {
+        "text": "anthropic/claude-fable-5.1:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-fable-5.1:batch\"]"
+      },
+      {
+        "text": "anthropic/claude-fable-5.2 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-fable-5.2\"]"
+      },
+      {
+        "text": "anthropic/claude-fable-5.2:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-fable-5.2:batch\"]"
+      },
+      {
+        "text": "anthropic/claude-haiku-4.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-haiku-4.5\"]"
+      },
+      {
+        "text": "anthropic/claude-haiku-5.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-haiku-5.5\"]"
+      },
+      {
+        "text": "anthropic/claude-haiku-5.5:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-haiku-5.5:batch\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-4.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-4.1\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-4.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-4.5\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-4.6 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-4.6\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-4.7 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-4.7\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-4.8 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-4.8\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-5\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-5.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-5.5\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-5.5:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-5.5:batch\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-5.6 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-5.6\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-5.6:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-5.6:batch\"]"
+      },
+      {
+        "text": "anthropic/claude-opus-5:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-opus-5:batch\"]"
+      },
+      {
+        "text": "anthropic/claude-sonnet-4.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-sonnet-4.5\"]"
+      },
+      {
+        "text": "anthropic/claude-sonnet-4.6 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-sonnet-4.6\"]"
+      },
+      {
+        "text": "anthropic/claude-sonnet-5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-sonnet-5\"]"
+      },
+      {
+        "text": "anthropic/claude-sonnet-5.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-sonnet-5.5\"]"
+      },
+      {
+        "text": "anthropic/claude-sonnet-5.5:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-sonnet-5.5:batch\"]"
+      },
+      {
+        "text": "anthropic/claude-sonnet-5.6 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-sonnet-5.6\"]"
+      },
+      {
+        "text": "anthropic/claude-sonnet-5.6:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"anthropic/claude-sonnet-5.6:batch\"]"
+      },
+      {
+        "text": "baidu/ernie-5.5-flash-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"baidu/ernie-5.5-flash-preview\"]"
+      },
+      {
+        "text": "baidu/ernie-light-dt-1.0-intl · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"baidu/ernie-light-dt-1.0-intl\"]"
+      },
+      {
+        "text": "bytedance-seed/seed-2-1-turbo · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"bytedance-seed/seed-2-1-turbo\"]"
+      },
+      {
+        "text": "bytedance-seed/seed-2.0-lite · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"bytedance-seed/seed-2.0-lite\"]"
+      },
+      {
+        "text": "bytedance-seed/seed-2.0-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"bytedance-seed/seed-2.0-mini\"]"
+      },
+      {
+        "text": "bytedance/ui-tars-1.5-7b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"bytedance/ui-tars-1.5-7b\"]"
+      },
+      {
+        "text": "Claude Sonnet 4 · Anthropic",
+        "value": "[\"b476a3ed-d1be-4db7-9435-c21df7d24478\",\"claude-sonnet-4-20250514\"]"
+      },
+      {
+        "text": "cognitivecomputations/dolphin-mistral-24b-venice-edition · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"cognitivecomputations/dolphin-mistral-24b-venice-edition\"]"
+      },
+      {
+        "text": "cohere/command-a · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"cohere/command-a\"]"
+      },
+      {
+        "text": "cohere/command-a-plus · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"cohere/command-a-plus\"]"
+      },
+      {
+        "text": "cohere/command-r-08-2024 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"cohere/command-r-08-2024\"]"
+      },
+      {
+        "text": "cohere/command-r-plus-08-2024 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"cohere/command-r-plus-08-2024\"]"
+      },
+      {
+        "text": "cohere/command-r7b-12-2024 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"cohere/command-r7b-12-2024\"]"
+      },
+      {
+        "text": "deepseek/deepseek-chat · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-chat\"]"
+      },
+      {
+        "text": "deepseek/deepseek-chat-v3-0324 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-chat-v3-0324\"]"
+      },
+      {
+        "text": "deepseek/deepseek-chat-v3.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-chat-v3.1\"]"
+      },
+      {
+        "text": "deepseek/deepseek-r1-0528 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-r1-0528\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v3.1-terminus · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v3.1-terminus\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v3.2 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v3.2\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v3.2-exp · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v3.2-exp\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4-flash\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4-flash-0731 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4-flash-0731\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4-flash-0731:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4-flash-0731:batch\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4-flash-vision-exp · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4-flash-vision-exp\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4-pro\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4-pro-0813 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4-pro-0813\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4.1-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4.1-flash\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4.1-flash-1017 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4.1-flash-1017\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4.1-flash-1017:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4.1-flash-1017:batch\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4.1-flash-1017:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4.1-flash-1017:tee\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4.1-flash-1214\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4.1-flash-1214:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4.1-flash-1214:batch\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4.1-flash-1214:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4.1-flash-1214:tee\"]"
+      },
+      {
+        "text": "deepseek/deepseek-v4.1-flash:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"deepseek/deepseek-v4.1-flash:batch\"]"
+      },
+      {
+        "text": "elorian/glimpse · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"elorian/glimpse\"]"
+      },
+      {
+        "text": "fireworks/ember-1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"fireworks/ember-1\"]"
+      },
+      {
+        "text": "google/gemini-2.5-flash-image · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-2.5-flash-image\"]"
+      },
+      {
+        "text": "google/gemini-2.5-flash-lite · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-2.5-flash-lite\"]"
+      },
+      {
+        "text": "google/gemini-2.5-pro-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-2.5-pro-preview\"]"
+      },
+      {
+        "text": "google/gemini-3-flash-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3-flash-preview\"]"
+      },
+      {
+        "text": "google/gemini-3-flash-preview:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3-flash-preview:batch\"]"
+      },
+      {
+        "text": "google/gemini-3-pro-image · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3-pro-image\"]"
+      },
+      {
+        "text": "google/gemini-3-pro-image-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3-pro-image-preview\"]"
+      },
+      {
+        "text": "google/gemini-3.1-flash-image · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-flash-image\"]"
+      },
+      {
+        "text": "google/gemini-3.1-flash-image-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-flash-image-preview\"]"
+      },
+      {
+        "text": "google/gemini-3.1-flash-lite · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-flash-lite\"]"
+      },
+      {
+        "text": "google/gemini-3.1-flash-lite-image · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-flash-lite-image\"]"
+      },
+      {
+        "text": "google/gemini-3.1-flash-lite-image:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-flash-lite-image:batch\"]"
+      },
+      {
+        "text": "google/gemini-3.1-flash-lite-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-flash-lite-preview\"]"
+      },
+      {
+        "text": "google/gemini-3.1-flash-lite:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-flash-lite:batch\"]"
+      },
+      {
+        "text": "google/gemini-3.1-pro-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-pro-preview\"]"
+      },
+      {
+        "text": "google/gemini-3.1-pro-preview-customtools · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-pro-preview-customtools\"]"
+      },
+      {
+        "text": "google/gemini-3.1-pro-preview:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.1-pro-preview:batch\"]"
+      },
+      {
+        "text": "google/gemini-3.5-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.5-flash\"]"
+      },
+      {
+        "text": "google/gemini-3.5-flash-lite · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.5-flash-lite\"]"
+      },
+      {
+        "text": "google/gemini-3.5-flash-lite:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.5-flash-lite:batch\"]"
+      },
+      {
+        "text": "google/gemini-3.5-flash:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.5-flash:batch\"]"
+      },
+      {
+        "text": "google/gemini-3.6-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.6-flash\"]"
+      },
+      {
+        "text": "google/gemini-3.6-flash:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.6-flash:batch\"]"
+      },
+      {
+        "text": "google/gemini-3.7-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.7-flash\"]"
+      },
+      {
+        "text": "google/gemini-3.7-flash:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.7-flash:batch\"]"
+      },
+      {
+        "text": "google/gemini-3.8-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.8-flash\"]"
+      },
+      {
+        "text": "google/gemini-3.8-flash:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-3.8-flash:batch\"]"
+      },
+      {
+        "text": "google/gemini-4-argon · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-4-argon\"]"
+      },
+      {
+        "text": "google/gemini-4-argon:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-4-argon:batch\"]"
+      },
+      {
+        "text": "google/gemini-4-carbon · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-4-carbon\"]"
+      },
+      {
+        "text": "google/gemini-4-carbon:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-4-carbon:batch\"]"
+      },
+      {
+        "text": "google/gemini-4-hydrogen · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-4-hydrogen\"]"
+      },
+      {
+        "text": "google/gemini-4-hydrogen:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-4-hydrogen:batch\"]"
+      },
+      {
+        "text": "google/gemini-4-neon · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-4-neon\"]"
+      },
+      {
+        "text": "google/gemini-4-neon:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-4-neon:batch\"]"
+      },
+      {
+        "text": "google/gemini-helium · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-helium\"]"
+      },
+      {
+        "text": "google/gemini-helium:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-helium:batch\"]"
+      },
+      {
+        "text": "google/gemini-nano-banana-2.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-nano-banana-2.1\"]"
+      },
+      {
+        "text": "google/gemini-nano-banana-2.1:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-nano-banana-2.1:batch\"]"
+      },
+      {
+        "text": "google/gemini-nano-banana-3 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-nano-banana-3\"]"
+      },
+      {
+        "text": "google/gemini-nano-banana-3:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-nano-banana-3:batch\"]"
+      },
+      {
+        "text": "google/gemini-omni-1.1-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-omni-1.1-flash\"]"
+      },
+      {
+        "text": "google/gemini-omni-1.2-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemini-omni-1.2-flash\"]"
+      },
+      {
+        "text": "google/gemma-2-27b-it · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-2-27b-it\"]"
+      },
+      {
+        "text": "google/gemma-3-12b-it · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-3-12b-it\"]"
+      },
+      {
+        "text": "google/gemma-3-27b-it · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-3-27b-it\"]"
+      },
+      {
+        "text": "google/gemma-3-4b-it · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-3-4b-it\"]"
+      },
+      {
+        "text": "google/gemma-4-26b-a4b-it · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-4-26b-a4b-it\"]"
+      },
+      {
+        "text": "google/gemma-4-26b-a4b-it:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-4-26b-a4b-it:free\"]"
+      },
+      {
+        "text": "google/gemma-4-26b-a4b-it:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-4-26b-a4b-it:tee\"]"
+      },
+      {
+        "text": "google/gemma-4-31b-it · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-4-31b-it\"]"
+      },
+      {
+        "text": "google/gemma-4-31b-it:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-4-31b-it:free\"]"
+      },
+      {
+        "text": "google/gemma-4-31b-it:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/gemma-4-31b-it:tee\"]"
+      },
+      {
+        "text": "google/lyria-3-clip-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/lyria-3-clip-preview\"]"
+      },
+      {
+        "text": "google/lyria-3-pro-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/lyria-3-pro-preview\"]"
+      },
+      {
+        "text": "google/lyria-4 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"google/lyria-4\"]"
+      },
+      {
+        "text": "GPT-4o mini · OpenAI",
+        "value": "[\"e4bfb368-533f-4aa8-a82f-97623b0c65b4\",\"gpt-4o-mini\"]"
+      },
+      {
+        "text": "gryphe/mythomax-l2-13b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"gryphe/mythomax-l2-13b\"]"
+      },
+      {
+        "text": "ibm-granite/granite-4.2-8b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"ibm-granite/granite-4.2-8b\"]"
+      },
+      {
+        "text": "inclusionai/ling-3.1-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"inclusionai/ling-3.1-flash\"]"
+      },
+      {
+        "text": "inclusionai/ling-3.2-air · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"inclusionai/ling-3.2-air\"]"
+      },
+      {
+        "text": "inclusionai/ling-3.2-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"inclusionai/ling-3.2-flash\"]"
+      },
+      {
+        "text": "inclusionai/lingsante-3.1-air-vl · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"inclusionai/lingsante-3.1-air-vl\"]"
+      },
+      {
+        "text": "inference-net/schematron-v2-small · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"inference-net/schematron-v2-small\"]"
+      },
+      {
+        "text": "inference-net/schematron-v2-turbo · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"inference-net/schematron-v2-turbo\"]"
+      },
+      {
+        "text": "juice/juice-1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"juice/juice-1\"]"
+      },
+      {
+        "text": "kt/midm-k-3.0-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"kt/midm-k-3.0-pro\"]"
+      },
+      {
+        "text": "liquid/lfm-2.5-24b-a2b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"liquid/lfm-2.5-24b-a2b\"]"
+      },
+      {
+        "text": "liquid/lfm-3-1.7b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"liquid/lfm-3-1.7b\"]"
+      },
+      {
+        "text": "liquid/lfm-3-1.7b:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"liquid/lfm-3-1.7b:free\"]"
+      },
+      {
+        "text": "meta-llama/llama-3.1-70b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta-llama/llama-3.1-70b-instruct\"]"
+      },
+      {
+        "text": "meta-llama/llama-3.1-8b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta-llama/llama-3.1-8b-instruct\"]"
+      },
+      {
+        "text": "meta-llama/llama-3.2-3b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta-llama/llama-3.2-3b-instruct\"]"
+      },
+      {
+        "text": "meta-llama/llama-3.3-70b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta-llama/llama-3.3-70b-instruct\"]"
+      },
+      {
+        "text": "meta-llama/llama-4-maverick · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta-llama/llama-4-maverick\"]"
+      },
+      {
+        "text": "meta-llama/llama-4-scout · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta-llama/llama-4-scout\"]"
+      },
+      {
+        "text": "meta-llama/llama-guard-4-12b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta-llama/llama-guard-4-12b\"]"
+      },
+      {
+        "text": "meta/muse-ember · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-ember\"]"
+      },
+      {
+        "text": "meta/muse-ember-1.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-ember-1.1\"]"
+      },
+      {
+        "text": "meta/muse-glimmer-1.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-glimmer-1.5\"]"
+      },
+      {
+        "text": "meta/muse-glimmer-30b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-glimmer-30b\"]"
+      },
+      {
+        "text": "meta/muse-glimmer-30b:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-glimmer-30b:batch\"]"
+      },
+      {
+        "text": "meta/muse-spark-1.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-spark-1.1\"]"
+      },
+      {
+        "text": "meta/muse-spark-1.2 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-spark-1.2\"]"
+      },
+      {
+        "text": "meta/muse-spark-1.3 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-spark-1.3\"]"
+      },
+      {
+        "text": "meta/muse-spark-open · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-spark-open\"]"
+      },
+      {
+        "text": "meta/muse-wonder · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"meta/muse-wonder\"]"
+      },
+      {
+        "text": "microsoft/phi-4 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"microsoft/phi-4\"]"
+      },
+      {
+        "text": "minimax/minimax-m2.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"minimax/minimax-m2.5\"]"
+      },
+      {
+        "text": "minimax/minimax-m2.7 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"minimax/minimax-m2.7\"]"
+      },
+      {
+        "text": "minimax/minimax-m3 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"minimax/minimax-m3\"]"
+      },
+      {
+        "text": "minimax/minimax-m3.1-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"minimax/minimax-m3.1-flash\"]"
+      },
+      {
+        "text": "minimax/minimax-m3:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"minimax/minimax-m3:batch\"]"
+      },
+      {
+        "text": "minimax/minimax-m4 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"minimax/minimax-m4\"]"
+      },
+      {
+        "text": "mistralai/codestral-2508 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/codestral-2508\"]"
+      },
+      {
+        "text": "mistralai/codestral-2508:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/codestral-2508:batch\"]"
+      },
+      {
+        "text": "mistralai/ministral-14b-2512 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/ministral-14b-2512\"]"
+      },
+      {
+        "text": "mistralai/ministral-3b-2512 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/ministral-3b-2512\"]"
+      },
+      {
+        "text": "mistralai/ministral-8b-2512 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/ministral-8b-2512\"]"
+      },
+      {
+        "text": "mistralai/ministral-8b-2512:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/ministral-8b-2512:batch\"]"
+      },
+      {
+        "text": "mistralai/mistral-5-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-5-flash\"]"
+      },
+      {
+        "text": "mistralai/mistral-5-nano · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-5-nano\"]"
+      },
+      {
+        "text": "mistralai/mistral-large-2512 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-large-2512\"]"
+      },
+      {
+        "text": "mistralai/mistral-large-2512:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-large-2512:batch\"]"
+      },
+      {
+        "text": "mistralai/mistral-large-4-0 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-large-4-0\"]"
+      },
+      {
+        "text": "mistralai/mistral-medium-3-5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-medium-3-5\"]"
+      },
+      {
+        "text": "mistralai/mistral-medium-3-5:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-medium-3-5:batch\"]"
+      },
+      {
+        "text": "mistralai/mistral-nemo · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-nemo\"]"
+      },
+      {
+        "text": "mistralai/mistral-small-24b-instruct-2501 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-small-24b-instruct-2501\"]"
+      },
+      {
+        "text": "mistralai/mistral-small-2603 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-small-2603\"]"
+      },
+      {
+        "text": "mistralai/mistral-small-2603:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-small-2603:batch\"]"
+      },
+      {
+        "text": "mistralai/mistral-small-3.1-24b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-small-3.1-24b-instruct\"]"
+      },
+      {
+        "text": "mistralai/mistral-small-3.2-24b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/mistral-small-3.2-24b-instruct\"]"
+      },
+      {
+        "text": "mistralai/pixtral-large-2502 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/pixtral-large-2502\"]"
+      },
+      {
+        "text": "mistralai/voxtral-small-24b-2507 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"mistralai/voxtral-small-24b-2507\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k2.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k2.5\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k2.6 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k2.6\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k2.7-code · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k2.7-code\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k3 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k3\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k3.1-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k3.1-pro\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k3.1-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k3.1-pro:batch\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k3.1-pro:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k3.1-pro:tee\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k3.2-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k3.2-flash\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k3:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k3:batch\"]"
+      },
+      {
+        "text": "moonshotai/kimi-k3:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"moonshotai/kimi-k3:tee\"]"
+      },
+      {
+        "text": "morph/morph-v3-fast · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"morph/morph-v3-fast\"]"
+      },
+      {
+        "text": "morph/morph-v3-large · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"morph/morph-v3-large\"]"
+      },
+      {
+        "text": "morph/morph-v3-large:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"morph/morph-v3-large:batch\"]"
+      },
+      {
+        "text": "motif-technologies/motif-3 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"motif-technologies/motif-3\"]"
+      },
+      {
+        "text": "nex-agi/nex-ic · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nex-agi/nex-ic\"]"
+      },
+      {
+        "text": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free\"]"
+      },
+      {
+        "text": "nvidia/nemotron-3-super-120b-a12b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nvidia/nemotron-3-super-120b-a12b\"]"
+      },
+      {
+        "text": "nvidia/nemotron-3-ultra-550b-a55b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nvidia/nemotron-3-ultra-550b-a55b\"]"
+      },
+      {
+        "text": "nvidia/nemotron-3-ultra-550b-a55b:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nvidia/nemotron-3-ultra-550b-a55b:free\"]"
+      },
+      {
+        "text": "nvidia/nemotron-3.5-lightning · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nvidia/nemotron-3.5-lightning\"]"
+      },
+      {
+        "text": "nvidia/nemotron-3.5-lightning:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nvidia/nemotron-3.5-lightning:free\"]"
+      },
+      {
+        "text": "nvidia/nemotron-3.5-super-vl · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nvidia/nemotron-3.5-super-vl\"]"
+      },
+      {
+        "text": "nvidia/nemotron-3.5-super-vl:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nvidia/nemotron-3.5-super-vl:free\"]"
+      },
+      {
+        "text": "nvidia/switchyard · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"nvidia/switchyard\"]"
+      },
+      {
+        "text": "openai/gpt-4.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4.1\"]"
+      },
+      {
+        "text": "openai/gpt-4.1-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4.1-mini\"]"
+      },
+      {
+        "text": "openai/gpt-4.1-nano · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4.1-nano\"]"
+      },
+      {
+        "text": "openai/gpt-4o · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4o\"]"
+      },
+      {
+        "text": "openai/gpt-4o-2024-05-13 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4o-2024-05-13\"]"
+      },
+      {
+        "text": "openai/gpt-4o-2024-08-06 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4o-2024-08-06\"]"
+      },
+      {
+        "text": "openai/gpt-4o-2024-11-20 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4o-2024-11-20\"]"
+      },
+      {
+        "text": "openai/gpt-4o-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4o-mini\"]"
+      },
+      {
+        "text": "openai/gpt-4o-mini-2024-07-18 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-4o-mini-2024-07-18\"]"
+      },
+      {
+        "text": "openai/gpt-5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5\"]"
+      },
+      {
+        "text": "openai/gpt-5-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5-mini\"]"
+      },
+      {
+        "text": "openai/gpt-5-nano · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5-nano\"]"
+      },
+      {
+        "text": "openai/gpt-5.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.1\"]"
+      },
+      {
+        "text": "openai/gpt-5.1-codex · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.1-codex\"]"
+      },
+      {
+        "text": "openai/gpt-5.1-codex-max · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.1-codex-max\"]"
+      },
+      {
+        "text": "openai/gpt-5.1-codex-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.1-codex-mini\"]"
+      },
+      {
+        "text": "openai/gpt-5.2 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.2\"]"
+      },
+      {
+        "text": "openai/gpt-5.2-codex · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.2-codex\"]"
+      },
+      {
+        "text": "openai/gpt-5.2-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.2-pro\"]"
+      },
+      {
+        "text": "openai/gpt-5.3-codex · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.3-codex\"]"
+      },
+      {
+        "text": "openai/gpt-5.4 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.4\"]"
+      },
+      {
+        "text": "openai/gpt-5.4-image-2 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.4-image-2\"]"
+      },
+      {
+        "text": "openai/gpt-5.4-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.4-mini\"]"
+      },
+      {
+        "text": "openai/gpt-5.4-nano · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.4-nano\"]"
+      },
+      {
+        "text": "openai/gpt-5.4-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.4-pro\"]"
+      },
+      {
+        "text": "openai/gpt-5.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.5\"]"
+      },
+      {
+        "text": "openai/gpt-5.5-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.5-pro\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-luna · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-luna\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-luna-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-luna-pro\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-luna-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-luna-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-luna:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-luna:batch\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-sol · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-sol\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-sol-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-sol-pro\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-sol-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-sol-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-sol:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-sol:batch\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-terra · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-terra\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-terra-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-terra-pro\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-terra-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-terra-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-5.6-terra:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-5.6-terra:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6-astra · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-astra\"]"
+      },
+      {
+        "text": "openai/gpt-6-astra-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-astra-pro\"]"
+      },
+      {
+        "text": "openai/gpt-6-astra-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-astra-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6-astra:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-astra:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6-luna · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-luna\"]"
+      },
+      {
+        "text": "openai/gpt-6-luna-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-luna-pro\"]"
+      },
+      {
+        "text": "openai/gpt-6-luna-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-luna-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6-luna:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-luna:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6-sol · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-sol\"]"
+      },
+      {
+        "text": "openai/gpt-6-sol-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-sol-pro\"]"
+      },
+      {
+        "text": "openai/gpt-6-sol-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-sol-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6-sol:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6-sol:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6.1-sol · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.1-sol\"]"
+      },
+      {
+        "text": "openai/gpt-6.1-sol-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.1-sol-pro\"]"
+      },
+      {
+        "text": "openai/gpt-6.1-sol-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.1-sol-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6.1-sol:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.1-sol:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6.1-terra · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.1-terra\"]"
+      },
+      {
+        "text": "openai/gpt-6.1-terra-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.1-terra-pro\"]"
+      },
+      {
+        "text": "openai/gpt-6.1-terra-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.1-terra-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6.1-terra:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.1-terra:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6.2-astra · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.2-astra\"]"
+      },
+      {
+        "text": "openai/gpt-6.2-astra-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.2-astra-pro\"]"
+      },
+      {
+        "text": "openai/gpt-6.2-astra-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.2-astra-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6.2-astra:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.2-astra:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6.2-sol · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.2-sol\"]"
+      },
+      {
+        "text": "openai/gpt-6.2-sol-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.2-sol-pro\"]"
+      },
+      {
+        "text": "openai/gpt-6.2-sol-pro:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.2-sol-pro:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6.2-sol:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.2-sol:batch\"]"
+      },
+      {
+        "text": "openai/gpt-6.3-astra · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.3-astra\"]"
+      },
+      {
+        "text": "openai/gpt-6.3-astra:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-6.3-astra:batch\"]"
+      },
+      {
+        "text": "openai/gpt-audio · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-audio\"]"
+      },
+      {
+        "text": "openai/gpt-audio-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-audio-mini\"]"
+      },
+      {
+        "text": "openai/gpt-chat-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-chat-latest\"]"
+      },
+      {
+        "text": "openai/gpt-oss-120b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-oss-120b\"]"
+      },
+      {
+        "text": "openai/gpt-oss-120b:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-oss-120b:batch\"]"
+      },
+      {
+        "text": "openai/gpt-oss-20b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-oss-20b\"]"
+      },
+      {
+        "text": "openai/gpt-oss-20b:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-oss-20b:batch\"]"
+      },
+      {
+        "text": "openai/gpt-oss-safeguard-20b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openai/gpt-oss-safeguard-20b\"]"
+      },
+      {
+        "text": "openrouter/auto · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openrouter/auto\"]"
+      },
+      {
+        "text": "openrouter/auto-beta · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openrouter/auto-beta\"]"
+      },
+      {
+        "text": "openrouter/auto-code · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openrouter/auto-code\"]"
+      },
+      {
+        "text": "openrouter/free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openrouter/free\"]"
+      },
+      {
+        "text": "openrouter/fusion · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openrouter/fusion\"]"
+      },
+      {
+        "text": "openrouter/pareto-code · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"openrouter/pareto-code\"]"
+      },
+      {
+        "text": "particle-ai/particle-1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"particle-ai/particle-1\"]"
+      },
+      {
+        "text": "particle-ai/particle-1:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"particle-ai/particle-1:free\"]"
+      },
+      {
+        "text": "perceptron/perceptron-mk1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"perceptron/perceptron-mk1\"]"
+      },
+      {
+        "text": "perceptron/perceptron-mk1.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"perceptron/perceptron-mk1.5\"]"
+      },
+      {
+        "text": "perplexity/sonar · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"perplexity/sonar\"]"
+      },
+      {
+        "text": "perplexity/sonar-deep-research · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"perplexity/sonar-deep-research\"]"
+      },
+      {
+        "text": "perplexity/sonar-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"perplexity/sonar-pro\"]"
+      },
+      {
+        "text": "perplexity/sonar-pro-search · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"perplexity/sonar-pro-search\"]"
+      },
+      {
+        "text": "perplexity/sonar-reasoning-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"perplexity/sonar-reasoning-pro\"]"
+      },
+      {
+        "text": "prime-intellect/intellect-4 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"prime-intellect/intellect-4\"]"
+      },
+      {
+        "text": "prime-intellect/intellect-4:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"prime-intellect/intellect-4:free\"]"
+      },
+      {
+        "text": "prism-ml/ternary-bonsai-2-27b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"prism-ml/ternary-bonsai-2-27b\"]"
+      },
+      {
+        "text": "prism-ml/ternary-bonsai-2-9b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"prism-ml/ternary-bonsai-2-9b\"]"
+      },
+      {
+        "text": "qwen/qwen-2.5-72b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen-2.5-72b-instruct\"]"
+      },
+      {
+        "text": "qwen/qwen-2.5-coder-32b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen-2.5-coder-32b-instruct\"]"
+      },
+      {
+        "text": "qwen/qwen-plus · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen-plus\"]"
+      },
+      {
+        "text": "qwen/qwen2.5-vl-72b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen2.5-vl-72b-instruct\"]"
+      },
+      {
+        "text": "qwen/qwen3-14b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-14b\"]"
+      },
+      {
+        "text": "qwen/qwen3-235b-a22b-2507 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-235b-a22b-2507\"]"
+      },
+      {
+        "text": "qwen/qwen3-30b-a3b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-30b-a3b\"]"
+      },
+      {
+        "text": "qwen/qwen3-30b-a3b-instruct-2507 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-30b-a3b-instruct-2507\"]"
+      },
+      {
+        "text": "qwen/qwen3-32b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-32b\"]"
+      },
+      {
+        "text": "qwen/qwen3-coder · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-coder\"]"
+      },
+      {
+        "text": "qwen/qwen3-coder-30b-a3b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-coder-30b-a3b-instruct\"]"
+      },
+      {
+        "text": "qwen/qwen3-coder-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-coder-flash\"]"
+      },
+      {
+        "text": "qwen/qwen3-coder-next · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-coder-next\"]"
+      },
+      {
+        "text": "qwen/qwen3-next-80b-a3b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-next-80b-a3b-instruct\"]"
+      },
+      {
+        "text": "qwen/qwen3-vl-235b-a22b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-vl-235b-a22b-instruct\"]"
+      },
+      {
+        "text": "qwen/qwen3-vl-30b-a3b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-vl-30b-a3b-instruct\"]"
+      },
+      {
+        "text": "qwen/qwen3-vl-8b-instruct · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3-vl-8b-instruct\"]"
+      },
+      {
+        "text": "qwen/qwen3.5-122b-a10b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.5-122b-a10b\"]"
+      },
+      {
+        "text": "qwen/qwen3.5-27b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.5-27b\"]"
+      },
+      {
+        "text": "qwen/qwen3.5-27b:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.5-27b:tee\"]"
+      },
+      {
+        "text": "qwen/qwen3.5-35b-a3b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.5-35b-a3b\"]"
+      },
+      {
+        "text": "qwen/qwen3.5-397b-a17b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.5-397b-a17b\"]"
+      },
+      {
+        "text": "qwen/qwen3.5-9b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.5-9b\"]"
+      },
+      {
+        "text": "qwen/qwen3.5-flash-02-23 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.5-flash-02-23\"]"
+      },
+      {
+        "text": "qwen/qwen3.5-plus-02-15 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.5-plus-02-15\"]"
+      },
+      {
+        "text": "qwen/qwen3.5-plus-20260420 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.5-plus-20260420\"]"
+      },
+      {
+        "text": "qwen/qwen3.6-27b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.6-27b\"]"
+      },
+      {
+        "text": "qwen/qwen3.6-27b:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.6-27b:tee\"]"
+      },
+      {
+        "text": "qwen/qwen3.6-35b-a3b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.6-35b-a3b\"]"
+      },
+      {
+        "text": "qwen/qwen3.6-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.6-flash\"]"
+      },
+      {
+        "text": "qwen/qwen3.6-plus · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.6-plus\"]"
+      },
+      {
+        "text": "qwen/qwen3.7-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.7-flash\"]"
+      },
+      {
+        "text": "qwen/qwen3.7-max · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.7-max\"]"
+      },
+      {
+        "text": "qwen/qwen3.7-plus · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.7-plus\"]"
+      },
+      {
+        "text": "qwen/qwen3.7-plus:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.7-plus:batch\"]"
+      },
+      {
+        "text": "qwen/qwen3.8-2.4t-a95b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.8-2.4t-a95b\"]"
+      },
+      {
+        "text": "qwen/qwen3.8-27b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.8-27b\"]"
+      },
+      {
+        "text": "qwen/qwen3.8-27b:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.8-27b:batch\"]"
+      },
+      {
+        "text": "qwen/qwen3.8-27b:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.8-27b:tee\"]"
+      },
+      {
+        "text": "qwen/qwen3.8-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.8-flash\"]"
+      },
+      {
+        "text": "qwen/qwen3.8-max-0902 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.8-max-0902\"]"
+      },
+      {
+        "text": "qwen/qwen3.8-max-0902:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.8-max-0902:batch\"]"
+      },
+      {
+        "text": "qwen/qwen3.8-max-prime · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.8-max-prime\"]"
+      },
+      {
+        "text": "qwen/qwen3.8-omni-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen3.8-omni-flash\"]"
+      },
+      {
+        "text": "qwen/qwen4-35b-a3b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen4-35b-a3b\"]"
+      },
+      {
+        "text": "qwen/qwen4-35b-a3b:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen4-35b-a3b:batch\"]"
+      },
+      {
+        "text": "qwen/qwen4-35b-a3b:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen4-35b-a3b:tee\"]"
+      },
+      {
+        "text": "qwen/qwen4-max · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"qwen/qwen4-max\"]"
+      },
+      {
+        "text": "radixark/daisyrose-27b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"radixark/daisyrose-27b\"]"
+      },
+      {
+        "text": "recursive/flint-v1.1:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"recursive/flint-v1.1:free\"]"
+      },
+      {
+        "text": "reflection/beam-1.0-501b-a23b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"reflection/beam-1.0-501b-a23b\"]"
+      },
+      {
+        "text": "rekaai/reka-edge · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"rekaai/reka-edge\"]"
+      },
+      {
+        "text": "rekaai/reka-flash-3 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"rekaai/reka-flash-3\"]"
+      },
+      {
+        "text": "relace/relace-apply-3 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"relace/relace-apply-3\"]"
+      },
+      {
+        "text": "relace/relace-search · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"relace/relace-search\"]"
+      },
+      {
+        "text": "ricursiveai/ripple-65b-preview · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"ricursiveai/ripple-65b-preview\"]"
+      },
+      {
+        "text": "sakana/fugu-max · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"sakana/fugu-max\"]"
+      },
+      {
+        "text": "sakana/fugu-ultra · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"sakana/fugu-ultra\"]"
+      },
+      {
+        "text": "sakana/fugu-ultra-v2 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"sakana/fugu-ultra-v2\"]"
+      },
+      {
+        "text": "sakana/sakana-namazu · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"sakana/sakana-namazu\"]"
+      },
+      {
+        "text": "sao10k/l3-lunaris-8b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"sao10k/l3-lunaris-8b\"]"
+      },
+      {
+        "text": "scaledown/extract · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"scaledown/extract\"]"
+      },
+      {
+        "text": "scaledown/summarize · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"scaledown/summarize\"]"
+      },
+      {
+        "text": "scaledown/toolcall-fast · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"scaledown/toolcall-fast\"]"
+      },
+      {
+        "text": "scaledown/toolcall:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"scaledown/toolcall:free\"]"
+      },
+      {
+        "text": "stepfun/step-3.7-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"stepfun/step-3.7-flash\"]"
+      },
+      {
+        "text": "stepfun/step-5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"stepfun/step-5\"]"
+      },
+      {
+        "text": "subquadratic/subq-savant-1.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"subquadratic/subq-savant-1.5\"]"
+      },
+      {
+        "text": "tencent/hy-mt2-1.8b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"tencent/hy-mt2-1.8b\"]"
+      },
+      {
+        "text": "tencent/hy-mt2-30b-a3b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"tencent/hy-mt2-30b-a3b\"]"
+      },
+      {
+        "text": "tencent/hy-mt2-7b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"tencent/hy-mt2-7b\"]"
+      },
+      {
+        "text": "tencent/hy4 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"tencent/hy4\"]"
+      },
+      {
+        "text": "tencent/hy4-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"tencent/hy4-flash\"]"
+      },
+      {
+        "text": "tencent/hy4.1-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"tencent/hy4.1-flash\"]"
+      },
+      {
+        "text": "thedrummer/cydonia-24b-v4.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"thedrummer/cydonia-24b-v4.1\"]"
+      },
+      {
+        "text": "thedrummer/skyfall-36b-v2 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"thedrummer/skyfall-36b-v2\"]"
+      },
+      {
+        "text": "thedrummer/unslopnemo-12b · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"thedrummer/unslopnemo-12b\"]"
+      },
+      {
+        "text": "thinkingmachines/inkling · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"thinkingmachines/inkling\"]"
+      },
+      {
+        "text": "thinkingmachines/inkling-2-mini · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"thinkingmachines/inkling-2-mini\"]"
+      },
+      {
+        "text": "thinkingmachines/inkling-2-mini:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"thinkingmachines/inkling-2-mini:tee\"]"
+      },
+      {
+        "text": "thinkingmachines/inkling-2-small · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"thinkingmachines/inkling-2-small\"]"
+      },
+      {
+        "text": "thinkingmachines/inkling-2-small:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"thinkingmachines/inkling-2-small:tee\"]"
+      },
+      {
+        "text": "thinkingmachines/inkling-small:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"thinkingmachines/inkling-small:batch\"]"
+      },
+      {
+        "text": "tngtech/deepseek-r1t2-chimera · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"tngtech/deepseek-r1t2-chimera\"]"
+      },
+      {
+        "text": "typesafe/jev-router · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"typesafe/jev-router\"]"
+      },
+      {
+        "text": "upstage/solar-mini-4-5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"upstage/solar-mini-4-5\"]"
+      },
+      {
+        "text": "upstage/solar-pro-4-contributor · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"upstage/solar-pro-4-contributor\"]"
+      },
+      {
+        "text": "upstage/solar-pro4 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"upstage/solar-pro4\"]"
+      },
+      {
+        "text": "writer/palmyra-x5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"writer/palmyra-x5\"]"
+      },
+      {
+        "text": "x-ai/grok-4.20 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"x-ai/grok-4.20\"]"
+      },
+      {
+        "text": "x-ai/grok-4.20-multi-agent · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"x-ai/grok-4.20-multi-agent\"]"
+      },
+      {
+        "text": "x-ai/grok-4.3 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"x-ai/grok-4.3\"]"
+      },
+      {
+        "text": "x-ai/grok-4.3:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"x-ai/grok-4.3:batch\"]"
+      },
+      {
+        "text": "x-ai/grok-4.5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"x-ai/grok-4.5\"]"
+      },
+      {
+        "text": "x-ai/grok-4.6 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"x-ai/grok-4.6\"]"
+      },
+      {
+        "text": "x-ai/grok-4.6:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"x-ai/grok-4.6:batch\"]"
+      },
+      {
+        "text": "x-ai/grok-4.7 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"x-ai/grok-4.7\"]"
+      },
+      {
+        "text": "x-ai/grok-4.7:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"x-ai/grok-4.7:batch\"]"
+      },
+      {
+        "text": "xiaomi/mimo-v2.6-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"xiaomi/mimo-v2.6-flash\"]"
+      },
+      {
+        "text": "xiaomi/mimo-v2.6-flash-mopd · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"xiaomi/mimo-v2.6-flash-mopd\"]"
+      },
+      {
+        "text": "xiaomi/mimo-v2.6-pro · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"xiaomi/mimo-v2.6-pro\"]"
+      },
+      {
+        "text": "xiaomi/mimo-v2.6-pro-ultraspeed · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"xiaomi/mimo-v2.6-pro-ultraspeed\"]"
+      },
+      {
+        "text": "z-ai/glm-4.5-air · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-4.5-air\"]"
+      },
+      {
+        "text": "z-ai/glm-4.6 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-4.6\"]"
+      },
+      {
+        "text": "z-ai/glm-4.6v · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-4.6v\"]"
+      },
+      {
+        "text": "z-ai/glm-4.7 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-4.7\"]"
+      },
+      {
+        "text": "z-ai/glm-4.7-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-4.7-flash\"]"
+      },
+      {
+        "text": "z-ai/glm-5 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5\"]"
+      },
+      {
+        "text": "z-ai/glm-5.1 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.1\"]"
+      },
+      {
+        "text": "z-ai/glm-5.1:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.1:tee\"]"
+      },
+      {
+        "text": "z-ai/glm-5.2 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.2\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3-flash · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3-flash\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3-flash:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3-flash:batch\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3-flash:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3-flash:tee\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3-flashx · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3-flashx\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3-flashx-legal · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3-flashx-legal\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3-prime · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3-prime\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3:batch · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3:batch\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3:free\"]"
+      },
+      {
+        "text": "z-ai/glm-5.3:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.3:tee\"]"
+      },
+      {
+        "text": "z-ai/glm-5.4 · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5.4\"]"
+      },
+      {
+        "text": "z-ai/glm-5v-turbo · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"z-ai/glm-5v-turbo\"]"
+      },
+      {
+        "text": "~anthropic/claude-fable-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~anthropic/claude-fable-latest\"]"
+      },
+      {
+        "text": "~anthropic/claude-haiku-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~anthropic/claude-haiku-latest\"]"
+      },
+      {
+        "text": "~anthropic/claude-opus-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~anthropic/claude-opus-latest\"]"
+      },
+      {
+        "text": "~anthropic/claude-sonnet-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~anthropic/claude-sonnet-latest\"]"
+      },
+      {
+        "text": "~deepseek/deepseek-flash-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~deepseek/deepseek-flash-latest\"]"
+      },
+      {
+        "text": "~deepseek/deepseek-flash-latest:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~deepseek/deepseek-flash-latest:tee\"]"
+      },
+      {
+        "text": "~deepseek/deepseek-pro-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~deepseek/deepseek-pro-latest\"]"
+      },
+      {
+        "text": "~deepseek/deepseek-v4-flash-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~deepseek/deepseek-v4-flash-latest\"]"
+      },
+      {
+        "text": "~google/gemini-carbon-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~google/gemini-carbon-latest\"]"
+      },
+      {
+        "text": "~google/gemini-flash-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~google/gemini-flash-latest\"]"
+      },
+      {
+        "text": "~google/gemini-helium-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~google/gemini-helium-latest\"]"
+      },
+      {
+        "text": "~google/gemini-neon-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~google/gemini-neon-latest\"]"
+      },
+      {
+        "text": "~google/gemini-pro-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~google/gemini-pro-latest\"]"
+      },
+      {
+        "text": "~moonshotai/kimi-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~moonshotai/kimi-latest\"]"
+      },
+      {
+        "text": "~moonshotai/kimi-latest:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~moonshotai/kimi-latest:tee\"]"
+      },
+      {
+        "text": "~moonshotai/kimi-pro-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~moonshotai/kimi-pro-latest\"]"
+      },
+      {
+        "text": "~moonshotai/kimi-pro-latest:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~moonshotai/kimi-pro-latest:tee\"]"
+      },
+      {
+        "text": "~openai/gpt-astra-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~openai/gpt-astra-latest\"]"
+      },
+      {
+        "text": "~openai/gpt-luna-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~openai/gpt-luna-latest\"]"
+      },
+      {
+        "text": "~openai/gpt-mini-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~openai/gpt-mini-latest\"]"
+      },
+      {
+        "text": "~openai/gpt-sol-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~openai/gpt-sol-latest\"]"
+      },
+      {
+        "text": "~openai/gpt-terra-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~openai/gpt-terra-latest\"]"
+      },
+      {
+        "text": "~recursive/flint-latest:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~recursive/flint-latest:free\"]"
+      },
+      {
+        "text": "~x-ai/grok-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~x-ai/grok-latest\"]"
+      },
+      {
+        "text": "~z-ai/glm-flash-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~z-ai/glm-flash-latest\"]"
+      },
+      {
+        "text": "~z-ai/glm-flash-latest:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~z-ai/glm-flash-latest:tee\"]"
+      },
+      {
+        "text": "~z-ai/glm-latest · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~z-ai/glm-latest\"]"
+      },
+      {
+        "text": "~z-ai/glm-latest:free · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~z-ai/glm-latest:free\"]"
+      },
+      {
+        "text": "~z-ai/glm-latest:tee · Walk OpenRouter",
+        "value": "[\"1af5370f-2441-4786-b510-bf948ad35905\",\"~z-ai/glm-latest:tee\"]"
+      }
+    ],
+    "policyRestrictInitially": false,
+    "policyPicker": {
+      "text": "0 selected\naion-labs/aion-2.0 · Walk OpenRouter\naion-labs/aion-3.0 · Walk OpenRouter\naion-labs/aion-3.0-mini · Walk OpenRouter\naion-labs/aion-3.5 · Walk OpenRouter\naion-labs/aion-3.5-mini · Walk OpenRouter\naion-labs/aion-rp-llama-3.1-8b · Walk OpenRouter\namazon/ergo-1.0 · Walk OpenRouter\namazon/ergo-1.0:batch · Walk OpenRouter\namazon/ergo-1.0:tee · Walk OpenRouter\namazon/nova-2-lite-v1 · Walk OpenRouter\namazon/nova-lite-v1 · Walk OpenRouter\namazon/nova-micro-v1 · Walk OpenRouter\namazon/nova-pro-v1 · Walk OpenRouter\nanthropic/claude-fable-5 · Walk OpenRouter\nanthropic/claude-fable-5.1 · Walk OpenRouter\nanthropic/claude-fable-5.1:batch · Walk OpenRouter\nanthropic/claude-fable-5.2 · Walk OpenRo",
+      "rows": 20,
+      "selectedCount": 0,
+      "page": 1,
+      "pages": 24,
+      "hasNoMatches": false
+    },
+    "policyPickerSearch": {
+      "text": "0 selected\nGPT-4o mini · OpenAI\nopenai/gpt-4o-mini · Walk OpenRouter\nopenai/gpt-4o-mini-2024-07-18 · Walk OpenRouter",
+      "rows": 3,
+      "selectedCount": 0,
+      "page": null,
+      "pages": null,
+      "hasNoMatches": false
+    },
+    "memberOptions": [
+      {
+        "text": "Choose a team member",
+        "value": ""
+      },
+      {
+        "text": "ZITADEL Admin (admin@zitadel.192.168.2.16)",
+        "value": "404294781939417124"
+      },
+      {
+        "text": "Demo Editor (editor@zitadel.localhost)",
+        "value": "404314800965812260"
+      },
+      {
+        "text": "Demo Marketing (marketing@zitadel.localhost)",
+        "value": "404314804304478244"
+      },
+      {
+        "text": "Demo Publisher (publisher@zitadel.localhost)",
+        "value": "404314807844470820"
+      },
+      {
+        "text": "Carol Access (access@zitadel.localhost)",
+        "value": "404314811116027940"
+      },
+      {
+        "text": "Eve Analyst (analyst@zitadel.localhost)",
+        "value": "404314816031752228"
+      },
+      {
+        "text": "Frank Replay (replay@zitadel.localhost)",
+        "value": "404314817977909284"
+      },
+      {
+        "text": "Grace Flags (flags@zitadel.localhost)",
+        "value": "404314820125392932"
+      },
+      {
+        "text": "Henry Trace (trace@zitadel.localhost)",
+        "value": "404314824000929828"
+      },
+      {
+        "text": "ZITADEL Admin (admin@zitadel.localhost)",
+        "value": "404321864576401444"
+      }
+    ],
+    "memberPolicyText": " · Walk OpenRouter\n~deepseek/deepseek-flash-latest · Walk OpenRouter\n~deepseek/deepseek-flash-latest:tee · Walk OpenRouter\n~deepseek/deepseek-pro-latest · Walk OpenRouter\n~deepseek/deepseek-v4-flash-latest · Walk OpenRouter\n~google/gemini-carbon-latest · Walk OpenRouter\n~google/gemini-flash-latest · Walk OpenRouter\n~google/gemini-helium-latest · Walk OpenRouter\n~google/gemini-neon-latest · Walk OpenRouter\n~google/gemini-pro-latest · Walk OpenRouter\n~moonshotai/kimi-latest · Walk OpenRouter\n~moonshotai/kimi-latest:tee · Walk OpenRouter\n~moonshotai/kimi-pro-latest · Walk OpenRouter\n~moonshotai/kimi-pro-latest:tee · Walk OpenRouter\n~openai/gpt-astra-latest · Walk OpenRouter\n~openai/gpt-luna-latest · Walk OpenRouter\n~openai/gpt-mini-latest · Walk OpenRouter\n~openai/gpt-sol-latest · Walk OpenRouter\n~openai/gpt-terra-latest · Walk OpenRouter\n~recursive/flint-latest:free · Walk OpenRouter\n~x-ai/grok-latest · Walk OpenRouter\n~z-ai/glm-flash-latest · Walk OpenRouter\n~z-ai/glm-flash-latest:tee · Walk OpenRouter\n~z-ai/glm-latest · Walk OpenRouter\n~z-ai/glm-latest:free · Walk OpenRouter\n~z-ai/glm-latest:tee · Walk OpenRouter\nMember default API key\nNo member default key\nWalk OpenRouter key · Walk OpenRouter · Organization-funded (BYOK) · ••••649e\nRestrict this member to selected models\nSave member policy\nEffective policy\n\nWhat applies right now, after platform caps, overrides, organization and member policy are combined.\n\nFlags: Platform fallback allowed — No\n\nFunding override: None\n\nPlatform funding forced: No\n\nPlatform override: None\n\nPlatform-funded path\nUnavailable\nLLM_NO_ELIGIBLE_CREDENTIAL\n\nNo active platform credential is available\n\nDefault model: No default model\n\nDefault key: Routed by the platform\n\nAllowed models: None\n\nLimits: Monthly 500000 · per run 50000 · rate 60/min · concurrency 4\n\nAlert threshold: 80% of the monthly cap\n\nOrganization BYOK path\nAvailable\n\nDefault model: No default model\n\nDefault key: a4d47b23-fb2c-42b4-8a6e-162fd6e83380\n\nAllowed models: openai/gpt-4.1-mini · Walk OpenRouter, openai/gpt-4o-mini · Walk OpenRouter\n\nLimits: Monthly Unlimited · per run Unlimited · rate Unlimited/min · concurrency Unlimited\n\nAlert threshold: 80% of the monthly cap",
+    "memberControls": {
+      "hasDefaultModel": true,
+      "hasDefaultCredential": true,
+      "hasPicker": false,
+      "restrictLabels": [
+        {
+          "text": "Restrict this key to selected models",
+          "checked": false
+        },
+        {
+          "text": "Restrict this member to selected models",
+          "checked": false
+        }
+      ]
+    },
+    "memberPicker": {
+      "text": "0 selected\naion-labs/aion-2.0 · Walk OpenRouter\naion-labs/aion-3.0 · Walk OpenRouter\naion-labs/aion-3.0-mini · Walk OpenRouter\naion-labs/aion-3.5 · Walk OpenRouter\naion-labs/aion-3.5-mini · Walk OpenRouter\naion-labs/aion-rp-llama-3.1-8b · Walk OpenRouter\namazon/ergo-1.0 · Walk OpenRouter\namazon/ergo-1.0:batch · Walk OpenRouter\namazon/ergo-1.0:tee · Walk OpenRouter\namazon/nova-2-lite-v1 · Walk OpenRouter\namazon/nova-lite-v1 · Walk OpenRouter\namazon/nova-micro-v1 · Walk OpenRouter\namazon/nova-pro-v1 · Walk OpenRouter\nanthropic/claude-fable-5 · Walk OpenRouter\nanthropic/claude-fable-5.1 · Walk OpenRouter\nanthropic/claude-fable-5.1:batch · Walk OpenRouter\nanthropic/claude-fable-5.2 · Walk OpenRo",
+      "rows": 20,
+      "selectedCount": 0,
+      "page": 1,
+      "pages": 24,
+      "hasNoMatches": false
+    },
+    "effectiveText": "Effective policy\n\nWhat applies right now, after platform caps, overrides, organization and member policy are combined.\n\nFlags: Platform fallback allowed — No\n\nFunding override: None\n\nPlatform funding forced: No\n\nPlatform override: None\n\nPlatform-funded path\nUnavailable\nLLM_NO_ELIGIBLE_CREDENTIAL\n\nNo active platform credential is available\n\nDefault model: No default model\n\nDefault key: Routed by the platform\n\nAllowed models: None\n\nLimits: Monthly 500000 · per run 50000 · rate 60/min · concurrency 4\n\nAlert threshold: 80% of the monthly cap\n\nOrganization BYOK path\nAvailable\n\nDefault model: No default model\n\nDefault key: a4d47b23-fb2c-42b4-8a6e-162fd6e83380\n\nAllowed models: openai/gpt-4.1-mini · Walk OpenRouter, openai/gpt-4o-mini · Walk OpenRouter\n\nLimits: Monthly Unlimited · per run Unlimited · rate Unlimited/min · concurrency Unlimited\n\nAlert threshold: 80% of the monthly cap",
+    "missingOrRaw": {
+      "hasMissing": false,
+      "hasRawBraces": false,
+      "hasBlankPanel": false
+    },
+    "unavailableCount": 0,
+    "consoleErrors": []
+  },
+  "finishedAt": "2026-12-26T02:19:33.295Z"
+}

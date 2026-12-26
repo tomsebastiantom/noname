@@ -4,8 +4,12 @@
 **Merged revision:** `2cd7df31` (`main`, tag `l95-merged`; includes L94 merge `8893a234` / tag
 `l94-merged`, L94 label-table fix `347a144b`, and strict agent-actor pass `0fcf8e1c`)
 **Owner:** the user (combined live pass after merge)
-**Status:** owed — no combined live walk has been run on the merged stack yet. Walk B below was expanded
-at L94 closure with the exact L94 acceptance scenarios.
+**Status:** **RUN 2026-12-25 — not fully green.** Walk A core acceptance passed; Walk B B1–B12
+passed except **B5.5** (invalid key accepted as "Connection test passed", P2 `D-043`) and **B7.2**
+(Refresh models edge 503 `origin_timeout` while the server completes the import, P2 `D-044`); Walk C
+API/UI actor checks passed except the tenant kill-switch card omits the actor (P3 `D-045`). P3
+`D-046`/`D-047` also recorded. Result summary and evidence index:
+[`WALK-COMBINED-AFTER-L95.md`](./WALK-COMBINED-AFTER-L95.md).
 
 This checklist combines the live walks that are still owed after the L95 merge:
 

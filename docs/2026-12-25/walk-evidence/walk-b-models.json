@@ -1,0 +1,974 @@
+{
+  "base": "http://yogastore.localhost:5173",
+  "startedAt": "2026-12-26T02:10:27.010Z",
+  "b5": {
+    "before": {
+      "provider": {
+        "id": "1af5370f-2441-4786-b510-bf948ad35905",
+        "scope": "org",
+        "orgId": "404294781938761764",
+        "name": "Walk OpenRouter",
+        "kind": "openai_compatible",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "status": "active",
+        "capabilities": {},
+        "createdBy": "404321864576401444",
+        "createdAt": "2026-12-26T02:06:26.417Z",
+        "updatedAt": "2026-12-26T02:06:26.417Z"
+      },
+      "credentials": [],
+      "models": [
+        {
+          "id": "354be959-8eab-4e80-9999-6d9b2394447d",
+          "providerId": "b476a3ed-d1be-4db7-9435-c21df7d24478",
+          "modelId": "claude-sonnet-4-20250514",
+          "displayName": "Claude Sonnet 4",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        },
+        {
+          "id": "44e4fe0f-294d-4f35-b589-8170b331b519",
+          "providerId": "e4bfb368-533f-4aa8-a82f-97623b0c65b4",
+          "modelId": "gpt-4o-mini",
+          "displayName": "GPT-4o mini",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        }
+      ],
+      "providerModelCount": 0,
+      "totalModels": 2
+    },
+    "previewStatus": 200,
+    "previewBody": "{\"data\":{\"ok\":true,\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"providerKind\":\"openai_compatible\",\"baseUrl\":\"https://openrouter.ai/api/v1\",\"latencyMs\":604,\"models\":[{\"modelId\":\"moonshotai/kimi-k3.2-flash\",\"displayName\":null},{\"modelId\":\"tencent/hy4.1-flash\",\"displayName\":null},{\"modelId\":\"anthropic/claude-opus-5.6\",\"displayName\":null},{\"modelId\":\"anthropic/claude-opus-5.6:batch\",\"displayName\":null},{\"modelId\":\"anthropic/claude-sonnet-5.6\",\"displayName\":null},{\"modelId\":\"anthropic/claude-sonnet-5.6:batch\",\"displayName\":null},{\"modelId\":\"subquadratic/subq-savant-1.5\",\"displayName\":null},{\"modelId\":\"prime-intellect/intellect-4\",\"displayName\":null},{\"modelId\":\"prime-intellect/intellect-4:free\",\"displayName\":null},{\"modelId\":\"meta/muse-glimmer-1.5\",\"displayName\":null},{\"modelId\":\"~google/gemini-helium-latest\",\"displayName\":null},{\"modelId\":\"google/gemini-helium\",\"displayName\":null},{\"modelId\":\"google/gemini-helium:batch\",\"displayName\":null},{\"modelId\":\"mistralai/mistral-5-flash\",\"di",
+    "previewModelCount": 460,
+    "previewLatencyMs": 604,
+    "previewSample": [
+      {
+        "modelId": "moonshotai/kimi-k3.2-flash",
+        "displayName": null
+      },
+      {
+        "modelId": "tencent/hy4.1-flash",
+        "displayName": null
+      },
+      {
+        "modelId": "anthropic/claude-opus-5.6",
+        "displayName": null
+      }
+    ],
+    "previewUi": {
+      "testText": "Connection test passed — 460 models in 604 ms.Tick \"Restrict this key to selected models\" to choose from the provider's list; selected models not already available in the catalogue are added when you save.",
+      "pickerVisible": false,
+      "restrictChecked": false,
+      "credentialsPanelText": "API keys\n\nBring your own keys (BYOK) per provider. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.\n\nNo API keys yet. Add one below to bring your own key.\n\nAdd API key (BYOK)\n\nProvider\nChoose a provider\nAnthropic · Platform\nOpenAI · Platform\nWalk OpenRouter · Organization\nLabel\nAPI key\n\nStored in Vault; only the last four characters are ever shown.\n\nFetch models\n\nConnection test passed — 460 models in 604 ms.\n\nTick \"Restrict this key to selected models\" to choose from the provider's list; selected models not already available in the catalogue are added when you save.\n\nDefault model\nNo default model\nmoonshotai/kimi-k3.2-flash · Walk OpenRouter\ntencent/hy4.1-flash · Walk OpenRouter\nanthropic/claude-opus-5.6 · Walk OpenRouter\nanthropic/claude-opus-5.6:batch · Walk OpenRouter\nanthropic/claude-sonnet-5.6 · Walk OpenRouter\nanthropic/claude-sonnet-5.6:batch · Walk OpenRouter\nsubquadratic/subq-savant-1.5 · Walk OpenRouter\nprime-intellect/intellect-4 · Walk OpenRouter\nprime-intellect/intellect-4:free · Walk OpenRouter\nmeta/muse-glimmer-1.5 · Walk OpenRouter\n~google/gemini-helium-latest · Walk OpenRouter\ngoogle/gemini-helium · Walk OpenRouter\ngoogle/gemini-helium:batch · Walk OpenRouter\nmistralai/mistral-5-flash · Walk OpenRouter\nmistralai/mistral-5-nano · Walk OpenRouter\nnex-agi/nex-ic · Walk OpenRouter\ngoogle/lyria-4 · Walk OpenRouter\njuice/juice-1 · Walk OpenRouter\nscaledown/toolcall-fast · Walk OpenRouter\ndeepseek/deepseek-v4.1-flash-1214 · W"
+    },
+    "afterPreview": {
+      "provider": {
+        "id": "1af5370f-2441-4786-b510-bf948ad35905",
+        "scope": "org",
+        "orgId": "404294781938761764",
+        "name": "Walk OpenRouter",
+        "kind": "openai_compatible",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "status": "active",
+        "capabilities": {},
+        "createdBy": "404321864576401444",
+        "createdAt": "2026-12-26T02:06:26.417Z",
+        "updatedAt": "2026-12-26T02:06:26.417Z"
+      },
+      "credentials": [],
+      "models": [
+        {
+          "id": "354be959-8eab-4e80-9999-6d9b2394447d",
+          "providerId": "b476a3ed-d1be-4db7-9435-c21df7d24478",
+          "modelId": "claude-sonnet-4-20250514",
+          "displayName": "Claude Sonnet 4",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        },
+        {
+          "id": "44e4fe0f-294d-4f35-b589-8170b331b519",
+          "providerId": "e4bfb368-533f-4aa8-a82f-97623b0c65b4",
+          "modelId": "gpt-4o-mini",
+          "displayName": "GPT-4o mini",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        }
+      ],
+      "providerModelCount": 0,
+      "totalModels": 2
+    },
+    "networkDuringPreview": [
+      {
+        "method": "POST",
+        "url": "/api/integrations/yogastore/llm/providers/1af5370f-2441-4786-b510-bf948ad35905/models:preview",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/providers",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/credentials",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/models",
+        "status": 200
+      }
+    ],
+    "pickerInitial": {
+      "text": "0 selected\nmoonshotai/kimi-k3.2-flash · Walk OpenRouter\ntencent/hy4.1-flash · Walk OpenRouter\nanthropic/claude-opus-5.6 · Walk OpenRouter\nanthropic/claude-opus-5.6:batch · Walk OpenRouter\nanthropic/claude-sonnet-5.6 · Walk OpenRouter\nanthropic/claude-sonnet-5.6:batch · Walk OpenRouter\nsubquadratic/subq-savant-1.5 · Walk OpenRouter\nprime-intellect/intellect-4 · Walk OpenRouter\nprime-intellect/intellect-4:free · Walk OpenRouter\nmeta/muse-glimmer-1.5 · Walk OpenRouter\n~google/gemini-helium-latest · Walk OpenRouter\ngoogle/gemini-helium · Walk OpenRouter\ngoogle/gemini-helium:batch · Walk OpenRouter\nmistralai/mistral-5-flash · Walk OpenRouter\nmistralai/mistral-5-nano · Walk OpenRouter\nnex-agi/nex-ic · Walk OpenRouter\ngoogle/lyria-4 · Walk OpenRouter\njuice/juice-1 · Walk OpenRouter\nscaledown/toolcall-fast · Walk OpenRouter\ndeepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter\nFirst\nPrevious\nPage 1 of 23\nNext\nLast",
+      "rows": 20,
+      "checked": 0,
+      "selectedCount": 0,
+      "page": 1,
+      "pages": 23,
+      "hasNoMatches": false,
+      "rowsText": [
+        "moonshotai/kimi-k3.2-flash · Walk OpenRouter",
+        "tencent/hy4.1-flash · Walk OpenRouter",
+        "anthropic/claude-opus-5.6 · Walk OpenRouter",
+        "anthropic/claude-opus-5.6:batch · Walk OpenRouter",
+        "anthropic/claude-sonnet-5.6 · Walk OpenRouter",
+        "anthropic/claude-sonnet-5.6:batch · Walk OpenRouter",
+        "subquadratic/subq-savant-1.5 · Walk OpenRouter",
+        "prime-intellect/intellect-4 · Walk OpenRouter",
+        "prime-intellect/intellect-4:free · Walk OpenRouter",
+        "meta/muse-glimmer-1.5 · Walk OpenRouter",
+        "~google/gemini-helium-latest · Walk OpenRouter",
+        "google/gemini-helium · Walk OpenRouter",
+        "google/gemini-helium:batch · Walk OpenRouter",
+        "mistralai/mistral-5-flash · Walk OpenRouter",
+        "mistralai/mistral-5-nano · Walk OpenRouter",
+        "nex-agi/nex-ic · Walk OpenRouter",
+        "google/lyria-4 · Walk OpenRouter",
+        "juice/juice-1 · Walk OpenRouter",
+        "scaledown/toolcall-fast · Walk OpenRouter",
+        "deepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter"
+      ]
+    },
+    "selectFirst": {
+      "searchText": "openai/gpt-4o-mini",
+      "rowText": "openai/gpt-4o-mini · Walk OpenRouter",
+      "checked": true,
+      "picker": {
+        "text": "1 selected\nopenai/gpt-4o-mini · Walk OpenRouter\nopenai/gpt-4o-mini-2024-07-18 · Walk OpenRouter",
+        "rows": 2,
+        "checked": 1,
+        "selectedCount": 1,
+        "page": null,
+        "pages": null,
+        "hasNoMatches": false,
+        "rowsText": [
+          "openai/gpt-4o-mini · Walk OpenRouter",
+          "openai/gpt-4o-mini-2024-07-18 · Walk OpenRouter"
+        ]
+      }
+    },
+    "selectSecond": {
+      "searchText": "openai/gpt-4.1-mini",
+      "rowText": "openai/gpt-4.1-mini · Walk OpenRouter",
+      "checked": true,
+      "picker": {
+        "text": "2 selected\nopenai/gpt-4.1-mini · Walk OpenRouter",
+        "rows": 1,
+        "checked": 1,
+        "selectedCount": 2,
+        "page": null,
+        "pages": null,
+        "hasNoMatches": false,
+        "rowsText": [
+          "openai/gpt-4.1-mini · Walk OpenRouter"
+        ]
+      }
+    },
+    "pickerAfterTwo": {
+      "text": "2 selected\nopenai/gpt-4.1-mini · Walk OpenRouter",
+      "rows": 1,
+      "checked": 1,
+      "selectedCount": 2,
+      "page": null,
+      "pages": null,
+      "hasNoMatches": false,
+      "rowsText": [
+        "openai/gpt-4.1-mini · Walk OpenRouter"
+      ]
+    },
+    "pickerCleared": {
+      "text": "2 selected\nmoonshotai/kimi-k3.2-flash · Walk OpenRouter\ntencent/hy4.1-flash · Walk OpenRouter\nanthropic/claude-opus-5.6 · Walk OpenRouter\nanthropic/claude-opus-5.6:batch · Walk OpenRouter\nanthropic/claude-sonnet-5.6 · Walk OpenRouter\nanthropic/claude-sonnet-5.6:batch · Walk OpenRouter\nsubquadratic/subq-savant-1.5 · Walk OpenRouter\nprime-intellect/intellect-4 · Walk OpenRouter\nprime-intellect/intellect-4:free · Walk OpenRouter\nmeta/muse-glimmer-1.5 · Walk OpenRouter\n~google/gemini-helium-latest · Walk OpenRouter\ngoogle/gemini-helium · Walk OpenRouter\ngoogle/gemini-helium:batch · Walk OpenRouter\nmistralai/mistral-5-flash · Walk OpenRouter\nmistralai/mistral-5-nano · Walk OpenRouter\nnex-agi/nex-ic · Walk OpenRouter\ngoogle/lyria-4 · Walk OpenRouter\njuice/juice-1 · Walk OpenRouter\nscaledown/toolcall-fast · Walk OpenRouter\ndeepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter\nFirst\nPrevious\nPage 1 of 23\nNext\nLast",
+      "rows": 20,
+      "checked": 0,
+      "selectedCount": 2,
+      "page": 1,
+      "pages": 23,
+      "hasNoMatches": false,
+      "rowsText": [
+        "moonshotai/kimi-k3.2-flash · Walk OpenRouter",
+        "tencent/hy4.1-flash · Walk OpenRouter",
+        "anthropic/claude-opus-5.6 · Walk OpenRouter",
+        "anthropic/claude-opus-5.6:batch · Walk OpenRouter",
+        "anthropic/claude-sonnet-5.6 · Walk OpenRouter",
+        "anthropic/claude-sonnet-5.6:batch · Walk OpenRouter",
+        "subquadratic/subq-savant-1.5 · Walk OpenRouter",
+        "prime-intellect/intellect-4 · Walk OpenRouter",
+        "prime-intellect/intellect-4:free · Walk OpenRouter",
+        "meta/muse-glimmer-1.5 · Walk OpenRouter",
+        "~google/gemini-helium-latest · Walk OpenRouter",
+        "google/gemini-helium · Walk OpenRouter",
+        "google/gemini-helium:batch · Walk OpenRouter",
+        "mistralai/mistral-5-flash · Walk OpenRouter",
+        "mistralai/mistral-5-nano · Walk OpenRouter",
+        "nex-agi/nex-ic · Walk OpenRouter",
+        "google/lyria-4 · Walk OpenRouter",
+        "juice/juice-1 · Walk OpenRouter",
+        "scaledown/toolcall-fast · Walk OpenRouter",
+        "deepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter"
+      ]
+    },
+    "pickerNextPage": {
+      "text": "2 selected\ndeepseek/deepseek-v4.1-flash-1214:batch · Walk OpenRouter\ndeepseek/deepseek-v4.1-flash-1214:tee · Walk OpenRouter\nopenai/gpt-6.3-astra · Walk OpenRouter\nopenai/gpt-6.3-astra:batch · Walk OpenRouter\ngoogle/gemini-nano-banana-3 · Walk OpenRouter\ngoogle/gemini-nano-banana-3:batch · Walk OpenRouter\nmeta/muse-ember-1.1 · Walk OpenRouter\nqwen/qwen4-35b-a3b · Walk OpenRouter\nqwen/qwen4-35b-a3b:batch · Walk OpenRouter\nqwen/qwen4-35b-a3b:tee · Walk OpenRouter\nminimax/minimax-m4 · Walk OpenRouter\n~recursive/flint-latest:free · Walk OpenRouter\nrecursive/flint-v1.1:free · Walk OpenRouter\nz-ai/glm-5.4 · Walk OpenRouter\namazon/ergo-1.0 · Walk OpenRouter\namazon/ergo-1.0:batch · Walk OpenRouter\namazon/ergo-1.0:tee · Walk OpenRouter\nscaledown/toolcall:free · Walk OpenRouter\n~google/gemini-carbon-latest · Walk OpenRouter\n~google/gemini-neon-latest · Walk OpenRouter\nFirst\nPrevious\nPage 2 of 23\nNext\nLast",
+      "rows": 20,
+      "checked": 0,
+      "selectedCount": 2,
+      "page": 2,
+      "pages": 23,
+      "hasNoMatches": false,
+      "rowsText": [
+        "deepseek/deepseek-v4.1-flash-1214:batch · Walk OpenRouter",
+        "deepseek/deepseek-v4.1-flash-1214:tee · Walk OpenRouter",
+        "openai/gpt-6.3-astra · Walk OpenRouter",
+        "openai/gpt-6.3-astra:batch · Walk OpenRouter",
+        "google/gemini-nano-banana-3 · Walk OpenRouter",
+        "google/gemini-nano-banana-3:batch · Walk OpenRouter",
+        "meta/muse-ember-1.1 · Walk OpenRouter",
+        "qwen/qwen4-35b-a3b · Walk OpenRouter",
+        "qwen/qwen4-35b-a3b:batch · Walk OpenRouter",
+        "qwen/qwen4-35b-a3b:tee · Walk OpenRouter",
+        "minimax/minimax-m4 · Walk OpenRouter",
+        "~recursive/flint-latest:free · Walk OpenRouter",
+        "recursive/flint-v1.1:free · Walk OpenRouter",
+        "z-ai/glm-5.4 · Walk OpenRouter",
+        "amazon/ergo-1.0 · Walk OpenRouter",
+        "amazon/ergo-1.0:batch · Walk OpenRouter",
+        "amazon/ergo-1.0:tee · Walk OpenRouter",
+        "scaledown/toolcall:free · Walk OpenRouter",
+        "~google/gemini-carbon-latest · Walk OpenRouter",
+        "~google/gemini-neon-latest · Walk OpenRouter"
+      ]
+    },
+    "pickerNoMatch": {
+      "text": "2 selected\n\nNo models match this search.",
+      "rows": 0,
+      "checked": 0,
+      "selectedCount": 2,
+      "page": null,
+      "pages": null,
+      "hasNoMatches": true,
+      "rowsText": []
+    },
+    "pickerBeforeInvalid": {
+      "text": "2 selected\nmoonshotai/kimi-k3.2-flash · Walk OpenRouter\ntencent/hy4.1-flash · Walk OpenRouter\nanthropic/claude-opus-5.6 · Walk OpenRouter\nanthropic/claude-opus-5.6:batch · Walk OpenRouter\nanthropic/claude-sonnet-5.6 · Walk OpenRouter\nanthropic/claude-sonnet-5.6:batch · Walk OpenRouter\nsubquadratic/subq-savant-1.5 · Walk OpenRouter\nprime-intellect/intellect-4 · Walk OpenRouter\nprime-intellect/intellect-4:free · Walk OpenRouter\nmeta/muse-glimmer-1.5 · Walk OpenRouter\n~google/gemini-helium-latest · Walk OpenRouter\ngoogle/gemini-helium · Walk OpenRouter\ngoogle/gemini-helium:batch · Walk OpenRouter\nmistralai/mistral-5-flash · Walk OpenRouter\nmistralai/mistral-5-nano · Walk OpenRouter\nnex-agi/nex-ic · Walk OpenRouter\ngoogle/lyria-4 · Walk OpenRouter\njuice/juice-1 · Walk OpenRouter\nscaledown/toolcall-fast · Walk OpenRouter\ndeepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter\nFirst\nPrevious\nPage 1 of 23\nNext\nLast",
+      "rows": 20,
+      "checked": 0,
+      "selectedCount": 2,
+      "page": 1,
+      "pages": 23,
+      "hasNoMatches": false,
+      "rowsText": [
+        "moonshotai/kimi-k3.2-flash · Walk OpenRouter",
+        "tencent/hy4.1-flash · Walk OpenRouter",
+        "anthropic/claude-opus-5.6 · Walk OpenRouter",
+        "anthropic/claude-opus-5.6:batch · Walk OpenRouter",
+        "anthropic/claude-sonnet-5.6 · Walk OpenRouter",
+        "anthropic/claude-sonnet-5.6:batch · Walk OpenRouter",
+        "subquadratic/subq-savant-1.5 · Walk OpenRouter",
+        "prime-intellect/intellect-4 · Walk OpenRouter",
+        "prime-intellect/intellect-4:free · Walk OpenRouter",
+        "meta/muse-glimmer-1.5 · Walk OpenRouter",
+        "~google/gemini-helium-latest · Walk OpenRouter",
+        "google/gemini-helium · Walk OpenRouter",
+        "google/gemini-helium:batch · Walk OpenRouter",
+        "mistralai/mistral-5-flash · Walk OpenRouter",
+        "mistralai/mistral-5-nano · Walk OpenRouter",
+        "nex-agi/nex-ic · Walk OpenRouter",
+        "google/lyria-4 · Walk OpenRouter",
+        "juice/juice-1 · Walk OpenRouter",
+        "scaledown/toolcall-fast · Walk OpenRouter",
+        "deepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter"
+      ]
+    },
+    "afterKeyEdit": {
+      "pickerCount": 1,
+      "picker": [
+        "0 selected\n\nNo models in the catalogue yet. Add a manual model or refresh from an API key."
+      ],
+      "testText": null
+    },
+    "invalidPreviewStatus": 200,
+    "invalidPreviewBody": "{\"data\":{\"ok\":true,\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"providerKind\":\"openai_compatible\",\"baseUrl\":\"https://openrouter.ai/api/v1\",\"latencyMs\":2246,\"models\":[{\"modelId\":\"moonshotai/kimi-k3.2-flash\",\"displayName\":null},{\"modelId\":\"tencent/hy4.1-flash\",\"displayName\":null},{\"modelId\":\"openai/gpt-6.2-cyber\",\"displayName\":null},{\"modelId\":\"anthropic/claude-opus-5.6\",\"displayName\":null},{\"modelId\":\"anthropic/claude-opus-5.6:batch\",\"displayName\":null},{\"modelId\":\"anthropic/claude-sonnet-5.6\",\"displayName\":null},{\"modelId\":\"anthropic/claude-sonnet-5.6:batch\",\"displayName\":null},{\"modelId\":\"subquadratic/subq-savant-1.5\",\"displayName\":null},{\"modelId\":\"prime-intellect/intellect-4\",\"displayName\":null},{\"modelId\":\"prime-intellect/intellect-4:free\",\"displayName\":null},{\"modelId\":\"meta/muse-glimmer-1.5\",\"displayName\":null},{\"modelId\":\"~google/gemini-helium-latest\",\"displayName\":null},{\"modelId\":\"google/gemini-helium\",\"displayName\":null},{\"modelId\":\"google/gemini-helium:batch\",\"displa",
+    "invalidUiText": "API keys\n\nBring your own keys (BYOK) per provider. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.\n\nNo API keys yet. Add one below to bring your own key.\n\nAdd API key (BYOK)\n\nProvider\nChoose a provider\nAnthropic · Platform\nOpenAI · Platform\nWalk OpenRouter · Organization\nLabel\nAPI key\n\nStored in Vault; only the last four characters are ever shown.\n\nFetch models\n\nConnection test passed — 490 models in 2246 ms.\n\nTick \"Restrict this key to selected models\" to choose from the provider's list; selected models not already available in the catalogue are added when you save.\n\nDefault model\nNo default model\nmoonshotai/kimi-k3.2-flash · Walk OpenRouter\ntencent/hy4.1-flash · Walk OpenRouter\nopenai/gpt-6.2-cyber · Walk OpenRouter\nanthropic/claude-opus-5.6 · Walk OpenRouter\nanthropic/claude-opus-5.6:batch · Walk OpenRouter\nanthropic/claude-sonnet-5.6 · Walk OpenRouter\nanthropic/claude-sonnet-5.6:batch · Walk OpenRouter\nsubquadratic/subq-savant-1.5 · Walk OpenRouter\nprime-intellect/intellect-4 · Walk OpenRouter\nprime-intellect/intellect-4:free · Walk OpenRouter\nmeta/muse-glimmer-1.5 · Walk OpenRouter\n~google/gemini-helium-latest · Walk OpenRouter\ngoogle/gemini-helium · Walk OpenRouter\ngoogle/gemini-helium:batch · Walk OpenRouter\nmistralai/mistral-5-flash · Walk OpenRouter\nmistralai/mistral-5-nano · Walk OpenRouter\nnex-agi/nex-ic · Walk OpenRouter\ngoogle/lyria-4 · Walk OpenRouter\njuice/juice-1 · Walk OpenRouter\nscaledown/toolcall-fast · Walk OpenRouter\ndeepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter\ndeepseek/deepseek-v4.1-flash-1214:batch · Walk OpenRouter\ndeepseek/deepseek-v4.1-flash-1214:tee · Walk OpenRouter\nopenai/gpt-6.3-astra · Walk OpenRouter\nopenai/gpt-6.3-astra:batch · Walk OpenRouter\ngoogle/gemini-nano-banana-3 · Walk OpenRouter\ngoogle/gemini-nano-banana-3:batch · Walk OpenRouter\nmeta/muse-ember-1.1 · Walk OpenRouter\nqwen/qwen4-35b-a3b · Walk OpenRouter\nqwen/qwen4-35b-a3b:batch · Walk OpenRouter\nqwen/qwen4-35b-a3b:tee · Walk O",
+    "afterInvalid": {
+      "provider": {
+        "id": "1af5370f-2441-4786-b510-bf948ad35905",
+        "scope": "org",
+        "orgId": "404294781938761764",
+        "name": "Walk OpenRouter",
+        "kind": "openai_compatible",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "status": "active",
+        "capabilities": {},
+        "createdBy": "404321864576401444",
+        "createdAt": "2026-12-26T02:06:26.417Z",
+        "updatedAt": "2026-12-26T02:06:26.417Z"
+      },
+      "credentials": [],
+      "models": [
+        {
+          "id": "354be959-8eab-4e80-9999-6d9b2394447d",
+          "providerId": "b476a3ed-d1be-4db7-9435-c21df7d24478",
+          "modelId": "claude-sonnet-4-20250514",
+          "displayName": "Claude Sonnet 4",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        },
+        {
+          "id": "44e4fe0f-294d-4f35-b589-8170b331b519",
+          "providerId": "e4bfb368-533f-4aa8-a82f-97623b0c65b4",
+          "modelId": "gpt-4o-mini",
+          "displayName": "GPT-4o mini",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        }
+      ],
+      "providerModelCount": 0,
+      "totalModels": 2
+    },
+    "secondPreviewStatus": 200,
+    "secondPreviewModelCount": 460,
+    "secondPreviewLatencyMs": 292,
+    "finalSelect1": {
+      "searchText": "openai/gpt-4o-mini",
+      "rowText": "openai/gpt-4o-mini · Walk OpenRouter",
+      "checked": true,
+      "picker": {
+        "text": "1 selected\nopenai/gpt-4o-mini · Walk OpenRouter\nopenai/gpt-4o-mini-2024-07-18 · Walk OpenRouter",
+        "rows": 2,
+        "checked": 1,
+        "selectedCount": 1,
+        "page": null,
+        "pages": null,
+        "hasNoMatches": false,
+        "rowsText": [
+          "openai/gpt-4o-mini · Walk OpenRouter",
+          "openai/gpt-4o-mini-2024-07-18 · Walk OpenRouter"
+        ]
+      }
+    },
+    "finalSelect2": {
+      "searchText": "openai/gpt-4.1-mini",
+      "rowText": "openai/gpt-4.1-mini · Walk OpenRouter",
+      "checked": true,
+      "picker": {
+        "text": "2 selected\nopenai/gpt-4.1-mini · Walk OpenRouter",
+        "rows": 1,
+        "checked": 1,
+        "selectedCount": 2,
+        "page": null,
+        "pages": null,
+        "hasNoMatches": false,
+        "rowsText": [
+          "openai/gpt-4.1-mini · Walk OpenRouter"
+        ]
+      }
+    },
+    "pickerFinal": {
+      "text": "2 selected\nmoonshotai/kimi-k3.2-flash · Walk OpenRouter\ntencent/hy4.1-flash · Walk OpenRouter\nanthropic/claude-opus-5.6 · Walk OpenRouter\nanthropic/claude-opus-5.6:batch · Walk OpenRouter\nanthropic/claude-sonnet-5.6 · Walk OpenRouter\nanthropic/claude-sonnet-5.6:batch · Walk OpenRouter\nsubquadratic/subq-savant-1.5 · Walk OpenRouter\nprime-intellect/intellect-4 · Walk OpenRouter\nprime-intellect/intellect-4:free · Walk OpenRouter\nmeta/muse-glimmer-1.5 · Walk OpenRouter\n~google/gemini-helium-latest · Walk OpenRouter\ngoogle/gemini-helium · Walk OpenRouter\ngoogle/gemini-helium:batch · Walk OpenRouter\nmistralai/mistral-5-flash · Walk OpenRouter\nmistralai/mistral-5-nano · Walk OpenRouter\nnex-agi/nex-ic · Walk OpenRouter\ngoogle/lyria-4 · Walk OpenRouter\njuice/juice-1 · Walk OpenRouter\nscaledown/toolcall-fast · Walk OpenRouter\ndeepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter\nFirst\nPrevious\nPage 1 of 23\nNext\nLast",
+      "rows": 20,
+      "checked": 0,
+      "selectedCount": 2,
+      "page": 1,
+      "pages": 23,
+      "hasNoMatches": false,
+      "rowsText": [
+        "moonshotai/kimi-k3.2-flash · Walk OpenRouter",
+        "tencent/hy4.1-flash · Walk OpenRouter",
+        "anthropic/claude-opus-5.6 · Walk OpenRouter",
+        "anthropic/claude-opus-5.6:batch · Walk OpenRouter",
+        "anthropic/claude-sonnet-5.6 · Walk OpenRouter",
+        "anthropic/claude-sonnet-5.6:batch · Walk OpenRouter",
+        "subquadratic/subq-savant-1.5 · Walk OpenRouter",
+        "prime-intellect/intellect-4 · Walk OpenRouter",
+        "prime-intellect/intellect-4:free · Walk OpenRouter",
+        "meta/muse-glimmer-1.5 · Walk OpenRouter",
+        "~google/gemini-helium-latest · Walk OpenRouter",
+        "google/gemini-helium · Walk OpenRouter",
+        "google/gemini-helium:batch · Walk OpenRouter",
+        "mistralai/mistral-5-flash · Walk OpenRouter",
+        "mistralai/mistral-5-nano · Walk OpenRouter",
+        "nex-agi/nex-ic · Walk OpenRouter",
+        "google/lyria-4 · Walk OpenRouter",
+        "juice/juice-1 · Walk OpenRouter",
+        "scaledown/toolcall-fast · Walk OpenRouter",
+        "deepseek/deepseek-v4.1-flash-1214 · Walk OpenRouter"
+      ]
+    }
+  },
+  "b6": {
+    "createStatus": 201,
+    "createBody": "{\"data\":{\"id\":\"a4d47b23-fb2c-42b4-8a6e-162fd6e83380\",\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"providerName\":\"Walk OpenRouter\",\"providerKind\":\"openai_compatible\",\"scope\":\"org\",\"orgId\":\"404294781938761764\",\"label\":\"Walk OpenRouter key\",\"funding\":\"tenant\",\"status\":\"active\",\"trial\":false,\"expiresAt\":null,\"modelAllowlist\":[{\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"modelId\":\"openai/gpt-4o-mini\"},{\"providerId\":\"1af5370f-2441-4786-b510-bf948ad35905\",\"modelId\":\"openai/gpt-4.1-mini\"}],\"defaultModel\":null,\"limits\":{},\"last4\":\"649e\",\"governance\":{\"platformManaged\":false,\"disabledReason\":null,\"disabledAt\":null,\"disabledBy\":null,\"revokedAt\":null,\"revokedBy\":null,\"notes\":{}},\"createdBy\":\"404321864576401444\",\"updatedBy\":\"404321864576401444\",\"createdAt\":\"2026-12-26T02:10:56.224Z\",\"updatedAt\":\"2026-12-26T02:10:56.224Z\"}}",
+    "networkAfterSave": [
+      {
+        "method": "POST",
+        "url": "/api/integrations/yogastore/llm/models",
+        "status": 201
+      },
+      {
+        "method": "POST",
+        "url": "/api/integrations/yogastore/llm/models",
+        "status": 201
+      },
+      {
+        "method": "POST",
+        "url": "/api/integrations/yogastore/llm/credentials",
+        "status": 201
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/providers",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/policy",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/effective-policy",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/credentials",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/models",
+        "status": 200
+      }
+    ],
+    "afterSave": {
+      "provider": {
+        "id": "1af5370f-2441-4786-b510-bf948ad35905",
+        "scope": "org",
+        "orgId": "404294781938761764",
+        "name": "Walk OpenRouter",
+        "kind": "openai_compatible",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "status": "active",
+        "capabilities": {},
+        "createdBy": "404321864576401444",
+        "createdAt": "2026-12-26T02:06:26.417Z",
+        "updatedAt": "2026-12-26T02:06:26.417Z"
+      },
+      "credentials": [
+        {
+          "id": "a4d47b23-fb2c-42b4-8a6e-162fd6e83380",
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "providerName": "Walk OpenRouter",
+          "providerKind": "openai_compatible",
+          "scope": "org",
+          "orgId": "404294781938761764",
+          "label": "Walk OpenRouter key",
+          "funding": "tenant",
+          "status": "active",
+          "trial": false,
+          "expiresAt": null,
+          "modelAllowlist": [
+            {
+              "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+              "modelId": "openai/gpt-4o-mini"
+            },
+            {
+              "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+              "modelId": "openai/gpt-4.1-mini"
+            }
+          ],
+          "defaultModel": null,
+          "limits": {},
+          "last4": "649e",
+          "governance": {
+            "platformManaged": false,
+            "disabledReason": null,
+            "disabledAt": null,
+            "disabledBy": null,
+            "revokedAt": null,
+            "revokedBy": null,
+            "notes": {}
+          },
+          "createdBy": "404321864576401444",
+          "updatedBy": "404321864576401444",
+          "createdAt": "2026-12-26T02:10:56.224Z",
+          "updatedAt": "2026-12-26T02:10:56.224Z"
+        }
+      ],
+      "models": [
+        {
+          "id": "354be959-8eab-4e80-9999-6d9b2394447d",
+          "providerId": "b476a3ed-d1be-4db7-9435-c21df7d24478",
+          "modelId": "claude-sonnet-4-20250514",
+          "displayName": "Claude Sonnet 4",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        },
+        {
+          "id": "44e4fe0f-294d-4f35-b589-8170b331b519",
+          "providerId": "e4bfb368-533f-4aa8-a82f-97623b0c65b4",
+          "modelId": "gpt-4o-mini",
+          "displayName": "GPT-4o mini",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        },
+        {
+          "id": "965dcd68-6be7-4883-b84c-c35ae9334007",
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "modelId": "openai/gpt-4.1-mini",
+          "displayName": null,
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {},
+          "createdAt": "2026-12-26T02:10:56.007Z",
+          "updatedAt": "2026-12-26T02:10:56.007Z"
+        },
+        {
+          "id": "cda0b257-9e79-4bf2-a846-7082c4a05056",
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "modelId": "openai/gpt-4o-mini",
+          "displayName": null,
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {},
+          "createdAt": "2026-12-26T02:10:55.503Z",
+          "updatedAt": "2026-12-26T02:10:55.503Z"
+        }
+      ],
+      "providerModelCount": 2,
+      "totalModels": 4
+    },
+    "panelText": "API keys\n\nBring your own keys (BYOK) per provider. Multiple keys are allowed; limits, allowlists and defaults are enforced by the platform.\n\nWalk OpenRouter key\nWalk OpenRouter\nOrganization-funded (BYOK)\nActive\n••••649e\n\nKey limits: Monthly Unlimited · per run Unlimited · rate Unlimited/min · concurrency Unlimited\n\nRemaining this month: Unlimited\n\nTest\nRefresh models\nDisable\nRevoke\nEdit key\nRotate key\n\nAdd API key (BYOK)\n\nProvider\nChoose a provider\nAnthropic · Platform\nOpenAI · Platform\nWalk OpenRouter · Organization\nLabel\nAPI key\n\nStored in Vault; only the last four characters are ever shown.\n\nFetch models\nDefault model\nNo default model\nKey limits\nMonthly tokens\nTokens per run\nRequests per minute\nConcurrent runs\nRestrict this key to selected models\n\nUnrestricted keys can use every model the provider offers. A restricted key fails closed for models outside its list.\n\nAdd API key",
+    "panelButtons": [
+      "Test",
+      "Refresh models",
+      "Disable",
+      "Revoke",
+      "Edit key",
+      "Rotate key",
+      "Fetch models",
+      "Add API key"
+    ],
+    "providerCardsAfterKey": [
+      "Walk OpenRouter\nOpenAI-compatible\nOrganization\nActive\nYour key attached\n\nhttps://openrouter.ai/api/v1\n\nEdit",
+      "Walk OpenRouter keyWalk OpenRouterOrganization-funded (BYOK)Active••••649eKey limits: Monthly Unlimited · per run Unlimited · rate Unlimited/min · concurrency UnlimitedRemaining this month: UnlimitedTestRefresh modelsDisableRevokeEdit keyRotate key"
+    ],
+    "editState": {
+      "pickerCount": 1,
+      "pickerText": "2 selected\nClaude Sonnet 4 · Anthropic\nGPT-4o mini · OpenAI\nopenai/gpt-4.1-mini · Walk OpenRouter\nopenai/gpt-4o-mini · Walk OpenRouter",
+      "restrictStates": [
+        {
+          "text": "Restrict this key to selected models",
+          "checked": true
+        },
+        {
+          "text": "Restrict this key to selected models",
+          "checked": false
+        }
+      ]
+    },
+    "modelsTabText": "Models\n\nModels each provider offers — searchable and paged. Organization-owned catalogues can fetch models with a key, add manual IDs and toggle availability; platform models are read-only.\n\nAll providers\nAnthropic\nOpenAI\nWalk OpenRouter\nProvider\tModel ID\tDisplay name\tSource\tAvailability\t\nAnthropic\tclaude-sonnet-4-20250514\tClaude Sonnet 4\tManual\tAvailable\tRead-only (platform)\nOpenAI\tgpt-4o-mini\tGPT-4o mini\tManual\tAvailable\tRead-only (platform)\nWalk OpenRouter\topenai/gpt-4.1-mini\t\tManual\tAvailable\tDisable\nWalk OpenRouter\topenai/gpt-4o-mini\t\tManual\tAvailable\tDisable\n\nAdd manual model\n\nProvider\nChoose an organization provider\nWalk OpenRouter\nModel ID\nDisplay name\nAdd model",
+    "credential": {
+      "id": "a4d47b23-fb2c-42b4-8a6e-162fd6e83380",
+      "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+      "providerName": "Walk OpenRouter",
+      "providerKind": "openai_compatible",
+      "scope": "org",
+      "orgId": "404294781938761764",
+      "label": "Walk OpenRouter key",
+      "funding": "tenant",
+      "status": "active",
+      "trial": false,
+      "expiresAt": null,
+      "modelAllowlist": [
+        {
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "modelId": "openai/gpt-4o-mini"
+        },
+        {
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "modelId": "openai/gpt-4.1-mini"
+        }
+      ],
+      "defaultModel": null,
+      "limits": {},
+      "last4": "649e",
+      "governance": {
+        "platformManaged": false,
+        "disabledReason": null,
+        "disabledAt": null,
+        "disabledBy": null,
+        "revokedAt": null,
+        "revokedBy": null,
+        "notes": {}
+      },
+      "createdBy": "404321864576401444",
+      "updatedBy": "404321864576401444",
+      "createdAt": "2026-12-26T02:10:56.224Z",
+      "updatedAt": "2026-12-26T02:10:56.224Z"
+    },
+    "modelsForProvider": [
+      {
+        "id": "965dcd68-6be7-4883-b84c-c35ae9334007",
+        "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+        "modelId": "openai/gpt-4.1-mini",
+        "displayName": null,
+        "source": "manual",
+        "available": true,
+        "lastSeenAt": null,
+        "metadata": {},
+        "createdAt": "2026-12-26T02:10:56.007Z",
+        "updatedAt": "2026-12-26T02:10:56.007Z"
+      },
+      {
+        "id": "cda0b257-9e79-4bf2-a846-7082c4a05056",
+        "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+        "modelId": "openai/gpt-4o-mini",
+        "displayName": null,
+        "source": "manual",
+        "available": true,
+        "lastSeenAt": null,
+        "metadata": {},
+        "createdAt": "2026-12-26T02:10:55.503Z",
+        "updatedAt": "2026-12-26T02:10:55.503Z"
+      }
+    ],
+    "totalModels": 4,
+    "eligibility": {
+      "status": 200,
+      "body": {
+        "data": {
+          "orgId": "404294781938761764",
+          "userId": "404321864576401444",
+          "agentType": "site_builder",
+          "channel": null,
+          "models": [
+            {
+              "model": {
+                "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                "modelId": "openai/gpt-4.1-mini"
+              },
+              "displayName": null,
+              "providerName": "Walk OpenRouter",
+              "providerKind": "openai_compatible",
+              "funding": [
+                "tenant"
+              ],
+              "isDefault": false,
+              "credentialChoices": [
+                {
+                  "credentialId": "a4d47b23-fb2c-42b4-8a6e-162fd6e83380",
+                  "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                  "providerName": "Walk OpenRouter",
+                  "label": "Walk OpenRouter key",
+                  "funding": "tenant",
+                  "last4": "649e",
+                  "remainingMonthlyTokens": null
+                }
+              ]
+            },
+            {
+              "model": {
+                "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                "modelId": "openai/gpt-4o-mini"
+              },
+              "displayName": null,
+              "providerName": "Walk OpenRouter",
+              "providerKind": "openai_compatible",
+              "funding": [
+                "tenant"
+              ],
+              "isDefault": false,
+              "credentialChoices": [
+                {
+                  "credentialId": "a4d47b23-fb2c-42b4-8a6e-162fd6e83380",
+                  "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+                  "providerName": "Walk OpenRouter",
+                  "label": "Walk OpenRouter key",
+                  "funding": "tenant",
+                  "last4": "649e",
+                  "remainingMonthlyTokens": null
+                }
+              ]
+            }
+          ],
+          "defaultModel": null,
+          "defaultCredentialId": null,
+          "fundingPreference": null,
+          "blocked": null,
+          "defaultIssue": {
+            "code": "LLM_NO_DEFAULT_MODEL",
+            "message": "No default model is configured for this organization's LLM credentials"
+          }
+        }
+      },
+      "text": null
+    },
+    "apiSnapshot": {
+      "credentials": [
+        {
+          "id": "a4d47b23-fb2c-42b4-8a6e-162fd6e83380",
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "providerName": "Walk OpenRouter",
+          "providerKind": "openai_compatible",
+          "scope": "org",
+          "orgId": "404294781938761764",
+          "label": "Walk OpenRouter key",
+          "funding": "tenant",
+          "status": "active",
+          "trial": false,
+          "expiresAt": null,
+          "modelAllowlist": [
+            {
+              "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+              "modelId": "openai/gpt-4o-mini"
+            },
+            {
+              "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+              "modelId": "openai/gpt-4.1-mini"
+            }
+          ],
+          "defaultModel": null,
+          "limits": {},
+          "last4": "649e",
+          "governance": {
+            "platformManaged": false,
+            "disabledReason": null,
+            "disabledAt": null,
+            "disabledBy": null,
+            "revokedAt": null,
+            "revokedBy": null,
+            "notes": {}
+          },
+          "createdBy": "404321864576401444",
+          "updatedBy": "404321864576401444",
+          "createdAt": "2026-12-26T02:10:56.224Z",
+          "updatedAt": "2026-12-26T02:10:56.224Z"
+        }
+      ],
+      "models": [
+        {
+          "id": "354be959-8eab-4e80-9999-6d9b2394447d",
+          "providerId": "b476a3ed-d1be-4db7-9435-c21df7d24478",
+          "modelId": "claude-sonnet-4-20250514",
+          "displayName": "Claude Sonnet 4",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        },
+        {
+          "id": "44e4fe0f-294d-4f35-b589-8170b331b519",
+          "providerId": "e4bfb368-533f-4aa8-a82f-97623b0c65b4",
+          "modelId": "gpt-4o-mini",
+          "displayName": "GPT-4o mini",
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {
+            "seeded": true
+          },
+          "createdAt": "2026-12-25T21:45:20.089Z",
+          "updatedAt": "2026-12-25T21:45:20.089Z"
+        },
+        {
+          "id": "965dcd68-6be7-4883-b84c-c35ae9334007",
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "modelId": "openai/gpt-4.1-mini",
+          "displayName": null,
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {},
+          "createdAt": "2026-12-26T02:10:56.007Z",
+          "updatedAt": "2026-12-26T02:10:56.007Z"
+        },
+        {
+          "id": "cda0b257-9e79-4bf2-a846-7082c4a05056",
+          "providerId": "1af5370f-2441-4786-b510-bf948ad35905",
+          "modelId": "openai/gpt-4o-mini",
+          "displayName": null,
+          "source": "manual",
+          "available": true,
+          "lastSeenAt": null,
+          "metadata": {},
+          "createdAt": "2026-12-26T02:10:55.503Z",
+          "updatedAt": "2026-12-26T02:10:55.503Z"
+        }
+      ]
+    }
+  },
+  "network": {},
+  "secretCheck": {
+    "keyInDomOrConsole": false,
+    "keyInCapturedResponseBody": false,
+    "keyInPreviewBodies": false,
+    "capturedResponseBodies": [
+      {
+        "where": "preview",
+        "status": 200,
+        "containsKey": false,
+        "bodyHasKey": false
+      },
+      {
+        "where": "invalidPreview",
+        "status": 200,
+        "containsKey": false,
+        "bodyHasKey": false
+      },
+      {
+        "where": "preview2",
+        "status": 200,
+        "containsKey": false,
+        "bodyHasKey": false
+      },
+      {
+        "where": "createCredential",
+        "status": 201,
+        "containsKey": false,
+        "bodyHasKey": false
+      }
+    ],
+    "consoleErrors": [],
+    "consoleErrorCount": 0,
+    "networkRequests": [
+      {
+        "method": "POST",
+        "url": "/api/integrations/yogastore/llm/models",
+        "status": 201
+      },
+      {
+        "method": "POST",
+        "url": "/api/integrations/yogastore/llm/models",
+        "status": 201
+      },
+      {
+        "method": "POST",
+        "url": "/api/integrations/yogastore/llm/credentials",
+        "status": 201
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/providers",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/policy",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/effective-policy",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/credentials",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/models",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/providers",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/credentials",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/models",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "url": "/api/integrations/yogastore/llm/composer-eligibility?agentType=site_builder",
+        "status": 200
+      }
+    ]
+  },
+  "finishedAt": "2026-12-26T02:11:03.646Z"
+}

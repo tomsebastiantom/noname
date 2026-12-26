@@ -1,0 +1,50 @@
+{
+  "deliveries": 0,
+  "inbox": 0,
+  "reviews": 0,
+  "approvalItems": 0,
+  "approvalRequests": 0,
+  "drafts": 0,
+  "tasks": 0,
+  "killSwitches": 0,
+  "outsideLayouts": 0,
+  "counts": {
+    "agentTasks": 0,
+    "agentDrafts": 0,
+    "agentApprovalRequests": 0,
+    "agentApprovalItems": 0,
+    "agentReviewRequests": 0,
+    "agentKillSwitches": 0,
+    "orgPolicy": 0,
+    "orgMemberPolicy": 0,
+    "layouts": [
+      {
+        "id": "4e2481c4-c039-4a4a-9c0f-7628941a5835",
+        "key": "home",
+        "status": "published",
+        "collection_id": "0e1b4037-9e24-4872-b754-d4c2d4da3bab",
+        "intro": "Platform demo — core layout components only. Enable an extension via catalog manifest for domain-specific UI."
+      }
+    ],
+    "inboxMatching": 0,
+    "deliveriesMatching": 0,
+    "displayLocale": [
+      {
+        "user_id": "404321864576401444",
+        "display_locale": null
+      }
+    ],
+    "collections": [
+      {
+        "slug": "marketing",
+        "label": "Marketing"
+      }
+    ],
+    "teams": [
+      {
+        "slug": "marketing-team",
+        "label": "Marketing team"
+      }
+    ]
+  }
+}
