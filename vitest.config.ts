@@ -4,8 +4,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    // Both extensions: a `*.test.tsx` that the runner does not include is a test nobody runs.
-    include: ["./packages/**/*.test.ts", "./packages/**/*.test.tsx"],
+    // Every extension: a `*.test.tsx` (or a root `scripts/*.test.mts`) that the runner does not
+    // include is a test nobody runs.
+    include: ["./packages/**/*.test.ts", "./packages/**/*.test.tsx", "./scripts/**/*.test.mts"],
     // The eval checks drive a simulated browser and take ~5s each in isolation; under the full suite's parallel
     // load they crossed the 5s default and failed as timeouts while passing alone. A finite ceiling is still
     // wanted (it catches real hangs), so this is a load allowance, not "no timeout".
