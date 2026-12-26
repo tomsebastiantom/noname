@@ -645,6 +645,26 @@ describe("durable lifecycle attempt protocol (D-021)", () => {
     expect(attempts.attempts[0]?.metadata).toBeNull();
   });
 
+  it("classifies a 4xx wrapped by the ZITADEL adapter as definitive and records its upstream status", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    identity.deactivateUser.mockRejectedValueOnce(
+      new ServiceUnavailableError("ZITADEL v2 /users/e1/deactivate → 400: invalid state", {
+        status: 400,
+        code: 7,
+      }),
+    );
+
+    const { response } = await call(routes, "/org-1/users/e1/deactivate");
+
+    expect(response.status).toBe(503);
+    expect(audit).not.toHaveBeenCalled();
+    expect(attempts.attempts[0]?.status).toBe("failed");
+    expect(attempts.attempts[0]?.failureReason).toBe("provider_rejected:400:7");
+  });
+
   it("keeps a provider-applied attempt retryable when markProviderApplied fails", async () => {
     const { routes, identity, audit, attempts } = app([
       user("admin-1", "admin"),
@@ -1087,6 +1107,54 @@ describe("reset MFA", () => {
     expect(input.metadata).toBeDefined();
     expect(input.metadata?.before).toBeUndefined();
     expect(input.metadata?.after).toEqual({ mfaEnrolled: false, removed: true });
+  });
+
+  it("keeps a pending reset pending while the retry factors read is unknown, then finalizes from the recorded before-state", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", "USER_STATE_ACTIVE", "e1@example.com", { mfaEnrolled: null }),
+    ]);
+    await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.mfa_reset",
+      targetUserId: "e1",
+      targetRole: "editor",
+      actorId: "admin-1",
+      occurredAt: new Date("2026-12-25T12:00:00.000Z"),
+      metadata: {
+        targetEmail: "e1@example.com",
+        before: { mfaEnrolled: true },
+        extra: { factor: "totp" },
+        after: { mfaEnrolled: false },
+      },
+    });
+
+    const unknown = await call(routes, "/org-1/users/e1/mfa/reset");
+    expect(unknown.response.status).toBe(503);
+    expect(identity.resetMfa).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+    expect(attempts.attempts[0]?.status).toBe("pending");
+    expect(attempts.attempts[0]?.metadata).toBeTruthy();
+
+    // The provider already removed the factor; once the read recovers the retry finalizes instead of resetting again.
+    roster = roster.map((entry) =>
+      entry.userId === "e1" ? { ...entry, mfaEnrolled: false } : entry,
+    );
+    const retry = await call(routes, "/org-1/users/e1/mfa/reset");
+
+    expect(retry.response.status).toBe(200);
+    expect(retry.body.data).toEqual({ ok: true, removed: true });
+    expect(identity.resetMfa).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledOnce();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          before: { mfaEnrolled: true },
+          after: { mfaEnrolled: false, removed: true },
+        }),
+      }),
+    );
+    expect(attempts.attempts[0]?.status).toBe("finalized");
   });
 });
 

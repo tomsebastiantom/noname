@@ -233,4 +233,37 @@ describe("PATCH /:orgId/me/profile — durable attempt audit", () => {
     expect(retryAudit.idempotencyKey).toBe(firstAudit.idempotencyKey);
     expect(attempts.attempts[0]?.status).toBe("finalized");
   });
+
+  it("lets the acting user finalize an admin-originated profile attempt for themselves", async () => {
+    const { routes, identity, audit, attempts } = app();
+    const attempt = await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.profile_updated",
+      targetUserId: "user-1",
+      targetRole: "admin",
+      actorId: "admin-original",
+      occurredAt: new Date("2026-12-25T12:00:00.000Z"),
+      metadata: {
+        targetEmail: "me@example.com",
+        before: { displayName: "Old Name" },
+        after: { displayName: "Self Name" },
+      },
+    });
+    await attempts.markProviderApplied(attempt.id, attempt.metadata ?? {});
+
+    const retry = await patchProfile(routes, "/org-1/me/profile", {
+      displayName: "Self Name",
+    });
+
+    expect(retry.response.status).toBe(200);
+    expect(identity.updateProfile).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: "admin-original",
+        subjectId: "user-1",
+        idempotencyKey: attempt.idempotencyKey,
+      }),
+    );
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+  });
 });

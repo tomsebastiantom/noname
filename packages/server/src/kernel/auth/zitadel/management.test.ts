@@ -239,3 +239,32 @@ describe("v2Request redactResponseBody (one-time secrets)", () => {
     ).rejects.toThrow(/invalid request payload/);
   });
 });
+
+describe("v2Request upstream rejection status", () => {
+  it.each([
+    [400, 7],
+    [403, 7],
+    [404, 5],
+    [412, 9],
+  ])("a ZITADEL %i response stays a typed provider error carrying that status", async (status, code) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ code, message: "provider rejected the write" }), {
+            status,
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+
+    const error = await v2Request("org-1", "POST", "/users/user-1/deactivate").catch(
+      (cause: unknown) => cause,
+    );
+
+    expect(error).toBeInstanceOf(ServiceUnavailableError);
+    // The HTTP wrapper is 503, but the upstream status is preserved so lifecycle classification can retire
+    // a definitive 4xx instead of treating it as an ambiguous outage (D-021 P2).
+    expect((error as ServiceUnavailableError).details).toEqual({ status, code });
+  });
+});

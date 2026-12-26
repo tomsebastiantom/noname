@@ -70,6 +70,8 @@ type LifecycleScope = {
   audit: AuditSink;
   attempts: LifecycleAttemptStore;
   withOrgLock: OrgLock;
+  /** Self-service routes may finalize an attempt for the acting user without the admin target cap. */
+  selfService?: boolean;
 };
 
 function requireAuditSink(deps: IdentityRouteDeps): AuditSink {
@@ -211,6 +213,7 @@ function attemptTarget(attempt: LifecycleAttempt): { userId: string; email?: str
  * attempt began. This stops a lower-privileged retry from finalizing an admin-targeted write it could not start.
  */
 function assertCanResumeAuthority(scope: LifecycleScope, attempt: LifecycleAttempt): void {
+  if (scope.selfService && scope.actor.userId === attempt.targetUserId) return;
   const before = attempt.metadata?.before;
   const legacyRole =
     before && typeof before === "object" && "role" in before
@@ -227,16 +230,29 @@ function recordedAfterValue(attempt: LifecycleAttempt, key: string): unknown {
 }
 
 /**
- * A definitive provider rejection is a 4xx (except timeout/rate-limit) domain error; the IdP answered "no" and did
- * not apply the change, so the intent can be retired. Timeouts, network failures and 5xx responses are ambiguous:
- * ZITADEL may have applied the write before the answer was lost, so the attempt must stay open for observed-state
- * reconciliation on retry (D-021 P2-1).
+ * A definitive provider rejection is a 4xx (except timeout/rate-limit) from the IdP; the provider answered "no" and
+ * did not apply the change, so the intent can be retired. The ZITADEL adapters wrap non-OK responses in a typed
+ * `ServiceUnavailableError` with the upstream status in `details.status`; read that before falling back to the local
+ * HTTP status. Timeouts, network failures and 5xx responses are ambiguous: ZITADEL may have applied the write before
+ * the answer was lost, so the attempt must stay open for observed-state reconciliation on retry (D-021 P2-1).
  */
 function definitiveProviderRejection(cause: unknown): string | null {
   if (!(cause instanceof DomainError)) return null;
-  if (cause.httpStatus < 400 || cause.httpStatus >= 500) return null;
-  if (cause.httpStatus === 408 || cause.httpStatus === 429) return null;
-  return `provider_rejected:${cause.httpStatus}:${cause.code}`;
+  const details = cause.details;
+  const upstreamStatus =
+    details && typeof details === "object" && typeof details.status === "number"
+      ? details.status
+      : cause.httpStatus;
+  if (upstreamStatus < 400 || upstreamStatus >= 500) return null;
+  if (upstreamStatus === 408 || upstreamStatus === 429) return null;
+  const providerCode =
+    details &&
+    typeof details === "object" &&
+    "code" in details &&
+    (typeof details.code === "number" || typeof details.code === "string")
+      ? details.code
+      : cause.code;
+  return `provider_rejected:${upstreamStatus}:${providerCode}`;
 }
 
 /**
@@ -841,6 +857,14 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
           await finalizeAttempt(scope, applied);
           return { target: current, removed };
         }
+        if (current.mfaEnrolled === null) {
+          // The provider outcome cannot be verified yet. Keep the intent pending; a later retry can finalize it
+          // without re-running the reset and misreporting `removed` (D-021 P3).
+          throw new ServiceUnavailableError(
+            "MFA enrollment state could not be verified — retry the MFA reset",
+            { userId: targetUserId },
+          );
+        }
         await attempts.markProviderFailed(open.id, "provider_not_applied");
       }
       assertCanManageTarget(actor.permissions, current);
@@ -1049,11 +1073,12 @@ export function registerAuthTeamRoutes(routes: Hono, deps: IdentityRouteDeps): v
     const selfScope: LifecycleScope = {
       orgId,
       targetUserId: auth.userId,
-      // Self-service has no admin capability; targetRole is null on its attempts so the cap is not applied to self.
+      // Self-service has no admin capability and bypasses the target cap when the actor is the target.
       actor: { userId: auth.userId, permissions: [] },
       audit,
       attempts,
       withOrgLock: deps.withOrgLock,
+      selfService: true,
     };
     const email =
       typeof auth.payload.email === "string" && auth.payload.email.trim()

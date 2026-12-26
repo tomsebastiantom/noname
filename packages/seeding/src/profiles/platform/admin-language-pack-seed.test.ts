@@ -80,6 +80,9 @@ describe("shipped admin language packs", () => {
     expect(pilot.panels?.["admin_panel.admin_account"]?.displayLanguage?.savedMessage).toContain(
       "enregistrée",
     );
+    expect(
+      pilot.panels?.["admin_panel.admin_account"]?.securityAdmin?.statusUnknownDescription,
+    ).toContain("deux facteurs");
   });
 
   it("keeps every {placeholder} set identical to its base seed/label string (audit of all pack templates)", () => {
