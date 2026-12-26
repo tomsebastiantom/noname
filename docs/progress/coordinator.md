@@ -1653,3 +1653,25 @@ L63, then final full gates/build and live walks. **Command:** `pnpm verify`, `pn
 > Run complete; no active lanes. Any follow-up starts from `main` at this commit. Owner actions: fix D-048 agent
 > client credentials, then retry the D-019 agent-token live check; D-039–D-042 remain queued; L102 signup step
 > vocabulary / L96 terminal-replace race / L101 catalog reads are recorded residuals.
+
+---
+
+## 2026-12-26 07:45 — new run `2026-12-26-residuals-closure` started
+
+- **Owner request:** fix the remaining residuals and D-039–D-042/D-048 using the same plan/group/agents/reviews method.
+- **Verified open:** D-039 (fetched-source import), D-040 (admin_ai fr-CA/nested label maps), D-041 (unavailable rows
+  in tenant pickers), D-042 (platform Models table unbounded), D-048 (stale/deleted ZITADEL agent client + unset
+  impersonation policy; no init script), L96 queue race + domain test seam, L99 edge-only draft audit, L100 attempts
+  retention (cache 30 s/lock pool 2 are accepted bounds, SUSPENDED no-unlock is IdP-forced), L101 whole-tenant catalog
+  reads, L102 (a) live template uniqueness, (b) synchronous estate repair, (c) signup step vocabulary.
+- **Plan:** `docs/2026-12-26/RESIDUALS-FIX-PLAN.md`. Wave 1: L104 auth lifecycle hygiene (L62), L105 agent-client
+  bootstrap (L63), L106 LLM queue hygiene (L64). Wave 2: L103 LLM catalogue/console (D-039–D-042), L107 draft audit
+  seam, L108 access keyset reads. Wave 3: L109 live template uniqueness, L110 signup step vocabulary, L111 async
+  template repair.
+- **State/base:** run generation 3 from `main` `19c06193`; worktrees L62/L63/L64 reused (branches L100/L101/L102 are
+  merged).
+
+### Resume
+
+**Next action:** commit plan + L103–L111 briefs, retarget L62/L63/L64, dispatch L104/L105/L106; collect reviews and
+merge sequentially. **SHA:** `main` at this commit.
