@@ -48,7 +48,7 @@ for the full finding and precedent.
 
 | Surface | P2 IDs | P3 IDs | Next move |
 |---|---|---|---|
-| Cross-cutting shell / page system | UX-GEN-02, UX-GEN-03, UX-GEN-04, UX-GEN-05, UX-GEN-06, UX-GEN-07, UX-GEN-08, UX-GEN-09, UX-GEN-10, UX-GEN-11, UX-GEN-12, UX-GEN-13, UX-GEN-14, UX-GEN-15, UX-GEN-16 | UX-GEN-17 | Sidebar icons/rail/persisted sections; one page frame; one list state machine; URL state; strip implementation jargon; one consequence dialog; shared preview/live vocabulary; permission states; dirty-state guards; freshness; make AI a system, not corners. |
+| Cross-cutting shell / page system | UX-GEN-02, UX-GEN-03, UX-GEN-04, UX-GEN-05, UX-GEN-06, UX-GEN-07, UX-GEN-08, UX-GEN-09, UX-GEN-10, UX-GEN-11, UX-GEN-12, UX-GEN-13, UX-GEN-14, UX-GEN-15, UX-GEN-16 | UX-GEN-17 | Sidebar icons/rail/persisted sections; sidebar grouping per the [2026-12-26 IA research](../2026-12-26/ADMIN-SIDEBAR-IA-OSS-PRECEDENT.md); one page frame; one list state machine; URL state; strip implementation jargon; one consequence dialog; shared preview/live vocabulary; permission states; dirty-state guards; freshness; make AI a system, not corners. |
 | Dashboard | UX-HOME-01 | UX-HOME-02, UX-HOME-04 | Humanize the activity feed with named objects/actors and links; add freshness and per-section failure. |
 | Routes | UX-ROUTE-01, UX-ROUTE-02, UX-ROUTE-03 | UX-ROUTE-04, UX-ROUTE-05 | Split Preview draft vs Open live; duplicate for locale; show inline route problems; link content/layout; "Check a URL". |
 | Content | UX-CONTENT-01, UX-CONTENT-02, UX-CONTENT-03 | UX-CONTENT-04, UX-CONTENT-05 | Human folder labels; entry history (R3, reopens D6); site-context preview; AI draft/translate; locale coverage. |
