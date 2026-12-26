@@ -21,6 +21,7 @@ import {
   siteLocaleTagSchema,
 } from "./site-locales";
 import {
+  SIGNUP_PROVISIONING_STEP_NAMES,
   SIGNUP_STATUSES,
   signupProvisioningStepSchema,
   signupRequestSchema,
@@ -102,19 +103,61 @@ describe("signup request contract", () => {
     expect(signupRequestSchema.safeParse({ ...valid, extra: true }).success).toBe(false);
   });
 
-  it("exposes site_locale in the provisioning steps between layouts and invite", () => {
-    expect(signupProvisioningStepSchema.shape.name.options).toEqual([
+  it("orders the current seven provisioning steps with notification_templates between site_locale and invite", () => {
+    expect(SIGNUP_PROVISIONING_STEP_NAMES).toEqual([
       "directory",
       "identity",
       "eval_account",
       "layouts",
       "site_locale",
+      "notification_templates",
       "invite",
     ]);
     expect(signupProvisioningStepSchema.parse({ name: "site_locale", status: "done" })).toEqual({
       name: "site_locale",
       status: "done",
     });
+  });
+
+  it("keeps the step name open for future names while the status stays closed", () => {
+    // Open-enum client tolerance: a future server step name must parse rather than fail the whole status payload.
+    expect(
+      signupProvisioningStepSchema.parse({ name: "future_step_name", status: "pending" }),
+    ).toEqual({ name: "future_step_name", status: "pending" });
+    expect(signupProvisioningStepSchema.safeParse({ name: "", status: "pending" }).success).toBe(
+      false,
+    );
+    expect(
+      signupProvisioningStepSchema.safeParse({ name: "directory", status: "skipped" }).success,
+    ).toBe(false);
+  });
+
+  it("parses the current seven-step payload and a future unknown step name", () => {
+    const base = {
+      status: "provisioning" as const,
+      slug: "acme",
+      loginUrl: "https://acme.example.test/login?redirect=%2Fadmin",
+      failure: null,
+    };
+    const current = signupStatusResultSchema.parse({
+      ...base,
+      steps: [
+        { name: "directory", status: "done" },
+        { name: "identity", status: "done" },
+        { name: "eval_account", status: "done" },
+        { name: "layouts", status: "done" },
+        { name: "site_locale", status: "done" },
+        { name: "notification_templates", status: "done" },
+        { name: "invite", status: "pending" },
+      ],
+    });
+    expect(current.steps.map((step) => step.name)).toEqual(SIGNUP_PROVISIONING_STEP_NAMES);
+    // The open name field is forward tolerance for a future server step, not a second vocabulary.
+    const future = signupStatusResultSchema.parse({
+      ...base,
+      steps: [{ name: "future_step_name", status: "pending" }],
+    });
+    expect(future.steps.map((step) => step.name)).toEqual(["future_step_name"]);
   });
 
   it("keeps the verify/status result shapes unchanged", () => {

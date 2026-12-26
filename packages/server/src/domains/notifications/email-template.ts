@@ -1,7 +1,10 @@
 import type { Spec } from "@json-render/core";
 import { renderToHtml, renderToPlainText } from "@json-render/react-email";
 import { parseRichTextFieldValue, renderRichTextForEmail } from "@noname/documents";
-import { NOTIFICATION_EMAIL_CONTENT_TYPE } from "@noname/notification-defaults";
+import {
+  NOTIFICATION_EMAIL_CONTENT_TYPE,
+  normalizeNotificationTemplateKey,
+} from "@noname/notification-defaults";
 import { coerceScalarString } from "@noname/shared";
 import type { ContentDocumentService } from "../../kernel/documents/ports";
 
@@ -44,7 +47,7 @@ function isEmailSpec(value: unknown): value is Spec {
 export function parseNotificationEmailEntry(
   data: Record<string, unknown>,
 ): LoadedNotificationEmail | null {
-  const templateKey = coerceScalarString(data.template_key).trim().toLowerCase();
+  const templateKey = normalizeNotificationTemplateKey(coerceScalarString(data.template_key));
   if (!templateKey || !TEMPLATE_KEY_PATTERN.test(templateKey)) {
     return null;
   }
@@ -159,7 +162,7 @@ export async function loadPublishedNotificationEmail(
     // had no ORDER BY and capped at 200 rows, so a tenant with a large template library could skip or
     // repeat entries. A preview clone is never eligible even when it shares the key (or its UUID is
     // supplied explicitly).
-    const key = trimmed.toLowerCase();
+    const key = normalizeNotificationTemplateKey(trimmed);
     const pageSize = 200;
     let cursor: string | null = null;
     while (row === null) {
@@ -172,9 +175,7 @@ export async function loadPublishedNotificationEmail(
           (entry) =>
             entry.environment === "live" &&
             entry.status === "published" &&
-            String(entry.data.template_key ?? "")
-              .trim()
-              .toLowerCase() === key,
+            normalizeNotificationTemplateKey(entry.data.template_key) === key,
         ) ?? null;
       if (row !== null || !page.nextCursor) break;
       cursor = page.nextCursor;

@@ -1,7 +1,7 @@
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
-import { ConflictError } from "../../../kernel/errors/domain-error";
-import { documents } from "../schema";
+import { documents } from "../../domains/documents/schema";
+import { ConflictError } from "../errors/domain-error";
 import {
   isNotificationTemplateKeyConflict,
   NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX,
@@ -27,8 +27,9 @@ describe("notification template key uniqueness contract", () => {
     expect(normalizeNotificationTemplateKey("AGENT_INVITE")).toBe("agent_invite");
     expect(normalizeNotificationTemplateKey(null)).toBe("");
     expect(normalizeNotificationTemplateKey(undefined)).toBe("");
-    // Postgres btrim(text) trims ASCII spaces only; tabs are part of the key.
-    expect(normalizeNotificationTemplateKey("\twelcome")).toBe("\twelcome");
+    // The index btrim charset includes tabs/newlines/Unicode spaces, so legacy keys collapse too.
+    expect(normalizeNotificationTemplateKey("\twelcome\n")).toBe("welcome");
+    expect(normalizeNotificationTemplateKey("\u00a0Welcome\u3000")).toBe("welcome");
   });
 
   it("recognises the typed conflict and the raw 23505 for this index, and nothing else", () => {

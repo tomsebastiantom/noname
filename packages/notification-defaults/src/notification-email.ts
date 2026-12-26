@@ -17,6 +17,20 @@ export const NOTIFICATION_EMAIL_CONTENT_TYPE = "notification_email";
 export const WELCOME_NOTIFICATION_TEMPLATE_KEY = "welcome";
 
 /**
+ * Canonical notification template key: JS `trim()` + lower-case, matching the documents partial
+ * unique index `lower(btrim(data->>'template_key', <JS-trim whitespace set>))`. The SQL expression
+ * uses the full ECMAScript trim set (space, tabs/newlines, NBSP and the Unicode space separators),
+ * so a legacy `"\twelcome"` row is the same key in the index, the backfill, the ensurer, the loader
+ * and the demo seeder. Server loaders, the provisioning ensurer and the seeder all use this one
+ * function.
+ */
+export function normalizeNotificationTemplateKey(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase();
+}
+
+/**
  * The notification_email content-type schema.
  *
  * `channels` is optional so an existing template without per-channel copy keeps working; the API would

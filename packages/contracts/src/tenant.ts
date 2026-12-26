@@ -175,9 +175,32 @@ export const SIGNUP_STATUSES = [
 
 export const signupStatusSchema = z.enum(SIGNUP_STATUSES);
 
-/** One line of provisioning progress, safe to show: the step name and whether it is done. */
+/**
+ * The ordered provisioning-step vocabulary the signup status payload always reports.
+ *
+ * `notification_templates` is the shared notification content type + published welcome template (D-034); it runs
+ * after `site_locale` and before `invite`. Pre-prod keeps one current vocabulary: there is no second projection or
+ * version negotiation.
+ */
+export const SIGNUP_PROVISIONING_STEP_NAMES = [
+  "directory",
+  "identity",
+  "eval_account",
+  "layouts",
+  "site_locale",
+  "notification_templates",
+  "invite",
+] as const;
+export type SignupProvisioningStepName = (typeof SIGNUP_PROVISIONING_STEP_NAMES)[number];
+
+/**
+ * One line of provisioning progress, safe to show: the step name and whether it is done.
+ *
+ * The name stays an open enum for future step names: a client handling an unknown future name is better than one
+ * whose whole status response fails validation after a server deploy. The status stays closed.
+ */
 export const signupProvisioningStepSchema = z.object({
-  name: z.enum(["directory", "identity", "eval_account", "layouts", "site_locale", "invite"]),
+  name: z.string().min(1),
   status: z.enum(["pending", "done", "failed", "unknown"]),
 });
 

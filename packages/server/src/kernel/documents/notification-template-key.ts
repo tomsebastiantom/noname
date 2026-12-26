@@ -1,30 +1,25 @@
-import { ConflictError } from "../../../kernel/errors/domain-error";
-import { uniqueViolationConstraint } from "../../../kernel/errors/postgres-errors";
+import { normalizeNotificationTemplateKey } from "@noname/notification-defaults";
+import { ConflictError } from "../errors/domain-error";
+import { uniqueViolationConstraint } from "../errors/postgres-errors";
+
+export { normalizeNotificationTemplateKey };
 
 /**
  * One live, non-archived `notification_email` row per `(org_id, lower(btrim(template_key)))`.
  *
  * The invariant belongs to the documents table, not to the provisioning ensurer's advisory lock:
- * tenant content create/update/publish and preview promotion can write these rows without taking the
+ * tenant content create/update/publish/promotion can write these rows without taking the
  * provisioning lock. The partial unique index is the durable authority; the lock only serializes
  * the ensurer's own read-modify-write.
+ *
+ * This module lives in the shared documents kernel because the documents adapter/schema, the
+ * notification loader, the provisioning ensurer and tests all share the same key normalisation and
+ * contract; domain code must not reach into another domain's internals to get it.
  */
 export const NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX = "documents_notification_email_live_key_unique";
 
 /** Machine-readable on a typed 409 so callers (the ensurer) can tell this conflict from any other. */
 export const NOTIFICATION_TEMPLATE_KEY_CONFLICT_REASON = "notification_template_key_live";
-
-/**
- * Canonical template key: the same `lower(btrim(...))` normalisation as the unique index. Postgres
- * `btrim(text)` trims ASCII spaces only (`" "` is its default character set), so the JS helper
- * trims exactly spaces instead of every Unicode whitespace character; `lower`/`toLowerCase` agree
- * for every identifier the product uses.
- */
-export function normalizeNotificationTemplateKey(value: unknown): string {
-  return String(value ?? "")
-    .replace(/^ +| +$/g, "")
-    .toLowerCase();
-}
 
 export function notificationTemplateKeyConflict(
   orgId: string,

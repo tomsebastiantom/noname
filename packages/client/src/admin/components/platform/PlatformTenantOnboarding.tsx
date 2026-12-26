@@ -1,6 +1,6 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import { PERMISSIONS } from "@noname/auth";
-import type { ProvisioningRecordDto } from "@noname/contracts";
+import { type ProvisioningRecordDto, SIGNUP_PROVISIONING_STEP_NAMES } from "@noname/contracts";
 import { SITE_LOCALES, siteLocaleAutonym } from "@noname/documents";
 import {
   PLATFORM_TENANT_LANGUAGES_HREF_TEMPLATE,
@@ -77,6 +77,7 @@ const STEP_LABELS: ReadonlyArray<{
   { key: "eval_account", label: "stepEvalAccountLabel" },
   { key: "layouts", label: "stepLayoutsLabel" },
   { key: "site_locale", label: "stepSiteLocaleLabel" },
+  { key: "notification_templates", label: "stepNotificationTemplatesLabel" },
   { key: "invite", label: "stepInviteLabel" },
 ];
 
@@ -97,12 +98,12 @@ function stepLabel(props: PlatformTenantOnboardingProps, key: string): string {
   return found && typeof props[found.label] === "string" ? String(props[found.label]) : key;
 }
 
-const BASE_STEP_KEYS = ["directory", "identity", "eval_account", "layouts", "site_locale"] as const;
+const BASE_STEP_KEYS = SIGNUP_PROVISIONING_STEP_NAMES.filter((name) => name !== "invite");
 
 /**
- * Canonical step order (`directory, identity, eval_account, layouts, site_locale`, then `invite`):
- * a step absent from the record still renders as pending, and an unknown future step is appended
- * after the known ones rather than dropped.
+ * The base order is the contract's `SIGNUP_PROVISIONING_STEP_NAMES` minus `invite`, which is rendered separately
+ * here: a step absent from the record still renders as pending, and an unknown future step is appended after the
+ * known ones rather than dropped.
  *
  * The `invite` row is only rendered when an invite actually exists (a recorded `steps.invite` or an
  * `invite` result from the create): a tenant onboarded without an invitee must not show

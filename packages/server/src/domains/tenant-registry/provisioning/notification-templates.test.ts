@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX,
   NOTIFICATION_TEMPLATE_KEY_CONFLICT_REASON,
-} from "../../documents/shared/notification-template-key";
+} from "../../../kernel/documents/notification-template-key";
 import {
   createNotificationTemplatesEnsurer,
   type NotificationTemplateContent,
@@ -300,6 +300,29 @@ describe("notification template provisioning ensurer", () => {
     expect(harness.rows[0]?.data).toEqual(edited);
   });
 
+  it("matches a legacy tab/Unicode-whitespace welcome key instead of creating a second live row", async () => {
+    const harness = contentHarness([
+      liveWelcome({
+        id: "welcome-legacy-whitespace",
+        data: { ...welcomeNotificationTemplate, template_key: "\twelcome\u00a0" },
+      }),
+    ]);
+    harness.types.set(`org-1:${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
+      schema: notificationEmailContentType,
+    });
+
+    const report = await ensurer(harness)("org-1");
+
+    expect(report).toEqual({
+      contentType: "present",
+      welcome: "present",
+      missing: [],
+      conflicts: [],
+    });
+    expect(harness.createContent).not.toHaveBeenCalled();
+    expect(harness.rows).toHaveLength(1);
+  });
+
   it("publishes an existing draft as-is instead of overwriting it", async () => {
     const edited = {
       template_key: "welcome",
@@ -374,6 +397,58 @@ describe("notification template provisioning ensurer", () => {
     expect(harness.publish).not.toHaveBeenCalled();
   });
 
+  it("ignores archived duplicate losers when one active published welcome remains", async () => {
+    const harness = contentHarness([
+      liveWelcome({ id: "welcome-active" }),
+      liveWelcome({ id: "welcome-archived-loser", status: "archived" }),
+    ]);
+    harness.types.set(`org-1:${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
+      schema: notificationEmailContentType,
+    });
+
+    const report = await ensurer(harness)("org-1");
+
+    expect(report).toEqual({
+      contentType: "present",
+      welcome: "present",
+      missing: [],
+      conflicts: [],
+    });
+    expect(harness.createContent).not.toHaveBeenCalled();
+    expect(harness.publish).not.toHaveBeenCalled();
+    expect(harness.rows.find((row) => row.id === "welcome-archived-loser")?.status).toBe(
+      "archived",
+    );
+  });
+
+  it("ignores archived losers and publishes the one active draft", async () => {
+    const harness = contentHarness([
+      liveWelcome({ id: "welcome-draft", status: "draft", revision: 3 }),
+      liveWelcome({ id: "welcome-archived-loser", status: "archived" }),
+    ]);
+    harness.types.set(`org-1:${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
+      schema: notificationEmailContentType,
+    });
+
+    const report = await ensurer(harness)("org-1");
+
+    expect(report).toEqual({
+      contentType: "present",
+      welcome: "published",
+      missing: [],
+      conflicts: [],
+    });
+    expect(harness.publish).toHaveBeenCalledWith(
+      "org-1",
+      NOTIFICATION_EMAIL_CONTENT_TYPE,
+      "welcome-draft",
+      { all: true, expectedRevision: 3 },
+    );
+    expect(harness.rows.find((row) => row.id === "welcome-archived-loser")?.status).toBe(
+      "archived",
+    );
+  });
+
   it("treats a concurrent content-type create conflict as present and still ensures welcome", async () => {
     const harness = contentHarness();
     harness.createContentType.mockRejectedValueOnce({ code: "CONFLICT" });
@@ -400,6 +475,7 @@ describe("notification template provisioning ensurer", () => {
     harness.createContent.mockImplementationOnce(async () => {
       // The winner committed outside the provisioning advisory lock after our first list.
       harness.rows.push(winner);
+      harness.rows.push(liveWelcome({ id: "welcome-race-archived-loser", status: "archived" }));
       throw { cause: { code: "23505", constraint: NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX } };
     });
 
@@ -419,9 +495,13 @@ describe("notification template provisioning ensurer", () => {
         (row) =>
           row.environment === "live" &&
           row.type === NOTIFICATION_EMAIL_CONTENT_TYPE &&
-          row.data.template_key === "welcome",
+          row.data.template_key === "welcome" &&
+          row.status !== "archived",
       ),
     ).toEqual([winner]);
+    expect(harness.rows.find((row) => row.id === "welcome-race-archived-loser")?.status).toBe(
+      "archived",
+    );
   });
 
   it("publishes the concurrent draft winner after one re-list instead of duplicating it", async () => {
@@ -581,6 +661,34 @@ describe("notification template repair for existing tenants", () => {
     expect(harness.publish).not.toHaveBeenCalled();
     // The repair still records its idempotent outcome for the console; no document writes happened.
     expect(stores.mergeStep).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports archived duplicate losers left by the migration as ensured, not conflicted", async () => {
+    const harness = contentHarness([
+      liveWelcome({ id: "welcome-winner" }),
+      liveWelcome({ id: "welcome-archived-loser", status: "archived" }),
+    ]);
+    harness.types.set(`org-1:${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
+      schema: notificationEmailContentType,
+    });
+    const stores = repairStore({ "org-1": { steps: {} } });
+
+    const summary = await repairNotificationTemplates({
+      tenants: [{ orgId: "org-1", slug: "acme" }],
+      ensure: ensurer(harness),
+      store: stores,
+    });
+
+    expect(summary).toMatchObject({ examined: 1, ensured: 1, failed: 0 });
+    expect(summary.results[0]).toMatchObject({
+      ok: true,
+      report: { contentType: "present", welcome: "present", missing: [], conflicts: [] },
+    });
+    expect(stores.mergeStep).toHaveBeenCalledWith(
+      "org-1",
+      "notification_templates",
+      expect.objectContaining({ status: "done" }),
+    );
   });
 
   it("repairs a tenant with no provisioning record but reports that the step could not be recorded", async () => {

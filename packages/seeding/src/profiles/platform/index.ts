@@ -13,6 +13,7 @@ import { signHmacIdentity } from "@noname/auth";
 import { NOTIFICATION_TRIGGERS } from "@noname/fixtures/notifications";
 import {
   NOTIFICATION_EMAIL_CONTENT_TYPE,
+  normalizeNotificationTemplateKey,
   notificationEmailContentType,
 } from "@noname/notification-defaults";
 import { config as loadEnv } from "dotenv";
@@ -388,9 +389,7 @@ async function ensureNotificationEmailTemplates(): Promise<void> {
       listPath: `/api/documents/${NOTIFICATION_EMAIL_CONTENT_TYPE}`,
       listPage: true,
       match: (entry) =>
-        String(entry.data.template_key ?? "")
-          .trim()
-          .toLowerCase() === template.template_key,
+        normalizeNotificationTemplateKey(entry.data.template_key) === template.template_key,
       createPath: `/api/documents/${NOTIFICATION_EMAIL_CONTENT_TYPE}`,
       createBody: template,
       updatePath: (id) => `/api/documents/${NOTIFICATION_EMAIL_CONTENT_TYPE}/${id}`,

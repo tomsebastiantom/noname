@@ -2301,6 +2301,7 @@ export const adminComponentSchemas = {
       stepEvalAccountLabel: z.string(),
       stepLayoutsLabel: z.string(),
       stepSiteLocaleLabel: z.string(),
+      stepNotificationTemplatesLabel: z.string(),
       stepInviteLabel: z.string(),
       inviteResultTitle: z.string(),
       inviteInvitedTemplate: z.string(),

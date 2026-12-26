@@ -36,7 +36,7 @@ and live verification.
 - **L101 residual:** access summary reads whole-tenant teams/collections + uncapped `findDocumentsByIds` before
   in-memory keyset.
 - **L102 residuals:** (a) no durable uniqueness for live `notification_email.template_key`; (b) synchronous estate-wife
-  repair; (c) signup six-step vocabulary omits `notification_templates`.
+  repair; (c) signup provisioning vocabulary omitted `notification_templates`.
 - **D-007/D-009/D-015/D-017:** owner-skipped tooling debt (unchanged).
 
 ## Lane waves (3 worktrees: L62/L63/L64)
@@ -50,11 +50,16 @@ and live verification.
 | **L107** workflow draft audit seam | L63 | L99 residual | move/create/save/publish/retire audit into workflow service authority, generated workflows, remove route-only emission, tests |
 | **L108** access-summary bounded catalog reads | L64 | L101 residual | cursor-aware catalog ports + SQL keyset + capped document reader + concurrent index, route/summary tests |
 | **L109** live notification-template uniqueness | L62 | L102 (a) | partial unique live template index + dedupe migration + typed conflict mapping |
-| **L110** signup step vocabulary | L63 | L102 (c) | open step enum, v2/v1 negotiation, labels/fallback, platform onboarding label, tests |
+| **L110** signup step vocabulary | L63 | L102 (c) | open step enum, one current seven-step vocabulary (pre-prod current-only owner correction), labels/fallback, required platform onboarding label, tests |
 | **L111** async notification-template repair | L64 | L102 (b) | durable repair runs/results + queue/progress routes, bounded audit, tests |
+| **L112** remove pre-prod LLM label compatibility | L64 (after L111 dispatch) | owner correction | require flattened LLM labels/notice, remove old-spec fallback and compatibility tests |
 
 Wave 1: L106, L104, L105. Wave 2: L103, L107, L108 (L103 after L106 merged). Wave 3: L109, L110, L111. L109/L110/L111
 may run together (disjoint files; all re-use provisioning).
+
+**Owner correction (2026-12-26, during wave 3):** pre-prod, **no legacy/backward-compatibility shims**. L110 was
+reworked current-only (seven steps, no v1/v2 negotiation); L112 removes the comparable L103 old-stored-spec
+optional/fallback compatibility. Follow-ups/repairs: reseed/republish admin labels/panels after deploy.
 
 ## Required decisions / precedent
 
@@ -73,8 +78,8 @@ may run together (disjoint files; all re-use provisioning).
   second projection unless explicit follow-up), concurrent index, no wire cursor change.
 - **L109:** partial unique index (Django conditional UniqueConstraint/Rails partial unique index) as invariant, lock
   for read-modify-write; durable repair runs (BullMQ job progress, Kubernetes Job status, Stripe 202+operation poll).
-- **L110:** open-enum client tolerance (Stripe API guidance), v1 default six / v2 seven negotiation, fallback label for
-  future step names.
+- **L110:** pre-prod current-only (owner correction): one ordered seven-step vocabulary, open step name and fallback
+  label for future step names; no version negotiation or second step list.
 
 ## Gates / closure
 

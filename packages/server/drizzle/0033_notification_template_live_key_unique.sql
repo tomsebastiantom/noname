@@ -14,7 +14,7 @@ FROM (
   SELECT
     "id",
     row_number() OVER (
-      PARTITION BY "org_id", lower(btrim("data"->>'template_key'))
+      PARTITION BY "org_id", lower(btrim("data"->>'template_key', U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF'))
       ORDER BY
         CASE WHEN "status" = 'published' THEN 0 ELSE 1 END,
         "revision" DESC,
@@ -26,7 +26,7 @@ FROM (
   WHERE "type" = 'notification_email'
     AND "environment" = 'live'
     AND "status" <> 'archived'
-    AND btrim("data"->>'template_key') <> ''
+    AND btrim("data"->>'template_key', U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF') <> ''
 ) AS "ranked"
 WHERE d."id" = "ranked"."id" AND "ranked"."rank" > 1;--> statement-breakpoint
 -- Keep the admin content projection (a derived read model) in step with the rows archived above.
