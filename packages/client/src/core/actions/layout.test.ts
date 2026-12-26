@@ -6,6 +6,7 @@ const hoisted = vi.hoisted(() => ({
   publishLayout: vi.fn(),
   getLayoutForTemplate: vi.fn(),
   fetchSession: vi.fn(),
+  loadLoginBrandingSettings: vi.fn(),
 }));
 
 vi.mock("../../auth/session-snapshot", async (importOriginal) => {
@@ -21,6 +22,11 @@ vi.mock("../../documents/layout-entries", async (importOriginal) => {
     publishLayout: hoisted.publishLayout,
     getLayoutForTemplate: hoisted.getLayoutForTemplate,
   };
+});
+
+vi.mock("../../data/login-branding", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../data/login-branding")>();
+  return { ...actual, loadLoginBrandingSettings: hoisted.loadLoginBrandingSettings };
 });
 
 import { type LayoutAdminLoaded, layoutActions } from "./layout";
@@ -67,6 +73,7 @@ describe("layout action server response", () => {
     hoisted.publishLayout.mockReset();
     hoisted.getLayoutForTemplate.mockReset();
     hoisted.fetchSession.mockReset();
+    hoisted.loadLoginBrandingSettings.mockReset();
   });
 
   it("returns the saved DTO and mirrors its status/updatedAt into loaded state", async () => {
@@ -181,5 +188,28 @@ describe("layout action server response", () => {
         canBrowseFolders: true,
       }),
     );
+  });
+
+  it("loads login branding without a session read or an unused permission field", async () => {
+    hoisted.loadLoginBrandingSettings.mockResolvedValue({
+      layout: "centered",
+      brandTitle: "",
+      brandSubtitle: "",
+      title: "Sign in",
+      subtitle: "",
+      logoUrl: "",
+      footerText: "",
+      errors: { refused: "", sessionExpired: "", unreachable: "", generic: "" },
+    });
+    const setState = vi.fn();
+
+    await layoutActions.loadLoginBranding({ segment: "default" }, setState);
+
+    expect(hoisted.fetchSession).not.toHaveBeenCalled();
+    const loaded = setState.mock.calls.find(
+      ([path]) => path === ADMIN_STATE.loginBranding.loaded,
+    )?.[1] as Record<string, unknown>;
+    expect(loaded).toMatchObject({ segment: "default", values: { layout: "centered" } });
+    expect(loaded).not.toHaveProperty("canPublish");
   });
 });

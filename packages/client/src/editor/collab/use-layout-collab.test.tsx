@@ -152,6 +152,40 @@ describe("layout collab ticket failures", () => {
 
     expect(latest.unavailable).toBe(true);
     expect(latest.error).toBeNull();
+    expect(hoisted.adapter?.onConnectionChange).toBeNull();
     expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats WS 4000 (replaced/invalid peer) as terminal and does not reconnect", async () => {
+    hoisted.mint.mockResolvedValue({ ticket: "ticket", expiresIn: 60 });
+    const removeNetworkAdapter = vi.fn();
+    hoisted.getLayoutCollabRepo.mockReturnValue({
+      networkSubsystem: {
+        addNetworkAdapter: vi.fn(),
+        removeNetworkAdapter,
+      },
+    });
+    hoisted.awaitCollabDocHandle.mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await flush();
+    expect(hoisted.adapter).not.toBeNull();
+
+    await act(async () => {
+      hoisted.adapter?.onConnectionChange?.(false, { code: 4000, reason: "replaced" });
+    });
+
+    expect(latest.unavailable).toBe(true);
+    expect(latest.error).toBeNull();
+    expect(hoisted.adapter?.onConnectionChange).toBeNull();
+    expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    await flush();
+    expect(hoisted.mint).toHaveBeenCalledTimes(1);
   });
 });

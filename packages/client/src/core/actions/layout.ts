@@ -1,10 +1,5 @@
 import { readSessionSnapshot } from "../../auth/session-snapshot";
-import {
-  fetchAuthSessionStatus,
-  PERMISSIONS,
-  sessionCanBrowseFolders,
-  sessionHasPermission,
-} from "../../auth/team-users";
+import { PERMISSIONS, sessionCanBrowseFolders, sessionHasPermission } from "../../auth/team-users";
 import {
   type LoginBrandingValues,
   loadLoginBrandingSettings,
@@ -43,7 +38,6 @@ export type LoginBrandingLoaded = {
   loadedAt: number;
   segment: string;
   values: LoginBrandingValues;
-  canPublish: boolean;
 };
 
 type LayoutAdminPermissions = Pick<
@@ -79,15 +73,12 @@ export const layoutActions = {
     setState(ADMIN_STATE.loginBranding.error, null);
 
     try {
-      const session = await fetchAuthSessionStatus().catch(() => null);
-      const canPublish = sessionHasPermission(session, PERMISSIONS.AUTH_MANAGE);
       const values = await loadLoginBrandingSettings();
 
       const loaded: LoginBrandingLoaded = {
         loadedAt: Date.now(),
         segment,
         values,
-        canPublish,
       };
       setState(ADMIN_STATE.loginBranding.loaded, loaded);
     } catch (err) {

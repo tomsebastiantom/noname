@@ -166,7 +166,7 @@ export function useLayoutCollab({
           if (!isConnected) {
             setSelfPeerId(null);
             if (close?.code === 1000) return;
-            if (close?.code === 4403) {
+            if (close?.code === 4000 || close?.code === 4403) {
               adapter.onConnectionChange = null;
               teardownSession();
               setUnavailable(true);
