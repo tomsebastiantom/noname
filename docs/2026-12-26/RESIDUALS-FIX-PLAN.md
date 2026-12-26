@@ -55,6 +55,7 @@ and live verification.
 | **L112** remove pre-prod LLM label compatibility | L64 (after L111 dispatch) | owner correction | require flattened LLM labels/notice, remove old-spec fallback and compatibility tests |
 | **L113** clear module-state ratchet failure | L64 (after L112 merge) | full-verify gate | move L106 lazy mutex state out of module scope; verify module-state test |
 | **L114** human platform operator manifest | L62 (final repair) | platform console live walk | resolve platform-project grants for a human in platform org so `/api/admin/manifest` returns platform routes |
+| **L115** provider-scoped credential model picker | L63 (final repair) | live platform form | credential default model/allowlist only offers the selected/owning provider's available catalogue |
 
 Wave 1: L106, L104, L105. Wave 2: L103, L107, L108 (L103 after L106 merged). Wave 3: L109, L110, L111. L109/L110/L111
 may run together (disjoint files; all re-use provisioning).
