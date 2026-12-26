@@ -135,6 +135,7 @@ export function createEvidenceWorkflowDocumentAudit(
       metadata: {
         workflow: event.workflow,
         version: event.version,
+        ...(event.workflowId ? { workflowId: event.workflowId } : {}),
         actorKind: event.actorKind,
         ...(event.onBehalfOf ? { onBehalfOf: event.onBehalfOf } : {}),
         ...(event.source ? { source: event.source } : {}),

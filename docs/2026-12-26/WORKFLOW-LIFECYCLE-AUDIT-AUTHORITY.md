@@ -25,7 +25,8 @@ transport rather than to the domain act, which is exactly how the generated fami
 2. **Rich attribution.** Each row carries org, actor id/kind, optional `onBehalfOf`, workflowId, definitionId, workflow
    name, version, optional compiled `source`, and the ambient request id from `currentRequestId()` (no signature
    churn; `release/environment-service.ts` precedent). Retire keeps `stateMachineInstances` (`null` = not measured).
-   Sink failure stays swallowed and counted by `recordWorkflowDocumentAudit`.
+   `createEvidenceWorkflowDocumentAudit` persists `workflowId` and `source` in the evidence metadata. Sink failure
+   stays swallowed and counted by `recordWorkflowDocumentAudit`.
 3. **Generated workflows are audited as themselves.** Create/save map to drafted/draft_saved, publish to published,
    retire to retired; the optional `source` field (state machine, version, event) is copied into evidence metadata so
    the chain distinguishes generated from hand-authored versions without a second action vocabulary. No generated
@@ -33,7 +34,8 @@ transport rather than to the domain act, which is exactly how the generated fami
 4. **One adapter, both compositions.** `workflows/index.ts` passes `documentAudit` to the service and no longer passes
    `lifecycleAudit` to the routes. `composition/runtime.ts` accepts optional `documentAudit` and builds its service
    with it; `bootstrap.ts` passes the existing `workflowDefinitionAudit` closure to both compositions. The
-   missing-sink production warning moved from route construction to `createWorkflowService` construction.
+   missing-sink production warning moved from route construction to `createWorkflowService` construction. Both
+   forwarding paths are pinned by tests (`workflows/index.test.ts`, `composition/runtime.test.ts`).
 
 ## Alternatives
 
@@ -64,7 +66,8 @@ channel invoked it.
   service instead of the route; `RuntimeCompositionDeps.documentAudit?` added and forwarded to the runtime publish
   service.
 - `createWorkflowsRoutes` no longer accepts `lifecycleAudit`; callers construct it with only token/cursor options.
-- `WorkflowDocumentAuditEvent.source?: WorkflowDocumentSource` (additive evidence metadata).
+- `WorkflowDocumentAuditEvent.source?: WorkflowDocumentSource`; the evidence writer persists `workflowId` and
+  `source` in metadata (additive; no new action names).
 - No database migration, no wire-format change, no action-name change, no new permission.
 
 ## Rollback
@@ -76,7 +79,21 @@ contract needs unwinding; already-written evidence rows remain normal evidence r
 ## Open questions / risks
 
 - A future production composition must pass the adapter to `createWorkflowService`; the construction warning is the
-  visible signal, not a hard failure.
+  visible signal, not a hard failure. The service-level warning test and both composition tests pin the wired and
+  missing-sink cases.
 - Audit is awaited after the successful write, so sink latency remains on the response path; a thrown sink is counted
   and never turns a successful act into a failure.
-- `source` is additive evidence metadata; consumers that assert an exact metadata key set must allow it.
+- **Accepted crash window:** the store commit and the audit row are not transactional. If the process dies after the
+  store write and before the sink resolves, the successful act has no row; the same fail-open applies to a thrown
+  sink. This is accepted because the store write is the authority and the evidence seam deliberately does not undo or
+  block an act; the missing-sink construction warning and the fail-open counter are the operational signals.
+- `workflowId` and `source` are additive evidence metadata; consumers that assert an exact metadata key set must
+  allow them.
+
+## Review-fix delta (2026-12-26)
+
+- Standards P3s: retire comment reworded to service authority; composition forwarding tests for the workflows domain
+  and runtime composition (one audit row via the composition, no missing-sink warning, positive warning control).
+- Spec P3s: evidence metadata persists `workflowId` and `source` (mapping test); HTTP route→service agent attribution
+  restored end-to-end alongside the human duplicate regression; service construction warning test added; sink
+  fail-open and the store-commit → crash-before-audit window recorded above as accepted.

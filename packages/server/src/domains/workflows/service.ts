@@ -1457,7 +1457,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
 
     async retire(orgId, actor, definitionId) {
       // The actor is not stored on the row (the version row is not a log, RFC-WORKFLOW-005 §D6) — but it **is** enforced
-      // here, and the route records the act in the evidence chain with the actor's id.
+      // here, and the service records the act in the evidence chain with the actor's id after the write succeeds.
       const refused = transitionRefusal("retire", actor, "retire a workflow version");
       if (refused) return refused;
       const definition = await deps.store.getDocument(orgId, definitionId);

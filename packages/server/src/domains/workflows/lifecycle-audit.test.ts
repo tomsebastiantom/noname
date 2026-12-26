@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runWithRequestContext } from "../../kernel/http/request-context";
-import type { WorkflowDocumentAuditEvent } from "./definition-audit";
+import {
+  createEvidenceWorkflowDocumentAudit,
+  type WorkflowDocumentAuditEvent,
+} from "./definition-audit";
 import type { WorkflowActor } from "./lifecycle";
 import { createMemoryWorkflowStore } from "./memory-store";
 import type { WorkflowRunnerPorts } from "./ports";
@@ -253,6 +256,49 @@ describe("workflow lifecycle audit at the service", () => {
     for (const call of noteSwallowedMock.mock.calls) {
       expect(call[0]).toBe("workflows.definition.audit");
       expect(call[1]).toBe(failure);
+    }
+  });
+
+  it("persists workflowId and generated source in the evidence metadata", async () => {
+    const written: Array<Record<string, unknown>> = [];
+    const audit = createEvidenceWorkflowDocumentAudit(async (input) => {
+      written.push((input.metadata ?? {}) as Record<string, unknown>);
+    });
+
+    await audit({
+      orgId: ORG,
+      action: "workflow.definition.published",
+      actorId: "admin-1",
+      actorKind: "human",
+      workflowId: "wf-1",
+      definitionId: "def-1",
+      workflow: "cart-paid",
+      version: 2,
+      source: SOURCE,
+    });
+
+    expect(written).toEqual([
+      expect.objectContaining({
+        workflowId: "wf-1",
+        source: SOURCE,
+      }),
+    ]);
+  });
+
+  it("warns at production service construction when the sink is missing, and not when it is wired", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      setup();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain("workflows.definition.audit.missing");
+
+      warn.mockClear();
+      setup(() => undefined);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
     }
   });
 });

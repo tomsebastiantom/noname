@@ -46,21 +46,28 @@ function app(service: WorkflowService) {
   return routes;
 }
 
+function humanActor(): Record<string, unknown> {
+  return {
+    type: "human",
+    userId: "admin-1",
+    userToken: "t",
+    permissions: ["runtime:define", "runtime:read", "workflows:draft"],
+    verticalPermissions: [],
+  };
+}
+
+function setActor(actor: Record<string, unknown>) {
+  requireActorPermissionMock.mockResolvedValue(actor);
+  requireActorMock.mockResolvedValue(actor);
+}
+
 describe("the service is the single lifecycle audit authority over HTTP", () => {
   beforeEach(() => {
     requireAuthMock.mockReset();
     requireAuthMock.mockResolvedValue({ userId: "admin-1", userToken: "t", payload: {} });
     requireActorPermissionMock.mockReset();
     requireActorMock.mockReset();
-    const actor = {
-      type: "human",
-      userId: "admin-1",
-      userToken: "t",
-      permissions: ["runtime:define", "runtime:read", "workflows:draft"],
-      verticalPermissions: [],
-    };
-    requireActorPermissionMock.mockResolvedValue(actor);
-    requireActorMock.mockResolvedValue(actor);
+    setActor(humanActor());
   });
 
   it("records exactly one row per create/save/publish/retire and none from the route", async () => {
@@ -135,5 +142,65 @@ describe("the service is the single lifecycle audit authority over HTTP", () => 
     );
     expect(refused.status).toBe(409);
     expect(recorded).toHaveLength(4);
+  });
+
+  it("carries agent identity and onBehalfOf from the route into the service row, once per act", async () => {
+    setActor({
+      type: "agent",
+      agentSlug: "review-agent",
+      onBehalfOf: "user-1",
+      orgId: "org-1",
+      permissions: ["workflows:draft"],
+      verticalPermissions: [],
+    });
+    const recorded: WorkflowDocumentAuditEvent[] = [];
+    const service = createWorkflowService({
+      store: createMemoryWorkflowStore(),
+      ports: {
+        notify: vi.fn(async () => ({ deliveryId: "delivery-1" })),
+        audienceMemberships: vi.fn(async () => []),
+      },
+      documentAudit: (event) => {
+        recorded.push(event);
+      },
+    });
+    const client = app(service);
+    const json = { "content-type": "application/json" };
+
+    const created = await client.request("/api/workflows", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ document: validDocument }),
+    });
+    expect(created.status).toBe(200);
+    const createdBody = (await created.json()) as {
+      data: { id: string; versions: { id: string; status: string }[] };
+    };
+    const workflowId = createdBody.data.id;
+    const draft = createdBody.data.versions.find((version) => version.status === "draft");
+    if (!draft) throw new Error("create answered no working draft");
+
+    const saved = await client.request(`/api/workflows/${workflowId}/draft`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ document: validDocument }),
+    });
+    expect(saved.status).toBe(200);
+
+    expect(recorded.map((event) => event.action)).toEqual([
+      "workflow.definition.drafted",
+      "workflow.definition.draft_saved",
+    ]);
+    for (const event of recorded) {
+      expect(event).toMatchObject({
+        orgId: "org-1",
+        actorId: "review-agent",
+        actorKind: "agent",
+        onBehalfOf: "user-1",
+        workflowId,
+        definitionId: draft.id,
+        requestId: "req-http-lifecycle",
+      });
+    }
   });
 });
