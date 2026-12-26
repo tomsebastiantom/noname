@@ -658,7 +658,11 @@ export function isNoChangesError(body: unknown): boolean {
 export interface AgentClientApi {
   listApplications(): Promise<readonly AgentApplicationSummary[]>;
   createApplication(body: AgentApplicationCreateBody): Promise<CreatedAgentApplication>;
-  updateApplication(body: AgentApplicationUpdateBody): Promise<void>;
+  /**
+   * `true` when the update was applied (or answered "No changes"); `false` when the IdP answered
+   * 404 for a stale/absent application id, so the caller can re-resolve by name.
+   */
+  updateApplication(body: AgentApplicationUpdateBody): Promise<boolean>;
   /**
    * Raw `GetApplication` response; `agentApplicationConfigMismatches` reads it back. `null` means
    * the IdP answered 404 (the id is absent/stale) and the bootstrap must re-resolve by name.
@@ -679,6 +683,12 @@ export interface AgentClientInitInput {
    * here so a failure after generation cannot print it.
    */
   onClientSecret?: (secret: string) => void;
+  /** How many times a missing GetApplication is retried before treating the id as absent. */
+  readbackAttempts?: number;
+  /** Base backoff between GetApplication retries; doubles per attempt. */
+  readbackDelayMs?: number;
+  /** Injected for tests; production waits with setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface AgentClientInitResult {
@@ -703,6 +713,19 @@ export async function ensureAgentClient(
   const logs: string[] = [];
   const missingApplicationIds = new Set<string>();
   const maxAttempts = 3;
+  const readbackAttempts = Math.max(1, Math.floor(input.readbackAttempts ?? 3));
+  const readbackDelayMs = Math.max(0, input.readbackDelayMs ?? 250);
+  const sleep =
+    input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const backoff = (attempt: number) => readbackDelayMs * 2 ** Math.max(0, attempt - 1);
+  const readApplication = async (applicationId: string): Promise<unknown | null> => {
+    for (let readAttempt = 1; readAttempt <= readbackAttempts; readAttempt += 1) {
+      const readback = await input.api.getApplication(applicationId);
+      if (readback !== null) return readback;
+      if (readAttempt < readbackAttempts) await sleep(backoff(readAttempt));
+    }
+    return null;
+  };
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const applications = (await input.api.listApplications()).filter(
@@ -748,12 +771,12 @@ export async function ensureAgentClient(
      * excludes it and re-resolves `noname-agent` by name (create or reuse) instead of aborting.
      */
     const verifyApplication = async (applicationId: string): Promise<boolean> => {
-      let readback = await input.api.getApplication(applicationId);
+      let readback = await readApplication(applicationId);
       if (readback === null) return false;
       let state = readAgentApplicationState(readback);
       if (state === "APPLICATION_STATE_INACTIVE") {
         await input.api.reactivateApplication({ appId: applicationId, projectId });
-        readback = await input.api.getApplication(applicationId);
+        readback = await readApplication(applicationId);
         if (readback === null) return false;
         state = readAgentApplicationState(readback);
         logs.push(`Reactivated OIDC app "${AGENT_APP_NAME}" (${applicationId}).`);
@@ -776,6 +799,7 @@ export async function ensureAgentClient(
     let clientSecret: string;
     let appAction: AgentClientInitResult["appAction"];
     let secretAction: AgentClientInitResult["secretAction"];
+    let targetApplicationId: string;
 
     if (plan.action === "create") {
       const created = await input.api.createApplication(createAgentApplicationBody(projectId));
@@ -784,19 +808,52 @@ export async function ensureAgentClient(
       }
       clientId = created.clientId;
       appAction = "created";
+      targetApplicationId = created.appId;
       const returnedSecret = created.clientSecret;
       if (returnedSecret) input.onClientSecret?.(returnedSecret);
       if (!(await verifyApplication(created.appId))) {
         logs.push(
-          `GetApplication answered 404 for created application ${created.appId} — treating it as missing and re-resolving "${AGENT_APP_NAME}" by name.`,
+          `GetApplication still answered 404 for created application ${created.appId} after ${readbackAttempts} readback attempts — checking the project list before creating anything else.`,
         );
-        continue;
+        let recovered: ExistingAgentApplication | null = null;
+        for (let lookupAttempt = 1; lookupAttempt <= readbackAttempts; lookupAttempt += 1) {
+          const listed = (await input.api.listApplications()).filter(
+            (application) => !application.id || !missingApplicationIds.has(application.id),
+          );
+          const match = listed.find((application) => {
+            if (application.name !== AGENT_APP_NAME) return false;
+            const candidate = existingAgentApplication(application);
+            return application.id === created.appId || candidate?.clientId === created.clientId;
+          });
+          recovered = existingAgentApplication(match);
+          if (recovered) break;
+          if (lookupAttempt < readbackAttempts) await sleep(backoff(lookupAttempt));
+        }
+        if (!recovered) {
+          throw new Error(
+            `CreateApplication issued "${AGENT_APP_NAME}" (${created.appId}), but GetApplication still answered 404 and the project list (${readbackAttempts} attempts) does not show it; refusing to create a duplicate — inspect ZITADEL before retrying`,
+          );
+        }
+        if (recovered.clientId !== created.clientId) {
+          throw new Error(
+            `CreateApplication issued "${AGENT_APP_NAME}" (${created.appId}) with client id ${created.clientId}, but the listed application ${recovered.appId} has client id ${recovered.clientId}; refusing to adopt a different app — inspect ZITADEL`,
+          );
+        }
+        if (!(await verifyApplication(recovered.appId))) {
+          throw new Error(
+            `CreateApplication issued "${AGENT_APP_NAME}" (${created.appId}) and the list now shows ${recovered.appId}, but GetApplication still answered 404; refusing to create a duplicate — inspect ZITADEL before retrying`,
+          );
+        }
+        targetApplicationId = recovered.appId;
+        logs.push(
+          `Recovered the created OIDC app "${AGENT_APP_NAME}" (${recovered.appId}) from the project list after the readback lag.`,
+        );
       }
       if (returnedSecret) {
         clientSecret = returnedSecret;
       } else {
         clientSecret = await input.api.generateClientSecret({
-          appId: created.appId,
+          appId: targetApplicationId,
           projectId,
         });
         input.onClientSecret?.(clientSecret);
@@ -812,7 +869,17 @@ export async function ensureAgentClient(
       }
     } else {
       if (!existing) throw new Error("reuse plan without an existing application");
-      await input.api.updateApplication(updateAgentApplicationBody(projectId, existing.appId));
+      targetApplicationId = existing.appId;
+      const updated = await input.api.updateApplication(
+        updateAgentApplicationBody(projectId, existing.appId),
+      );
+      if (!updated) {
+        missingApplicationIds.add(existing.appId);
+        logs.push(
+          `UpdateApplication answered 404 for application ${existing.appId} — treating it as missing and re-resolving "${AGENT_APP_NAME}" by name.`,
+        );
+        continue;
+      }
       if (!(await verifyApplication(existing.appId))) {
         missingApplicationIds.add(existing.appId);
         logs.push(

@@ -171,7 +171,22 @@ describe("ZITADEL HTTP adapter", () => {
     const api = createZitadelAgentClientApi(runtimeOptions(fetchImpl));
     await expect(
       api.updateApplication(updateAgentApplicationBody(PROJECT_ID, "app-1")),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(true);
+
+    const missing = fakeFetch((request) => {
+      if (request.url.endsWith("/UpdateApplication")) {
+        return {
+          status: 404,
+          body: { code: "QUERY-pCP8P", message: "Errors.App.NotExisting" },
+        };
+      }
+      throw new Error(`unexpected ${request.method} ${request.url}`);
+    });
+    await expect(
+      createZitadelAgentClientApi(runtimeOptions(missing.fetchImpl)).updateApplication(
+        updateAgentApplicationBody(PROJECT_ID, "app-1"),
+      ),
+    ).resolves.toBe(false);
 
     const failure = fakeFetch((request) => {
       if (request.url.endsWith("/UpdateApplication")) {
@@ -476,6 +491,8 @@ describe("runAgentClientBootstrap", () => {
       envFile,
       runGit: outsideRepo,
       log: () => {},
+      readbackAttempts: 1,
+      sleep: async () => {},
     });
     expect(result).toEqual({
       clientId: "client-existing",
@@ -538,6 +555,8 @@ describe("runAgentClientBootstrap", () => {
       envFile,
       runGit: outsideRepo,
       log: () => {},
+      readbackAttempts: 1,
+      sleep: async () => {},
     });
     expect(result).toEqual({
       clientId: "client-1",
