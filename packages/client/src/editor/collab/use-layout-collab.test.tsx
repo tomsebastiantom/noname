@@ -237,4 +237,92 @@ describe("layout collab ticket failures", () => {
     expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
     expect(hoisted.adapters[1]?.onConnectionChange).not.toBeNull();
   });
+
+  it("ignores an old connect attempt's late failure after the replacement adapter is live", async () => {
+    hoisted.mint.mockResolvedValue({ ticket: "ticket", expiresIn: 60 });
+    const removeNetworkAdapter = vi.fn();
+    hoisted.getLayoutCollabRepo.mockReturnValue({
+      networkSubsystem: {
+        addNetworkAdapter: vi.fn(),
+        removeNetworkAdapter,
+      },
+    });
+    let rejectFirst: ((error: unknown) => void) | undefined;
+    hoisted.awaitCollabDocHandle
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          rejectFirst = reject;
+        }),
+      )
+      .mockReturnValueOnce(new Promise(() => {}));
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await flush();
+    await act(async () => {
+      hoisted.adapters[0]?.onConnectionChange?.(false, { code: 1006, reason: "network" });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    await flush();
+    expect(hoisted.adapters).toHaveLength(2);
+
+    rejectFirst?.(new Error("old attempt failed"));
+    await flush();
+
+    expect(latest.error).toBeNull();
+    expect(latest.unavailable).toBe(false);
+    expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
+    expect(hoisted.adapters[1]?.onConnectionChange).not.toBeNull();
+  });
+
+  it("ignores an old connect attempt's late success after the replacement adapter is live", async () => {
+    hoisted.mint.mockResolvedValue({ ticket: "ticket", expiresIn: 60 });
+    const removeNetworkAdapter = vi.fn();
+    hoisted.getLayoutCollabRepo.mockReturnValue({
+      networkSubsystem: {
+        addNetworkAdapter: vi.fn(),
+        removeNetworkAdapter,
+      },
+    });
+    const lateHandle = {
+      on: vi.fn(),
+      off: vi.fn(),
+      doc: () => SPEC,
+    };
+    let resolveFirst: ((handle: unknown) => void) | undefined;
+    hoisted.awaitCollabDocHandle
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+      )
+      .mockReturnValueOnce(new Promise(() => {}));
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await flush();
+    await act(async () => {
+      hoisted.adapters[0]?.onConnectionChange?.(false, { code: 1006, reason: "network" });
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    await flush();
+    expect(hoisted.adapters).toHaveLength(2);
+
+    resolveFirst?.(lateHandle);
+    await flush();
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    await flush();
+
+    expect(latest.connected).toBe(false);
+    expect(lateHandle.on).not.toHaveBeenCalled();
+    expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
+  });
 });

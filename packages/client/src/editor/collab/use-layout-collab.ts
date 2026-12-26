@@ -97,6 +97,7 @@ export function useLayoutCollab({
     }
 
     let cancelled = false;
+    let connectionAttempt = 0;
     let reconnectAttempt = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let sentJoinPresence = false;
@@ -154,25 +155,29 @@ export function useLayoutCollab({
 
     const connectSession = async () => {
       if (cancelled) return;
+      const attempt = ++connectionAttempt;
+      const isCurrentAttempt = () => !cancelled && attempt === connectionAttempt;
       sentJoinPresence = false;
       teardownSession();
-      if (cancelled) return;
+      if (!isCurrentAttempt()) return;
 
+      let adapter: LayoutCollabWsAdapter | null = null;
       try {
         const { ticket } = await mintLayoutCollabTicket(layoutDocumentId);
-        if (cancelled) return;
+        if (!isCurrentAttempt()) return;
 
-        const adapter = new LayoutCollabWsAdapter(layoutCollabWsUrl(ticket));
-        adapterRef.current = adapter;
-        adapter.onConnectionChange = (isConnected, close) => {
-          if (cancelled || adapterRef.current !== adapter) return;
+        const created = new LayoutCollabWsAdapter(layoutCollabWsUrl(ticket));
+        adapter = created;
+        adapterRef.current = created;
+        created.onConnectionChange = (isConnected, close) => {
+          if (cancelled || adapterRef.current !== created) return;
           setConnected(isConnected);
           if (!isConnected) {
             setSelfPeerId(null);
             if (close?.code === 1000) return;
             if (close?.code === 4000 || close?.code === 4403) {
-              adapter.onConnectionChange = null;
-              teardownSession(adapter);
+              created.onConnectionChange = null;
+              teardownSession(created);
               setUnavailable(true);
               setError(null);
               return;
@@ -180,8 +185,8 @@ export function useLayoutCollab({
             scheduleReconnect();
           }
         };
-        adapter.onPresenceMessage = (raw) => {
-          if (cancelled || adapterRef.current !== adapter) return;
+        created.onPresenceMessage = (raw) => {
+          if (cancelled || adapterRef.current !== created) return;
           const agentTask = parseCollabAgentTaskServerMessage(raw);
           if (agentTask) {
             if (agentTask.phase === "started") {
@@ -206,17 +211,14 @@ export function useLayoutCollab({
           if (remotePeers.some((peer) => peer.peerKind === "agent")) {
             setAgentTaskActivity(null);
           }
-          sendJoinPresence(adapter);
+          sendJoinPresence(created);
         };
 
         const repo = getLayoutCollabRepo();
-        repo.networkSubsystem.addNetworkAdapter(adapter);
+        repo.networkSubsystem.addNetworkAdapter(created);
         const documentId = resolveLayoutCollabDocumentId(layoutDocumentId);
         const handle = await awaitCollabDocHandle<Spec>(repo, documentId);
-        if (cancelled) {
-          teardownSession();
-          return;
-        }
+        if (!isCurrentAttempt()) return;
 
         handleRef.current = handle;
 
@@ -231,10 +233,10 @@ export function useLayoutCollab({
           }
         });
 
-        await adapter.whenReady();
-        if (cancelled) return;
+        await created.whenReady();
+        if (!isCurrentAttempt()) return;
         await waitForPostConnectSync(handle);
-        if (cancelled) return;
+        if (!isCurrentAttempt()) return;
 
         const remoteDoc = handle.doc();
         applyingLocalRef.current = true;
@@ -254,16 +256,17 @@ export function useLayoutCollab({
           applyingLocalRef.current = false;
         }
 
+        if (!isCurrentAttempt()) return;
         reconnectAttempt = 0;
         setConnected(true);
         setError(null);
         setUnavailable(false);
-        sendJoinPresence(adapter);
+        sendJoinPresence(created);
       } catch (err) {
-        if (!cancelled) {
+        if (isCurrentAttempt()) {
           // Every failure leaves the optional session unattached; a terminal path must not leave
           // its adapter/presence callback live until unmount.
-          teardownSession();
+          teardownSession(adapter ?? undefined);
           setConnected(false);
           // A 403 is an authorization decision, not a transient transport failure: retrying mints
           // the same refused ticket forever. Keep local editing working and say collaboration is
