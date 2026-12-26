@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
-import { contentCollections, contentTeams } from "../documents/schema";
 import { createAuthorizationService } from "./authorization-service";
 import {
   AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
@@ -11,6 +10,7 @@ import {
   authScopeCatalogFingerprint,
   authTeamMembersFingerprint,
   authUserAccessFingerprint,
+  compareCursorPositions,
 } from "./pagination";
 
 const TEST_CURSOR_CODEC = createCursorCodec({
@@ -64,17 +64,71 @@ const emptyTupleReader = {
 const allowEditorRole = vi.fn(async () => "editor" as const);
 const allowPublisherRole = vi.fn(async () => "publisher" as const);
 
+/** The adapter's SQL keyset, emulated on the fixture arrays: candidate filter, exclusive cursor, C order, limit+1. */
+function teamPage(
+  rows: readonly { slug: string; label: string }[],
+  query: { limit: number; afterSlug: string | null; slugs?: readonly string[] },
+) {
+  const candidates = query.slugs ? new Set(query.slugs) : null;
+  return rows
+    .filter((row) => !candidates || candidates.has(row.slug))
+    .filter(
+      (row) =>
+        query.afterSlug === null || compareCursorPositions([row.slug], [query.afterSlug]) > 0,
+    )
+    .sort((left, right) => compareCursorPositions([left.slug], [right.slug]))
+    .slice(0, query.limit + 1)
+    .map((row) => ({ ...row }));
+}
+
+function collectionPage(
+  rows: readonly { id: string; slug: string; label: string; parentId: string | null }[],
+  query: {
+    limit: number;
+    afterSlug: string | null;
+    afterId?: string | null;
+    q?: string | null;
+    slugs?: readonly string[];
+  },
+) {
+  const candidates = query.slugs ? new Set(query.slugs) : null;
+  const search = query.q ?? "";
+  return rows
+    .filter((row) => !candidates || candidates.has(row.slug))
+    .filter(
+      (row) =>
+        !search ||
+        row.slug.toLowerCase().includes(search) ||
+        row.label.toLowerCase().includes(search),
+    )
+    .filter((row) => {
+      if (query.afterSlug === null) return true;
+      if (query.afterId == null) {
+        return compareCursorPositions([row.slug], [query.afterSlug]) > 0;
+      }
+      return compareCursorPositions([row.slug, row.id], [query.afterSlug, query.afterId]) > 0;
+    })
+    .sort((left, right) => compareCursorPositions([left.slug, left.id], [right.slug, right.id]))
+    .slice(0, query.limit + 1)
+    .map((row) => ({ ...row }));
+}
+
 function baseScopeDeps(overrides: Record<string, unknown> = {}) {
   return {
     db: mockDbMutate([]) as never,
-    storage: { listDocuments: vi.fn() } as never,
+    storage: {
+      listDocuments: vi.fn(),
+      findDocumentsPage: vi.fn(async () => []),
+    } as never,
     tupleWriter: { grant: vi.fn(), revoke: vi.fn() },
     tupleReader: emptyTupleReader,
     resolveUserStaffRole: allowEditorRole,
     // Teams come from the documents domain's adapter since SRV-C-04; the test supplies the same three calls.
     teams: {
-      listTeams: async () => teams,
-      listCollections: async () => collections,
+      listTeamsPage: async (_orgId: string, query: Parameters<typeof teamPage>[1]) =>
+        teamPage(teams, query),
+      listCollectionsPage: async (_orgId: string, query: Parameters<typeof collectionPage>[1]) =>
+        collectionPage(collections, query),
       upsertCollection: async ({ slug, label, parentId }) => {
         const existing = collections.find((collection) => collection.slug === slug);
         if (existing) existing.label = label;
@@ -121,15 +175,17 @@ describe("createAuthorizationService", () => {
     );
   });
 
-  it("lists teams from catalog", async () => {
+  it("pages teams from the keyset catalog", async () => {
     // Teams arrive through the documents adapter now (SRV-C-04), so the fixture is the adapter's data rather than a db mock.
     teams.length = 0;
     teams.push({ slug: "landing", label: "Landing" }, { slug: "marketing", label: "Marketing" });
     const scope = createAuthorizationService({ ...baseScopeDeps({}) });
-    await expect(scope.listTeams("org-1")).resolves.toEqual([
+    const page = await scope.listTeamsPage("org-1", { limit: 50, position: null });
+    expect(page.items).toEqual([
       { slug: "landing", label: "Landing" },
       { slug: "marketing", label: "Marketing" },
     ]);
+    expect(page.nextCursor).toBeNull();
   });
 
   it("grants team editor tuple", async () => {
@@ -303,7 +359,7 @@ describe("createAuthorizationService", () => {
     });
   });
 
-  it("lists collection team bindings from keto tuples", async () => {
+  it("pages collection team bindings from keto tuples", async () => {
     const listRelationTuples = vi.fn(async (filter: { objectId?: string }) => {
       if (filter.objectId === "org-1:marketing") {
         return [
@@ -323,28 +379,16 @@ describe("createAuthorizationService", () => {
       }
       return [];
     });
-    const db = {
-      select: vi.fn(() => ({
-        from: vi.fn((table: unknown) => ({
-          where: vi.fn(async () => {
-            if (table === contentCollections) {
-              return [{ slug: "marketing", label: "Marketing", orgId: "org-1" }];
-            }
-            if (table === contentTeams) {
-              return [{ slug: "marketing-team", label: "Marketing team", orgId: "org-1" }];
-            }
-            return [];
-          }),
-        })),
-      })),
-    };
     const scope = createAuthorizationService({
       ...baseScopeDeps({
-        db: db as never,
         tupleReader: { ...emptyTupleReader, listRelationTuples },
       }),
     });
-    await expect(scope.listCollectionTeamBindings("org-1")).resolves.toEqual([
+    const page = await scope.listCollectionTeamBindingsPage("org-1", {
+      limit: 10,
+      position: null,
+    });
+    expect(page.items).toEqual([
       {
         collection: "marketing",
         team: "marketing-team",
@@ -352,6 +396,7 @@ describe("createAuthorizationService", () => {
         publishers: true,
       },
     ]);
+    expect(page.nextCursor).toBeNull();
   });
 
   it("lists team members with editor and publisher slots", async () => {

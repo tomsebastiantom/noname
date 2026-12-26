@@ -468,10 +468,10 @@ export interface TeamMemberEntry {
  */
 export interface AuthorizationService {
   // Collections: the namespace tuples bind to.
-  listCollections(
-    orgId: string,
-  ): Promise<{ id: string; slug: string; label: string; parentId: string | null }[]>;
-  /** Keyed cursor page over collections, ordered by `slug ASC, id ASC`. */
+  /**
+   * Keyed cursor page over collections, ordered by `slug ASC, id ASC`. The search and the keyset
+   * run in SQL through the catalog port; a page never loads the whole tenant catalog.
+   */
   listCollectionsPage(
     orgId: string,
     page: AuthCollectionPageWindow,
@@ -485,8 +485,7 @@ export interface AuthorizationService {
   deleteCollection(orgId: string, slug: string): Promise<void>;
 
   // Teams: the group subject tuples bind to, and the slot rules that decide who may hold a slot.
-  listTeams(orgId: string): Promise<{ slug: string; label: string }[]>;
-  /** Keyed cursor page over teams, ordered by `slug ASC`. */
+  /** Keyed cursor page over teams, ordered by `slug ASC` (SQL keyset; never a full catalog read). */
   listTeamsPage(
     orgId: string,
     page: AuthPageWindow,
@@ -506,13 +505,14 @@ export interface AuthorizationService {
   ): Promise<CursorPage<TeamMemberEntry>>;
 
   // Bindings: Collection → Team / Collection → Agent subject sets.
-  listCollectionTeamBindings(orgId: string): Promise<CollectionTeamBinding[]>;
-  /** Keyed cursor page over collection → team bindings, ordered by `(collection, team)`. */
+  /**
+   * Keyed cursor page over collection → team bindings, ordered by `(collection, team)`. Collections
+   * are walked by the SQL catalog keyset and only the collections a page touches are read from Keto.
+   */
   listCollectionTeamBindingsPage(
     orgId: string,
     page: AuthPageWindow,
   ): Promise<CursorPage<CollectionTeamBinding>>;
-  listCollectionAgentBindings(orgId: string): Promise<CollectionAgentBinding[]>;
   /** Keyed cursor page over collection → agent bindings, ordered by `(collection, agent)`. */
   listCollectionAgentBindingsPage(
     orgId: string,

@@ -8,6 +8,7 @@ describe("document keyset indexes", () => {
 
     expect(names).toContain("documents_org_type_created_id_idx");
     expect(names).toContain("documents_org_type_status_env_created_id_idx");
+    expect(names).toContain("documents_live_key_id_idx");
   });
 
   it("declares the forms admin and workflow-token list keyset indexes on documents", () => {

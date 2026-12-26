@@ -12,11 +12,32 @@ import { contentAdminEntries, contentCollections, contentTeams, documents } from
 
 export type { ContentTeamScopePort };
 
+/**
+ * `COLLATE "C"` is not a detail: the auth scope merges candidate batches with the same UTF-8 byte
+ * order, while a database with a locale collation would order non-ASCII slugs differently. The
+ * WHERE bound, the ORDER BY and the cursor are therefore all C-ordered; otherwise a page could skip
+ * or repeat a row at a non-ASCII boundary.
+ */
+const SLUG_ORDER = sql`${contentTeams.slug} COLLATE "C"`;
+const COLLECTION_SLUG_ORDER = sql`${contentCollections.slug} COLLATE "C"`;
+
 export function createContentTeamScope(db: Database): ContentTeamScopePort {
   return {
-    async listTeams(orgId) {
-      const rows = await db.select().from(contentTeams).where(eq(contentTeams.orgId, orgId));
-      return rows.map((row) => ({ slug: row.slug, label: row.label }));
+    async listTeamsPage(orgId, query) {
+      if (query.slugs !== undefined && query.slugs.length === 0) return [];
+      const conditions = [eq(contentTeams.orgId, orgId)];
+      if (query.slugs !== undefined) {
+        conditions.push(inArray(contentTeams.slug, [...query.slugs]));
+      }
+      if (query.afterSlug !== null) {
+        conditions.push(sql`${SLUG_ORDER} > ${query.afterSlug}`);
+      }
+      return db
+        .select({ slug: contentTeams.slug, label: contentTeams.label })
+        .from(contentTeams)
+        .where(and(...conditions))
+        .orderBy(SLUG_ORDER)
+        .limit(query.limit + 1);
     },
 
     async upsertTeam(orgId, slug, label) {
@@ -104,11 +125,39 @@ export function createContentTeamScope(db: Database): ContentTeamScopePort {
       return row?.slug ?? null;
     },
 
-    async listCollections(orgId) {
+    async listCollectionsPage(orgId, query) {
+      if (query.slugs !== undefined && query.slugs.length === 0) return [];
+      const conditions = [eq(contentCollections.orgId, orgId)];
+      if (query.slugs !== undefined) {
+        conditions.push(inArray(contentCollections.slug, [...query.slugs]));
+      }
+      if (query.q) {
+        // `strpos` keeps the search term a literal substring (no LIKE wildcard interpretation), and
+        // the service has already trimmed/lowercased it. `lower()` mirrors the JS case-insensitive match.
+        conditions.push(
+          sql`(strpos(lower(${contentCollections.slug}), ${query.q}) > 0 OR strpos(lower(${contentCollections.label}), ${query.q}) > 0)`,
+        );
+      }
+      if (query.afterSlug !== null) {
+        if (query.afterId) {
+          conditions.push(
+            sql`(${COLLECTION_SLUG_ORDER}, ${contentCollections.id}) > (${query.afterSlug}, ${query.afterId}::uuid)`,
+          );
+        } else {
+          conditions.push(sql`${COLLECTION_SLUG_ORDER} > ${query.afterSlug}`);
+        }
+      }
       const rows = await db
-        .select()
+        .select({
+          id: contentCollections.id,
+          slug: contentCollections.slug,
+          label: contentCollections.label,
+          parentId: contentCollections.parentId,
+        })
         .from(contentCollections)
-        .where(eq(contentCollections.orgId, orgId));
+        .where(and(...conditions))
+        .orderBy(COLLECTION_SLUG_ORDER, contentCollections.id)
+        .limit(query.limit + 1);
       return rows.map((row) => ({
         id: row.id,
         slug: row.slug,

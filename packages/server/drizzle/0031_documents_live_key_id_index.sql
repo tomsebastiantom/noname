@@ -1,0 +1,5 @@
+-- The access-summary direct-document keyset index is intentionally NOT built inside this Drizzle transaction.
+-- `documents` is a hot table and a non-concurrent CREATE INDEX would hold a write lock for the full build. The
+-- concurrent DDL lives in drizzle/concurrent/0031_documents_live_key_id_index.sql and is applied outside a
+-- transaction by src/migrate.ts. This journal entry keeps the schema snapshot / next db:generate in sync; the
+-- concurrent runner is idempotent.

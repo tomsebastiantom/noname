@@ -188,6 +188,17 @@ export const documents = pgTable(
       t.id,
     ),
     /**
+     * Access-summary direct-document keyset: candidate ids of live rows ordered by
+     * `(key COLLATE "C", id)`. `COLLATE "C"` is UTF-8 byte order and matches the auth scope's
+     * SQL-order comparator, so the ORDER BY and the cursor predicate can both use this index.
+     */
+    liveKeyId: index("documents_live_key_id_idx").on(
+      t.orgId,
+      t.environment,
+      sql`${t.key} COLLATE "C"`,
+      t.id,
+    ),
+    /**
      * Storefront slug -> owning tenant. `findOrgIdByStoreSlug` deliberately does not filter by
      * orgId (it is the lookup that *discovers* the org), so no org-scoped index can serve it — the
      * expression has to be indexed directly. Without this, the slug was a filter applied to every

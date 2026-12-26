@@ -1,5 +1,5 @@
 import type { CursorPage } from "@noname/contracts";
-import type { CursorCodec } from "../../../kernel/http/pagination";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import {
   AUTH_SCOPE_TEAMS_CURSOR_KIND,
   AUTH_TEAM_MEMBERS_CURSOR_KIND,
@@ -51,17 +51,16 @@ export async function loadTeamMembers(
 
 export function createTeamOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
   return {
-    async listTeams(orgId: string): Promise<{ slug: string; label: string }[]> {
-      const rows = await deps.teams.listTeams(orgId);
-      return rows.sort((a, b) => a.slug.localeCompare(b.slug));
-    },
-
     async listTeamsPage(
       orgId: string,
       page: AuthPageWindow,
     ): Promise<CursorPage<{ slug: string; label: string }>> {
-      const rows = await deps.teams.listTeams(orgId);
-      return pageSortedRows(rows, page, (row) => [row.slug], {
+      const rows = await deps.teams.listTeamsPage(orgId, {
+        limit: page.limit,
+        afterSlug: page.position?.[0] ?? null,
+      });
+      // The adapter returns at most limit+1 rows already in C-collated slug order after the cursor.
+      return pageFromRows(rows.slice(0, page.limit + 1), page.limit, (row) => [row.slug], {
         codec: cursorCodec,
         kind: AUTH_SCOPE_TEAMS_CURSOR_KIND,
         fingerprint: authScopeCatalogFingerprint("teams"),

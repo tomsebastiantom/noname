@@ -90,6 +90,30 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
       ids
         .map((id) => docs[id])
         .filter((doc): doc is NonNullable<typeof doc> => Boolean(doc && doc.orgId === orgId)),
+    findDocumentsPage: async (orgId, ids, page) => {
+      const wanted = new Set(ids);
+      return Object.values(docs)
+        .filter((doc) => doc.orgId === orgId && doc.environment === "live" && wanted.has(doc.id))
+        .filter((doc) => {
+          if (page.afterKey === null || page.afterId === null) return true;
+          if (doc.key === page.afterKey) return doc.id > page.afterId;
+          return doc.key > page.afterKey;
+        })
+        .sort((left, right) => {
+          if (left.key !== right.key) return left.key < right.key ? -1 : 1;
+          if (left.id !== right.id) return left.id < right.id ? -1 : 1;
+          return 0;
+        })
+        .slice(0, page.limit + 1)
+        .map((doc) => {
+          const title = doc.data.title;
+          return {
+            id: doc.id,
+            key: doc.key,
+            title: typeof title === "string" ? title : null,
+          };
+        });
+    },
     findSnapshotDocument: async () => null,
     findSnapshotDocuments: async () => [],
     listSnapshotDocuments: async () => [],
@@ -241,6 +265,34 @@ export function memoryDocumentStorage(orgId = ORG) {
       return row && row.orgId === rowOrgId ? row : null;
     },
     findDocumentsByIds: async () => [],
+    findDocumentsPage: async (
+      rowOrgId: string,
+      ids: readonly string[],
+      page: { limit: number; afterKey: string | null; afterId: string | null },
+    ) => {
+      const wanted = new Set(ids);
+      return [...rows.values()]
+        .filter((row) => row.orgId === rowOrgId && row.environment === "live" && wanted.has(row.id))
+        .filter((row) => {
+          if (page.afterKey === null || page.afterId === null) return true;
+          if (row.key === page.afterKey) return row.id > page.afterId;
+          return row.key > page.afterKey;
+        })
+        .sort((left, right) => {
+          if (left.key !== right.key) return left.key < right.key ? -1 : 1;
+          if (left.id !== right.id) return left.id < right.id ? -1 : 1;
+          return 0;
+        })
+        .slice(0, page.limit + 1)
+        .map((row) => {
+          const title = row.data.title;
+          return {
+            id: row.id,
+            key: row.key,
+            title: typeof title === "string" ? title : null,
+          };
+        });
+    },
     listDocuments: async (rowOrgId: string, filters?: { type?: string }) =>
       [...rows.values()].filter(
         (row) => row.orgId === rowOrgId && (!filters?.type || row.type === filters.type),

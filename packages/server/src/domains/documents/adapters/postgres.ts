@@ -33,6 +33,7 @@ import type {
   DocumentDTO,
   DocumentEnvironment,
   DocumentOpDTO,
+  DocumentPageRow,
   DocumentStorage,
   DocumentVersionDTO,
   PublishedContentFilters,
@@ -1070,6 +1071,46 @@ export function createPostgresDocumentStorage(db: Database): DocumentStorageWith
         .from(documents)
         .where(and(eq(documents.orgId, orgId), inArray(documents.id, ids)));
       return rows.map(mapDocument);
+    },
+    async findDocumentsPage(orgId, ids, page) {
+      if (ids.length === 0) return [];
+      if ((page.afterKey === null) !== (page.afterId === null)) {
+        throw new StorageError(
+          "[documents] findDocumentsPage requires afterKey and afterId together",
+        );
+      }
+      const conditions = [
+        eq(documents.orgId, orgId),
+        eq(documents.environment, "live"),
+        inArray(documents.id, [...ids]),
+      ];
+      if (page.afterKey !== null && page.afterId !== null) {
+        conditions.push(
+          // Same C ordering as the ORDER BY and the cursor built from the page's last row.
+          sql`(${documents.key} COLLATE "C", ${documents.id}) > (${page.afterKey}, ${page.afterId}::uuid)`,
+        );
+      }
+      const rows = await db
+        .select({
+          id: documents.id,
+          key: documents.key,
+          // Only a JSON string is a plain title. `->>` would also stringify numbers and booleans;
+          // the scope label must fall back to the key for anything that is not a string.
+          title: sql<
+            string | null
+          >`CASE WHEN jsonb_typeof(${documents.data}->'title') = 'string' THEN ${documents.data}->>'title' ELSE NULL END`,
+        })
+        .from(documents)
+        .where(and(...conditions))
+        .orderBy(sql`${documents.key} COLLATE "C"`, documents.id)
+        .limit(page.limit + 1);
+      return rows.map(
+        (row): DocumentPageRow => ({
+          id: row.id,
+          key: row.key,
+          title: typeof row.title === "string" ? row.title : null,
+        }),
+      );
     },
     async findSnapshotDocuments(orgId, snapshotId, refs) {
       if (refs.length === 0) return [];

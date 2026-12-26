@@ -3,6 +3,27 @@ import type { DocumentFilters } from "./content-queries";
 import type { CreateDocumentInput } from "./content-services";
 
 /**
+ * The narrow row the scope summary needs from a document: identity, key (the displayed slug when
+ * there is no plain-string title) and the plain-string title, if any. Localized title maps are
+ * deliberately not resolved here — the scope read has no tenant locale and must not guess one.
+ */
+export interface DocumentPageRow {
+  id: string;
+  key: string;
+  title: string | null;
+}
+
+/** One keyset request over the caller's candidate document ids, ordered by `(key COLLATE "C", id)`. */
+export interface DocumentPageQuery {
+  /** Requested page size; the reader returns at most `limit + 1` rows to prove a next page. */
+  limit: number;
+  /** Exclusive key lower bound; both fields are null to start at the first row. */
+  afterKey: string | null;
+  /** Tie-breaker of the exclusive lower bound; must be supplied together with `afterKey`. */
+  afterId: string | null;
+}
+
+/**
  * The shared document row (`documents`), every document type behind one table.
  *
  * This is the one interface no single aggregate owns — and that is the finding, not an
@@ -55,6 +76,17 @@ export interface DocumentRowStore {
   findDocumentById(orgId: string, id: string): Promise<DocumentDTO | null>;
   /** Batch form of `findDocumentById`: one query for a page of references (the ref resolver uses it). */
   findDocumentsByIds(orgId: string, ids: string[]): Promise<DocumentDTO[]>;
+  /**
+   * Capped, candidated keyset read for a scope summary: only live rows of this org whose id is in
+   * `ids`, strictly after `(afterKey, afterId)`, ordered by `(key COLLATE "C", id)`, at most
+   * `limit + 1` rows. Returns just `id`, `key` and the plain-string `data.title` (narrow projection),
+   * so a summary page pays neither the whole-row transfer nor the uncapped grant-set lookup.
+   */
+  findDocumentsPage(
+    orgId: string,
+    ids: readonly string[],
+    page: DocumentPageQuery,
+  ): Promise<DocumentPageRow[]>;
   /** With `announce`, the event commits with the update (SRV-C-03). */
   updateDocument(
     orgId: string,
