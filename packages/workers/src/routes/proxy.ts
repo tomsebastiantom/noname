@@ -4,6 +4,10 @@ import {
   EDGE_ASSERTION_HEADER,
   EDIT_MODE_FORBIDDEN_ERROR,
   isEditModeUrl,
+  isPlatformRole,
+  isVerticalRole,
+  primaryRoleFromKeys,
+  roleKeysGrantedInOrg,
 } from "@noname/auth";
 import { fetchWithTimeout } from "@noname/http";
 import { Hono } from "hono";
@@ -122,23 +126,27 @@ async function resolveJwt(req: Request, env: Env): Promise<EdgeContext | Respons
 }
 
 /**
- * The role keys the identity assertion carries: the platform roles the edge resolved, plus the
- * **declared vertical** role keys the verified token granted (D-001c).
+ * The role keys this request may assert: the platform roles and declared vertical roles the verified
+ * token granted **for the acting org** (D-005), never a grant from another organization.
  *
  * Both are facts about the caller taken from the verified payload — never permissions. The origin
  * unions the vertical keys through the vertical manifests it registered
- * (`permissionsForAssertedRolesWithVerticals`), so a vertical surface survives the assertion boundary
+ * (`permissionsForAssertedRoles`), so a vertical surface survives the assertion boundary
  * exactly as it survives the token path: `commerce:operator` in the token becomes
  * `commerce:orders_view` at the origin instead of being dropped here.
  *
- * One `roles` claim on the wire, because "which role keys does this caller hold" is one fact. The
- * platform list itself is untouched: `EdgeContext.roles` stays staff roles only, so `canDraft` and
- * every kernel consumer keep their current behaviour.
+ * Service-role keys (`platform_operator`, `eval_reader`) are deliberately never asserted: the origin
+ * resolves service grants server-side (D-004), so an asserted service key would be a second authority.
+ * One `roles` claim on the wire, because "which role keys does this caller hold here" is one fact.
  */
-function assertedRoleKeys(jwt: EdgeContext | null): string[] {
-  const platformRoles = jwt?.roles ?? (jwt?.role ? [jwt.role] : []);
-  const verticalRoles = jwt?.verticalRoles ?? [];
-  return [...new Set([...platformRoles, ...verticalRoles])];
+function rolesForActingOrg(jwt: EdgeContext | null, actingOrgId: string) {
+  const granted = roleKeysGrantedInOrg(jwt?.roleGrants ?? [], actingOrgId);
+  const platformRoles = granted.filter(isPlatformRole);
+  const verticalRoles = granted.filter(isVerticalRole);
+  return {
+    platformRoles,
+    assertedKeys: [...new Set<string>([...platformRoles, ...verticalRoles])],
+  };
 }
 
 export function createApiProxyRoutes() {
@@ -182,9 +190,6 @@ export function createApiProxyRoutes() {
         const auth = await resolveJwt(c.req.raw, c.env);
         if (auth instanceof Response) return auth;
         jwt = auth;
-        if (!jwt || !canDraft(jwt.roles ?? [])) {
-          return c.json({ error: EDIT_MODE_FORBIDDEN_ERROR }, 403);
-        }
       } else if (optionalAuth && accessTokenFromRequest(c.req.raw, EDGE_TOKEN_POLICY)) {
         // Public schemas and publishable-key checkout remain anonymous, but a
         // presented credential must validate before its identity is HMAC-signed.
@@ -250,7 +255,31 @@ export function createApiProxyRoutes() {
 
       const orgId = resolution.orgId;
 
-      const signed = await hmacHeaders(orgId, jwt?.userId ?? "", jwt?.role ?? "", c.env);
+      const { platformRoles, assertedKeys } = rolesForActingOrg(jwt, orgId);
+
+      /**
+       * A token whose home org is known and differs from the acting org may not act here without a
+       * grant in the acting org. Host/path still wins over the token home so shared storefronts and
+       * multi-domain flows keep working, but a private (non-public) request on an org the token holds
+       * no grant for fails closed here instead of being forwarded with an unfiltered role set. A token
+       * with no provable home (some service/agent tokens omit the org claim) is not cross-org by
+       * definition: its grants are still filtered to the acting org, and the origin's grant resolver
+       * decides whether it is authorized. Public lanes (including optional-auth writes such as
+       * checkout) are never refused here: the origin is their authority, and an anonymous caller
+       * can already reach them. The role filter and assertion still apply.
+       */
+      const tokenHomeOrg = jwt?.orgId?.trim() ?? "";
+      const crossOrg = Boolean(jwt) && tokenHomeOrg !== "" && tokenHomeOrg !== orgId;
+      if (jwt && crossOrg && assertedKeys.length === 0 && !isPublic) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+
+      if (editMode && !canDraft(platformRoles)) {
+        return c.json({ error: EDIT_MODE_FORBIDDEN_ERROR }, 403);
+      }
+
+      const actingRole = jwt ? primaryRoleFromKeys(platformRoles) : "";
+      const signed = await hmacHeaders(orgId, jwt?.userId ?? "", actingRole, c.env);
 
       // Stage 2: a per-request assertion the origin can verify with a public key, so it never needs the
       // caller's token to know who they are. Only the edge may mint it: the forwarded identity is built from
@@ -258,7 +287,7 @@ export function createApiProxyRoutes() {
       const assertion = await mintEdgeAssertion(c.env, {
         orgId,
         userId: jwt?.userId ?? "",
-        roles: assertedRoleKeys(jwt),
+        roles: assertedKeys,
         sessionId: c.req.header("x-session-id") ?? null,
       });
 

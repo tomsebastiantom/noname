@@ -21,6 +21,7 @@ function createTestApp(userId: string, roles: string[] = []) {
       c.set(ASSERTED_IDENTITY_KEY, {
         iss: "edge",
         aud: "api",
+        org: "org-1",
         sub: userId,
         roles,
         iat: 0,

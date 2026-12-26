@@ -77,7 +77,7 @@ beforeEach(() => {
 
 describe("GET /:orgId/session identity", () => {
   it("returns the resolved identity beside the authority projection", async () => {
-    const { routes } = app();
+    const { routes, projectSessionAuthority } = app();
 
     const response = await routes.request("/yogastore/session");
     const body = (await response.json()) as { data: Record<string, unknown> };
@@ -95,6 +95,10 @@ describe("GET /:orgId/session identity", () => {
     // H1: media is its own resource; the session no longer carries it, so no avatar read can fail a session.
     expect(body.data).not.toHaveProperty("avatarUrl");
     expect(body.data).not.toHaveProperty("avatarVersion");
+    // The session route resolves the tenant org; the authority projection filters grants to it (D-005).
+    expect(projectSessionAuthority).toHaveBeenCalledWith(
+      expect.objectContaining({ userToken: "token", orgId: "org-1" }),
+    );
   });
 
   it("drops a stray avatar version from the identity answer (H1)", async () => {

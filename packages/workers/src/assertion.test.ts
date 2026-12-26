@@ -94,7 +94,7 @@ describe("edge assertion minting", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.claims).toMatchObject({
-        v: 1,
+        v: 2,
         iss: ISSUER,
         aud: AUDIENCE,
         org: "org-1",

@@ -31,7 +31,16 @@ import {
  */
 
 export const EDGE_ASSERTION_HEADER = "x-noname-assertion";
-export const EDGE_ASSERTION_VERSION = 1;
+/**
+ * Envelope version.
+ *
+ * v2 (D-005) marks role keys as filtered to the assertion's acting org and without service grants.
+ * A v1 assertion could carry unfiltered roles for the acting org, so the v2 origin rejects it
+ * (`bad_version`) instead of accepting it via a version-tolerant check. Both sides check the exact
+ * version, so a mixed fleet fails closed in either direction (old origin rejects v2, new origin
+ * rejects v1): deploy edge and origin together, not as a rolling one-side update.
+ */
+export const EDGE_ASSERTION_VERSION = 2;
 export const EDGE_ASSERTION_ALG: typeof ED25519 = ED25519;
 
 export type EdgeAssertionClaims = {
@@ -43,8 +52,10 @@ export type EdgeAssertionClaims = {
   org: string | null;
   sub: string | null;
   /**
-   * Role **keys** from the *verified* token, never from a request header or body: the caller's platform
-   * roles plus the vertical role keys a registered manifest declares (`commerce:operator`, D-001c).
+   * Role **keys** from the *verified* token, filtered to the request's acting organization (D-005),
+   * never from a request header or body: the caller's platform roles plus the vertical role keys a
+   * registered manifest declares (`commerce:operator`, D-001c). Service-role keys are never asserted —
+   * the origin resolves service grants server-side (D-004).
    * The origin — not the edge — maps them to permissions, so the assertion states who the caller is and
    * never what they may do. A key no manifest declares grants nothing there, and the edge does not mint
    * one it cannot name.

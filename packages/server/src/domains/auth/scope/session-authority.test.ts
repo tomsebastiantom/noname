@@ -32,7 +32,11 @@ describe("session authority projection (SRV-ID-05)", () => {
 
   it("returns the roles the token carries and the single display role", async () => {
     const { projectSessionAuthority } = createSessionAuthorityOps();
-    const authority = await projectSessionAuthority({ userToken: "t", payload: {} });
+    const authority = await projectSessionAuthority({
+      userToken: "t",
+      payload: {},
+      orgId: "org-1",
+    });
 
     expect(authority.roles).toEqual(["admin", "analyst"]);
     expect(authority.teamRole).toBe("admin");
@@ -41,7 +45,11 @@ describe("session authority projection (SRV-ID-05)", () => {
   it("flattens vertical permissions into the permission list, so a vertical key survives the client", async () => {
     // This is the VER-03 item 7 behaviour: the client's own projection reads one list, so a vertical key has to be in it.
     const { projectSessionAuthority } = createSessionAuthorityOps();
-    const authority = await projectSessionAuthority({ userToken: "t", payload: {} });
+    const authority = await projectSessionAuthority({
+      userToken: "t",
+      payload: {},
+      orgId: "org-1",
+    });
 
     expect(authority.permissions).toEqual([
       "flags:write",
@@ -53,7 +61,11 @@ describe("session authority projection (SRV-ID-05)", () => {
   it("keeps the identity facts out of the authority", async () => {
     // The route merges the two halves; if projection ever returned `userId` it would silently overwrite the identity half.
     const { projectSessionAuthority } = createSessionAuthorityOps();
-    const authority = await projectSessionAuthority({ userToken: "t", payload: {} });
+    const authority = await projectSessionAuthority({
+      userToken: "t",
+      payload: {},
+      orgId: "org-1",
+    });
 
     expect(authority).not.toHaveProperty("userId");
     expect(authority).not.toHaveProperty("mfaEnrolled");
@@ -69,11 +81,26 @@ describe("session authority projection (SRV-ID-05)", () => {
     } as never);
 
     const { projectSessionAuthority } = createSessionAuthorityOps();
-    const authority = await projectSessionAuthority({ userToken: "t", payload: {} });
+    const authority = await projectSessionAuthority({
+      userToken: "t",
+      payload: {},
+      orgId: "org-1",
+    });
 
     expect(authority.roles).toEqual(["customer"]);
     expect(authority.teamRole).toBeNull();
     // The permissions are still projected; only the display role is normalized.
     expect(authority.permissions).toContain("storefront:view");
+  });
+
+  it("passes the acting org to the resolver so another org's grant cannot leak into the session", async () => {
+    const { projectSessionAuthority } = createSessionAuthorityOps();
+    await projectSessionAuthority({ userToken: "t", payload: {}, orgId: "org-2" });
+
+    expect(resolveAuthContextFromVerifiedPayload).toHaveBeenCalledWith(
+      "t",
+      {},
+      expect.objectContaining({ actingOrgId: "org-2" }),
+    );
   });
 });

@@ -55,6 +55,7 @@ export function registerAuthSessionRoutes(
     const authority = await authorization.projectSessionAuthority({
       userToken: auth.userToken,
       payload: auth.payload,
+      orgId,
     });
     // No avatar fields: the account page reads `GET /me/avatar`, so a profile-photo read is not part of every session
     // (H1). This response stays identity + authority only, and never carries a storage URL or a signed capability.

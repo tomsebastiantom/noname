@@ -1,4 +1,5 @@
 import {
+  EDGE_ASSERTION_VERSION,
   type EdgeAssertionClaims,
   edgeAssertionJwk,
   importEdgePrivateKey,
@@ -85,7 +86,7 @@ export async function mintEdgeAssertion(
   const now = Math.floor(Date.now() / 1000);
 
   const claims: EdgeAssertionClaims = {
-    v: 1,
+    v: EDGE_ASSERTION_VERSION,
     iss: cfg.issuer,
     aud: cfg.audience,
     org: input.orgId || null,

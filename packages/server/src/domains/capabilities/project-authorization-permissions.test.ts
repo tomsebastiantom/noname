@@ -38,8 +38,10 @@ describe("projectAuthorizationPermissions (AR-B1 default live revocation read)",
     expect(permissions).toEqual(
       expect.arrayContaining([PERMISSIONS.ANALYTICS_VIEW, COMMERCE_PERMISSION_KEYS.ORDERS_VIEW]),
     );
+    // The shared origin grant resolver wraps the project-authorizations port; the read still goes
+    // through the one cachedProjectRoles cache with the same (org, project, subject) key.
     expect(mocks.cachedProjectRoles).toHaveBeenCalledWith(
-      mocks.listProjectAuthorizations,
+      expect.any(Function),
       "org-1",
       "proj-1",
       "user-1",

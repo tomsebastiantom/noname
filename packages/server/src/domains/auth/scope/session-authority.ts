@@ -3,6 +3,7 @@ import {
   primaryTeamRole,
   resolveAuthContextFromVerifiedPayload,
 } from "@noname/auth";
+import { projectIdForActingOrg } from "../../../kernel/auth/role-grants";
 import { zitadelIssuer } from "../../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../kernel/runtime/zitadel-project-id";
 import type { SessionAuthority } from "../ports";
@@ -19,10 +20,14 @@ export function createSessionAuthorityOps() {
     async projectSessionAuthority(input: {
       userToken: string;
       payload: Record<string, unknown>;
+      /** The org the request is acting for; roles grants for another org are filtered out (D-005). */
+      orgId: string;
     }): Promise<SessionAuthority> {
+      const projectId = projectIdForActingOrg(input.orgId, zitadelProjectIdOrNull() ?? undefined);
       const { roles, permissions, verticalPermissions } =
         await resolveAuthContextFromVerifiedPayload(input.userToken, input.payload, {
-          projectId: zitadelProjectIdOrNull() ?? undefined,
+          projectId,
+          actingOrgId: input.orgId,
           issuer: zitadelIssuer(),
           allowProjectIdFallback: allowProjectIdFallbackFromEnv(process.env),
         });

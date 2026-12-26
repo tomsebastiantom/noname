@@ -551,5 +551,7 @@ export interface AuthorizationService {
   projectSessionAuthority(input: {
     userToken: string;
     payload: Record<string, unknown>;
+    /** The org the request is acting for; role grants for another org are filtered out (D-005). */
+    orgId: string;
   }): Promise<SessionAuthority>;
 }

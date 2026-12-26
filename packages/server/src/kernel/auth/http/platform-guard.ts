@@ -1,7 +1,8 @@
-import { type PermissionKey, permissionsForServiceRoles } from "@noname/auth";
+import type { PermissionKey } from "@noname/auth";
 import type { Context } from "hono";
 import { getOrgId } from "../../../platform/org";
 import { noteSwallowed } from "../../../platform/swallowed";
+import { permissionsForOriginGrantRoles, resolveOriginRoleGrants } from "../role-grants";
 import { listProjectAuthorizations } from "../zitadel/authorizations";
 import { findZitadelUserById } from "../zitadel/users";
 import { requireAuthenticatedUser } from "./guards";
@@ -69,10 +70,19 @@ export async function requirePlatformOperator(
   const userId = typeof auth.payload.sub === "string" ? auth.payload.sub.trim() : "";
   if (!userId) return c.json({ error: "Forbidden" }, 403);
 
-  const authorizations = await listProjectAuthorizations(platformOrg, platformProject);
-  const roles = (authorizations.find((row) => row.user?.id === userId)?.roles ?? [])
-    .map((role) => role.key?.trim())
-    .filter((role): role is string => Boolean(role));
+  // The same origin-authoritative grant resolver the schema projection and guards use (D-004):
+  // one read keyed by acting org, subject and project, one 30-second cache.
+  let roles: string[];
+  try {
+    roles = await resolveOriginRoleGrants(
+      { listProjectAuthorizations },
+      { orgId: platformOrg, projectId: platformProject, subjectId: userId },
+    );
+  } catch (cause) {
+    // A resolver outage is a denial, not a 500: same fail-closed posture as guards/schema.
+    noteSwallowed("auth.platform-operator-lookup", cause);
+    return c.json({ error: "Forbidden" }, 403);
+  }
 
   if (!roles.includes("platform_operator")) {
     return c.json({ error: "Forbidden" }, 403);
@@ -84,7 +94,7 @@ export async function requirePlatformOperator(
   return {
     userId,
     roles,
-    permissions: permissionsForServiceRoles(roles),
+    permissions: permissionsForOriginGrantRoles(roles).permissions,
     ...(email !== undefined ? { email } : {}),
   };
 }

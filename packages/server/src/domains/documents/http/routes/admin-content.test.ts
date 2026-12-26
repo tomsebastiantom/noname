@@ -17,7 +17,7 @@ installTestJwks();
 function editorToken(): string {
   return signTestToken({
     sub: "user-editor",
-    [zitadelProjectRolesClaimKey("proj-123")]: { editor: {} },
+    [zitadelProjectRolesClaimKey("proj-123")]: { editor: { "org-1": "Tenant One" } },
   });
 }
 

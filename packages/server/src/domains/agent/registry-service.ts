@@ -87,7 +87,11 @@ function mapExchangeError(error: unknown): never {
 export function createAgentRegistryService(deps: {
   storage: AgentRegistryStorage;
   authorization: AuthorizationPort;
-  resolveCreatorPermissions: (userId: string, userToken: string) => Promise<PermissionKey[]>;
+  resolveCreatorPermissions: (
+    orgId: string,
+    userId: string,
+    userToken: string,
+  ) => Promise<PermissionKey[]>;
   /** ZITADEL machine-user provisioning; built by `bootstrap.ts`, required so a mis-wire fails to compile. */
   provisioner: AgentProvisionerPort;
   /** Shared opaque cursor codec; absent resolves the env-configured codec lazily (only when a cursor is built). */
@@ -268,6 +272,7 @@ export function createAgentRegistryService(deps: {
       const agent = await requireOwnedAgent(orgId, agentId, acting.userId, acting.permissions);
       assertAgentTokenRateLimit(orgId, agentId);
       const creatorPermissions = await deps.resolveCreatorPermissions(
+        orgId,
         acting.userId,
         acting.userToken,
       );
@@ -345,6 +350,7 @@ export function createAgentRegistryService(deps: {
     ): Promise<void> {
       const agent = await requireOwnedAgent(orgId, agentId, acting.userId, acting.permissions);
       const creatorPermissions = await deps.resolveCreatorPermissions(
+        orgId,
         acting.userId,
         acting.userToken,
       );
@@ -371,6 +377,7 @@ export function createAgentRegistryService(deps: {
     ): Promise<void> {
       const agent = await requireOwnedAgent(orgId, agentId, acting.userId, acting.permissions);
       const creatorPermissions = await deps.resolveCreatorPermissions(
+        orgId,
         acting.userId,
         acting.userToken,
       );

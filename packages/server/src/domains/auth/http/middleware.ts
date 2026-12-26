@@ -10,7 +10,6 @@
 export { denyUnless } from "../../../kernel/auth/http/deny-unless";
 export {
   authSubjectFromActor,
-  grantProjectIdForOrg,
   isStoreAdmin,
   requireActorPermission,
   requireAuthenticatedActor,

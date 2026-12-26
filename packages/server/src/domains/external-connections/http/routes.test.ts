@@ -28,7 +28,9 @@ const OTHER_USER = "user-2";
 function jwt(userId: string): string {
   return signTestToken({
     sub: userId,
-    [zitadelProjectRolesClaimKey("proj-123")]: { admin: {} },
+    [zitadelProjectRolesClaimKey("proj-123")]: {
+      admin: { [ORG]: "Tenant One", [OTHER_ORG]: "Tenant Two" },
+    },
   });
 }
 

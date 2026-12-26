@@ -1,35 +1,34 @@
 import { orgIdFromTokenPayload } from "../jwt/claims";
 import {
+  type RoleClaimOptions,
   type RoleLookupOptions,
+  roleGrantsFromTokenPayload,
   roleKeysFromTokenPayload,
   rolesFromTokenPayload,
+  tokenCarriesProjectRoleClaim,
+  type ZitadelRoleGrant,
 } from "../jwt/roles";
-import {
-  expandPermissions,
-  type PermissionKey,
-  type PlatformRole,
-  primaryRoleFromKeys,
-} from "../permissions";
+import { expandPermissions, type PermissionKey, type PlatformRole } from "../permissions";
 import {
   isVerticalRole,
   type VerticalPermissionKey,
   verticalPermissionsForRoleKeys,
 } from "../vertical-permissions";
-import { rolesFromUserinfo } from "./userinfo";
+import { roleGrantsFromUserinfo, rolesFromUserinfo } from "./userinfo";
 
 /** Role/permission resolution options shared by every entry point below. */
 export type AuthContextOptions = RoleLookupOptions & { issuer?: string };
 
 export function rolesFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): PlatformRole[] {
   return rolesFromTokenPayload(payload, options);
 }
 
 export function permissionsFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): PermissionKey[] {
   return expandPermissions(rolesFromJwt(payload, options));
 }
@@ -48,7 +47,7 @@ export function permissionsFromJwt(
  */
 export function verticalPermissionsFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): VerticalPermissionKey[] {
   return verticalPermissionsForRoleKeys(roleKeysFromTokenPayload(payload, options));
 }
@@ -74,7 +73,7 @@ export function verticalPermissionsFromJwt(
  */
 export function verticalRoleKeysFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): string[] {
   return roleKeysFromTokenPayload(payload, options).filter(isVerticalRole);
 }
@@ -82,7 +81,7 @@ export function verticalRoleKeysFromJwt(
 /** @deprecated Use `staffUiRoleFromJwt` — legacy two-role admin|editor helper for old UI. */
 export function teamRoleFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): "admin" | "editor" | null {
   return staffUiRoleFromJwt(payload, options);
 }
@@ -90,7 +89,7 @@ export function teamRoleFromJwt(
 /** Highest legacy staff UI role when only admin vs editor mattered. */
 export function staffUiRoleFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): "admin" | "editor" | null {
   const roles = rolesFromJwt(payload, options);
   if (roles.includes("admin")) return "admin";
@@ -102,42 +101,59 @@ export function staffUiRoleFromJwt(
 export async function resolveRolesFromTokenPayload(
   accessToken: string,
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): Promise<PlatformRole[]> {
   let roles = rolesFromJwt(payload, options);
-  if (roles.length === 0 && options?.issuer) {
-    roles = await rolesFromUserinfo(accessToken, options.issuer, options.projectId);
+  // Only a token with **no** role claim consults userinfo. A token whose claim exists but has no
+  // grant in the acting org is a cross-org claim and resolves to no role — it must not trigger a
+  // live userinfo read (D-005 review).
+  if (roles.length === 0 && !tokenCarriesProjectRoleClaim(payload, options) && options.issuer) {
+    roles = await rolesFromUserinfo(accessToken, options.issuer, {
+      projectId: options.projectId,
+      actingOrgId: options.actingOrgId,
+    });
   }
   return roles;
 }
 
+/** Options for the edge's identity resolution, where the acting org is resolved after verification. */
+export type EdgeIdentityOptions = RoleClaimOptions & { issuer?: string };
+
 /**
- * Org/user identity + roles from a verified JWT payload.
+ * Org/user identity + project-role grants from a verified JWT payload.
  *
- * `roles` stays `PlatformRole[]` for kernel consumers, which must keep describing staff roles only.
- * `verticalRoles` is the separate field a *carrier* reads (D-001c): the declared vertical role keys
- * the token was granted, so the edge assertion can hand the origin the same keys the token path
- * would have projected a schema from. They are returned side by side rather than merged, for the
- * same reason `resolveAuthContextFromVerifiedPayload` returns `verticalPermissions` separately.
+ * The edge cannot know the acting org before `resolveProxyOrg` runs (host/path deliberately beats
+ * the token's home org), so this returns the **grant map** — `{ roleKey, grantOrgIds }` — and the
+ * proxy filters it to the acting org before minting. Returning unfiltered role names here is what
+ * let a grant for org A be asserted for org B (D-005). Role keys are facts about the token, not
+ * permissions; the origin still expands them.
  */
 export async function resolveIdentityFromTokenPayload(
   accessToken: string,
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options?: EdgeIdentityOptions,
 ): Promise<{
   orgId: string;
   userId: string;
-  roles: PlatformRole[];
-  role: PlatformRole;
-  verticalRoles: string[];
+  roleGrants: ZitadelRoleGrant[];
 }> {
-  const roles = await resolveRolesFromTokenPayload(accessToken, payload, options);
+  let roleGrants = roleGrantsFromTokenPayload(payload, options);
+  if (
+    roleGrants.length === 0 &&
+    !tokenCarriesProjectRoleClaim(payload, options) &&
+    options?.issuer
+  ) {
+    roleGrants = await roleGrantsFromUserinfo(accessToken, options.issuer, options);
+  }
+  // ZITADEL tokens for service accounts can omit the standalone org claim. The org-keyed role
+  // grants, when present, still name the token's home org; a role-less token has no provable home
+  // (the proxy only fails cross-org closed when a home is actually present).
+  const homeOrg =
+    orgIdFromTokenPayload(payload) || roleGrants.flatMap((g) => g.grantOrgIds)[0] || "";
   return {
-    orgId: orgIdFromTokenPayload(payload),
+    orgId: homeOrg,
     userId: typeof payload.sub === "string" ? payload.sub : "",
-    roles,
-    role: primaryRoleFromKeys(roles),
-    verticalRoles: verticalRoleKeysFromJwt(payload, options),
+    roleGrants,
   };
 }
 
@@ -155,7 +171,7 @@ export async function resolveIdentityFromTokenPayload(
 export async function resolveAuthContextFromVerifiedPayload(
   accessToken: string,
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): Promise<{
   roles: PlatformRole[];
   permissions: PermissionKey[];

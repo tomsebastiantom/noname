@@ -12,6 +12,7 @@ vi.mock("../zitadel/authorizations", () => ({
 const { findZitadelUserByIdMock } = vi.hoisted(() => ({ findZitadelUserByIdMock: vi.fn() }));
 vi.mock("../zitadel/users", () => ({ findZitadelUserById: findZitadelUserByIdMock }));
 
+import { clearProjectRolesCache } from "../service-authorizations";
 import { listProjectAuthorizations } from "../zitadel/authorizations";
 import { requireAuthenticatedUser } from "./guards";
 import { requirePlatformOperator } from "./platform-guard";
@@ -39,6 +40,7 @@ function app(orgId: string) {
 }
 
 beforeEach(() => {
+  clearProjectRolesCache();
   process.env.PLATFORM_ORG_ID = PLATFORM_ORG;
   process.env.ZITADEL_PLATFORM_PROJECT_ID = PLATFORM_PROJECT;
   vi.mocked(requireAuthenticatedUser).mockResolvedValue({
@@ -77,6 +79,14 @@ describe("requirePlatformOperator", () => {
     ]);
 
     const response = await app(PLATFORM_ORG).request("/");
+    expect(response.status).toBe(403);
+  });
+
+  it("fails closed (403, not 500) when the role resolver is unavailable", async () => {
+    vi.mocked(listProjectAuthorizations).mockRejectedValueOnce(new Error("zitadel unavailable"));
+
+    const response = await app(PLATFORM_ORG).request("/");
+
     expect(response.status).toBe(403);
   });
 
