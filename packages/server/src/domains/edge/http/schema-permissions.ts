@@ -139,7 +139,7 @@ export async function resolveSchemaPermissions(
 }
 
 /**
- * Permissions for a set of role keys the edge may assert: staff roles (`admin`, `editor`, —) and the
+ * Permissions for a set of role keys the edge may assert: staff roles (`admin`, `editor`, …) and the
  * declared vertical roles (`commerce:viewer`). Service roles are resolved at the origin, never expanded
  * from an asserted key (D-004).
  */
