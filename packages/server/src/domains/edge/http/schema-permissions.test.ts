@@ -161,6 +161,28 @@ describe("resolveSchemaPermissions — acting-org and service grants", () => {
     expect(authorizations.listProjectAuthorizations).not.toHaveBeenCalled();
   });
 
+  it("does not trigger a tenant grant lookup for a token whose only role claim is another project", async () => {
+    vi.mocked(requireAuthenticatedUser).mockResolvedValueOnce({
+      userId: "platform-operator",
+      userToken: "token",
+      payload: {
+        sub: "platform-operator",
+        [`urn:zitadel:iam:org:project:${PLATFORM_PROJECT}:roles`]: {
+          platform_operator: { [PLATFORM_ORG]: "Platform" },
+        },
+      },
+    });
+    const authorizations = authorizationsReturning([
+      { user: { id: "platform-operator" }, roles: [{ key: "eval_reader" }] },
+    ]);
+
+    const permissions = await resolveFor(ORG_A, authorizations);
+
+    // A platform-project claim is a role claim for the no-live-read rule; it is not a tenant grant.
+    expect(permissions.size).toBe(0);
+    expect(authorizations.listProjectAuthorizations).not.toHaveBeenCalled();
+  });
+
   it("does not read an unrelated project's claim when the platform project is unconfigured (P2)", async () => {
     process.env.PLATFORM_ORG_ID = PLATFORM_ORG;
     delete process.env.ZITADEL_PLATFORM_PROJECT_ID;
@@ -260,6 +282,31 @@ describe("resolveSchemaPermissions — acting-org and service grants", () => {
       PLATFORM_ORG,
       PLATFORM_PROJECT,
     );
+  });
+
+  it("does not expand staff roles from origin grants for the platform org", async () => {
+    process.env.PLATFORM_ORG_ID = PLATFORM_ORG;
+    process.env.ZITADEL_PLATFORM_PROJECT_ID = PLATFORM_PROJECT;
+    vi.mocked(requireAuthenticatedUser).mockResolvedValueOnce({
+      userId: "operator-1",
+      userToken: "token",
+      payload: {
+        sub: "operator-1",
+        [`urn:zitadel:iam:org:project:${PLATFORM_PROJECT}:roles`]: {
+          platform_operator: { [PLATFORM_ORG]: "Platform" },
+        },
+      },
+    });
+    const authorizations = authorizationsReturning([
+      { user: { id: "operator-1" }, roles: [{ key: "admin" }, { key: "platform_operator" }] },
+    ]);
+
+    const permissions = await resolveFor(PLATFORM_ORG, authorizations);
+
+    // Origin expansion adds service + vertical grants; staff roles come from the token/assertion.
+    expect(permissions.has(PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE)).toBe(true);
+    expect(permissions.has(PERMISSIONS.CONTENT_DRAFT_WRITE)).toBe(false);
+    expect(permissions.has(PERMISSIONS.CONTENT_PUBLISH)).toBe(false);
   });
 });
 

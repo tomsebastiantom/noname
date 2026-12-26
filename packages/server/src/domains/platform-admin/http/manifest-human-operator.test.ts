@@ -37,12 +37,13 @@ type Manifest = {
   };
 };
 
-function createApp(callerOrgId: string) {
+function createApp(callerOrgId: string, edgeUserId?: string) {
   const memory = createMemoryPlatformAdminStore();
   const service = createPlatformAdminService({ store: memory.store, cursorCodec });
   const root = new Hono();
   root.use("*", async (c, next) => {
     c.set("orgId", callerOrgId);
+    if (edgeUserId) c.set("userId", edgeUserId);
     await next();
   });
   root.route(
@@ -120,6 +121,7 @@ beforeEach(() => {
   process.env.PLATFORM_ORG_ID = PLATFORM_ORG;
   process.env.ZITADEL_PLATFORM_PROJECT_ID = PLATFORM_PROJECT;
   process.env.ZITADEL_PROJECT_ID = TENANT_PROJECT;
+  delete process.env.ZITADEL_ALLOW_PROJECT_ID_FALLBACK;
   listProjectAuthorizationsMock.mockReset();
   clearProjectRolesCache();
 });
@@ -166,9 +168,31 @@ describe("platform human operator manifest", () => {
     expect(manifest.data.permissions).not.toContain(PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE);
     expect(manifest.data.routes).toEqual([]);
     expect(manifest.data.panels).toEqual([]);
-    // A tenant request resolves only its own project; the platform grant is never read for it.
+    // The platform claim makes this token role-bearing for the no-live-read rule; a tenant request
+    // resolves no origin grant at all and never reads the platform project.
     expect(listProjectAuthorizationsMock).not.toHaveBeenCalledWith(PLATFORM_ORG, PLATFORM_PROJECT);
-    expect(listProjectAuthorizationsMock).toHaveBeenCalledWith(TENANT_ORG, TENANT_PROJECT);
+    expect(listProjectAuthorizationsMock).not.toHaveBeenCalled();
+  });
+
+  it("unions a platform staff role from the token with the origin platform grant", async () => {
+    const { root, service } = createApp(PLATFORM_ORG);
+    await seedPlatformManifest(service);
+    mockPlatformGrant();
+    const token = signTestToken({
+      sub: OPERATOR,
+      [zitadelProjectRolesClaimKey(PLATFORM_PROJECT)]: {
+        admin: { [PLATFORM_ORG]: "Platform" },
+        platform_operator: { [PLATFORM_ORG]: "Platform" },
+      },
+    });
+
+    const { status, manifest } = await getManifest(root, token);
+
+    expect(status).toBe(200);
+    expect(manifest.data.permissions).toEqual(
+      expect.arrayContaining([PERMISSIONS.AUTH_MANAGE, PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE]),
+    );
+    expect(manifest.data.routes.map((route) => route.path)).toEqual(["/admin/platform"]);
   });
 
   it("unions the platform grant with a vertical permission on the platform project", async () => {
@@ -190,6 +214,58 @@ describe("platform human operator manifest", () => {
       expect.arrayContaining([PERMISSIONS.PLATFORM_ADMIN_ROUTES_MANAGE, "commerce:orders_view"]),
     );
     expect(manifest.data.routes.map((route) => route.path)).toEqual(["/admin/platform"]);
+  });
+
+  it("does not fall back to the tenant project when the platform project is unset", async () => {
+    delete process.env.ZITADEL_PLATFORM_PROJECT_ID;
+    const { root, service } = createApp(PLATFORM_ORG);
+    await seedPlatformManifest(service);
+    mockPlatformGrant();
+    const token = signTestToken({
+      sub: OPERATOR,
+      [zitadelProjectRolesClaimKey(PLATFORM_PROJECT)]: {
+        platform_operator: { [PLATFORM_ORG]: "Platform" },
+      },
+      [zitadelProjectRolesClaimKey(TENANT_PROJECT)]: {
+        admin: { [PLATFORM_ORG]: "Platform" },
+      },
+    });
+
+    const { status, manifest } = await getManifest(root, token);
+
+    expect(status).toBe(200);
+    expect(manifest.data.orgType).toBe("platform");
+    expect(manifest.data.permissions).toEqual([]);
+    expect(manifest.data.routes).toEqual([]);
+    expect(listProjectAuthorizationsMock).not.toHaveBeenCalled();
+  });
+
+  it("queries the origin with the verified token subject, not the edge user id", async () => {
+    const { root, service } = createApp(PLATFORM_ORG, "edge-user");
+    await seedPlatformManifest(service);
+    mockPlatformGrant(OPERATOR);
+
+    const { status, manifest } = await getManifest(root, platformGrantToken(OPERATOR));
+
+    expect(status).toBe(200);
+    expect(manifest.data.routes.map((route) => route.path)).toEqual(["/admin/platform"]);
+    expect(listProjectAuthorizationsMock).toHaveBeenCalledWith(PLATFORM_ORG, PLATFORM_PROJECT);
+  });
+
+  it("serves repeated platform human lookups from the shared project-roles cache", async () => {
+    const { root, service } = createApp(PLATFORM_ORG);
+    await seedPlatformManifest(service);
+    mockPlatformGrant();
+    const token = platformGrantToken();
+
+    const first = await getManifest(root, token);
+    const second = await getManifest(root, token);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.manifest.data.routes.map((route) => route.path)).toEqual(["/admin/platform"]);
+    expect(second.manifest.data.routes.map((route) => route.path)).toEqual(["/admin/platform"]);
+    expect(listProjectAuthorizationsMock).toHaveBeenCalledTimes(1);
   });
 
   it("grants no platform permissions to a platform human without an origin grant", async () => {

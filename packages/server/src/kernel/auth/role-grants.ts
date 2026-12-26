@@ -2,11 +2,27 @@ import {
   expandPermissionsFromKeys,
   type PermissionKey,
   permissionsForServiceRoles,
+  tokenCarriesProjectRoleClaim,
   type VerticalPermissionKey,
   verticalPermissionsForRoleKeys,
 } from "@noname/auth";
 import type { ProjectAuthorizationsPort } from "./project-authorizations";
 import { cachedProjectRoles } from "./service-authorizations";
+
+/**
+ * Is this request acting for the configured platform organization?
+ *
+ * The platform org is one configured identity (`PLATFORM_ORG_ID`); this is the single predicate used by
+ * the project rule, the guards and the schema projection so they cannot disagree about which org is
+ * platform.
+ */
+export function isPlatformOrg(
+  orgId: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const platformOrg = env.PLATFORM_ORG_ID?.trim();
+  return Boolean(platformOrg && orgId === platformOrg);
+}
 
 /**
  * The acting org's ZITADEL project: the platform project when acting for the platform org, the
@@ -18,14 +34,26 @@ export function projectIdForActingOrg(
   tenantProjectId: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  const platformOrg = env.PLATFORM_ORG_ID?.trim();
   const platformProject = env.ZITADEL_PLATFORM_PROJECT_ID?.trim();
-  if (orgId && platformOrg && orgId === platformOrg) {
+  if (orgId && isPlatformOrg(orgId, env)) {
     // No tenant fallback: platform roles live on the platform project, and looking them up on the
     // tenant project would silently find nothing (or an unrelated role). Undefined fails closed.
     return platformProject;
   }
   return tenantProjectId;
+}
+
+/**
+ * Does the verified payload carry a project-role claim for **any** project?
+ *
+ * The role-less trigger for the origin service-grant lookup must not be scoped to the configured
+ * project: a human whose only claim is another project's grant (a platform grant on a tenant request)
+ * is not a service account, and triggering a live read for it would contradict the D-005/L97 rule
+ * that a cross-org token causes no ZITADEL lookup. The flag only widens *detection* to every project
+ * claim; it expands no role.
+ */
+export function tokenCarriesAnyProjectRoleClaim(payload: Record<string, unknown>): boolean {
+  return tokenCarriesProjectRoleClaim(payload, { allowProjectIdFallback: true });
 }
 
 export interface OriginRoleGrantQuery {
