@@ -126,21 +126,23 @@ export const LLM_REFRESH_ENQUEUE_LOCK_TTL_MS = 5_000;
 export const LLM_REFRESH_ENQUEUE_LOCK_WAIT_MS = 1_000;
 export const LLM_REFRESH_ENQUEUE_LOCK_RETRY_MS = 25;
 
-/** Process-wide mutex over the queue Redis, created on the first refresh request (not at boot). */
-let llmRefreshEnqueueMutex: RedisMutex | null = null;
-
-function refreshEnqueueMutex(): RedisMutex {
-  llmRefreshEnqueueMutex ??= createRedisMutex({
-    client: createRedisMutexClient(),
-    keyPrefix: LLM_REFRESH_ENQUEUE_LOCK_PREFIX,
-    ttlMs: LLM_REFRESH_ENQUEUE_LOCK_TTL_MS,
-    waitMs: LLM_REFRESH_ENQUEUE_LOCK_WAIT_MS,
-    retryDelayMs: LLM_REFRESH_ENQUEUE_LOCK_RETRY_MS,
-  });
-  return llmRefreshEnqueueMutex;
-}
-
+/**
+ * Build a provider lock over one bounded queue-Redis client. The mutex is lazy and owned by
+ * this lock instance: the composition root creates the queue port once on the first refresh
+ * request, so there is one client per process and no Redis connection at boot.
+ */
 function createLlmRefreshEnqueueLock(): LlmRefreshEnqueueLock {
+  let mutex: RedisMutex | null = null;
+  function refreshEnqueueMutex(): RedisMutex {
+    mutex ??= createRedisMutex({
+      client: createRedisMutexClient(),
+      keyPrefix: LLM_REFRESH_ENQUEUE_LOCK_PREFIX,
+      ttlMs: LLM_REFRESH_ENQUEUE_LOCK_TTL_MS,
+      waitMs: LLM_REFRESH_ENQUEUE_LOCK_WAIT_MS,
+      retryDelayMs: LLM_REFRESH_ENQUEUE_LOCK_RETRY_MS,
+    });
+    return mutex;
+  }
   return {
     async acquire(providerId) {
       const lease = await refreshEnqueueMutex().acquire(providerId);
