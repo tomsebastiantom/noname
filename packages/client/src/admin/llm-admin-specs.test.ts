@@ -149,9 +149,11 @@ describe("LLM admin specs", () => {
     expect(validation.ok).toBe(false);
   });
 
-  it("keeps pre-flatten LLM panel specs parseable while the seed moves the enum copy to scalars", () => {
+  it("requires the current flattened LLM label props (pre-prod current specs only)", () => {
     const tenantProps = { ...(specElement(adminAiSpec, "LlmSettingsAdmin")?.props ?? {}) };
-    for (const scalar of [
+    expect(validateCatalogElement({ type: "LlmSettingsAdmin", props: tenantProps }).ok).toBe(true);
+    for (const prop of [
+      "noticeModelsImported",
       "providerKindOpenaiCompatibleLabel",
       "providerKindAnthropicLabel",
       "providerScopePlatformLabel",
@@ -172,37 +174,30 @@ describe("LLM admin specs", () => {
       "overrideStateTrialExpiredLabel",
       "usageScopeOrgLabel",
       "usageScopeOwnLabel",
+      "modelFilterAllProvidersLabel",
     ]) {
-      delete tenantProps[scalar];
+      const missing = { ...tenantProps };
+      delete missing[prop];
+      expect(
+        validateCatalogElement({ type: "LlmSettingsAdmin", props: missing }).ok,
+        `LlmSettingsAdmin without ${prop}`,
+      ).toBe(false);
+      expect(
+        validateCatalogElement({
+          type: "LlmSettingsAdmin",
+          props: { ...tenantProps, [prop]: "   " },
+        }).ok,
+        `LlmSettingsAdmin blank ${prop}`,
+      ).toBe(false);
     }
-    // D-039's notice copy was added after the pre-flatten spec existed; the schema/component must
-    // keep that old spec parseable and fall back to noticeModelAdded.
-    delete tenantProps.noticeModelsImported;
-    const oldTenantProps = {
-      ...tenantProps,
-      providerKindLabels: { openai_compatible: "OpenAI-compatible", anthropic: "Anthropic" },
-      providerScopeLabels: { platform: "Platform", org: "Organization" },
-      providerStatusLabels: { active: "Active", disabled: "Disabled" },
-      fundingLabels: { platform: "Platform-funded", tenant: "Organization-funded (BYOK)" },
-      credentialStatusLabels: { active: "Active", disabled: "Disabled", revoked: "Revoked" },
-      modelSourceLabels: { fetched: "Fetched", manual: "Manual" },
-      overrideStateLabels: {
-        none: "None",
-        active: "Active",
-        disabled: "Disabled",
-        expired: "Expired",
-        trial_expired: "Trial expired",
-      },
-      usageScopeLabels: { org: "Organization", own: "Only me" },
-    };
-    expect(validateCatalogElement({ type: "LlmSettingsAdmin", props: oldTenantProps }).ok).toBe(
-      true,
-    );
 
     const platformProps = {
       ...(specElement(adminPlatformLlmSpec, "PlatformLlmAdmin")?.props ?? {}),
     };
-    for (const scalar of [
+    expect(validateCatalogElement({ type: "PlatformLlmAdmin", props: platformProps }).ok).toBe(
+      true,
+    );
+    for (const prop of [
       "providerKindOpenaiCompatibleLabel",
       "providerKindAnthropicLabel",
       "providerStatusActiveLabel",
@@ -221,26 +216,46 @@ describe("LLM admin specs", () => {
       "overrideStateTrialExpiredLabel",
       "modelFilterAllProvidersLabel",
     ]) {
-      delete platformProps[scalar];
+      const missing = { ...platformProps };
+      delete missing[prop];
+      expect(
+        validateCatalogElement({ type: "PlatformLlmAdmin", props: missing }).ok,
+        `PlatformLlmAdmin without ${prop}`,
+      ).toBe(false);
+      expect(
+        validateCatalogElement({
+          type: "PlatformLlmAdmin",
+          props: { ...platformProps, [prop]: "   " },
+        }).ok,
+        `PlatformLlmAdmin blank ${prop}`,
+      ).toBe(false);
     }
-    const oldPlatformProps = {
-      ...platformProps,
-      providerKindLabels: { openai_compatible: "OpenAI-compatible", anthropic: "Anthropic" },
-      providerStatusLabels: { active: "Active", disabled: "Disabled" },
-      fundingLabels: { platform: "Platform-funded", tenant: "Organization-funded (BYOK)" },
-      credentialStatusLabels: { active: "Active", disabled: "Disabled", revoked: "Revoked" },
-      modelSourceLabels: { fetched: "Fetched", manual: "Manual" },
-      overrideStateLabels: {
-        none: "None",
-        active: "Active",
-        disabled: "Disabled",
-        expired: "Expired",
-        trial_expired: "Trial expired",
-      },
+  });
+
+  it("requires the composer funding labels (pre-prod current specs only)", () => {
+    const composerProps = {
+      ...(specElement(adminAgentCreateSpec, "AgentCreateComposer")?.props ?? {}),
     };
-    expect(validateCatalogElement({ type: "PlatformLlmAdmin", props: oldPlatformProps }).ok).toBe(
+    expect(validateCatalogElement({ type: "AgentCreateComposer", props: composerProps }).ok).toBe(
       true,
     );
+    const { fundingLabels: _fundingLabels, ...withoutFunding } = composerProps;
+    expect(validateCatalogElement({ type: "AgentCreateComposer", props: withoutFunding }).ok).toBe(
+      false,
+    );
+    for (const fundingLabels of [
+      { platform: "Platform-funded" },
+      { platform: "", tenant: "Organization-funded (BYOK)" },
+      { platform: "Platform-funded", tenant: "   " },
+    ]) {
+      expect(
+        validateCatalogElement({
+          type: "AgentCreateComposer",
+          props: { ...composerProps, fundingLabels },
+        }).ok,
+        `AgentCreateComposer fundingLabels ${JSON.stringify(fundingLabels)}`,
+      ).toBe(false);
+    }
   });
 
   it("keeps the layout seed, catalog schema and component sources in exact label parity", () => {

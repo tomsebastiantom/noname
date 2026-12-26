@@ -248,126 +248,164 @@ export function providerNameFor(
   return providers.find((provider) => provider.id === providerId)?.name ?? providerId;
 }
 
-/** Human label for a closed enum value; falls back to the raw key when an older flat label is absent. */
-export function enumLabel(label: string | undefined, value: string): string {
-  return label?.trim() ? label : value;
+/**
+ * Human label for a known enum value. Current specs require non-empty copy, so there is no
+ * raw-value fallback here; only an unknown future enum value falls back (the `*Text` switch
+ * defaults). An unvalidated/missing label fails fast here rather than silently rendering a token.
+ */
+export function enumLabel(label: string): string {
+  return label.trim();
 }
 
-/** The flattened enum-label prop set shared by both LLM consoles (all optional for old specs). */
+/** The flattened enum-label prop set shared by both LLM consoles (required by the catalog schema). */
 export interface EnumLabelSet {
-  providerKindOpenaiCompatibleLabel?: string;
-  providerKindAnthropicLabel?: string;
-  providerScopePlatformLabel?: string;
-  providerScopeOrgLabel?: string;
-  providerStatusActiveLabel?: string;
-  providerStatusDisabledLabel?: string;
-  fundingPlatformLabel?: string;
-  fundingTenantLabel?: string;
-  credentialStatusActiveLabel?: string;
-  credentialStatusDisabledLabel?: string;
-  credentialStatusRevokedLabel?: string;
-  modelSourceFetchedLabel?: string;
-  modelSourceManualLabel?: string;
-  overrideStateNoneLabel?: string;
-  overrideStateActiveLabel?: string;
-  overrideStateDisabledLabel?: string;
-  overrideStateExpiredLabel?: string;
-  overrideStateTrialExpiredLabel?: string;
-  usageScopeOrgLabel?: string;
-  usageScopeOwnLabel?: string;
+  providerKindOpenaiCompatibleLabel: string;
+  providerKindAnthropicLabel: string;
+  providerScopePlatformLabel: string;
+  providerScopeOrgLabel: string;
+  providerStatusActiveLabel: string;
+  providerStatusDisabledLabel: string;
+  fundingPlatformLabel: string;
+  fundingTenantLabel: string;
+  credentialStatusActiveLabel: string;
+  credentialStatusDisabledLabel: string;
+  credentialStatusRevokedLabel: string;
+  modelSourceFetchedLabel: string;
+  modelSourceManualLabel: string;
+  overrideStateNoneLabel: string;
+  overrideStateActiveLabel: string;
+  overrideStateDisabledLabel: string;
+  overrideStateExpiredLabel: string;
+  overrideStateTrialExpiredLabel: string;
+  usageScopeOrgLabel: string;
+  usageScopeOwnLabel: string;
 }
 
-export function providerKindText(labels: EnumLabelSet, kind: string): string {
+export function providerKindText(
+  labels: Pick<EnumLabelSet, "providerKindOpenaiCompatibleLabel" | "providerKindAnthropicLabel">,
+  kind: string,
+): string {
   switch (kind) {
     case "openai_compatible":
-      return enumLabel(labels.providerKindOpenaiCompatibleLabel, kind);
+      return enumLabel(labels.providerKindOpenaiCompatibleLabel);
     case "anthropic":
-      return enumLabel(labels.providerKindAnthropicLabel, kind);
+      return enumLabel(labels.providerKindAnthropicLabel);
     default:
       return kind;
   }
 }
 
-export function providerScopeText(labels: EnumLabelSet, scope: string): string {
+export function providerScopeText(
+  labels: Pick<EnumLabelSet, "providerScopePlatformLabel" | "providerScopeOrgLabel">,
+  scope: string,
+): string {
   switch (scope) {
     case "platform":
-      return enumLabel(labels.providerScopePlatformLabel, scope);
+      return enumLabel(labels.providerScopePlatformLabel);
     case "org":
-      return enumLabel(labels.providerScopeOrgLabel, scope);
+      return enumLabel(labels.providerScopeOrgLabel);
     default:
       return scope;
   }
 }
 
-export function providerStatusText(labels: EnumLabelSet, status: string): string {
+export function providerStatusText(
+  labels: Pick<EnumLabelSet, "providerStatusActiveLabel" | "providerStatusDisabledLabel">,
+  status: string,
+): string {
   switch (status) {
     case "active":
-      return enumLabel(labels.providerStatusActiveLabel, status);
+      return enumLabel(labels.providerStatusActiveLabel);
     case "disabled":
-      return enumLabel(labels.providerStatusDisabledLabel, status);
+      return enumLabel(labels.providerStatusDisabledLabel);
     default:
       return status;
   }
 }
 
-export function fundingText(labels: EnumLabelSet, funding: string): string {
+export function fundingText(
+  labels: Pick<EnumLabelSet, "fundingPlatformLabel" | "fundingTenantLabel">,
+  funding: string,
+): string {
   switch (funding) {
     case "platform":
-      return enumLabel(labels.fundingPlatformLabel, funding);
+      return enumLabel(labels.fundingPlatformLabel);
     case "tenant":
-      return enumLabel(labels.fundingTenantLabel, funding);
+      return enumLabel(labels.fundingTenantLabel);
     default:
       return funding;
   }
 }
 
-export function credentialStatusText(labels: EnumLabelSet, status: string): string {
+export function credentialStatusText(
+  labels: Pick<
+    EnumLabelSet,
+    "credentialStatusActiveLabel" | "credentialStatusDisabledLabel" | "credentialStatusRevokedLabel"
+  >,
+  status: string,
+): string {
   switch (status) {
     case "active":
-      return enumLabel(labels.credentialStatusActiveLabel, status);
+      return enumLabel(labels.credentialStatusActiveLabel);
     case "disabled":
-      return enumLabel(labels.credentialStatusDisabledLabel, status);
+      return enumLabel(labels.credentialStatusDisabledLabel);
     case "revoked":
-      return enumLabel(labels.credentialStatusRevokedLabel, status);
+      return enumLabel(labels.credentialStatusRevokedLabel);
     default:
       return status;
   }
 }
 
-export function modelSourceText(labels: EnumLabelSet, source: string): string {
+export function modelSourceText(
+  labels: Pick<EnumLabelSet, "modelSourceFetchedLabel" | "modelSourceManualLabel">,
+  source: string,
+): string {
   switch (source) {
     case "fetched":
-      return enumLabel(labels.modelSourceFetchedLabel, source);
+      return enumLabel(labels.modelSourceFetchedLabel);
     case "manual":
-      return enumLabel(labels.modelSourceManualLabel, source);
+      return enumLabel(labels.modelSourceManualLabel);
     default:
       return source;
   }
 }
 
-export function overrideStateText(labels: EnumLabelSet, state: string): string {
+export function overrideStateText(
+  labels: Pick<
+    EnumLabelSet,
+    | "overrideStateNoneLabel"
+    | "overrideStateActiveLabel"
+    | "overrideStateDisabledLabel"
+    | "overrideStateExpiredLabel"
+    | "overrideStateTrialExpiredLabel"
+  >,
+  state: string,
+): string {
   switch (state) {
     case "none":
-      return enumLabel(labels.overrideStateNoneLabel, state);
+      return enumLabel(labels.overrideStateNoneLabel);
     case "active":
-      return enumLabel(labels.overrideStateActiveLabel, state);
+      return enumLabel(labels.overrideStateActiveLabel);
     case "disabled":
-      return enumLabel(labels.overrideStateDisabledLabel, state);
+      return enumLabel(labels.overrideStateDisabledLabel);
     case "expired":
-      return enumLabel(labels.overrideStateExpiredLabel, state);
+      return enumLabel(labels.overrideStateExpiredLabel);
     case "trial_expired":
-      return enumLabel(labels.overrideStateTrialExpiredLabel, state);
+      return enumLabel(labels.overrideStateTrialExpiredLabel);
     default:
       return state;
   }
 }
 
-export function usageScopeText(labels: EnumLabelSet, scope: string): string {
+export function usageScopeText(
+  labels: Pick<EnumLabelSet, "usageScopeOrgLabel" | "usageScopeOwnLabel">,
+  scope: string,
+): string {
   switch (scope) {
     case "org":
-      return enumLabel(labels.usageScopeOrgLabel, scope);
+      return enumLabel(labels.usageScopeOrgLabel);
     case "own":
-      return enumLabel(labels.usageScopeOwnLabel, scope);
+      return enumLabel(labels.usageScopeOwnLabel);
     default:
       return scope;
   }

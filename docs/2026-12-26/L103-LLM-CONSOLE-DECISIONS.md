@@ -6,6 +6,15 @@
 **Scope:** `packages/contracts/src/llm.ts`, `domains/llm/**`, `catalog` admin schema/actions, tenant and
 platform LLM consoles, `layout-defaults` labels/specs, `seeding` admin packs, `auth` capability entry.
 
+**Current-only correction (L112, 2026-12-26 owner instruction).** Pre-prod has no legacy/backward-
+compatibility requirement. The flattened LLM enum labels, `noticeModelsImported` and
+`modelFilterAllProvidersLabel` are required non-empty catalog props (`z.string().trim().min(1)`);
+the composer's `fundingLabels` (`platform`/`tenant`) is required and non-empty with no wire-value
+fallback. Pre-flatten and pre-D-039 stored specs are not kept parseable, the client has no
+missing-label or notice fallback, and unknown future enum values still return the raw token. A
+deploy must run `pnpm seed:admin-language` and `pnpm seed:admin-registry` to republish current
+panels before the client is used.
+
 ## D-039 — fetched-source batch model import
 
 **Decision.** Add an org-owned
@@ -54,12 +63,14 @@ are ordinary `fetched` rows (refresh retires them), no schema migration is invol
 `funding*`, `credentialStatus*`, `modelSource*`, `overrideState*`, `usageScope*`). The platform
 label set's six maps are flattened the same way, and the platform Models filter adds
 `modelFilterAllProvidersLabel`. `panelProps` spreads the flat table into the seeded spec; catalog
-schemas declare the enum labels as **optional strings** so a pre-flatten stored spec still parses
-with `validateCatalogElement` (unknown nested maps are stripped by Zod), and client reads go
-through `enumLabel`/`*Text` helpers in `llm-admin-model.ts` with a raw-enum fallback until the
-registry seed merges the missing string props. A known enum value maps only to **its own** member
-label; an unknown value returns the raw enum value (never another member's label). `noticeModelsImported`
-is optional in the catalog schema and falls back to `noticeModelAdded` for pre-D-039 specs.
+schemas declare the 20 tenant enum labels, the 16 platform enum labels, `modelFilterAllProvidersLabel`
+and `noticeModelsImported` as **required non-empty strings** (`z.string().trim().min(1)`; L112
+current-only correction). A pre-flatten or pre-D-039 stored spec is not a valid current spec:
+`validateCatalogElement` rejects it, and the client has no missing-label or notice fallback. Client
+reads go through `enumLabel`/`*Text` helpers in `llm-admin-model.ts`. A known enum value maps only
+to **its own** member label; an unknown future value returns the raw enum value (forward tolerance,
+never another member's label). `enumLabel` has no empty-label fallback: a validated current spec
+always carries non-empty copy, so a missing label on an unvalidated raw spec fails fast.
 
 The shipped fr-CA pack gains a complete `admin_panel.admin_ai.llmSettings` block covering every
 translatable label (260 keys after flatten plus `noticeModelsImported`) and the new platform enum
@@ -83,19 +94,38 @@ rendered from label tables rather than nested config.
   contract. Rejected (the brief's explicit alternative).
 - *Keep the old map props in the schema as compatibility shims*: two sources of truth for enum copy
   and unflattened props remain in the spec vocabulary; AGENTS §3 forbids compatibility shims. The
-  optional scalar schema + seed migration is the narrow compatibility needed for old stored specs,
-  not a second copy source.
-- *Make the new scalar labels required*: old stored panel specs (pre-reseed) would fail catalog
-  validation; optional-with-fallback keeps them parseable and the registry seed fills them.
+  required scalar schema + seed/republish replaces the maps outright.
+- *Keep the new scalar labels optional with fallbacks until the reseed*: leaves a second permissive
+  schema and lets a published spec render without its enum copy. The owner's pre-prod current-only
+  correction (L112) rejects that compatibility; old specs intentionally fail validation until
+  `seed:admin-language` + `seed:admin-registry` republish the panels.
 
 **Deploy / republish.** The pack and panel specs are seed data: after merge the coordinator runs
 `pnpm seed:admin-language` (packs) and `pnpm seed:admin-registry` (panel spec migration) on the
 merged SHA; `pnpm seed:demo` / `seed:demo:full` (depending on the target environment) for a fresh
 demo. The registry seed's `mergeMissingPanelStringProps` adds the flat labels to already-published
 `admin_ai` / `admin_platform_llm` panels without touching operator edits.
+Pre-prod current-only: **run both seeds/republish before using the console**; until the registry
+seed adds the required flat labels, an old stored spec does not validate and there is no fallback.
+`AgentCreateComposer.fundingLabels` is a required object (`platform`/`tenant`, non-empty) with the
+component reading it directly; a published composer panel that predates it must be republished from
+the current seed spec (or recreated by a fresh seed) because the registry seed's missing-string
+merge only adds string props, not the `fundingLabels` object.
 
-**Rollback.** Revert labels/schema/pack/seed changes and re-run both seeds; old specs remain
-parseable either way.
+**Deploy-order failure mode (mandatory reseed).** Deploy the panel seed/republish **before** the
+client with required props is served. An old or unpublished panel that never received the required
+flat labels fails `validateCatalogElement`; `withParsedProps` intentionally renders invalid props as
+raw stored props, and a missing enum label then reaches `enumLabel(undefined)` and throws
+`TypeError: Cannot read properties of undefined (reading 'trim')` (a missing
+`noticeModelsImported` / `modelFilterAllProvidersLabel` renders empty). This is the no-fallback
+failure the owner accepted in exchange for removing compatibility. Mandatory order after merge:
+(1) `pnpm seed:admin-language`; (2) publish any pending draft that blocks label migration, then
+`pnpm seed:admin-registry` (it skips a panel with an unpublished draft until that draft is published
+and the seed is re-run); (3) for `admin_agents_create` panels that predate `fundingLabels`, republish
+from the current seed spec (or fresh recreate); (4) verify the tenant/platform consoles live.
+
+**Rollback.** Revert labels/schema/pack/seed changes and re-run both seeds; current-only required
+specs apply in both directions, so old pre-flatten specs are not kept parseable.
 
 ## D-041 — one available-only model selector
 

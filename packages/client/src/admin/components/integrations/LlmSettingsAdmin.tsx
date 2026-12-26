@@ -123,7 +123,7 @@ function noticeText(labels: Labels, notice: LlmNotice | null | undefined): strin
     case "modelAdded":
       return labels.noticeModelAdded;
     case "modelsImported":
-      return labels.noticeModelsImported ?? labels.noticeModelAdded;
+      return labels.noticeModelsImported;
     case "modelAvailabilityUpdated":
       return labels.noticeModelAvailabilityUpdated;
     case "policySaved":
