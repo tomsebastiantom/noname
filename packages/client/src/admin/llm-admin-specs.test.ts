@@ -174,6 +174,7 @@ describe("LLM admin specs", () => {
       "overrideStateTrialExpiredLabel",
       "usageScopeOrgLabel",
       "usageScopeOwnLabel",
+      "modelFilterAllProvidersLabel",
     ]) {
       const missing = { ...tenantProps };
       delete missing[prop];
