@@ -211,6 +211,13 @@
       "when": 1798270787255,
       "tag": "0029_lifecycle_attempt_target_role",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798289781022,
+      "tag": "0030_auth_lifecycle_attempt_retention",
+      "breakpoints": true
     }
   ]
 }

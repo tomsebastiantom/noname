@@ -11,13 +11,16 @@ describe("audience receipt retention window (SRV-CX-09)", () => {
 
   it("takes the env value when it is a sane number", () => {
     expect(receiptRetentionDays({ AUDIENCE_RECEIPT_RETENTION_DAYS: "30" })).toBe(30);
+    expect(receiptRetentionDays({ AUDIENCE_RECEIPT_RETENTION_DAYS: "1" })).toBe(1);
+    expect(receiptRetentionDays({ AUDIENCE_RECEIPT_RETENTION_DAYS: " 30 " })).toBe(30);
   });
 
-  it("refuses a typo instead of deleting everything or nothing", () => {
-    // NaN, zero and negative would each be dangerous: `lt(createdAt, cutoff)` with a nonsense cutoff deletes the wrong rows or none.
-    expect(receiptRetentionDays({ AUDIENCE_RECEIPT_RETENTION_DAYS: "ninety" })).toBe(90);
-    expect(receiptRetentionDays({ AUDIENCE_RECEIPT_RETENTION_DAYS: "0" })).toBe(90);
-    expect(receiptRetentionDays({ AUDIENCE_RECEIPT_RETENTION_DAYS: "-5" })).toBe(90);
+  it("refuses a fractional, zero, negative, huge or non-numeric window instead of deleting everything or nothing", () => {
+    // `lt(createdAt, cutoff)` with a nonsense cutoff deletes the wrong rows or none; flooring `0.5` would make the
+    // cutoff now and delete every processed receipt.
+    for (const raw of ["ninety", "0", "-5", "   ", "0.5", "30.9", "1e2", "9007199254740993"]) {
+      expect(receiptRetentionDays({ AUDIENCE_RECEIPT_RETENTION_DAYS: raw })).toBe(90);
+    }
   });
 });
 

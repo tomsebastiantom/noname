@@ -6,11 +6,15 @@ import { audienceActivityReceipts } from "./schema";
 export const DEFAULT_RECEIPT_RETENTION_DAYS = 90;
 
 export function receiptRetentionDays(env: NodeJS.ProcessEnv = process.env): number {
-  const parsed = Number(env.AUDIENCE_RECEIPT_RETENTION_DAYS ?? DEFAULT_RECEIPT_RETENTION_DAYS);
-  // A non-numeric or non-positive value falls back to the default: a typo must not become "delete everything" or "never delete".
-  return Number.isFinite(parsed) && parsed > 0
-    ? Math.floor(parsed)
-    : DEFAULT_RECEIPT_RETENTION_DAYS;
+  const raw = env.AUDIENCE_RECEIPT_RETENTION_DAYS;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_RECEIPT_RETENTION_DAYS;
+  const trimmed = raw.trim();
+  // Only a whole number at least 1 is accepted: flooring `0.5` would become a zero-day cutoff and make every
+  // receipt eligible ("delete everything"), while a typo must not become "never delete" either.
+  if (!/^\d+$/.test(trimmed)) return DEFAULT_RECEIPT_RETENTION_DAYS;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return DEFAULT_RECEIPT_RETENTION_DAYS;
+  return parsed;
 }
 
 /**

@@ -1,0 +1,5 @@
+-- The lifecycle-attempt retention index is intentionally NOT built inside this Drizzle transaction.
+-- `auth_lifecycle_attempts` is written on every admin lifecycle request and a non-concurrent CREATE INDEX would hold
+-- a write lock for the full build. The concurrent DDL lives in
+-- drizzle/concurrent/0030_auth_lifecycle_attempt_retention.sql and is applied outside a transaction by src/migrate.ts.
+-- This journal entry keeps the schema snapshot / next db:generate in sync; the concurrent runner is idempotent.

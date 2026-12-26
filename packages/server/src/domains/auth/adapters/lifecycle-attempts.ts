@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, lt } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type {
@@ -11,6 +11,23 @@ import type {
 import { authLifecycleAttempts } from "../schema";
 
 type AttemptRow = typeof authLifecycleAttempts.$inferSelect;
+
+const TERMINAL_STATUSES: readonly LifecycleAttemptStatus[] = ["finalized", "failed"];
+
+async function terminalIdsBefore(db: Database, cutoff: Date, limit: number): Promise<string[]> {
+  const rows = await db
+    .select({ id: authLifecycleAttempts.id })
+    .from(authLifecycleAttempts)
+    .where(
+      and(
+        inArray(authLifecycleAttempts.status, TERMINAL_STATUSES),
+        lt(authLifecycleAttempts.updatedAt, cutoff),
+      ),
+    )
+    .orderBy(asc(authLifecycleAttempts.updatedAt), asc(authLifecycleAttempts.id))
+    .limit(limit);
+  return rows.map((row) => row.id);
+}
 
 function mapAttempt(row: AttemptRow): LifecycleAttempt {
   return {
@@ -121,6 +138,22 @@ export function createPostgresLifecycleAttemptStore(db: Database): LifecycleAtte
         .returning({ id: authLifecycleAttempts.id });
       if (!row)
         throw new StorageError("Lifecycle attempt disappeared before finalization was recorded");
+    },
+
+    async countTerminalBefore(cutoff, limit) {
+      return (await terminalIdsBefore(db, cutoff, limit)).length;
+    },
+
+    async deleteTerminalBefore(cutoff, limit) {
+      const ids = await terminalIdsBefore(db, cutoff, limit);
+      if (ids.length === 0) return 0;
+      // Delete exactly the selected ids, never re-evaluating the predicate: a row that became terminal after the
+      // selection is not eligible in this pass and waits for the next tick.
+      const rows = await db
+        .delete(authLifecycleAttempts)
+        .where(inArray(authLifecycleAttempts.id, ids))
+        .returning({ id: authLifecycleAttempts.id });
+      return rows.length;
     },
   };
 }

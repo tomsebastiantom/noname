@@ -134,16 +134,23 @@ export const evalJobFailures = new client.Counter({
 /** Metrics registry state: the last database probe result and the queue-depth collector injected at composition. */
 const metricsState: {
   lastDatabaseOk: boolean;
+  authLockPoolSize: number;
   queueDepthCollector: QueueDepthCollector | null;
   queueOldestAgeCollector: QueueOldestAgeCollector | null;
 } = {
   lastDatabaseOk: false,
+  authLockPoolSize: 0,
   queueDepthCollector: null,
   queueOldestAgeCollector: null,
 };
 
 export function recordDatabaseProbe(ok: boolean): void {
   metricsState.lastDatabaseOk = ok;
+}
+
+/** Configured dedicated org-lock pool size, recorded once at boot from `AUTH_LOCK_POOL_SIZE`. */
+export function recordAuthLockPoolSize(size: number): void {
+  metricsState.authLockPoolSize = size;
 }
 
 new client.Gauge({
@@ -170,6 +177,15 @@ new client.Gauge({
   registers: [registry],
   collect() {
     this.set(isDraining() ? 1 : 0);
+  },
+});
+
+new client.Gauge({
+  name: "noname_auth_lock_pool_size",
+  help: "Configured size of the dedicated Postgres pool that holds org lifecycle lock transactions.",
+  registers: [registry],
+  collect() {
+    this.set(metricsState.authLockPoolSize);
   },
 });
 
@@ -603,4 +619,5 @@ export async function renderMetrics(): Promise<string> {
 export function resetMetricsForTests(): void {
   registry.resetMetrics();
   metricsState.lastDatabaseOk = false;
+  metricsState.authLockPoolSize = 0;
 }

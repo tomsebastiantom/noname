@@ -41,16 +41,6 @@ import type { SetPasswordLinks } from "./set-password-link";
  */
 export const ADMIN_LOCK_NAMESPACE = "noname:auth:admin-lifecycle";
 
-/**
- * Dedicated connections for the org lock, separate from the request pool.
- *
- * A lifecycle transaction holds its connection across IdP round-trips. Reusing the main pool made every slow provider
- * call compete with ordinary reads and with the pointer/settings writes that can deadlock behind it (D-021 residual
- * 5). Two connections per API replica is enough: the in-process queue below keeps at most one active lock per org and
- * the advisory lock arbitrates across replicas.
- */
-export const AUTH_LOCK_POOL_SIZE = 2;
-
 /** Delay between try-lock polls for a replica waiting on another replica's org lock. */
 export const AUTH_LOCK_RETRY_MS = 25;
 
@@ -127,8 +117,8 @@ export function createAuthDomain(deps: {
   db: Database;
   /**
    * Dedicated lock connections, built by the composition root from the same database URL with
-   * `AUTH_LOCK_POOL_SIZE`. Kept separate from `db` so a lifecycle transaction holding its connection across IdP calls
-   * cannot starve the main pool.
+   * `AUTH_LOCK_POOL_SIZE` (default 2, minimum 2 — see `lock-pool.ts`). Kept separate from `db` so a lifecycle
+   * transaction holding its connection across IdP calls cannot starve the main pool.
    */
   lockDb: Database;
   /** Built by the composition root (`bootstrap.ts`). */

@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../drizzle";
 import { createAvatarPointerStore } from "./adapters/avatar-pointers";
 import { createOrgLock } from "./composition";
+import { createAuthLockDatabase } from "./lock-pool";
 import { authAvatarPointers } from "./schema";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -168,4 +169,17 @@ describe.skipIf(!databaseUrl)("org lock contention across replicas", () => {
       await replicaB.$client.end({ timeout: 5 });
     }
   }, 30_000);
+});
+
+describe.skipIf(!databaseUrl)("configured lock pool", () => {
+  it("creates the dedicated pool with the configured connection limit", async () => {
+    const pool = createAuthLockDatabase(databaseUrl as string, createDatabase, {
+      AUTH_LOCK_POOL_SIZE: "3",
+    });
+    try {
+      expect(pool.$client.options.max).toBe(3);
+    } finally {
+      await pool.$client.end({ timeout: 5 });
+    }
+  });
 });

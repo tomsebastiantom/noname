@@ -25,7 +25,10 @@ const SERVER_SRC = path.resolve(__dirname);
 // 22 -> 24 (2026-12-05): a completed hosted checkout announces `commerce.checkout.paid` from the provider-event worker,
 // and the forms composition passes an `emit` closure that publishes `forms.payment_settled` — two named call sites, each
 // after the durable row exists. Both remove a polling gap rather than adding a second writer.
-const PUBLISH_SITES = 24;
+// 24 -> 25 (2026-12-26): L104 adds `auth.project_roles.changed`, a cache-invalidation hint published after ZITADEL
+// accepted a role write. It is not durable state and needs no outbox/replay: the 30s project-role TTL is the backstop,
+// so a lost fan-out costs at most one TTL of staleness (recorded in docs/2026-12-26/AUTH-LIFECYCLE-HYGIENE.md).
+const PUBLISH_SITES = 25;
 
 function files(dir: string, found: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -39,9 +42,11 @@ function files(dir: string, found: string[] = []): string[] {
 
 /**
  * Every file allowed to publish directly, with the determination that lets it.
- * `outbox` writes through the relay; `durable-row` publishes only after the row recorded the state; `exclusion` is recorded in OWNER-DECISIONS-TAKEN.json.
+ * `outbox` writes through the relay; `durable-row` publishes only after the row recorded the state; `exclusion` is the
+ * telemetry allowlist recorded in OWNER-DECISIONS-TAKEN.json; `cache-hint` is a best-effort invalidation signal whose
+ * correctness is bounded by a TTL backstop (L104 decision, docs/2026-12-26/AUTH-LIFECYCLE-HYGIENE.md).
  */
-const CLASSIFIED: Record<string, "outbox" | "durable-row" | "exclusion"> = {
+const CLASSIFIED: Record<string, "outbox" | "durable-row" | "exclusion" | "cache-hint"> = {
   "domains/documents/publish-document-event.ts": "durable-row",
   "domains/flags/evaluation.ts": "exclusion",
   "domains/integrations/provider-event-worker.ts": "durable-row",
@@ -57,6 +62,8 @@ const CLASSIFIED: Record<string, "outbox" | "durable-row" | "exclusion"> = {
   "bootstrap.ts": "durable-row",
   "platform/aggregate-root.ts": "durable-row",
   "kernel/runtime/redis-fanout.ts": "durable-row",
+  // Fire-and-forget cache-invalidation hint after a ZITADEL role write; TTL is the durability backstop.
+  "kernel/auth/service-authorizations.ts": "cache-hint",
 };
 
 function publishSites(): { file: string; domain: string }[] {

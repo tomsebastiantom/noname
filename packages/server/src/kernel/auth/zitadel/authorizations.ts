@@ -1,5 +1,6 @@
 import { isStaffRole, type PlatformRole, primaryTeamRole, type StaffRole } from "@noname/auth";
 import { ServiceUnavailableError } from "../../errors/domain-error";
+import { announceProjectRolesChanged, invalidateProjectRoles } from "../service-authorizations";
 import { connectRequest } from "./management";
 
 interface AuthorizationRole {
@@ -120,13 +121,18 @@ export async function upsertUserProjectRoles(
       id: authorizationId,
       roleKeys: [...roleKeys],
     });
-    return;
+  } else {
+    await connectRequest(orgId, `${AUTH_SERVICE}/CreateAuthorization`, {
+      userId,
+      projectId,
+      organizationId: orgId,
+      roleKeys: [...roleKeys],
+    });
   }
 
-  await connectRequest(orgId, `${AUTH_SERVICE}/CreateAuthorization`, {
-    userId,
-    projectId,
-    organizationId: orgId,
-    roleKeys: [...roleKeys],
-  });
+  // Only after the provider accepted the write: a failed write left the cached authorization unchanged. The local
+  // eviction is immediate; the announcement lets other replicas evict the same (org, project, user) entry, with the
+  // 30s TTL as the backstop when Redis fan-out is unavailable or the role was changed outside this API.
+  invalidateProjectRoles(orgId, projectId, userId);
+  announceProjectRolesChanged(orgId, projectId, userId);
 }

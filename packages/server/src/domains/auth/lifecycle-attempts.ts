@@ -45,4 +45,14 @@ export interface LifecycleAttemptStore {
   markProviderApplied(id: string, metadata: Record<string, unknown>): Promise<LifecycleAttempt>;
   markProviderFailed(id: string, reason: string): Promise<void>;
   markFinalized(id: string): Promise<void>;
+  /**
+   * Retention: count terminal attempts (`finalized`/`failed`) whose terminal transition is older than the cutoff,
+   * bounded. A dry run reports the same number an apply would remove without deleting anything.
+   */
+  countTerminalBefore(cutoff: Date, limit: number): Promise<number>;
+  /**
+   * Retention: delete terminal attempts older than the cutoff, oldest terminal transition first, at most `limit`.
+   * Open attempts (`pending`/`provider_applied`) are work in flight and are never selectable.
+   */
+  deleteTerminalBefore(cutoff: Date, limit: number): Promise<number>;
 }

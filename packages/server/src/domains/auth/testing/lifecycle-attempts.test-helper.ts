@@ -21,6 +21,21 @@ export function createMemoryLifecycleAttemptStore(): LifecycleAttemptStore & {
     return attempt;
   };
 
+  const terminalBefore = (cutoff: Date, limit: number): LifecycleAttempt[] =>
+    attempts
+      .filter(
+        (entry) =>
+          (entry.status === "finalized" || entry.status === "failed") &&
+          entry.updatedAt.getTime() < cutoff.getTime(),
+      )
+      .sort(
+        (a, b) =>
+          a.updatedAt.getTime() - b.updatedAt.getTime() ||
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          a.id.localeCompare(b.id),
+      )
+      .slice(0, limit);
+
   return {
     attempts,
     async findOpenForTarget(orgId, targetUserId) {
@@ -79,6 +94,16 @@ export function createMemoryLifecycleAttemptStore(): LifecycleAttemptStore & {
       attempt.metadata = null;
       attempt.finalizedAt = new Date();
       attempt.updatedAt = new Date();
+    },
+    async countTerminalBefore(cutoff, limit) {
+      return terminalBefore(cutoff, limit).length;
+    },
+    async deleteTerminalBefore(cutoff, limit) {
+      const doomed = new Set(terminalBefore(cutoff, limit).map((entry) => entry.id));
+      for (let index = attempts.length - 1; index >= 0; index -= 1) {
+        if (doomed.has(attempts[index]!.id)) attempts.splice(index, 1);
+      }
+      return doomed.size;
     },
   };
 }

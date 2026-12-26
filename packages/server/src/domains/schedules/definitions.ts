@@ -109,6 +109,13 @@ export const SCHEDULE_DEFINITIONS: ScheduleDefinition[] = [
     dryRunDefault: true,
   },
   {
+    name: "auth-lifecycle-attempts-retention",
+    description:
+      "Delete terminal auth lifecycle attempts (`finalized`/`failed`) whose terminal transition is older than AUTH_LIFECYCLE_ATTEMPT_RETENTION_DAYS (default 90). Bounded per run; open attempts (`pending`/`provider_applied`) are never eligible. The evidence chain is the audit record, so this only bounds the intent table. Dry-run by default: a dry run reports how many rows would be deleted; enabling the schedule is the operator's decision.",
+    defaultPattern: "40 4 * * *",
+    dryRunDefault: true,
+  },
+  {
     // The scheduled form of the console's "Apply retention now": same service, same orphan rule, every tenant that has
     // replay. Daily off-peak by default; dry by default because this one deletes recordings and the platform rule is
     // that a new schedule must not act merely by being deployed. Enabling it is the owner's decision, taken on the

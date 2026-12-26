@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { eventBus } from "../../runtime/event-bus";
+import {
+  cachedProjectRoles,
+  clearProjectRolesCache,
+  PROJECT_ROLES_CHANGED_EVENT,
+} from "../service-authorizations";
 import { teamRoleAssignments, upsertUserProjectRoles, upsertUserTeamRole } from "./authorizations";
 
 vi.mock("./management", () => ({
@@ -8,6 +14,10 @@ vi.mock("./management", () => ({
 import { connectRequest } from "./management";
 
 const connectRequestMock = vi.mocked(connectRequest);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("teamRoleAssignments", () => {
   beforeEach(() => {
@@ -147,5 +157,60 @@ describe("upsertUserProjectRoles", () => {
         roleKeys: ["admin", "commerce:operator"],
       },
     );
+  });
+});
+
+describe("project-role cache invalidation after role writes", () => {
+  beforeEach(() => {
+    connectRequestMock.mockReset();
+    clearProjectRolesCache();
+  });
+
+  it("evicts the cached project roles once the provider write succeeds", async () => {
+    const publish = vi.spyOn(eventBus, "publish").mockResolvedValue(undefined);
+    const list = vi.fn(async () => [{ user: { id: "user-1" }, roles: [{ key: "admin" }] }]);
+    await cachedProjectRoles(list, "org-1", "proj-1", "user-1");
+
+    connectRequestMock.mockResolvedValueOnce({
+      authorizations: [
+        {
+          id: "auth-1",
+          user: { id: "user-1" },
+          project: { id: "proj-1" },
+          organization: { id: "org-1" },
+          roles: [{ key: "admin" }],
+        },
+      ],
+    });
+    connectRequestMock.mockResolvedValueOnce({});
+
+    await upsertUserProjectRoles("org-1", "proj-1", "user-1", ["editor"]);
+    await cachedProjectRoles(list, "org-1", "proj-1", "user-1");
+
+    expect(list).toHaveBeenCalledTimes(2);
+    // The local eviction alone would hide a missing cross-replica announcement, so pin the publish too.
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledWith(PROJECT_ROLES_CHANGED_EVENT, {
+      orgId: "org-1",
+      projectId: "proj-1",
+      userId: "user-1",
+    });
+  });
+
+  it("keeps the cached roles when the provider rejects the write", async () => {
+    const publish = vi.spyOn(eventBus, "publish").mockResolvedValue(undefined);
+    const list = vi.fn(async () => [{ user: { id: "user-1" }, roles: [{ key: "admin" }] }]);
+    await cachedProjectRoles(list, "org-1", "proj-1", "user-1");
+
+    connectRequestMock.mockResolvedValueOnce({ authorizations: [] });
+    connectRequestMock.mockRejectedValueOnce(new Error("zitadel unavailable"));
+
+    await expect(upsertUserProjectRoles("org-1", "proj-1", "user-1", ["editor"])).rejects.toThrow(
+      "zitadel unavailable",
+    );
+    await cachedProjectRoles(list, "org-1", "proj-1", "user-1");
+
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(publish).not.toHaveBeenCalled();
   });
 });
