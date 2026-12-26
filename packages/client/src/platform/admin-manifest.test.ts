@@ -87,6 +87,7 @@ function manifest(overrides: Partial<AdminManifest> = {}): AdminManifest {
         id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         path: "/admin",
         title: "Dashboard",
+        icon: "home",
         order: 10,
         panelRef: homePanel.id,
       }),
@@ -256,6 +257,8 @@ describe("admin manifest navigation", () => {
       "/admin/routes",
       "/admin/workflows",
     ]);
+    expect(sections[0]?.items[0]?.icon).toBe("home");
+    expect(sections[0]?.items[1]?.icon).toBeNull();
     expect(sections[1]?.items.map((item) => item.href)).toEqual([
       "/admin/settings/auth",
       "/admin/settings/agents",

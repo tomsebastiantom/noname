@@ -334,6 +334,8 @@ export interface AdminNavLink {
   id: string;
   label: string;
   href: string;
+  /** Route icon metadata; absent/null falls back to the client's generic nav icon. */
+  icon?: string | null;
 }
 
 export interface AdminNavSection {
@@ -359,7 +361,13 @@ export function adminNavSections(manifest: AdminManifest): AdminNavSection[] {
     if (!isNavRoute(route)) continue;
     const group = groups.get(route.section) ?? { minOrder: Number.POSITIVE_INFINITY, items: [] };
     group.minOrder = Math.min(group.minOrder, route.order);
-    group.items.push({ id: route.id, label: route.title, href: route.path, order: route.order });
+    group.items.push({
+      id: route.id,
+      label: route.title,
+      href: route.path,
+      icon: route.icon,
+      order: route.order,
+    });
     groups.set(route.section, group);
   }
   return [...groups.entries()]
@@ -388,7 +396,12 @@ export function adminNavSections(manifest: AdminManifest): AdminNavSection[] {
                   ? 1
                   : 0,
         )
-        .map(({ id, label: itemLabel, href }) => ({ id, label: itemLabel, href })),
+        .map(({ id, label: itemLabel, href, icon }) => ({
+          id,
+          label: itemLabel,
+          href,
+          icon,
+        })),
     }))
     .filter((section) => section.items.length > 0);
 }
