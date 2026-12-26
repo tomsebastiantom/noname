@@ -86,7 +86,7 @@ describe("cachedProjectRoles", () => {
     expect(list).toHaveBeenCalledTimes(2);
   });
 
-  it("evicts the entry when another replica announces a role change", async () => {
+  it("evicts the entry when the role-change event is dispatched locally", async () => {
     const list = vi.fn(async () => rows);
     const now = () => 1_000;
 
@@ -128,5 +128,35 @@ describe("cachedProjectRoles", () => {
       "admin",
     ]);
     expect(fresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not discard another subject's in-flight fill when one key is invalidated", async () => {
+    let release: (value: typeof rows) => void = () => {};
+    const slow = new Promise<typeof rows>((resolve) => {
+      release = resolve;
+    });
+    let started: () => void = () => {};
+    const startedAt = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const list = vi.fn(async () => {
+      started();
+      return slow;
+    });
+
+    const first = cachedProjectRoles(list, "org-1", "proj-1", "sa-1", () => 1_000);
+    await startedAt;
+    // A different subject changes roles while this fill is in flight.
+    invalidateProjectRoles("org-2", "proj-1", "sa-1");
+    release(rows);
+    expect(await first).toEqual(["editor", "viewer"]);
+
+    // The untouched key's fill is still allowed to cache, so the next read is a hit.
+    const fresh = vi.fn(async () => [{ user: { id: "sa-1" }, roles: [{ key: "admin" }] }]);
+    expect(await cachedProjectRoles(fresh, "org-1", "proj-1", "sa-1", () => 1_000)).toEqual([
+      "editor",
+      "viewer",
+    ]);
+    expect(fresh).not.toHaveBeenCalled();
   });
 });

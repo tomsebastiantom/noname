@@ -15,15 +15,19 @@ const DAY_MS = 86_400_000;
 /**
  * How long terminal attempts are kept. `AUTH_LIFECYCLE_ATTEMPT_RETENTION_DAYS`, default 90.
  *
- * A typo, zero or a negative value falls back to the default rather than becoming "delete everything" or "never
- * delete": the same fail-safe shape as `receiptRetentionDays` (SRV-CX-09).
+ * Only a whole number at least 1 is accepted. A typo, fractional value, zero, negative or unsafe integer falls back
+ * to the default rather than becoming "delete everything" or "never delete": flooring `0.5` would have produced a
+ * zero-day cutoff and made every terminal row eligible, the same fail-safe shape as `receiptRetentionDays`
+ * (SRV-CX-09).
  */
 export function lifecycleAttemptRetentionDays(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.AUTH_LIFECYCLE_ATTEMPT_RETENTION_DAYS;
   if (raw === undefined || raw.trim() === "") return DEFAULT_LIFECYCLE_ATTEMPT_RETENTION_DAYS;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_LIFECYCLE_ATTEMPT_RETENTION_DAYS;
-  return Math.floor(parsed);
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return DEFAULT_LIFECYCLE_ATTEMPT_RETENTION_DAYS;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return DEFAULT_LIFECYCLE_ATTEMPT_RETENTION_DAYS;
+  return parsed;
 }
 
 /** The retention slice of the attempt store the scheduled sweep needs; the route helpers keep the full port. */

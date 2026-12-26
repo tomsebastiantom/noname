@@ -23,11 +23,15 @@ describe("lifecycle attempt retention window", () => {
   it("defaults to 90 days and reads a sane env override", () => {
     expect(DEFAULT_LIFECYCLE_ATTEMPT_RETENTION_DAYS).toBe(90);
     expect(lifecycleAttemptRetentionDays({})).toBe(90);
+    expect(lifecycleAttemptRetentionDays({ AUTH_LIFECYCLE_ATTEMPT_RETENTION_DAYS: "1" })).toBe(1);
     expect(lifecycleAttemptRetentionDays({ AUTH_LIFECYCLE_ATTEMPT_RETENTION_DAYS: "30" })).toBe(30);
+    expect(lifecycleAttemptRetentionDays({ AUTH_LIFECYCLE_ATTEMPT_RETENTION_DAYS: " 30 " })).toBe(
+      30,
+    );
   });
 
-  it("falls back to the default on a typo, zero or negative window instead of deleting everything", () => {
-    for (const raw of ["ninety", "0", "-5", "   "]) {
+  it("falls back to the default on a fractional, zero, negative, huge or non-numeric window", () => {
+    for (const raw of ["ninety", "0", "-5", "   ", "0.5", "30.9", "1e2", "9007199254740993"]) {
       expect(lifecycleAttemptRetentionDays({ AUTH_LIFECYCLE_ATTEMPT_RETENTION_DAYS: raw })).toBe(
         DEFAULT_LIFECYCLE_ATTEMPT_RETENTION_DAYS,
       );
@@ -63,6 +67,24 @@ describe("auth-lifecycle-attempts-retention schedule handler", () => {
       LIFECYCLE_ATTEMPT_SWEEP_LIMIT,
     );
     expect(deleteTerminalBefore).not.toHaveBeenCalled();
+  });
+
+  it("uses the 90-day fallback when the env window is fractional or otherwise invalid", async () => {
+    for (const raw of ["0.5", "30.9", "0", "-5", "9007199254740993", "ninety"]) {
+      const { store, countTerminalBefore, deleteTerminalBefore } = fakeStore();
+      const handler = createLifecycleAttemptRetentionHandler({
+        store,
+        readEnv: () => ({ AUTH_LIFECYCLE_ATTEMPT_RETENTION_DAYS: raw }),
+        now: () => NOW,
+      });
+
+      await expect(handler({ dryRun: true })).resolves.toEqual({ items: 3, dryRun: true });
+      expect(countTerminalBefore).toHaveBeenCalledWith(
+        new Date(NOW.getTime() - DEFAULT_LIFECYCLE_ATTEMPT_RETENTION_DAYS * DAY_MS),
+        LIFECYCLE_ATTEMPT_SWEEP_LIMIT,
+      );
+      expect(deleteTerminalBefore).not.toHaveBeenCalled();
+    }
   });
 
   it("apply deletes with the same bounded cutoff and reports the deleted count", async () => {

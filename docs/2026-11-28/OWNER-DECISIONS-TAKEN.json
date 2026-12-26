@@ -87,6 +87,15 @@
           "machines": "5 sites — its own outbox: engine writes the machine row, transition-relay republishes owed transitions"
         }
       },
+      "cacheInvalidationHints": {
+        "decided": "2026-12-26",
+        "basis": "L104 lane determination implementing the outbox policy (SRV-C-03); coordinator review acceptance recorded with the lane",
+        "decision": "Cache-invalidation hints stay fire-and-forget and do not write outbox rows. Today: `auth.project_roles.changed`.",
+        "reason": "The outbox protects state changes whose announcement must not diverge. A role cache hint carries no state — the successful ZITADEL write already happened — and losing it costs at most one 30s TTL of stale grants on another replica; an outbox row and relay would be a second durability mechanism protecting a cache hint.",
+        "precedent": "Cache invalidation events are hints, not state-change announcements (Keycloak not-before/revocation; GitHub App server-side permission resolution); the repo's tenant_settings.updated eviction uses the same best-effort fan-out with a TTL backstop.",
+        "guard": "`event-publishers.test.ts` inventories `kernel/auth/service-authorizations.ts` as `cache-hint` so the category cannot be reused silently; `kernel/auth/service-authorizations-fanout.test.ts` exercises publish + receive with a fake Redis fan-out and the origin echo guard.",
+        "cost": "A lost fan-out message leaves another replica stale for at most the 30s project-role TTL; a role change made outside the API is likewise TTL-bounded."
+      },
       "ownerOverrideDate": "2026-12-02",
       "overrideReason": "Owner instruction: mark this verified and closed; do not continue the paid-order walk. The durability work is built, tested and certified, and the live proof reaches a real Stripe test Checkout session (cs_test_a0ziy...); the final card entry is waived by the owner rather than executed.",
       "overrideDate": "2026-12-02"

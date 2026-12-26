@@ -23,8 +23,13 @@ const MAX_ENTRIES = 500;
 type Entry = { roles: string[]; expiresAt: number };
 
 const cache = new Map<string, Entry>();
-/** Incremented by every eviction; an in-flight fill only stores when no eviction happened since it started. */
-let invalidationGeneration = 0;
+/**
+ * Per-key fill fence. A generation exists only while at least one fill for that key is in flight, so an eviction of
+ * another subject does not discard unrelated in-flight fills, and the maps stay bounded by active work rather than
+ * by every key ever written. A global counter would be safe but coarser (recorded in the L104 decision doc).
+ */
+const generations = new Map<string, number>();
+const activeFills = new Map<string, number>();
 const moduleState: { invalidationWired: boolean } = { invalidationWired: false };
 
 export type ProjectAuthorizations = ReadonlyArray<{
@@ -51,8 +56,14 @@ function prune(now: number): void {
 
 /** Evict one subject's roles and fence any fill that began before this call from re-storing stale roles. */
 export function invalidateProjectRoles(orgId: string, projectId: string, userId: string): void {
-  invalidationGeneration += 1;
-  cache.delete(key(orgId, projectId, userId));
+  const entryKey = key(orgId, projectId, userId);
+  cache.delete(entryKey);
+  if ((activeFills.get(entryKey) ?? 0) > 0) {
+    generations.set(entryKey, (generations.get(entryKey) ?? 0) + 1);
+  } else {
+    // No fill to fence: a fill that starts after this call reads the provider's fresh state, so no marker is owed.
+    generations.delete(entryKey);
+  }
 }
 
 function wireInvalidation(): void {
@@ -101,23 +112,45 @@ export async function cachedProjectRoles(
   if (cached && cached.expiresAt > at) return [...cached.roles];
 
   wireInvalidation();
-  const fillGeneration = invalidationGeneration;
-  const rows = await list(orgId, projectId);
+  const fillGeneration = generations.get(entryKey) ?? 0;
+  activeFills.set(entryKey, (activeFills.get(entryKey) ?? 0) + 1);
+  let rows: ProjectAuthorizations;
+  try {
+    rows = await list(orgId, projectId);
+  } catch (error) {
+    finishFill(entryKey);
+    throw error;
+  }
   const roles = (rows.find((row) => row.user?.id === userId)?.roles ?? [])
     .map((role) => role.key?.trim())
     .filter((role): role is string => Boolean(role));
 
   // An invalidation that raced this read wins: the caller still gets what the provider returned, but the stale
   // roles are not allowed to re-enter the cache for the rest of the TTL.
-  if (invalidationGeneration === fillGeneration) {
+  if ((generations.get(entryKey) ?? 0) === fillGeneration) {
     cache.set(entryKey, { roles, expiresAt: at + PROJECT_ROLES_CACHE_TTL_MS });
     prune(at);
   }
+  finishFill(entryKey);
   return [...roles];
+}
+
+function finishFill(entryKey: string): void {
+  const remaining = (activeFills.get(entryKey) ?? 1) - 1;
+  if (remaining > 0) {
+    activeFills.set(entryKey, remaining);
+    return;
+  }
+  activeFills.delete(entryKey);
+  // Only the last fill for this key can observe the fence, so the marker is no longer owed once it settles.
+  generations.delete(entryKey);
 }
 
 /** Test seam: the cache is process-wide by design. */
 export function clearProjectRolesCache(): void {
-  invalidationGeneration += 1;
   cache.clear();
+  // Fence fills that are still in flight so a test reset cannot be undone by a read that started before it.
+  for (const entryKey of activeFills.keys()) {
+    generations.set(entryKey, (generations.get(entryKey) ?? 0) + 1);
+  }
 }
