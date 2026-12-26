@@ -197,7 +197,7 @@ export type SignupProvisioningStepName = (typeof SIGNUP_PROVISIONING_STEP_NAMES)
  * One line of provisioning progress, safe to show: the step name and whether it is done.
  *
  * The name stays an open enum for future step names: a client handling an unknown future name is better than one
- * whose whole status/retry response fails validation after a server deploy. The status stays closed.
+ * whose whole status response fails validation after a server deploy. The status stays closed.
  */
 export const signupProvisioningStepSchema = z.object({
   name: z.string().min(1),
