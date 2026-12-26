@@ -254,7 +254,65 @@ describe("GET /api/signup/status and /api/signup/slug", () => {
     expect(apiSuccessSchema.parse(payload)).toBeTruthy();
     expect(payload.data).toMatchObject({ status: "provisioning", failure: null });
     // Polling does not take the caller's address: the bucket is the token.
-    expect(service.status).toHaveBeenCalledWith({ statusToken: "status-token-1234567890" });
+    expect(service.status).toHaveBeenCalledWith({
+      statusToken: "status-token-1234567890",
+      steps: "v1",
+    });
+  });
+
+  it("negotiates the default legacy six-step payload and the v2 opt-in over ?steps=", async () => {
+    const six = [
+      { name: "directory", status: "done" as const },
+      { name: "identity", status: "done" as const },
+      { name: "eval_account", status: "done" as const },
+      { name: "layouts", status: "done" as const },
+      { name: "site_locale", status: "done" as const },
+      { name: "invite", status: "pending" as const },
+    ];
+    const service = stub({
+      status: vi.fn(async (input: { statusToken: string; steps?: "v1" | "v2" }) => ({
+        status: "provisioning" as const,
+        slug: "acme",
+        steps:
+          input.steps === "v2"
+            ? [
+                ...six.slice(0, 5),
+                { name: "notification_templates", status: "done" as const },
+                six[5]!,
+                { name: "future_step_name", status: "pending" as const },
+              ]
+            : six,
+        loginUrl: "https://acme.example.test/login?redirect=%2Fadmin",
+        failure: null,
+      })),
+    });
+    const app = appWith(service);
+    const url = "/api/signup/status?token=status-token-1234567890";
+
+    // An old client / old open tab sends no `steps`: the answer is the frozen six-name vocabulary.
+    const legacy = await app.request(url);
+    expect(legacy.status).toBe(200);
+    expect(((await body(legacy)).data as { steps: Array<{ name: string }> }).steps).toEqual(six);
+    // `v1` is the same default; `v2` opts into the extended vocabulary.
+    const explicitV1 = await app.request(`${url}&steps=v1`);
+    expect(explicitV1.status).toBe(200);
+    const v2 = await app.request(`${url}&steps=v2`);
+    expect(v2.status).toBe(200);
+    const v2Steps = ((await body(v2)).data as { steps: Array<{ name: string }> }).steps;
+    expect(v2Steps.map((step) => step.name)).toContain("notification_templates");
+    expect(v2Steps.map((step) => step.name)).toContain("future_step_name");
+    expect(service.status).toHaveBeenNthCalledWith(1, {
+      statusToken: "status-token-1234567890",
+      steps: "v1",
+    });
+    expect(service.status).toHaveBeenNthCalledWith(2, {
+      statusToken: "status-token-1234567890",
+      steps: "v1",
+    });
+    expect(service.status).toHaveBeenNthCalledWith(3, {
+      statusToken: "status-token-1234567890",
+      steps: "v2",
+    });
   });
 
   it("answers slug availability as a boolean plus a reason, and buckets it by the caller's address", async () => {

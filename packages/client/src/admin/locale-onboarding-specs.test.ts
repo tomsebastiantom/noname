@@ -275,6 +275,7 @@ describe("locale onboarding admin specs", () => {
       "eval_account",
       "layouts",
       "site_locale",
+      "notification_templates",
       "invite",
     ]);
     const signup = specElement(signupSpec, "SignupForm");

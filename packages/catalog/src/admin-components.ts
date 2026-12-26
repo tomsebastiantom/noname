@@ -2301,6 +2301,9 @@ export const adminComponentSchemas = {
       stepEvalAccountLabel: z.string(),
       stepLayoutsLabel: z.string(),
       stepSiteLocaleLabel: z.string(),
+      // Optional so a published panel from before this step stays valid; the component falls back to the
+      // layout-default label when an older panel omits it.
+      stepNotificationTemplatesLabel: z.string().optional(),
       stepInviteLabel: z.string(),
       inviteResultTitle: z.string(),
       inviteInvitedTemplate: z.string(),

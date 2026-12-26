@@ -1,4 +1,5 @@
 import {
+  SIGNUP_STATUS_STEPS,
   type SignupRequestDto,
   type SignupStatusResultDto,
   type SignupVerifyResultDto,
@@ -70,7 +71,9 @@ export async function verifySignup(token: string): Promise<SignupVerifyResultDto
 
 /** `GET /api/signup/status` — provisioning progress for the poll screen. */
 export async function fetchSignupStatus(statusToken: string): Promise<SignupStatusResultDto> {
-  const url = `${tenantSignupRouteTable.status.path}?token=${encodeURIComponent(statusToken)}`;
+  // Always negotiate the current (v2) step vocabulary. An old server ignores the query key and answers the
+  // legacy six steps, which the open step-name contract still parses.
+  const url = `${tenantSignupRouteTable.status.path}?token=${encodeURIComponent(statusToken)}&${SIGNUP_STATUS_STEPS.query}=${SIGNUP_STATUS_STEPS.current}`;
   return call(url, { method: tenantSignupRouteTable.status.method }, (data) =>
     tenantSignupRouteTable.status.response.parse(data),
   );

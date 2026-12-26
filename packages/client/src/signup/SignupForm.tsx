@@ -1,6 +1,10 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import type { SignupFormViewFields } from "@noname/catalog";
-import type { SignupStatusResultDto, SignupVerifyResultDto } from "@noname/contracts";
+import {
+  SIGNUP_PROVISIONING_STEP_NAMES,
+  type SignupStatusResultDto,
+  type SignupVerifyResultDto,
+} from "@noname/contracts";
 import { SITE_LOCALES } from "@noname/documents";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -504,7 +508,10 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
             <ol className="space-y-2">
               {(progress?.steps ?? defaultSteps()).map((step) => (
                 <li key={step.name} className="flex items-center justify-between text-sm">
-                  <span>{views.provisioning.fields.steps[step.name]}</span>
+                  {/* A future step name with no label in an older panel still renders copy, never a blank row. */}
+                  <span>
+                    {views.provisioning.fields.steps[step.name] ?? views.provisioning.fields.status}
+                  </span>
                   <span className="text-muted-foreground">
                     {stepWord(step.status, views.provisioning.fields)}
                   </span>
@@ -551,12 +558,10 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
 
 /** Before the first poll lands, show every step as pending rather than an empty box. */
 function defaultSteps(): Array<{
-  name: keyof SignupFormViewFields["provisioning"]["fields"]["steps"];
+  name: string;
   status: StepStatus;
 }> {
-  return (
-    ["directory", "identity", "eval_account", "layouts", "site_locale", "invite"] as const
-  ).map((name) => ({
+  return SIGNUP_PROVISIONING_STEP_NAMES.map((name) => ({
     name,
     status: "pending" as const,
   }));

@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { SignupError } from "./errors";
 import type {
   CreateSignupInput,
+  ProvisioningProgress,
   SignupPatch,
   SignupProvisioningPort,
   SignupRow,
   SignupStore,
   SignupSweepResult,
 } from "./ports";
-import { createSignupService } from "./service";
+import { createSignupService, stepsOf } from "./service";
 
 /**
  * The signup flow's decisions, on an in-memory store.
@@ -746,6 +747,84 @@ describe("signup status and retry", () => {
     expect(ready.status).toBe("ready");
     expect(ready.loginUrl).toBe("https://acme.example.test/login?redirect=%2Fadmin");
     expect([...h.store.rows.values()].find((row) => row.id === "signup-1")?.status).toBe("ready");
+  });
+
+  it("negotiates the legacy six-step default and the v2 seven-step vocabulary", async () => {
+    const h = harness();
+    await h.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
+
+    // Default (v1): an old open tab still receives exactly its six-name closed vocabulary, even when the
+    // record behind it carries the new step and a failed status.
+    h.provisioning.get = vi.fn(async () => ({
+      state: "failed" as const,
+      steps: {
+        directory: { status: "done" as const },
+        notification_templates: { status: "failed" as const },
+      },
+      updatedAt: new Date().toISOString(),
+      attempts: 1,
+    }));
+    const legacy = await h.service.status({ statusToken: verified.statusToken });
+    expect(legacy.steps.map((step) => step.name)).toEqual([
+      "directory",
+      "identity",
+      "eval_account",
+      "layouts",
+      "site_locale",
+      "invite",
+    ]);
+    expect(legacy.steps.find((step) => step.name === "notification_templates")).toBeUndefined();
+
+    // v2: the current vocabulary, including the failed new step and an old record's missing entry as pending.
+    const extended = await h.service.status({
+      statusToken: verified.statusToken,
+      steps: "v2",
+    });
+    expect(extended.steps.map((step) => step.name)).toEqual([
+      "directory",
+      "identity",
+      "eval_account",
+      "layouts",
+      "site_locale",
+      "notification_templates",
+      "invite",
+    ]);
+    expect(extended.steps.find((step) => step.name === "notification_templates")).toEqual({
+      name: "notification_templates",
+      status: "failed",
+    });
+
+    h.provisioning.get = vi.fn(async () => ({ state: "in_progress" as const, steps: {} }));
+    const missing = await h.service.status({
+      statusToken: verified.statusToken,
+      steps: "v2",
+    });
+    expect(missing.steps.find((step) => step.name === "notification_templates")).toEqual({
+      name: "notification_templates",
+      status: "pending",
+    });
+  });
+
+  it("projects v2 done/unknown statuses and the empty-record default", () => {
+    const progress: ProvisioningProgress = {
+      state: "in_progress",
+      steps: {
+        directory: { status: "done" },
+        notification_templates: { status: "done" },
+      },
+      updatedAt: null,
+      attempts: 1,
+    };
+    expect(stepsOf(progress, "v2").find((step) => step.name === "notification_templates")).toEqual({
+      name: "notification_templates",
+      status: "done",
+    });
+    expect(
+      stepsOf({ ...progress, steps: { notification_templates: { status: "unknown" } } }, "v2"),
+    ).toContainEqual({ name: "notification_templates", status: "unknown" });
+    expect(stepsOf(null)).toEqual([]);
+    expect(stepsOf(null, "v2")).toEqual([]);
   });
 
   /** P0b: polling is bounded per token, so one screen (or one noisy client) cannot exhaust a shared bucket. */

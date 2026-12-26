@@ -5,7 +5,9 @@ import {
   JSONUIProvider,
   type SetState,
 } from "@json-render/react";
+import { parseComponentProps } from "@noname/catalog";
 import { SITE_LOCALES } from "@noname/documents";
+import { platformOnboardingLabels } from "@noname/layout-defaults";
 import { adminPlatformOnboardingSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -355,6 +357,8 @@ describe("PlatformTenantOnboarding", () => {
       LABELS.stepEvalAccountLabel,
       LABELS.stepLayoutsLabel,
       LABELS.stepSiteLocaleLabel,
+      LABELS.stepNotificationTemplatesLabel ??
+        platformOnboardingLabels.stepNotificationTemplatesLabel,
       LABELS.stepInviteLabel,
     ].map((label) => text.indexOf(label));
     expect(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1]!))).toBe(true);
@@ -372,6 +376,52 @@ describe("PlatformTenantOnboarding", () => {
     // The form was cleared for the next onboarding.
     expect(container.querySelector<HTMLInputElement>("input")?.value).toBe("");
     expect(container.querySelector<HTMLSelectElement>("select")?.value).toBe("");
+  });
+
+  it("keeps an old published panel valid without the optional notification-template label and falls back to it", async () => {
+    const { stepNotificationTemplatesLabel: _omitted, ...OLD_LABELS } = LABELS;
+    // A panel published before the prop existed still satisfies the catalog schema (optional prop).
+    expect(parseComponentProps("PlatformTenantOnboarding", OLD_LABELS).ok).toBe(true);
+    installFetch((call) => {
+      if (call.method === "POST" && call.url === "/api/platform/tenants") {
+        return ok({ orgId: "org-12", state: "pending", steps: {} }, 202);
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants/org-12/provisioning") {
+        return ok(
+          provisioningRecord("org-12", "lambda", "fr-CA", {
+            state: "ready",
+            steps: {
+              directory: { status: "done" },
+              site_locale: { status: "done" },
+              notification_templates: { status: "done" },
+              invite: { status: "done" },
+            },
+          }),
+        );
+      }
+      if (call.method === "GET" && call.url === "/api/platform/tenants") return ok({ tenants: [] });
+      return undefined;
+    });
+    await renderOnboarding(OLD_LABELS);
+    setInput('input[placeholder="yogastore"]', "lambda");
+    selectLocale("fr-CA");
+    await submitForm();
+
+    const text = container.textContent ?? "";
+    expect(text).toContain(platformOnboardingLabels.stepNotificationTemplatesLabel);
+    // The raw step key never leaks into the console; the ordered list places the new step between
+    // site_locale and invite for old panels too.
+    expect(text).not.toContain("notification_templates");
+    const order = [
+      OLD_LABELS.stepDirectoryLabel,
+      OLD_LABELS.stepIdentityLabel,
+      OLD_LABELS.stepEvalAccountLabel,
+      OLD_LABELS.stepLayoutsLabel,
+      OLD_LABELS.stepSiteLocaleLabel,
+      platformOnboardingLabels.stepNotificationTemplatesLabel,
+      OLD_LABELS.stepInviteLabel,
+    ].map((label) => text.indexOf(label));
+    expect(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1]!))).toBe(true);
   });
 
   it("omits the invitee when the optional email is blank and does not invent an invite section", async () => {
