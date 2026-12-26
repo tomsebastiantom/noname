@@ -34,12 +34,19 @@ WHERE "type" = 'notification_email'
 ```
 
 The `U&'…'` character set is the full ECMAScript `String.prototype.trim()` whitespace set (space,
-tabs/newlines, NBSP, BOM and the Unicode space separators). That makes the database key and the JS
-`normalizeNotificationTemplateKey` helper exactly equivalent: `"welcome"`, `" Welcome "`,
-`"WELCOME"`, and legacy `"\twelcome"`/`"\u00a0welcome"` are the same key in the index, the backfill,
-the ensurer, the loader and the demo seeder. The previous mismatch (SQL `btrim` trims only ASCII
-space while JS `.trim()` trims all whitespace) could have let a legacy `"\twelcome"` row miss the
-ensurer and produce a second live welcome while the loader treated both as `welcome`.
+tabs/newlines, NBSP, BOM and the Unicode space separators). Trim parity between the database key and
+the JS `normalizeNotificationTemplateKey` helper is exact for that charset. Case-folding parity is
+exact only for the ASCII/kebab-case template keys the notification loader accepts
+(`TEMPLATE_KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/`): JS `toLowerCase()` and SQL `lower()` agree
+on ASCII; they can differ for non-ASCII input (e.g. Turkish `İ`, Greek sigma) and SQL `lower()`
+depends on the database collation. Non-ASCII or non-kebab keys fail the loader pattern and are
+rejected as notification templates, so they are outside the product's template-key contract; the
+index still applies SQL `lower()` to them, but no reader accepts them as a template. For accepted
+keys, `"welcome"`, `" Welcome "`, `"WELCOME"`, and legacy `"\twelcome"`/`"\u00a0welcome"` are the same
+key in the index, the backfill, the ensurer, the loader and the demo seeder. The previous mismatch
+(SQL `btrim` trims only ASCII space while JS `.trim()` trims all whitespace) could have let a legacy
+`"\twelcome"` row miss the ensurer and produce a second live welcome while the loader treated both
+as `welcome`.
 
 The index is the durable invariant. The advisory lock remains for the ensurer's read-modify-write
 and for serializing provisioning/repair runs, but it is no longer the only protection.
