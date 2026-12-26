@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleDomainError } from "../../../kernel/errors/error-handler";
 import { createVaultSecretStore } from "../adapters/vault";
 import { LLM_ERROR_HTTP_STATUS, LlmError } from "../errors";
+import { processLlmRefreshJob } from "../refresh-attempt";
 import type { LlmService } from "../service";
 import {
   byokCredential,
@@ -189,7 +190,7 @@ describe("org LLM routes — authorization", () => {
     // exercised separately below with its default `scope=own`.
     const allowedToEditor = new Set(["composerEligibility"]);
     const calls = orgTableCalls();
-    expect(calls).toHaveLength(24);
+    expect(calls).toHaveLength(25);
     for (const call of calls) {
       const res = await h.app.request(call.path, {
         method: call.method,
@@ -784,18 +785,47 @@ describe("org LLM routes — credentials", () => {
     const refreshed = await h.app.request(url("/credentials/cred-byok/models:refresh"), {
       method: "POST",
     });
-    expect(refreshed.status).toBe(200);
+    // D-044: POST accepts a durable attempt and never calls the provider/imports rows inline.
+    expect(refreshed.status).toBe(202);
     const refreshBody = (await readJson(refreshed)).data;
-    expect(refreshBody).toMatchObject({ providerId: "prov-org", fetched: 2, markedUnavailable: 0 });
-    expect(refreshBody.models.map((m: { modelId: string }) => m.modelId).sort()).toEqual([
-      "org-m",
-      "org-new",
-    ]);
+    expect(refreshBody).toMatchObject({
+      providerId: "prov-org",
+      credentialId: "cred-byok",
+      status: "queued",
+      fetched: null,
+      markedUnavailable: null,
+    });
+    // Only the two test calls reached the provider; no inline refresh fetch or import happened.
+    expect(scripted.calls).toHaveLength(2);
+    expect(h.storage.state.models.has("prov-org\u0000org-new")).toBe(false);
+    expect(h.refreshQueue.enqueued).toHaveLength(1);
+
+    // The worker runs fetch + apply + audit; the retained attempt read exposes the applied counts.
+    const jobInput = h.refreshQueue.enqueued[0]!;
+    const result = await processLlmRefreshJob(
+      h.domain.service,
+      async (event) => {
+        h.auditEvents.push(event);
+        return { id: `audit-${h.auditEvents.length}` };
+      },
+      jobInput,
+    );
+    h.refreshQueue.complete("prov-org", result);
+    expect(scripted.calls).toHaveLength(3);
     expect(h.storage.state.models.has("prov-org\u0000org-new")).toBe(true);
+    const status = await h.app.request(url("/credentials/cred-byok/models:refresh"));
+    expect(status.status).toBe(200);
+    expect((await readJson(status)).data).toMatchObject({
+      providerId: "prov-org",
+      status: "succeeded",
+      fetched: 2,
+      markedUnavailable: 0,
+    });
 
     expect(h.auditEvents.map((event) => event.action)).toEqual([
       "llm.credential.tested",
       "llm.credential.tested",
+      "llm.credential.models_refresh_requested",
       "llm.credential.models_refreshed",
     ]);
     expect(h.auditEvents[1]).toMatchObject({

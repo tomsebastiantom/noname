@@ -650,6 +650,81 @@ describe("API proxy agent-write upstream timeout (D-028)", () => {
   });
 });
 
+describe("API proxy LLM provider-probe upstream timeout (D-044)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: { orgId: "org-1", userId: "user-1", role: "admin" },
+    });
+  });
+
+  it("applies the bounded probe budget to synchronous create/rotate/test/preview", async () => {
+    for (const path of [
+      "/api/integrations/acme/llm/credentials",
+      "/api/integrations/acme/llm/credentials/cred-1/rotate",
+      "/api/integrations/acme/llm/credentials/cred-1/test",
+      "/api/integrations/acme/llm/providers/prov-1/models:preview",
+      "/api/platform/llm/credentials",
+      "/api/platform/llm/credentials/cred-1/rotate",
+      "/api/platform/llm/credentials/cred-1/test",
+    ]) {
+      const fetchMock = mockOrigin();
+      const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
+      const app = createApiProxyRoutes();
+      const response = await app.request(
+        `http://store.test${path}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", Authorization: "Bearer admin-token" },
+          body: "{}",
+        },
+        { ...env, LLM_PROBE_UPSTREAM_TIMEOUT_MS: "50000" },
+      );
+      expect(response.status, path).toBe(200);
+      expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 50_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it("keeps the async model-refresh POST on the generic origin budget", async () => {
+    const fetchMock = mockOrigin();
+    const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      "http://store.test/api/integrations/acme/llm/credentials/cred-1/models:refresh",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: "Bearer admin-token" },
+        body: "{}",
+      },
+      { ...env, LLM_PROBE_UPSTREAM_TIMEOUT_MS: "50000" },
+    );
+    expect(response.status).toBe(200);
+    expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 10_000);
+    expect(timeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 50_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    timeoutSpy.mockRestore();
+  });
+
+  it("fails closed on a malformed probe budget without calling the origin", async () => {
+    const fetchMock = mockOrigin();
+    const app = createApiProxyRoutes();
+    const response = await app.request(
+      "http://store.test/api/platform/llm/credentials/cred-1/test",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", Authorization: "Bearer admin-token" },
+        body: "{}",
+      },
+      { ...env, LLM_PROBE_UPSTREAM_TIMEOUT_MS: "not-a-number" },
+    );
+    expect(response.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 /**
  * A3: the external workflow API through the edge.
  *

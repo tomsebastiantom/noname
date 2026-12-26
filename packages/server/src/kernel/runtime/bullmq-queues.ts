@@ -17,6 +17,8 @@ export const BULLMQ_QUEUES = {
   SCHEDULES: "{platform-schedules}",
   /** Tenant provisioning steps — retried, so a failed step is not a stalled tenant. */
   PROVISIONING: "{tenant-provisioning}",
+  /** LLM model catalogue refresh (D-044): coalesced per provider, retried, read back by attempt. */
+  LLM_REFRESH: "{llm-model-refresh}",
   /** Workflow event delivery (SRV-EX-12): the route answers 202 and the worker resolves waiting runs, with retries. */
   WORKFLOWS: "{workflow-advance}",
 } as const;

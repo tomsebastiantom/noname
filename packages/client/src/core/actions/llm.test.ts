@@ -5,6 +5,7 @@ import { ADMIN_STATE } from "../admin-state";
 const mocks = vi.hoisted(() => ({
   fetchLlmProviders: vi.fn(),
   fetchLlmCredentials: vi.fn(),
+  fetchLlmCredentialModelRefresh: vi.fn(),
   fetchLlmModels: vi.fn(),
   fetchLlmOrgPolicy: vi.fn(),
   fetchLlmEffectivePolicy: vi.fn(),
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   fetchTeamUsers: vi.fn(),
   fetchPlatformLlmProviders: vi.fn(),
   fetchPlatformLlmCredentials: vi.fn(),
+  fetchPlatformLlmCredentialModelRefresh: vi.fn(),
   fetchPlatformLlmModels: vi.fn(),
   fetchPlatformLlmPolicy: vi.fn(),
   fetchSelectableLlmOrgs: vi.fn(),
@@ -55,6 +57,7 @@ vi.mock("../../auth/llm-settings", async (importOriginal) => {
     ...actual,
     fetchLlmProviders: mocks.fetchLlmProviders,
     fetchLlmCredentials: mocks.fetchLlmCredentials,
+    fetchLlmCredentialModelRefresh: mocks.fetchLlmCredentialModelRefresh,
     fetchLlmModels: mocks.fetchLlmModels,
     fetchLlmOrgPolicy: mocks.fetchLlmOrgPolicy,
     fetchLlmEffectivePolicy: mocks.fetchLlmEffectivePolicy,
@@ -82,6 +85,7 @@ vi.mock("../../auth/platform-llm-settings", async (importOriginal) => {
     ...actual,
     fetchPlatformLlmProviders: mocks.fetchPlatformLlmProviders,
     fetchPlatformLlmCredentials: mocks.fetchPlatformLlmCredentials,
+    fetchPlatformLlmCredentialModelRefresh: mocks.fetchPlatformLlmCredentialModelRefresh,
     fetchPlatformLlmModels: mocks.fetchPlatformLlmModels,
     fetchPlatformLlmPolicy: mocks.fetchPlatformLlmPolicy,
     fetchSelectableLlmOrgs: mocks.fetchSelectableLlmOrgs,
@@ -176,6 +180,21 @@ function harness(): Harness {
   };
 }
 
+function refreshAttempt(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    providerId: "prov-1",
+    credentialId: "cred-1",
+    status: "queued",
+    retryable: false,
+    fetched: null,
+    markedUnavailable: null,
+    error: null,
+    acceptedAt: "2026-12-23T10:00:00.000Z",
+    updatedAt: "2026-12-23T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.fetchLlmProviders.mockResolvedValue([]);
@@ -197,6 +216,18 @@ beforeEach(() => {
   mocks.fetchPlatformLlmUsage.mockResolvedValue(USAGE);
   mocks.savePlatformOrgPolicy.mockResolvedValue({ orgId: "org-1" });
   mocks.savePlatformLlmPolicy.mockResolvedValue(PLATFORM_POLICY);
+  mocks.refreshLlmCredentialModels.mockResolvedValue(
+    refreshAttempt({ status: "succeeded", fetched: 2, markedUnavailable: 0 }),
+  );
+  mocks.fetchLlmCredentialModelRefresh.mockResolvedValue(
+    refreshAttempt({ status: "succeeded", fetched: 2, markedUnavailable: 0 }),
+  );
+  mocks.refreshPlatformLlmCredentialModels.mockResolvedValue(
+    refreshAttempt({ status: "succeeded", fetched: 2, markedUnavailable: 0 }),
+  );
+  mocks.fetchPlatformLlmCredentialModelRefresh.mockResolvedValue(
+    refreshAttempt({ status: "succeeded", fetched: 2, markedUnavailable: 0 }),
+  );
 });
 
 describe("tenant AI & LLM actions", () => {
@@ -677,5 +708,156 @@ describe("platform LLM actions", () => {
       ok: false,
       error: "LLM_PROVIDER_ENDPOINT_FAILED: endpoint refused",
     });
+  });
+});
+
+describe("LLM model refresh async reconciliation (D-044)", () => {
+  it("tenant: a 202 queued refresh polls the attempt read and reports the real applied counts", async () => {
+    mocks.refreshLlmCredentialModels.mockResolvedValueOnce(refreshAttempt({ status: "queued" }));
+    mocks.fetchLlmCredentialModelRefresh.mockResolvedValueOnce(
+      refreshAttempt({ status: "running" }),
+    );
+    mocks.fetchLlmCredentialModelRefresh.mockResolvedValueOnce(
+      refreshAttempt({ status: "succeeded", fetched: 7, markedUnavailable: 3 }),
+    );
+    const { state, setState } = harness();
+    await llmActions.refreshLlmCredentialModels({ credentialId: "cred-1" }, setState);
+    expect(mocks.fetchLlmCredentialModelRefresh).toHaveBeenCalledTimes(2);
+    expect(mocks.fetchLlmModels).toHaveBeenCalled();
+    expect(state[STATE.notice]).toEqual({
+      kind: "modelsRefreshed",
+      fetched: 7,
+      markedUnavailable: 3,
+    });
+  });
+
+  it("tenant: a 503 on the refresh POST reconciles through the attempt read instead of reporting nothing happened", async () => {
+    mocks.refreshLlmCredentialModels.mockRejectedValueOnce(
+      new ApiFailureError("Upstream unavailable", "origin_timeout", 503),
+    );
+    mocks.fetchLlmCredentialModelRefresh.mockResolvedValueOnce(
+      refreshAttempt({ status: "succeeded", fetched: 4, markedUnavailable: 1 }),
+    );
+    const { state, setState } = harness();
+    await llmActions.refreshLlmCredentialModels({ credentialId: "cred-1" }, setState);
+    expect(mocks.fetchLlmCredentialModelRefresh).toHaveBeenCalledWith("cred-1");
+    expect(mocks.fetchLlmModels).toHaveBeenCalled();
+    expect(state[STATE.notice]).toEqual({
+      kind: "modelsRefreshed",
+      fetched: 4,
+      markedUnavailable: 1,
+    });
+  });
+
+  it("tenant: an ambiguous 503 with no readable attempt reloads models and shows a truthful reconciled notice", async () => {
+    mocks.refreshLlmCredentialModels.mockRejectedValueOnce(
+      new ApiFailureError("Upstream unavailable", "origin_timeout", 503),
+    );
+    mocks.fetchLlmCredentialModelRefresh.mockRejectedValueOnce(
+      new ApiFailureError("No attempt", "NOT_FOUND", 404),
+    );
+    const { state, setState } = harness();
+    await llmActions.refreshLlmCredentialModels({ credentialId: "cred-1" }, setState);
+    expect(mocks.fetchLlmModels).toHaveBeenCalled();
+    expect(state[STATE.notice]).toEqual({ kind: "modelsRefreshReconciled" });
+  });
+
+  it("tenant: a failed attempt reloads the list and surfaces the retryable failure (no spin)", async () => {
+    mocks.refreshLlmCredentialModels.mockResolvedValueOnce(refreshAttempt({ status: "queued" }));
+    mocks.fetchLlmCredentialModelRefresh.mockResolvedValueOnce(
+      refreshAttempt({
+        status: "failed",
+        retryable: true,
+        error: "LLM_CREDENTIAL_REJECTED: bad key",
+      }),
+    );
+    const { state, setState } = harness();
+    await expect(
+      llmActions.refreshLlmCredentialModels({ credentialId: "cred-1" }, setState),
+    ).rejects.toThrow("LLM_CREDENTIAL_REJECTED: bad key (retryable)");
+    expect(mocks.fetchLlmModels).toHaveBeenCalled();
+    expect(state[STATE.notice]).toBeNull();
+  });
+
+  it("tenant: test and preview record the verification outcome for truthful UI copy", async () => {
+    mocks.testLlmCredential.mockResolvedValueOnce({
+      ok: true,
+      credentialVerified: false,
+      verificationMethod: "none",
+      providerId: "prov-org",
+      providerKind: "openai_compatible",
+      baseUrl: "https://llm.example/v1",
+      latencyMs: 9,
+      models: [{ modelId: "m1", displayName: null }],
+    });
+    mocks.previewLlmProviderModels.mockResolvedValueOnce({
+      ok: true,
+      credentialVerified: true,
+      verificationMethod: "authenticated-endpoint",
+      providerId: "prov-org",
+      providerKind: "openai_compatible",
+      baseUrl: "https://llm.example/v1",
+      latencyMs: 9,
+      models: [{ modelId: "m1", displayName: null }],
+    });
+    const { state, setState } = harness();
+    await llmActions.testLlmCredential({ credentialId: "cred-1" }, setState);
+    expect(state[STATE.testResult]).toMatchObject({
+      credentialId: "cred-1",
+      ok: true,
+      credentialVerified: false,
+      verificationMethod: "none",
+    });
+    await llmActions.previewLlmProviderModels(
+      { providerId: "prov-org", apiKey: "sk-draft-123456" },
+      setState,
+    );
+    expect(state[STATE.modelPreview]).toMatchObject({
+      providerId: "prov-org",
+      credentialVerified: true,
+      verificationMethod: "authenticated-endpoint",
+    });
+  });
+
+  it("platform parity: 503 refresh reconciles through the platform attempt read and notice", async () => {
+    mocks.refreshPlatformLlmCredentialModels.mockRejectedValueOnce(
+      new ApiFailureError("Upstream unavailable", "origin_timeout", 503),
+    );
+    mocks.fetchPlatformLlmCredentialModelRefresh.mockResolvedValueOnce(
+      refreshAttempt({ status: "succeeded", fetched: 5, markedUnavailable: 2 }),
+    );
+    const { state, setState } = harness();
+    await platformLlmActions.loadPlatformLlm({}, setState);
+    mocks.fetchPlatformLlmModels.mockClear();
+    await platformLlmActions.refreshPlatformLlmCredentialModels(
+      { credentialId: "cred-plat" },
+      setState,
+      state,
+    );
+    expect(mocks.fetchPlatformLlmCredentialModelRefresh).toHaveBeenCalledWith("cred-plat");
+    expect(mocks.fetchPlatformLlmModels).toHaveBeenCalled();
+    expect(state[PLATFORM.notice]).toEqual({
+      kind: "modelsRefreshed",
+      fetched: 5,
+      markedUnavailable: 2,
+    });
+  });
+
+  it("platform parity: 202 queued polls the platform attempt and surfaces a failed state", async () => {
+    mocks.refreshPlatformLlmCredentialModels.mockResolvedValueOnce(
+      refreshAttempt({ status: "queued" }),
+    );
+    mocks.fetchPlatformLlmCredentialModelRefresh.mockResolvedValueOnce(
+      refreshAttempt({ status: "failed", retryable: true, error: "queue stalled" }),
+    );
+    const { state, setState } = harness();
+    await expect(
+      platformLlmActions.refreshPlatformLlmCredentialModels(
+        { credentialId: "cred-plat" },
+        setState,
+        state,
+      ),
+    ).rejects.toThrow("queue stalled (retryable)");
+    expect(mocks.fetchPlatformLlmModels).toHaveBeenCalled();
   });
 });

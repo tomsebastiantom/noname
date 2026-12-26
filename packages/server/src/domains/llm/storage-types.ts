@@ -6,6 +6,7 @@ import type {
   LlmProviderKind,
   LlmProviderStatus,
   LlmScope,
+  LlmVerificationMethod,
 } from "@noname/contracts";
 import type {
   LlmCredentialGovernanceRecord,
@@ -155,6 +156,14 @@ export interface LlmRuntimeInjection {
 export interface ProviderModelListing {
   models: FetchedModelInput[];
   latencyMs: number;
+  credentialVerified: boolean;
+  verificationMethod: LlmVerificationMethod;
+}
+
+export interface ProviderCredentialVerification {
+  credentialVerified: boolean;
+  verificationMethod: LlmVerificationMethod;
+  latencyMs: number;
 }
 
 /**
@@ -169,7 +178,23 @@ export interface LlmProviderEndpointPort {
     kind: LlmProviderKind;
     baseUrl: string | null;
     apiKey: string;
+    verification?: {
+      method: LlmVerificationMethod;
+      checkPath: string | null;
+    };
   }): Promise<ProviderModelListing>;
+  /** Validate a key through the resolved authenticated profile (no catalogue import). */
+  verifyCredential(input: {
+    providerId: string;
+    providerScope: LlmScope;
+    kind: LlmProviderKind;
+    baseUrl: string | null;
+    apiKey: string;
+    verification?: {
+      method: LlmVerificationMethod;
+      checkPath: string | null;
+    };
+  }): Promise<ProviderCredentialVerification>;
 }
 
 /**

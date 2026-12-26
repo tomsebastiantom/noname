@@ -8,6 +8,8 @@ import {
   createModelGateway,
   LLM_CHANNELS,
   type LlmDomain,
+  type LlmModelRefreshQueuePort,
+  type LlmRefreshAuditSink,
   type LlmRunSelection,
   type ModelGateway,
   vaultConfigFromEnv,
@@ -15,6 +17,7 @@ import {
 import { createPostgresLlmStorage } from "../domains/llm/adapters/postgres";
 import type { Database } from "../drizzle";
 import { createLlmGenerationRuntime } from "./llm-generation";
+import { createBullmqLlmRefreshQueue, startLlmRefreshWorker } from "./llm-refresh-queue";
 import { createLlmRunAdmission } from "./llm-run-admission";
 
 /**
@@ -55,14 +58,24 @@ type LlmAgentRuntimeSelectionResolver = ReturnType<typeof createAgentRunSelectio
 export function createLlmComposition(input: {
   db: Database;
   env?: NodeJS.ProcessEnv;
+  /** Audit sink for the durable model-refresh worker (the composition root injects evidence). */
+  audit?: LlmRefreshAuditSink;
 }): LlmComposition {
   const env = input.env ?? process.env;
   const vaultConfig = vaultConfigFromEnv(env);
   const llm = createLlmDomain({
     storage: createPostgresLlmStorage(input.db),
     vault: createLlmVaultFromEnv(env),
+    // Lazy: the queue client is created on the first refresh request/read, not at CLI/config boot.
+    refreshQueue: {
+      enqueue: (job) => createBullmqLlmRefreshQueue().enqueue(job),
+      read: (providerId) => createBullmqLlmRefreshQueue().read(providerId),
+    } satisfies LlmModelRefreshQueuePort,
     ...(vaultConfig?.pathPrefix ? { vaultPathPrefix: vaultConfig.pathPrefix } : {}),
   });
+  // D-044: the durable, provider-keyed refresh worker starts beside the other domain workers under
+  // the shared worker gate (no-op when RUN_WORKERS is off).
+  startLlmRefreshWorker(llm.service, input.audit);
 
   const runAdmission = createLlmRunAdmission(llm);
 

@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { createProviderEndpointClient } from "./adapters/provider-client";
 import { createMemoryVault, createVaultSecretStore, type LlmVaultPort } from "./adapters/vault";
+import { processLlmRefreshJob } from "./refresh-attempt";
 import { createLlmSelection } from "./selection";
 import { createLlmService } from "./service";
 import {
   byokCredential,
+  createMemoryLlmRefreshQueue,
   createMemoryLlmStorage,
   credential,
   model,
@@ -48,7 +50,12 @@ const MODELS = [
 
 function makeService(
   seed: Parameters<typeof createMemoryLlmStorage>[0] = {},
-  options: { vault?: LlmVaultPort; fetch?: typeof fetch; randomId?: () => string } = {},
+  options: {
+    vault?: LlmVaultPort;
+    fetch?: typeof fetch;
+    randomId?: () => string;
+    refreshQueue?: ReturnType<typeof createMemoryLlmRefreshQueue>;
+  } = {},
 ) {
   const storage = createMemoryLlmStorage({
     providers: [OPENAI, ANTHROPIC, ORG_GATEWAY],
@@ -56,15 +63,24 @@ function makeService(
     ...seed,
   });
   const vault = options.vault ?? createMemoryVault();
+  // Credential create/rotate now verifies through the provider profile (D-043). Known-host
+  // providers get a default successful model listing; endpoint-specific tests pass their own fetch.
+  const defaultFetch = (async () =>
+    new Response(openAiModelsBody(["gpt-a"]), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })) as unknown as typeof fetch;
   const endpoint = createProviderEndpointClient({
-    ...(options.fetch ? { fetch: options.fetch as never } : {}),
+    fetch: (options.fetch ?? defaultFetch) as never,
   });
+  const refreshQueue = options.refreshQueue ?? createMemoryLlmRefreshQueue();
   const selection = createLlmSelection({ storage, now: () => NOW });
   let counter = 0;
   const service = createLlmService({
     storage,
     vault,
     endpoint,
+    refreshQueue: refreshQueue.port,
     selection,
     now: () => NOW,
     randomId:
@@ -74,7 +90,7 @@ function makeService(
         return `id-${counter}`;
       }),
   });
-  return { storage, vault, selection, service };
+  return { storage, vault, selection, service, refreshQueue };
 }
 
 async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
@@ -238,7 +254,13 @@ describe("credential lifecycle: Vault-only secrets, redaction, rotation, revocat
     const service = createLlmService({
       storage,
       vault: unconfigured,
-      endpoint: createProviderEndpointClient(),
+      endpoint: createProviderEndpointClient({
+        fetch: (async () =>
+          new Response(openAiModelsBody(["gpt-a"]), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          })) as unknown as typeof fetch,
+      }),
       selection,
       now: () => NOW,
     });
@@ -294,7 +316,7 @@ describe("credential lifecycle: Vault-only secrets, redaction, rotation, revocat
       },
     };
     const { service: failingService, storage: failingStorage } = makeService(
-      { credentials: [credential({ id: "cred-1", last4: "1111" })] },
+      { credentials: [credential({ id: "cred-1", providerId: "prov-openai", last4: "1111" })] },
       { vault: failingVault },
     );
     expect(
@@ -662,7 +684,7 @@ describe("endpoint test + list-models client (injected fetch)", () => {
             status: 401,
           })) as unknown as typeof fetch,
       ),
-    ).toBe("LLM_PROVIDER_ENDPOINT_FAILED");
+    ).toBe("LLM_CREDENTIAL_REJECTED");
     expect(
       await testWith(
         (async () => new Response("boom", { status: 502 })) as unknown as typeof fetch,
@@ -2108,6 +2130,341 @@ describe("review round 2: scope-aligned admission, deny-all curated lists, canon
     ]) {
       await expect(call()).rejects.toMatchObject({ code: "LLM_CREDENTIAL_NOT_FOUND" });
     }
+  });
+});
+
+const OPENROUTER_ORG = provider({
+  id: "prov-openrouter",
+  scope: "org",
+  orgId: "org-1",
+  name: "OpenRouter",
+  baseUrl: "https://openrouter.ai/api/v1",
+});
+
+function openRouterFetch(keyStatus: number) {
+  const calls: string[] = [];
+  const fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.endsWith("/api/v1/key")) return new Response("{}", { status: keyStatus });
+    return new Response(openAiModelsBody(["openrouter/auto", "openrouter/model"]), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as unknown as typeof fetch;
+  return { fetch, calls };
+}
+
+describe("provider verification outcomes (D-043)", () => {
+  it("fake OpenRouter /models 200 + /key 401 makes preview and stored/platform tests fail typed", async () => {
+    const { fetch, calls } = openRouterFetch(401);
+    const { service, vault } = makeService(
+      {
+        providers: [
+          OPENROUTER_ORG,
+          provider({
+            id: "prov-openrouter-platform",
+            name: "OpenRouter platform",
+            baseUrl: "https://openrouter.ai/api/v1",
+          }),
+          OPENAI,
+        ],
+        credentials: [
+          byokCredential({ id: "cred-or", providerId: "prov-openrouter" }),
+          credential({ id: "cred-plat-or", providerId: "prov-openrouter-platform" }),
+        ],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-or", "sk-or-bad-secret");
+    await vaultPut(vault, "noname/platform/llm/cred-plat-or", "sk-or-bad-platform");
+    // Preview with a draft key.
+    const preview = await service
+      .previewProviderModels({
+        orgId: "org-1",
+        providerId: "prov-openrouter",
+        body: { apiKey: "sk-or-bad-draft" },
+      })
+      .catch((cause) => cause);
+    expect(preview.code).toBe("LLM_CREDENTIAL_REJECTED");
+    expect(String(preview)).not.toContain("sk-or-bad-draft");
+    // Stored org key.
+    const stored = await codeOf(
+      service.testCredential({
+        scope: "org",
+        orgId: "org-1",
+        credentialId: "cred-or",
+      }),
+    );
+    expect(stored).toBe("LLM_CREDENTIAL_REJECTED");
+    // Platform stored key uses the same profile check.
+    const platform = await codeOf(
+      service.testCredential({
+        scope: "platform",
+        orgId: null,
+        credentialId: "cred-plat-or",
+      }),
+    );
+    expect(platform).toBe("LLM_CREDENTIAL_REJECTED");
+    expect(calls.filter((url) => url.endsWith("/api/v1/key")).length).toBe(3);
+    expect(calls.some((url) => url.includes("sk-or"))).toBe(false);
+  });
+
+  it("a verified OpenRouter key reports credentialVerified true and authenticated-endpoint", async () => {
+    const { fetch } = openRouterFetch(200);
+    const { service, vault } = makeService(
+      {
+        providers: [OPENROUTER_ORG],
+        credentials: [byokCredential({ id: "cred-or", providerId: "prov-openrouter" })],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-or", "sk-or-good");
+    const result = await service.testCredential({
+      scope: "org",
+      orgId: "org-1",
+      credentialId: "cred-or",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      credentialVerified: true,
+      verificationMethod: "authenticated-endpoint",
+    });
+  });
+
+  it("a provider with no authenticated check reports credentialVerified:false (never a connection test)", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(openAiModelsBody(["org-m"]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as typeof fetch;
+    const { service } = makeService(
+      {
+        providers: [ORG_GATEWAY],
+        credentials: [],
+      },
+      { fetch },
+    );
+    const result = await service.previewProviderModels({
+      orgId: "org-1",
+      providerId: "prov-org",
+      body: { apiKey: "sk-draft-123456" },
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      credentialVerified: false,
+      verificationMethod: "none",
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("credential create and rotate reject a provider-verified invalid key without storing it", async () => {
+    const { fetch } = openRouterFetch(401);
+    const { service, vault, storage } = makeService(
+      {
+        providers: [OPENROUTER_ORG],
+        credentials: [byokCredential({ id: "cred-or", providerId: "prov-openrouter" })],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-or", "sk-or-old");
+    const created = await codeOf(
+      service.createCredential({
+        scope: "org",
+        orgId: "org-1",
+        body: { providerId: "prov-openrouter", label: "New", apiKey: "sk-or-bad-create" },
+        actorId: "u-1",
+      }),
+    );
+    expect(created).toBe("LLM_CREDENTIAL_REJECTED");
+    expect(storage.state.credentials.size).toBe(1);
+    expect(await vaultGet(vault, "noname/orgs/org-1/llm/cred-or")).toEqual({
+      apiKey: "sk-or-old",
+    });
+    const rotated = await codeOf(
+      service.rotateCredential({
+        scope: "org",
+        orgId: "org-1",
+        credentialId: "cred-or",
+        body: { apiKey: "sk-or-bad-rotate" },
+        actorId: "u-1",
+      }),
+    );
+    expect(rotated).toBe("LLM_CREDENTIAL_REJECTED");
+    expect(await vaultGet(vault, "noname/orgs/org-1/llm/cred-or")).toEqual({
+      apiKey: "sk-or-old",
+    });
+  });
+
+  it("validates an explicit capabilities.verification override and rejects unsafe paths", async () => {
+    const { service, storage } = makeService({ providers: [], models: [] });
+    const created = await service.createProvider({
+      scope: "platform",
+      orgId: null,
+      body: {
+        name: "Self-hosted OpenRouter",
+        kind: "openai_compatible",
+        baseUrl: "https://gateway.example/v1",
+        capabilities: {
+          verification: { method: "authenticated-endpoint", path: "/api/v1/key" },
+        },
+      },
+      actorId: "op-1",
+    });
+    expect(storage.state.providers.get(created.id)?.capabilities).toEqual({
+      verification: { method: "authenticated-endpoint", path: "/api/v1/key" },
+    });
+    for (const bad of [
+      { method: "authenticated-endpoint", path: "https://evil.example/key" },
+      { method: "authenticated-endpoint", path: "//evil.example/key" },
+      { method: "authenticated-endpoint", path: "/api/../key" },
+      { method: "authenticated-endpoint", path: "/api/v1/key?x=1" },
+      { method: "models-endpoint", path: "/models" },
+      { method: "bogus" },
+    ]) {
+      await expect(
+        service.updateProvider({
+          providerId: created.id,
+          scope: "platform",
+          orgId: null,
+          body: { capabilities: { verification: bad } },
+          actorId: "op-1",
+        }),
+      ).rejects.toMatchObject({ code: "LLM_CREDENTIAL_INVALID" });
+    }
+  });
+});
+
+describe("durable async model refresh (D-044)", () => {
+  it("requests enqueue per provider without calling the provider inline; duplicate clicks coalesce", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(openAiModelsBody(["org-new"]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as typeof fetch;
+    const { service, vault, refreshQueue } = makeService(
+      {
+        providers: [ORG_GATEWAY],
+        models: [model("prov-org", "org-m")],
+        credentials: [byokCredential({ id: "cred-byok", providerId: "prov-org" })],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-byok", "sk-refresh");
+    const input = {
+      scope: "org" as const,
+      orgId: "org-1",
+      credentialId: "cred-byok",
+      actorId: "u-1",
+      actorType: "user" as const,
+      auditOrgId: "org-1",
+    };
+    const [first, second] = await Promise.all([
+      service.requestModelRefresh(input),
+      service.requestModelRefresh(input),
+    ]);
+    expect(first.enqueued).not.toBe(second.enqueued);
+    expect([first.enqueued, second.enqueued].filter(Boolean)).toHaveLength(1);
+    expect(refreshQueue.enqueued).toHaveLength(1);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      await service.getModelRefreshAttempt({
+        scope: "org",
+        orgId: "org-1",
+        credentialId: "cred-byok",
+      }),
+    ).toMatchObject({ providerId: "prov-org", status: "queued" });
+  });
+
+  it("worker fetch+apply+audit records the real counts and verification outcome", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(openAiModelsBody(["org-m", "org-new"]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as typeof fetch;
+    const { service, vault } = makeService(
+      {
+        providers: [ORG_GATEWAY],
+        models: [model("prov-org", "org-m"), model("prov-org", "org-gone")],
+        credentials: [byokCredential({ id: "cred-byok", providerId: "prov-org" })],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-byok", "sk-refresh");
+    const auditEvents: Array<Record<string, unknown>> = [];
+    const result = await processLlmRefreshJob(
+      service,
+      async (event) => {
+        auditEvents.push(event as unknown as Record<string, unknown>);
+        return {};
+      },
+      {
+        providerId: "prov-org",
+        credentialId: "cred-byok",
+        scope: "org",
+        orgId: "org-1",
+        auditOrgId: "org-1",
+        actorId: "u-1",
+        actorType: "user",
+      },
+    );
+    expect(result).toMatchObject({
+      fetched: 2,
+      markedUnavailable: 1,
+      credentialVerified: false,
+      verificationMethod: "none",
+    });
+    expect(auditEvents).toHaveLength(1);
+    expect(auditEvents[0]).toMatchObject({
+      action: "llm.credential.models_refreshed",
+      metadata: expect.objectContaining({
+        fetched: 2,
+        markedUnavailable: 1,
+        credentialVerified: false,
+        verificationMethod: "none",
+      }),
+    });
+  });
+
+  it("injected apply failure leaves no partial rows and a retry converges", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(openAiModelsBody(["org-m", "org-new"]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ) as unknown as typeof fetch;
+    const { service, vault, storage } = makeService(
+      {
+        providers: [ORG_GATEWAY],
+        models: [model("prov-org", "org-m"), model("prov-org", "org-gone")],
+        credentials: [byokCredential({ id: "cred-byok", providerId: "prov-org" })],
+      },
+      { fetch },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-byok", "sk-refresh");
+    vi.spyOn(storage, "applyModelFetch").mockRejectedValueOnce(new Error("injected apply failure"));
+    await expect(
+      service.refreshModels({ scope: "org", orgId: "org-1", credentialId: "cred-byok" }),
+    ).rejects.toThrow("injected apply failure");
+    // No rows were partially applied; the previous catalogue is intact.
+    expect(storage.state.models.get("prov-org\u0000org-m")?.available).toBe(true);
+    expect(storage.state.models.get("prov-org\u0000org-gone")?.available).toBe(true);
+    expect(storage.state.models.has("prov-org\u0000org-new")).toBe(false);
+    const retried = await service.refreshModels({
+      scope: "org",
+      orgId: "org-1",
+      credentialId: "cred-byok",
+    });
+    expect(retried.markedUnavailable).toBe(1);
+    expect(storage.state.models.get("prov-org\u0000org-gone")?.available).toBe(false);
+    expect(storage.state.models.has("prov-org\u0000org-new")).toBe(true);
   });
 });
 

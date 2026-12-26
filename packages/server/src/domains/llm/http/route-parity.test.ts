@@ -112,7 +112,7 @@ describe("LLM route tables ↔ mounted routers", () => {
     const expected = Object.values(llmOrgRouteTable)
       .map((route) => `${route.method} ${route.path}`)
       .sort();
-    expect(expected).toHaveLength(24);
+    expect(expected).toHaveLength(25);
 
     const h = createOrgHarness();
     expect(actualRoutes(h.app)).toEqual(expected);
@@ -132,7 +132,7 @@ describe("LLM route tables ↔ mounted routers", () => {
     const expected = Object.values(llmPlatformRouteTable)
       .map((route) => `${route.method} ${route.path}`)
       .sort();
-    expect(expected).toHaveLength(23);
+    expect(expected).toHaveLength(24);
 
     const h = createPlatformHarness();
     expect(actualRoutes(h.app)).toEqual(expected);

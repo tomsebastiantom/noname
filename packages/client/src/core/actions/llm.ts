@@ -17,6 +17,7 @@ import {
   addLlmModel,
   createLlmCredential,
   createLlmProvider,
+  fetchLlmCredentialModelRefresh,
   fetchLlmCredentials,
   fetchLlmEffectivePolicy,
   fetchLlmMemberPolicy,
@@ -37,6 +38,7 @@ import {
 } from "../../auth/llm-settings";
 import { fetchTeamUsers, type TeamUser } from "../../auth/team-users";
 import { ADMIN_STATE } from "../admin-state";
+import { runModelRefresh } from "./llm-refresh";
 import type { CatalogActionHandler, CatalogSetState } from "./types";
 
 /**
@@ -62,6 +64,8 @@ export type LlmNotice =
   | { kind: "credentialEnabled" }
   | { kind: "credentialRevoked" }
   | { kind: "modelsRefreshed"; fetched: number; markedUnavailable: number }
+  | { kind: "modelsRefreshQueued" }
+  | { kind: "modelsRefreshReconciled" }
   | { kind: "modelAdded" }
   | { kind: "modelAvailabilityUpdated" }
   | { kind: "policySaved" }
@@ -111,6 +115,8 @@ export type LlmKeySummaryView = {
 export type LlmTestResultView = {
   credentialId: string;
   ok: boolean;
+  credentialVerified: boolean;
+  verificationMethod: "models-endpoint" | "authenticated-endpoint" | "none";
   latencyMs: number | null;
   modelCount: number;
   error: string | null;
@@ -121,6 +127,8 @@ export type LlmTestResultView = {
 export type LlmModelPreviewView = {
   providerId: string;
   models: Array<{ modelId: string; displayName: string | null }>;
+  credentialVerified: boolean;
+  verificationMethod: "models-endpoint" | "authenticated-endpoint" | "none";
   latencyMs: number;
   loadedAt: number;
 };
@@ -513,6 +521,8 @@ export const llmActions = guardedActions({
       setState(STATE.testResult, {
         credentialId,
         ok: true,
+        credentialVerified: result.credentialVerified,
+        verificationMethod: result.verificationMethod,
         latencyMs: result.latencyMs,
         modelCount: result.models.length,
         error: null,
@@ -522,6 +532,8 @@ export const llmActions = guardedActions({
       setState(STATE.testResult, {
         credentialId,
         ok: false,
+        credentialVerified: false,
+        verificationMethod: "none",
         latencyMs: null,
         modelCount: 0,
         error: describeLlmError(error),
@@ -537,6 +549,8 @@ export const llmActions = guardedActions({
     setState(STATE.modelPreview, {
       providerId,
       models: result.models,
+      credentialVerified: result.credentialVerified,
+      verificationMethod: result.verificationMethod,
       latencyMs: result.latencyMs,
       loadedAt: Date.now(),
     } satisfies LlmModelPreviewView);
@@ -544,13 +558,31 @@ export const llmActions = guardedActions({
 
   refreshLlmCredentialModels: (async (params, setState) => {
     const input = asRecord(params);
-    const result = await refreshLlmCredentialModels(String(input.credentialId ?? ""));
-    await refreshConsole(setState);
-    success(setState, {
-      kind: "modelsRefreshed",
-      fetched: result.fetched,
-      markedUnavailable: result.markedUnavailable,
-    });
+    const credentialId = String(input.credentialId ?? "");
+    try {
+      await runModelRefresh({
+        trigger: () => refreshLlmCredentialModels(credentialId),
+        read: () => fetchLlmCredentialModelRefresh(credentialId),
+        refresh: () => refreshConsole(setState),
+        notice: (notice) => {
+          if (notice.kind === "queued") {
+            success(setState, { kind: "modelsRefreshQueued" });
+          } else if (notice.kind === "reconciled") {
+            success(setState, { kind: "modelsRefreshReconciled" });
+          } else {
+            success(setState, {
+              kind: "modelsRefreshed",
+              fetched: notice.fetched,
+              markedUnavailable: notice.markedUnavailable,
+            });
+          }
+        },
+      });
+    } catch (error) {
+      // A failed attempt must not leave the earlier "queued" notice looking like the final state.
+      setState(STATE.notice, null);
+      throw error;
+    }
   }) satisfies CatalogActionHandler,
 
   addLlmModel: (async (params, setState) => {

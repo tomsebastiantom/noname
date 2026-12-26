@@ -35,6 +35,7 @@ import { parseBody, parseQuery } from "../../../platform/parse-body";
 import type { StoreSlugResolver } from "../../../platform/site-id";
 import { resolveRouteOrgId } from "../../../platform/site-id";
 import { isUuidText } from "../ids";
+import type { ProviderCredentialVerification } from "../ports";
 import type { LlmService } from "../service";
 import {
   assertLlmUsageCursorPosition,
@@ -212,11 +213,15 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
       llmOrgCredentialCreateInputSchema.safeParse(await c.req.json()),
       "llm credential",
     );
+    let verification: ProviderCredentialVerification | undefined;
     const credential = await service.createCredential({
       scope: "org",
       orgId: target.orgId,
       body,
       actorId: auth.userId,
+      onVerification: (result) => {
+        verification = result;
+      },
     });
     await writeLlmAudit(audit, {
       orgId: target.orgId,
@@ -231,6 +236,12 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
         label: credential.label,
         funding: credential.funding,
         last4: credential.last4,
+        ...(verification
+          ? {
+              credentialVerified: verification.credentialVerified,
+              verificationMethod: verification.verificationMethod,
+            }
+          : {}),
       },
     });
     return created(
@@ -280,12 +291,16 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
       llmCredentialRotateInputSchema.safeParse(await c.req.json()),
       "llm credential rotation",
     );
+    let verification: ProviderCredentialVerification | undefined;
     const credential = await service.rotateCredential({
       scope: "org",
       orgId: target.orgId,
       credentialId: c.req.param("credentialId"),
       body,
       actorId: auth.userId,
+      onVerification: (result) => {
+        verification = result;
+      },
     });
     await writeLlmAudit(audit, {
       orgId: target.orgId,
@@ -294,7 +309,16 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
       actorId: auth.userId,
       subjectType: "llm.credential",
       subjectId: credential.id,
-      metadata: { credentialId: credential.id, last4: credential.last4 },
+      metadata: {
+        credentialId: credential.id,
+        last4: credential.last4,
+        ...(verification
+          ? {
+              credentialVerified: verification.credentialVerified,
+              verificationMethod: verification.verificationMethod,
+            }
+          : {}),
+      },
     });
     return ok(
       c,
@@ -426,6 +450,8 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
         providerId: projected.providerId,
         modelCount: projected.models.length,
         draftKey: body.apiKey !== undefined,
+        credentialVerified: projected.credentialVerified,
+        verificationMethod: projected.verificationMethod,
       },
     });
     return ok(
@@ -458,7 +484,12 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
       actorId: auth.userId,
       subjectType: "llm.provider",
       subjectId: providerId,
-      metadata: { providerId, modelCount: result.models.length },
+      metadata: {
+        providerId,
+        modelCount: result.models.length,
+        credentialVerified: result.credentialVerified,
+        verificationMethod: result.verificationMethod,
+      },
     });
     return ok(
       c,
@@ -476,28 +507,58 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
     const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
     if (auth instanceof Response) return auth;
     const credentialId = c.req.param("credentialId");
-    const result = await service.refreshModels({
+    const result = await service.requestModelRefresh({
       scope: "org",
       orgId: target.orgId,
       credentialId,
+      actorId: auth.userId,
+      actorType: "user",
+      auditOrgId: target.orgId,
     });
     await writeLlmAudit(audit, {
       orgId: target.orgId,
-      action: "llm.credential.models_refreshed",
+      action: "llm.credential.models_refresh_requested",
       actorType: "user",
       actorId: auth.userId,
       subjectType: "llm.credential",
       subjectId: credentialId,
       metadata: {
         credentialId,
-        providerId: result.providerId,
-        fetched: result.fetched,
-        markedUnavailable: result.markedUnavailable,
+        providerId: result.attempt.providerId,
+        enqueued: result.enqueued,
+        attemptStatus: result.attempt.status,
       },
     });
     return ok(
       c,
-      parseWire(llmOrgRouteTable.refreshCredentialModels.response, result, "llm model refresh"),
+      parseWire(
+        llmOrgRouteTable.refreshCredentialModels.response,
+        result.attempt,
+        "llm model refresh",
+      ),
+      202,
+    );
+  });
+
+  routes.get(`${ORG_PREFIX}/credentials/:credentialId/models:refresh`, async (c) => {
+    const target = await routeOrg(c);
+    if (target instanceof Response) return target;
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
+    if (auth instanceof Response) return auth;
+    const credentialId = c.req.param("credentialId");
+    const attempt = await service.getModelRefreshAttempt({
+      scope: "org",
+      orgId: target.orgId,
+      credentialId,
+    });
+    if (!attempt) return notFound(c, "No model refresh attempt exists yet");
+    return ok(
+      c,
+      parseWire(
+        llmOrgRouteTable.refreshCredentialModelsStatus.response,
+        attempt,
+        "llm model refresh attempt",
+      ),
     );
   });
 

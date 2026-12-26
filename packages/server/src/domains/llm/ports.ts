@@ -61,6 +61,7 @@ export type {
   OrgPolicyWrite,
   PlatformOrgPolicyWrite,
   PlatformPolicyWrite,
+  ProviderCredentialVerification,
   ProviderModelListing,
 } from "./storage-types";
 

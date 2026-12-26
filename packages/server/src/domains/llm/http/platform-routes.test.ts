@@ -2,6 +2,7 @@ import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { type LlmUsageBucket, llmPath, llmPlatformRouteTable } from "@noname/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createVaultSecretStore } from "../adapters/vault";
+import { processLlmRefreshJob } from "../refresh-attempt";
 import { byokCredential, credential, platformPolicy, ref, usageRow } from "../testing/fixtures";
 import {
   createPlatformHarness,
@@ -118,7 +119,7 @@ function bucketsByKey(buckets: LlmUsageBucket[]): Record<string, LlmUsageBucket>
 describe("platform LLM routes — authorization", () => {
   it("requires a platform operator (401 anonymous, 403 non-operator) on every route", async () => {
     const calls = platformTableCalls();
-    expect(calls).toHaveLength(23);
+    expect(calls).toHaveLength(24);
 
     authState.failureStatus = 401;
     authState.operator = null;
@@ -511,24 +512,44 @@ describe("platform LLM routes — credentials and governance", () => {
     });
 
     const refreshed = await call(h, "POST", "/credentials/cred-plat-1/models:refresh");
-    expect(refreshed.status).toBe(200);
+    expect(refreshed.status).toBe(202);
     const refreshBody = (await readJson(refreshed)).data;
     expect(refreshBody).toMatchObject({
       providerId: "prov-platform",
       credentialId: "cred-plat-1",
+      status: "queued",
+      fetched: null,
+      markedUnavailable: null,
+    });
+    // The POST enqueues only: no inline provider fetch/import happened yet.
+    expect(scripted.calls).toHaveLength(1);
+    expect(h.storage.state.models.get("prov-platform\u0000gpt-b")?.available).toBe(true);
+
+    const jobInput = h.refreshQueue.enqueued[0]!;
+    const result = await processLlmRefreshJob(
+      h.domain.service,
+      async (event) => {
+        h.auditEvents.push(event);
+        return { id: `audit-${h.auditEvents.length}` };
+      },
+      jobInput,
+    );
+    h.refreshQueue.complete("prov-platform", result);
+    // gpt-b (fetched) vanished from the listing -> marked unavailable; manual rows would stay.
+    expect(h.storage.state.models.get("prov-platform\u0000gpt-b")?.available).toBe(false);
+    expect(h.storage.state.models.get("prov-platform\u0000gpt-c")?.available).toBe(true);
+    const status = await call(h, "GET", "/credentials/cred-plat-1/models:refresh");
+    expect(status.status).toBe(200);
+    expect((await readJson(status)).data).toMatchObject({
+      providerId: "prov-platform",
+      status: "succeeded",
       fetched: 2,
       markedUnavailable: 1,
     });
-    // gpt-b (fetched) vanished from the listing -> marked unavailable; manual rows would stay.
-    expect(refreshBody.models).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ modelId: "gpt-b", available: false }),
-        expect.objectContaining({ modelId: "gpt-c", available: true }),
-      ]),
-    );
 
     expect(h.auditEvents.map((event) => event.action)).toEqual([
       "platform.llm.credential.tested",
+      "platform.llm.credential.models_refresh_requested",
       "platform.llm.credential.models_refreshed",
     ]);
     const auditJson = JSON.stringify(h.auditEvents);

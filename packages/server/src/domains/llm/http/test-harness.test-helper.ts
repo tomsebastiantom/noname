@@ -7,7 +7,9 @@ import { createMemoryVault } from "../adapters/vault";
 import { createLlmDomain, type LlmDomain } from "../index";
 import type { LlmVaultPort } from "../ports";
 import {
+  createMemoryLlmRefreshQueue,
   createMemoryLlmStorage,
+  type MemoryLlmRefreshQueue,
   type MemoryLlmStorageSeed,
   model,
   NOW,
@@ -90,6 +92,8 @@ export interface LlmHarnessOptions {
   cursorCodec?: CursorCodec;
   /** When set, the audit sink records the attempt and then rejects (audit-outage behaviour test). */
   auditFailure?: Error;
+  /** Durable refresh queue double (defaults to an in-memory provider-keyed queue). */
+  refreshQueue?: MemoryLlmRefreshQueue;
 }
 
 export interface LlmHarness {
@@ -100,6 +104,7 @@ export interface LlmHarness {
   /** Secret entries when the harness owns the in-memory Vault; null for an injected Vault. */
   entries: Map<string, { apiKey: string }> | null;
   auditEvents: LlmAuditEvent[];
+  refreshQueue: MemoryLlmRefreshQueue;
 }
 
 function defaultOrgResolver(): StoreSlugResolver {
@@ -122,12 +127,22 @@ function buildHarness(options: LlmHarnessOptions, kind: "org" | "platform"): Llm
       ? (vault.entries as Map<string, { apiKey: string }>)
       : null;
   let counter = 0;
+  const refreshQueue = options.refreshQueue ?? createMemoryLlmRefreshQueue();
+  // D-043: credential create/rotate validate known-host providers. The harness's default provider
+  // is OpenAI (auth-gated /models), so tests that do not script a fetch still get a truthful
+  // successful verification instead of reaching the real network.
+  const defaultFetch = (async () =>
+    new Response(JSON.stringify({ object: "list", data: [{ id: "gpt-a", object: "model" }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })) as typeof fetch;
   const domain = createLlmDomain({
     storage,
     vault,
+    refreshQueue: refreshQueue.port,
     now: () => options.now ?? NOW,
     randomId: () => `id-${++counter}`,
-    ...(options.fetch ? { fetch: options.fetch } : {}),
+    fetch: options.fetch ?? defaultFetch,
   });
   const auditEvents: LlmAuditEvent[] = [];
   const audit: LlmAuditSink = async (event) => {
@@ -171,7 +186,7 @@ function buildHarness(options: LlmHarnessOptions, kind: "org" | "platform"): Llm
     console.error(err);
     return c.json({ error: "Internal server error" }, 500);
   });
-  return { domain, app, storage, vault, entries, auditEvents };
+  return { domain, app, storage, vault, entries, auditEvents, refreshQueue };
 }
 
 export function createOrgHarness(options: LlmHarnessOptions = {}): LlmHarness {

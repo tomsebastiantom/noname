@@ -5,7 +5,7 @@ import {
   type LlmCredentialUpdateInput,
   type LlmEffectivePolicyDto,
   type LlmModelDto,
-  type LlmModelRefreshResult,
+  type LlmModelRefreshAttempt,
   type LlmPlatformCredentialGovernanceInput,
   type LlmPlatformOrgPolicyDto,
   type LlmPlatformOrgPolicyInput,
@@ -21,7 +21,7 @@ import {
   llmEffectivePolicyDtoSchema,
   llmModelDtoSchema,
   llmModelListDtoSchema,
-  llmModelRefreshResultSchema,
+  llmModelRefreshAttemptSchema,
   llmPath,
   llmPlatformOrgPolicyDtoSchema,
   llmPlatformOrgPolicyEnvelopeSchema,
@@ -268,11 +268,21 @@ export async function testPlatformLlmCredential(
 
 export async function refreshPlatformLlmCredentialModels(
   credentialId: string,
-): Promise<LlmModelRefreshResult> {
+): Promise<LlmModelRefreshAttempt> {
   return apiFetchDataParsed(
     path(llmPlatformRouteTable.refreshCredentialModels, { credentialId }),
-    llmModelRefreshResultSchema,
+    llmModelRefreshAttemptSchema,
     { method: "POST" },
+  );
+}
+
+/** Read the durable attempt behind a platform refresh (accepted 202 or ambiguous 5xx). */
+export async function fetchPlatformLlmCredentialModelRefresh(
+  credentialId: string,
+): Promise<LlmModelRefreshAttempt> {
+  return apiFetchDataParsed(
+    path(llmPlatformRouteTable.refreshCredentialModelsStatus, { credentialId }),
+    llmModelRefreshAttemptSchema,
   );
 }
 
