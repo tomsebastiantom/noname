@@ -21,9 +21,9 @@ vi.mock("../../../kernel/auth/zitadel/authorizations", () => ({
   listProjectAuthorizations: listProjectAuthorizationsMock,
 }));
 
+import { clearProjectRolesCache } from "../../../kernel/auth/service-authorizations";
 import { handleDomainError } from "../../../kernel/errors/error-handler";
 import { createCursorCodec } from "../../../kernel/http/pagination";
-import { clearProjectRolesCache } from "../../../kernel/auth/service-authorizations";
 import { createAdminLanguageService } from "../admin-language";
 import { createMemoryAdminLanguageStore } from "../admin-language-memory";
 import { createPlatformAdminService } from "../service";
