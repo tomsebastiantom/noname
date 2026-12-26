@@ -128,11 +128,11 @@ describe("LLM route tables ↔ mounted routers", () => {
     }
   });
 
-  it("mounts exactly the 23 platform-table routes (and no extra route) under /api/platform/llm", async () => {
+  it("mounts exactly the 26 platform-table routes (and no extra route) under /api/platform/llm", async () => {
     const expected = Object.values(llmPlatformRouteTable)
       .map((route) => `${route.method} ${route.path}`)
       .sort();
-    expect(expected).toHaveLength(24);
+    expect(expected).toHaveLength(26);
 
     const h = createPlatformHarness();
     expect(actualRoutes(h.app)).toEqual(expected);

@@ -16,6 +16,8 @@ import type {
   LlmModelUpsertInput,
   LlmProviderFilter,
   LlmProviderPatch,
+  LlmProviderSetupResult,
+  LlmProviderSetupWrite,
   LlmUsageBucketRow,
   LlmUsageFilter,
   LlmUsageGroupBy,
@@ -29,11 +31,7 @@ import type {
   PlatformPolicyWrite,
 } from "./storage-types";
 
-/**
- * Ports of the `llm` domain (in-memory fakes in tests; value shapes live in `storage-types.ts`,
- * re-exported here). No port names another domain's tables: `llm` owns its rows, the Vault path
- * scheme and the usage ledger.
- */
+/** Ports of the `llm` domain (value shapes live in `storage-types.ts`, re-exported here). */
 
 export type {
   FetchedModelInput,
@@ -68,6 +66,7 @@ export interface LlmStoragePort {
   getProvider(id: string): Promise<LlmProviderRecord | null>;
   insertProvider(record: LlmProviderRecord): Promise<void>;
   updateProvider(id: string, patch: LlmProviderPatch, at: Date): Promise<LlmProviderRecord | null>;
+  insertProviderSetup(write: LlmProviderSetupWrite): Promise<LlmProviderSetupResult>;
   listCredentials(filter: LlmCredentialFilter): Promise<LlmCredentialRecord[]>;
   getCredential(id: string): Promise<LlmCredentialRecord | null>;
   insertCredential(record: LlmCredentialRecord): Promise<void>;

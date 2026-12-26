@@ -69,7 +69,7 @@ Record the date, the outcome and the next action here. A script is not kept mere
 |---|---|---|---|
 | `check-contracts.mts` | gate | `verify` | Keep. Thin CLI over the shared helper; wire-interface baseline is 0. |
 | `check-deploy.mjs`, `check-deploy.test.mjs` | gate + negative tests | `verify` | Keep the invariant set. Replace the bespoke YAML/Kubernetes model with rendered manifests plus schema/policy tooling; keep the negative cases as policy tests. |
-| `check-import-surface.mjs` | gate + ratchet | CI (`pnpm check:surface`, client cycle step) | Keep the rules. The 10/19/2/3 budgets are debt with exit conditions, not permanent allowances; reassess when paid down or a boundary tool covers the same rules. |
+| `check-import-surface.mjs` | gate + ratchet | CI (`pnpm check:surface`, client cycle step) | Keep the rules. The 11/19/2/3 budgets are debt with exit conditions, not permanent allowances; reassess when paid down or a boundary tool covers the same rules. |
 | `check-docs-site.mjs` | report | `pnpm docs:check` (not CI) | Keep as a report. Missing paths and dead links are objective; do not hard-gate `last_verified` age. |
 | `generate-workflow-sdk.mts` | code generation | `pnpm generate:workflow-sdk`; drift test in the suite | Keep. The drift test is the only enforcement; the command only writes. |
 | `ensure-sdk.mjs` | dev cache | client `dev`/`build`/`typecheck` | Keep for now. Retire when the build graph orders the SDK build itself; mtime is a heuristic. |

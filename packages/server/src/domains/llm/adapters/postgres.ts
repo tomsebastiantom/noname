@@ -375,6 +375,81 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
       return row ? providerOf(row) : null;
     },
 
+    async insertProviderSetup(write) {
+      // L116 guided setup: the provider row, its first platform credential and the selected
+      // fetched models are one unit. `db.transaction` commits all three on success and rolls back
+      // every row when any insert fails, so a provider never exists without its key/model rows.
+      return db.transaction(async (tx) => {
+        const [providerRow] = await tx
+          .insert(llmProviders)
+          .values({
+            id: write.provider.id,
+            scope: write.provider.scope,
+            orgId: write.provider.orgId,
+            name: write.provider.name,
+            kind: write.provider.kind,
+            baseUrl: write.provider.baseUrl,
+            status: write.provider.status,
+            capabilities: write.provider.capabilities,
+            createdBy: write.provider.createdBy,
+            createdAt: write.provider.createdAt,
+            updatedAt: write.provider.updatedAt,
+          })
+          .returning();
+        const [credentialRow] = await tx
+          .insert(llmCredentials)
+          .values({
+            id: write.credential.id,
+            providerId: write.credential.providerId,
+            scope: write.credential.scope,
+            orgId: write.credential.orgId,
+            label: write.credential.label,
+            vaultPath: write.credential.vaultPath,
+            vaultKey: write.credential.vaultKey,
+            funding: write.credential.funding,
+            status: write.credential.status,
+            trial: write.credential.trial,
+            expiresAt: write.credential.expiresAt,
+            modelAllowlist: write.credential.modelAllowlist,
+            defaultModel: write.credential.defaultModel,
+            limits: write.credential.limits,
+            governance: write.credential.governance,
+            last4: write.credential.last4,
+            createdBy: write.credential.createdBy,
+            updatedBy: write.credential.updatedBy,
+            createdAt: write.credential.createdAt,
+            updatedAt: write.credential.updatedAt,
+          })
+          .returning();
+        const modelRows =
+          write.models.length === 0
+            ? []
+            : await tx
+                .insert(llmModels)
+                .values(
+                  write.models.map((entry) => ({
+                    providerId: write.provider.id,
+                    modelId: entry.modelId,
+                    displayName: entry.displayName ?? null,
+                    source: "fetched" as const,
+                    available: true,
+                    lastSeenAt: write.at,
+                    metadata: entry.metadata ?? {},
+                    createdAt: write.at,
+                    updatedAt: write.at,
+                  })),
+                )
+                .returning();
+        return {
+          provider: providerOf(providerRow!),
+          credential: credentialOf(credentialRow!),
+          models: modelRows
+            .map(modelOf)
+            .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
+        };
+      });
+    },
+
     async listCredentials(filter: LlmCredentialFilter) {
       const conditions = [];
       if (filter.scope) conditions.push(eq(llmCredentials.scope, filter.scope));

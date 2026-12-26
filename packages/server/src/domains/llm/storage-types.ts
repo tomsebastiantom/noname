@@ -10,6 +10,9 @@ import type {
 } from "@noname/contracts";
 import type {
   LlmCredentialGovernanceRecord,
+  LlmCredentialRecord,
+  LlmModelRecord,
+  LlmProviderRecord,
   LlmUsageRecord,
   OrgMemberPolicyRecord,
   OrgPolicyRecord,
@@ -104,6 +107,25 @@ export interface LlmCredentialPatch {
   governance?: LlmCredentialGovernanceRecord;
   last4?: string | null;
   updatedBy?: string | null;
+}
+
+/**
+ * L116: the three rows a guided platform provider setup commits atomically. The service builds
+ * the provider and credential records (including the Vault reference) and passes the selected
+ * fetched model inputs; the storage adapter assigns model ids and commits all rows in one
+ * transaction (Postgres `db.transaction`, fake copy-then-commit).
+ */
+export interface LlmProviderSetupWrite {
+  provider: LlmProviderRecord;
+  credential: LlmCredentialRecord;
+  models: readonly FetchedModelInput[];
+  at: Date;
+}
+
+export interface LlmProviderSetupResult {
+  provider: LlmProviderRecord;
+  credential: LlmCredentialRecord;
+  models: LlmModelRecord[];
 }
 
 export interface FetchedModelInput {
