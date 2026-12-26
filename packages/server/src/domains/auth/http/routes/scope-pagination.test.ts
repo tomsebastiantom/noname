@@ -286,6 +286,36 @@ describe("auth scope cursor pages at the HTTP boundary", () => {
     });
   });
 
+  it.each(["0", "1"])("refuses a three-part position for non-document rank %s", async (rank) => {
+    const { app, authorization } = buildApp();
+    const cursor = TEST_CODEC.encode({
+      kind: AUTH_USER_ACCESS_CURSOR_KIND,
+      fingerprint: authUserAccessFingerprint("user-1"),
+      position: [rank, "alpha", "doc-1"],
+    });
+    const res = await app.request(
+      `/org-1/scope/team/users/user-1/access?cursor=${encodeURIComponent(cursor)}`,
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe("INVALID_CURSOR");
+    expect(authorization.listUserAccessPage).not.toHaveBeenCalled();
+  });
+
+  it("refuses a two-part document position", async () => {
+    const { app, authorization } = buildApp();
+    const cursor = TEST_CODEC.encode({
+      kind: AUTH_USER_ACCESS_CURSOR_KIND,
+      fingerprint: authUserAccessFingerprint("user-1"),
+      position: ["2", "welcome"],
+    });
+    const res = await app.request(
+      `/org-1/scope/team/users/user-1/access?cursor=${encodeURIComponent(cursor)}`,
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { code: string }).code).toBe("INVALID_CURSOR");
+    expect(authorization.listUserAccessPage).not.toHaveBeenCalled();
+  });
+
   it("refuses a cross-tenant request before checking permission or pagination", async () => {
     const { app, authorization } = buildApp();
     const res = await app.request("/org-2/scope/collections?offset=1");

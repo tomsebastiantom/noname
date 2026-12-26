@@ -63,6 +63,7 @@ function documentRow(
   orgId: string,
   key: string,
   data: Record<string, unknown> = {},
+  environment: DocumentDTO["environment"] = "live",
 ): DocumentDTO {
   return {
     id,
@@ -72,7 +73,7 @@ function documentRow(
     version: 1,
     schemaVersion: 1,
     segment: "default",
-    environment: "live",
+    environment,
     snapshotId: null,
     status: "draft",
     baseVersion: null,
@@ -84,9 +85,7 @@ function documentRow(
   };
 }
 
-type TestFilter = RelationTupleFilter & { subjectId?: string };
-
-function matches(tuple: RelationTuple, filter: TestFilter): boolean {
+function matches(tuple: RelationTuple, filter: RelationTupleFilter): boolean {
   if (tuple.namespace !== filter.namespace) return false;
   if (filter.objectId !== undefined && tuple.objectId !== filter.objectId) return false;
   if (filter.relation !== undefined && tuple.relation !== filter.relation) return false;
@@ -111,7 +110,7 @@ function accessFixture(input: {
   const teams = input.teams ?? [];
   const collections = input.collections ?? [];
   const documents = input.documents ?? [];
-  const listRelationTuples = vi.fn(async (filter: TestFilter) =>
+  const listRelationTuples = vi.fn(async (filter: RelationTupleFilter) =>
     input.tuples.filter((tuple) => matches(tuple, filter)),
   );
   const directUsers = (namespace: string, objectId: string, relation: "editors" | "publishers") =>
@@ -130,8 +129,8 @@ function accessFixture(input: {
   const listDirectUserPublishers = vi.fn(async (namespace: string, objectId: string) =>
     directUsers(namespace, objectId, "publishers"),
   );
-  const findDocumentsByIds = vi.fn(async (_orgId: string, ids: string[]) =>
-    documents.filter((document) => ids.includes(document.id)),
+  const findDocumentsByIds = vi.fn(async (orgId: string, ids: string[]) =>
+    documents.filter((document) => document.orgId === orgId && ids.includes(document.id)),
   );
 
   const teamsPort: ContentTeamScopePort = {
@@ -210,6 +209,77 @@ describe("user access summary — subject→object reverse read (D-022)", () => 
     expect(fixture.findDocumentsByIds).toHaveBeenCalledWith("org-1", ["doc-1"]);
   });
 
+  it("honours the membership slot when expanding team folders", async () => {
+    const fixture = accessFixture({
+      tuples: [
+        teamMember("org-1", "editor-team", "editors", "user-1"),
+        teamMember("org-1", "media", "publishers", "user-1"),
+        collectionBinding("org-1", "editor-folder", "editor-team", "editors"),
+        collectionBinding("org-1", "publisher-folder", "media", "publishers"),
+        collectionBinding("org-1", "media-editor-folder", "media", "editors"),
+        collectionBinding("org-1", "editor-team-publisher-folder", "editor-team", "publishers"),
+      ],
+      teams: [
+        { slug: "media", label: "Media" },
+        { slug: "editor-team", label: "Editor team" },
+      ],
+      collections: [
+        { id: "col-e", slug: "editor-folder", label: "Editor folder", parentId: null },
+        { id: "col-p", slug: "publisher-folder", label: "Publisher folder", parentId: null },
+        { id: "col-x1", slug: "media-editor-folder", label: "Media editor folder", parentId: null },
+        {
+          id: "col-x2",
+          slug: "editor-team-publisher-folder",
+          label: "Editor team publisher folder",
+          parentId: null,
+        },
+      ],
+    });
+    const scope = createAuthorizationService(fixture.deps, { cursorCodec: TEST_CURSOR_CODEC });
+
+    const page = await scope.listUserAccessPage("org-1", "user-1", {
+      limit: 50,
+      position: null,
+    });
+
+    expect(page.items.map((entry) => `${entry.kind}:${entry.slug}`)).toEqual([
+      "team:editor-team",
+      "team:media",
+      "collection:editor-folder",
+      "collection:publisher-folder",
+    ]);
+  });
+
+  it("includes both folder slots when the member holds both team relations", async () => {
+    const fixture = accessFixture({
+      tuples: [
+        teamMember("org-1", "alpha", "editors", "user-1"),
+        teamMember("org-1", "alpha", "publishers", "user-1"),
+        collectionBinding("org-1", "edit-folder", "alpha", "editors"),
+        collectionBinding("org-1", "publish-folder", "alpha", "publishers"),
+      ],
+      teams: [{ slug: "alpha", label: "Alpha" }],
+      collections: [
+        { id: "col-e", slug: "edit-folder", label: "Edit folder", parentId: null },
+        { id: "col-p", slug: "publish-folder", label: "Publish folder", parentId: null },
+      ],
+    });
+    const scope = createAuthorizationService(fixture.deps, { cursorCodec: TEST_CURSOR_CODEC });
+
+    const page = await scope.listUserAccessPage("org-1", "user-1", {
+      limit: 50,
+      position: null,
+    });
+
+    expect(page.items.map((entry) => `${entry.kind}:${entry.slug}`)).toEqual([
+      "team:alpha",
+      "collection:edit-folder",
+      "collection:publish-folder",
+    ]);
+    // 1 Team subject query + 2 Collection subject-set queries (both slots) + 1 Document query.
+    expect(fixture.listRelationTuples).toHaveBeenCalledTimes(4);
+  });
+
   it("pages teams, folders, then direct documents with a user-bound cursor and id tie-break", async () => {
     const fixture = accessFixture({
       tuples: [
@@ -242,7 +312,7 @@ describe("user access summary — subject→object reverse read (D-022)", () => 
     for (let guard = 0; guard < 10; guard += 1) {
       const page = await scope.listUserAccessPage("org-1", "user-1", { limit: 2, position });
       for (const entry of page.items) {
-        seen.push(`${entry.kind}:${entry.slug}${entry.id ? `:${entry.id}` : ""}`);
+        seen.push(`${entry.kind}:${entry.slug}${entry.kind === "team" ? "" : `:${entry.id}`}`);
       }
       if (!page.nextCursor) break;
       cursorForOtherUser ??= page.nextCursor;
@@ -299,6 +369,35 @@ describe("user access summary — subject→object reverse read (D-022)", () => 
     expect(fixture.findDocumentsByIds).toHaveBeenCalledWith("org-1", ["doc-1"]);
   });
 
+  it("omits direct grants whose document is missing or not live", async () => {
+    const fixture = accessFixture({
+      tuples: [
+        documentGrant("org-1", "doc-live", "editors", "user-1"),
+        documentGrant("org-1", "doc-missing", "publishers", "user-1"),
+        documentGrant("org-1", "doc-preview", "editors", "user-1"),
+      ],
+      documents: [
+        documentRow("doc-live", "org-1", "live-doc", { title: "Live doc" }),
+        documentRow("doc-preview", "org-1", "preview-doc", { title: "Preview doc" }, "preview"),
+      ],
+    });
+    const scope = createAuthorizationService(fixture.deps, { cursorCodec: TEST_CURSOR_CODEC });
+
+    const page = await scope.listUserAccessPage("org-1", "user-1", {
+      limit: 50,
+      position: null,
+    });
+
+    expect(page.items).toEqual([
+      { kind: "document", id: "doc-live", slug: "live-doc", label: "Live doc" },
+    ]);
+    expect(fixture.findDocumentsByIds).toHaveBeenCalledWith("org-1", [
+      "doc-live",
+      "doc-missing",
+      "doc-preview",
+    ]);
+  });
+
   it("bounds the read to subject queries and one batched document lookup", async () => {
     const collections = Array.from({ length: 30 }, (_, index) => ({
       id: `col-${index}`,
@@ -332,8 +431,8 @@ describe("user access summary — subject→object reverse read (D-022)", () => 
 
     expect(page.items).toHaveLength(1 + collections.length + grantedDocuments.length);
     expect(page.nextCursor).toBeNull();
-    // 1 Team subject query + 2 Collection subject-set queries for the one team + 1 Document subject query.
-    expect(fixture.listRelationTuples).toHaveBeenCalledTimes(4);
+    // 1 Team subject query + 1 Collection subject-set query for the one editors slot + 1 Document query.
+    expect(fixture.listRelationTuples).toHaveBeenCalledTimes(3);
     expect(fixture.listDirectUserEditors).not.toHaveBeenCalled();
     expect(fixture.listDirectUserPublishers).not.toHaveBeenCalled();
     expect(fixture.findDocumentsByIds).toHaveBeenCalledTimes(1);

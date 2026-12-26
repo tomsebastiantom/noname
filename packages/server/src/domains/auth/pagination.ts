@@ -36,8 +36,12 @@ export const AUTH_SCOPE_TEAM_BINDINGS_SORT = "collection:asc,team:asc";
 export const AUTH_SCOPE_AGENT_BINDINGS_SORT = "collection:asc,agent:asc";
 export const AUTH_TEAM_MEMBERS_SORT = "userId:asc";
 export const AUTH_DOCUMENT_MEMBERS_SORT = "id:asc";
-/** Ranked kind order: teams first, then collections, then direct documents, each by slug. */
-export const AUTH_USER_ACCESS_SORT = "kind-rank:asc,slug:asc";
+/**
+ * Ranked kind order: teams first, then collections, then direct documents, each by slug; direct
+ * documents break a slug tie by id. Changing this descriptor invalidates old access-summary cursors
+ * (they are refused as `wrong_query`, never replayed at the wrong position).
+ */
+export const AUTH_USER_ACCESS_SORT = "kind-rank:asc,slug:asc,id:asc";
 export const AUTH_USER_ACCESS_TEAM_RANK = "0";
 export const AUTH_USER_ACCESS_COLLECTION_RANK = "1";
 export const AUTH_USER_ACCESS_DOCUMENT_RANK = "2";

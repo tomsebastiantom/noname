@@ -18,6 +18,13 @@ import { scopedId } from "./helpers";
 const ACCESS_RELATIONS = new Set(["editors", "publishers"]);
 const TEAM_RELATIONS = ["editors", "publishers"] as const;
 
+interface MemberTeam {
+  slug: string;
+  label: string;
+  editors: boolean;
+  publishers: boolean;
+}
+
 function userSubjectId(userId: string): string {
   return `User:${userId}`;
 }
@@ -39,15 +46,15 @@ function isDirectUserAccess(tuple: RelationTuple, userId: string): boolean {
 }
 
 /**
- * Teams this user belongs to. One Keto query by subject (`Team` with `subject_id=User:<id>`) replaces
- * listing every team and every teammate; only tuples for this tenant's teams that still exist in the
- * catalog become entries.
+ * Teams this user belongs to, keeping which slot the membership holds. One Keto query by subject
+ * (`Team` with `subject_id=User:<id>`) replaces listing every team and every teammate; only tuples
+ * for this tenant's teams that still exist in the catalog become entries.
  */
 async function loadMemberTeams(
   deps: ScopeDeps,
   orgId: string,
   userId: string,
-): Promise<{ slug: string; label: string }[]> {
+): Promise<MemberTeam[]> {
   const [tuples, catalog] = await Promise.all([
     deps.tupleReader.listRelationTuples({
       namespace: "Team",
@@ -55,48 +62,67 @@ async function loadMemberTeams(
     }),
     deps.teams.listTeams(orgId),
   ]);
-  const memberSlugs = new Set<string>();
+  const slotsBySlug = new Map<string, { editors: boolean; publishers: boolean }>();
   for (const tuple of tuples) {
     if (!isDirectUserAccess(tuple, userId)) continue;
     const slug = orgLocalId(orgId, tuple.objectId);
-    if (slug) memberSlugs.add(slug);
+    if (!slug) continue;
+    const slots = slotsBySlug.get(slug) ?? { editors: false, publishers: false };
+    if (tuple.relation === "editors") slots.editors = true;
+    else slots.publishers = true;
+    slotsBySlug.set(slug, slots);
   }
-  return catalog.filter((team) => memberSlugs.has(team.slug));
+  const memberTeams: MemberTeam[] = [];
+  for (const team of catalog) {
+    const slots = slotsBySlug.get(team.slug);
+    if (!slots) continue;
+    memberTeams.push({ slug: team.slug, label: team.label, ...slots });
+  }
+  return memberTeams;
 }
 
 /**
- * Folders bound to the user's teams. Reverse expansion follows the membership edge: for each member
- * team, query the `Collection` tuples whose subject set is that team (editors/publishers). The query
- * count is the number of teams the user belongs to, never the number of folders in the tenant; the
- * catalog is read once and only matches become entries.
+ * Folders reachable through the user's team memberships. Reverse expansion follows each membership
+ * edge with its own slot: `Collection#editors` expands `Team#editors` and `Collection#publishers`
+ * expands `Team#publishers` (OPL), so a publisher-only member never picks up an editors-bound folder.
+ * One query per (member team, slot held); the catalog is read once and only matches become entries.
  */
 async function loadTeamBoundCollections(
   deps: ScopeDeps,
   orgId: string,
-  memberTeams: readonly { slug: string }[],
+  memberTeams: readonly MemberTeam[],
 ): Promise<{ id: string; slug: string; label: string; parentId: string | null }[]> {
   if (memberTeams.length === 0) return [];
-  const memberTeamIds = new Set(memberTeams.map((team) => scopedId(orgId, team.slug)));
-  const [catalog, tuplesByTeam] = await Promise.all([
+  const slotsByTeamId = new Map(
+    memberTeams.map((team) => [scopedId(orgId, team.slug), team] as const),
+  );
+  const collectionQueries = memberTeams.flatMap((team) => {
+    const object = scopedId(orgId, team.slug);
+    return TEAM_RELATIONS.filter((relation) => team[relation]).map((relation) => ({
+      object,
+      relation,
+    }));
+  });
+  const [catalog, tuplesByQuery] = await Promise.all([
     deps.teams.listCollections(orgId),
-    mapWithConcurrency(memberTeams, 10, async (team) => {
-      const object = scopedId(orgId, team.slug);
-      const tuples = await Promise.all(
-        TEAM_RELATIONS.map((relation) =>
-          deps.tupleReader.listRelationTuples({
-            namespace: "Collection",
-            subjectSet: { namespace: "Team", object, relation },
-          }),
-        ),
-      );
-      return tuples.flat();
-    }),
+    mapWithConcurrency(collectionQueries, 10, (query) =>
+      deps.tupleReader.listRelationTuples({
+        namespace: "Collection",
+        relation: query.relation,
+        subjectSet: { namespace: "Team", object: query.object, relation: query.relation },
+      }),
+    ),
   ]);
   const boundSlugs = new Set<string>();
-  for (const tuple of tuplesByTeam.flat()) {
+  for (const tuple of tuplesByQuery.flat()) {
     if (!ACCESS_RELATIONS.has(tuple.relation)) continue;
-    if (tuple.subject.type !== "Team" || !memberTeamIds.has(tuple.subject.id)) continue;
-    if (!(tuple.subject.relation && ACCESS_RELATIONS.has(tuple.subject.relation))) continue;
+    if (tuple.subject.type !== "Team") continue;
+    const team = slotsByTeamId.get(tuple.subject.id);
+    if (!team) continue;
+    const relation = tuple.subject.relation;
+    if (relation !== tuple.relation || !relation || !ACCESS_RELATIONS.has(relation)) continue;
+    if (relation === "editors" && !team.editors) continue;
+    if (relation === "publishers" && !team.publishers) continue;
     const slug = orgLocalId(orgId, tuple.objectId);
     if (slug) boundSlugs.add(slug);
   }
@@ -160,7 +186,7 @@ function userAccessPosition(entry: TeamUserAccessEntry): readonly string[] {
   if (entry.kind === "team") return [AUTH_USER_ACCESS_TEAM_RANK, entry.slug];
   if (entry.kind === "collection") return [AUTH_USER_ACCESS_COLLECTION_RANK, entry.slug];
   // Direct documents can share a key across types; the document id makes the order total.
-  return [AUTH_USER_ACCESS_DOCUMENT_RANK, entry.slug, entry.id ?? entry.slug];
+  return [AUTH_USER_ACCESS_DOCUMENT_RANK, entry.slug, entry.id];
 }
 
 /**

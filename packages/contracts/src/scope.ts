@@ -38,13 +38,26 @@ export const documentEditorSchema = z.object({ type: z.literal("User"), id: z.st
  * directly granted documents) and then `slug`; direct documents carry their document `id` so two
  * documents with the same key still have a total, stable order. The cursor carries that position.
  */
-export const teamUserAccessEntrySchema = z.object({
-  kind: z.enum(["team", "collection", "document"]),
-  id: z.string().optional(),
-  slug: z.string(),
-  label: z.string(),
-  parentId: z.string().nullable().optional(),
-});
+export const teamUserAccessEntrySchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("team"),
+    slug: z.string(),
+    label: z.string(),
+  }),
+  z.object({
+    kind: z.literal("collection"),
+    id: z.string(),
+    slug: z.string(),
+    label: z.string(),
+    parentId: z.string().nullable().optional(),
+  }),
+  z.object({
+    kind: z.literal("document"),
+    id: z.string(),
+    slug: z.string(),
+    label: z.string(),
+  }),
+]);
 
 export const teamUserAccessPageSchema = cursorPageSchema(teamUserAccessEntrySchema);
 export type TeamUserAccessEntry = z.infer<typeof teamUserAccessEntrySchema>;

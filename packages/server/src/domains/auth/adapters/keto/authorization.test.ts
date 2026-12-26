@@ -183,7 +183,7 @@ describe("createKetoAuthorizationAdapter", () => {
     });
 
     await expect(
-      authz.listRelationTuples({ namespace: "Document", subjectId: "User:user-1" } as never),
+      authz.listRelationTuples({ namespace: "Document", subjectId: "User:user-1" }),
     ).resolves.toEqual([]);
     expect(fetchImpl).toHaveBeenCalledWith(
       "http://keto-read/relation-tuples?namespace=Document&subject_id=User%3Auser-1&page_size=100",

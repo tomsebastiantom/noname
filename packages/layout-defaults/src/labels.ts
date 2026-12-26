@@ -1323,7 +1323,7 @@ export const usersAdminLabels = {
     "Teams are managed in Access → Teams, folder access in Access → Folder access, and direct document access on the document.",
   accessLoadingLabel: "Loading access…",
   accessUnavailableLabel: "Access summary unavailable.",
-  accessEmptyLabel: "No team, folder or document access.",
+  accessEmptyLabel: "No team, folder or direct document grant.",
   accessTeamsLabel: "Teams",
   accessCollectionsLabel: "Folders",
   accessDocumentsLabel: "Documents",
