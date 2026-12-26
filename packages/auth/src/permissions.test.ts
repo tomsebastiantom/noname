@@ -50,6 +50,29 @@ describe("permissions", () => {
     expect(expandPermissions(["analyst"])).not.toContain(PERMISSIONS.WORKFLOW_EXPORT);
     expect(expandPermissions(["customer"])).not.toContain(PERMISSIONS.WORKFLOW_EXPORT);
   });
+
+  it("gives workflow drafting its own tenant-grantable key, separate from runtime:define", () => {
+    // D-019: a draft is not a publish. The key is tenant-grantable (so an org/agent grant can carry it) and distinct
+    // from the runtime key that gates publish/retire/start. Only admin among the built-in human roles receives it:
+    // editor/publisher stay content roles and do not gain workflow-admin access (Standards review P1).
+    const draft = PERMISSIONS.WORKFLOWS_DRAFT;
+    expect(draft).toBe("workflows:draft");
+    expect(draft).not.toBe(PERMISSIONS.RUNTIME_DEFINE);
+    expect(TENANT_GRANTABLE_PERMISSIONS.has(draft)).toBe(true);
+    expect(PLATFORM_ONLY_PERMISSIONS.has(draft)).toBe(false);
+    expect(ROLE_PERMISSIONS.admin).toContain(draft);
+    expect(expandPermissions(["admin"])).toContain(draft);
+    for (const role of STAFF_ROLES) {
+      if (role === "admin") continue;
+      expect(ROLE_PERMISSIONS[role], role).not.toContain(draft);
+      expect(expandPermissions([role]), role).not.toContain(draft);
+    }
+    // Nothing about the new key widens runtime:define's role grants: only the admin bundle holds that key.
+    for (const role of STAFF_ROLES) {
+      if (role !== "admin")
+        expect(ROLE_PERMISSIONS[role], role).not.toContain(PERMISSIONS.RUNTIME_DEFINE);
+    }
+  });
   it("keeps a vertical's vocabulary out of the kernel union (VER-03 item 7)", () => {
     // `commerce:*` left the kernel entirely: a vertical declares its own names in its manifest and
     // `registerVerticalManifest` rejects a declaration that would shadow a core permission. The analyst

@@ -1,9 +1,11 @@
 import { useActions, useStateStore, useStateValue } from "@json-render/react";
 import type { WorkflowDto } from "@noname/contracts/workflows";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAdminSession } from "../../../auth/admin-access";
 import type { WorkflowNotice } from "../../../core/actions/workflows";
 import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
+import { workflowAuthoringGate, workflowListAffordances } from "../../../core/workflows/authoring";
 import {
   forkDocument,
   forkName,
@@ -31,6 +33,9 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
   const executeRef = useRef(execute);
   executeRef.current = execute;
   const { set } = useStateStore();
+  const { session: adminSession } = useAdminSession();
+  const authoring = workflowAuthoringGate(adminSession?.permissions ?? []);
+  const listActions = workflowListAffordances(authoring);
 
   const workflows = useStateValue<WorkflowDto[] | null>(ADMIN_STATE.workflows.workflows) ?? null;
   const listNextCursor = useStateValue<string | null>(ADMIN_STATE.workflows.listNextCursor) ?? null;
@@ -125,25 +130,33 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
         >
           {labels.generatedTabLabel}
         </button>
-        <button
-          type="button"
-          className={`pb-1 ${tab === "runs" ? "border-b-2 border-foreground font-medium" : "text-muted-foreground"}`}
-          onClick={() => setTab("runs")}
-        >
-          {labels.runHistoryTabLabel}
-        </button>
+        {listActions.canViewRuns ? (
+          <button
+            type="button"
+            className={`pb-1 ${tab === "runs" ? "border-b-2 border-foreground font-medium" : "text-muted-foreground"}`}
+            onClick={() => setTab("runs")}
+          >
+            {labels.runHistoryTabLabel}
+          </button>
+        ) : null}
       </nav>
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {noticeText ? <p className="text-sm text-muted-foreground">{noticeText}</p> : null}
 
-      {tab === "runs" ? (
-        <RunHistory workflows={workflows ?? []} openRunId={runToOpen} labels={labels} />
+      {tab === "runs" && listActions.canViewRuns ? (
+        <RunHistory
+          workflows={workflows ?? []}
+          openRunId={runToOpen}
+          canManageRuns={listActions.canManageRuns}
+          labels={labels}
+        />
       ) : tab === "generated" ? (
         <GeneratedTab
           groups={generated}
           labels={labels}
           expanded={expanded}
+          canDraft={listActions.canCopy}
           onToggle={(key) => setExpanded((current) => ({ ...current, [key]: !current[key] }))}
           onView={(workflow) => navigateApp(`/admin/workflows/${workflow.id}`)}
           onCopy={(workflow) => {
@@ -155,13 +168,15 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="rounded border border-border px-3 py-1 text-sm"
-              onClick={() => navigateApp("/admin/workflows/new")}
-            >
-              {labels.newWorkflowLabel}
-            </button>
+            {listActions.canCreate ? (
+              <button
+                type="button"
+                className="rounded border border-border px-3 py-1 text-sm"
+                onClick={() => navigateApp("/admin/workflows/new")}
+              >
+                {labels.newWorkflowLabel}
+              </button>
+            ) : null}
             <button
               type="button"
               className="text-sm underline"
@@ -290,7 +305,7 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
         </nav>
       ) : null}
 
-      {copying ? (
+      {copying && listActions.canCopy ? (
         <ModalDialog
           title={fillWorkflowLabel(labels.copyDialogTitleTemplate, { name: copying.name })}
           labels={labels}
@@ -371,6 +386,7 @@ function GeneratedTab({
   groups,
   labels,
   expanded,
+  canDraft,
   onToggle,
   onView,
   onCopy,
@@ -379,6 +395,7 @@ function GeneratedTab({
   groups: ReturnType<typeof groupGeneratedWorkflows>;
   labels: WorkflowsAdminLabels;
   expanded: Record<string, boolean>;
+  canDraft: boolean;
   onToggle: (key: string) => void;
   onView: (workflow: WorkflowDto) => void;
   onCopy: (workflow: WorkflowDto) => void;
@@ -435,13 +452,15 @@ function GeneratedTab({
                           >
                             {labels.viewLabel}
                           </button>
-                          <button
-                            type="button"
-                            className="underline"
-                            onClick={() => onCopy(entry.workflow)}
-                          >
-                            {labels.copyAsWorkflowLabel}
-                          </button>
+                          {canDraft ? (
+                            <button
+                              type="button"
+                              className="underline"
+                              onClick={() => onCopy(entry.workflow)}
+                            >
+                              {labels.copyAsWorkflowLabel}
+                            </button>
+                          ) : null}
                         </span>
                       </li>
                     ))}

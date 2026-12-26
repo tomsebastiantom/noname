@@ -42,6 +42,12 @@ export const PERMISSIONS = {
   /** LLM/comms BYOK and external connection settings. */
   INTEGRATIONS_MANAGE: "integrations:manage",
   AGENT_MANAGE: "agent:manage",
+  /**
+   * Create and edit workflow **drafts** only. Deliberately distinct from `runtime:define`: it is the one workflow
+   * capability an agent may hold, and it never permits publishing, retiring or starting a workflow (RFC-WORKFLOW-005
+   * §D7, discoveries D-019).
+   */
+  WORKFLOWS_DRAFT: "workflows:draft",
   RUNTIME_DEFINE: "runtime:define",
   /** Read aggregate definitions without being able to change them. Granted to the eval service. */
   RUNTIME_READ: "runtime:read",
@@ -141,6 +147,7 @@ export const TENANT_GRANTABLE_PERMISSIONS: ReadonlySet<PermissionKey> = new Set<
   PERMISSIONS.TENANT_MANAGE,
   PERMISSIONS.INTEGRATIONS_MANAGE,
   PERMISSIONS.AGENT_MANAGE,
+  PERMISSIONS.WORKFLOWS_DRAFT,
   PERMISSIONS.RUNTIME_DEFINE,
   PERMISSIONS.RUNTIME_READ,
   PERMISSIONS.AUDIT_READ,

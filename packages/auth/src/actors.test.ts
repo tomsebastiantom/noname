@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actorHasPermission, intersectAgentPermissions } from "./actors";
+import { AGENT_ALLOWED_PERMISSIONS, actorHasPermission, intersectAgentPermissions } from "./actors";
 import { PERMISSIONS } from "./permissions";
 import { registerVerticalManifest } from "./vertical-permissions";
 
@@ -21,6 +21,38 @@ describe("intersectAgentPermissions", () => {
         [PERMISSIONS.CONTENT_PUBLISH, PERMISSIONS.AUTH_MANAGE],
       ),
     ).toEqual([]);
+  });
+
+  it("allows workflow drafting to agents but never runtime:define", () => {
+    // D-019: the draft-only workflow key is the one new agent permission; the key that gates publish, retire, start
+    // and the legacy runtime definitions stays outside the allowlist.
+    expect(AGENT_ALLOWED_PERMISSIONS).toContain(PERMISSIONS.WORKFLOWS_DRAFT);
+    expect(AGENT_ALLOWED_PERMISSIONS).not.toContain(PERMISSIONS.RUNTIME_DEFINE);
+    expect(
+      intersectAgentPermissions(
+        [PERMISSIONS.WORKFLOWS_DRAFT, PERMISSIONS.RUNTIME_DEFINE, PERMISSIONS.CONTENT_DRAFT_WRITE],
+        [PERMISSIONS.WORKFLOWS_DRAFT, PERMISSIONS.RUNTIME_DEFINE],
+      ),
+    ).toEqual([PERMISSIONS.WORKFLOWS_DRAFT]);
+  });
+
+  it("does not mint workflows:draft from a creator without the key", () => {
+    // The creator intersection is the minting policy: holding another draft key (or runtime:define) does not imply
+    // workflows:draft, so the agent grant can only carry what the person actually holds.
+    expect(
+      intersectAgentPermissions(
+        [PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.RUNTIME_DEFINE],
+        [PERMISSIONS.WORKFLOWS_DRAFT],
+      ),
+    ).toEqual([]);
+    // …and when the creator does hold it, omitting a request still yields the agent-holdable pool.
+    expect(
+      intersectAgentPermissions([
+        PERMISSIONS.WORKFLOWS_DRAFT,
+        PERMISSIONS.RUNTIME_DEFINE,
+        PERMISSIONS.CONTENT_DRAFT_WRITE,
+      ]),
+    ).toEqual([PERMISSIONS.CONTENT_DRAFT_WRITE, PERMISSIONS.WORKFLOWS_DRAFT]);
   });
 });
 

@@ -4,9 +4,12 @@ import type { WorkflowActorKind } from "./lifecycle";
 /**
  * The audit seam for the definition **lifecycle** (RFC-WORKFLOW-005 §D6).
  *
- * Publishing and retiring are the two acts that change what every new run may execute, and they are deliberately human
- * acts. The repo's rule for privileged mutations is that they go into the evidence chain (`token-audit.ts` is the same
- * shape, `capabilities/audit.ts` before it), so both report here with the actor, the version and the request.
+ * Draft creation/save and the publish/retire transitions are the lifecycle acts recorded here. Draft authoring may be
+ * a human or an agent (`workflows:draft`); publishing and retiring are deliberately human acts that change what every
+ * new run may execute. The repo's rule for privileged mutations is that they go into the evidence chain
+ * (`token-audit.ts` is the same shape, `capabilities/audit.ts` before it), so all of them report here with the actor,
+ * the version and the request. The recording happens at the HTTP routes; an in-process service call enforces
+ * `mayPerform` but does not write this seam (recorded residual in the L99 decision record).
  *
  * Why a **separate seam** from the token audit rather than a wider token event: a token event is about a credential
  * (`subjectId` is a token id, `scopes` is required); a lifecycle event is about a version. Merging them would make every
@@ -19,15 +22,25 @@ import type { WorkflowActorKind } from "./lifecycle";
  */
 
 export type WorkflowDocumentAuditAction =
+  | "workflow.definition.drafted"
+  | "workflow.definition.draft_saved"
   | "workflow.definition.published"
   | "workflow.definition.retired";
 
 export type WorkflowDocumentAuditEvent = {
   orgId: string;
   action: WorkflowDocumentAuditAction;
-  /** The actor the service's gate admitted (a human identity; the gate refuses agents, RFC-005 §D5). */
+  /**
+   * The actor the service's gate admitted. A draft can be authored by a human or an agent (RFC-005 §D7); publish and
+   * retire are human-only, so their rows always carry `human`.
+   */
   actorId: string;
   actorKind: WorkflowActorKind;
+  /**
+   * The person an agent acted for, from the verified `onBehalfOf` claim. Present only for agent actors; publish/retire
+   * never carry it because those transitions refuse agents.
+   */
+  onBehalfOf?: string;
   /** The version's stable id: the subject of the event. */
   definitionId: string;
   /** The workflow item id: the identity every reference uses. */
@@ -116,6 +129,7 @@ export function createEvidenceWorkflowDocumentAudit(
         workflow: event.workflow,
         version: event.version,
         actorKind: event.actorKind,
+        ...(event.onBehalfOf ? { onBehalfOf: event.onBehalfOf } : {}),
         // `null` and absent mean different things (not measured vs not applicable), so the key is written whenever the
         // service answered the question at all.
         ...(event.stateMachineInstances !== undefined

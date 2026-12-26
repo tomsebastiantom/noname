@@ -146,7 +146,52 @@ describe("the service enforces the transition actors itself (RFC-WORKFLOW-005 §
   const AGENT = { kind: "agent" as const, id: "review-agent" };
   const TOKEN = { kind: "workflow-token" as const, id: "tok-1" };
 
-  it("refuses an agent identity every lifecycle mutation, without touching the store", async () => {
+  it("lets an agent author and save a draft, attributed to the agent", async () => {
+    // D-019: the draft-only capability is real — the service admits the agent kind for `author`; publishing the
+    // resulting version is still refused below.
+    const { service } = setup();
+    const created = await service.createWorkflow(ORG, AGENT, finishing("agents-draft", "one"));
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const draft = created.value.versions.find((version) => version.status === "draft");
+    expect(draft?.createdBy).toBe(AGENT.id);
+
+    const saved = await service.saveDraft(
+      ORG,
+      AGENT,
+      created.value.id,
+      finishing("agents-draft", "two"),
+    );
+    expect(saved.ok).toBe(true);
+  });
+
+  it("lets an agent save a human-created draft, while the human still owns publishing", async () => {
+    // The service-level half of the review finding: the in-process author gate admits the agent for saveDraft, and the
+    // publish gate refuses that same agent even on a draft it just saved; the human publish still works.
+    const { service } = setup();
+    const created = await service.createWorkflow(ORG, ACTOR, finishing("agent-save", "one"));
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const saved = await service.saveDraft(
+      ORG,
+      AGENT,
+      created.value.id,
+      finishing("agent-save", "two"),
+    );
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    const draft = saved.value.versions.find((version) => version.status === "draft");
+    expect(draft?.document.steps[0]?.id).toBe("two");
+    if (!draft) return;
+
+    const refused = await service.publish(ORG, AGENT, draft.id);
+    expect(refused).toMatchObject({ ok: false, status: 403 });
+    const published = await service.publish(ORG, ACTOR, draft.id);
+    expect(published.ok).toBe(true);
+  });
+
+  it("refuses an agent identity publish, retire and start, without touching the store", async () => {
     const { store, service } = setup();
     // Publish a version as a human first, so the refusals below are about the actor, not the state.
     const created = await draft(service, finishing("actors", "one"));
@@ -159,12 +204,6 @@ describe("the service enforces the transition actors itself (RFC-WORKFLOW-005 §
     // The whole set, not one row: a refusal that quietly added/removed/altered a *different* version would pass a
     // single-row check.
     const beforeSet = (await store.listDocuments(ORG)).map((row) => `${row.id}@${row.status}`);
-
-    // Author: the transition table says human (D7's draft-only widening is not delivered — no agent can hold the
-    // capability, so a rule that admitted one would be unreachable policy).
-    const authored = await service.createWorkflow(ORG, AGENT, finishing("actors", "two"));
-    expect(authored).toMatchObject({ ok: false, status: 403 });
-    if (!authored.ok) expect(authored.code).toBe(WORKFLOW_LIFECYCLE_CODES.forbidden);
 
     const publishRefused = await service.publish(ORG, AGENT, created.id);
     expect(publishRefused).toMatchObject({ ok: false, status: 403 });

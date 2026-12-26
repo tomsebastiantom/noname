@@ -16,6 +16,7 @@ import {
   RETIRABLE_DOCUMENT_STATUSES,
   STARTABLE_DOCUMENT_STATUSES,
   WORKFLOW_DEFINE_CAPABILITY,
+  WORKFLOW_DRAFT_CAPABILITY,
   WORKFLOW_LIFECYCLE_CODES,
   WORKFLOW_READ_CAPABILITY,
   WORKFLOW_TRANSITIONS,
@@ -73,12 +74,16 @@ describe("the definition lifecycle (draft → published → retired)", () => {
     for (const status of STATUSES) expect(WORKFLOW_TRANSITIONS.settle.from).toContain(status);
   });
 
-  it("declares one capability for every lifecycle mutation, so a route cannot enforce a different one", () => {
-    // `http/caller.ts` imports these two constants for its guards. If a future transition needs a *different* key, this
-    // assertion fails and points at the guard, instead of the transition silently riding on `runtime:define`.
+  it("separates the draft capability from the human publish/retire/start capability", () => {
+    // D-019: authoring uses the agent-holdable `workflows:draft`; publishing, retiring and starting keep the human
+    // `runtime:define`. `http/caller.ts` imports these constants, so a future transition cannot silently ride on the
+    // wrong key — and a widening of `runtime:define` shows up here as a failing assertion.
+    expect(WORKFLOW_DRAFT_CAPABILITY).toBe(PERMISSIONS.WORKFLOWS_DRAFT);
     expect(WORKFLOW_DEFINE_CAPABILITY).toBe(PERMISSIONS.RUNTIME_DEFINE);
     expect(WORKFLOW_READ_CAPABILITY).toBe(PERMISSIONS.RUNTIME_READ);
-    for (const transition of ["author", "publish", "retire", "start"] as const) {
+    expect(WORKFLOW_DRAFT_CAPABILITY).not.toBe(WORKFLOW_DEFINE_CAPABILITY);
+    expect(WORKFLOW_TRANSITIONS.author.capability).toBe(WORKFLOW_DRAFT_CAPABILITY);
+    for (const transition of ["publish", "retire", "start"] as const) {
       expect(WORKFLOW_TRANSITIONS[transition].capability, transition).toBe(
         WORKFLOW_DEFINE_CAPABILITY,
       );
@@ -92,15 +97,17 @@ describe("the definition lifecycle (draft → published → retired)", () => {
   });
 
   it("says who may perform each transition, and applies it", () => {
-    // Authoring, publishing and retiring are human acts in the delivered model. D7's draft-only widening ("an agent may
-    // propose, a person publishes") is recorded as **not delivered**: no agent identity can hold `runtime:define`, so the
-    // table stays closed rather than carrying a rule no authorization path can reach.
-    for (const transition of ["author", "publish", "retire"] as const) {
+    // D7 as delivered by L99: an agent may author a draft, while publishing and retiring are still human acts.
+    expect(WORKFLOW_TRANSITIONS.author.actors).toEqual(["human", "agent"]);
+    for (const transition of ["publish", "retire"] as const) {
       expect(WORKFLOW_TRANSITIONS[transition].actors, transition).toEqual(["human"]);
     }
-    // A scoped workflow token may start (A3); an agent may not.
+    // A scoped workflow token may start (A3); an agent may not start, publish, retire or author with a token.
     expect(WORKFLOW_TRANSITIONS.start.actors).toContain("workflow-token");
     expect(WORKFLOW_TRANSITIONS.start.actors).toContain("human");
+    expect(WORKFLOW_TRANSITIONS.start.actors).not.toContain("agent");
+    expect(WORKFLOW_TRANSITIONS.publish.actors).not.toContain("agent");
+    expect(WORKFLOW_TRANSITIONS.retire.actors).not.toContain("agent");
 
     // `mayPerform` is what the **service** calls, so the rule is enforced off the HTTP edge too.
     const human = { kind: "human" as const, id: "admin-1" };
@@ -108,15 +115,19 @@ describe("the definition lifecycle (draft → published → retired)", () => {
     const token = { kind: "workflow-token" as const, id: "tok-1" };
     for (const transition of ["author", "publish", "retire", "start"] as const) {
       expect(mayPerform(transition, human), `${transition} human`).toBe(true);
+    }
+    expect(mayPerform("author", agent)).toBe(true);
+    for (const transition of ["publish", "retire", "start"] as const) {
       expect(mayPerform(transition, agent), `${transition} agent`).toBe(false);
     }
+    expect(mayPerform("author", token)).toBe(false);
     expect(mayPerform("start", token)).toBe(true);
     expect(mayPerform("publish", token)).toBe(false);
 
     // **The engine seam** (RFC-WORKFLOW-006 §7 step 5). The platform may begin work on a version a person already
-    // published, and may never make a lifecycle decision: `author`, `publish` and `retire` list `human` only, so the
-    // engine's grant cannot reach one. It also satisfies the runner's own rules (`call`, `settle`), which is what that
-    // rule always meant — the engine *is* the runner.
+    // published, and may never make a lifecycle decision: publish/retire list `human` only and author lists
+    // `human`/`agent`, so the engine's grant cannot reach one. It also satisfies the runner's own rules (`call`,
+    // `settle`), which is what that rule always meant — the engine *is* the runner.
     const engine = { kind: "engine" as const, id: "engine" };
     expect(mayPerform("start", engine)).toBe(true);
     expect(mayPerform("author", engine)).toBe(false);

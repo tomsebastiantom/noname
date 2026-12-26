@@ -35,6 +35,7 @@ import type { WorkflowDocumentAudit } from "../definition-audit";
 import { recordWorkflowDocumentAudit } from "../definition-audit";
 import { validateWorkflowDocument } from "../document";
 import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
+import { WORKFLOW_DEFINE_CAPABILITY } from "../lifecycle";
 import {
   assertWorkflowListCursorPosition,
   assertWorkflowRunCursorPosition,
@@ -84,7 +85,9 @@ import {
  *    facts are stripped before the contract — which itself refuses one that survived.
  * 3. **Two credential kinds, one route table** (`http/caller.ts`): a session (JWT) or a scoped workflow token. A
  *    token reaches only the routes its scopes describe and only its own tenant and workflow; the authoring
- *    surface (definitions, the manifest, the publish gate) and the token management surface are session-only.
+ *    surface (definitions, the manifest, the publish gate) and the token management surface are session-only. A
+ *    session authoring a draft needs `workflows:draft` (a human or an agent); publishing/retiring/starting need the
+ *    human `runtime:define` (RFC-WORKFLOW-005 §D7, D-019).
  * 4. **Refusals are coded** — the token vocabulary `WORKFLOW_TOKEN_ERROR_CODES` for credentials, status-derived
  *    codes for everything else — so a caller branches on a discriminator, not on a message (CON-04).
  *
@@ -141,7 +144,7 @@ export function createWorkflowsRoutes(
     if (!lifecycleAudit) {
       logLine("warn", "workflows.definition.audit.missing", {
         detail:
-          "no workflow definition audit sink is wired; publish and retire are not recorded in the evidence chain",
+          "no workflow definition audit sink is wired; draft authoring, publish and retire are not recorded in the evidence chain",
       });
     }
   }
@@ -250,6 +253,36 @@ export function createWorkflowsRoutes(
   }
 
   /**
+   * Record an agent- or human-authored working draft. Publish/retire are the accountable review gate; the draft rows
+   * make "an agent proposed this version on behalf of that person" visible in the evidence chain (D-019).
+   */
+  async function recordDraftAudit(
+    caller: Extract<WorkflowCaller, { kind: "session" }>,
+    view: {
+      id: string;
+      name: string;
+      versions: readonly { id: string; version: number; status: string }[];
+    },
+    action: "workflow.definition.drafted" | "workflow.definition.draft_saved",
+  ) {
+    const draft = view.versions.find((version) => version.status === "draft");
+    if (!draft) return;
+    const requestId = currentRequestId();
+    await recordWorkflowDocumentAudit(lifecycleAudit, {
+      orgId: caller.orgId,
+      action,
+      actorId: caller.actor.id,
+      actorKind: caller.actor.kind,
+      ...(caller.actor.onBehalfOf ? { onBehalfOf: caller.actor.onBehalfOf } : {}),
+      workflowId: view.id,
+      definitionId: draft.id,
+      workflow: view.name,
+      version: draft.version,
+      ...(requestId ? { requestId } : {}),
+    });
+  }
+
+  /**
    * The run a token caller names, and the refusal when it is not its own workflow.
    *
    * The read is only needed for a token (the service already applies the tenant boundary for a session), and the
@@ -288,7 +321,7 @@ export function createWorkflowsRoutes(
   }
 
   /* -----------------------------------------------------------------------------------------------
-   * Authoring (session only — a runtime credential does not author)
+   * Authoring (session only — a workflow token does not author; the session mode decides which session capability)
    * --------------------------------------------------------------------------------------------- */
 
   routes.get("/capabilities", async (c) => {
@@ -329,7 +362,7 @@ export function createWorkflowsRoutes(
    */
   routes.get("/", async (c) => {
     if (!service) return unavailable(c);
-    const caller = await sessionCaller(c, "reader");
+    const caller = await sessionCaller(c, "definition-reader");
     if (caller instanceof Response) return caller;
     const parsed = workflowListQuerySchema.safeParse(c.req.query());
     if (!parsed.success) {
@@ -371,23 +404,32 @@ export function createWorkflowsRoutes(
 
   routes.post("/", async (c) => {
     if (!service) return unavailable(c);
-    const caller = await sessionCaller(c, "writer");
+    const caller = await sessionCaller(c, "drafter");
     if (caller instanceof Response) return caller;
     const parsed = workflowCreateWorkflowBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return error(c, "Invalid workflow request", 400, "BAD_REQUEST");
+    // `seedKey` is the seeder's idempotency marker, not a drafter capability: keep it on the accountable runtime path.
+    // An agent actor is never `human`, and agents cannot hold runtime:define in production; both checks are explicit.
+    if (
+      parsed.data.seedKey &&
+      (caller.actor.kind !== "human" || !caller.permissions.includes(WORKFLOW_DEFINE_CAPABILITY))
+    ) {
+      return error(c, "A workflow seedKey requires runtime:define", 403, "FORBIDDEN");
+    }
     const result = parsed.data.seedKey
       ? await service.createWorkflow(caller.orgId, caller.actor, parsed.data.document, {
           seedKey: parsed.data.seedKey,
         })
       : await service.createWorkflow(caller.orgId, caller.actor, parsed.data.document);
     if (!result.ok) return respondFailure(c, result);
+    await recordDraftAudit(caller, result.value, "workflow.definition.drafted");
     return answer(c, "createWorkflow", projectWorkflow(result.value));
   });
 
   /** S1: update the one working draft in place. No version is allocated and the live version is untouched. */
   routes.put("/:workflowId/draft", async (c) => {
     if (!service) return unavailable(c);
-    const caller = await sessionCaller(c, "writer");
+    const caller = await sessionCaller(c, "drafter");
     if (caller instanceof Response) return caller;
     const parsed = workflowSaveDraftBodySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return error(c, "Invalid draft request", 400, "BAD_REQUEST");
@@ -398,6 +440,7 @@ export function createWorkflowsRoutes(
       parsed.data.document,
     );
     if (!result.ok) return respondFailure(c, result);
+    await recordDraftAudit(caller, result.value, "workflow.definition.draft_saved");
     return answer(c, "saveWorkflowDraft", projectWorkflow(result.value));
   });
 
@@ -786,7 +829,7 @@ export function createWorkflowsRoutes(
    */
   routes.get("/:workflowId", async (c) => {
     if (!service) return unavailable(c);
-    const caller = await sessionCaller(c, "reader");
+    const caller = await sessionCaller(c, "definition-reader");
     if (caller instanceof Response) return caller;
     const view = await service.getWorkflow(caller.orgId, c.req.param("workflowId"));
     if (!view) return notFound(c, "Workflow not found");

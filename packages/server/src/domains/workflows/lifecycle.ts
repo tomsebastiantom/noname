@@ -27,14 +27,14 @@ export type WorkflowTransition = "author" | "publish" | "retire" | "start" | "ca
 /**
  * Who may ask for a transition.
  *
- * - `human` — a human session. An **agent** identity holding the same capability is refused: an agent proposes, a
- *   person is accountable (RFC-WORKFLOW-001 §11, EPIC-WORKFLOW-ENGINE 005 "agent drafts"). "Human" here means *not an
- *   agent identity*: a **service account** resolves through the human arm of `guards.ts` and is admitted, which is the
- *   kernel's existing grain (the capability is what is checked, not the principal's kind beyond agentness).
- * There is deliberately **no `drafter` rule**. Authoring is a human act in the delivered model: RFC-WORKFLOW-005 §D7
- * records the option ("an agent may propose the version a person publishes") as **not delivered**, because the widening
- * needs an agent-holdable draft capability and `AGENT_ALLOWED_PERMISSIONS` (`packages/auth/src/actors.ts:50`) holds
- * none — a rule no authorization path can reach is a lie in a table that claims to be the policy.
+ * - `human` — a human session. "Human" here means *not an agent identity*: a **service account** resolves through the
+ *   human arm of `guards.ts` and is admitted, which is the kernel's existing grain (the capability is what is checked,
+ *   not the principal's kind beyond agentness). Publishing, retiring and starting list `human` only because they are
+ *   the accountable acts: an agent may propose, a person decides what every new run executes (RFC-WORKFLOW-001 §11,
+ *   EPIC-WORKFLOW-ENGINE 005 "agent drafts").
+ * - `agent` — an agent identity holding the separate `workflows:draft` capability. It satisfies only `author` (create /
+ *   save a draft); the publish, retire and start rules do not list it. This is RFC-WORKFLOW-005 §D7 as delivered by
+ *   L99: the draft-only capability is agent-holdable, and the person publishing remains the review gate.
  * - `workflow-token` — the scoped credential A3 introduced, where its scope allows the verb. A token is not an actor: it
  *   is a tenant-issued delegation with its own verbs, and it is *narrower* than a session (one workflow, explicit
  *   scopes), which is why "start" lists it beside `human` rather than instead of it.
@@ -45,7 +45,7 @@ export type WorkflowTransition = "author" | "publish" | "retire" | "start" | "ca
  *   engine is now a **declared start actor** (see `WORKFLOW_TRANSITIONS.start`) with a deliberately narrow grant: it may
  *   *start* (and settle/call, as it always did), it may never author, publish or retire.
  */
-export type WorkflowTransitionActor = "human" | "workflow-token" | "engine";
+export type WorkflowTransitionActor = "human" | "agent" | "workflow-token" | "engine";
 
 export interface WorkflowTransitionRule {
   /** States the transition may begin in. Empty means it creates the first version. */
@@ -59,17 +59,18 @@ export interface WorkflowTransitionRule {
 }
 
 /**
- * The capability a **writer** session must hold, and the one a **reader** session must hold.
+ * The capabilities the session modes must hold.
  *
- * One constant each rather than `PERMISSIONS.…` sprinkled through `http/caller.ts`: the lifecycle table references them,
- * the route guard imports them, and `lifecycle.test.ts` asserts every mutation transition uses the writer key and the
- * read capability is the reader key — so a future transition that needs a *different* permission fails a test instead of
- * quietly riding on `runtime:define`.
+ * `WORKFLOW_DRAFT_CAPABILITY` is the **draft-only** key an agent (and a human drafter) may hold; `WORKFLOW_DEFINE_CAPABILITY`
+ * is the human accountable key for publish/retire/start and the legacy runtime-definition routes. One constant each
+ * rather than `PERMISSIONS.…` sprinkled through `http/caller.ts`: the lifecycle table references them, the route guard
+ * imports them, and `lifecycle.test.ts` asserts which transitions use which key — so a future transition cannot quietly
+ * ride on `runtime:define` (or widen it into the draft key).
  *
- * The names are the kernel's existing `runtime:*` keys on purpose. Renaming them to `workflows:*` is a permission
- * migration (role grants, live sessions, the client's capability map) and belongs with the deletion of
- * `domains/runtime` — RFC-WORKFLOW-005 §D5.
+ * Only the draft key is new (`workflows:draft`, D-019). Publishing, retiring and starting keep `runtime:define`, and the
+ * legacy runtime definition routes keep it too; moving those to `workflows:*` is still the RFC-006 migration.
  */
+export const WORKFLOW_DRAFT_CAPABILITY: PermissionName = PERMISSIONS.WORKFLOWS_DRAFT;
 export const WORKFLOW_DEFINE_CAPABILITY: PermissionName = PERMISSIONS.RUNTIME_DEFINE;
 export const WORKFLOW_READ_CAPABILITY: PermissionName = PERMISSIONS.RUNTIME_READ;
 
@@ -77,11 +78,12 @@ export const WORKFLOW_TRANSITIONS: Record<WorkflowTransition, WorkflowTransition
   author: {
     from: [],
     to: "draft",
-    capability: WORKFLOW_DEFINE_CAPABILITY,
-    // Human, not "drafter": see §D7. A draft runs nothing, so the *product* could allow agents here — the delivered rule
-    // cannot, because no agent identity can hold `runtime:define`. The widening is recorded with its prerequisite.
-    actors: ["human"],
-    summary: "Create a new version as a draft. Runs nothing; a human authors and publishes it.",
+    capability: WORKFLOW_DRAFT_CAPABILITY,
+    // The draft-only arm of §D7 (L99): a human or an agent holding `workflows:draft` may create/save a draft. The
+    // capability is separate from `runtime:define` so granting it to an agent cannot reach publish/retire/start.
+    actors: ["human", "agent"],
+    summary:
+      "Create or save a workflow draft. Runs nothing; a person holding `runtime:define` publishes it.",
   },
   publish: {
     from: ["draft"],
@@ -140,23 +142,31 @@ export type WorkflowActorKind = "human" | "agent" | "workflow-token" | "engine";
 export interface WorkflowActor {
   kind: WorkflowActorKind;
   id: string;
+  /**
+   * The person an **agent** identity is acting for (the verified `onBehalfOf` claim). It is attribution only — the
+   * service still checks `mayPerform` on the agent kind, and publish/retire/start refuse that kind outright — so an
+   * agent-authored draft can name both the agent (`id`) and the person it acted for.
+   */
+  onBehalfOf?: string;
 }
 
 /**
  * Which concrete actor kinds satisfy each declared actor rule.
  *
- * `engine` admits exactly one kind: `engine`. Only `human` admits a person, and `human` means *not an agent identity* —
- * a service account resolves through the kernel's human arm, which is the kernel's existing grain. `workflow-token` is
- * the scoped credential's own kind.
+ * `engine` admits exactly one kind: `engine`. `human` admits a person (and a service account through the kernel's human
+ * arm), and `agent` admits only an agent identity. `author` lists both human and agent; publish/retire/start list
+ * `human` only. `workflow-token` is the scoped credential's own kind.
  *
  * **What the engine kind buys, and what it does not.** It satisfies `start` (RFC-WORKFLOW-006 §7 step 5's cutover seam),
  * and it also satisfies the two rules nobody else could ever satisfy — `call` and `settle`, both of which only the
- * runner performs while advancing a run. It does **not** satisfy `author`, `publish` or `retire`: those list `human`
- * only, so the engine's grant cannot reach a lifecycle decision. That asymmetry is the whole governance argument: the
- * engine may *begin* work on a version an operator already published, and may never create, publish or retire one.
+ * runner performs while advancing a run. It does **not** satisfy `author`, `publish` or `retire`: publish and retire
+ * list `human` only, and author lists `human`/`agent`, so the engine's grant cannot reach a lifecycle decision. That
+ * asymmetry is the whole governance argument: the engine may *begin* work on a version an operator already published,
+ * and may never create, publish or retire one.
  */
 const ACTOR_KINDS_BY_RULE: Record<WorkflowTransitionActor, readonly WorkflowActorKind[]> = {
   human: ["human"],
+  agent: ["agent"],
   "workflow-token": ["workflow-token"],
   engine: ["engine"],
 };

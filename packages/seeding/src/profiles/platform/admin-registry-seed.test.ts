@@ -220,8 +220,17 @@ describe("admin registry seed", () => {
     expect(
       accessRoutes.filter((route) => route.data.nav !== false).map((route) => route.data.path),
     ).toEqual(["/admin/settings/access"]);
+    // Workflow list/editor use the server's definition-reader rule: workflows:draft or runtime:read. The seed must
+    // not reintroduce the P1 role widening (no tenant:manage/runtime:define-only gate) and the detail alias matches.
+    const workflowRoute = routes.find((route) => route.data.path === "/admin/workflows");
+    const workflowAny = [...(workflowRoute?.data.requiredAnyPermissions ?? [])].sort();
+    expect(workflowRoute?.data.requiredPermissions).toEqual([]);
+    expect(workflowAny).toEqual([PERMISSIONS.RUNTIME_READ, PERMISSIONS.WORKFLOWS_DRAFT].sort());
+    expect(workflowRoute?.data.nav).not.toBe(false);
     const detail = routes.find((route) => route.data.path === "/admin/workflows/:workflowId");
     expect(detail?.data.nav).toBe(false);
+    expect([...(detail?.data.requiredAnyPermissions ?? [])].sort()).toEqual(workflowAny);
+    expect([...(detail?.data.requiredPermissions ?? [])]).toEqual([]);
     expect(detail?.data.section).toBe("Navigation");
     const orders = routes.find((route) => route.data.path === "/admin/orders");
     expect(orders?.data.requiredExtension).toBe("commerce");
