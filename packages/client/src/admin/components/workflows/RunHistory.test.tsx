@@ -88,9 +88,11 @@ async function flush() {
   });
 }
 
-async function render() {
+async function render(canManageRuns = true) {
   await act(async () => {
-    root.render(<RunHistory workflows={[]} labels={LABELS as never} />);
+    root.render(
+      <RunHistory workflows={[]} labels={LABELS as never} canManageRuns={canManageRuns} />,
+    );
   });
   await flush();
 }
@@ -218,6 +220,37 @@ describe("RunHistory cursor paging", () => {
       action: "loadWorkflowRun",
       params: { id: "child-1" },
     });
+  });
+
+  it("shows Resume/Cancel only when the session can manage runs", async () => {
+    vi.mocked(wire.loadWorkflowRuns).mockResolvedValue({
+      items: [],
+      nextCursor: null,
+    } as never);
+    reactMock.state["/admin/workflows/runDetail"] = {
+      run: {
+        ...run("waiting-run"),
+        status: "waiting",
+        currentStep: "wait",
+        nextStepAt: null,
+        awaitedEvent: null,
+        facts: {},
+        input: {},
+        parentRunId: null,
+        parentStepId: null,
+      },
+      events: [],
+    };
+    const labels = () =>
+      [...container.querySelectorAll("button")].map((element) => element.textContent);
+
+    await render(true);
+    expect(labels()).toContain(LABELS.resumeNowLabel);
+    expect(labels()).toContain(LABELS.cancelRunLabel);
+
+    await render(false);
+    expect(labels()).not.toContain(LABELS.resumeNowLabel);
+    expect(labels()).not.toContain(LABELS.cancelRunLabel);
   });
 
   it("shows a recoverable error and keeps the current rows when navigation fails", async () => {

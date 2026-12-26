@@ -145,7 +145,12 @@ export function WorkflowsAdmin({ props: labels }: Readonly<ComponentCtx<Workflow
       {noticeText ? <p className="text-sm text-muted-foreground">{noticeText}</p> : null}
 
       {tab === "runs" && listActions.canViewRuns ? (
-        <RunHistory workflows={workflows ?? []} openRunId={runToOpen} labels={labels} />
+        <RunHistory
+          workflows={workflows ?? []}
+          openRunId={runToOpen}
+          canManageRuns={listActions.canManageRuns}
+          labels={labels}
+        />
       ) : tab === "generated" ? (
         <GeneratedTab
           groups={generated}

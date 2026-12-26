@@ -498,6 +498,7 @@ export function WorkflowEditorAdmin({
                       : [workflow, ...(workflows ?? [])]
                   }
                   openRunId={startedRunId}
+                  canManageRuns={affordances.canManageRuns}
                   labels={labels}
                 />
               ) : null}

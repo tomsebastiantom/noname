@@ -34,12 +34,19 @@ export interface WorkflowEditorAffordances {
   canSaveDraft: boolean;
   /** Publish (`runtime:define`), deliberately independent of the draft key. */
   canPublish: boolean;
+  /**
+   * Retire a published version (`runtime:define`). Generated workflows are published by the state-machine compile, but
+   * their published versions remain retirable by a human with the capability, so this is independent of `writable`.
+   */
+  canRetire: boolean;
   /** AI proposal button/panel: generation needs `runtime:define`, but applying mutates the draft (`workflows:draft`). */
   canShowAi: boolean;
   /** Run history panel (`runtime:read`; the same capability the run-list route and the list page need). */
   canShowRunHistory: boolean;
   /** Start-run controls (`runtime:define`). */
   canShowStartRun: boolean;
+  /** Resume/Cancel controls on a run (`runtime:define`; the writer route's requirement, not the read gate). */
+  canManageRuns: boolean;
   /** Copy-as-workflow (`workflows:draft`); available for generated workflows too. */
   canCopyAsWorkflow: boolean;
 }
@@ -54,10 +61,13 @@ export function workflowEditorAffordances(
     canSaveDraft: writable && gate.canDraft,
     // Publish is a human `runtime:define` act, not a draft edit: it stays available when the session cannot edit.
     canPublish: writable && gate.canPublish,
+    // Retirement is allowed for generated workflows too (server retire has no provenance restriction).
+    canRetire: gate.canPublish,
     // Applying an AI proposal changes the local drafting state, so showing the panel requires both capabilities.
     canShowAi: writable && gate.canPublish && gate.canDraft,
     canShowRunHistory: writable && gate.canReadRuns,
     canShowStartRun: writable && gate.canPublish,
+    canManageRuns: gate.canPublish,
     canCopyAsWorkflow: gate.canDraft,
   };
 }
@@ -78,7 +88,7 @@ export function workflowHistoryAffordances(
   return {
     canRestore: affordances.canEditDraft,
     canCopy: affordances.canCopyAsWorkflow,
-    canRetire: affordances.canPublish,
+    canRetire: affordances.canRetire,
   };
 }
 
@@ -89,6 +99,8 @@ export interface WorkflowListAffordances {
   canCopy: boolean;
   /** The run-history tab (`runtime:read`). */
   canViewRuns: boolean;
+  /** Resume/Cancel within the run view (`runtime:define`). */
+  canManageRuns: boolean;
 }
 
 export function workflowListAffordances(gate: WorkflowAuthoringGate): WorkflowListAffordances {
@@ -96,5 +108,6 @@ export function workflowListAffordances(gate: WorkflowAuthoringGate): WorkflowLi
     canCreate: gate.canDraft,
     canCopy: gate.canDraft,
     canViewRuns: gate.canReadRuns,
+    canManageRuns: gate.canPublish,
   };
 }

@@ -45,6 +45,8 @@ export interface RunHistoryProps {
   workflows: WorkflowDto[];
   /** A run to open (e.g. one the workflow editor just started). */
   openRunId?: string | null;
+  /** Resume/Cancel a run (`runtime:define`); reading a run needs only `runtime:read`. */
+  canManageRuns: boolean;
   labels: RunHistoryLabels;
 }
 
@@ -73,7 +75,12 @@ interface RunFilters {
   status?: string;
 }
 
-export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistoryProps>) {
+export function RunHistory({
+  workflows,
+  openRunId,
+  canManageRuns,
+  labels,
+}: Readonly<RunHistoryProps>) {
   const { execute } = useActions();
   const { set: setAdminState } = useStateStore();
   const setAdminStateRef = useRef(setAdminState);
@@ -441,7 +448,7 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
           ) : null}
 
           <div className="flex gap-2">
-            {detail.run.status === "waiting" ? (
+            {canManageRuns && detail.run.status === "waiting" ? (
               <button
                 type="button"
                 className="rounded border border-border px-2 py-1 text-xs"
@@ -450,7 +457,7 @@ export function RunHistory({ workflows, openRunId, labels }: Readonly<RunHistory
                 {labels.resumeNowLabel}
               </button>
             ) : null}
-            {["pending", "running", "waiting"].includes(detail.run.status) ? (
+            {canManageRuns && ["pending", "running", "waiting"].includes(detail.run.status) ? (
               <button
                 type="button"
                 className="rounded border border-border px-2 py-1 text-xs"

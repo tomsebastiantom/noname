@@ -380,8 +380,9 @@ human-only, with the widening recorded as discoveries **D-019**. L99 closed that
   `runtime:define`); editing/Save/copy/Restore need `workflows:draft`, while Publish/Retire/start need `runtime:define`
   independently. AI needs **both** — generation is `runtime:define`, applying the proposal is a draft edit
   (`workflows:draft`). Run history is the list capability (`runtime:read`). A `runtime:define` session can publish the
-  stored draft but cannot edit it; a read-only session sees neither Publish nor copy/AI. The server remains the
-  authority; the UI just does not offer an action it would refuse.
+  stored draft and manage runs (Retire/Resume/Cancel) but cannot edit it; Retire stays available on generated
+  workflows for a define-capable human. A read-only session sees neither Publish nor copy/AI and no Resume/Cancel.
+  The server remains the authority; the UI just does not offer an action it would refuse.
 
 The full decision record (alternatives, precedent, rollback, shape changes) is
 [L99-WORKFLOW-DRAFT-CAPABILITY](../2026-12-25/L99-WORKFLOW-DRAFT-CAPABILITY.md).

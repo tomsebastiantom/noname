@@ -47,8 +47,9 @@ choice is **which capability authoring needs**, not whether authoring and publis
    Editing/Save/copy/Restore need `workflows:draft`; Publish/Retire/start need `runtime:define` independently, so a
    `runtime:define` session can publish/retire the stored version but cannot edit it. AI needs both (generation is
    `runtime:define`, applying a proposal is a draft edit). Run history is the `runtime:read` capability. A read-only
-   session sees neither Publish nor copy/AI. The server remains the authority; the UI does not offer actions it would
-   refuse.
+   session sees neither Publish nor copy/AI; Resume/Cancel in the run view need `runtime:define`. Generated workflows
+   stay retirable by a human with `runtime:define` even though hand editing/publish is compile-owned. The server
+   remains the authority; the UI does not offer actions it would refuse.
 7. **The seeder marker stays out of draft authoring.** `POST /api/workflows` with a `seedKey` requires a human holding
    `runtime:define`; a drafter/agent supplying one is refused with 403 before the service runs.
 
@@ -90,7 +91,8 @@ authoring key also opened publish/retire/start.
   (`workflowEditorAffordances`/`workflowListAffordances`/`workflowHistoryAffordances`); the list hides New/copy when
   the session cannot draft, the editor hides Publish/copy/AI/edit according to `workflows:draft` and `runtime:define`,
   and `HistoryTab` gates Restore/Copy on draft, Retire on define, while View stays read-only. A publish-only session
-  keeps Publish (direct publish route, no save) but sees no AI/edit/copy. Run history follows `runtime:read`.
+  keeps Publish (direct publish route, no save) but sees no AI/edit/copy. Run history follows `runtime:read`, and
+  Resume/Cancel follow `runtime:define`; generated workflows remain retirable by a define-capable human.
 - No database migration, no wire-format change, no ZITADEL role/config change. Existing human admins receive
   `workflows:draft` through `TENANT_PERMISSIONS` (`admin`); editor/publisher do not. No re-login is required because
   permissions are expanded from role claims server-side.

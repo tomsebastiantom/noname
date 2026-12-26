@@ -51,9 +51,11 @@ describe("workflowEditorAffordances", () => {
       canEditDraft: true,
       canSaveDraft: true,
       canPublish: false,
+      canRetire: false,
       canShowAi: false,
       canShowRunHistory: true,
       canShowStartRun: false,
+      canManageRuns: false,
       canCopyAsWorkflow: true,
     });
   });
@@ -66,9 +68,11 @@ describe("workflowEditorAffordances", () => {
       canEditDraft: false,
       canSaveDraft: false,
       canPublish: true,
+      canRetire: true,
       canShowAi: false,
       canShowRunHistory: true,
       canShowStartRun: true,
+      canManageRuns: true,
       canCopyAsWorkflow: false,
     });
   });
@@ -79,9 +83,11 @@ describe("workflowEditorAffordances", () => {
       canEditDraft: false,
       canSaveDraft: false,
       canPublish: false,
+      canRetire: false,
       canShowAi: false,
       canShowRunHistory: true,
       canShowStartRun: false,
+      canManageRuns: false,
       canCopyAsWorkflow: false,
     });
   });
@@ -95,9 +101,11 @@ describe("workflowEditorAffordances", () => {
       canEditDraft: false,
       canSaveDraft: false,
       canPublish: false,
+      canRetire: true,
       canShowAi: false,
       canShowRunHistory: false,
       canShowStartRun: false,
+      canManageRuns: true,
       canCopyAsWorkflow: true,
     });
   });
@@ -111,9 +119,11 @@ describe("workflowEditorAffordances", () => {
       canEditDraft: true,
       canSaveDraft: true,
       canPublish: true,
+      canRetire: true,
       canShowAi: true,
       canShowRunHistory: true,
       canShowStartRun: true,
+      canManageRuns: true,
       canCopyAsWorkflow: true,
     });
     // A publish-only session must not see AI: Apply mutates the local draft, which it cannot save or publish safely.
@@ -148,22 +158,43 @@ describe("workflowHistoryAffordances", () => {
       canRetire: true,
     });
   });
+
+  it("still offers Retire on a generated workflow to a runtime:define admin", () => {
+    // A generated workflow is read-only for hand edits and published by the compile, but its published versions are
+    // retired through the ordinary retire route. The history gate must not inherit `writable = !generatedReadOnly`.
+    const generated = workflowEditorAffordances(
+      gateFor("workflows:draft", "runtime:define", "runtime:read"),
+      true,
+    );
+    expect(workflowHistoryAffordances(generated)).toEqual({
+      canRestore: false,
+      canCopy: true,
+      canRetire: true,
+    });
+  });
 });
 
 describe("workflowListAffordances", () => {
   it("gates New and copy on workflows:draft and run history on runtime:read", () => {
     expect(
       workflowListAffordances(workflowAuthoringGate(["workflows:draft", "runtime:read"])),
-    ).toEqual({ canCreate: true, canCopy: true, canViewRuns: true });
+    ).toEqual({
+      canCreate: true,
+      canCopy: true,
+      canViewRuns: true,
+      canManageRuns: false,
+    });
     expect(workflowListAffordances(workflowAuthoringGate(["runtime:read"]))).toEqual({
       canCreate: false,
       canCopy: false,
       canViewRuns: true,
+      canManageRuns: false,
     });
     expect(workflowListAffordances(workflowAuthoringGate(["runtime:define"]))).toEqual({
       canCreate: false,
       canCopy: false,
       canViewRuns: false,
+      canManageRuns: true,
     });
   });
 });
