@@ -14,10 +14,20 @@ const BASE: AdminNavProps = {
   productName: "Noname",
   navigationLabel: "Admin navigation",
   sections: [
-    { label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] },
+    {
+      label: "Navigation",
+      items: [{ id: "home", label: "Overview", href: "/admin", icon: "home" }],
+    },
     {
       label: "Settings",
-      items: [{ id: "users", label: "Team members", href: "/admin/settings/users" }],
+      items: [
+        {
+          id: "users",
+          label: "Team members",
+          href: "/admin/settings/users",
+          icon: "access",
+        },
+      ],
     },
   ],
   accountSectionLabel: "Account",
@@ -25,6 +35,9 @@ const BASE: AdminNavProps = {
   storefrontHref: "/",
   signOutLabel: "Sign out",
   signInLabel: "Sign in",
+  collapseNavigationLabel: "Collapse navigation",
+  expandNavigationLabel: "Expand navigation",
+  workQueueCountAriaLabel: "{label}, {count} waiting",
 };
 
 let container: HTMLDivElement;
@@ -39,6 +52,7 @@ function render(overrides: Partial<AdminNavProps> = {}): void {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.setItem("noname:access_token", "lane-platform-admin-token");
+  localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -78,5 +92,55 @@ describe("AdminNav manifest sections", () => {
     act(() => toggle?.click());
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
     expect(container.querySelector('a[href="/admin/settings/users"]')).toBeNull();
+  });
+
+  it("renders routed icons, displays positive work-queue badges and uses accessible labels", () => {
+    render({ badges: { "/admin/settings/users": 3 } });
+    const link = container.querySelector<HTMLAnchorElement>('a[href="/admin/settings/users"]');
+    expect(link?.querySelector("svg")).not.toBeNull();
+    expect(link?.getAttribute("aria-label")).toBe("Team members, 3 waiting");
+    expect(link?.textContent).toContain("3");
+  });
+
+  it("supports the collapsed rail: icons only, labelled links, no section headings, and the toggle", () => {
+    const onToggleCollapse = vi.fn();
+    render({
+      collapsed: true,
+      onToggleCollapse,
+      badges: { "/admin/settings/users": 3 },
+    });
+    const link = container.querySelector<HTMLAnchorElement>('a[href="/admin/settings/users"]');
+    expect(link?.querySelector("svg")).not.toBeNull();
+    expect(link?.getAttribute("title")).toBe("Team members");
+    expect(link?.getAttribute("aria-label")).toBe("Team members, 3 waiting");
+    expect(link?.textContent).not.toContain("Team members");
+    expect(
+      [...container.querySelectorAll("button")].some(
+        (button) => button.textContent?.trim() === "Settings",
+      ),
+    ).toBe(false);
+    const toggle = [...container.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Expand navigation",
+    );
+    act(() => toggle?.click());
+    expect(onToggleCollapse).toHaveBeenCalledTimes(1);
+  });
+
+  it("persists a collapsed section across a remount", () => {
+    render();
+    const toggle = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Settings",
+    );
+    act(() => toggle?.click());
+    expect(container.querySelector('a[href="/admin/settings/users"]')).toBeNull();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    render();
+    expect(container.querySelector('a[href="/admin/settings/users"]')).toBeNull();
+    const reopened = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Settings",
+    );
+    expect(reopened?.getAttribute("aria-expanded")).toBe("false");
   });
 });

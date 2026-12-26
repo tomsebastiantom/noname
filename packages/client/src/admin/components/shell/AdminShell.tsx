@@ -1,10 +1,16 @@
+import { useActions } from "@json-render/react";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
-import { Button } from "../../../components/ui/button";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAdminSession } from "../../../auth/admin-access";
+import { isLoggedIn, sessionStoredDisplayName, sessionStoredEmail } from "../../../auth/session";
 import type { ComponentCtx } from "../../../core/components/types";
+import { useAdminShellNotifications } from "../../../core/hooks/useAdminShellNotifications";
+import { useAdminWorkQueueCounts } from "../../../core/hooks/useAdminWorkQueueCounts";
 import type { AdminNavSection } from "../../../platform/admin-manifest";
 import { AdminNav } from "./AdminNav";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { AdminTopBar } from "./AdminTopBar";
+import { readSidebarCollapsed, writeSidebarCollapsed } from "./admin-shell-storage";
 
 type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell"> & {
   /** Derived at render, not carried by the spec. */
@@ -15,6 +21,7 @@ type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell
 };
 
 export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
+  const { execute } = useActions();
   const {
     activeNav,
     sections,
@@ -28,13 +35,33 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
     signOut,
     signIn,
     navigationLabel,
-    openNavigationLabel,
     closeNavigationLabel,
     skipToContentLabel,
   } = props;
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed());
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLDivElement>(null);
+  const sectionList = sections ?? [];
+  const sessionRead = useAdminSession();
+  const notifications = useAdminShellNotifications();
+  const queueCounts = useAdminWorkQueueCounts(sectionList, activeNav);
+  const signedIn = isLoggedIn();
+  const profile = {
+    displayName: sessionRead.session?.displayName ?? (signedIn ? sessionStoredDisplayName() : null),
+    email: sessionRead.session?.email ?? (signedIn ? sessionStoredEmail() : null),
+    role: sessionRead.session?.teamRole ?? null,
+  };
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((collapsed) => {
+      const next = !collapsed;
+      writeSidebarCollapsed(next);
+      return next;
+    });
+  }, []);
+  const handleSignOut = useCallback(() => {
+    void execute({ action: "logout" });
+  }, [execute]);
 
   useEffect(() => {
     if (!navigationOpen) return;
@@ -80,18 +107,25 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
       >
         {skipToContentLabel}
       </a>
-      <div className="hidden shrink-0 lg:flex">
+      <div className={`hidden shrink-0 lg:flex ${sidebarCollapsed ? "w-16" : "w-56"}`}>
         <AdminNav
           activeNav={activeNav}
           sidebarTitle={sidebarTitle}
           productName={productName}
           navigationLabel={navigationLabel}
-          sections={sections ?? []}
+          sections={sectionList}
           accountSectionLabel={accountSectionLabel}
           storefrontLabel={storefront}
           storefrontHref={storefrontHref}
           signOutLabel={signOut}
           signInLabel={signIn}
+          collapseNavigationLabel={props.collapseNavigationLabel}
+          expandNavigationLabel={props.expandNavigationLabel}
+          workQueueCountAriaLabel={props.workQueueCountAriaLabel}
+          badges={queueCounts.badges}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={toggleSidebar}
+          className="w-full"
         />
       </div>
       {navigationOpen ? (
@@ -114,12 +148,17 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
               sidebarTitle={sidebarTitle}
               productName={productName}
               navigationLabel={navigationLabel}
-              sections={sections ?? []}
+              sections={sectionList}
               accountSectionLabel={accountSectionLabel}
               storefrontLabel={storefront}
               storefrontHref={storefrontHref}
               signOutLabel={signOut}
               signInLabel={signIn}
+              collapseNavigationLabel={props.collapseNavigationLabel}
+              expandNavigationLabel={props.expandNavigationLabel}
+              workQueueCountAriaLabel={props.workQueueCountAriaLabel}
+              badges={queueCounts.badges}
+              collapsed={false}
               className="w-full"
               onNavigate={() => setNavigationOpen(false)}
             />
@@ -131,30 +170,18 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
         tabIndex={-1}
         className="flex min-h-0 min-w-0 flex-1 flex-col focus:outline-none"
       >
-        <div className="flex items-center gap-3 border-b px-4 py-3 lg:hidden">
-          <Button
-            ref={menuButtonRef}
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-haspopup="dialog"
-            aria-expanded={navigationOpen}
-            aria-label={openNavigationLabel}
-            onClick={() => setNavigationOpen(true)}
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 20 20"
-              className="h-4 w-4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            >
-              <path d="M3 5h14M3 10h14M3 15h14" strokeLinecap="round" />
-            </svg>
-          </Button>
-          <span className="truncate text-sm font-semibold">{productName}</span>
-        </div>
+        <AdminTopBar
+          labels={props}
+          productName={productName}
+          sections={sectionList}
+          onOpenNavigation={() => setNavigationOpen(true)}
+          navigationOpen={navigationOpen}
+          menuButtonRef={menuButtonRef}
+          notifications={notifications}
+          profile={profile}
+          signedIn={signedIn}
+          onSignOut={handleSignOut}
+        />
         <AdminPageHeader title={title} description={description} />
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           {children as ReactNode}

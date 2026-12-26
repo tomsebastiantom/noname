@@ -10,6 +10,7 @@ export function useCommsInboxStream(onInboxEvent: () => void, enabled = true): v
 
   useEffect(() => {
     if (!enabled) return;
+    if (typeof EventSource === "undefined") return;
 
     hydrateTokenFromCookie();
     const token = getAccessToken();
