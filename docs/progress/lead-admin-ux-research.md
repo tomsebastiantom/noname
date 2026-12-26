@@ -1,7 +1,8 @@
 # lead-admin-ux-research — admin UX research, issue register and AI-native top-bar proposal
 
-**State:** complete — docs-only research set written; no product code changed
-**Branch / SHA:** main @ `402fe9be` at commit time; source-read baseline was `91a362dde598cb97f6096f428301fba6714b4655`
+**State:** complete — docs-only research set committed; no product code changed
+**Branch / SHA:** main @ `cbc9b455` (research docs) plus the review-fix commit that accompanies
+this ledger update; source-read baseline was `91a362dde598cb97f6096f428301fba6714b4655`
 **Wave:** docs-only UX research (no product code)
 **Owns:** `docs/2026-12-25/ADMIN-UX-*.md`, this ledger
 **Updated:** 2026-12-25T23:20:00-05:00
@@ -22,6 +23,18 @@
   detailed; P2/P3 indexed by surface), three area documents and the AI-native patterns document.
 - Added the seven entries to `docs/README-2026-12.md`; no application, seed, contract, permission or
   test file was touched.
+- Committed the set as `cbc9b455` (`docs(ux): research admin surfaces, top-bar inbox and AI-native
+  patterns`); only docs and the progress ledger are in the commit.
+- Independent source-read review (`admin-ux-review`) ran after the first commit. Fixed: Workflows
+  now lists the actual three tabs; the AI console is five tabs (Providers, API keys, Models,
+  Policy, Usage) in both the index and settings doc; content author/editor attribution was removed
+  from the P3 proposal and entry history is marked as reopening content D6 (R3); the inbox/prefs
+  moves are marked as reopenings R1/R2; the shell-spec `account` evidence now cites
+  `layout-defaults/src/specs.ts` rather than the manifest; the dashboard attention list no longer
+  claims form submissions; the replay search/date URL gap is recorded; platform My account is
+  grouped under Account; non-boolean flags are described as lacking a write control, not hidden.
+  The reviewer's "138 IDs" count was checked against the documents: 137 unique IDs (17 P1 + 120
+  P2/P3); no ID was added or removed.
 
 ## In flight
 
@@ -41,10 +54,12 @@
 
 | Gate | Command | Exit | Counts |
 |---|---|---|---|
-| Internal markdown links | `node .dsh/scratch/check-admin-ux-links.mjs` (scratch helper, not committed) | 0 | 7 files checked, 0 broken |
-| External source URLs | `node .dsh/scratch/check-admin-ux-urls.mjs` | 0 | 57 unique URLs, 0 failures |
+| Internal markdown links | `node .dsh/scratch/check-admin-ux-links.mjs` (scratch helper, not committed) | 0 | 7 files checked, 0 broken (after review fixes) |
+| External source URLs | `node .dsh/scratch/check-admin-ux-urls.mjs` | 0 | 57 unique URLs, 0 failures (after review fixes) |
+| Markdown table columns | `node .dsh/scratch/check-admin-ux-tables.mjs` | 0 | 7 files, 0 errors |
 | README additions resolve | `node .dsh/scratch/check-admin-ux-readme.mjs` | 0 | 7 new links, 0 errors |
 | Whitespace/conflict check | `git diff --check -- docs/2026-12-25/ADMIN-UX-*.md docs/progress/lead-admin-ux-research.md docs/README-2026-12.md` | 0 | no output |
+| ID coverage | scratch regex comparison over the 7 docs + register | 0 | all 137, register 137, 0 missing/extra |
 | Repo docs site | not run — this set is outside `apps/docs/docs` | n/a | n/a |
 | Code tests / `pnpm verify` / build / live walk | not run — docs only, no code/contracts/seed changed | n/a | n/a |
 
@@ -67,6 +82,8 @@
   `ADMIN-UX-AI-NATIVE-PATTERNS.md`, and the three `ADMIN-UX-AREA-*.md` files.
 - 137 unique IDs are shared across the documents; the issue register covers every ID (verified
   by a scratch comparison: 137 in, 137 in the register, 0 missing, 0 extra).
+- Independent review corrected factual overclaims and marked the three accepted-decision
+  reopenings; the full corrections list is in the Done section above.
 
 ## Blockers
 

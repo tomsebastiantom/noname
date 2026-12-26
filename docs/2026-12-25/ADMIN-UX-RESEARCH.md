@@ -9,7 +9,7 @@ admin panel components; plus primary-source product documentation fetched on the
 browser capture was taken — the local surface returned 401 and no credential was requested. Claims
 about current behaviour are therefore **code-read evidence**, not screenshots.
 
-This set extends, and does not reopen, the accepted decisions in:
+This set extends the accepted decisions in:
 
 - [admin overview research](../2026-12-14/RESEARCH-ADMIN-OVERVIEW-OSS-PRECEDENT.md) and
   [its implementation decision](../2026-12-14/DECISION-ADMIN-OVERVIEW-EXTENSION-PANELS.md)
@@ -21,16 +21,40 @@ This set extends, and does not reopen, the accepted decisions in:
   [my-account lane plan](../2026-12-24/MY-ACCOUNT-LANE-PLAN.md)
 - [session replay experience](../2026-12-15/DECISION-SESSION-REPLAY-EXPERIENCE.md)
 
+### Reopenings (owner decision required)
+
+Three recommendations deliberately change a previously accepted IA/scope decision. They are called
+out here so a reader does not mistake them for settled direction; this set changes no decision.
+
+- **R1 — personal inbox placement.** The accepted 2026-12-14 overview added the Dashboard "Your
+  notifications" section, and the accepted 2026-12-25 AI-settings decision keeps the Integrations
+  "In-app inbox" tab. This set proposes removing both after a shell inbox exists, because they are
+  the same personal feed in two wrong contexts. If that is rejected, the interim state must keep
+  them pointing to one inbox and must not create divergent copies.
+- **R2 — personal notification preferences.** The My-account RFC explicitly keeps notification
+  preferences out of My account and with their current notifications owner. This set proposes an
+  in-admin personal preferences destination once the top bar ships, because the profile and inbox
+  should not send staff to storefront chrome for a personal setting. If rejected, the profile/inbox
+  settings links should open the existing `/account/communication-preferences` page instead of
+  adding a second form.
+- **R3 — content entry history/attribution.** The accepted content review's D6 excludes new
+  author/editor attribution. UX-CONTENT-02 proposes a History/restore side panel; that needs a new
+  owner decision and is not part of the accepted content scope. UX-CONTENT-05 stays within the
+  accepted scope (locale coverage only).
+
 ## 1. Read this first — ten findings
 
 1. **The biggest shell gap is the missing global utility bar.** The desktop `AdminShell` has no top
    row at all; only the mobile breakpoint gets a bar, and it contains just a hamburger and the product
    name. There is no notifications bell, no profile menu, no global search / command palette and no
-   single "Ask AI" entry. Personal settings and sign-out live at the bottom of the sidebar. The shell
-   is also where the admin manifest's `account` data is received but not rendered.
-   Evidence: `packages/client/src/admin/components/shell/AdminShell.tsx:129-162` (mobile only) and
-   `:17-34` (unused account props). **Recommendation: build the top bar as shell chrome, not per-panel
-   spec** — see [ADMIN-UX-TOP-BAR-INBOX-PROFILE.md](ADMIN-UX-TOP-BAR-INBOX-PROFILE.md).
+   single "Ask AI" entry. Personal settings and sign-out live at the bottom of the sidebar. The
+   seeded shell spec also carries `account`/`accountItems` props that `AdminShell` ignores; the
+   manifest itself carries labels, not an `account` object.
+   Evidence: `packages/client/src/admin/components/shell/AdminShell.tsx:129-162` (mobile only),
+   `packages/layout-defaults/src/specs.ts:169-170` (unused shell-spec account props), and
+   `packages/contracts/src/platform-admin.ts:457-478` (manifest shape). **Recommendation: build the
+   top bar as shell chrome, not per-panel spec** — see
+   [ADMIN-UX-TOP-BAR-INBOX-PROFILE.md](ADMIN-UX-TOP-BAR-INBOX-PROFILE.md).
 2. **Notifications are in three places and none is the primary one.** The dashboard has a "Your
    notifications" section that links to the storefront account page; Integrations has an "In-app
    inbox" tab describing the same feed; the storefront `/account/notifications` is the only full
@@ -50,11 +74,13 @@ This set extends, and does not reopen, the accepted decisions in:
    user-facing gap and likely the single largest UX mismatch in the console.
 4. **Notifications are not actionable yet.** The inbox item has `title`, `body`, `trigger`,
    `metadata`, `readAt`, `createdAt`; it has no explicit destination, category or priority. At the
-   same time, the main operational alerts (failed deliveries, failed runs, review requests, form
-   submissions) live on the dashboard's "Needs attention" list. The inbox and the task queue should
-   share a vocabulary and a link target, or the bell will be a read-only feed.
-   Evidence: `packages/contracts/src/notifications.ts:47-63`; `AdminHome` attention section. See the
-   top-bar proposal for the minimal contract addition and the v1 no-contract fallback.
+   same time, the main operational alerts (failed deliveries, failed runs, review requests, forms
+   awaiting payment, team MFA gaps) live on the dashboard's "Needs attention" list. The inbox and
+   the task queue should share a vocabulary and a link target, or the bell will be a read-only feed.
+   Evidence: `packages/contracts/src/notifications.ts:47-63`;
+   `packages/server/src/composition/admin-overview.ts:327-371`; the client agent extras in
+   `packages/client/src/core/actions/overview.ts`. See the top-bar proposal for the minimal contract
+   addition and the v1 no-contract fallback.
 5. **Several surfaces keep state in component state, so browser Back, refresh and sharing lose the
    user's place.** Forms has a `view` union across list/edit/logic/submissions/share/AI with no URL
    state; Workflows has `My workflows | Generated | Run history` tabs with no URL state; Orders opens
@@ -70,11 +96,12 @@ This set extends, and does not reopen, the accepted decisions in:
    `agents.review` / `agents.create` / `agents.run` (`nav: false`), `agentReviewQueueLabels`.
    **Recommendation: an "Needs review" entry in the top-bar inbox and a two-pane review queue.**
 7. **Feature flags expose a toggle but not the flag.** The API/DTO supports type, default value,
-   targeting rules, evaluation history and archiving; the component renders one boolean toggle, uses
-   the first targeting rule as "the value", hides non-boolean flags, has no search/filter, no detail,
-   no audit and no rollback. Evidence: `packages/contracts/src/flags.ts:18-39, 200-220`;
-   `FeatureFlagsAdmin.tsx:20-23, 124-160`. **Recommendation: list + detail + targeting + evaluation
-   + audit.** This is P1 for any tenant actually using targeting.
+   targeting rules, evaluation history and archiving; the component renders every flag but gives
+   only boolean rows a write control, uses the first targeting rule as "the value", has no
+   search/filter, no detail, no audit and no rollback. Evidence:
+   `packages/contracts/src/flags.ts:18-39, 200-220`; `FeatureFlagsAdmin.tsx:20-23, 124-160`.
+   **Recommendation: list + detail + targeting + evaluation + audit.** This is P1 for any tenant
+   actually using targeting.
 8. **AI-native is currently "AI in isolated corners", not a system.** Forms has Describe it / AI
    authoring, Workflows has an AI panel, Agents has Create with AI, and AI & LLM has providers and
    models. There is no quiet global entry, no common preview/approve/undo pattern, no "explain this"
@@ -111,7 +138,8 @@ This set extends, and does not reopen, the accepted decisions in:
 - **Access** is one area with People / Teams / Folder access tabs, URL-addressable tabs and a
   person drawer. The prior analysis's "list-first, principals vs permissions" shape is right.
 - **Session replay** has a playable-only list, `?session=` deep links, timeline, retention and a
-  diagnostics drawer. Keep "human evidence first, storage internals last".
+  diagnostics drawer. Keep "human evidence first, storage internals last". One accepted detail is
+  still missing: search/date filters are not part of the URL (see UX-REPLAY-01).
 - **Agent policy** already has effective tools, per-agent caps, inherited/overridden state and kill
   switches. The gap is language and placement, not missing controls.
 
@@ -138,21 +166,21 @@ priority for that item; it is a recommendation, not an incident severity.
 | Access | `/admin/settings/access` | People / Teams / Folder access tabs | Keep; add effective-access explanation and reviewed danger actions | P2 |
 | Audiences | `/admin/settings/audiences` | Rule builder, audience versions, bindings, performance | Rule-in-words, matching preview, history, "where used"; plain language | P2 |
 | **AI** | | | | |
-| AI & LLM | `/admin/settings/ai` | AI tabs, providers/models/policy/usage (accepted direction) | Finish the accepted IA; make default route and credential source unambiguous | P2 |
+| AI & LLM | `/admin/settings/ai` | Five tabs: Providers, API keys, Models, Policy, Usage (accepted direction) | Finish the accepted IA; make default route and credential source unambiguous | P2 |
 | Agents | `/admin/settings/agents` (+ review/policy/create/run) | Registry, review queue, create-with-AI, policy, run workspace | **Actionable review queue** + top-bar entry; plain-language policy; kill switch prominence | P1 |
 | **Observability** | | | | |
 | Analytics | `/admin/settings/analytics` | Raw event pages and counts, refresh/paging | Move from event log to questions: date range, top pages/events, insight views | P2 |
 | Feature flags | `/admin/settings/flags` | Boolean list; first rule used as value | **List + detail: targeting, variants, evaluation, history, stale state** | P1 |
-| Session replay | `/admin/settings/replay` | Playable-only list, date/search, player, timeline, retention, diagnostics | Add outcome filters (errors/friction/page), privacy masking visibility, cross-link to traces | P2 |
+| Session replay | `/admin/settings/replay` | Playable-only list, date/search (local state), player, timeline, retention, diagnostics | Put search/date in the URL; add outcome filters, privacy masking visibility, cross-link to traces | P2 |
 | Traces | `/admin/settings/traces` | Trace list + inline waterfall + "Open in Jaeger" | Query builder, URL state, span timeline (not just indent), error-first sort | P2 |
 | **Account** | | | | |
 | My account | `/admin/settings/account` | Identity, role, abilities, display language, MFA/password, avatar, notification link | Profile menu; direct notification prefs; session/security clarity | P2 |
+| My account (platform) | `/admin/platform/account` | Platform identity, display language | Keep one personal account pattern across surfaces | P3 |
 | **Platform** | | | | |
 | Admin platform console | `/admin` (platform) | Tenant list + schedules + release/purge/backfill controls | Overview first; tenant rows; schedules in plain language; move rare release tooling behind Details | P2 |
 | Admin panels & routes | `/admin/platform/admin-routes` | Tables, CRUD, JSON spec, publish/version history | Simple metadata form vs Advanced spec; "who sees this" impact; preview/rollback | P2 |
 | Platform LLM | `/admin/platform/llm` | Platform-wide provider/model console | Reuse the accepted AI console; no second mental model | P2 |
 | Admin fallback language | `/admin/platform/language-fallback` | Platform fallback language card | Group as a platform setting; explain resolution with a concrete example | P3 |
-| My account (platform) | `/admin/platform/account` | Platform identity, display language | Keep one personal account pattern across surfaces | P3 |
 
 **Other features without their own seeded menu row:** the agent create/review/policy/run sub-routes,
 platform onboarding, the schedules section inside the platform console, the visual editor, the public

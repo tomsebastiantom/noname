@@ -57,7 +57,7 @@ only visible toggle.
 
 | ID | Finding | Recommendation | Priority |
 |---|---|---|---|
-| UX-FLAG-01 | **The toggle can overwrite targeting and hides non-boolean flags.** | Do not offer the quick toggle when a flag has non-trivial targeting, variants or a non-boolean type. The detail editor should edit the default and each rule explicitly; a quick toggle must only change the default on an `always` flag with no other rules, and should say so. | P1 |
+| UX-FLAG-01 | **The toggle can overwrite targeting, and non-boolean flags have no write control.** The component renders every flag but only gives boolean rows a toggle. | Do not offer the quick toggle when a flag has non-trivial targeting, variants or a non-boolean type. The detail editor should edit the default and each rule explicitly; a quick toggle must only change the default on an `always` flag with no other rules, and should say so. | P1 |
 | UX-FLAG-02 | **No list controls or status context.** No search/filter, no "stale"/owner/age, no row detail; raw keys dominate. | Searchable table by key/description/status; columns for type, state (On/Off/Partial), targeting summary, owner/tag, last changed, stale. Click opens a detail. | P2 |
 | UX-FLAG-03 | **No detail, audit or rollback.** The API has evaluation history and archive; the UI has neither. | Detail page/tab: description, default value, targeting rules (priority-ordered), variants, an evaluation tester ("what would subject X get?"), evaluation history/audit, the current value, and archive with confirmation. | P1 |
 | UX-FLAG-04 | **A flag change has no impact preview or confirmation for high-risk flags.** | For layout-bound flags or flags whose targeting/variants make the change broad, show a short "this will affect…" summary before apply; do not slow down safe boolean toggles with a needless modal. The effect of a rollout should be part of the rule, not a surprise. | P2 |
@@ -85,16 +85,18 @@ flip a flag without a human applying the rule.
 
 ### Keep
 
-The accepted experience is implemented: playable-only sessions, `?session=` deep links, a list with
-search/date range, player + interaction timeline, retention tab and a diagnostics drawer. The
-"human evidence first, storage internals last" rule is right. Do not add chunk/storage controls back
-to the primary list.
+Most of the accepted experience is implemented: playable-only sessions, `?session=` deep links, a
+list with search/date range, player + interaction timeline, retention tab and a diagnostics drawer.
+One accepted detail is still open: search/date filters are local React state, not URL state
+(`SessionReplayAdmin.tsx:96-106, 238-241`), although the accepted decision requires them in the URL
+(`DECISION-SESSION-REPLAY-EXPERIENCE.md:350`). The "human evidence first, storage internals last"
+rule is right. Do not add chunk/storage controls back to the primary list.
 
 ### Findings
 
 | ID | Finding | Recommendation | Priority |
 |---|---|---|---|
-| UX-REPLAY-01 | **Search is by user id or email; filters beyond date and a session-level search are not available.** Operators cannot ask "sessions with errors", "this page", "mobile", or "long sessions". | Add outcome filters (error/rage/friction if captured), page, device/browser, duration and an "identified only" option. Keep user search, but accept a display name/email, not only an internal id. | P2 |
+| UX-REPLAY-01 | **Search is by user id or email; filters beyond date and a session-level search are not available, and the search/date state is not in the URL.** Operators cannot ask "sessions with errors", "this page", "mobile", or "long sessions", and returning to a filtered list loses context. | Put search/date (and the selected tab) in the URL, as the accepted experience requires. Add outcome filters (error/rage/friction if captured), page, device/browser, duration and an "identified only" option. Keep user search, but accept a display name/email, not only an internal id. | P2 |
 | UX-REPLAY-02 | **Privacy is a footnote, not an operator-facing trust statement.** The admin screen does not explain what is masked, what is recorded, or where to change consent/recording. | Add a "Recording & privacy" status/card: what is masked by default, whether text/inputs are captured, retention and playback links, and a link to the privacy settings/consent config. PostHog masks inputs by default and OpenReplay can mask/obscure at the source; the admin should make the chosen policy visible. ([PostHog replay privacy](https://posthog.com/docs/session-replay/privacy), [OpenReplay private mode](https://docs.openreplay.com/en/sdk/private-mode)) | P1 |
 | UX-REPLAY-03 | **A replay is an island.** There is no link from a replay to the matching trace, error or form submission; operators switch menus and copy ids. | Cross-link session ↔ trace/error/submission/order using the identifiers already captured; show them in a "Related" section. Sentry's replay explicitly ties interactions to errors, traces and logs on one timeline. ([Sentry session replay](https://docs.sentry.io/product/session-replay/web)) | P2 |
 | UX-REPLAY-04 | **No "needs attention" entry.** Replay is browsed manually; a session with a failed action/error may not be surfaced. | Add a saved "Sessions with errors / struggled" view if the captured events support it, and link from dashboard/traces. Do not invent a friction score without a definition. | P2 |

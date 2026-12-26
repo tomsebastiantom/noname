@@ -98,10 +98,14 @@ recommendation is to finish the edges, not redo the model.
 | ID | Finding | Recommendation | Priority |
 |---|---|---|---|
 | UX-CONTENT-01 | **Unvisited folder labels fall back to the raw collection id.** The list only learns labels from the folder picker's visited pages; an unvisited folder renders as its id. | Resolve a human label for every row in the list read (server-provided display label), or render "Unknown folder" with no id. Never show an id as a folder name. | P2 |
-| UX-CONTENT-02 | **No entry history/restore surface is present** even though workflows have version history and Strapi ships Content History for comparable edits. Accidental edits are only recoverable outside the UI. | Add a side-panel "History" for the draft (who, when, what changed), with restore-as-draft if the server already keeps revisions; if it does not, make that a named server item. | P2 |
+| UX-CONTENT-02 | **No entry history/restore surface is present** even though workflows have version history and Strapi ships Content History for comparable edits. Accidental edits are only recoverable outside the UI. | Add a side-panel "History" for the draft (who, when, what changed), with restore-as-draft if the server already keeps revisions; if it does not, make that a named server item. This requires reopening D6's "no new author/editor attribution" line (R3 in the research index); do not slip attribution in without that decision. | P2 |
 | UX-CONTENT-03 | **No preview of the content in its page context.** Operators see the form, not the page; the accepted Routes preview is separate. | "Preview in site" for an entry with a published route; if there is no route, say so. Reuse the preview session, not the visual editor for simple content. | P2 |
 | UX-CONTENT-04 | **No AI assistance at the point of writing.** Forms and Workflows have assisted authoring; Content has none, although translation/alt-text/summary are obvious low-risk drafts. | A single "AI" menu in the editor: draft/rewrite selected text, propose alt text, translate a locale (draft only). Every action creates/updates the draft and stays reviewable. | P3 |
-| UX-CONTENT-05 | **Optional structured metadata is not consistently shown in the list:** author/last editor and locale coverage are absent from the row. | Add "last edited by" and locale coverage to the detail header first; only add to the table when it helps scan. Do not make the table a union of every schema field. | P3 |
+| UX-CONTENT-05 | **Locale coverage is not visible in the list or detail header.** An editor cannot see at a glance which locales have a published version of an entry. | Show locale coverage in the detail header first; only add it to the table when it helps scan. Do not make the table a union of every schema field, and do not add author/editor attribution (accepted D6 excludes it). | P3 |
+
+**Scope note.** Accepted content-review D6 excludes new author/editor attribution. UX-CONTENT-02's
+History/restore recommendation is the only content change here that deliberately reopens that
+boundary (R3); UX-CONTENT-05 does not add attribution. The rest of this section keeps D1–D6.
 
 ### Borrow
 
@@ -169,7 +173,7 @@ Do not reopen these.
 
 | ID | Finding | Recommendation | Priority |
 |---|---|---|---|
-| UX-FLOW-01 | **The list tabs are not URL state.** `My workflows / Generated / Run history / Definitions` switch via local state; a shared link to runs or generated workflows lands on "My workflows". | Put the active tab in the URL (`?tab=runs`), preserve search/filter/page in the query, and keep browser Back inside the workflow list. | P2 |
+| UX-FLOW-01 | **The list tabs are not URL state.** `My workflows / Generated / Run history` switch via local state; a shared link to runs or generated workflows lands on "My workflows". | Put the active tab in the URL (`?tab=runs`), preserve search/filter/page in the query, and keep browser Back inside the workflow list. | P2 |
 | UX-FLOW-02 | **Run history is not failure-first or triage-oriented.** It is a tab inside the workflows page; failed/waiting runs are not the default or a visible attention filter. | Add status/date/workflow filters and a "Needs attention" preset for failed + waiting; show failure reason inline. The dashboard's backlog count should link here with that preset. n8n and Temporal both offer a run/execution list separate from the definition. | P2 |
 | UX-FLOW-03 | **"Why did this run fail/wait?" requires reading raw events.** The timeline is good, but there is no summarized explanation with the failing step and next action. | Add a concise failure summary at the top of the run detail: which step failed/waiting, error, whether a retry is safe, link to the child run. This is a deterministic template first; AI explanation can be an optional enhancement. | P2 |
 | UX-FLOW-04 | **No direct "retry failed runs" or bulk safe re-run action is visible in the list.** (Run-specific actions may exist in the detail; verify before adding.) | If the backend supports idempotent retry, make "Retry failed step" a primary action on a failed run and offer bulk retry only with a clear duplicate/idempotency story. | P2 |

@@ -100,7 +100,9 @@ The four tabs are Email & delivery, In-app inbox, Webhooks and External OAuth. T
 delivery configuration, the second is the signed-in user's feed, the third is outbound transport,
 the fourth is connections. **Remove the In-app inbox tab**; it belongs to the top-bar inbox and the
 storefront account. This set's [top-bar proposal](ADMIN-UX-TOP-BAR-INBOX-PROFILE.md) owns that
-change.
+change. This is an explicit reopening of the accepted 2026-12-25 AI-settings IA, which kept the
+tab; the owner must approve it. Until then, keep the tab pointing at the same personal inbox rather
+than maintaining a copy.
 
 ### Keep
 
@@ -114,7 +116,7 @@ change.
 
 | ID | Finding | Recommendation | Priority |
 |---|---|---|---|
-| UX-INT-01 | **The In-app inbox tab duplicates a personal feed in an org integration page.** Its own description says it is "the same as Account → Notifications". | Remove it. Keep only org delivery/transport. The top-bar inbox is the personal surface. | P1 |
+| UX-INT-01 | **The In-app inbox tab duplicates a personal feed in an org integration page.** Its own description says it is "the same as Account → Notifications". | Remove it once the shell inbox ships (reopens the accepted AI-settings IA; owner decision). Keep only org delivery/transport; the top-bar inbox is the personal surface. | P1 |
 | UX-INT-02 | **Tabs are local component state, not URLs.** A webhook failure cannot be linked directly from a notification or a teammate; refresh returns to Email. | Make the tab a URL (`?tab=webhooks`), preserve the tab when a delivery/retry succeeds, and deep-link each sub-section. | P2 |
 | UX-INT-03 | **Provider setup has no test path or verified state.** An operator saves credentials; the page does not prove a message can be sent. | Add "Send test email" with a deliberate recipient and a clear result (sent/queued/failed), plus "Last verified" and provider status. Keep the secret out of the UI. This is standard for credential integrations: n8n tests a credential when saved. ([n8n credentials](https://docs.n8n.io/build/understand-workflows/create-and-edit-credentials)) | P1 |
 | UX-INT-04 | **"Via Nango (when enabled on server)" exposes the connector vendor and server state.** | Describe the connection in product terms ("Connected with Google — last synced 10:20"); keep Nango as an implementation detail. If the capability is off, show a named unavailable state, not a parenthetical. | P2 |
@@ -202,12 +204,12 @@ much" explicit. ([Unleash activation strategies](https://docs.getunleash.io/conc
 
 ## 7. AI & LLM (`/admin/settings/ai`)
 
-The accepted 2026-12-25 decision is the current direction: an AI destination with resource tabs
-(Providers, Models, Policies, Usage), provider cards with credential source and one default route,
-connection-first setup (provider → credential → test → fetch/choose models), a searchable/paginated
-multi-select model picker, and Agents outside Integrations. **Do not redo that IA.** The
-recommendation here is to check that the operator-facing details of that decision are visible in
-the UI:
+The accepted 2026-12-25 decision is the current direction: an AI destination with five tabs
+(Providers, API keys, Models, Policy, Usage), provider cards with credential source and one default
+route, connection-first setup (provider → credential → test → fetch/choose models), a
+searchable/paginated multi-select model picker, and Agents outside Integrations. **Do not redo that
+IA.** The recommendation here is to check that the operator-facing details of that decision are
+visible in the UI:
 
 | ID | Check | Recommendation | Priority |
 |---|---|---|---|

@@ -37,8 +37,9 @@ needs them.
   not be able to fork the notification or profile experience.
 
 The current shell does not render this: desktop has no bar, and the mobile bar has only a menu
-button and product name (`AdminShell.tsx:129-162`). The shell receives account data through its
-spec props but does not consume it (`AdminShell.tsx:17-34`).
+button and product name (`AdminShell.tsx:129-162`). The seeded shell spec carries `account` and
+`accountItems` props that `AdminShell` does not consume (`packages/layout-defaults/src/specs.ts:169-170`).
+The manifest carries labels, not an `account` object (`packages/contracts/src/platform-admin.ts:457-478`).
 
 ## 2. Why this is the right move (OSS precedent)
 
@@ -156,6 +157,11 @@ Yesterday
 This is not a loss of functionality: the inbox APIs are personal and the same for both surfaces.
 The reduction is one feed, two chrome contexts.
 
+**Reopening note (R1 in the research index):** removing the dashboard section and the Integrations
+tab changes two accepted decisions (the 2026-12-14 overview and the 2026-12-25 AI-settings IA).
+This is deliberate and needs the owner's decision; until then, both existing entry points must
+point at one inbox rather than drift into separate feeds.
+
 ### 3.5 What a notification needs to be actionable
 
 The current DTO is intentionally small:
@@ -166,7 +172,7 @@ the bell:
 | Need | Current | Recommendation |
 |---|---|---|
 | Destination | only `metadata` / `trigger`, no stable contract | add an explicit `actionUrl` (server-validated app path) and optional `actionLabel`; never render an arbitrary unvalidated metadata URL |
-| Needs-you vs update | only `trigger` | add `priority: "needs_action" \| "update"` (or a documented trigger→category map until it exists) |
+| Needs-you vs update | only `trigger` | add `priority` (`needs_action` or `update`) (or a documented trigger→category map until it exists) |
 | Type/filter | `trigger` namespace | add `category` (`agent-review`, `agent-run`, `forms`, `delivery`, `system`) for icons/filters; do not parse prose |
 | Provenance | `metadata` is free-form | define the fields the UI may show (actor, object type, object id) and keep secrets/PII out |
 | Archive/snooze | absent | v2: `archivedAt`, `snoozedUntil`; do not fake them in the client |
@@ -327,6 +333,12 @@ The preferences UI should be channel-first and override-aware, as Novu documents
 choice with per-workflow overrides, plus quiet hours/timezone for digests. ([Novu preferences](https://docs.novu.co/platform/inbox/configuration/preferences))
 The existing labels already list channels/categories/triggers; the UX issue is placement and
 duplication, not the absence of preference fields.
+
+**Reopening note (R2 in the research index):** the My-account RFC keeps notification preferences
+out of My account and with the notifications owner. Moving the destination into admin is a new
+owner decision, not a change already approved. If it is rejected, the top-bar profile and inbox
+footer should open the existing `/account/communication-preferences` page; do not build a second
+preference editor.
 
 ## 9. API and state work implied (not implemented here)
 

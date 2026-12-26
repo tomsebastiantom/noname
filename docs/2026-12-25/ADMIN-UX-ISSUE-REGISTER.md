@@ -3,8 +3,8 @@
 **Status:** research/triage only. No implementation implied by being listed here.
 **Date:** 2026-12-25. **Baseline:** `main @ 91a362dd`.
 **Scope:** every UX finding raised in the [admin UX set](ADMIN-UX-RESEARCH.md): 137 IDs across
-17 P1 findings, the P2/P3 index below. The area documents hold the full finding, evidence and
-OSS precedent for each ID; this register is the triage view.
+17 P1 findings and 120 P2/P3 items, indexed below. The area documents hold the full finding,
+evidence and OSS precedent for each ID; this register is the triage view.
 
 **Priority meaning** (UX, not incident severity):
 
@@ -15,19 +15,23 @@ OSS precedent for each ID; this register is the triage view.
 `Type` in the P1 table: **Fix** changes the current surface; **Add** introduces the missing
 surface; **Verify** is an acceptance check against an already accepted decision.
 
+Reopenings **R1–R3** from the research index are marked in the affected rows: the personal inbox
+placement (R1), in-admin notification preferences (R2), and content entry history/attribution
+(R3).
+
 ## P1 — act first
 
 | ID | Surface | Type | Finding | Recommended fix | Precedent / evidence |
 |---|---|---|---|---|---|
 | UX-GEN-01 | Admin shell | Add | No desktop top bar: no global notifications, profile, search/command or AI entry. | Shell-owned top bar: breadcrumb, command trigger, Ask AI, bell, avatar. | GitHub/Linear/Notion/Vercel; `AdminShell.tsx:129-162` |
 | UX-GEN-18 | Admin shell / Agents | Add | The most important agent job, reviewing drafts, is behind a `nav: false` route and a dashboard count. | Surface a "Needs review" count/destination in the top-bar inbox and on the Agents landing. | Sentry Inbox count means actionable work; seed route `agents.review` is `nav:false` |
-| UX-HOME-03 | Dashboard | Fix | Personal notifications are duplicated on the dashboard, in Integrations and on the storefront account page. | Remove the dashboard block and Integrations tab once the top bar ships; one feed, two chrome contexts. | GitHub/Notion inbox are a single personal feed; `AdminHome.tsx:288-335`, `integrationsTabsLabels.inboxTabDescription` |
+| UX-HOME-03 | Dashboard | Fix | Personal notifications are duplicated on the dashboard, in Integrations and on the storefront account page. (R1) | Remove the dashboard block and Integrations tab once the top bar ships; one feed, two chrome contexts. | GitHub/Notion inbox are a single personal feed; `AdminHome.tsx:288-335`, `integrationsTabsLabels.inboxTabDescription` |
 | UX-FORM-01 | Forms | Add | No draft preview/test submission; the only way to see the form is to publish. | Preview the draft using the public form component; a clearly labelled test submission must not create a real response. | Routes already have preview-before-publish; Formbricks uses distinct test/collection surfaces |
 | UX-LAYOUT-01 | Layouts | Fix | Tenant-facing layout detail is a raw 24-row JSON `<textarea>`; the visual editor is not the default entry. | Visual editor primary; JSON in collapsed Advanced for platform/developer use. | WordPress Site Editor, Puck, GrapesJS; `LayoutEntryAdmin.tsx:493-594` |
 | UX-LAYOUT-02 | Layouts | Fix | `contentRef` is a free-text `product:uuid` contract; operators cannot discover or validate it. | Searchable content-entry picker by type + human label; None option; readable type. | Strapi relation pickers; `labels.ts:1552-1554` |
 | UX-ORDER-01 | Orders | Fix | Cancel/fulfill/refund use `window.confirm()` with a generic label; amount, currency, items and irreversibility are not shown. | One consequence dialog: exact action, amount/items, irreversibility, resulting state; reason where required. | Medusa warns that cancellation is irreversible; `orders-admin.tsx:159,191,227` |
 | UX-DOMAIN-01 | Site domain | Fix | Renaming the public site address is immediate with no consequence confirmation. | Show current → new URL, state that the old address stops serving, require confirm; optionally offer redirect later. | Coolify asks the operator to verify DNS/TLS after routing changes; `SiteDomainForm.tsx` no confirm |
-| UX-INT-01 | Integrations | Fix | "In-app inbox" is a personal feed inside an org integration page, duplicating the future bell. | Remove the tab; keep Email & delivery, Webhooks, External OAuth; move the inbox to the shell. | Its own label says it is the same as Account → Notifications |
+| UX-INT-01 | Integrations | Fix | "In-app inbox" is a personal feed inside an org integration page, duplicating the future bell. (R1) | Remove the tab; keep Email & delivery, Webhooks, External OAuth; move the inbox to the shell. | Its own label says it is the same as Account → Notifications |
 | UX-INT-03 | Integrations | Add | Email provider credentials can be saved but there is no test send or verified state. | "Send test email" to a chosen recipient with a truthful result; show last verified. | n8n tests a credential on save; `integrationsCommsLabels` |
 | UX-ACCESS-02 | Access | Verify/Fix | The effective-access summary omits direct document grants and always shows the "managed in Content access" hint. | Complete the summary before adding more access explanations; include direct grants and make the hint conditional. | Recorded discovery D-022; GitHub team/role model |
 | UX-AGENT-01 | Agents | Add/Fix | The review queue is a list of links; no preview/diff/actions in the queue. | Two-pane queue with needs-me/waiting sections, draft preview, provenance and Approve/Apply gated by permission. | Sentry Inbox two-pane + actions; `agentReviewQueueLabels` |
@@ -35,7 +39,7 @@ surface; **Verify** is an acceptance check against an already accepted decision.
 | UX-FLAG-01 | Feature flags | Fix | The only visible toggle writes `targeting` as one `always` rule; non-boolean flags have no control. | Edit default and rule list explicitly; never show a quick toggle for non-trivial targeting or non-boolean flags. | Unleash typed strategies; `FeatureFlagsAdmin.tsx:20-23,81-88`; `data/flags.ts` |
 | UX-FLAG-03 | Feature flags | Add | No detail, evaluation preview, history, audit, archive or rollback despite the API supporting evaluations/archive. | Detail page with default/targeting/variants, evaluation tester, history/audit and archive confirmation. | Unleash lifecycle/audit; PostHog ties flags to outcomes; `flags.ts:200-220` |
 | UX-REPLAY-02 | Session replay | Add | Privacy posture is not visible in the admin: no explanation of masking, consent or retention link. | "Recording & privacy" status/card with defaults and a link to config; keep retention where it is. | PostHog masks inputs by default; OpenReplay source masking; no privacy copy in `SessionReplayAdmin` |
-| UX-ACCOUNT-01 | My account | Fix | Notification preferences link out to storefront chrome; the inbox is a third location. | Personal notification preferences inside admin; top-bar profile/inbox footer link there; storefront may reuse data. | GitHub/Linear personal settings; `/account/communication-preferences` link in `AccountAdminForm.tsx:302` |
+| UX-ACCOUNT-01 | My account | Fix | Notification preferences link out to storefront chrome; the inbox is a third location. (R2) | Personal notification preferences inside admin; top-bar profile/inbox footer link there; storefront may reuse data. | GitHub/Linear personal settings; `/account/communication-preferences` link in `AccountAdminForm.tsx:302` |
 
 ## P2/P3 index by surface
 
@@ -47,7 +51,7 @@ for the full finding and precedent.
 | Cross-cutting shell / page system | UX-GEN-02, UX-GEN-03, UX-GEN-04, UX-GEN-05, UX-GEN-06, UX-GEN-07, UX-GEN-08, UX-GEN-09, UX-GEN-10, UX-GEN-11, UX-GEN-12, UX-GEN-13, UX-GEN-14, UX-GEN-15, UX-GEN-16 | UX-GEN-17 | Sidebar icons/rail/persisted sections; one page frame; one list state machine; URL state; strip implementation jargon; one consequence dialog; shared preview/live vocabulary; permission states; dirty-state guards; freshness; make AI a system, not corners. |
 | Dashboard | UX-HOME-01 | UX-HOME-02, UX-HOME-04 | Humanize the activity feed with named objects/actors and links; add freshness and per-section failure. |
 | Routes | UX-ROUTE-01, UX-ROUTE-02, UX-ROUTE-03 | UX-ROUTE-04, UX-ROUTE-05 | Split Preview draft vs Open live; duplicate for locale; show inline route problems; link content/layout; "Check a URL". |
-| Content | UX-CONTENT-01, UX-CONTENT-02, UX-CONTENT-03 | UX-CONTENT-04, UX-CONTENT-05 | Human folder labels; entry history; site-context preview; AI draft/translate; editor metadata. |
+| Content | UX-CONTENT-01, UX-CONTENT-02, UX-CONTENT-03 | UX-CONTENT-04, UX-CONTENT-05 | Human folder labels; entry history (R3, reopens D6); site-context preview; AI draft/translate; locale coverage. |
 | Forms | UX-FORM-02, UX-FORM-03 | UX-FORM-04, UX-FORM-05 | URL-addressable views; Summary tab; form list search/filter; copy/row metrics. |
 | Workflows | UX-FLOW-01, UX-FLOW-02, UX-FLOW-03, UX-FLOW-04 | UX-FLOW-05 | URL tabs; failure-first run list; deterministic failure summary; safe retry; AI failure-loop actions. |
 | Layouts | UX-LAYOUT-03, UX-LAYOUT-04, UX-LAYOUT-05 | — | Preview/usage/impact; rename segment to variant; editor entry in the list. |
@@ -63,7 +67,7 @@ for the full finding and precedent.
 | Agents | UX-AGENT-03, UX-AGENT-04, UX-AGENT-05, UX-AGENT-06 | UX-AGENT-07 | Plain-language policy; prominent stop controls; run summary/next action; provenance in review. |
 | Analytics | UX-ANALYTICS-01, UX-ANALYTICS-02, UX-ANALYTICS-03 | UX-ANALYTICS-04 | Question-first overview; date/filter/saved views; freshness; grounded ask-a-question. |
 | Feature flags | UX-FLAG-02, UX-FLAG-04, UX-FLAG-05 | UX-FLAG-06 | Searchable list; impact on high-risk changes; stale lifecycle; copyable key/snippet. |
-| Session replay | UX-REPLAY-01, UX-REPLAY-03, UX-REPLAY-04 | UX-REPLAY-05 | Outcome/page/device filters; cross-links to trace/error/submission; "needs attention"; privacy-safe AI summary. |
+| Session replay | UX-REPLAY-01, UX-REPLAY-03, UX-REPLAY-04 | UX-REPLAY-05 | Put search/date/tab in the URL; outcome/page/device filters; cross-links to trace/error/submission; "needs attention"; privacy-safe AI summary. |
 | Traces | UX-TRACE-01, UX-TRACE-02, UX-TRACE-03, UX-TRACE-04 | UX-TRACE-05 | Query builder with URL state; real timeline/critical path; correlation links; errors-first; cited explanation. |
 | My account | UX-ACCOUNT-02, UX-ACCOUNT-03 | UX-ACCOUNT-04, UX-ACCOUNT-05 | Ability links; role explanation; session/device control only if available; explicit password-email state. |
 | Platform console | UX-PLATFORM-01, UX-PLATFORM-02, UX-PLATFORM-03, UX-PLATFORM-04, UX-PLATFORM-05, UX-PLATFORM-06 | — | Overview → tenant detail; tenant search/status; release operations separate; plain schedule builder; danger zone/purge; Platform context badge. |
