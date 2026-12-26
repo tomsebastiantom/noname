@@ -6,6 +6,7 @@ import { type AdminLanguagePack, adminManifestSchema } from "@noname/contracts";
 import {
   adminShellLabels,
   displayLanguageLabels,
+  llmSettingsLabels,
   siteLocalesLabels,
 } from "@noname/layout-defaults";
 import { describe, expect, it } from "vitest";
@@ -196,6 +197,7 @@ describe("shipped admin language packs", () => {
       "admin_content",
       "admin_forms",
       "admin_integrations",
+      "admin_ai",
     ]) {
       expect(
         panels[`admin_panel.${key}`],
@@ -342,6 +344,72 @@ describe("shipped admin language packs", () => {
     // The removed separate language panels must not survive in the pilot pack.
     expect(panels).not.toHaveProperty("admin_panel.admin_account_language");
     expect(panels).not.toHaveProperty("admin_panel.admin_platform_language");
+  });
+
+  it("covers every flat AI & LLM label in the captured vocabulary and keeps admin_ai pack parity", () => {
+    const pilot = frCA();
+    const panelKey = "admin_panel.admin_ai";
+    const vocabulary = adminLanguageVocabularyFromSeeds();
+    const panelVocabulary = vocabulary.panels[panelKey] ?? {};
+    const panelOverrides = pilot.panels?.[panelKey] ?? {};
+    // The whole seeded panel: every element's translatable string props are present, and no pack
+    // key targets a non-translatable prop.
+    for (const [elementId, props] of Object.entries(panelVocabulary)) {
+      const translatable = Object.entries(props)
+        .filter(([, kind]) => kind === "string")
+        .map(([propName]) => propName)
+        .sort();
+      expect(
+        Object.keys(panelOverrides[elementId] ?? {}).sort(),
+        `${panelKey}.${elementId}`,
+      ).toEqual(translatable);
+    }
+    const llmSettings = panelOverrides.llmSettings ?? {};
+    // Exact parity with the base label table (title/description included) — the pack must not miss
+    // a label or carry a stale one after the value-map flattening.
+    expect(Object.keys(llmSettings).sort()).toEqual(Object.keys(llmSettingsLabels).sort());
+    for (const [key, value] of Object.entries(llmSettings)) {
+      expect(String(value).trim(), `${panelKey}.llmSettings.${key} must be translated`).not.toBe(
+        "",
+      );
+    }
+    // D-040: the eight nested value maps are gone; the 20 enum labels are scalar string props.
+    for (const removed of [
+      "providerKindLabels",
+      "providerScopeLabels",
+      "providerStatusLabels",
+      "fundingLabels",
+      "credentialStatusLabels",
+      "modelSourceLabels",
+      "overrideStateLabels",
+      "usageScopeLabels",
+    ]) {
+      expect(llmSettings, `${panelKey}.llmSettings.${removed}`).not.toHaveProperty(removed);
+    }
+    for (const scalar of [
+      "providerKindOpenaiCompatibleLabel",
+      "providerKindAnthropicLabel",
+      "providerScopePlatformLabel",
+      "providerScopeOrgLabel",
+      "providerStatusActiveLabel",
+      "providerStatusDisabledLabel",
+      "fundingPlatformLabel",
+      "fundingTenantLabel",
+      "credentialStatusActiveLabel",
+      "credentialStatusDisabledLabel",
+      "credentialStatusRevokedLabel",
+      "modelSourceFetchedLabel",
+      "modelSourceManualLabel",
+      "overrideStateNoneLabel",
+      "overrideStateActiveLabel",
+      "overrideStateDisabledLabel",
+      "overrideStateExpiredLabel",
+      "overrideStateTrialExpiredLabel",
+      "usageScopeOrgLabel",
+      "usageScopeOwnLabel",
+    ]) {
+      expect(String(llmSettings[scalar] ?? ""), `${panelKey}.llmSettings.${scalar}`).not.toBe("");
+    }
   });
 
   it("covers the pilot's described scales and leaves some keys untranslated (missing-key fallback is the contract)", () => {

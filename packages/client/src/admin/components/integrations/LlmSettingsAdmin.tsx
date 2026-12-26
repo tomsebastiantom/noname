@@ -35,22 +35,32 @@ import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-s
 import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { TabList } from "../shared/TabList";
 import {
+  availableModelChoices,
   credentialRemainingFromSummary,
+  credentialStatusText,
   EMPTY_LIMIT_INPUTS,
   fillTemplate,
   formatCount,
+  fundingText,
   hasAnyCap,
   isValidApiKey,
   type LimitInputs,
   limitInputsFrom,
   limitsFromInputs,
+  modelCatalogueView,
   modelKey,
   modelRefLabel,
+  modelSourceText,
+  overrideStateText,
   parseAlertPercent,
   parseJsonObject,
   parseModelKey,
+  providerKindText,
   providerModelChoices,
   providerNameFor,
+  providerScopeText,
+  providerStatusText,
+  usageScopeText,
 } from "./llm-admin-model";
 import {
   BucketList,
@@ -58,7 +68,6 @@ import {
   EffectivePathView,
   LimitsFields,
   limitsSummary,
-  MODEL_TABLE_PAGE_SIZE,
   ModelPager,
   ModelPicker,
   ModelRefSelect,
@@ -112,6 +121,8 @@ function noticeText(labels: Labels, notice: LlmNotice | null | undefined): strin
       return labels.noticeCredentialRevoked;
     case "modelAdded":
       return labels.noticeModelAdded;
+    case "modelsImported":
+      return labels.noticeModelsImported;
     case "modelAvailabilityUpdated":
       return labels.noticeModelAvailabilityUpdated;
     case "policySaved":
@@ -252,9 +263,9 @@ function ProviderForm({
             value={kind}
             onChange={(event) => setKind(event.target.value)}
           >
-            {Object.keys(labels.providerKindLabels).map((value) => (
+            {["openai_compatible", "anthropic"].map((value) => (
               <option key={value} value={value}>
-                {labels.providerKindLabels[value] ?? value}
+                {providerKindText(labels, value)}
               </option>
             ))}
           </select>
@@ -278,9 +289,9 @@ function ProviderForm({
               value={status}
               onChange={(event) => setStatus(event.target.value)}
             >
-              {Object.keys(labels.providerStatusLabels).map((value) => (
+              {["active", "disabled"].map((value) => (
                 <option key={value} value={value}>
-                  {labels.providerStatusLabels[value] ?? value}
+                  {providerStatusText(labels, value)}
                 </option>
               ))}
             </select>
@@ -364,13 +375,13 @@ function ProvidersSection({
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{provider.name}</span>
             <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-              {labels.providerKindLabels[provider.kind] ?? provider.kind}
+              {providerKindText(labels, provider.kind)}
             </span>
             <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-              {labels.providerScopeLabels[provider.scope] ?? provider.scope}
+              {providerScopeText(labels, provider.scope)}
             </span>
             <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-              {labels.providerStatusLabels[provider.status] ?? provider.status}
+              {providerStatusText(labels, provider.status)}
             </span>
             {provider.scope === "platform" ? (
               <>
@@ -505,7 +516,7 @@ function CredentialCreateForm({
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const selectedProvider = providers.find((provider) => provider.id === providerId) ?? null;
   const providerCatalogue = models.filter((model) => model.providerId === providerId);
-  const availableCatalogue = providerCatalogue.filter((model) => model.available);
+  const availableCatalogue = availableModelChoices(providerCatalogue);
   const availableCatalogueIds = new Set(availableCatalogue.map((model) => model.modelId));
   const unavailableCatalogueIds = new Set(
     providerCatalogue.filter((model) => !model.available).map((model) => model.modelId),
@@ -642,7 +653,7 @@ function CredentialCreateForm({
             <option value="">{labels.credentialProviderPlaceholder}</option>
             {providers.map((provider) => (
               <option key={provider.id} value={provider.id}>
-                {`${provider.name} · ${labels.providerScopeLabels[provider.scope] ?? provider.scope}`}
+                {`${provider.name} · ${providerScopeText(labels, provider.scope)}`}
               </option>
             ))}
           </select>
@@ -809,6 +820,9 @@ function CredentialCard({
   const isProviderDefault =
     policy.defaultCredentialPerProvider[credential.providerId] === credential.id;
   const revoked = credential.status === "revoked";
+  // D-041: every picker/default offers only available catalogue rows; a stored ref that is no
+  // longer offered stays visible/selected in the widget and can be unchecked, never dropped.
+  const selectableModels = availableModelChoices(models);
 
   const save = () => {
     setFormError(null);
@@ -851,10 +865,10 @@ function CredentialCard({
               {providerNameFor(credential.providerId, providers)}
             </span>
             <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-              {labels.fundingLabels[credential.funding] ?? credential.funding}
+              {fundingText(labels, credential.funding)}
             </span>
             <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-              {labels.credentialStatusLabels[credential.status] ?? credential.status}
+              {credentialStatusText(labels, credential.status)}
             </span>
             {isDefault ? (
               <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs">
@@ -1040,7 +1054,7 @@ function CredentialCard({
               <ModelRefSelect
                 id={`llm-credential-default-model-${credential.id}`}
                 labels={labels}
-                models={models}
+                models={selectableModels}
                 providers={providers}
                 value={defaultModelKey}
                 onChange={setDefaultModelKey}
@@ -1070,7 +1084,7 @@ function CredentialCard({
             {restrict ? (
               <ModelPicker
                 labels={labels}
-                models={models}
+                models={selectableModels}
                 providers={providers}
                 selected={selected}
                 onChange={setSelected}
@@ -1215,34 +1229,19 @@ function ModelsSection({
   const [page, setPage] = useState(0);
   const orgProviders = providers.filter((provider) => provider.scope === "org");
   const orgProviderIds = new Set(orgProviders.map((provider) => provider.id));
-  const providersWithModels = providers.filter((provider) =>
-    models.some((model) => model.providerId === provider.id),
-  );
+  // D-042: one shared catalogue view (search on model id/display name/provider, provider filter reset
+  // when its option vanishes, 25 rows/page) for the tenant and platform Models tables.
+  const view = modelCatalogueView(models, providers, {
+    search,
+    providerFilter,
+    page,
+  });
+  const providersWithModels = view.providersWithModels;
   // If a reload removes the selected provider's last model, the old filter must not keep hiding
   // the whole table behind a select that already displays "All providers".
-  const effectiveProviderFilter = providersWithModels.some(
-    (provider) => provider.id === providerFilter,
-  )
-    ? providerFilter
-    : "";
   useEffect(() => {
-    if (providerFilter && effectiveProviderFilter === "") setProviderFilter("");
-  }, [effectiveProviderFilter, providerFilter]);
-  const query = search.trim().toLowerCase();
-  const filtered = models.filter((model) => {
-    if (effectiveProviderFilter && model.providerId !== effectiveProviderFilter) return false;
-    if (!query) return true;
-    return [model.modelId, model.displayName ?? "", providerNameFor(model.providerId, providers)]
-      .join(" ")
-      .toLowerCase()
-      .includes(query);
-  });
-  const pageCount = Math.ceil(filtered.length / MODEL_TABLE_PAGE_SIZE);
-  const safePage = Math.min(page, Math.max(0, pageCount - 1));
-  const visible = filtered.slice(
-    safePage * MODEL_TABLE_PAGE_SIZE,
-    safePage * MODEL_TABLE_PAGE_SIZE + MODEL_TABLE_PAGE_SIZE,
-  );
+    if (view.providerFilter !== providerFilter) setProviderFilter(view.providerFilter);
+  }, [view.providerFilter, providerFilter]);
   const submit = () => {
     void catalog.submit({
       action: "addLlmModel",
@@ -1287,7 +1286,7 @@ function ModelsSection({
               <select
                 aria-label={labels.modelProviderLabel}
                 className={`${SELECT_CLASS} max-w-xs`}
-                value={effectiveProviderFilter}
+                value={view.providerFilter}
                 onChange={(event) => {
                   setProviderFilter(event.target.value);
                   setPage(0);
@@ -1301,7 +1300,7 @@ function ModelsSection({
                 ))}
               </select>
             </div>
-            {filtered.length === 0 ? (
+            {view.filtered.length === 0 ? (
               <p className="text-sm text-muted-foreground">{labels.modelsNoMatchesLabel}</p>
             ) : (
               <div className="overflow-x-auto">
@@ -1317,7 +1316,7 @@ function ModelsSection({
                     </tr>
                   </thead>
                   <tbody>
-                    {visible.map((model) => {
+                    {view.visible.map((model) => {
                       const orgOwned = orgProviderIds.has(model.providerId);
                       return (
                         <tr key={model.id} className="border-b">
@@ -1326,9 +1325,7 @@ function ModelsSection({
                           </td>
                           <td className="py-1 pr-2 font-mono text-xs">{model.modelId}</td>
                           <td className="py-1 pr-2">{model.displayName ?? ""}</td>
-                          <td className="py-1 pr-2">
-                            {labels.modelSourceLabels[model.source] ?? model.source}
-                          </td>
+                          <td className="py-1 pr-2">{modelSourceText(labels, model.source)}</td>
                           <td className="py-1 pr-2">
                             {model.available
                               ? labels.modelAvailableLabel
@@ -1369,7 +1366,12 @@ function ModelsSection({
                 </table>
               </div>
             )}
-            <ModelPager labels={labels} page={safePage} pageCount={pageCount} onPage={setPage} />
+            <ModelPager
+              labels={labels}
+              page={view.page}
+              pageCount={view.pageCount}
+              onPage={setPage}
+            />
           </>
         )}
         {orgProviders.length > 0 ? (
@@ -1476,6 +1478,7 @@ function PolicyForm({
     JSON.stringify(policy.channelOverrides ?? {}, null, 2),
   );
   const [formError, setFormError] = useState<string | null>(null);
+  const selectableModels = availableModelChoices(models);
   // A default-credential pin can name a BYOK key on any visible provider (org providers and a
   // platform provider the org brought its own key for), so those rows are editable too.
   const perProviderProviders = providers.filter(
@@ -1568,7 +1571,7 @@ function PolicyForm({
           <ModelRefSelect
             id="llm-policy-default-model"
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             value={defaultModelKey}
             onChange={setDefaultModelKey}
@@ -1603,7 +1606,7 @@ function PolicyForm({
         {restrict ? (
           <ModelPicker
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             selected={selectedModels}
             onChange={setSelectedModels}
@@ -1618,9 +1621,7 @@ function PolicyForm({
         <div className="grid gap-3 sm:grid-cols-2">
           {perProviderProviders.map((provider) => (
             <div key={provider.id} className="space-y-1">
-              <Label>
-                {`${provider.name} · ${labels.providerScopeLabels[provider.scope] ?? provider.scope}`}
-              </Label>
+              <Label>{`${provider.name} · ${providerScopeText(labels, provider.scope)}`}</Label>
               <CredentialSelect
                 id={`llm-policy-provider-${provider.id}`}
                 labels={labels}
@@ -1771,6 +1772,7 @@ function MemberPolicyForm({
   );
   const [defaultCredentialId, setDefaultCredentialId] = useState(policy?.defaultCredentialId ?? "");
   const [formError, setFormError] = useState<string | null>(null);
+  const selectableModels = availableModelChoices(models);
 
   const save = () => {
     setFormError(null);
@@ -1828,7 +1830,7 @@ function MemberPolicyForm({
           <ModelRefSelect
             id={`llm-member-default-model-${userId}`}
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             value={defaultModelKey}
             onChange={setDefaultModelKey}
@@ -1861,7 +1863,7 @@ function MemberPolicyForm({
         {restrict ? (
           <ModelPicker
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             selected={selectedModels}
             onChange={setSelectedModels}
@@ -2021,7 +2023,7 @@ function EffectiveSection({
           <p>
             {labels.effectiveFundingOverrideLabel}:{" "}
             {effective.fundingOverride
-              ? (labels.fundingLabels[effective.fundingOverride] ?? effective.fundingOverride)
+              ? fundingText(labels, effective.fundingOverride)
               : labels.noneLabel}
           </p>
           <p>
@@ -2029,8 +2031,7 @@ function EffectiveSection({
             {effective.platformForced ? labels.yesLabel : labels.noLabel}
           </p>
           <p>
-            {labels.effectiveOverrideLabel}:{" "}
-            {labels.overrideStateLabels[effective.override.state] ?? effective.override.state}
+            {labels.effectiveOverrideLabel}: {overrideStateText(labels, effective.override.state)}
             {effective.override.reason ? ` — ${effective.override.reason}` : ""}
           </p>
           {effective.override.expiresAt ? (
@@ -2115,9 +2116,9 @@ function UsageSection({
                 reload(event.target.value === "own" ? "own" : "org", credentialId)
               }
             >
-              {Object.keys(labels.usageScopeLabels).map((value) => (
+              {["org", "own"].map((value) => (
                 <option key={value} value={value}>
-                  {labels.usageScopeLabels[value] ?? value}
+                  {usageScopeText(labels, value)}
                 </option>
               ))}
             </select>
@@ -2235,9 +2236,7 @@ function UsageSection({
                             : (usageBucketLabel(labels, row.credentialId, credentials) ??
                               labels.usageUnattributedLabel)}
                         </td>
-                        <td className="py-1 pr-2 text-xs">
-                          {labels.fundingLabels[row.funding] ?? row.funding}
-                        </td>
+                        <td className="py-1 pr-2 text-xs">{fundingText(labels, row.funding)}</td>
                         <td className="py-1 text-xs">{formatCount(row.tokensTotal)}</td>
                       </tr>
                     ))}

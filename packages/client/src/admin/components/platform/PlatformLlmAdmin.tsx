@@ -6,7 +6,7 @@ import type {
   LlmPlatformPolicyDto,
   LlmProviderDto,
 } from "@noname/contracts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import {
@@ -29,21 +29,29 @@ import { ADMIN_STATE } from "../../../core/admin-state";
 import type { ComponentCtx } from "../../../core/components/types";
 import { mergeCatalogError, useCatalogSubmit } from "../../../core/use-catalog-submit";
 import {
+  availableModelChoices,
+  credentialStatusText,
   EMPTY_LIMIT_INPUTS,
   fillTemplate,
   formatCount,
   fromDateTimeLocal,
+  fundingText,
   hasAnyCap,
   isValidApiKey,
   type LimitInputs,
   limitInputsFrom,
   limitsFromInputs,
+  modelCatalogueView,
   modelKey,
   modelRefLabel,
+  modelSourceText,
+  overrideStateText,
   parseAlertPercent,
   parseJsonObject,
   parseModelKey,
+  providerKindText,
   providerNameFor,
+  providerStatusText,
   toDateTimeLocal,
 } from "../integrations/llm-admin-model";
 import {
@@ -52,6 +60,7 @@ import {
   EffectivePathView,
   LimitsFields,
   limitsSummary,
+  ModelPager,
   ModelPicker,
   ModelRefSelect,
   modelRefsKey,
@@ -204,9 +213,9 @@ function ProviderForm({
             value={kind}
             onChange={(event) => setKind(event.target.value)}
           >
-            {Object.keys(labels.providerKindLabels).map((value) => (
+            {["openai_compatible", "anthropic"].map((value) => (
               <option key={value} value={value}>
-                {labels.providerKindLabels[value] ?? value}
+                {providerKindText(labels, value)}
               </option>
             ))}
           </select>
@@ -230,9 +239,9 @@ function ProviderForm({
               value={status}
               onChange={(event) => setStatus(event.target.value)}
             >
-              {Object.keys(labels.providerStatusLabels).map((value) => (
+              {["active", "disabled"].map((value) => (
                 <option key={value} value={value}>
-                  {labels.providerStatusLabels[value] ?? value}
+                  {providerStatusText(labels, value)}
                 </option>
               ))}
             </select>
@@ -293,10 +302,10 @@ function ProvidersSection({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{provider.name}</span>
                       <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                        {labels.providerKindLabels[provider.kind] ?? provider.kind}
+                        {providerKindText(labels, provider.kind)}
                       </span>
                       <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-                        {labels.providerStatusLabels[provider.status] ?? provider.status}
+                        {providerStatusText(labels, provider.status)}
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground">
@@ -382,6 +391,7 @@ function CredentialCreateForm({
   const [selected, setSelected] = useState<string[]>([]);
   const [limits, setLimits] = useState<LimitInputs>(EMPTY_LIMIT_INPUTS);
   const [formError, setFormError] = useState<string | null>(null);
+  const selectableModels = availableModelChoices(models);
   const submit = () => {
     setFormError(null);
     if (!isValidApiKey(apiKey)) {
@@ -483,7 +493,7 @@ function CredentialCreateForm({
           <ModelRefSelect
             id="platform-credential-create-default-model"
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             value={defaultModelKey}
             onChange={setDefaultModelKey}
@@ -531,7 +541,7 @@ function CredentialCreateForm({
         {restrict ? (
           <ModelPicker
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             selected={selected}
             onChange={setSelected}
@@ -585,6 +595,7 @@ function CredentialCard({
     | undefined;
   const isDefault = policy.defaultCredentialId === credential.id;
   const revoked = credential.status === "revoked";
+  const selectableModels = availableModelChoices(models);
 
   const saveEdit = () => {
     setFormError(null);
@@ -654,10 +665,10 @@ function CredentialCard({
               {providerNameFor(credential.providerId, providers)}
             </span>
             <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-              {labels.fundingLabels[credential.funding] ?? credential.funding}
+              {fundingText(labels, credential.funding)}
             </span>
             <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
-              {labels.credentialStatusLabels[credential.status] ?? credential.status}
+              {credentialStatusText(labels, credential.status)}
             </span>
             {credential.trial ? (
               <span className="rounded bg-muted px-1.5 py-0.5 text-xs">
@@ -829,7 +840,7 @@ function CredentialCard({
               <ModelRefSelect
                 id={`platform-credential-default-model-${credential.id}`}
                 labels={labels}
-                models={models}
+                models={selectableModels}
                 providers={providers}
                 value={defaultModelKey}
                 onChange={setDefaultModelKey}
@@ -859,7 +870,7 @@ function CredentialCard({
             {restrict ? (
               <ModelPicker
                 labels={labels}
-                models={models}
+                models={selectableModels}
                 providers={providers}
                 selected={selected}
                 onChange={setSelected}
@@ -1052,6 +1063,19 @@ function ModelsSection({
   const [providerId, setProviderId] = useState("");
   const [modelId, setModelId] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [search, setSearch] = useState("");
+  const [providerFilter, setProviderFilter] = useState("");
+  const [page, setPage] = useState(0);
+  // D-042: the same shared catalogue view as the tenant console (search on model id/display
+  // name/provider, provider filter reset when its option vanishes, 25 rows/page).
+  const view = modelCatalogueView(models, providers, {
+    search,
+    providerFilter,
+    page,
+  });
+  useEffect(() => {
+    if (view.providerFilter !== providerFilter) setProviderFilter(view.providerFilter);
+  }, [view.providerFilter, providerFilter]);
   return (
     <Card>
       <CardHeader>
@@ -1067,55 +1091,99 @@ function ModelsSection({
         {models.length === 0 ? (
           <p className="text-sm text-muted-foreground">{labels.modelsEmptyLabel}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="py-1 pr-2">{labels.modelProviderLabel}</th>
-                  <th className="py-1 pr-2">{labels.modelIdLabel}</th>
-                  <th className="py-1 pr-2">{labels.modelDisplayNameLabel}</th>
-                  <th className="py-1 pr-2">{labels.modelSourceLabel}</th>
-                  <th className="py-1 pr-2">{labels.modelAvailabilityLabel}</th>
-                  <th className="py-1" />
-                </tr>
-              </thead>
-              <tbody>
-                {models.map((model) => (
-                  <tr key={model.id} className="border-b">
-                    <td className="py-1 pr-2">{providerNameFor(model.providerId, providers)}</td>
-                    <td className="py-1 pr-2 font-mono text-xs">{model.modelId}</td>
-                    <td className="py-1 pr-2">{model.displayName ?? ""}</td>
-                    <td className="py-1 pr-2">
-                      {labels.modelSourceLabels[model.source] ?? model.source}
-                    </td>
-                    <td className="py-1 pr-2">
-                      {model.available ? labels.modelAvailableLabel : labels.modelUnavailableLabel}
-                    </td>
-                    <td className="py-1 text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={catalog.pending}
-                        onClick={() =>
-                          void catalog.submit({
-                            action: "setPlatformLlmModelAvailability",
-                            params: {
-                              providerId: model.providerId,
-                              modelId: model.modelId,
-                              available: !model.available,
-                            },
-                          })
-                        }
-                      >
-                        {model.available ? labels.modelDisableLabel : labels.modelEnableLabel}
-                      </Button>
-                    </td>
-                  </tr>
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-label={labels.modelSearchPlaceholder}
+                placeholder={labels.modelSearchPlaceholder}
+                value={search}
+                className="h-8 max-w-xs"
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(0);
+                }}
+              />
+              <select
+                aria-label={labels.modelProviderLabel}
+                className={`${SELECT_CLASS} max-w-xs`}
+                value={view.providerFilter}
+                onChange={(event) => {
+                  setProviderFilter(event.target.value);
+                  setPage(0);
+                }}
+              >
+                <option value="">
+                  {labels.modelFilterAllProvidersLabel ?? labels.modelProviderLabel}
+                </option>
+                {view.providersWithModels.map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name}
+                  </option>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </select>
+            </div>
+            {view.filtered.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{labels.modelsNoMatchesLabel}</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-xs text-muted-foreground">
+                      <th className="py-1 pr-2">{labels.modelProviderLabel}</th>
+                      <th className="py-1 pr-2">{labels.modelIdLabel}</th>
+                      <th className="py-1 pr-2">{labels.modelDisplayNameLabel}</th>
+                      <th className="py-1 pr-2">{labels.modelSourceLabel}</th>
+                      <th className="py-1 pr-2">{labels.modelAvailabilityLabel}</th>
+                      <th className="py-1" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {view.visible.map((model) => (
+                      <tr key={model.id} className="border-b">
+                        <td className="py-1 pr-2">
+                          {providerNameFor(model.providerId, providers)}
+                        </td>
+                        <td className="py-1 pr-2 font-mono text-xs">{model.modelId}</td>
+                        <td className="py-1 pr-2">{model.displayName ?? ""}</td>
+                        <td className="py-1 pr-2">{modelSourceText(labels, model.source)}</td>
+                        <td className="py-1 pr-2">
+                          {model.available
+                            ? labels.modelAvailableLabel
+                            : labels.modelUnavailableLabel}
+                        </td>
+                        <td className="py-1 text-right">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={catalog.pending}
+                            onClick={() =>
+                              void catalog.submit({
+                                action: "setPlatformLlmModelAvailability",
+                                params: {
+                                  providerId: model.providerId,
+                                  modelId: model.modelId,
+                                  available: !model.available,
+                                },
+                              })
+                            }
+                          >
+                            {model.available ? labels.modelDisableLabel : labels.modelEnableLabel}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <ModelPager
+              labels={labels}
+              page={view.page}
+              pageCount={view.pageCount}
+              onPage={setPage}
+            />
+          </>
         )}
         {providers.length > 0 ? (
           <form
@@ -1229,6 +1297,7 @@ function PlatformPolicyForm({
       : String(policy.alertThresholds.monthlyTokensPercent),
   );
   const [formError, setFormError] = useState<string | null>(null);
+  const selectableModels = availableModelChoices(models);
   const toggleProvider = (id: string, checked: boolean) =>
     setSelectedProviders((current) =>
       checked ? [...new Set([...current, id])] : current.filter((entry) => entry !== id),
@@ -1293,7 +1362,7 @@ function PlatformPolicyForm({
           <ModelRefSelect
             id="platform-policy-default-model"
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             value={defaultModelKey}
             onChange={setDefaultModelKey}
@@ -1328,7 +1397,7 @@ function PlatformPolicyForm({
         {restrictModels ? (
           <ModelPicker
             labels={labels}
-            models={models}
+            models={selectableModels}
             providers={providers}
             selected={selectedModels}
             onChange={setSelectedModels}
@@ -1470,6 +1539,7 @@ function OrgOverrideForm({
             (ref) => ref.providerId === model.providerId && ref.modelId === model.modelId,
           ),
         );
+  const selectableModels = availableModelChoices(platformAllowedModels);
 
   const toggleProvider = (id: string, checked: boolean) =>
     setSelectedProviders((current) =>
@@ -1573,9 +1643,9 @@ function OrgOverrideForm({
             onChange={(event) => setFundingOverride(event.target.value)}
           >
             <option value="">{labels.noneLabel}</option>
-            {Object.keys(labels.fundingLabels).map((value) => (
+            {["platform", "tenant"].map((value) => (
               <option key={value} value={value}>
-                {labels.fundingLabels[value] ?? value}
+                {fundingText(labels, value)}
               </option>
             ))}
           </select>
@@ -1586,7 +1656,7 @@ function OrgOverrideForm({
         <ModelRefSelect
           id={`platform-org-default-model-${orgId}`}
           labels={labels}
-          models={models}
+          models={selectableModels}
           providers={providers}
           value={defaultModelKey}
           onChange={setDefaultModelKey}
@@ -1607,7 +1677,7 @@ function OrgOverrideForm({
         {restrictModels ? (
           <ModelPicker
             labels={labels}
-            models={platformAllowedModels}
+            models={selectableModels}
             providers={providers}
             selected={selectedModels}
             onChange={setSelectedModels}
@@ -1941,8 +2011,7 @@ function PlatformLlmAdminBody({ props: labels }: ComponentCtx<PlatformLlmAdminLa
                         <p>
                           {labels.effectiveFundingOverrideLabel}:{" "}
                           {org.effective.fundingOverride
-                            ? (labels.fundingLabels[org.effective.fundingOverride] ??
-                              org.effective.fundingOverride)
+                            ? fundingText(labels, org.effective.fundingOverride)
                             : labels.noneLabel}
                         </p>
                         <p>
@@ -1951,8 +2020,7 @@ function PlatformLlmAdminBody({ props: labels }: ComponentCtx<PlatformLlmAdminLa
                         </p>
                         <p>
                           {labels.effectiveOverrideLabel}:{" "}
-                          {labels.overrideStateLabels[org.effective.override.state] ??
-                            org.effective.override.state}
+                          {overrideStateText(labels, org.effective.override.state)}
                         </p>
                         {org.effective.override.expiresAt ? (
                           <p>
@@ -2135,7 +2203,7 @@ function PlatformLlmAdminBody({ props: labels }: ComponentCtx<PlatformLlmAdminLa
                                     : labels.usageUnattributedLabel}
                                 </td>
                                 <td className="py-1 pr-2 text-xs">
-                                  {labels.fundingLabels[row.funding] ?? row.funding}
+                                  {fundingText(labels, row.funding)}
                                 </td>
                                 <td className="py-1 text-xs">{formatCount(row.tokensTotal)}</td>
                               </tr>

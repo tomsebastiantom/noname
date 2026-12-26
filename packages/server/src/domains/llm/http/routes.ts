@@ -17,6 +17,7 @@ import {
   llmOrgUsageQuerySchema,
   llmPolicyScopeQuerySchema,
   llmProviderCreateInputSchema,
+  llmProviderModelImportInputSchema,
   llmProviderModelPreviewInputSchema,
   llmProviderUpdateInputSchema,
 } from "@noname/contracts";
@@ -498,6 +499,41 @@ export function createLlmOrgRoutes(deps: LlmOrgRouteDeps): Hono {
         result,
         "llm provider model preview",
       ),
+    );
+  });
+
+  routes.post(`${ORG_PREFIX}/providers/:providerId/models:import`, async (c) => {
+    const target = await routeOrg(c);
+    if (target instanceof Response) return target;
+    const auth = await requireOrgLlmActor(c, ORG_LLM_PERMISSIONS.credentials);
+    if (auth instanceof Response) return auth;
+    const body = parseBody(
+      llmProviderModelImportInputSchema.safeParse(await c.req.json()),
+      "llm provider model import",
+    );
+    const providerId = c.req.param("providerId");
+    const models = await service.importFetchedModels({
+      scope: "org",
+      orgId: target.orgId,
+      providerId,
+      body,
+    });
+    await writeLlmAudit(audit, {
+      orgId: target.orgId,
+      action: "llm.provider.models_imported",
+      actorType: "user",
+      actorId: auth.userId,
+      subjectType: "llm.provider",
+      subjectId: providerId,
+      metadata: {
+        providerId,
+        requested: body.models.length,
+        modelIds: body.models.map((entry) => entry.modelId).slice(0, 20),
+      },
+    });
+    return ok(
+      c,
+      parseWire(llmOrgRouteTable.importProviderModels.response, { models }, "llm models"),
     );
   });
 

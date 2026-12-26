@@ -76,6 +76,7 @@ const WRITE_LLM_ACTIONS = [
   "revokeLlmCredential",
   "testLlmCredential",
   "previewLlmProviderModels",
+  "importLlmProviderModels",
   "refreshLlmCredentialModels",
   "addLlmModel",
   "setLlmModelAvailability",
@@ -95,6 +96,7 @@ const PARITY: Array<{
     spec: adminAiSpec,
     files: [
       "packages/client/src/admin/components/integrations/LlmSettingsAdmin.tsx",
+      "packages/client/src/admin/components/integrations/llm-admin-model.ts",
       "packages/client/src/admin/components/integrations/llm-admin-widgets.tsx",
     ],
   },
@@ -104,6 +106,7 @@ const PARITY: Array<{
     spec: adminPlatformLlmSpec,
     files: [
       "packages/client/src/admin/components/platform/PlatformLlmAdmin.tsx",
+      "packages/client/src/admin/components/integrations/llm-admin-model.ts",
       "packages/client/src/admin/components/integrations/llm-admin-widgets.tsx",
     ],
   },
@@ -144,6 +147,97 @@ describe("LLM admin specs", () => {
   it("refuses an Integrations tab gate whose id has no tab", () => {
     const validation = validateCatalogElement({ type: "AdminTab", props: { tab: "typo" } });
     expect(validation.ok).toBe(false);
+  });
+
+  it("keeps pre-flatten LLM panel specs parseable while the seed moves the enum copy to scalars", () => {
+    const tenantProps = { ...(specElement(adminAiSpec, "LlmSettingsAdmin")?.props ?? {}) };
+    for (const scalar of [
+      "providerKindOpenaiCompatibleLabel",
+      "providerKindAnthropicLabel",
+      "providerScopePlatformLabel",
+      "providerScopeOrgLabel",
+      "providerStatusActiveLabel",
+      "providerStatusDisabledLabel",
+      "fundingPlatformLabel",
+      "fundingTenantLabel",
+      "credentialStatusActiveLabel",
+      "credentialStatusDisabledLabel",
+      "credentialStatusRevokedLabel",
+      "modelSourceFetchedLabel",
+      "modelSourceManualLabel",
+      "overrideStateNoneLabel",
+      "overrideStateActiveLabel",
+      "overrideStateDisabledLabel",
+      "overrideStateExpiredLabel",
+      "overrideStateTrialExpiredLabel",
+      "usageScopeOrgLabel",
+      "usageScopeOwnLabel",
+    ]) {
+      delete tenantProps[scalar];
+    }
+    const oldTenantProps = {
+      ...tenantProps,
+      providerKindLabels: { openai_compatible: "OpenAI-compatible", anthropic: "Anthropic" },
+      providerScopeLabels: { platform: "Platform", org: "Organization" },
+      providerStatusLabels: { active: "Active", disabled: "Disabled" },
+      fundingLabels: { platform: "Platform-funded", tenant: "Organization-funded (BYOK)" },
+      credentialStatusLabels: { active: "Active", disabled: "Disabled", revoked: "Revoked" },
+      modelSourceLabels: { fetched: "Fetched", manual: "Manual" },
+      overrideStateLabels: {
+        none: "None",
+        active: "Active",
+        disabled: "Disabled",
+        expired: "Expired",
+        trial_expired: "Trial expired",
+      },
+      usageScopeLabels: { org: "Organization", own: "Only me" },
+    };
+    expect(validateCatalogElement({ type: "LlmSettingsAdmin", props: oldTenantProps }).ok).toBe(
+      true,
+    );
+
+    const platformProps = {
+      ...(specElement(adminPlatformLlmSpec, "PlatformLlmAdmin")?.props ?? {}),
+    };
+    for (const scalar of [
+      "providerKindOpenaiCompatibleLabel",
+      "providerKindAnthropicLabel",
+      "providerStatusActiveLabel",
+      "providerStatusDisabledLabel",
+      "fundingPlatformLabel",
+      "fundingTenantLabel",
+      "credentialStatusActiveLabel",
+      "credentialStatusDisabledLabel",
+      "credentialStatusRevokedLabel",
+      "modelSourceFetchedLabel",
+      "modelSourceManualLabel",
+      "overrideStateNoneLabel",
+      "overrideStateActiveLabel",
+      "overrideStateDisabledLabel",
+      "overrideStateExpiredLabel",
+      "overrideStateTrialExpiredLabel",
+      "modelFilterAllProvidersLabel",
+    ]) {
+      delete platformProps[scalar];
+    }
+    const oldPlatformProps = {
+      ...platformProps,
+      providerKindLabels: { openai_compatible: "OpenAI-compatible", anthropic: "Anthropic" },
+      providerStatusLabels: { active: "Active", disabled: "Disabled" },
+      fundingLabels: { platform: "Platform-funded", tenant: "Organization-funded (BYOK)" },
+      credentialStatusLabels: { active: "Active", disabled: "Disabled", revoked: "Revoked" },
+      modelSourceLabels: { fetched: "Fetched", manual: "Manual" },
+      overrideStateLabels: {
+        none: "None",
+        active: "Active",
+        disabled: "Disabled",
+        expired: "Expired",
+        trial_expired: "Trial expired",
+      },
+    };
+    expect(validateCatalogElement({ type: "PlatformLlmAdmin", props: oldPlatformProps }).ok).toBe(
+      true,
+    );
   });
 
   it("keeps the layout seed, catalog schema and component sources in exact label parity", () => {

@@ -330,6 +330,7 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
   revokeLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   testLlmCredential: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   previewLlmProviderModels: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
+  importLlmProviderModels: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   refreshLlmCredentialModels: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   addLlmModel: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },
   setLlmModelAvailability: { all: [PERMISSIONS.INTEGRATIONS_MANAGE] },

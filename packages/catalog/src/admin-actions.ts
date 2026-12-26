@@ -27,6 +27,7 @@ import {
   llmPlatformOrgPolicyInputSchema,
   llmPlatformPolicyInputSchema,
   llmProviderCreateInputSchema,
+  llmProviderModelImportInputSchema,
   llmProviderModelPreviewInputSchema,
   llmProviderUpdateInputSchema,
   missingLocalePolicySchema,
@@ -776,8 +777,8 @@ export const adminActionSchemas = {
     description: "Update an organization-owned LLM provider",
   },
   createLlmCredential: {
-    // `importModels` is client-action orchestration only: the handler adds these fetched models to
-    // the org provider's catalogue first, then builds the strict server wire body without it.
+    // `importModels` is client-action orchestration only (D-039): the handler imports these
+    // preview-selected models in ONE batch call before building the strict server wire body.
     params: llmOrgCredentialCreateInputSchema.extend({
       importModels: z
         .array(
@@ -789,7 +790,7 @@ export const adminActionSchemas = {
         .optional(),
     }),
     description:
-      "Create a BYOK API key after adding any fetched model rows it references in the catalogue",
+      "Create a BYOK API key after importing any fetched model rows it references in one batch",
   },
   updateLlmCredential: {
     params: z.object({
@@ -838,6 +839,11 @@ export const adminActionSchemas = {
   addLlmModel: {
     params: llmModelCreateInputSchema,
     description: "Add a manual model to an organization-owned provider's catalogue",
+  },
+  importLlmProviderModels: {
+    params: llmProviderModelImportInputSchema.extend({ providerId: z.string().min(1) }),
+    description:
+      "Import preview-selected models into an organization-owned provider's catalogue as fetched rows in one batch",
   },
   setLlmModelAvailability: {
     params: llmModelAvailabilityPatchSchema,

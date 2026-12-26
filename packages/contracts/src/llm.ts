@@ -424,6 +424,43 @@ export const llmModelCreateInputSchema = z
   .strict();
 export type LlmModelCreateInput = z.infer<typeof llmModelCreateInputSchema>;
 
+/** Upper bound on one fetched-source import (a preview can report ~500 OpenRouter models). */
+export const LLM_MODEL_IMPORT_MAX = 500;
+
+/** One preview-selected model. `displayName` is the provider's friendly name, nullable. */
+export const llmModelImportItemSchema = z
+  .object({
+    modelId: z.string().trim().min(1).max(200),
+    displayName: z.string().trim().min(1).max(200).nullable().optional(),
+  })
+  .strict();
+export type LlmModelImportItem = z.infer<typeof llmModelImportItemSchema>;
+
+/**
+ * D-039: import the models an admin ticked from a draft-key preview as **fetched** catalogue rows
+ * in one batch. The list is bounded and unique by `modelId`; duplicates are a 400, never a silent
+ * dedupe (the wire body must say exactly what it imported). The route is org/provider-owned only.
+ */
+export const llmProviderModelImportInputSchema = z
+  .object({
+    models: z.array(llmModelImportItemSchema).min(1).max(LLM_MODEL_IMPORT_MAX),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.models.forEach((entry, index) => {
+      if (seen.has(entry.modelId)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["models", index, "modelId"],
+          message: "duplicate modelId in one import",
+        });
+      }
+      seen.add(entry.modelId);
+    });
+  });
+export type LlmProviderModelImportInput = z.infer<typeof llmProviderModelImportInputSchema>;
+
 export const llmModelAvailabilityInputSchema = z
   .object({
     available: z.boolean(),
@@ -1008,6 +1045,11 @@ export const llmOrgRouteTable = {
     method: "POST",
     path: "/api/integrations/:orgId/llm/providers/:providerId/models:preview",
     response: llmProviderTestResultSchema,
+  },
+  importProviderModels: {
+    method: "POST",
+    path: "/api/integrations/:orgId/llm/providers/:providerId/models:import",
+    response: llmModelListDtoSchema,
   },
   credentials: {
     method: "GET",

@@ -9,6 +9,7 @@ import type {
   LlmOrgPolicyInput,
   LlmProviderCreateInput,
   LlmProviderDto,
+  LlmProviderModelImportInput,
   LlmProviderUpdateInput,
   LlmUsageRowDto,
   LlmUsageSummaryDto,
@@ -25,6 +26,7 @@ import {
   fetchLlmOrgPolicy,
   fetchLlmProviders,
   fetchLlmUsage,
+  importLlmProviderModels,
   previewLlmProviderModels,
   refreshLlmCredentialModels,
   rotateLlmCredential,
@@ -67,6 +69,7 @@ export type LlmNotice =
   | { kind: "modelsRefreshQueued" }
   | { kind: "modelsRefreshReconciled" }
   | { kind: "modelAdded" }
+  | { kind: "modelsImported"; count: number }
   | { kind: "modelAvailabilityUpdated" }
   | { kind: "policySaved" }
   | { kind: "memberPolicySaved" };
@@ -430,23 +433,24 @@ export const llmActions = guardedActions({
   createLlmCredential: (async (params, setState) => {
     const input = asRecord(params);
     const providerId = String(input.providerId ?? "").trim();
-    // Models the form fetched from this organization-owned provider that are not yet catalogue
-    // rows. Add them before the credential: the credential's allowlist/default must reference
-    // catalogue models, and a failed model add must leave no active, unrestricted key behind.
+    // D-039: models the form fetched from this organization-owned provider that are not yet
+    // catalogue rows are imported in ONE batch call before the credential: the credential's
+    // allowlist/default must reference catalogue models, and a failed import must leave no active,
+    // unrestricted key behind. The server records them source:"fetched", so a later refresh can
+    // retire them; a failed credential create leaves only retirable fetched rows.
     const imports = Array.isArray(input.importModels) ? input.importModels : [];
-    for (const raw of imports) {
+    const models = imports.flatMap((raw) => {
       const model = asRecord(raw);
       const modelId = String(model.modelId ?? "").trim();
-      if (!modelId) continue;
+      if (!modelId) return [];
       const displayName =
         typeof model.displayName === "string" && model.displayName.trim()
           ? model.displayName.trim()
           : undefined;
-      await addLlmModel({
-        providerId,
-        modelId,
-        ...(displayName ? { displayName } : {}),
-      });
+      return [{ modelId, ...(displayName ? { displayName } : {}) }];
+    });
+    if (models.length > 0) {
+      await importLlmProviderModels(providerId, { models });
     }
     const body = {
       providerId,
@@ -596,6 +600,24 @@ export const llmActions = guardedActions({
     });
     await refreshConsole(setState);
     success(setState, { kind: "modelAdded" });
+  }) satisfies CatalogActionHandler,
+
+  importLlmProviderModels: (async (params, setState) => {
+    const input = asRecord(params);
+    const models = (Array.isArray(input.models) ? input.models : []).flatMap((raw) => {
+      const model = asRecord(raw);
+      const modelId = String(model.modelId ?? "").trim();
+      if (!modelId) return [];
+      const displayName =
+        typeof model.displayName === "string" && model.displayName.trim()
+          ? model.displayName.trim()
+          : undefined;
+      return [{ modelId, ...(displayName ? { displayName } : {}) }];
+    });
+    const body: LlmProviderModelImportInput = { models };
+    await importLlmProviderModels(String(input.providerId ?? "").trim(), body);
+    await refreshConsole(setState);
+    success(setState, { kind: "modelsImported", count: models.length });
   }) satisfies CatalogActionHandler,
 
   setLlmModelAvailability: (async (params, setState) => {
