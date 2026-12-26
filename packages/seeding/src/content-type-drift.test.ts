@@ -15,9 +15,9 @@ describe("content-type drift detection", () => {
   });
 
   it("covers every seeded content type", () => {
-    for (const name of ["notification_email", "editor_prefs", "auth_provider"]) {
-      expect(source).toContain(name);
-    }
+    expect(source).toContain("NOTIFICATION_EMAIL_CONTENT_TYPE");
+    expect(source).toContain("editor_prefs");
+    expect(source).toContain("auth_provider");
     expect(source).not.toContain("pageContentType");
   });
 });

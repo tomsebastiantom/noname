@@ -309,7 +309,7 @@ describe("shipped admin language packs", () => {
       (total, props) => total + Object.values(props).filter((kind) => kind === "string").length,
       0,
     );
-    expect(platformTranslatableCount, "full admin_platform panel translatable labels").toBe(107);
+    expect(platformTranslatableCount, "full admin_platform panel translatable labels").toBe(110);
     for (const key of [
       PLATFORM_ACCOUNT_PANEL_KEY,
       PLATFORM_ADMIN_LANGUAGE_SETTINGS_PANEL_KEY,

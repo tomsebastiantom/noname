@@ -273,7 +273,7 @@ describe("inviteTeamUser: role, set-password link, branded mail and unchanged we
     expect(send).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(
       "[auth.inviteTeamUser] welcome notification not queued (WELCOME_TEMPLATE_MISSING):",
-      "NotFoundError",
+      "NotFoundError: Notification template not found: welcome",
     );
   });
 

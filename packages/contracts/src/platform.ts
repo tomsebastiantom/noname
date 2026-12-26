@@ -77,12 +77,20 @@ export const tenantBackfillResultSchema = z.object({
   created: z.number().int().nonnegative(),
 });
 
+/** What the notification-template ensurer did for one tenant. */
+export const notificationTemplateDefaultsReportSchema = z.object({
+  contentType: z.enum(["created", "present"]),
+  welcome: z.enum(["created", "published", "present", "conflict"]),
+  missing: z.array(z.string()),
+  conflicts: z.array(z.string()),
+});
+
 /** One tenant's notification-template repair outcome. */
 export const notificationTemplateRepairResultSchema = z.object({
   orgId: z.string(),
   slug: z.string(),
   ok: z.boolean(),
-  report: z.unknown().optional(),
+  report: notificationTemplateDefaultsReportSchema.optional(),
   error: z.string().optional(),
   stepRecorded: z.boolean(),
 });

@@ -126,6 +126,8 @@ export const ADMIN_STATE = {
   },
   team: {
     users: "/admin/team/users",
+    /** The last invite's typed warnings (welcome not queued), shown beside the roster. */
+    inviteWarnings: "/admin/team/inviteWarnings",
     /** Forward cursor for the next team-roster page; null on the final page. */
     nextCursor: "/admin/team/nextCursor",
     /** Cursor history from the shared CursorPager (`[null]` is page one). */

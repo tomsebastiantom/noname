@@ -1042,7 +1042,20 @@ describe("notification template repair route (D-034)", () => {
       ensured: 2,
       failed: 0,
       noRecord: 0,
-      results: [],
+      results: [
+        {
+          orgId: "org-1",
+          slug: "yogastore",
+          ok: true,
+          stepRecorded: true,
+          report: {
+            contentType: "created" as const,
+            welcome: "created" as const,
+            missing: [],
+            conflicts: [],
+          },
+        },
+      ],
     }));
     const { root } = app({ audit, repairNotificationTemplates: repair });
 
@@ -1058,9 +1071,49 @@ describe("notification template repair route (D-034)", () => {
       expect.objectContaining({
         action: "platform.tenants.notification_templates_repaired",
         actorId: "operator-1",
-        metadata: { examined: 2, ensured: 2, failed: 0, noRecord: 0 },
+        metadata: {
+          examined: 2,
+          ensured: 2,
+          failed: 0,
+          noRecord: 0,
+          results: [
+            {
+              orgId: "org-1",
+              slug: "yogastore",
+              ok: true,
+              stepRecorded: true,
+              report: {
+                contentType: "created",
+                welcome: "created",
+                missing: [],
+                conflicts: [],
+              },
+            },
+          ],
+        },
       }),
     );
+  });
+
+  it("answers 403 when the operator lacks platform write, without running the repair", async () => {
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: [],
+    });
+    const repair = vi.fn(async () => ({
+      examined: 0,
+      ensured: 0,
+      failed: 0,
+      noRecord: 0,
+      results: [],
+    }));
+    const { root } = app({ repairNotificationTemplates: repair });
+
+    const response = await post(root, {}, "/api/platform/tenants/notification-templates/repair");
+
+    expect(response.status).toBe(403);
+    expect(repair).not.toHaveBeenCalled();
   });
 
   it("answers 503 instead of pretending to repair when the ensurer is not configured", async () => {

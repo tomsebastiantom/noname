@@ -33,8 +33,11 @@ export type NotificationTemplatesEnsurerPort = (
   orgId: string,
 ) => Promise<NotificationTemplateDefaultsReport>;
 
+/** Serializes one org's ensure; production is a Postgres advisory lock, tests use a serial fake. */
+export type OrgSerialLock = <T>(orgId: string, work: () => Promise<T>) => Promise<T>;
+
 type ContentTypePort = Pick<ContentTypeDocumentService, "get" | "create">;
-type ContentEntryPort = Pick<ContentDocumentService, "findByType" | "create" | "publish">;
+type ContentEntryPort = Pick<ContentDocumentService, "listEntriesPage" | "create" | "publish">;
 
 function isConflict(cause: unknown): boolean {
   return (cause as { code?: unknown } | null)?.code === "CONFLICT";
@@ -49,76 +52,96 @@ function isConflict(cause: unknown): boolean {
 export function createNotificationTemplatesEnsurer(
   contentTypes: ContentTypePort,
   content: ContentEntryPort,
+  lock: OrgSerialLock,
 ): NotificationTemplatesEnsurerPort {
-  return async (orgId) => {
-    let contentType: NotificationTemplateDefaultsReport["contentType"] = "present";
-    if (!(await contentTypes.get(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE))) {
-      try {
-        await contentTypes.create(
-          orgId,
-          NOTIFICATION_EMAIL_CONTENT_TYPE,
-          notificationEmailContentType,
-        );
-        contentType = "created";
-      } catch (cause) {
-        // Two concurrent provisioning/repair runs may race to create the same platform type. The
-        // winner's type is the one both need; a non-conflict failure still fails the step.
-        if (!isConflict(cause)) throw cause;
+  return (orgId) =>
+    lock(orgId, async () => {
+      let contentType: NotificationTemplateDefaultsReport["contentType"] = "present";
+      if (!(await contentTypes.get(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE))) {
+        try {
+          await contentTypes.create(
+            orgId,
+            NOTIFICATION_EMAIL_CONTENT_TYPE,
+            notificationEmailContentType,
+          );
+          contentType = "created";
+        } catch (cause) {
+          // Two concurrent provisioning/repair runs may race to create the same platform type. The
+          // winner's type is the one both need; a non-conflict failure still fails the step.
+          if (!isConflict(cause)) throw cause;
+        }
       }
-    }
 
-    const rows = await content.findByType(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE);
-    const welcomeRows = rows.filter(
-      (row) =>
-        String(row.data.template_key ?? "")
-          .trim()
-          .toLowerCase() === WELCOME_NOTIFICATION_TEMPLATE_KEY,
-    );
+      // Live rows only, paged to the end: listEntriesPage filters environment=live and follows the
+      // same cursor the admin list uses. findByType was both unpaged (default cap 200) and included
+      // preview clones, which made a tenant that ever previewed welcome look like a duplicate.
+      const rows: Array<{
+        id: string;
+        status: string;
+        revision?: number;
+        data: Record<string, unknown>;
+      }> = [];
+      let cursor: string | null = null;
+      for (;;) {
+        const page = await content.listEntriesPage(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
+          limit: 200,
+          cursor,
+        });
+        rows.push(...page.items);
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      const welcomeRows = rows.filter(
+        (row) =>
+          String(row.data.template_key ?? "")
+            .trim()
+            .toLowerCase() === WELCOME_NOTIFICATION_TEMPLATE_KEY,
+      );
 
-    if (welcomeRows.length > 1) {
+      if (welcomeRows.length > 1) {
+        return {
+          contentType,
+          welcome: "conflict",
+          missing: [WELCOME_NOTIFICATION_TEMPLATE_KEY],
+          conflicts: [
+            `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: ${welcomeRows.length} template rows claim the same key`,
+          ],
+        };
+      }
+
+      const existing = welcomeRows[0];
+      if (!existing) {
+        const created = await content.create(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
+          ...welcomeNotificationTemplate,
+        });
+        await content.publish(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, created.id, {
+          all: true,
+          expectedRevision: created.revision ?? 1,
+        });
+        return { contentType, welcome: "created", missing: [], conflicts: [] };
+      }
+
+      if (existing.status === "published") {
+        // Never rewrite or republish: tenant edits may be unpublished drafts on this same row.
+        return { contentType, welcome: "present", missing: [], conflicts: [] };
+      }
+
+      if (existing.status === "draft") {
+        // Publish the tenant's existing draft copy as-is; no seed data replaces it.
+        await content.publish(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, existing.id, {
+          all: true,
+          expectedRevision: existing.revision ?? 1,
+        });
+        return { contentType, welcome: "published", missing: [], conflicts: [] };
+      }
+
       return {
         contentType,
         welcome: "conflict",
         missing: [WELCOME_NOTIFICATION_TEMPLATE_KEY],
-        conflicts: [
-          `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: ${welcomeRows.length} template rows claim the same key`,
-        ],
+        conflicts: [`${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template is ${existing.status}`],
       };
-    }
-
-    const existing = welcomeRows[0];
-    if (!existing) {
-      const created = await content.create(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
-        ...welcomeNotificationTemplate,
-      });
-      await content.publish(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, created.id, {
-        all: true,
-        expectedRevision: created.revision ?? 1,
-      });
-      return { contentType, welcome: "created", missing: [], conflicts: [] };
-    }
-
-    if (existing.status === "published") {
-      // Never rewrite or republish: tenant edits may be unpublished drafts on this same row.
-      return { contentType, welcome: "present", missing: [], conflicts: [] };
-    }
-
-    if (existing.status === "draft") {
-      // Publish the tenant's existing draft copy as-is; no seed data replaces it.
-      await content.publish(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, existing.id, {
-        all: true,
-        expectedRevision: existing.revision ?? 1,
-      });
-      return { contentType, welcome: "published", missing: [], conflicts: [] };
-    }
-
-    return {
-      contentType,
-      welcome: "conflict",
-      missing: [WELCOME_NOTIFICATION_TEMPLATE_KEY],
-      conflicts: [`${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template is ${existing.status}`],
-    };
-  };
+    });
 }
 
 export type NotificationTemplateRepairTenant = { orgId: string; slug: string };

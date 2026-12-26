@@ -100,6 +100,10 @@ export const adminActionSchemas = {
   backfillPlatformTenants: {
     description: "Give pre-existing tenants a provisioning record",
   },
+  repairPlatformNotificationTemplates: {
+    description:
+      "Ensure every existing tenant has the notification content type and a published welcome template",
+  },
   invitePlatformTenant: {
     params: z.object({ orgId: z.string().min(1), email: z.string().email() }),
     description: "Invite a tenant's first human admin",

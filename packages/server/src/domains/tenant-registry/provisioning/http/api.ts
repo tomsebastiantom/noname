@@ -340,6 +340,14 @@ export function createTenantProvisioningRoutes(deps: {
         ensured: result.ensured,
         failed: result.failed,
         noRecord: result.noRecord,
+        results: result.results.map((entry) => ({
+          orgId: entry.orgId,
+          slug: entry.slug,
+          ok: entry.ok,
+          stepRecorded: entry.stepRecorded,
+          ...(entry.error ? { error: entry.error } : {}),
+          ...(entry.report ? { report: entry.report } : {}),
+        })),
       },
     });
     return ok(c, notificationTemplateRepairSummarySchema.parse(result));

@@ -104,8 +104,51 @@ older clients continue to parse the response. Rollback does not delete tenant-au
 
 - Lane scope ran unit/typecheck/biome gates only; full `pnpm verify`/build, dual review, DDD review and the live
   browser walk are the coordinator's post-merge gates.
-- The signup progress screen does not list the new step: its response contract has a closed step enum and the
-  lane does not own the client signup surface. The provisioning record and platform console record carry the step.
+- The signup progress screen does not list the new step (explicit residual, owner coordinator/owner): its
+  response contract has a closed step enum and the catalog/client signup step copy is outside this lane. The
+  provisioning record and platform console record carry the step; extending the signup progress vocabulary is a
+  follow-up copy/contract slice, not a hidden omission.
 - The content type schema itself is created when absent; an existing drifted schema is not migrated by this
   step (the demo seed's `schemaDrifted` path remains the drift-sync tool). Welcome template creation still works
   because `channels` is optional.
+
+## Review round 1 fixes (spec + standards)
+
+- **Concurrent ensures no longer duplicate welcome.** `createNotificationTemplatesEnsurer` now requires an
+  org-serial lock; production wires `createNotificationTemplatesLock` (a separate
+  `pg_advisory_xact_lock(hashtext(namespace), hashtext(orgId))` namespace, transaction-scoped) in
+  `createProvisioningDefaults`, so retries, provisioning workers and the repair route serialize per org. A
+  concurrent content-type create `CONFLICT` is treated as present. Unit test uses a serial lock and two
+  interleaved `Promise.all` ensures; the real-DB integration test runs two ensures concurrently against Postgres.
+- **Live-only, paged ensurer lookup.** The ensurer lists via `listEntriesPage` (environment `live`, cursor pages)
+  instead of `findByType` (cap 200, includes preview clones). A welcome beyond 200 live entries is found; a
+  preview clone with the same template key is not a duplicate. The notifications loader also ignores
+  `environment: "preview"` rows, so a preview copy cannot shadow live welcome. Tests cover both.
+- **Repair/backfill page every tenant.** `TenantListFilter` gains `offset`; the postgres directory adapter applies
+  it; `listAllTenants` pages until a short page and is used by both `backfill` and the repair route, so a tenant
+  past the default 500-row page is not silently skipped. Tests pin the page walk.
+- **Typed warning surfaced in the Team UI.** `inviteTeamUser` client returns the parsed invite response
+  (`inviteTeamUserResponseSchema`) instead of `apiFetchVoid`; the action writes `ADMIN_STATE.team.inviteWarnings`
+  and `UsersAdminForm` renders an additional Alert beside the success notice. Tests cover the parsed warning,
+  the state write and the rendered warning.
+- **Platform repair action in the console.** `repairPlatformNotificationTemplates` action/capability
+  (`releases:platform_write`), toolbar button, notice and error copy were added; optional label props keep old
+  published panels valid, with fallback constants in `@noname/layout-defaults`. Action/component tests cover the
+  request and rendered counts.
+- **Failed step detail survives.** Both layouts and `notification_templates` now write one failed step carrying
+  the report detail (previously the pre-merge detail was replaced by `failRun`'s detail-less re-merge). Test
+  asserts the failed step retains its report.
+- **Contracts and audit detail.** `notificationTemplateDefaultsReportSchema` replaces `z.unknown()` for the
+  repair report; the repair audit metadata carries per-tenant `orgId`, `slug`, `ok`, `stepRecorded`, error and
+  report. Tests assert the metadata.
+- **Typed missing-template predicate and shared spelling.** `notifications/errors.ts` owns
+  `NOTIFICATION_TEMPLATE_NOT_FOUND_ENTITY` and `isMissingNotificationTemplateError`; the notify/templated-email
+  loaders and identity service use it. The identity service logs constructor name + message, and uses
+  `WELCOME_NOTIFICATION_TEMPLATE_KEY` for the trigger and idempotency prefix. Seeding uses
+  `NOTIFICATION_EMAIL_CONTENT_TYPE` for its API paths/name instead of hardcoded strings.
+- **Untested branches covered:** duplicate-welcome conflict, archived conflict, content-type race catch,
+  operator-route 403, repair paging, client warning UI, platform repair button/notice, and the real DB/content
+  integration (site_locale → concurrent ensures → one live welcome → real notifications loader → rerun no-op).
+- **Signup closed step enum:** explicit residual with owner coordinator/owner (see Evidence limits); the
+  provisioning record carries `notification_templates`, while signup progress remains the six-step contract
+  until the catalog/client signup step vocabulary is extended.

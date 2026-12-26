@@ -1839,6 +1839,11 @@ export const audiencesAdminLabels = {
 export const PLATFORM_ONBOARDING_PATH = "/admin/platform/onboarding";
 /** Console fallback for a failed per-row invite on a published panel that predates the label prop. */
 export const PLATFORM_INVITE_FAILED_NOTICE_TEMPLATE = "Invite failed for {email}.";
+/** Console fallback for the existing-tenant notification-template repair button/notice. */
+export const PLATFORM_REPAIR_TEMPLATES_LABEL = "Repair notification templates";
+export const PLATFORM_REPAIR_TEMPLATES_NOTICE_TEMPLATE =
+  "Notification templates: examined {examined}, ensured {ensured}, failed {failed}, no record {noRecord}.";
+export const PLATFORM_REPAIR_TEMPLATES_FAILED_MESSAGE = "Notification-template repair failed";
 /** Platform console tenant list path (onboarding result link). */
 export const PLATFORM_TENANT_LIST_PATH = "/admin/platform";
 /** Platform console per-tenant Languages deep link template (onboarding result link). */
@@ -1854,6 +1859,7 @@ export const platformTenantsAdminLabels = {
   releaseIdLabel: "Release id",
   releaseIdPlaceholder: "release uuid",
   backfillLabel: "Backfill existing",
+  repairTemplatesLabel: PLATFORM_REPAIR_TEMPLATES_LABEL,
   refreshLabel: "Refresh",
   refreshingLabel: "Refreshing…",
   slugColumnHeader: "Slug",
@@ -1878,6 +1884,7 @@ export const platformTenantsAdminLabels = {
   releaseHistoryTitleTemplate: "Release history — {orgId}",
   historyFromTemplate: " (from {from})",
   backfillNoticeTemplate: "Backfill: examined {examined}, created {created}.",
+  repairTemplatesNoticeTemplate: PLATFORM_REPAIR_TEMPLATES_NOTICE_TEMPLATE,
   invitedNoticeTemplate: "Invited {email}.",
   inviteEmailQueuedMessage: "Invite email queued for delivery.",
   inviteEmailNotQueuedMessage: "The invite email was not queued for delivery.",
@@ -1890,6 +1897,7 @@ export const platformTenantsAdminLabels = {
   purgeConfirmMessage: "Permanently remove this tenant's rows and IdP org? This cannot be undone.",
   loadFailedMessage: "Failed to load tenants",
   backfillFailedMessage: "Backfill failed",
+  repairTemplatesFailedMessage: PLATFORM_REPAIR_TEMPLATES_FAILED_MESSAGE,
   inviteFailedMessage: "Invite failed",
   acknowledgeFailedMessage: "Acknowledgement failed",
   promoteFailedMessage: "Promotion failed",

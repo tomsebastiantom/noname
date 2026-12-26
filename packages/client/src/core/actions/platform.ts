@@ -1,4 +1,5 @@
 import {
+  notificationTemplateRepairSummarySchema,
   type PlatformInviteResult,
   type ProvisioningRecordDto,
   platformHistorySchema,
@@ -74,6 +75,13 @@ const STATE = ADMIN_STATE.platform;
 
 export type PlatformNotice =
   | { kind: "backfill"; examined: number; created: number }
+  | {
+      kind: "notificationTemplatesRepaired";
+      examined: number;
+      ensured: number;
+      failed: number;
+      noRecord: number;
+    }
   | { kind: "invited"; email: string; emailQueued?: boolean }
   | { kind: "inviteFailed"; email: string }
   | { kind: "acknowledged" }
@@ -90,6 +98,7 @@ export const PLATFORM_ERROR_CODES = {
   refresh: "platform.refreshFailed",
   invalidOnboarding: "platform.onboardingRequired",
   backfill: "platform.backfillFailed",
+  repairTemplates: "platform.repairTemplatesFailed",
   invite: "platform.inviteFailed",
   acknowledge: "platform.acknowledgeFailed",
   promote: "platform.promoteFailed",
@@ -290,6 +299,26 @@ export const platformActions = {
       await loadRows(setState);
     } catch (cause) {
       setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.backfill));
+    }
+  }) satisfies CatalogActionHandler,
+
+  repairPlatformNotificationTemplates: (async (_params, setState) => {
+    try {
+      const result = await apiFetchDataParsed(
+        platformRouteTable.repairNotificationTemplates.path,
+        notificationTemplateRepairSummarySchema,
+        { method: "POST" },
+      );
+      setState(STATE.notice, {
+        kind: "notificationTemplatesRepaired",
+        examined: result.examined,
+        ensured: result.ensured,
+        failed: result.failed,
+        noRecord: result.noRecord,
+      } satisfies PlatformNotice);
+      await loadRows(setState);
+    } catch (cause) {
+      setState(STATE.error, actionError(cause, PLATFORM_ERROR_CODES.repairTemplates));
     }
   }) satisfies CatalogActionHandler,
 

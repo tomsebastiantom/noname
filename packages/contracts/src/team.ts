@@ -106,6 +106,8 @@ export const inviteTeamUserResponseSchema = z.object({
   warnings: z.array(inviteWarningSchema).optional(),
 });
 
+export type InviteTeamUserResponse = z.infer<typeof inviteTeamUserResponseSchema>;
+
 /**
  * Resetting MFA reports whether a factor was actually removed. A user with no TOTP factor is a success with
  * `removed: false`, not an error: the caller asked for the factor to be gone, and it is.

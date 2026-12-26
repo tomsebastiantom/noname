@@ -9,6 +9,7 @@ import { normalizeEmail, normalizePhone } from "../contacts";
 import type { DeliveryPlan } from "../delivery/types";
 import type { DigestItem } from "../digest";
 import { loadPublishedNotificationEmail, renderNotificationEmail } from "../email-template";
+import { NOTIFICATION_TEMPLATE_NOT_FOUND_ENTITY } from "../errors";
 import type { FatigueCap } from "../fatigue";
 import { overridesInObserve, readGateMode } from "../gate-mode";
 import { loadUserPreferences } from "../outbound";
@@ -92,7 +93,7 @@ export function createNotifyModule(deps: NotifyDeps) {
         input.locale ?? "en-US",
       );
       if (!template) {
-        throw new NotFoundError("Notification template", templateId);
+        throw new NotFoundError(NOTIFICATION_TEMPLATE_NOT_FOUND_ENTITY, templateId);
       }
 
       const preferences = input.userId

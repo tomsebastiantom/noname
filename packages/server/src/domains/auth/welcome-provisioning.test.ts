@@ -78,6 +78,15 @@ function contentStore() {
     findByType: vi.fn(async (orgId: string, type: string) =>
       rows.filter((row) => row.orgId === orgId && row.type === type),
     ),
+    listEntriesPage: vi.fn(
+      async (orgId: string, type: string, request: { limit: number; cursor: string | null }) => {
+        const live = rows.filter((row) => row.orgId === orgId && row.type === type);
+        const start = request.cursor ? Number(request.cursor.replace("cursor-", "")) : 0;
+        const items = live.slice(start, start + request.limit);
+        const end = start + items.length;
+        return { items, nextCursor: end < live.length ? `cursor-${end}` : null };
+      },
+    ),
     resolve: vi.fn(async (orgId: string, type: string, id: string) => {
       const row = rows.find(
         (candidate) => candidate.orgId === orgId && candidate.type === type && candidate.id === id,
@@ -194,6 +203,7 @@ describe("provisioned welcome template in the Team-invite flow", () => {
     const ensure = createNotificationTemplatesEnsurer(
       store.contentTypes as never,
       store.content as never,
+      async (_orgId, work) => work(),
     );
     const report = await ensure("org-1");
     expect(report).toMatchObject({ contentType: "created", welcome: "created" });

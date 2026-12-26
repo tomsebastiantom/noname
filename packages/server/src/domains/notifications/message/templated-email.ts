@@ -10,6 +10,7 @@ import type { Admission } from "../admission";
 import type { CommsContactStorage } from "../contacts";
 import type { CommsJobData, CommsLane } from "../delivery/queue";
 import { loadPublishedNotificationEmail, renderNotificationEmail } from "../email-template";
+import { NOTIFICATION_TEMPLATE_NOT_FOUND_ENTITY } from "../errors";
 import {
   applyMarketingEmailCompliance,
   buildUnsubscribeUrl,
@@ -61,7 +62,7 @@ export function createTemplatedEmailModule(deps: TemplatedEmailDeps) {
         input.locale ?? "en-US",
       );
       if (!template) {
-        throw new NotFoundError("Notification email template", input.templateId);
+        throw new NotFoundError(NOTIFICATION_TEMPLATE_NOT_FOUND_ENTITY, input.templateId);
       }
 
       if (input.userId) {

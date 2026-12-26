@@ -239,6 +239,7 @@ describe("locale onboarding admin specs", () => {
       "createPlatformTenant",
       "refreshPlatformOnboarding",
       "backfillPlatformTenants",
+      "repairPlatformNotificationTemplates",
       "invitePlatformTenant",
       "ackPlatformTenant",
       "promotePlatformTenant",

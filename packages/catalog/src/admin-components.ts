@@ -2193,6 +2193,9 @@ export const adminComponentSchemas = {
       inviteEmailNotQueuedMessage: z.string().optional(),
       // Optional for published panels that predate the per-row invite result (same fallback rule).
       inviteFailedNoticeTemplate: z.string().optional(),
+      repairTemplatesLabel: z.string().optional(),
+      repairTemplatesNoticeTemplate: z.string().optional(),
+      repairTemplatesFailedMessage: z.string().optional(),
       acknowledgedNotice: z.string(),
       releaseIdRequiredNotice: z.string(),
       deletedNotice: z.string(),

@@ -9,6 +9,7 @@ import {
   createSiteLocaleInitializer,
   createTenantProvisioningDomain,
 } from "../domains/tenant-registry/provisioning";
+import { createNotificationTemplatesLock } from "../domains/tenant-registry/provisioning/adapters/notification-templates-lock";
 import { createTenantProvisioningStore } from "../domains/tenant-registry/provisioning/adapters/postgres";
 import { createZitadelProvisioner } from "../domains/tenant-registry/provisioning/adapters/zitadel";
 import { createNotificationTemplatesEnsurer } from "../domains/tenant-registry/provisioning/notification-templates";
@@ -24,12 +25,16 @@ type ProvisioningDeps = Parameters<typeof createTenantProvisioningDomain>[0];
  * notification content type + published welcome template. Composed here so the bootstrap root only
  * passes one spread (and does not grow; SRV-C-01).
  */
-export function createProvisioningDefaults(docs: ReturnType<typeof createDocumentsDomain>) {
+export function createProvisioningDefaults(
+  docs: ReturnType<typeof createDocumentsDomain>,
+  db: Database,
+) {
   return {
     ensureLayouts: (orgId: string) => ensureLayoutDefaults(docs.service.layout, orgId, "tenant"),
     ensureNotificationTemplates: createNotificationTemplatesEnsurer(
       docs.service.contentTypes,
       docs.service.content,
+      createNotificationTemplatesLock(db),
     ),
   };
 }
@@ -114,8 +119,8 @@ export function createTenantProvisioning(options: {
       }
     },
     directory: {
-      list: async () =>
-        (await options.directoryStore.list({ excludePlatform: false })).map((entry) => ({
+      list: async (filter) =>
+        (await options.directoryStore.list({ excludePlatform: false, ...filter })).map((entry) => ({
           orgId: entry.orgId,
           slug: entry.slug,
         })),

@@ -357,6 +357,14 @@ describe("provisioning notification template defaults (D-034)", () => {
     const row = await store.get("org-new");
     expect(row?.state).toBe("failed");
     expect(row?.steps.notification_templates).toMatchObject({ status: "failed" });
+    expect(row?.steps.notification_templates?.detail).toEqual(
+      report({
+        contentType: "present",
+        welcome: "conflict",
+        missing: ["welcome"],
+        conflicts: ["welcome: template is archived"],
+      }),
+    );
     expect(row?.lastError).toContain("welcome");
     expect(directory.upsert).not.toHaveBeenCalledWith(
       expect.objectContaining({ provisioningState: "ready" }),

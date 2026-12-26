@@ -718,7 +718,7 @@ export async function createApp(): Promise<Hono> {
     enqueue: enqueueProvisioning,
     evidence: evidence.service,
     platformCredentials,
-    ...createProvisioningDefaults(docs),
+    ...createProvisioningDefaults(docs, db),
     directoryStore: tenantDirectoryStore,
     siteLocales: docs.service.siteLocales,
     // Renames update settings/directory, not the provisioning record's slug: resolve the live host at

@@ -7,8 +7,13 @@ import {
   repairNotificationTemplates,
 } from "./notification-templates";
 import type { ProvisioningInviteMailer, ProvisioningService, ProvisioningStore } from "./ports";
-import type { DirectoryPort, LayoutDefaultsResult, SiteLocaleInitializerPort } from "./service";
-import { createTenantProvisioningService } from "./service";
+import {
+  createTenantProvisioningService,
+  type DirectoryPort,
+  type LayoutDefaultsResult,
+  listAllTenants,
+  type SiteLocaleInitializerPort,
+} from "./service";
 
 export type {
   NotificationTemplateDefaultsReport,
@@ -94,7 +99,7 @@ export function createTenantProvisioningDomain(deps: {
             "no notification-template ensurer configured; cannot repair existing tenants",
           );
         }
-        const tenants = await deps.directory.list();
+        const tenants = await listAllTenants(deps.directory);
         return repairNotificationTemplates({
           tenants,
           ensure: deps.ensureNotificationTemplates,

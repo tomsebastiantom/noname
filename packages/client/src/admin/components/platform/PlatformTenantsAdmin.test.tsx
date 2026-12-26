@@ -59,6 +59,9 @@ const {
   inviteEmailQueuedMessage: _inviteEmailQueuedMessage,
   inviteEmailNotQueuedMessage: _inviteEmailNotQueuedMessage,
   inviteFailedNoticeTemplate: _inviteFailedNoticeTemplate,
+  repairTemplatesLabel: _repairTemplatesLabel,
+  repairTemplatesNoticeTemplate: _repairTemplatesNoticeTemplate,
+  repairTemplatesFailedMessage: _repairTemplatesFailedMessage,
   ...LEGACY_LABELS
 } = LABELS;
 
@@ -136,6 +139,26 @@ describe("PlatformTenantsAdmin", () => {
       'a[href="/admin/platform/onboarding"]',
     );
     expect(onboardingLink?.textContent).toBe("Onboard a tenant");
+  });
+
+  it("offers notification-template repair with fallback copy and renders its counts", async () => {
+    seedRows();
+    store.set(ADMIN_STATE.platform.notice, {
+      kind: "notificationTemplatesRepaired",
+      examined: 2,
+      ensured: 1,
+      failed: 1,
+      noRecord: 0,
+    });
+    await renderAdmin(LEGACY_LABELS);
+
+    const button = [...container.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === "Repair notification templates",
+    );
+    expect(button).toBeDefined();
+    expect(container.textContent).toContain(
+      "Notification templates: examined 2, ensured 1, failed 1, no record 0.",
+    );
   });
 
   it("replaces the inline create form with a link to onboarding and keeps release/backfill/refresh", async () => {

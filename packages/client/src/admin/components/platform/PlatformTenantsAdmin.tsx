@@ -3,6 +3,9 @@ import { PERMISSIONS } from "@noname/auth";
 import {
   PLATFORM_INVITE_FAILED_NOTICE_TEMPLATE,
   PLATFORM_ONBOARDING_PATH,
+  PLATFORM_REPAIR_TEMPLATES_FAILED_MESSAGE,
+  PLATFORM_REPAIR_TEMPLATES_LABEL,
+  PLATFORM_REPAIR_TEMPLATES_NOTICE_TEMPLATE,
   platformOnboardingLabels,
   siteDomainLabels,
   siteLocalesLabels,
@@ -51,6 +54,16 @@ function noticeText(props: PlatformTenantsAdminProps, notice: PlatformNotice): s
         examined: notice.examined,
         created: notice.created,
       });
+    case "notificationTemplatesRepaired":
+      return filled(
+        props.repairTemplatesNoticeTemplate ?? PLATFORM_REPAIR_TEMPLATES_NOTICE_TEMPLATE,
+        {
+          examined: notice.examined,
+          ensured: notice.ensured,
+          failed: notice.failed,
+          noRecord: notice.noRecord,
+        },
+      );
     case "invited": {
       const invited = filled(props.invitedNoticeTemplate, { email: notice.email });
       // `emailQueued` is accepted/enqueued, never proof of delivery; absent = no mail was attempted
@@ -92,6 +105,8 @@ function errorText(props: PlatformTenantsAdminProps, error: string | null): stri
       return props.loadFailedMessage;
     case PLATFORM_ERROR_CODES.backfill:
       return props.backfillFailedMessage;
+    case PLATFORM_ERROR_CODES.repairTemplates:
+      return props.repairTemplatesFailedMessage ?? PLATFORM_REPAIR_TEMPLATES_FAILED_MESSAGE;
     case PLATFORM_ERROR_CODES.invite:
       return props.inviteFailedMessage;
     case PLATFORM_ERROR_CODES.acknowledge:
@@ -219,6 +234,13 @@ export function PlatformTenantsAdmin({ props }: Readonly<ComponentCtx<PlatformTe
               onClick={() => run("backfillPlatformTenants")}
             >
               {props.backfillLabel}
+            </button>
+            <button
+              type="button"
+              className="text-sm underline"
+              onClick={() => run("repairPlatformNotificationTemplates")}
+            >
+              {props.repairTemplatesLabel ?? PLATFORM_REPAIR_TEMPLATES_LABEL}
             </button>
           </>
         ) : null}

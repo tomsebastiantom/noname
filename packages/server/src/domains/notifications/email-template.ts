@@ -151,6 +151,7 @@ export async function loadPublishedNotificationEmail(
     row =
       entries.find(
         (entry) =>
+          entry.environment !== "preview" &&
           entry.status === "published" &&
           String(entry.data.template_key ?? "")
             .trim()

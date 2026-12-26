@@ -1,4 +1,5 @@
 import type { InviteWarning } from "@noname/contracts";
+import { WELCOME_NOTIFICATION_TEMPLATE_KEY } from "@noname/notification-defaults";
 import {
   teamRoleAssignments,
   upsertUserProjectRoles,
@@ -32,6 +33,7 @@ import {
   resolveLoginProviders,
 } from "../documents/contracts";
 import type { CommsContactStorage } from "../notifications/contacts";
+import { isMissingNotificationTemplateError } from "../notifications/errors";
 import type { NotificationsService } from "../notifications/ports";
 import {
   buildOAuthAuthorizeUrl,
@@ -617,18 +619,17 @@ export function createIdentityService(
             .join(" ");
           const name = fullName || input.email.split("@")[0] || "there";
           await notifications.notify(orgId, {
-            trigger: "welcome",
+            trigger: WELCOME_NOTIFICATION_TEMPLATE_KEY,
             to: input.email,
             userId,
             variables: { name, storeName: slug },
-            idempotencyKey: `welcome:${userId}`,
+            idempotencyKey: `${WELCOME_NOTIFICATION_TEMPLATE_KEY}:${userId}`,
           });
         } catch (err) {
           // D-034: a missing welcome template is a provisioning/config outcome, not a silent
           // notification failure. Report it as a typed warning on the invite result (the account
           // and its role are already authoritative); every other enqueue failure is likewise named.
-          const templateMissing =
-            err instanceof NotFoundError && err.details?.entity === "Notification template";
+          const templateMissing = isMissingNotificationTemplateError(err);
           const warning: InviteWarning = templateMissing
             ? {
                 code: "WELCOME_TEMPLATE_MISSING",
@@ -642,7 +643,7 @@ export function createIdentityService(
           warnings.push(warning);
           console.warn(
             `[auth.inviteTeamUser] welcome notification not queued (${warning.code}):`,
-            err instanceof Error ? err.constructor.name : "unknown",
+            err instanceof Error ? `${err.constructor.name}: ${err.message}` : "unknown",
           );
         }
       }

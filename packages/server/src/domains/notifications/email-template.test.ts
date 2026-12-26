@@ -4,7 +4,11 @@ import {
   agentTaskCompleteEmailSpec,
 } from "@noname/fixtures/notifications";
 import { describe, expect, it } from "vitest";
-import { parseNotificationEmailEntry, renderNotificationEmail } from "./email-template";
+import {
+  loadPublishedNotificationEmail,
+  parseNotificationEmailEntry,
+  renderNotificationEmail,
+} from "./email-template";
 
 describe("notification email template", () => {
   it("parseNotificationEmailEntry requires template_key, subject, and spec", () => {
@@ -124,5 +128,39 @@ describe("notification email template", () => {
     expect(rendered.html).toContain("2 draft(s)");
     expect(rendered.html).toContain("layout, content");
     expect(rendered.html).toContain("please review");
+  });
+
+  it("ignores a preview clone when resolving the live welcome template", async () => {
+    const liveData = {
+      template_key: "welcome",
+      subject: "Welcome",
+      spec: agentTaskCompleteEmailSpec,
+      category: "transactional",
+    };
+    const content = {
+      findById: async () => null,
+      findByType: async () => [
+        {
+          id: "preview-row",
+          environment: "preview",
+          status: "published",
+          type: "notification_email",
+          data: { ...liveData, subject: "Preview copy" },
+        },
+        {
+          id: "live-row",
+          environment: "live",
+          status: "published",
+          type: "notification_email",
+          data: liveData,
+        },
+      ],
+      resolve: async (_orgId: string, _type: string, id: string) =>
+        id === "live-row" ? liveData : null,
+    } as never;
+
+    const loaded = await loadPublishedNotificationEmail(content, "org-1", "welcome");
+
+    expect(loaded).toMatchObject({ templateKey: "welcome", subject: "Welcome" });
   });
 });
