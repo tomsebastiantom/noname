@@ -5,7 +5,7 @@ import {
   roleGrantsFromTokenPayload,
   roleKeysFromTokenPayload,
   rolesFromTokenPayload,
-  tokenCarriesProjectRoleClaim,
+  tokenCarriesAnyProjectRoleClaim,
   type ZitadelRoleGrant,
 } from "../jwt/roles";
 import { expandPermissions, type PermissionKey, type PlatformRole } from "../permissions";
@@ -104,10 +104,11 @@ export async function resolveRolesFromTokenPayload(
   options: AuthContextOptions,
 ): Promise<PlatformRole[]> {
   let roles = rolesFromJwt(payload, options);
-  // Only a token with **no** role claim consults userinfo. A token whose claim exists but has no
-  // grant in the acting org is a cross-org claim and resolves to no role — it must not trigger a
-  // live userinfo read (D-005 review).
-  if (roles.length === 0 && !tokenCarriesProjectRoleClaim(payload, options) && options.issuer) {
+  // Only a token with **no** project-role claim for any project consults userinfo. A token whose
+  // claim exists but has no grant in the acting org (or is for another project) is a cross-org /
+  // cross-project claim and resolves to no role — it must not trigger a live userinfo read
+  // (D-005 review).
+  if (roles.length === 0 && !tokenCarriesAnyProjectRoleClaim(payload) && options.issuer) {
     roles = await rolesFromUserinfo(accessToken, options.issuer, {
       projectId: options.projectId,
       actingOrgId: options.actingOrgId,
@@ -138,11 +139,7 @@ export async function resolveIdentityFromTokenPayload(
   roleGrants: ZitadelRoleGrant[];
 }> {
   let roleGrants = roleGrantsFromTokenPayload(payload, options);
-  if (
-    roleGrants.length === 0 &&
-    !tokenCarriesProjectRoleClaim(payload, options) &&
-    options?.issuer
-  ) {
+  if (roleGrants.length === 0 && !tokenCarriesAnyProjectRoleClaim(payload) && options?.issuer) {
     roleGrants = await roleGrantsFromUserinfo(accessToken, options.issuer, options);
   }
   // ZITADEL tokens for service accounts can omit the standalone org claim. The org-keyed role

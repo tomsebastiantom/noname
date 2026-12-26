@@ -7,7 +7,7 @@ import {
   type PermissionKey,
   type PermissionName,
   resolveAuthContextFromVerifiedPayload,
-  tokenCarriesProjectRoleClaim,
+  tokenCarriesAnyProjectRoleClaim,
 } from "@noname/auth";
 import type { Context } from "hono";
 import { resolveAgentGrant } from "../../../kernel/auth/agent-grant-resolver";
@@ -15,6 +15,7 @@ import { verifyZitadelAgentToken } from "../../../kernel/auth/agent-jwt";
 import { resolveAgentIdentity } from "../../../kernel/auth/agent-registry-resolver";
 import { resolveAgentUserInfo } from "../../../kernel/auth/agent-userinfo";
 import {
+  isPlatformOrg,
   permissionsForOriginGrantRoles,
   projectIdForActingOrg,
   resolveOriginRoleGrants,
@@ -158,6 +159,7 @@ export async function requireAuthenticatedActor(
   if (auth instanceof Response) return auth;
 
   const actingOrgId = getOrgId(c);
+  const actingInPlatformOrg = isPlatformOrg(actingOrgId);
   const projectId = projectIdForActingOrg(actingOrgId, zitadelProjectIdOrNull() ?? undefined);
   const allowProjectIdFallback = allowProjectIdFallbackFromEnv(process.env);
   // Permissions come only from the signature-verified payload, filtered to the acting org (D-005).
@@ -172,32 +174,35 @@ export async function requireAuthenticatedActor(
     },
   );
 
-  // Service accounts do not carry project roles in the token (ZITADEL behavior), so a role-less
-  // subject's grants are resolved server-side by the one origin-authoritative resolver (D-004).
-  // "Role-less" means the token carries **no project-role claim at all** — not merely that none of
-  // its roles survived the acting-org filter. A human with an org-A grant acting in org B has a
-  // role claim; it resolves to no permission here, and asking ZITADEL would be a live read for a
-  // cross-org token. A lookup failure leaves the grant family empty — the route answers 403 rather
-  // than assuming a role.
-  const tokenCarriesRoleClaim = tokenCarriesProjectRoleClaim(auth.payload, {
-    projectId,
-    allowProjectIdFallback,
-  });
-  if (
-    permissions.length === 0 &&
-    verticalPermissions.length === 0 &&
-    !tokenCarriesRoleClaim &&
-    projectId &&
-    actingOrgId
-  ) {
+  const tokenCarriesRoleClaim = tokenCarriesAnyProjectRoleClaim(auth.payload);
+  const verifiedSub = typeof auth.payload.sub === "string" ? auth.payload.sub.trim() : "";
+  const subjectId = verifiedSub || auth.userId;
+
+  // Platform-org humans always resolve project grants at the origin: `platform_operator` is a
+  // platform-project service grant, deliberately not a `PLATFORM_ROLES` staff key, so token
+  // expansion drops it. This is the same authority, project (`projectIdForActingOrg` →
+  // `ZITADEL_PLATFORM_PROJECT_ID`) and service+vertical expansion as `requirePlatformOperator`;
+  // staff roles continue to come from the verified token or userinfo. The lookup is limited to
+  // the platform org: a tenant request never reads or expands a platform grant (D-005).
+  //
+  // Outside the platform org, only a role-less subject (a ZITADEL service account) resolves grants
+  // server-side (D-004). "Role-less" means the token carries **no project-role claim for any
+  // project** — not merely that none of its roles survived the acting-org filter. A human with an
+  // org-A grant acting in org B has a role claim; it resolves to no permission here, and asking
+  // ZITADEL would be a live read for a cross-org token. A lookup failure leaves the grant family
+  // empty — the route answers 403 rather than assuming a role.
+  const shouldResolveOriginGrants =
+    actingInPlatformOrg ||
+    (permissions.length === 0 && verticalPermissions.length === 0 && !tokenCarriesRoleClaim);
+  if (shouldResolveOriginGrants && projectId && actingOrgId) {
     try {
       const roleKeys = await resolveOriginRoleGrants(
         { listProjectAuthorizations },
-        { orgId: actingOrgId, projectId, subjectId: auth.userId },
+        { orgId: actingOrgId, projectId, subjectId },
       );
       const expanded = permissionsForOriginGrantRoles(roleKeys);
-      permissions = expanded.permissions;
-      verticalPermissions = expanded.verticalPermissions;
+      permissions = [...new Set([...permissions, ...expanded.permissions])];
+      verticalPermissions = [...new Set([...verticalPermissions, ...expanded.verticalPermissions])];
     } catch (cause) {
       noteSwallowed("auth.permission-lookup", cause);
     }

@@ -9,6 +9,21 @@ import type { ProjectAuthorizationsPort } from "./project-authorizations";
 import { cachedProjectRoles } from "./service-authorizations";
 
 /**
+ * Is this request acting for the configured platform organization?
+ *
+ * The platform org is one configured identity (`PLATFORM_ORG_ID`); this is the single predicate used by
+ * the project rule, the guards and the schema projection so they cannot disagree about which org is
+ * platform.
+ */
+export function isPlatformOrg(
+  orgId: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const platformOrg = env.PLATFORM_ORG_ID?.trim();
+  return Boolean(platformOrg && orgId === platformOrg);
+}
+
+/**
  * The acting org's ZITADEL project: the platform project when acting for the platform org, the
  * tenant project otherwise. One rule, used by the claim reader and the server-side grant reader so
  * they cannot disagree about which project a role belongs to.
@@ -18,9 +33,8 @@ export function projectIdForActingOrg(
   tenantProjectId: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  const platformOrg = env.PLATFORM_ORG_ID?.trim();
   const platformProject = env.ZITADEL_PLATFORM_PROJECT_ID?.trim();
-  if (orgId && platformOrg && orgId === platformOrg) {
+  if (orgId && isPlatformOrg(orgId, env)) {
     // No tenant fallback: platform roles live on the platform project, and looking them up on the
     // tenant project would silently find nothing (or an unrelated role). Undefined fails closed.
     return platformProject;
@@ -64,8 +78,10 @@ export interface OriginGrantPermissions {
  * Expand role keys resolved at the origin: **service** and **vertical** families.
  *
  * A service account's grant is not a staff token role; expanding the platform role table here would
- * be a second authority for role names the origin just resolved. `includeStaff` exists only for the
- * platform-org projection, which historically also unions staff roles from the platform project.
+ * be a second authority for role names the origin just resolved. `includeStaff` is opt-in and used
+ * only by the `capabilities/invoke.ts` live-revocation read, which needs a delegating human's full
+ * current role set; guards, the platform guard and the schema projection expand service + vertical
+ * only.
  */
 export function permissionsForOriginGrantRoles(
   roleKeys: Iterable<string>,

@@ -4,12 +4,13 @@ import {
   isPlatformRole,
   isVerticalRole,
   resolveAuthContextFromVerifiedPayload,
-  tokenCarriesProjectRoleClaim,
+  tokenCarriesAnyProjectRoleClaim,
   verticalPermissionsForRoleKeys,
 } from "@noname/auth";
 import type { Context } from "hono";
 import type { ProjectAuthorizationsPort } from "../../../kernel/auth/project-authorizations";
 import {
+  isPlatformOrg,
   permissionsForOriginGrantRoles,
   projectIdForActingOrg,
   resolveOriginRoleGrants,
@@ -34,7 +35,9 @@ const NO_PERMISSIONS: ReadonlySet<string> = new Set<string>();
  *
  * A role-less subject — a ZITADEL service account, whose token carries no project roles — is resolved through
  * the origin-authoritative grant reader keyed `(acting org, subject, project)` (D-004). That read is the only
- * authority for service roles on either path; a lookup failure leaves the grant family empty (fail closed).
+ * authority for service roles on either path; the platform org always resolves its platform-project grants
+ * (for roles such as `platform_operator`). Origin expansion is service + vertical only — staff roles come from
+ * the verified token or the edge assertion. A lookup failure leaves the grant family empty (fail closed).
  *
  * Anonymous callers get an empty set on both paths — the storefront still renders because core components are
  * public (decision 20).
@@ -45,8 +48,7 @@ export async function resolveSchemaPermissions(
   /** Injected by the composition root: the edge domain does not import the auth adapter (SRV-C-08). */
   authorizations: Pick<ProjectAuthorizationsPort, "listProjectAuthorizations">,
 ): Promise<ReadonlySet<string>> {
-  const platformOrg = process.env.PLATFORM_ORG_ID?.trim() || undefined;
-  const isPlatformOrg = Boolean(platformOrg && platformOrg === orgId);
+  const actingInPlatformOrg = isPlatformOrg(orgId);
   const tenantProjectId = zitadelProjectIdOrNull() ?? undefined;
   const projectId = projectIdForActingOrg(orgId, tenantProjectId);
 
@@ -60,20 +62,8 @@ export async function resolveSchemaPermissions(
     const subjectId = asserted.sub?.trim() ?? "";
     // A role key the edge may assert (staff or declared vertical) makes this a role-bearing subject.
     const roleBearing = asserted.roles.some((key) => isPlatformRole(key) || isVerticalRole(key));
-    if (isPlatformOrg) {
-      await addOriginGrantPermissions(
-        granted,
-        authorizations,
-        { orgId, projectId, subjectId, includeStaff: true },
-        platformOrg,
-      );
-    } else if (!roleBearing && subjectId) {
-      await addOriginGrantPermissions(
-        granted,
-        authorizations,
-        { orgId, projectId, subjectId, includeStaff: false },
-        platformOrg,
-      );
+    if (actingInPlatformOrg || (!roleBearing && subjectId)) {
+      await addOriginGrantPermissions(granted, authorizations, { orgId, projectId, subjectId });
     }
     return granted;
   }
@@ -118,21 +108,14 @@ export async function resolveSchemaPermissions(
     typeof auth.payload.sub === "string" && auth.payload.sub.trim()
       ? auth.payload.sub.trim()
       : auth.userId;
-  // Role-less means the token carries no project-role claim at all. A human whose org-A grant was
-  // filtered out because this request acts for org B still carries a role claim: it resolves to no
-  // permission here, and must not trigger a live ZITADEL lookup for a cross-org token (D-005).
-  const tokenCarriesRoleClaim = tokenCarriesProjectRoleClaim(auth.payload, {
-    projectId,
-    allowProjectIdFallback,
-  });
+  // Role-less means the token carries no project-role claim for any project. A human whose org-A
+  // grant was filtered out because this request acts for org B still carries a role claim: it
+  // resolves to no permission here, and must not trigger a live ZITADEL lookup for a cross-org
+  // token (D-005).
+  const tokenCarriesRoleClaim = tokenCarriesAnyProjectRoleClaim(auth.payload);
 
-  if (isPlatformOrg || (!tokenCarriesRoleClaim && subjectId)) {
-    await addOriginGrantPermissions(
-      granted,
-      authorizations,
-      { orgId, projectId, subjectId, includeStaff: isPlatformOrg },
-      platformOrg,
-    );
+  if (actingInPlatformOrg || (!tokenCarriesRoleClaim && subjectId)) {
+    await addOriginGrantPermissions(granted, authorizations, { orgId, projectId, subjectId });
   }
 
   return granted;
@@ -153,8 +136,7 @@ export function permissionsForAssertedRoles(roles: Iterable<string>): string[] {
 async function addOriginGrantPermissions(
   granted: Set<string>,
   authorizations: Pick<ProjectAuthorizationsPort, "listProjectAuthorizations">,
-  query: { orgId: string; projectId: string | undefined; subjectId: string; includeStaff: boolean },
-  platformOrg: string | undefined,
+  query: { orgId: string; projectId: string | undefined; subjectId: string },
 ): Promise<void> {
   if (!query.projectId || !query.subjectId) return;
   try {
@@ -163,15 +145,12 @@ async function addOriginGrantPermissions(
       projectId: query.projectId,
       subjectId: query.subjectId,
     });
-    const expanded = permissionsForOriginGrantRoles(roleKeys, {
-      includeStaff: query.includeStaff,
-    });
+    const expanded = permissionsForOriginGrantRoles(roleKeys);
     for (const permission of expanded.permissions) granted.add(permission);
     for (const permission of expanded.verticalPermissions) granted.add(permission);
   } catch (error) {
     console.warn("[edge] schema grant lookup failed", {
       orgId: query.orgId,
-      platformOrg,
       projectId: query.projectId,
       userId: query.subjectId,
       error: error instanceof Error ? error.message : String(error),

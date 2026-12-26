@@ -7,6 +7,7 @@ import {
   roleGrantsFromTokenPayload,
   roleKeysGrantedInOrg,
   rolesFromTokenPayload,
+  tokenCarriesAnyProjectRoleClaim,
   tokenCarriesProjectRoleClaim,
   zitadelProjectRolesClaimKey,
 } from "./roles";
@@ -262,6 +263,32 @@ describe("tokenCarriesProjectRoleClaim", () => {
     };
     expect(tokenCarriesProjectRoleClaim(payload)).toBe(false);
     expect(tokenCarriesProjectRoleClaim(payload, { allowProjectIdFallback: true })).toBe(true);
+  });
+});
+
+describe("tokenCarriesAnyProjectRoleClaim", () => {
+  it("detects a project-role claim for a project other than the configured one", () => {
+    expect(
+      tokenCarriesAnyProjectRoleClaim({
+        [zitadelProjectRolesClaimKey("platform-project")]: {
+          platform_operator: { [PLATFORM_ORG]: "Platform" },
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it("is false for a role-less token, an empty claim and the project-less aggregate", () => {
+    expect(tokenCarriesAnyProjectRoleClaim({ sub: "sa-1" })).toBe(false);
+    expect(
+      tokenCarriesAnyProjectRoleClaim({
+        [zitadelProjectRolesClaimKey("tenant-project")]: {},
+      }),
+    ).toBe(false);
+    expect(
+      tokenCarriesAnyProjectRoleClaim({
+        "urn:zitadel:iam:org:project:roles": { admin: { [ORG_A]: "Tenant A" } },
+      }),
+    ).toBe(false);
   });
 });
 
