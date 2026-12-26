@@ -41,6 +41,29 @@ const PROVIDERS = [
   { id: "prov-empty", name: "Unused provider" },
 ];
 
+const FLAT_ENUM_LABELS = {
+  providerKindOpenaiCompatibleLabel: "Compatible OpenAI",
+  providerKindAnthropicLabel: "Anthropic",
+  providerScopePlatformLabel: "Plateforme",
+  providerScopeOrgLabel: "Organisation",
+  providerStatusActiveLabel: "Actif",
+  providerStatusDisabledLabel: "Désactivé",
+  fundingPlatformLabel: "Financé par la plateforme",
+  fundingTenantLabel: "Financé par l'organisation (BYOK)",
+  credentialStatusActiveLabel: "Active",
+  credentialStatusDisabledLabel: "Désactivée",
+  credentialStatusRevokedLabel: "Révoquée",
+  modelSourceFetchedLabel: "Récupéré",
+  modelSourceManualLabel: "Manuel",
+  overrideStateNoneLabel: "Aucun",
+  overrideStateActiveLabel: "Actif",
+  overrideStateDisabledLabel: "Désactivé",
+  overrideStateExpiredLabel: "Expiré",
+  overrideStateTrialExpiredLabel: "Essai expiré",
+  usageScopeOrgLabel: "Organisation",
+  usageScopeOwnLabel: "Moi uniquement",
+};
+
 describe("LLM admin model helpers", () => {
   it("D-041: offers only available catalogue rows and never re-enables disabled ones", () => {
     const choices = availableModelChoices([
@@ -145,62 +168,37 @@ describe("LLM admin model helpers", () => {
     expect(empty.visible).toEqual([]);
   });
 
-  it("D-040: flattens enum copy to scalar props with a raw-value fallback for old specs", () => {
-    const flat = {
-      providerKindOpenaiCompatibleLabel: "Compatible OpenAI",
-      providerKindAnthropicLabel: "Anthropic",
-      providerScopePlatformLabel: "Plateforme",
-      providerScopeOrgLabel: "Organisation",
-      providerStatusActiveLabel: "Actif",
-      providerStatusDisabledLabel: "Désactivé",
-      fundingPlatformLabel: "Financé par la plateforme",
-      fundingTenantLabel: "Financé par l'organisation (BYOK)",
-    };
-    expect(providerKindText(flat, "openai_compatible")).toBe("Compatible OpenAI");
-    expect(providerKindText(flat, "anthropic")).toBe("Anthropic");
-    expect(providerScopeText(flat, "platform")).toBe("Plateforme");
-    expect(providerScopeText(flat, "org")).toBe("Organisation");
-    expect(providerStatusText(flat, "active")).toBe("Actif");
-    expect(providerStatusText(flat, "disabled")).toBe("Désactivé");
-    expect(fundingText(flat, "platform")).toBe("Financé par la plateforme");
-    expect(fundingText(flat, "tenant")).toBe("Financé par l'organisation (BYOK)");
-    // Old stored specs without the flat labels parse and fall back to the enum value.
-    expect(providerKindText({}, "anthropic")).toBe("anthropic");
-    expect(providerScopeText({}, "org")).toBe("org");
-    expect(providerStatusText({}, "disabled")).toBe("disabled");
-    expect(fundingText({}, "platform")).toBe("platform");
+  it("D-040: reads every known enum value from the required flattened scalar props", () => {
+    expect(providerKindText(FLAT_ENUM_LABELS, "openai_compatible")).toBe("Compatible OpenAI");
+    expect(providerKindText(FLAT_ENUM_LABELS, "anthropic")).toBe("Anthropic");
+    expect(providerScopeText(FLAT_ENUM_LABELS, "platform")).toBe("Plateforme");
+    expect(providerScopeText(FLAT_ENUM_LABELS, "org")).toBe("Organisation");
+    expect(providerStatusText(FLAT_ENUM_LABELS, "active")).toBe("Actif");
+    expect(providerStatusText(FLAT_ENUM_LABELS, "disabled")).toBe("Désactivé");
+    expect(fundingText(FLAT_ENUM_LABELS, "platform")).toBe("Financé par la plateforme");
+    expect(fundingText(FLAT_ENUM_LABELS, "tenant")).toBe("Financé par l'organisation (BYOK)");
+    expect(credentialStatusText(FLAT_ENUM_LABELS, "active")).toBe("Active");
+    expect(credentialStatusText(FLAT_ENUM_LABELS, "disabled")).toBe("Désactivée");
+    expect(credentialStatusText(FLAT_ENUM_LABELS, "revoked")).toBe("Révoquée");
+    expect(modelSourceText(FLAT_ENUM_LABELS, "fetched")).toBe("Récupéré");
+    expect(modelSourceText(FLAT_ENUM_LABELS, "manual")).toBe("Manuel");
+    expect(overrideStateText(FLAT_ENUM_LABELS, "none")).toBe("Aucun");
+    expect(overrideStateText(FLAT_ENUM_LABELS, "active")).toBe("Actif");
+    expect(overrideStateText(FLAT_ENUM_LABELS, "disabled")).toBe("Désactivé");
+    expect(overrideStateText(FLAT_ENUM_LABELS, "expired")).toBe("Expiré");
+    expect(overrideStateText(FLAT_ENUM_LABELS, "trial_expired")).toBe("Essai expiré");
+    expect(usageScopeText(FLAT_ENUM_LABELS, "org")).toBe("Organisation");
+    expect(usageScopeText(FLAT_ENUM_LABELS, "own")).toBe("Moi uniquement");
   });
 
   it("keeps an unknown enum value as the raw value instead of borrowing another member's label", () => {
-    const flat = {
-      providerKindOpenaiCompatibleLabel: "Compatible OpenAI",
-      providerKindAnthropicLabel: "Anthropic",
-      providerScopePlatformLabel: "Plateforme",
-      providerScopeOrgLabel: "Organisation",
-      providerStatusActiveLabel: "Actif",
-      providerStatusDisabledLabel: "Désactivé",
-      fundingPlatformLabel: "Financé par la plateforme",
-      fundingTenantLabel: "Financé par l'organisation (BYOK)",
-      credentialStatusActiveLabel: "Active",
-      credentialStatusDisabledLabel: "Désactivée",
-      credentialStatusRevokedLabel: "Révoquée",
-      modelSourceFetchedLabel: "Récupéré",
-      modelSourceManualLabel: "Manuel",
-      overrideStateNoneLabel: "Aucun",
-      overrideStateActiveLabel: "Actif",
-      overrideStateDisabledLabel: "Désactivé",
-      overrideStateExpiredLabel: "Expiré",
-      overrideStateTrialExpiredLabel: "Essai expiré",
-      usageScopeOrgLabel: "Organisation",
-      usageScopeOwnLabel: "Moi uniquement",
-    };
-    expect(providerKindText(flat, "gemini")).toBe("gemini");
-    expect(providerScopeText(flat, "vertical")).toBe("vertical");
-    expect(providerStatusText(flat, "retired")).toBe("retired");
-    expect(fundingText(flat, "grant")).toBe("grant");
-    expect(credentialStatusText(flat, "paused")).toBe("paused");
-    expect(modelSourceText(flat, "imported")).toBe("imported");
-    expect(overrideStateText(flat, "future_state")).toBe("future_state");
-    expect(usageScopeText(flat, "team")).toBe("team");
+    expect(providerKindText(FLAT_ENUM_LABELS, "gemini")).toBe("gemini");
+    expect(providerScopeText(FLAT_ENUM_LABELS, "vertical")).toBe("vertical");
+    expect(providerStatusText(FLAT_ENUM_LABELS, "retired")).toBe("retired");
+    expect(fundingText(FLAT_ENUM_LABELS, "grant")).toBe("grant");
+    expect(credentialStatusText(FLAT_ENUM_LABELS, "paused")).toBe("paused");
+    expect(modelSourceText(FLAT_ENUM_LABELS, "imported")).toBe("imported");
+    expect(overrideStateText(FLAT_ENUM_LABELS, "future_state")).toBe("future_state");
+    expect(usageScopeText(FLAT_ENUM_LABELS, "team")).toBe("team");
   });
 });

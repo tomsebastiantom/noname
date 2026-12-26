@@ -1113,9 +1113,7 @@ function ModelsSection({
                   setPage(0);
                 }}
               >
-                <option value="">
-                  {labels.modelFilterAllProvidersLabel ?? labels.modelProviderLabel}
-                </option>
+                <option value="">{labels.modelFilterAllProvidersLabel}</option>
                 {view.providersWithModels.map((provider) => (
                   <option key={provider.id} value={provider.id}>
                     {provider.name}
