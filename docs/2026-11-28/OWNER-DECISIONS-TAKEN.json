@@ -89,7 +89,7 @@
       },
       "cacheInvalidationHints": {
         "decided": "2026-12-26",
-        "basis": "L104 lane determination implementing the outbox policy (SRV-C-03); coordinator review acceptance recorded with the lane",
+        "basis": "L104 lane determination implementing the outbox policy (SRV-C-03); coordinator acceptance is pending — subject to coordinator acceptance before merge",
         "decision": "Cache-invalidation hints stay fire-and-forget and do not write outbox rows. Today: `auth.project_roles.changed`.",
         "reason": "The outbox protects state changes whose announcement must not diverge. A role cache hint carries no state — the successful ZITADEL write already happened — and losing it costs at most one 30s TTL of stale grants on another replica; an outbox row and relay would be a second durability mechanism protecting a cache hint.",
         "precedent": "Cache invalidation events are hints, not state-change announcements (Keycloak not-before/revocation; GitHub App server-side permission resolution); the repo's tenant_settings.updated eviction uses the same best-effort fan-out with a TTL backstop.",
