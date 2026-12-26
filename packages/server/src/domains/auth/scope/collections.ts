@@ -1,11 +1,10 @@
 import type { CursorPage } from "@noname/contracts";
 import { ValidationError } from "../../../kernel/errors/domain-error";
-import type { CursorCodec } from "../../../kernel/http/pagination";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import {
   AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
   authScopeCatalogFingerprint,
   normalizeAuthListSearch,
-  pageSortedRows,
 } from "../pagination";
 import type { AuthCollectionPageWindow } from "../ports";
 import type { ScopeDeps } from "./deps";
@@ -19,25 +18,19 @@ import {
 
 export function createCollectionOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
   return {
-    async listCollections(
-      orgId: string,
-    ): Promise<{ id: string; slug: string; label: string; parentId: string | null }[]> {
-      const rows = await deps.teams.listCollections(orgId);
-      return rows.slice().sort((a, b) => a.slug.localeCompare(b.slug));
-    },
-
     async listCollectionsPage(
       orgId: string,
       page: AuthCollectionPageWindow,
     ): Promise<CursorPage<{ id: string; slug: string; label: string; parentId: string | null }>> {
-      const rows = await deps.teams.listCollections(orgId);
       const q = normalizeAuthListSearch(page.q);
-      const matched = q
-        ? rows.filter(
-            (row) => row.slug.toLowerCase().includes(q) || row.label.toLowerCase().includes(q),
-          )
-        : rows;
-      return pageSortedRows(matched, page, (row) => [row.slug, row.id], {
+      const rows = await deps.teams.listCollectionsPage(orgId, {
+        limit: page.limit,
+        afterSlug: page.position?.[0] ?? null,
+        afterId: page.position?.[1] ?? null,
+        ...(q ? { q } : {}),
+      });
+      // The adapter evaluates search and the (slug, id) keyset in SQL with the cursor's C collation.
+      return pageFromRows(rows.slice(0, page.limit + 1), page.limit, (row) => [row.slug, row.id], {
         codec: cursorCodec,
         kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
         fingerprint: authScopeCatalogFingerprint("collections", q || null),

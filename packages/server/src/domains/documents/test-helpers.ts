@@ -1,9 +1,12 @@
 import type {
   ContentTypeDTO,
   DocumentDTO,
+  DocumentPageQuery,
   DocumentStorage,
   TenantSettingsDTO,
 } from "../../kernel/documents/ports";
+import { StorageError } from "../../kernel/errors/domain-error";
+import { compareDocumentKey } from "../auth/scope/helpers";
 import { DEFAULT_TENANT_AUTH } from "./tenant/auth-config";
 
 export const ORG = "org-1";
@@ -32,6 +35,42 @@ export function documentRow(id: string, type: string, orgId = ORG): DocumentDTO 
     createdAt: new Date(),
     updatedAt: new Date(),
   };
+}
+
+/**
+ * The in-memory `findDocumentsPage` contract: live rows of the org, candidate ids, C (UTF-8 byte)
+ * order by `(key, id)`, `LIMIT limit + 1`, and the same exact-one-null cursor refusal as the Postgres
+ * adapter. Shared by both mock storages so the helper fakes cannot drift from the real reader.
+ */
+function pageDocuments(
+  rows: readonly DocumentDTO[],
+  orgId: string,
+  ids: readonly string[],
+  page: { limit: number; afterKey: string | null; afterId: string | null },
+) {
+  if ((page.afterKey === null) !== (page.afterId === null)) {
+    throw new StorageError("[documents] findDocumentsPage requires afterKey and afterId together");
+  }
+  const wanted = new Set(ids);
+  return rows
+    .filter((row) => row.orgId === orgId && row.environment === "live" && wanted.has(row.id))
+    .filter((row) => {
+      if (page.afterKey === null || page.afterId === null) return true;
+      return (
+        compareDocumentKey({ key: row.key, id: row.id }, { key: page.afterKey, id: page.afterId }) >
+        0
+      );
+    })
+    .sort((left, right) => compareDocumentKey(left, right))
+    .slice(0, page.limit + 1)
+    .map((row) => {
+      const title = row.data.title;
+      return {
+        id: row.id,
+        key: row.key,
+        title: typeof title === "string" ? title : null,
+      };
+    });
 }
 
 export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage {
@@ -90,6 +129,8 @@ export function mockStorage(docs: Record<string, DocumentDTO>): DocumentStorage 
       ids
         .map((id) => docs[id])
         .filter((doc): doc is NonNullable<typeof doc> => Boolean(doc && doc.orgId === orgId)),
+    findDocumentsPage: async (orgId, ids, page) =>
+      pageDocuments(Object.values(docs), orgId, ids, page),
     findSnapshotDocument: async () => null,
     findSnapshotDocuments: async () => [],
     listSnapshotDocuments: async () => [],
@@ -241,6 +282,8 @@ export function memoryDocumentStorage(orgId = ORG) {
       return row && row.orgId === rowOrgId ? row : null;
     },
     findDocumentsByIds: async () => [],
+    findDocumentsPage: async (rowOrgId: string, ids: readonly string[], page: DocumentPageQuery) =>
+      pageDocuments([...rows.values()], rowOrgId, ids, page),
     listDocuments: async (rowOrgId: string, filters?: { type?: string }) =>
       [...rows.values()].filter(
         (row) => row.orgId === rowOrgId && (!filters?.type || row.type === filters.type),

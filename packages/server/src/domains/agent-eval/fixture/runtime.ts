@@ -430,6 +430,9 @@ function createRuntime(tenant: AgentEvalTenantFixture, seed?: RuntimeSeed): Fixt
       async findDocumentsByIds() {
         return unsupported("documents.findDocumentsByIds");
       },
+      async findDocumentsPage() {
+        return unsupported("documents.findDocumentsPage");
+      },
       async updateDocument() {
         return unsupported("documents.updateDocument");
       },

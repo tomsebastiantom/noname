@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "../../../../kernel/errors/domain-error";
-import { createCursorCodec } from "../../../../kernel/http/pagination";
+import { createCursorCodec, pageCursorFingerprint } from "../../../../kernel/http/pagination";
 import { ORG_ID_KEY } from "../../../../platform/org";
 import {
   AUTH_DOCUMENT_EDITORS_CURSOR_KIND,
@@ -423,5 +423,70 @@ describe("auth scope cursor pages at the HTTP boundary", () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as { code: string }).code).toBe("BAD_REQUEST");
     expect(authorization.listCollectionsPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: "teams",
+      path: "/org-1/scope/teams",
+      method: "listTeamsPage",
+      kind: AUTH_SCOPE_TEAMS_CURSOR_KIND,
+      filters: {},
+      sort: "slug:asc",
+      position: ["alpha"],
+    },
+    {
+      name: "collections",
+      path: "/org-1/scope/collections",
+      method: "listCollectionsPage",
+      kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+      filters: {},
+      sort: "slug:asc,id:asc",
+      position: ["alpha", "id-1"],
+    },
+    {
+      name: "team bindings",
+      path: "/org-1/scope/bindings",
+      method: "listCollectionTeamBindingsPage",
+      kind: AUTH_SCOPE_TEAM_BINDINGS_CURSOR_KIND,
+      filters: {},
+      sort: "collection:asc,team:asc",
+      position: ["alpha", "team-a"],
+    },
+    {
+      name: "agent bindings",
+      path: "/org-1/scope/agent-bindings",
+      method: "listCollectionAgentBindingsPage",
+      kind: AUTH_SCOPE_AGENT_BINDINGS_CURSOR_KIND,
+      filters: {},
+      sort: "collection:asc,agent:asc",
+      position: ["alpha", "agent-a"],
+    },
+    {
+      name: "user access summary",
+      path: "/org-1/scope/team/users/user-1/access",
+      method: "listUserAccessPage",
+      kind: AUTH_USER_ACCESS_CURSOR_KIND,
+      filters: { userId: "user-1" },
+      sort: "kind-rank:asc,slug:asc,id:asc",
+      position: ["0", "alpha"],
+    },
+  ])("refuses a pre-change $name cursor as wrong_query instead of replaying it", async (testCase) => {
+    const { app, authorization } = buildApp();
+    const oldFingerprint = pageCursorFingerprint({
+      filters: testCase.filters,
+      sort: testCase.sort,
+    });
+    const cursor = TEST_CODEC.encode({
+      kind: testCase.kind,
+      fingerprint: oldFingerprint,
+      position: testCase.position,
+    });
+    const res = await app.request(`${testCase.path}?limit=7&cursor=${encodeURIComponent(cursor)}`);
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { code: string; details?: { reason?: string } };
+    expect(body.code).toBe("INVALID_CURSOR");
+    expect(body.details?.reason).toBe("wrong_query");
+    expect(authorization[testCase.method]).not.toHaveBeenCalled();
   });
 });

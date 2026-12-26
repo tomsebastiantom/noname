@@ -161,6 +161,8 @@ describe("concurrent index runner retry safety", () => {
       "0023_comms_inbox_idempotency.sql",
       "0028_lifecycle_attempts_audit_order.sql",
       "0030_auth_lifecycle_attempt_retention.sql",
+      "0031_documents_live_key_id_index.sql",
+      "0032_content_scope_keyset_indexes.sql",
     ]);
     const statements = splitConcurrentStatements(
       fs.readFileSync(path.join(DRIZZLE, "concurrent", files[0]!), "utf8"),
@@ -239,6 +241,48 @@ describe("concurrent index runner retry safety", () => {
     expect(concurrentStatements).toHaveLength(1);
     expect(concurrentStatements[0]).toMatch(
       /^CREATE INDEX CONCURRENTLY IF NOT EXISTS "auth_lifecycle_attempts_status_updated_idx" ON "auth_lifecycle_attempts" USING btree \("status","updated_at"\)/,
+    );
+  });
+
+  it("keeps 0031 direct-document keyset index DDL out of the journaled migration and CONCURRENTLY in its phase", () => {
+    const journaled = fs.readFileSync(
+      path.join(DRIZZLE, "0031_documents_live_key_id_index.sql"),
+      "utf8",
+    );
+    expect(statements(journaled)).toEqual([]);
+
+    const concurrent = fs.readFileSync(
+      path.join(DRIZZLE, "concurrent/0031_documents_live_key_id_index.sql"),
+      "utf8",
+    );
+    const concurrentStatements = statements(concurrent);
+    expect(concurrentStatements).toHaveLength(1);
+    expect(concurrentStatements[0]).toMatch(
+      /^CREATE INDEX CONCURRENTLY IF NOT EXISTS "documents_live_key_id_idx" ON "documents" USING btree \("org_id","environment","key" COLLATE "C","id"\)/,
+    );
+  });
+
+  it("keeps 0032 catalog keyset indexes out of the journaled migration and CONCURRENTLY in their phase", () => {
+    const journaled = fs.readFileSync(
+      path.join(DRIZZLE, "0032_content_scope_keyset_indexes.sql"),
+      "utf8",
+    );
+    expect(statements(journaled)).toEqual([]);
+
+    const concurrent = fs.readFileSync(
+      path.join(DRIZZLE, "concurrent/0032_content_scope_keyset_indexes.sql"),
+      "utf8",
+    );
+    const concurrentStatements = statements(concurrent);
+    expect(concurrentStatements).toHaveLength(2);
+    for (const statement of concurrentStatements) {
+      expect(statement).toMatch(/^CREATE INDEX CONCURRENTLY IF NOT EXISTS/);
+    }
+    expect(concurrent).toContain(
+      'CREATE INDEX CONCURRENTLY IF NOT EXISTS "content_collections_org_slug_c_id_idx" ON "content_collections" USING btree ("org_id","slug" COLLATE "C","id")',
+    );
+    expect(concurrent).toContain(
+      'CREATE INDEX CONCURRENTLY IF NOT EXISTS "content_teams_org_slug_c_idx" ON "content_teams" USING btree ("org_id","slug" COLLATE "C")',
     );
   });
 

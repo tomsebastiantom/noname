@@ -1,15 +1,21 @@
 import type { CursorPage } from "@noname/contracts";
-import type { CursorCodec } from "../../../kernel/http/pagination";
-import { mapWithConcurrency } from "../../../platform/concurrency";
+import { type CursorCodec, pageFromRows } from "../../../kernel/http/pagination";
 import {
   AUTH_SCOPE_AGENT_BINDINGS_CURSOR_KIND,
   AUTH_SCOPE_TEAM_BINDINGS_CURSOR_KIND,
   authScopeBindingsFingerprint,
-  pageSortedRows,
 } from "../pagination";
 import type { AuthPageWindow, CollectionAgentBinding, CollectionTeamBinding } from "../ports";
 import type { ScopeDeps } from "./deps";
-import { ensureCollectionExists, ensureTeamExists, scopedId, slugOrThrow } from "./helpers";
+import {
+  compareSqlText,
+  compareTeamKey,
+  ensureCollectionExists,
+  ensureTeamExists,
+  readCandidateBatches,
+  scopedId,
+  slugOrThrow,
+} from "./helpers";
 
 function scopedAgentId(orgId: string, raw: string): string {
   const prefix = `${orgId}:`;
@@ -17,116 +23,216 @@ function scopedAgentId(orgId: string, raw: string): string {
   return scopedId(orgId, slugOrThrow(local, "agent"));
 }
 
-export async function loadCollectionTeamBindings(
-  deps: ScopeDeps,
-  orgId: string,
-): Promise<CollectionTeamBinding[]> {
-  const [collections, teams] = await Promise.all([
-    deps.teams.listCollections(orgId),
-    deps.teams.listTeams(orgId),
-  ]);
-  const teamSlugs = new Map(teams.map((row) => [scopedId(orgId, row.slug), row.slug]));
-  const bindingMap = new Map<string, CollectionTeamBinding>();
-
-  const allTuples = await mapWithConcurrency(collections, 10, (collection) =>
-    deps.tupleReader.listRelationTuples({
-      namespace: "Collection",
-      objectId: scopedId(orgId, collection.slug),
-    }),
-  );
-  for (let i = 0; i < collections.length; i++) {
-    const collection = collections[i];
-    if (!collection) continue;
-    const tuples = allTuples[i] ?? [];
-    for (const tuple of tuples) {
-      if (tuple.subject.type !== "Team") continue;
-      const team = teamSlugs.get(tuple.subject.id);
-      if (!team) continue;
-      const key = `${collection.slug}\0${team}`;
-      let binding = bindingMap.get(key);
-      if (!binding) {
-        binding = {
-          collection: collection.slug,
-          team,
-          editors: false,
-          publishers: false,
-        };
-        bindingMap.set(key, binding);
-      }
-      if (tuple.relation === "editors") binding.editors = true;
-      if (tuple.relation === "publishers") binding.publishers = true;
-    }
-  }
-
-  return [...bindingMap.values()].sort((a, b) => {
-    const byCollection = a.collection.localeCompare(b.collection);
-    if (byCollection !== 0) return byCollection;
-    return a.team.localeCompare(b.team);
-  });
+/** Tenant-local team slug from a Team subject id; a foreign subject is dropped. */
+function orgLocalTeamId(orgId: string, raw: string): string | null {
+  const prefix = `${orgId}:`;
+  if (!raw.startsWith(prefix)) return null;
+  const local = raw.slice(prefix.length);
+  return local.length > 0 ? local : null;
 }
 
-export async function loadCollectionAgentBindings(
+interface TeamSlots {
+  editors: boolean;
+  publishers: boolean;
+}
+
+/**
+ * Page cyclers for the two binding views. Both walk collections in the catalog's `(slug, id)`
+ * keyset order and read Keto tuples only for the collections a page needs. A page starting inside
+ * a collection processes that collection first (after its cursor team/agent) and then continues
+ * with later collections; it never loads the tenant's whole collection or team catalog.
+ */
+interface CollectionCursor {
+  slug: string;
+  id: string | null;
+}
+
+async function walkCollections(
   deps: ScopeDeps,
   orgId: string,
-): Promise<CollectionAgentBinding[]> {
-  const collections = await deps.teams.listCollections(orgId);
-  const bindings: CollectionAgentBinding[] = [];
+  pageLimit: number,
+  position: readonly string[] | null,
+  visit: (
+    collectionSlug: string,
+    afterMember: string | null,
+    pageFilled: () => boolean,
+  ) => Promise<void>,
+  pageFilled: () => boolean,
+): Promise<void> {
+  const cursorCollection = position?.[0] ?? null;
+  const cursorMember = position?.[1] ?? null;
 
-  const allTuples = await mapWithConcurrency(collections, 10, (collection) =>
-    deps.tupleReader.listRelationTuples({
-      namespace: "Collection",
-      objectId: scopedId(orgId, collection.slug),
-    }),
-  );
-  for (let i = 0; i < collections.length; i++) {
-    const collection = collections[i];
-    if (!collection) continue;
-    const tuples = allTuples[i] ?? [];
-    for (const tuple of tuples) {
-      if (tuple.subject.type !== "Agent" || tuple.relation !== "editors") continue;
-      const prefix = `${orgId}:`;
-      const agent = tuple.subject.id.startsWith(prefix)
-        ? tuple.subject.id.slice(prefix.length)
-        : tuple.subject.id;
-      bindings.push({ collection: collection.slug, agent });
+  if (cursorCollection !== null) {
+    // The position is (collection, member); the collection row is still part of the page when the
+    // cursor member was the last row of the previous page. Look it up by its candidate slug (two SQL
+    // rows at most) instead of treating the cursor as a collection-only lower bound.
+    const [cursorRow] = await deps.teams.listCollectionsPage(orgId, {
+      limit: 1,
+      afterSlug: null,
+      slugs: [cursorCollection],
+    });
+    if (cursorRow) await visit(cursorCollection, cursorMember, pageFilled);
+    if (pageFilled()) return;
+    let after: CollectionCursor = { slug: cursorCollection, id: null };
+    while (!pageFilled()) {
+      const collectionRows = await deps.teams.listCollectionsPage(orgId, {
+        limit: pageLimit,
+        afterSlug: after.slug,
+        afterId: after.id,
+      });
+      if (collectionRows.length === 0) return;
+      for (const collection of collectionRows) {
+        if (pageFilled()) return;
+        await visit(collection.slug, null, pageFilled);
+      }
+      const last = collectionRows[collectionRows.length - 1];
+      if (!last) return;
+      after = { slug: last.slug, id: last.id };
+      // `limit + 1` rows are returned only when the SQL keyset has another row; a shorter page is
+      // the end of the tenant catalog.
+      if (collectionRows.length <= pageLimit) return;
     }
+    return;
   }
 
-  return bindings.sort((a, b) => {
-    const byCollection = a.collection.localeCompare(b.collection);
-    if (byCollection !== 0) return byCollection;
-    return a.agent.localeCompare(b.agent);
-  });
+  let after: CollectionCursor | null = null;
+  while (!pageFilled()) {
+    const collectionRows = await deps.teams.listCollectionsPage(orgId, {
+      limit: pageLimit,
+      afterSlug: after?.slug ?? null,
+      afterId: after?.id ?? null,
+    });
+    if (collectionRows.length === 0) return;
+    for (const collection of collectionRows) {
+      if (pageFilled()) return;
+      await visit(collection.slug, null, pageFilled);
+    }
+    const last = collectionRows[collectionRows.length - 1];
+    if (!last) return;
+    after = { slug: last.slug, id: last.id };
+    if (collectionRows.length <= pageLimit) return;
+  }
+}
+
+async function readCollectionTeamBindingRows(
+  deps: ScopeDeps,
+  orgId: string,
+  page: AuthPageWindow,
+): Promise<CollectionTeamBinding[]> {
+  const pageLimit = page.limit;
+  const target = pageLimit + 1;
+  const rows: CollectionTeamBinding[] = [];
+
+  await walkCollections(
+    deps,
+    orgId,
+    pageLimit,
+    page.position,
+    async (collectionSlug, afterMember, pageFilled) => {
+      const tuples = await deps.tupleReader.listRelationTuples({
+        namespace: "Collection",
+        objectId: scopedId(orgId, collectionSlug),
+      });
+      const slotsByTeam = new Map<string, TeamSlots>();
+      for (const tuple of tuples) {
+        if (tuple.subject.type !== "Team") continue;
+        const teamSlug = orgLocalTeamId(orgId, tuple.subject.id);
+        if (!teamSlug) continue;
+        const slots = slotsByTeam.get(teamSlug) ?? { editors: false, publishers: false };
+        if (tuple.relation === "editors") slots.editors = true;
+        if (tuple.relation === "publishers") slots.publishers = true;
+        slotsByTeam.set(teamSlug, slots);
+      }
+      if (slotsByTeam.size === 0 || pageFilled()) return;
+      const remaining = target - rows.length;
+      const existing = await readCandidateBatches([...slotsByTeam.keys()], {
+        queryLimit: Math.min(pageLimit, remaining),
+        mergeCount: remaining,
+        compare: compareTeamKey,
+        read: (batch, limit) =>
+          deps.teams.listTeamsPage(orgId, { limit, afterSlug: afterMember, slugs: batch }),
+      });
+      for (const team of existing) {
+        if (rows.length >= target) return;
+        const slots = slotsByTeam.get(team.slug);
+        if (!slots) continue;
+        rows.push({
+          collection: collectionSlug,
+          team: team.slug,
+          editors: slots.editors,
+          publishers: slots.publishers,
+        });
+      }
+    },
+    () => rows.length >= target,
+  );
+
+  return rows;
+}
+
+async function readCollectionAgentBindingRows(
+  deps: ScopeDeps,
+  orgId: string,
+  page: AuthPageWindow,
+): Promise<CollectionAgentBinding[]> {
+  const pageLimit = page.limit;
+  const target = pageLimit + 1;
+  const rows: CollectionAgentBinding[] = [];
+  const prefix = `${orgId}:`;
+
+  await walkCollections(
+    deps,
+    orgId,
+    pageLimit,
+    page.position,
+    async (collectionSlug, afterMember, pageFilled) => {
+      const tuples = await deps.tupleReader.listRelationTuples({
+        namespace: "Collection",
+        objectId: scopedId(orgId, collectionSlug),
+      });
+      const agents = new Set<string>();
+      for (const tuple of tuples) {
+        if (tuple.subject.type !== "Agent" || tuple.relation !== "editors") continue;
+        const agent = tuple.subject.id.startsWith(prefix)
+          ? tuple.subject.id.slice(prefix.length)
+          : tuple.subject.id;
+        if (agent.length > 0) agents.add(agent);
+      }
+      if (agents.size === 0 || pageFilled()) return;
+      const sorted = [...agents]
+        .sort((left, right) => compareSqlText(left, right))
+        .filter((agent) => afterMember === null || compareSqlText(agent, afterMember) > 0);
+      const remaining = target - rows.length;
+      for (const agent of sorted.slice(0, remaining)) {
+        rows.push({ collection: collectionSlug, agent });
+      }
+    },
+    () => rows.length >= target,
+  );
+
+  return rows;
 }
 
 export function createBindingOps(deps: ScopeDeps, cursorCodec: CursorCodec) {
   return {
-    async listCollectionTeamBindings(orgId: string): Promise<CollectionTeamBinding[]> {
-      return loadCollectionTeamBindings(deps, orgId);
-    },
-
     async listCollectionTeamBindingsPage(
       orgId: string,
       page: AuthPageWindow,
     ): Promise<CursorPage<CollectionTeamBinding>> {
-      const rows = await loadCollectionTeamBindings(deps, orgId);
-      return pageSortedRows(rows, page, (row) => [row.collection, row.team], {
+      const rows = await readCollectionTeamBindingRows(deps, orgId, page);
+      return pageFromRows(rows, page.limit, (row) => [row.collection, row.team], {
         codec: cursorCodec,
         kind: AUTH_SCOPE_TEAM_BINDINGS_CURSOR_KIND,
         fingerprint: authScopeBindingsFingerprint("team"),
       });
     },
 
-    async listCollectionAgentBindings(orgId: string): Promise<CollectionAgentBinding[]> {
-      return loadCollectionAgentBindings(deps, orgId);
-    },
-
     async listCollectionAgentBindingsPage(
       orgId: string,
       page: AuthPageWindow,
     ): Promise<CursorPage<CollectionAgentBinding>> {
-      const rows = await loadCollectionAgentBindings(deps, orgId);
-      return pageSortedRows(rows, page, (row) => [row.collection, row.agent], {
+      const rows = await readCollectionAgentBindingRows(deps, orgId, page);
+      return pageFromRows(rows, page.limit, (row) => [row.collection, row.agent], {
         codec: cursorCodec,
         kind: AUTH_SCOPE_AGENT_BINDINGS_CURSOR_KIND,
         fingerprint: authScopeBindingsFingerprint("agent"),

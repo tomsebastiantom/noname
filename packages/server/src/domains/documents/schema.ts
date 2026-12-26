@@ -188,6 +188,17 @@ export const documents = pgTable(
       t.id,
     ),
     /**
+     * Access-summary direct-document keyset: candidate ids of live rows ordered by
+     * `(key COLLATE "C", id)`. `COLLATE "C"` is UTF-8 byte order and matches the auth scope's
+     * SQL-order comparator, so the ORDER BY and the cursor predicate can both use this index.
+     */
+    liveKeyId: index("documents_live_key_id_idx").on(
+      t.orgId,
+      t.environment,
+      sql`${t.key} COLLATE "C"`,
+      t.id,
+    ),
+    /**
      * Storefront slug -> owning tenant. `findOrgIdByStoreSlug` deliberately does not filter by
      * orgId (it is the lookup that *discovers* the org), so no org-scoped index can serve it — the
      * expression has to be indexed directly. Without this, the slug was a filter applied to every
@@ -448,6 +459,15 @@ export const contentCollections = pgTable(
   },
   (t) => ({
     uniqueSlug: uniqueIndex("content_collections_org_slug").on(t.orgId, t.slug),
+    /**
+     * Access-summary/catalog keyset: `(org_id, slug COLLATE "C", id)`. The C collation matches the
+     * auth scope's byte-order comparator and the `listCollectionsPage` ORDER BY / keyset predicate.
+     */
+    scopeSlugId: index("content_collections_org_slug_c_id_idx").on(
+      t.orgId,
+      sql`${t.slug} COLLATE "C"`,
+      t.id,
+    ),
   }),
 );
 
@@ -462,6 +482,10 @@ export const contentTeams = pgTable(
   },
   (t) => ({
     uniqueSlug: uniqueIndex("content_teams_org_slug").on(t.orgId, t.slug),
+    /**
+     * Catalog keyset: `(org_id, slug COLLATE "C")`, matching `listTeamsPage`'s ORDER BY and bound.
+     */
+    scopeSlug: index("content_teams_org_slug_c_idx").on(t.orgId, sql`${t.slug} COLLATE "C"`),
   }),
 );
 

@@ -88,6 +88,7 @@ const PARTITION = {
     "findDocument",
     "findDocumentById",
     "findDocumentsByIds",
+    "findDocumentsPage",
     "updateDocument",
     "publishDocument",
     "archiveDocument",
@@ -224,7 +225,7 @@ describe("DocumentStorage partition", () => {
     ).toEqual({
       ContentTypeRegistry: 4,
       TenantSettingsStore: 4,
-      DocumentRowStore: 11,
+      DocumentRowStore: 12,
       ContentDocumentStore: 2,
       ContentEntryListStore: 1,
       ContentPublicationStore: 3,
