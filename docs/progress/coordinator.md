@@ -1540,3 +1540,116 @@ the owner). **SHA:** `main` `aba6fdec`; walk doc uncommitted as of this note.
 
 **Next action:** retarget the three merged worktrees and dispatch L96/L97/L98; collect lane ledgers, then run
 Standards + Spec/DDD reviews. **Command:** `pnpm verify` after merge. **SHA:** `main` at this commit.
+
+---
+
+## 2026-12-26 01:00 — wave 1 merges + wave 2 dispatch
+
+- **L97 merged** (`c8585082`, tag `l97-merged`): D-005 org-scoped ZITADEL role claims + D-004 origin-authoritative
+  service grants. Three review rounds closed: role-guards actingOrgId, no-home service/agent tokens, public
+  optional-auth lane exemption, lookup only when no token role claim, assertion v2 (edge+origin deploy together),
+  project-less claim/aggregate closed, platform project fail-closed, 30s cache window recorded, aliases/invoke
+  consolidated. Per-merge static gates: `pnpm -r typecheck` 0, `pnpm check:contracts` 0, `pnpm check` 0.
+- **L96 merged** (`af8eeb57`, tag `l96-merged`): D-043 truthful provider verification profiles; D-044 durable
+  BullMQ refresh + attempt GET/202, atomic single-statement apply (real-Postgres test 2/2), probe edge budget,
+  client reconcile/poll. Final reviews: Standards PASS (0 findings), Spec PASS WITH FIXES (P3-only residuals:
+  concurrent terminal-replace race; domain tests import composition root). Recorded as non-blocking follow-ups.
+- **Merge fix** (`6fc7d49f`): L96's proxy test used old EdgeContext `role`; updated to `roleGrants`. Workers
+  typecheck 0, proxy tests 77/77.
+- **Main push:** `origin/main` = `6fc7d49f`; wave2 lane briefs committed on main.
+- **Wave 2 started:** L99 (D-019 workflow draft) on worktree L63 from `c8585082`; L100 (D-021 lifecycle residuals)
+  on worktree L62 from `6fc7d49f`. L98 (D-045..D-047) still in final review-fix; L102 (D-034) starts when L98
+  frees L64; L101 (D-022) after L100.
+- **Open review items:** L98 delta reviews running. L96 P3 residuals to file if not fixed; live walk/gates owed.
+
+### Resume
+
+**Next action:** collect L98 delta verdicts, merge L98 after rebase, then start L102 on L64; collect L99/L100
+ledgers and run dual reviews. **Command:** scoped lane gates then `pnpm verify`. **SHA:** `main` `6fc7d49f`.
+
+---
+
+## 2026-12-26 03:15 — L98/L99 merged; L100 review-fix and L102 building
+
+- **L98 merged** (`ac6dd9f7`, tag `l98-merged`): D-045 shared audit stamp + actor in tenant kill-switch card and one
+  "Updated" vocabulary with seed migration (old-default only, custom copy preserved; pending-draft handling);
+  D-046 permission-gated folder/audience/snapshot/collab/doc-ops with read-only current folder, truthful unknown
+  session, terminal collab teardown (4000/4403, stale adapter/attempt guards); D-047 server DTO status through
+  admin + visual editor and neutral copy. Reviews: Standards PASS final; Spec/UI PASS final (after 6 delta rounds).
+- **L99 merged** (`6d715e6b`, tag `l99-merged`): D-019 `workflows:draft` agent-holdable draft capability; author
+  human/agent, publish/retire/start human runtime:define; admin-only human bundle + agent allowlist; route rule
+  aligned (`workflows:draft | runtime:read`); editor/list/history/run actions and AI gating; seedKey locked to human
+  runtime:define; draft audit edge-only residual named (owner coordinator/workflows owner). Reviews: Standards PASS
+  final; Spec/security PASS final (after 3 delta rounds).
+- **Per-merge static gates after L98 and L99:** `pnpm -r typecheck` 0, `pnpm check:contracts` 0, `pnpm check` 0.
+- **L102 (D-034)** started on worktree L64 from `ac6dd9f7`; L100 (D-021) is fixing the P1/P2 review findings
+  (retry identity/ambiguous provider failure/DB gate/self-profile/tri-state/authority) on L62.
+- **L101 (D-022)** still waits for L100 (shared TeamMemberDrawer/team UI). Full `pnpm verify` + `pnpm -r build` +
+  live walk still owed; migration 0028 from L100 must be applied to the dev DB at merge.
+
+### Resume
+
+**Next action:** collect L100 review-fix and L102 lane results, merge L100 (apply migration 0028), start L101 on
+L63, then final full gates/build and live walks. **Command:** `pnpm verify`, `pnpm -r build`, `pnpm check:surface`,
+`pnpm test:db`. **SHA:** `main` `6d715e6b`.
+
+---
+
+## 2026-12-26 05:30 — all lanes merged; full verify first red, integration cleared
+
+- **L100 merged** (`76666f0f`, tag `l100-merged`): D-021 durable `auth_lifecycle_attempts` (0028/0029),
+  request/intent identity, ambiguous provider handling, self-profile protocol, occurredAt ordering, tri-state MFA,
+  dedicated lock pool + polling, audit sink test, unlock LOCKED, verify:db in CI. Migration 0028/0029 applied to dev DB
+  (8 concurrent indexes built). Reviews: Standards APPROVE; Spec PASS.
+- **L101 merged** (`e581d1b9`, tag `l101-merged`; comment nit `5e7bdad6`): D-022 Keto subject→object reverse read
+  including direct document grants, slot-matched folder expansion, truthful hint + admin_access seed migration,
+  discriminated cursor contract. Reviews: Standards PASS; Spec PASS.
+- **L102 merged** (`a94d4120`, tag `l102-merged`): D-034 shared `@noname/notification-defaults`, provisioning step after
+  site_locale, idempotent ensurer with org lock bound to tx, repair route + platform action, typed invite warnings
+  surfaced in UI, no silent catch, ordered live loader. Reviews: Standards PASS clean; Spec PASS clean. Residuals
+  recorded (tenant-editor live-welcome race; queued large-estate repair; closed signup step vocabulary).
+- **Full `pnpm verify` #1 failed 7 tests** (1198 files, 8696 passed): error-taxonomy raw throw 5>1 (LLM queue + test
+  helper + provisioning), silent-catch 2 (LLM host parse + notification repair record), forms `routes.fields` PUT
+  missing new required `baseHash` (D-014 follow-up fixture), platform-admin/guard tests needed
+  `clearProjectRolesCache` between mocked role results. Fixed in `d0f910d1` + biome `bb56fc4c`; focused 5 failing
+  files 28/28 green; server typecheck 0; LLM/provisioning/auth focused 687/687. Verify #2 failed only on import order
+  (fixed), verify #3 running from `bb56fc4c`.
+- **Next:** wait verify #3; run `pnpm -r build`, `pnpm check:surface`, `pnpm verify:db` on migrated scratch DB; start
+  stack + seed + live walk; close D-043..D-047/D-0022 etc in discoveries; snapshot/close run.
+
+### Resume
+
+**Next action:** collect verify #3 result; if green run build + surface + verify:db (scratch DB via
+`.dsh/scratch/2026-12-25-open-discoveries/verify-db-url.txt`), then start the stack for the final browser walk.
+**Command:** `pnpm verify`; **SHA:** `main` `bb56fc4c`.
+
+---
+
+## 2026-12-26 06:15 — run `2026-12-25-open-discoveries` COMPLETE
+
+- **Final gates on `bb56fc4c`/`d0f910d1` code:** `pnpm verify` **exit 0** (1163 files passed/35 skipped; 8703 tests
+  passed/142 skipped); `pnpm -r build` **exit 0**; `pnpm check:surface` **exit 0 (1812 files)**; `pnpm verify:db` on
+  a migrated scratch DB **exit 0** (30 files passed/2 skipped; 135 tests passed/3 skipped); `migrations:classify`
+  PROMOTABLE; `pnpm seed:admin-registry` updated 10 panels to rev 4; `seed:admin-language` updated fr-CA. Remaining
+  uncommitted import-order fix committed `acb9633f`.
+- **Live walk** `docs/2026-12-26/WALK-OPEN-DISCOVERIES.md`: D-043 invalid preview 400 `LLM_CREDENTIAL_REJECTED`
+  + valid test `credentialVerified:true`; D-044 refresh 202/475 ms + GET succeeded 461 fetched; D-045 tenant switch
+  card actor `ZITADEL Admin` (then cleared); D-046 marketing layout/editor no folder/DocHandle errors, truthful lock
+  copy, save works; D-047 `Status: published`/`Save changes`/`Layout saved.`; D-022 direct grant appears as
+  `document:home` in API + drawer Documents group (grant removed); D-034 fresh signup `walk-d034-2472911` ready with
+  `notification_templates` done + published live `welcome` row; D-021 unlock ACTIVE 409 guard; D-004/D-005 tests +
+  review (no cross-origin token replay); D-019 agent-token mint blocked by new **D-048** (ZITADEL `invalid_client`,
+  environment setup).
+- **Closure document:** `docs/2026-12-26/OPEN-DISCOVERIES-CLOSURE.md` lists residual design notes (L96/L99/L100/L101/
+  L102), owner actions (D-048, D-039–D-042, signup step vocabulary), and the exact gates.
+- **State:** run marked complete; snapshot
+  `docs/progress/run-state-snapshots/2026-12-26-open-discoveries-close.json`; live run dir removed; scratch removed.
+  Stack left running (API 3300 / edge 8787 / client 5173) for owner review. Fresh signup tenant
+  `walk-d034-2472911` (org `405650501485461639`) left intentionally as evidence.
+- **Owner-skipped:** D-007/D-009/D-015/D-017 tooling debt. **Still open:** D-039–D-042 (not requested), D-048.
+
+### Resume
+
+> Run complete; no active lanes. Any follow-up starts from `main` at this commit. Owner actions: fix D-048 agent
+> client credentials, then retry the D-019 agent-token live check; D-039–D-042 remain queued; L102 signup step
+> vocabulary / L96 terminal-replace race / L101 catalog reads are recorded residuals.

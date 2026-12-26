@@ -1,0 +1,133 @@
+﻿{
+    "startedAt":  "2026-12-25T22:22:54-05:00",
+    "round":  3,
+    "reviews":  {
+
+                },
+    "scratch":  ".dsh/scratch/2026-12-25-open-discoveries/",
+    "previousRuns":  [
+                         "2026-12-25-access-authz (closed; snapshot 2026-12-25-access-authz-close.json)"
+                     ],
+    "uiGate":  "DSH sidebar browser walk on merged head with writers stopped",
+    "generation":  2,
+    "queue":  [
+
+              ],
+    "pending":  [
+                    "D-039",
+                    "D-040",
+                    "D-041",
+                    "D-042",
+                    "D-048"
+                ],
+    "contract":  "docs/AGENT-OPERATING-CONTRACT.md",
+    "coordinator":  {
+                        "agent":  "lead",
+                        "note":  "Owner asked to verify and fix listed open discoveries; tooling debt D-007/D-009/D-015/D-017 is SKIPPED by owner.",
+                        "leaseGeneration":  2
+                    },
+    "heartbeatAt":  "2026-12-26T06:03:44-05:00",
+    "ownerSkipped":  [
+                         "D-007",
+                         "D-009",
+                         "D-015",
+                         "D-017"
+                     ],
+    "snapshots":  [
+
+                  ],
+    "run":  "2026-12-25-open-discoveries",
+    "heavySlots":  {
+                       "maxScoped":  2,
+                       "leases":  [
+
+                                  ]
+                   },
+    "state":  "complete",
+    "base":  "acb9633f",
+    "finding":  "docs/2026-12-25/WALK-COMBINED-AFTER-L95.md; docs/progress/discoveries.md D-043..D-047",
+    "walks":  {
+
+              },
+    "lanes":  {
+                  "L98":  {
+                              "branch":  "lane/L98-admin-ui",
+                              "reviews":  "Standards PASS final; Spec/UI PASS final",
+                              "worktree":  "C:\\Workspace\\noname-lane-L64",
+                              "owner":  "lead",
+                              "task":  "D-045/D-046/D-047 admin/editor truth and permission-gated controls",
+                              "tag":  "l98-merged",
+                              "status":  "merged",
+                              "mergeCommit":  "ac6dd9f7",
+                              "base":  "91a362dd"
+                          },
+                  "L97":  {
+                              "branch":  "lane/L97-authz",
+                              "reviews":  "Standards PASS final; Spec/security PASS final",
+                              "worktree":  "C:\\Workspace\\noname-lane-L63",
+                              "owner":  "lead",
+                              "task":  "D-005 org-scoped role grants + D-004 service roles at origin",
+                              "tag":  "l97-merged",
+                              "status":  "merged",
+                              "mergeCommit":  "c8585082",
+                              "base":  "91a362dd"
+                          },
+                  "L100":  {
+                               "branch":  "lane/L100-lifecycle",
+                               "reviews":  "Standards APPROVE; Spec PASS final; migration 0028+0029 applied to dev DB",
+                               "worktree":  "C:\\Workspace\\noname-lane-L62",
+                               "owner":  "lead",
+                               "task":  "D-021 admin lifecycle residuals",
+                               "tag":  "l100-merged",
+                               "status":  "merged",
+                               "mergeCommit":  "76666f0f",
+                               "base":  "6fc7d49f"
+                           },
+                  "L99":  {
+                              "branch":  "lane/L99-workflow-draft",
+                              "reviews":  "Standards PASS final; Spec/security PASS final",
+                              "worktree":  "C:\\Workspace\\noname-lane-L63",
+                              "owner":  "lead",
+                              "task":  "D-019 agent-holdable workflow draft capability",
+                              "tag":  "l99-merged",
+                              "status":  "merged",
+                              "mergeCommit":  "6d715e6b",
+                              "base":  "c8585082"
+                          },
+                  "L96":  {
+                              "branch":  "lane/L96-llm",
+                              "reviews":  "Standards PASS (final), Spec PASS WITH FIXES P3-only",
+                              "worktree":  "C:\\Workspace\\noname-lane-L62",
+                              "owner":  "lead",
+                              "task":  "D-043 LLM credential verification + D-044 durable model refresh",
+                              "tag":  "l96-merged",
+                              "status":  "merged",
+                              "mergeCommit":  "af8eeb57",
+                              "base":  "91a362dd"
+                          },
+                  "L102":  {
+                               "branch":  "lane/L102-provisioning-templates",
+                               "reviews":  "Standards PASS clean; Spec PASS clean",
+                               "worktree":  "C:\\Workspace\\noname-lane-L64",
+                               "owner":  "lead",
+                               "task":  "D-034 notification templates during provisioning",
+                               "tag":  "l102-merged",
+                               "status":  "merged",
+                               "mergeCommit":  "a94d4120",
+                               "base":  "ac6dd9f7"
+                           },
+                  "L101":  {
+                               "branch":  "lane/L101-access-summary",
+                               "reviews":  "Standards PASS; Spec PASS final",
+                               "worktree":  "C:\\Workspace\\noname-lane-L63",
+                               "owner":  "lead",
+                               "task":  "D-022 access summary reverse read",
+                               "tag":  "l101-merged",
+                               "status":  "merged",
+                               "mergeCommit":  "e581d1b9",
+                               "base":  "76666f0f"
+                           }
+              },
+    "plan":  "docs/2026-12-25/OPEN-DISCOVERIES-FIX-PLAN.md",
+    "gate":  "pnpm verify"
+}
