@@ -275,7 +275,11 @@ describe("requestAdminPasswordReset: strict authenticated path", () => {
     const { identity, issue, send } = harness();
 
     await expect(
-      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+      identity.requestAdminPasswordReset({
+        orgId: "org-1",
+        email: "known@example.com",
+        slug: "yogastore",
+      }),
     ).resolves.toBeUndefined();
     expect(issue).toHaveBeenCalledWith({ orgId: "org-1", userId: "user-1", slug: "yogastore" });
     expect(send).toHaveBeenCalledWith({
@@ -299,7 +303,11 @@ describe("requestAdminPasswordReset: strict authenticated path", () => {
     const { identity, send } = harness({ issue });
 
     await expect(
-      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+      identity.requestAdminPasswordReset({
+        orgId: "org-1",
+        email: "known@example.com",
+        slug: "yogastore",
+      }),
     ).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
       message: expect.stringMatching(/User is not yet initialized/),
@@ -314,7 +322,11 @@ describe("requestAdminPasswordReset: strict authenticated path", () => {
     });
 
     await expect(
-      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+      identity.requestAdminPasswordReset({
+        orgId: "org-1",
+        email: "known@example.com",
+        slug: "yogastore",
+      }),
     ).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
       message: expect.stringMatching(/Password reset email could not be queued/),
@@ -332,7 +344,11 @@ describe("requestAdminPasswordReset: strict authenticated path", () => {
     });
 
     await expect(
-      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+      identity.requestAdminPasswordReset({
+        orgId: "org-1",
+        email: "known@example.com",
+        slug: "yogastore",
+      }),
     ).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
       message: expect.stringMatching(/Password reset email could not be queued/),
@@ -345,7 +361,11 @@ describe("requestAdminPasswordReset: strict authenticated path", () => {
     const { identity, issue, send } = harness();
 
     await expect(
-      identity.requestAdminPasswordReset({ orgId: "org-1", email: "gone@example.com" }),
+      identity.requestAdminPasswordReset({
+        orgId: "org-1",
+        email: "gone@example.com",
+        slug: "yogastore",
+      }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(issue).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
@@ -356,7 +376,11 @@ describe("requestAdminPasswordReset: strict authenticated path", () => {
     const { identity, issue, send } = harness({ configured: false });
 
     await expect(
-      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
+      identity.requestAdminPasswordReset({
+        orgId: "org-1",
+        email: "known@example.com",
+        slug: "yogastore",
+      }),
     ).rejects.toMatchObject({
       code: "SERVICE_UNAVAILABLE",
       message: expect.stringMatching(/not configured/),
@@ -365,15 +389,15 @@ describe("requestAdminPasswordReset: strict authenticated path", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("keeps the allowPasswordReset guard before any code or mail", async () => {
+  it("keeps the allowPasswordReset guard in the pre-lock settings preflight", async () => {
     mocks.findUserIdByEmail.mockResolvedValue("user-1");
     const { identity, issue, send } = harness({
       auth: { allowPassword: true, allowPasswordReset: false },
     });
 
-    await expect(
-      identity.requestAdminPasswordReset({ orgId: "org-1", email: "known@example.com" }),
-    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    await expect(identity.prepareAdminPasswordReset("org-1")).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+    });
     expect(issue).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });

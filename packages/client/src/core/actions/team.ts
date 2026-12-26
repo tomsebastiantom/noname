@@ -7,6 +7,7 @@ import {
   resetTeamUserMfa,
   type StaffRole,
   sendTeamUserPasswordReset,
+  unlockTeamUser,
   updateOwnProfile,
   updateTeamUserProfile,
   updateTeamUserRole,
@@ -161,6 +162,11 @@ export const teamActions = {
   reactivateTeamUser: (async (params, setState) => {
     const { userId } = params as { userId: string };
     await reconcileRosterMutation(setState, () => reactivateTeamUser(userId));
+  }) satisfies CatalogActionHandler,
+
+  unlockTeamUser: (async (params, setState) => {
+    const { userId } = params as { userId: string };
+    await reconcileRosterMutation(setState, () => unlockTeamUser(userId));
   }) satisfies CatalogActionHandler,
 
   removeTeamUserFromStore: (async (params, setState) => {

@@ -4,7 +4,9 @@ import { cursorPageSchema, pageQueryFields } from "./pagination";
 /**
  * Evidence and audit wire contracts (RFC-API-PAGINATION).
  *
- * The lists are cursor pages ordered `recordedAt DESC, id DESC`. Permission-derived row visibility
+ * The record/link lists are cursor pages ordered `recordedAt DESC, id DESC`; audit pages are ordered by the
+ * event's occurrence time (`occurredAt DESC, id DESC`) so a late-written row cannot invert lifecycle order.
+ * Permission-derived row visibility
  * stays a server rule: a cursor is a position only and never grants access to a protected row.
  */
 export const evidenceRecordSchema = z.object({

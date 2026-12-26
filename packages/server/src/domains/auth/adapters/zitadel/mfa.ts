@@ -75,8 +75,14 @@ export async function verifyTotpRegistration(
   });
 }
 
-/** Whether the user has TOTP enrolled (management/service token). */
-export async function userHasTotpFactor(orgId: string, userId: string): Promise<boolean> {
+/**
+ * Whether the user has TOTP enrolled (management/service token).
+ *
+ * `null` is "the provider did not answer", not `false`: a failed factors read must render as unknown and must never
+ * be recorded as evidence that the user had no factor (D-021 residual 4). Only a successful empty/irrelevant response
+ * is `false`.
+ */
+export async function userHasTotpFactor(orgId: string, userId: string): Promise<boolean | null> {
   try {
     const body = await v2Request<{ result?: Array<{ type?: string; state?: string }> }>(
       orgId,
@@ -94,6 +100,6 @@ export async function userHasTotpFactor(orgId: string, userId: string): Promise<
     });
   } catch (cause) {
     noteSwallowed("auth.mfa-status", cause);
-    return false;
+    return null;
   }
 }

@@ -23,6 +23,14 @@ function fakeDatabase() {
   return { db: { transaction } as unknown as Database, transaction, execute, events };
 }
 
+function gate(): { wait: Promise<void>; open: () => void } {
+  let open: () => void = () => {};
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { wait, open };
+}
+
 describe("createOrgLock", () => {
   it("takes the per-org advisory lock inside a transaction before the work runs", async () => {
     const { db, transaction, execute, events } = fakeDatabase();
@@ -81,5 +89,54 @@ describe("createOrgLock", () => {
 
     await expect(withOrgLock("org-1", async () => "ok")).resolves.toBe("ok");
     expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("queues same-org work before opening a lock transaction", async () => {
+    const { db, transaction } = fakeDatabase();
+    const withOrgLock = createOrgLock(db);
+    const started = gate();
+    const hold = gate();
+
+    const first = withOrgLock("org-1", async () => {
+      started.open();
+      await hold.wait;
+    });
+    await started.wait;
+    const second = withOrgLock("org-1", async () => "second");
+
+    // The waiter is queued in-process: it must not take a dedicated lock connection only to wait on the advisory lock.
+    await Promise.resolve();
+    expect(transaction).toHaveBeenCalledTimes(1);
+
+    hold.open();
+    await Promise.all([first, second]);
+    expect(transaction).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases the per-org queue when an action fails and lets other orgs use their own slot", async () => {
+    const { db, transaction, execute } = fakeDatabase();
+    const withOrgLock = createOrgLock(db);
+    const started = gate();
+    const hold = gate();
+
+    const failed = withOrgLock("org-1", async () => {
+      started.open();
+      await hold.wait;
+      throw new Error("adapter down");
+    });
+    await started.wait;
+    const queued = withOrgLock("org-1", async () => "after-failure");
+    let otherOrgRan = false;
+    await withOrgLock("org-2", async () => {
+      otherOrgRan = true;
+    });
+    expect(otherOrgRan).toBe(true);
+
+    hold.open();
+    await expect(failed).rejects.toThrow("adapter down");
+    await expect(queued).resolves.toBe("after-failure");
+    // The failed transaction released its advisory lock, and the queued action opened its own after that release.
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(transaction).toHaveBeenCalledTimes(3);
   });
 });

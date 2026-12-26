@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ServiceUnavailableError, ValidationError } from "../../../../kernel/errors/domain-error";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import type { TeamUser } from "../../ports";
+import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts";
 import type { OrgLock } from "./deps";
 import { registerAuthTeamRoutes } from "./team";
 
@@ -47,8 +48,17 @@ function user(
   role: StaffRole,
   state = "USER_STATE_ACTIVE",
   email = `${userId}@example.com`,
+  overrides: Partial<TeamUser> = {},
 ): TeamUser {
-  return { userId, email, displayName: userId.toUpperCase(), state, role, mfaEnrolled: false };
+  return {
+    userId,
+    email,
+    displayName: userId.toUpperCase(),
+    state,
+    role,
+    mfaEnrolled: false,
+    ...overrides,
+  };
 }
 
 let roster: TeamUser[] = [];
@@ -69,12 +79,18 @@ function makeIdentity() {
         entry.userId === userId ? { ...entry, state: "USER_STATE_ACTIVE" } : entry,
       );
     }),
+    unlockUser: vi.fn(async (_orgId: string, userId: string) => {
+      roster = roster.map((entry) =>
+        entry.userId === userId ? { ...entry, state: "USER_STATE_ACTIVE" } : entry,
+      );
+    }),
     removeStaffRole: vi.fn(async (_orgId: string, userId: string) => {
       roster = roster.filter((entry) => entry.userId !== userId);
     }),
     resetMfa: vi.fn(async () => ({ removed: true })),
     requestPasswordReset: vi.fn(async () => undefined),
     requestAdminPasswordReset: vi.fn(async () => undefined),
+    prepareAdminPasswordReset: vi.fn(async () => ({ slug: "org-1" })),
     updateProfile: vi.fn(async () => undefined),
     // Deactivation now cleans the avatar afterwards (H1); no pointer in these fixtures.
     removeAvatar: vi.fn(async () => null),
@@ -112,6 +128,7 @@ function app(initial: TeamUser[], options: { audit?: boolean } = {}) {
   const identity = makeIdentity();
   const audit = vi.fn(async () => undefined);
   const withOrgLock = serializingLock();
+  const attempts = createMemoryLifecycleAttemptStore();
 
   const routes = new Hono();
   routes.onError((err, c) => handleDomainError(err, c) ?? c.json({ error: "internal" }, 500));
@@ -122,13 +139,14 @@ function app(initial: TeamUser[], options: { audit?: boolean } = {}) {
   registerAuthTeamRoutes(routes, {
     identity,
     audit: options.audit === false ? undefined : audit,
+    lifecycleAttempts: attempts,
     withOrgLock,
     tenantSettings: {
       resolveStoreSlug: async (slug: string) => (slug === "org-1" ? "org-1" : null),
     },
   } as never);
 
-  return { routes, identity, audit, withOrgLock };
+  return { routes, identity, audit, withOrgLock, attempts };
 }
 
 type Actor = { actor?: string; permissions?: "admin" | "access_manager" };
@@ -167,20 +185,24 @@ describe("deactivate / reactivate", () => {
     expect(response.status).toBe(200);
     expect(body.data).toEqual({ ok: true });
     expect(identity.deactivateUser).toHaveBeenCalledWith("org-1", "e1");
-    expect(audit).toHaveBeenCalledWith({
-      orgId: "org-1",
-      action: "auth.user.deactivated",
-      // The row describes a human acting on a human, so `evidence.listAudit(org, "user", id)` finds it.
-      actorType: "user",
-      subjectType: "user",
-      actorId: "admin-1",
-      subjectId: "e1",
-      metadata: {
-        targetEmail: "e1@example.com",
-        before: { state: "USER_STATE_ACTIVE", role: "editor" },
-        after: { state: "USER_STATE_INACTIVE", role: "editor" },
-      },
-    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        action: "auth.user.deactivated",
+        // The row describes a human acting on a human, so `evidence.listAudit(org, "user", id)` finds it.
+        actorType: "user",
+        subjectType: "user",
+        actorId: "admin-1",
+        subjectId: "e1",
+        occurredAt: expect.any(Date),
+        idempotencyKey: expect.stringMatching(/^auth\.lifecycle:/),
+        metadata: {
+          targetEmail: "e1@example.com",
+          before: { state: "USER_STATE_ACTIVE", role: "editor" },
+          after: { state: "USER_STATE_INACTIVE", role: "editor" },
+        },
+      }),
+    );
   });
 
   it("runs the lifecycle write inside the injected org lock", async () => {
@@ -316,6 +338,157 @@ describe("deactivate / reactivate", () => {
 
     expect(response.status).toBe(503);
     expect(identity.deactivateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("unlock LOCKED accounts", () => {
+  it("unlocks a LOCKED user through ZITADEL and audits the transition", async () => {
+    const { routes, identity, audit } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", "USER_STATE_LOCKED"),
+    ]);
+
+    const { response, body } = await call(routes, "/org-1/users/e1/unlock");
+
+    expect(response.status).toBe(200);
+    expect(body.data).toEqual({ ok: true });
+    expect(identity.unlockUser).toHaveBeenCalledWith("org-1", "e1");
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "auth.user.unlocked",
+        actorType: "user",
+        subjectType: "user",
+        actorId: "admin-1",
+        subjectId: "e1",
+        occurredAt: expect.any(Date),
+        metadata: expect.objectContaining({
+          before: { state: "USER_STATE_LOCKED", role: "editor" },
+          after: { state: "USER_STATE_ACTIVE", role: "editor" },
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    "USER_STATE_ACTIVE",
+    "USER_STATE_INACTIVE",
+    "USER_STATE_SUSPENDED",
+    "USER_STATE_INITIAL",
+  ])("answers 409 naming %s and does not call unlock", async (state) => {
+    const { routes, identity, audit } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", state),
+    ]);
+
+    const { response, body } = await call(routes, "/org-1/users/e1/unlock");
+
+    expect(response.status).toBe(409);
+    expect(String(body.error)).toContain(state === "USER_STATE_ACTIVE" ? "already active" : state);
+    expect(identity.unlockUser).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the access-manager cap over an admin lockout", async () => {
+    const { routes, identity } = app([
+      user("a1", "admin", "USER_STATE_LOCKED"),
+      user("am", "access_manager"),
+    ]);
+
+    const { response } = await call(routes, "/org-1/users/a1/unlock", {
+      actor: { actor: "am", permissions: "access_manager" },
+    });
+
+    expect(response.status).toBe(400);
+    expect(identity.unlockUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("durable lifecycle attempt protocol (D-021)", () => {
+  it("retries by finalizing the provider-applied attempt after an audit failure, without calling ZITADEL twice", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    audit.mockRejectedValueOnce(new ServiceUnavailableError("audit sink unavailable"));
+
+    const first = await call(routes, "/org-1/users/e1/deactivate");
+    expect(first.response.status).toBe(503);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(roster.find((entry) => entry.userId === "e1")?.state).toBe("USER_STATE_INACTIVE");
+    expect(attempts.attempts[0]?.status).toBe("provider_applied");
+    expect(attempts.attempts[0]?.metadata).toBeTruthy();
+
+    const second = await call(routes, "/org-1/users/e1/deactivate");
+    expect(second.response.status).toBe(200);
+    expect(identity.deactivateUser).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(2);
+    const firstAudit = audit.mock.calls[0]?.[0] as {
+      idempotencyKey?: string;
+      occurredAt?: Date;
+    };
+    const secondAudit = audit.mock.calls[1]?.[0] as {
+      idempotencyKey?: string;
+      occurredAt?: Date;
+    };
+    expect(secondAudit.idempotencyKey).toBe(firstAudit.idempotencyKey);
+    expect(secondAudit.occurredAt).toEqual(firstAudit.occurredAt);
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+    expect(attempts.attempts[0]?.metadata).toBeNull();
+  });
+
+  it("finalizes a pending attempt when the IdP state already reflects the write", async () => {
+    const occurredAt = new Date("2026-12-25T12:00:00.000Z");
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", "USER_STATE_INACTIVE"),
+    ]);
+    const attempt = await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.deactivated",
+      targetUserId: "e1",
+      actorId: "admin-1",
+      occurredAt,
+      metadata: {
+        targetEmail: "e1@example.com",
+        before: { state: "USER_STATE_ACTIVE", role: "editor" },
+        after: { state: "USER_STATE_INACTIVE", role: "editor" },
+      },
+    });
+
+    const { response } = await call(routes, "/org-1/users/e1/deactivate");
+
+    expect(response.status).toBe(200);
+    expect(identity.deactivateUser).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "auth.user.deactivated",
+        idempotencyKey: attempt.idempotencyKey,
+        occurredAt,
+      }),
+    );
+    expect(attempts.attempts[0]?.status).toBe("finalized");
+  });
+
+  it("refuses a different action while another action's pending attempt is unresolved", async () => {
+    const { routes, identity, audit, attempts } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor"),
+    ]);
+    await attempts.begin({
+      orgId: "org-1",
+      action: "auth.user.role_changed",
+      targetUserId: "e1",
+      actorId: "admin-1",
+      occurredAt: new Date(),
+      metadata: { before: { role: "editor" }, after: { role: "publisher" } },
+    });
+
+    const { response, body } = await call(routes, "/org-1/users/e1/deactivate");
+
+    expect(response.status).toBe(409);
+    expect(String(body.error)).toContain("awaiting confirmation");
+    expect(identity.deactivateUser).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
   });
 });
 
@@ -630,6 +803,21 @@ describe("reset MFA", () => {
     expect(response.status).toBe(500);
     expect(audit).not.toHaveBeenCalled();
   });
+
+  it("omits before.mfaEnrolled when the roster's factors read was unknown", async () => {
+    const { routes, audit } = app([
+      user("admin-1", "admin"),
+      user("e1", "editor", "USER_STATE_ACTIVE", "e1@example.com", { mfaEnrolled: null }),
+    ]);
+
+    const { response } = await call(routes, "/org-1/users/e1/mfa/reset");
+
+    expect(response.status).toBe(200);
+    const input = audit.mock.calls[0]?.[0] as { metadata?: Record<string, unknown> };
+    expect(input.metadata).toBeDefined();
+    expect(input.metadata?.before).toBeUndefined();
+    expect(input.metadata?.after).toEqual({ mfaEnrolled: false, removed: true });
+  });
 });
 
 describe("admin-initiated password reset", () => {
@@ -642,7 +830,9 @@ describe("admin-initiated password reset", () => {
     expect(identity.requestAdminPasswordReset).toHaveBeenCalledWith({
       orgId: "org-1",
       email: "e1@example.com",
+      slug: "org-1",
     });
+    expect(identity.prepareAdminPasswordReset).toHaveBeenCalledWith("org-1");
     // The public constant-success path is not used by the authenticated admin route.
     expect(identity.requestPasswordReset).not.toHaveBeenCalled();
     expect(audit).toHaveBeenCalledWith(
@@ -689,6 +879,26 @@ describe("admin-initiated password reset", () => {
     expect(response.status).toBe(503);
     expect(identity.requestPasswordReset).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("resolves settings before taking the org lock", async () => {
+    const { routes, identity, withOrgLock } = app([user("admin-1", "admin"), user("e1", "editor")]);
+    const order: string[] = [];
+    identity.prepareAdminPasswordReset.mockImplementation(async () => {
+      order.push("prepare");
+      return { slug: "org-1" };
+    });
+    const lock = withOrgLock.getMockImplementation();
+    if (!lock) throw new Error("the test lock lost its implementation");
+    withOrgLock.mockImplementation(async (orgId, work) => {
+      order.push("lock");
+      return lock(orgId, work);
+    });
+
+    const { response } = await call(routes, "/org-1/users/e1/password-reset");
+
+    expect(response.status).toBe(200);
+    expect(order.slice(0, 2)).toEqual(["prepare", "lock"]);
   });
 });
 

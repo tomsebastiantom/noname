@@ -4,7 +4,9 @@ import type { AuditWriter } from "../../../../kernel/audit/ports";
 import { requirePermission } from "../../../../kernel/auth/http/guards";
 import type { TenantSettingsService } from "../../../../kernel/documents/ports";
 import type { CursorCodec } from "../../../../kernel/http/pagination";
+import type { AuthAuditSink } from "../../audit-sink";
 import type { AvatarAnonymousReadRateLimit } from "../../avatar-rate-limit";
+import type { LifecycleAttemptStore } from "../../lifecycle-attempts";
 import type { AuthorizationService, AvatarPointerStore, IdentityService } from "../../ports";
 
 /**
@@ -56,24 +58,10 @@ export interface IdentityRouteDeps {
    * and a Redis-less deployment still serve the image; composition passes the Redis counter, which fails open.
    */
   avatarAnonymousReadRateLimit?: AvatarAnonymousReadRateLimit;
-  /**
-   * Records privileged token issuance and user lifecycle actions. Tokens themselves are ZITADEL's; what is worth
-   * recording is that a token carrying platform authority was minted, to whom, and when — never the token value.
-   *
-   * `actorType`/`subjectType` default at the sink to the platform-token pair (`service`/`platform.token`) so the
-   * login row stays byte-identical; a human lifecycle action names both explicitly (`user`/`user`) so
-   * `evidence.listAudit(org, "user", id)` finds it.
-   */
-  audit?: (input: {
-    orgId: string;
-    action: string;
-    actorId: string;
-    subjectId: string;
-    actorType?: "user" | "service" | "provider" | "system";
-    subjectType?: string;
-    metadata?: Record<string, unknown>;
-    idempotencyKey?: string;
-  }) => Promise<void>;
+  /** Records privileged token issuance and user lifecycle actions; defaults live in `audit-sink.ts`. */
+  audit?: AuthAuditSink;
+  /** Durable pre-write intent + retry/finalize state for admin lifecycle writes (D-021). */
+  lifecycleAttempts?: LifecycleAttemptStore;
   /** Shared transaction-bound audit writer (RFC — shared audit primitive). */
   auditWriter?: AuditWriter;
   /** Deployment cursor codec (injectable in tests); defaults to the env-backed lazy codec. */

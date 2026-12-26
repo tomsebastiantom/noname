@@ -262,8 +262,12 @@ export function AccountAdminForm({ props }: ComponentCtx<AccountAdminProps>) {
             <div>
               <dt className="font-medium">{labels.mfaSectionTitle}</dt>
               <dd>
-                <Badge variant={session.mfaEnrolled ? "default" : "outline"}>
-                  {session.mfaEnrolled ? labels.mfaEnabledLabel : labels.mfaOffLabel}
+                <Badge variant={session.mfaEnrolled === true ? "default" : "outline"}>
+                  {session.mfaEnrolled === true
+                    ? labels.mfaEnabledLabel
+                    : session.mfaEnrolled === false
+                      ? labels.mfaOffLabel
+                      : labels.mfaUnknownLabel}
                 </Badge>
               </dd>
             </div>

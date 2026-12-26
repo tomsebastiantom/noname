@@ -488,7 +488,6 @@ describe("UsersAdminForm unknown outcomes (BUG-ADMIN-1)", () => {
 describe("UsersAdminForm lifecycle states", () => {
   it.each([
     "USER_STATE_INITIAL",
-    "USER_STATE_LOCKED",
     "USER_STATE_SUSPENDED",
   ])("offers no lifecycle control for %s and says why", async (state) => {
     await renderPanel([member("user-1", "admin"), member("e1", "editor", state)]);
@@ -499,7 +498,41 @@ describe("UsersAdminForm lifecycle states", () => {
     expect(dialog?.textContent).toContain(state.replace("USER_STATE_", "").toLowerCase());
     expect(buttonByText("Deactivate")).toBeNull();
     expect(buttonByText("Reactivate")).toBeNull();
-    expect(dialog?.textContent).toContain("can't be deactivated or reactivated");
+    expect(dialog?.textContent).toContain("can't be deactivated, reactivated, or unlocked");
+    expect(dialog?.textContent).toContain("unlocked");
+  });
+
+  it("offers Unlock for a LOCKED member and dispatches the unlock action", async () => {
+    await renderPanel([member("user-1", "admin"), member("e1", "editor", "USER_STATE_LOCKED")]);
+    await settle(ADMIN_SESSION);
+    await openDrawer("e1");
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("locked");
+    expect(buttonByText("Deactivate")).toBeNull();
+    expect(buttonByText("Reactivate")).toBeNull();
+
+    await click(buttonByText("Unlock"));
+    expect(hoisted.dispatches).toContainEqual({
+      action: "unlockTeamUser",
+      params: { userId: "e1" },
+    });
+  });
+
+  it("renders unknown MFA state as Unknown, never Off", async () => {
+    await renderPanel([
+      member("user-1", "admin"),
+      member("e1", "editor", "USER_STATE_ACTIVE", { mfaEnrolled: null }),
+    ]);
+    await settle(ADMIN_SESSION);
+
+    expect(rowFor("e1").textContent).toContain("Unknown");
+    expect(rowFor("e1").textContent).not.toContain("Off");
+
+    await openDrawer("e1");
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Unknown");
+    expect(dialog?.textContent).not.toContain("Off");
   });
 });
 

@@ -249,6 +249,7 @@
         "mfaSectionTitle": "Authentification à deux facteurs",
         "mfaEnabledLabel": "Activée",
         "mfaOffLabel": "Désactivée",
+        "mfaUnknownLabel": "Inconnue",
         "passwordSectionTitle": "Mot de passe",
         "profileSectionTitle": "Nom affiché",
         "displayNameLabel": "Nom affiché",
@@ -704,6 +705,7 @@
         "statusColumnHeader": "Statut",
         "mfaEnabledLabel": "Activée",
         "mfaOffLabel": "Désactivée",
+        "mfaUnknownLabel": "Inconnue",
         "manageRowLabel": "Gérer",
         "youBadgeLabel": "Vous",
         "memberDetailTitle": "Détails du membre",
@@ -719,6 +721,7 @@
         "displayNameSavedMessage": "Nom affiché enregistré.",
         "deactivateLabel": "Désactiver",
         "reactivateLabel": "Réactiver",
+        "unlockLabel": "Déverrouiller",
         "resetMfaLabel": "Réinitialiser l'A2F",
         "sendPasswordResetLabel": "Envoyer une réinitialisation du mot de passe",
         "inviteButtonLabel": "Inviter un membre"

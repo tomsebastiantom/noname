@@ -87,6 +87,15 @@ beforeEach(() => {
 });
 
 describe("identity roster search page", () => {
+  it("keeps a failed factors read unknown instead of coercing it to not enrolled", async () => {
+    userHasTotpFactor.mockResolvedValueOnce(null);
+
+    const page = await service().listTeamUsersPage("org-1", { limit: 10, position: null });
+
+    expect(page.items.find((row) => row.userId === "u-1")?.mfaEnrolled).toBeNull();
+    expect(page.items.find((row) => row.userId === "u-2")?.mfaEnrolled).toBe(false);
+  });
+
   it("filters email, display name and role on the server across the whole roster", async () => {
     const page = await service().listTeamUsersPage("org-1", {
       limit: 10,

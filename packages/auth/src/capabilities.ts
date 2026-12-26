@@ -297,6 +297,7 @@ export const ACTION_PERMISSIONS: Record<string, PermissionRule> = {
    */
   deactivateTeamUser: MANAGE_SCOPE_OR_AUTH,
   reactivateTeamUser: MANAGE_SCOPE_OR_AUTH,
+  unlockTeamUser: MANAGE_SCOPE_OR_AUTH,
   removeTeamUserFromStore: MANAGE_SCOPE_OR_AUTH,
   resetTeamUserMfa: MANAGE_SCOPE_OR_AUTH,
   sendTeamUserPasswordReset: MANAGE_SCOPE_OR_AUTH,

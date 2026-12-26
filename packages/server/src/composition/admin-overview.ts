@@ -40,7 +40,8 @@ type OverviewSettings = {
 type OverviewTeamUser = {
   state: string;
   role: string;
-  mfaEnrolled: boolean;
+  /** Null is an unknown factors read; only an explicit false is a missing MFA factor. */
+  mfaEnrolled: boolean | null;
 };
 
 type OverviewAuditEvent = {
@@ -363,8 +364,9 @@ export async function buildAdminOverview(input: {
   addAttention(
     "team_mfa_missing",
     teamOutcome.state === "ok"
-      ? teamOutcome.value.filter((user) => user.state === "USER_STATE_ACTIVE" && !user.mfaEnrolled)
-          .length
+      ? teamOutcome.value.filter(
+          (user) => user.state === "USER_STATE_ACTIVE" && user.mfaEnrolled === false,
+        ).length
       : 0,
     ACCESS_ROUTE_PATHS.people,
     teamOutcome,
@@ -410,7 +412,7 @@ export async function buildAdminOverview(input: {
   if (teamOutcome.state === "ok") {
     metricOutcomes.push(teamOutcome);
     const missingMfa = teamOutcome.value.filter(
-      (user) => user.state === "USER_STATE_ACTIVE" && !user.mfaEnrolled,
+      (user) => user.state === "USER_STATE_ACTIVE" && user.mfaEnrolled === false,
     ).length;
     metrics.push(
       {

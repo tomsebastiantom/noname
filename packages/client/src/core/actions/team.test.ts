@@ -188,6 +188,7 @@ describe("every roster mutation reconciles (BUG-ADMIN-1)", () => {
     ["inviteTeamUser", { email: "new@example.com", role: "editor" }],
     ["updateTeamUserRole", { userId: "e1", role: "publisher" }],
     ["reactivateTeamUser", { userId: "e1" }],
+    ["unlockTeamUser", { userId: "e1" }],
     ["removeTeamUserFromStore", { userId: "e1" }],
     ["resetTeamUserMfa", { userId: "e1" }],
     ["sendTeamUserPasswordReset", { userId: "e1" }],

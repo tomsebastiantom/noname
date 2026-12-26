@@ -53,6 +53,7 @@ import {
   registerHumanUser,
   removeTotpFactor,
   setPasswordWithVerificationCode,
+  unlockUser as unlockZitadelUser,
   updateUserDisplayName,
   writeUserAvatar,
 } from "./adapters/zitadel/users";
@@ -75,6 +76,7 @@ import {
   pageSortedRows,
 } from "./pagination";
 import type {
+  AdminPasswordResetInput,
   AuthConfig,
   AvatarPointerStore,
   AvatarRef,
@@ -171,15 +173,24 @@ export function createIdentityService(
     slug: string;
     userId: string | null;
   }> {
-    const auth = await loadAuth(input.orgId);
+    const { slug } = await passwordResetSettings(input.orgId);
+    const userId = await findUserIdByEmail(input.orgId, input.email);
+    return { slug, userId };
+  }
+
+  /**
+   * The settings half of password reset: auth-config gate and store slug. The admin route calls this before taking
+   * the org lock, so the lock no longer holds a database connection while the tenant settings service reads.
+   */
+  async function passwordResetSettings(orgId: string): Promise<{ slug: string }> {
+    const auth = await loadAuth(orgId);
     assertPasswordResetEnabled(auth);
-    const settings = await tenantSettings.get(input.orgId);
+    const settings = await tenantSettings.get(orgId);
     const slug = settings.slug?.trim();
     if (!slug) {
       throw new ValidationError("slug", "Store slug is required for password reset emails");
     }
-    const userId = await findUserIdByEmail(input.orgId, input.email);
-    return { slug, userId };
+    return { slug };
   }
 
   /**
@@ -241,7 +252,8 @@ export function createIdentityService(
       displayName: user.displayName,
       state: user.state,
       role: roleMap.get(user.userId) ?? "editor",
-      mfaEnrolled: mfaMap.get(user.userId) ?? false,
+      // Absent means the adapter could not answer; keep that distinct from "no factor".
+      mfaEnrolled: mfaMap.get(user.userId) ?? null,
     }));
   }
 
@@ -393,21 +405,23 @@ export function createIdentityService(
       // Always succeed — do not reveal whether the email exists.
     },
 
+    prepareAdminPasswordReset: passwordResetSettings,
+
     /**
-     * Authenticated admin-initiated reset (strict): same guard/slug/lookup/code/mail path as public Forgot,
-     * but no silent success. An absent user is a typed 404 (roster/lookup race); a missing delivery seam, a
-     * code-request refusal, or a mail enqueue that throws/returns `queued:false` throws a typed 503. The route
+     * Authenticated admin-initiated reset (strict): the caller supplied the preflight slug, so this path reads only
+     * the email lookup and provider code/mail. An absent user is a typed 404 (roster/lookup race); a missing delivery
+     * seam, a code-request refusal, or a mail enqueue that throws/returns `queued:false` throws a typed 503. The route
      * audits and returns `{ok:true}` only when this resolves.
      */
-    async requestAdminPasswordReset(input) {
-      const { slug, userId } = await passwordResetTarget(input);
+    async requestAdminPasswordReset(input: AdminPasswordResetInput) {
+      const userId = await findUserIdByEmail(input.orgId, input.email);
       if (!userId) {
         throw new NotFoundError("user", input.email);
       }
       const sent = await sendPasswordResetEmail({
         orgId: input.orgId,
         userId,
-        slug,
+        slug: input.slug,
         email: input.email,
       });
       if (!sent.queued) {
@@ -673,6 +687,8 @@ export function createIdentityService(
     deactivateUser: (orgId, userId) => deactivateZitadelUser(orgId, userId),
 
     reactivateUser: (orgId, userId) => reactivateZitadelUser(orgId, userId),
+
+    unlockUser: (orgId, userId) => unlockZitadelUser(orgId, userId),
 
     async removeStaffRole(orgId, userId) {
       // "Remove from store" is a grant revocation, not a deletion: replacing the platform-project grant with an

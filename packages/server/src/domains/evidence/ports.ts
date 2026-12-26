@@ -87,9 +87,9 @@ export type EvidenceAuditQuery = {
   actorId?: string;
   subjectType?: string;
   subjectId?: string;
-  /** Inclusive lower bound on `recordedAt`. */
+  /** Inclusive lower bound on `occurredAt` (the event time that orders audit pages). */
   from?: Date;
-  /** Exclusive upper bound on `recordedAt`. */
+  /** Exclusive upper bound on `occurredAt`. */
   to?: Date;
   limit?: number;
 };

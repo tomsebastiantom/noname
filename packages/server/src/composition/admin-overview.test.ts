@@ -239,6 +239,22 @@ describe("buildAdminOverview", () => {
     expect(backlog).toHaveBeenCalledWith("org-42");
   });
 
+  it("does not count an unknown MFA read as a missing factor", async () => {
+    const overview = await build(
+      ALL_PERMISSIONS,
+      makeDeps({
+        team: {
+          listTeamUsers: async () => [
+            { state: "USER_STATE_ACTIVE", role: "editor", mfaEnrolled: null },
+          ],
+        },
+      }),
+    );
+
+    expect(overview.metrics.find((metric) => metric.id === "team_mfa_missing")?.value).toBe(0);
+    expect(overview.attention.find((entry) => entry.id === "team_mfa_missing")?.count ?? 0).toBe(0);
+  });
+
   it("keeps commerce audit rows out of the activity feed without the vertical permission", async () => {
     const auditEvents = [
       {

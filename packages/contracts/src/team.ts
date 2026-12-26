@@ -24,7 +24,8 @@ export const teamUserSchema = z.object({
   displayName: z.string(),
   state: z.string(),
   role: staffRoleSchema,
-  mfaEnrolled: z.boolean(),
+  /** `null` means the factors read failed and the state is unknown — distinct from not enrolled. */
+  mfaEnrolled: z.boolean().nullable(),
 });
 
 /** One server-ordered roster page (`userId ASC`). The cursor is opaque and endpoint-bound. */
@@ -56,7 +57,7 @@ export const teamUsersQuerySchema = z.strictObject({
 export const authSessionStatusSchema = z.object({
   userId: z.string(),
   requireMfaForAdmin: z.boolean(),
-  mfaEnrolled: z.boolean(),
+  mfaEnrolled: z.boolean().nullable(),
   roles: z.array(z.string()),
   permissions: z.array(z.string()),
   teamRole: staffRoleSchema.nullable().optional(),
@@ -130,6 +131,12 @@ export const teamRouteTable = {
   reactivate: {
     method: "POST",
     path: "/api/auth/:orgId/users/:userId/reactivate",
+    response: teamActionOkSchema,
+  },
+  /** Lift a ZITADEL LOCKED lockout. SUSPENDED is not an unlockable state on this surface. */
+  unlock: {
+    method: "POST",
+    path: "/api/auth/:orgId/users/:userId/unlock",
     response: teamActionOkSchema,
   },
   removeRole: {

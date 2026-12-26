@@ -23,7 +23,7 @@ export const ACCOUNT_SECURITY_STATE = {
 
 export type AccountSecuritySessionState = {
   loadedAt: number;
-  mfaEnrolled: boolean;
+  mfaEnrolled: boolean | null;
 };
 
 /** json-render $state paths for /account/communication-preferences. */

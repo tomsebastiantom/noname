@@ -94,6 +94,7 @@ export function TeamMemberDrawer({
   const isSelf = session?.userId === user.userId;
   const canDeactivate = user.state === "USER_STATE_ACTIVE";
   const canReactivate = user.state === "USER_STATE_INACTIVE";
+  const canUnlock = user.state === "USER_STATE_LOCKED";
   const roleRefusal = teamMemberWriteRefusal({
     actor: session,
     users,
@@ -108,6 +109,14 @@ export function TeamMemberDrawer({
         users,
         target: user,
         action: "deactivate",
+      })
+    : null;
+  const unlockRefusal = canUnlock
+    ? teamMemberWriteRefusal({
+        actor: session,
+        users,
+        target: user,
+        action: "unlock",
       })
     : null;
   const removeRefusal = teamMemberWriteRefusal({
@@ -225,8 +234,12 @@ export function TeamMemberDrawer({
               <div>
                 <dt className="font-medium">{labels.mfaDetailLabel}</dt>
                 <dd>
-                  <Badge variant={user.mfaEnrolled ? "default" : "outline"}>
-                    {user.mfaEnrolled ? labels.mfaEnabledLabel : labels.mfaOffLabel}
+                  <Badge variant={user.mfaEnrolled === true ? "default" : "outline"}>
+                    {user.mfaEnrolled === true
+                      ? labels.mfaEnabledLabel
+                      : user.mfaEnrolled === false
+                        ? labels.mfaOffLabel
+                        : labels.mfaUnknownLabel}
                   </Badge>
                 </dd>
               </div>
@@ -373,6 +386,18 @@ export function TeamMemberDrawer({
                   >
                     {labels.reactivateLabel}
                   </Button>
+                ) : canUnlock ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={unlockRefusal !== null || pending}
+                      onClick={() => void run("unlockTeamUser", labels.actionUnlockedMessage)}
+                    >
+                      {labels.unlockLabel}
+                    </Button>
+                    {refusalNote(unlockRefusal)}
+                  </>
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     {labels.stateActionUnavailableNotice}

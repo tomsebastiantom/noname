@@ -87,18 +87,21 @@ describe("PATCH /:orgId/me/profile — self only", () => {
     expect(identity.updateProfile).toHaveBeenCalledWith("org-1", "user-1", {
       displayName: "Ada Lovelace",
     });
-    expect(audit).toHaveBeenCalledWith({
-      orgId: "org-1",
-      action: "auth.user.profile_updated",
-      actorType: "user",
-      subjectType: "user",
-      actorId: "user-1",
-      subjectId: "user-1",
-      metadata: {
-        targetEmail: "me@example.com",
-        after: { displayName: "Ada Lovelace" },
-      },
-    });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orgId: "org-1",
+        action: "auth.user.profile_updated",
+        actorType: "user",
+        subjectType: "user",
+        actorId: "user-1",
+        subjectId: "user-1",
+        occurredAt: expect.any(Date),
+        metadata: {
+          targetEmail: "me@example.com",
+          after: { displayName: "Ada Lovelace" },
+        },
+      }),
+    );
   });
 
   it("ignores a body id — the session is the target, so a caller cannot rename someone else", async () => {

@@ -19,6 +19,9 @@ export const USER_STATE_ACTIVE = "USER_STATE_ACTIVE";
 /** The state `deactivate` produces, recorded in audit rows as the "after" fact. */
 export const USER_STATE_INACTIVE = "USER_STATE_INACTIVE";
 
+/** A ZITADEL lockout: unlockable through the provider's unlock endpoint; not the same transition as reactivation. */
+export const USER_STATE_LOCKED = "USER_STATE_LOCKED";
+
 /** The typed refusal every admin-removing action returns when it would leave the org with no active admin. */
 export const LAST_ADMIN_REFUSAL =
   "Cannot remove the last active store admin — add another admin first";

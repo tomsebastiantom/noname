@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import type { TeamUser } from "../../ports";
+import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts";
 import { registerAuthTeamRoutes } from "./team";
 
 /**
@@ -61,6 +62,7 @@ function app(options: {
   registerAuthTeamRoutes(routes, {
     identity,
     audit,
+    lifecycleAttempts: createMemoryLifecycleAttemptStore(),
     withOrgLock: async (_orgId, work) => work(),
     tenantSettings: {
       resolveStoreSlug: async (slug: string) => (slug === "org-1" ? "org-1" : null),

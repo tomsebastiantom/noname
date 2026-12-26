@@ -236,7 +236,7 @@ function AccountSecurityEnrollment({
 
   useEffect(() => {
     if (sessionLoading) return;
-    if (session?.mfaEnrolled) setStep("enabled");
+    if (session?.mfaEnrolled === true) setStep("enabled");
   }, [session, sessionLoading]);
 
   async function handleStart() {

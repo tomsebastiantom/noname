@@ -37,7 +37,12 @@ import { getAnalyticsQueue } from "./domains/analytics/queue";
 import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
 import { createPostgresAudienceMemberRowSource } from "./domains/audiences/read-audience-member-rows";
-import { createAuthDomain, createAuthorization } from "./domains/auth/composition";
+import { lateBoundAuthAuditSink } from "./domains/auth/audit-sink";
+import {
+  AUTH_LOCK_POOL_SIZE,
+  createAuthDomain,
+  createAuthorization,
+} from "./domains/auth/composition";
 import { capabilityEntries, createCapabilityRegistry } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
@@ -213,6 +218,8 @@ export async function createApp(): Promise<Hono> {
     );
   }
   const db = createDatabase(databaseUrl);
+  // Lifecycle idempotency transactions hold a connection across IdP calls; keep them off the main request pool.
+  const authLockDb = createDatabase(databaseUrl, AUTH_LOCK_POOL_SIZE);
   databaseProbe.current = async () => {
     try {
       await db.execute(sql`select 1`);
@@ -331,19 +338,9 @@ export async function createApp(): Promise<Hono> {
     authorization,
     avatarRateCounter: redisCounter,
     auditWriter: createLateBoundAuditWriter(() => evidenceAudit),
-    audit: async (input) => {
-      await evidence.service.audit({
-        orgId: input.orgId,
-        action: input.action,
-        actorType: input.actorType ?? "service",
-        actorId: input.actorId,
-        subjectType: input.subjectType ?? "platform.token",
-        subjectId: input.subjectId,
-        ...(input.metadata ? { metadata: input.metadata } : {}),
-        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
-      });
-    },
+    audit: lateBoundAuthAuditSink(() => evidenceAudit),
     db,
+    lockDb: authLockDb,
     tenantSettings: docs.service.tenantSettings,
     assets: docs.service.assets,
     content: docs.service.content,

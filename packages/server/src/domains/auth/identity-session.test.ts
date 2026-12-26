@@ -12,6 +12,7 @@ const findZitadelUserById = vi.fn();
 const userHasTotpFactor = vi.fn();
 const deactivateUser = vi.fn();
 const reactivateUser = vi.fn();
+const unlockUser = vi.fn();
 const removeTotpFactor = vi.fn();
 const updateUserDisplayName = vi.fn();
 const upsertUserProjectRoles = vi.fn();
@@ -40,6 +41,7 @@ vi.mock("./adapters/zitadel/users", async () => {
     ...actual,
     deactivateUser: (...args: unknown[]) => deactivateUser(...args),
     reactivateUser: (...args: unknown[]) => reactivateUser(...args),
+    unlockUser: (...args: unknown[]) => unlockUser(...args),
     removeTotpFactor: (...args: unknown[]) => removeTotpFactor(...args),
     updateUserDisplayName: (...args: unknown[]) => updateUserDisplayName(...args),
     // The avatar pointer is ZITADEL metadata: mocked at the adapter boundary so these tests exercise the service's
@@ -240,6 +242,7 @@ describe("lifecycle identity methods", () => {
   beforeEach(() => {
     deactivateUser.mockReset().mockResolvedValue(undefined);
     reactivateUser.mockReset().mockResolvedValue(undefined);
+    unlockUser.mockReset().mockResolvedValue(undefined);
     removeTotpFactor.mockReset().mockResolvedValue(true);
     updateUserDisplayName.mockReset().mockResolvedValue(undefined);
     upsertUserProjectRoles.mockReset().mockResolvedValue(undefined);
@@ -250,9 +253,11 @@ describe("lifecycle identity methods", () => {
     const identity = service();
     await identity.deactivateUser("org-1", "user-1");
     await identity.reactivateUser("org-1", "user-1");
+    await identity.unlockUser("org-1", "user-1");
 
     expect(deactivateUser).toHaveBeenCalledWith("org-1", "user-1");
     expect(reactivateUser).toHaveBeenCalledWith("org-1", "user-1");
+    expect(unlockUser).toHaveBeenCalledWith("org-1", "user-1");
   });
 
   it("removes the staff role by clearing the platform project grant, not the account", async () => {

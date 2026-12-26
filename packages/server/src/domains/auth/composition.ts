@@ -17,6 +17,7 @@ import type { AuthProviderSecretStore } from "../documents/contracts";
 import type { CommsContactStorage } from "../notifications/contacts";
 import type { NotificationsService } from "../notifications/ports";
 import { type AvatarPointerDatabase, createAvatarPointerStore } from "./adapters/avatar-pointers";
+import { createPostgresLifecycleAttemptStore } from "./adapters/lifecycle-attempts";
 import { createAvatarStorage, unconfiguredAvatarStorage } from "./adapters/r2-avatars";
 import { createAuthorizationService } from "./authorization-service";
 import {
@@ -41,25 +42,54 @@ import type { SetPasswordLinks } from "./set-password-link";
 export const ADMIN_LOCK_NAMESPACE = "noname:auth:admin-lifecycle";
 
 /**
+ * Dedicated connections for the org lock, separate from the request pool.
+ *
+ * A lifecycle transaction holds its connection across IdP round-trips. Reusing the main pool made every slow provider
+ * call compete with ordinary reads and with the pointer/settings writes that can deadlock behind it (D-021 residual
+ * 5). Two connections per API replica is enough: the in-process queue below keeps at most one active lock per org and
+ * the advisory lock arbitrates across replicas.
+ */
+export const AUTH_LOCK_POOL_SIZE = 2;
+
+/**
  * The cross-replica lock the lifecycle routes run their roster read → guard → write inside (L57 review R1).
  *
  * `pg_advisory_xact_lock` is transaction-scoped: it is held until the transaction commits or rolls back, so a refused
- * or failed action releases it. A transaction holds one pool connection for the duration, including the IdP calls
- * inside it — that is the cost of serializing an external aggregate, and it is bounded by how often an admin changes
- * someone's account.
+ * or failed action releases it. The transaction runs on the dedicated lock pool (`lockDb`), not the main request pool,
+ * so an IdP call inside it cannot starve ordinary database work. A per-org in-process queue (the same per-key shape
+ * Temporal uses for task queues) means waiters do not each hold a connection while another replica finishes.
  */
-export function createOrgLock(db: Database): OrgLock {
-  return async (orgId, work) =>
-    db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtext(${ADMIN_LOCK_NAMESPACE}), hashtext(${orgId}))`,
-      );
-      // The pointer store is bound to this transaction: the upload's replace-read + upsert run on the connection the
-      // lock already holds, so they cannot borrow a second pooled connection while the lock is held.
-      return work({
-        avatarPointers: createAvatarPointerStore(tx as unknown as AvatarPointerDatabase),
-      });
+export function createOrgLock(lockDb: Database): OrgLock {
+  const tails = new Map<string, Promise<void>>();
+
+  const enqueue = <T>(orgId: string, task: () => Promise<T>): Promise<T> => {
+    const previous = tails.get(orgId) ?? Promise.resolve();
+    // Run after the previous same-org task settles (success or failure): a refused action must not wedge its queue.
+    const run = previous.then(task, task);
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    tails.set(orgId, tail);
+    void tail.then(() => {
+      if (tails.get(orgId) === tail) tails.delete(orgId);
     });
+    return run;
+  };
+
+  return (orgId, work) =>
+    enqueue(orgId, () =>
+      lockDb.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${ADMIN_LOCK_NAMESPACE}), hashtext(${orgId}))`,
+        );
+        // The pointer store is bound to this transaction: the upload's replace-read + upsert run on the connection the
+        // lock already holds, so they cannot borrow a second pooled connection while the lock is held.
+        return work({
+          avatarPointers: createAvatarPointerStore(tx as unknown as AvatarPointerDatabase),
+        });
+      }),
+    );
 }
 
 /**
@@ -74,11 +104,14 @@ export function createOrgLock(db: Database): OrgLock {
  * kernel's Keto tuple port — the adapter the composition root chose — not the authorization service.
  */
 export function createAuthDomain(deps: {
-  /**
-   * The pool the cross-replica org lock is built from (`createOrgLock`). Auth's tables are still reached through
-   * ports, but the last-admin guard needs a lock the database arbitrates, and this is the handle that provides it.
-   */
+  /** The main request pool: identity/authorization reads and the lifecycle-attempt store. Not the org lock pool. */
   db: Database;
+  /**
+   * Dedicated lock connections, built by the composition root from the same database URL with
+   * `AUTH_LOCK_POOL_SIZE`. Kept separate from `db` so a lifecycle transaction holding its connection across IdP calls
+   * cannot starve the main pool.
+   */
+  lockDb: Database;
   /** Built by the composition root (`bootstrap.ts`). */
   authorization: AuthorizationPort;
   tenantSettings: TenantSettingsService;
@@ -150,8 +183,9 @@ export function createAuthDomain(deps: {
     authorization,
     tenantSettings: deps.tenantSettings,
     // One lock per org, arbitrated by Postgres, shared by every lifecycle route in every replica.
-    withOrgLock: createOrgLock(deps.db),
+    withOrgLock: createOrgLock(deps.lockDb),
     audit: deps.audit,
+    lifecycleAttempts: createPostgresLifecycleAttemptStore(deps.db),
     auditWriter: deps.auditWriter,
     ...(deps.cursorCodec ? { cursorCodec: deps.cursorCodec } : {}),
     // Upload admission is a route concern, but the counter implementation is the composition root's (Redis in prod).

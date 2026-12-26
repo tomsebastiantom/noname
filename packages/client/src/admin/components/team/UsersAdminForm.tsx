@@ -79,8 +79,12 @@ export function UsersAdminForm({ props }: ComponentCtx<UsersAdminProps>) {
       key: "mfa",
       header: labels.mfaColumnHeader,
       cell: (row) => (
-        <Badge variant={row.mfaEnrolled ? "default" : "outline"}>
-          {row.mfaEnrolled ? labels.mfaEnabledLabel : labels.mfaOffLabel}
+        <Badge variant={row.mfaEnrolled === true ? "default" : "outline"}>
+          {row.mfaEnrolled === true
+            ? labels.mfaEnabledLabel
+            : row.mfaEnrolled === false
+              ? labels.mfaOffLabel
+              : labels.mfaUnknownLabel}
         </Badge>
       ),
     },
