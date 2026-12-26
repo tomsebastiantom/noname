@@ -4,11 +4,11 @@ import {
   WELCOME_NOTIFICATION_TEMPLATE_KEY,
   welcomeNotificationTemplate,
 } from "@noname/notification-defaults";
-import { noteSwallowed } from "../../../platform/swallowed";
 import type {
   ContentDocumentService,
   ContentTypeDocumentService,
 } from "../../../kernel/documents/ports";
+import { noteSwallowed } from "../../../platform/swallowed";
 import type { ProvisioningStore } from "./ports";
 
 /**
