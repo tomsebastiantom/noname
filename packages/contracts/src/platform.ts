@@ -105,6 +105,44 @@ export const notificationTemplateRepairSummarySchema = z.object({
   results: z.array(notificationTemplateRepairResultSchema),
 });
 
+/** Durable notification-template repair run lifecycle (D-034 residual b). */
+export const NOTIFICATION_TEMPLATE_REPAIR_RUN_STATES = [
+  "queued",
+  "running",
+  "completed",
+  "completed_with_failures",
+  "failed",
+] as const;
+export const notificationTemplateRepairRunStateSchema = z.enum(
+  NOTIFICATION_TEMPLATE_REPAIR_RUN_STATES,
+);
+
+/** POST repair-runs: 202 with the active/new run id; the caller polls status. */
+export const notificationTemplateRepairRunStartSchema = z.object({ runId: z.string() });
+
+/**
+ * GET repair-runs/:runId progress. Counts are durable and cumulative; `cursor` is the last committed
+ * directory slug. Failure detail is intentionally not embedded here (result rows are bounded/paged
+ * server-side; the audit metadata is the counts summary).
+ */
+export const notificationTemplateRepairRunStatusSchema = z.object({
+  runId: z.string(),
+  state: notificationTemplateRepairRunStateSchema,
+  actorId: z.string(),
+  cursor: z.string().nullable(),
+  processed: z.number().int().nonnegative(),
+  examined: z.number().int().nonnegative(),
+  ensured: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  noRecord: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  lastError: z.string().nullable(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  updatedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+
 export const rolloutResultSchema = z.object({
   results: z.array(
     z.object({ orgId: z.string(), status: z.string(), reason: z.string().optional() }),
@@ -197,6 +235,16 @@ export const platformRouteTable = {
     path: "/api/platform/tenants/notification-templates/repair",
     response: notificationTemplateRepairSummarySchema,
   },
+  startNotificationTemplateRepairRun: {
+    method: "POST",
+    path: "/api/platform/tenants/notification-templates/repair-runs",
+    response: notificationTemplateRepairRunStartSchema,
+  },
+  getNotificationTemplateRepairRun: {
+    method: "GET",
+    path: "/api/platform/tenants/notification-templates/repair-runs/:runId",
+    response: notificationTemplateRepairRunStatusSchema,
+  },
   provisioning: {
     method: "GET",
     path: "/api/platform/tenants/:orgId/provisioning",
@@ -259,3 +307,9 @@ export type PlatformTenantCreateRequest = z.infer<typeof platformTenantCreateReq
 export type PlatformTenantCreateResult = z.infer<typeof platformTenantCreateResultSchema>;
 export type PlatformInviteResult = z.infer<typeof platformInviteResultSchema>;
 export type PlatformHistoryEventDto = z.infer<typeof platformHistoryEventSchema>;
+export type NotificationTemplateRepairRunStart = z.infer<
+  typeof notificationTemplateRepairRunStartSchema
+>;
+export type NotificationTemplateRepairRunStatus = z.infer<
+  typeof notificationTemplateRepairRunStatusSchema
+>;

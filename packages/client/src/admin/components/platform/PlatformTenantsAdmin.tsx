@@ -54,6 +54,7 @@ function noticeText(props: PlatformTenantsAdminProps, notice: PlatformNotice): s
         examined: notice.examined,
         created: notice.created,
       });
+    case "notificationTemplatesProgress":
     case "notificationTemplatesRepaired":
       return filled(
         props.repairTemplatesNoticeTemplate ?? PLATFORM_REPAIR_TEMPLATES_NOTICE_TEMPLATE,

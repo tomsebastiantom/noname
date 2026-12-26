@@ -971,7 +971,9 @@ export async function createApp(): Promise<Hono> {
       Boolean((await secrets.service.resolveCommsCredentials(orgId))?.fromEmail),
   });
 
-  await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db);
+  await startBackgroundWork(tenantProvisioning.service, schedules, notifications, db, () => {
+    tenantProvisioning.startNotificationTemplateRepairWorker();
+  });
 
   return app;
 }

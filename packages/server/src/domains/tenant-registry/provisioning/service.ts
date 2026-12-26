@@ -81,7 +81,7 @@ export type DirectoryPort = {
   /** Moves the tenant out of the promotable set. */
   setStatus(orgId: string, status: "offboarding"): Promise<void>;
   /** One directory page, ordered by slug; the store defaults to 500 rows when paging is omitted. */
-  list(filter?: { limit?: number; offset?: number }): Promise<
+  list(filter?: { limit?: number; offset?: number; afterSlug?: string }): Promise<
     Array<{
       orgId: string;
       slug: string;

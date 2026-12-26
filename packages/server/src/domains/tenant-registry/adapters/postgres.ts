@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import type { Database } from "../../../drizzle";
 import { StorageError } from "../../../kernel/errors/domain-error";
 import type { TenantDirectoryEntry, TenantDirectoryStore, UpsertTenantInput } from "../ports";
@@ -29,6 +29,9 @@ export function createTenantDirectoryPostgresStore(
       const conditions = [];
       if (filter.status) conditions.push(eq(tenantDirectory.status, filter.status));
       if (filter.excludePlatform) conditions.push(eq(tenantDirectory.isPlatform, "false"));
+      if (filter.afterSlug !== undefined) {
+        conditions.push(gt(tenantDirectory.slug, filter.afterSlug));
+      }
 
       const rows = await db
         .select()

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { SetPasswordLinkIssuer } from "../../../auth";
+import type { NotificationTemplateRepairRunStatus } from "../notification-template-repair";
 import type { NotificationTemplateRepairSummary } from "../notification-templates";
 import {
   invitedUserId,
@@ -84,6 +85,12 @@ function app(
     setPasswordLink?: SetPasswordLinkIssuer & { issue: ReturnType<typeof vi.fn> };
     currentSlug?: (orgId: string) => Promise<string | null>;
     repairNotificationTemplates?: () => Promise<NotificationTemplateRepairSummary>;
+    startNotificationTemplateRepair?: (input: {
+      actorId: string;
+    }) => Promise<{ runId: string; created: boolean }>;
+    getNotificationTemplateRepairRun?: (
+      runId: string,
+    ) => Promise<NotificationTemplateRepairRunStatus | null>;
   } = {},
 ) {
   const start = options.start ?? vi.fn(async () => ({ record: record(), created: true }));
@@ -114,6 +121,12 @@ function app(
       ...(options.currentSlug ? { resolveCurrentSlug: options.currentSlug } : {}),
       ...(options.repairNotificationTemplates
         ? { repairNotificationTemplates: options.repairNotificationTemplates }
+        : {}),
+      ...(options.startNotificationTemplateRepair
+        ? { startNotificationTemplateRepair: options.startNotificationTemplateRepair }
+        : {}),
+      ...(options.getNotificationTemplateRepairRun
+        ? { getNotificationTemplateRepairRun: options.getNotificationTemplateRepairRun }
         : {}),
     }),
   );
@@ -1078,23 +1091,11 @@ describe("notification template repair route (D-034)", () => {
           ensured: 2,
           failed: 0,
           noRecord: 0,
-          results: [
-            {
-              orgId: "org-1",
-              slug: "yogastore",
-              ok: true,
-              stepRecorded: true,
-              report: {
-                contentType: "created",
-                welcome: "created",
-                missing: [],
-                conflicts: [],
-              },
-            },
-          ],
         },
       }),
     );
+    const audited = audit.mock.calls[0]?.[0] as { metadata?: Record<string, unknown> };
+    expect(audited.metadata).not.toHaveProperty("results");
   });
 
   it("answers 403 when the operator lacks platform write, without running the repair", async () => {
@@ -1125,6 +1126,157 @@ describe("notification template repair route (D-034)", () => {
     const response = await post(root, {}, "/api/platform/tenants/notification-templates/repair");
 
     expect(response.status).toBe(503);
+  });
+});
+
+const REPAIR_RUN_ID = "00000000-0000-4000-8000-000000000001";
+
+function repairRunStatus(
+  overrides: Partial<NotificationTemplateRepairRunStatus> = {},
+): NotificationTemplateRepairRunStatus {
+  return {
+    runId: REPAIR_RUN_ID,
+    state: "running",
+    actorId: "operator-1",
+    cursor: "tenant-050",
+    processed: 75,
+    examined: 75,
+    ensured: 74,
+    failed: 1,
+    noRecord: 0,
+    skipped: 0,
+    lastError: null,
+    createdAt: "2026-12-26T12:00:00.000Z",
+    startedAt: "2026-12-26T12:00:01.000Z",
+    updatedAt: "2026-12-26T12:00:02.000Z",
+    finishedAt: null,
+    ...overrides,
+  };
+}
+
+describe("durable notification template repair run routes (D-034 residual b)", () => {
+  beforeEach(() => {
+    requirePlatformOperatorMock.mockReset();
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: ["releases:platform_write"],
+    });
+  });
+
+  it("answers 202 with the run id and audits only the bounded run summary", async () => {
+    const audit = vi.fn<InviteAuditFn>(async () => undefined);
+    const start = vi.fn(async () => ({ runId: REPAIR_RUN_ID, created: true }));
+    const { root } = app({ audit, startNotificationTemplateRepair: start });
+
+    const response = await post(
+      root,
+      {},
+      "/api/platform/tenants/notification-templates/repair-runs",
+    );
+
+    expect(response.status).toBe(202);
+    expect(start).toHaveBeenCalledWith({ actorId: "operator-1" });
+    expect(await response.json()).toEqual({ data: { runId: REPAIR_RUN_ID } });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "platform.tenants.notification_templates_repair_started",
+        actorId: "operator-1",
+        metadata: { runId: REPAIR_RUN_ID, reused: false },
+      }),
+    );
+    expect(audit.mock.calls[0]?.[0]).not.toHaveProperty("subjectId");
+  });
+
+  it("returns the active run on a double click instead of starting a second estate walk", async () => {
+    const audit = vi.fn<InviteAuditFn>(async () => undefined);
+    const start = vi
+      .fn()
+      .mockResolvedValueOnce({ runId: REPAIR_RUN_ID, created: true })
+      .mockResolvedValueOnce({ runId: REPAIR_RUN_ID, created: false });
+    const { root } = app({ audit, startNotificationTemplateRepair: start });
+
+    const first = await post(root, {}, "/api/platform/tenants/notification-templates/repair-runs");
+    const second = await post(root, {}, "/api/platform/tenants/notification-templates/repair-runs");
+
+    expect(first.status).toBe(202);
+    expect(second.status).toBe(202);
+    expect(await first.json()).toEqual({ data: { runId: REPAIR_RUN_ID } });
+    expect(await second.json()).toEqual({ data: { runId: REPAIR_RUN_ID } });
+    expect(audit.mock.calls[1]?.[0]).toMatchObject({
+      metadata: { runId: REPAIR_RUN_ID, reused: true },
+    });
+  });
+
+  it("answers 403 without platform write for start, and 403 for a non-operator status read", async () => {
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: [],
+    });
+    const start = vi.fn(async () => ({ runId: REPAIR_RUN_ID, created: true }));
+    const get = vi.fn(async () => repairRunStatus());
+    const { root } = app({
+      startNotificationTemplateRepair: start,
+      getNotificationTemplateRepairRun: get,
+    });
+    const forbiddenStart = await post(
+      root,
+      {},
+      "/api/platform/tenants/notification-templates/repair-runs",
+    );
+    expect(forbiddenStart.status).toBe(403);
+    expect(start).not.toHaveBeenCalled();
+
+    requirePlatformOperatorMock.mockResolvedValue(new Response("Forbidden", { status: 403 }));
+    const forbiddenGet = await root.request(
+      `/api/platform/tenants/notification-templates/repair-runs/${REPAIR_RUN_ID}`,
+    );
+    expect(forbiddenGet.status).toBe(403);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 when the durable repair composition is not configured", async () => {
+    const { root } = app();
+    const start = await post(root, {}, "/api/platform/tenants/notification-templates/repair-runs");
+    const status = await root.request(
+      `/api/platform/tenants/notification-templates/repair-runs/${REPAIR_RUN_ID}`,
+    );
+    expect(start.status).toBe(503);
+    expect(status.status).toBe(503);
+  });
+
+  it("returns the durable run progress contract and 404s an unknown or malformed run id", async () => {
+    const get = vi.fn(async (runId: string) =>
+      runId === REPAIR_RUN_ID ? repairRunStatus() : null,
+    );
+    const { root } = app({ getNotificationTemplateRepairRun: get });
+
+    const response = await root.request(
+      `/api/platform/tenants/notification-templates/repair-runs/${REPAIR_RUN_ID}`,
+    );
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as { data: NotificationTemplateRepairRunStatus };
+    expect(payload.data).toEqual(repairRunStatus());
+    expect(payload.data).toMatchObject({
+      runId: REPAIR_RUN_ID,
+      state: "running",
+      cursor: "tenant-050",
+      processed: 75,
+      examined: 75,
+      ensured: 74,
+      failed: 1,
+    });
+
+    const unknown = await root.request(
+      "/api/platform/tenants/notification-templates/repair-runs/00000000-0000-4000-8000-000000000999",
+    );
+    expect(unknown.status).toBe(404);
+    const malformed = await root.request(
+      "/api/platform/tenants/notification-templates/repair-runs/not-a-uuid",
+    );
+    expect(malformed.status).toBe(404);
+    expect(get).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -1,5 +1,7 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
+  notificationTemplateRepairRunStartSchema,
+  notificationTemplateRepairRunStatusSchema,
   notificationTemplateRepairSummarySchema,
   type PlatformInviteResult,
   platformInviteResultSchema,
@@ -13,6 +15,7 @@ import { ok } from "../../../../kernel/http/respond";
 import { PLATFORM_HOST_SLUG } from "../../../../platform/site-id";
 import { SET_PASSWORD_INVITE_REDIRECT, type SetPasswordLinkIssuer } from "../../../auth";
 import { requirePlatformOperator } from "../../../auth/http/middleware";
+import type { NotificationTemplateRepairRunStatus } from "../notification-template-repair";
 import type { NotificationTemplateRepairSummary } from "../notification-templates";
 import {
   invitedUserId,
@@ -225,6 +228,14 @@ export function createTenantProvisioningRoutes(deps: {
   resolveCurrentSlug?: (orgId: string) => Promise<string | null>;
   /** Ensures every existing tenant's notification content type + welcome template (D-034 repair). */
   repairNotificationTemplates?: () => Promise<NotificationTemplateRepairSummary>;
+  /** Starts the durable batched repair (or returns the active run) and enqueues its job. */
+  startNotificationTemplateRepair?: (input: {
+    actorId: string;
+  }) => Promise<{ runId: string; created: boolean }>;
+  /** Reads a durable repair run's progress; null when the run id is unknown. */
+  getNotificationTemplateRepairRun?: (
+    runId: string,
+  ) => Promise<NotificationTemplateRepairRunStatus | null>;
 }) {
   const {
     provisioning,
@@ -233,6 +244,8 @@ export function createTenantProvisioningRoutes(deps: {
     setPasswordLink,
     resolveCurrentSlug,
     repairNotificationTemplates,
+    startNotificationTemplateRepair,
+    getNotificationTemplateRepairRun,
   } = deps;
   const routes = new Hono();
 
@@ -335,23 +348,55 @@ export function createTenantProvisioningRoutes(deps: {
     await audit?.({
       action: "platform.tenants.notification_templates_repaired",
       actorId: operator.userId,
+      // Bounded summary: counts only. The per-tenant rows are already in the response for a small
+      // synchronous estate; an audit row must not grow with the estate.
       metadata: {
         examined: result.examined,
         skipped: result.skipped,
         ensured: result.ensured,
         failed: result.failed,
         noRecord: result.noRecord,
-        results: result.results.map((entry) => ({
-          orgId: entry.orgId,
-          slug: entry.slug,
-          ok: entry.ok,
-          stepRecorded: entry.stepRecorded,
-          ...(entry.error ? { error: entry.error } : {}),
-          ...(entry.report ? { report: entry.report } : {}),
-        })),
       },
     });
     return ok(c, notificationTemplateRepairSummarySchema.parse(result));
+  });
+
+  /**
+   * Start the durable batched repair (D-034 residual b): 202 with the run id, never the estate walk
+   * in the request. A double click while a run is queued/running returns that same run.
+   */
+  routes.post("/notification-templates/repair-runs", async (c) => {
+    const operator = await requirePlatformOperator(c);
+    if (operator instanceof Response) return operator;
+    if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_WRITE)) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    if (!startNotificationTemplateRepair) {
+      return c.json({ error: "Notification-template repair runs are not configured" }, 503);
+    }
+    const started = await startNotificationTemplateRepair({ actorId: operator.userId });
+    await audit?.({
+      action: "platform.tenants.notification_templates_repair_started",
+      actorId: operator.userId,
+      metadata: { runId: started.runId, reused: !started.created },
+    });
+    return ok(c, notificationTemplateRepairRunStartSchema.parse({ runId: started.runId }), 202);
+  });
+
+  /** Progress of one durable repair run: durable counts/cursor/state, read from the run row. */
+  routes.get("/notification-templates/repair-runs/:runId", async (c) => {
+    const operator = await requirePlatformOperator(c);
+    if (operator instanceof Response) return operator;
+    if (!getNotificationTemplateRepairRun) {
+      return c.json({ error: "Notification-template repair runs are not configured" }, 503);
+    }
+    const runId = c.req.param("runId");
+    if (!z.string().uuid().safeParse(runId).success) {
+      return c.json({ error: "No such notification-template repair run" }, 404);
+    }
+    const run = await getNotificationTemplateRepairRun(runId);
+    if (!run) return c.json({ error: "No such notification-template repair run" }, 404);
+    return ok(c, notificationTemplateRepairRunStatusSchema.parse(run));
   });
 
   /** Offboard: leave the promotable set, then revoke the credential. */
