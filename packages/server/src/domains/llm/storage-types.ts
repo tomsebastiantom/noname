@@ -163,7 +163,6 @@ export interface ProviderModelListing {
 export interface ProviderCredentialVerification {
   credentialVerified: boolean;
   verificationMethod: LlmVerificationMethod;
-  latencyMs: number;
 }
 
 /**

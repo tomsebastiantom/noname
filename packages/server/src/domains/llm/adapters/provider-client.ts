@@ -186,19 +186,17 @@ export async function verifyProviderCredential(
       capabilities: {},
     });
   if (profile.method === "none") {
-    return { credentialVerified: false, verificationMethod: "none", latencyMs: 0 };
+    return { credentialVerified: false, verificationMethod: "none" };
   }
   const headers = headersFor(input.kind, input.apiKey);
   const target =
     profile.method === "models-endpoint"
       ? modelsUrl(input.kind, input.baseUrl)
       : verificationUrl(input.baseUrl, input.kind, profile);
-  const startedAt = Date.now();
   await providerGet(input.providerId, target, headers, fetchImpl);
   return {
     credentialVerified: true,
     verificationMethod: profile.method,
-    latencyMs: Math.max(0, Date.now() - startedAt),
   };
 }
 

@@ -69,13 +69,15 @@ export function createLlmComposition(input: {
     // Lazy: the queue client is created on the first refresh request/read, not at CLI/config boot.
     refreshQueue: {
       enqueue: (job) => createBullmqLlmRefreshQueue().enqueue(job),
-      read: (providerId) => createBullmqLlmRefreshQueue().read(providerId),
+      read: (providerId, credentialId) =>
+        createBullmqLlmRefreshQueue().read(providerId, credentialId),
     } satisfies LlmModelRefreshQueuePort,
     ...(vaultConfig?.pathPrefix ? { vaultPathPrefix: vaultConfig.pathPrefix } : {}),
   });
-  // D-044: the durable, provider-keyed refresh worker starts beside the other domain workers under
-  // the shared worker gate (no-op when RUN_WORKERS is off).
-  startLlmRefreshWorker(llm.service, input.audit);
+  // D-044: the durable, provider-keyed refresh worker requires a real audit sink. Without one
+  // (e.g. the live-eval CLI composition) the worker is not started rather than silently skipping
+  // the required audit; RUN_WORKERS=false also leaves it off.
+  if (input.audit) startLlmRefreshWorker(llm.service, input.audit);
 
   const runAdmission = createLlmRunAdmission(llm);
 

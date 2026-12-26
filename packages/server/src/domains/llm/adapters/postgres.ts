@@ -518,10 +518,13 @@ export function createPostgresLlmStorage(db: Database): LlmStoragePort {
       // Merge rules are preserved: display name/metadata merge with the stored row (manual rows
       // stay manual), and only source='fetched' rows are marked unavailable.
       const atIso = at.toISOString();
+      // jsonb_to_recordset matches JSON object keys to the declared column names **exactly**; keep
+      // these snake_case keys in lockstep with the recordset below (a camelCase mismatch silently
+      // yields NULL model_id and aborts the whole insert).
       const incoming = JSON.stringify(
         models.map((entry) => ({
-          modelId: entry.modelId,
-          displayName: entry.displayName ?? null,
+          model_id: entry.modelId,
+          display_name: entry.displayName ?? null,
           metadata: entry.metadata ?? {},
         })),
       );

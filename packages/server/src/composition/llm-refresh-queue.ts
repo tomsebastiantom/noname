@@ -1,9 +1,12 @@
+import { randomUUID } from "node:crypto";
 import type { LlmModelRefreshAttempt } from "@noname/contracts";
 import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { type Queue, Worker } from "bullmq";
+import { llmError } from "../domains/llm/errors";
 import {
   acceptedAttempt,
   attemptFromJobSnapshot,
+  LLM_REFRESH_ATTEMPT_MAX_AGE_MS,
   LLM_REFRESH_JOB_NAME,
   type LlmModelRefreshJobInput,
   type LlmModelRefreshQueuePort,
@@ -13,20 +16,22 @@ import {
   processLlmRefreshJob,
 } from "../domains/llm/refresh-attempt";
 import type { LlmService } from "../domains/llm/service";
-import { closeBullmqQueue, getBullmqQueue } from "../kernel/runtime/bullmq-queue";
+import { getBullmqQueue } from "../kernel/runtime/bullmq-queue";
 import { BULLMQ_QUEUES } from "../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../kernel/runtime/bullmq-trace";
 import { registerBullmqWorker } from "../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../kernel/runtime/redis";
-import { noteSwallowed } from "../platform/swallowed";
 import { workerConcurrency, workersEnabled } from "../platform/worker-runtime";
 
 /**
  * Durable LLM model-refresh queue (D-044), following the tenant-provisioning queue precedent:
  *
  * - job id is the provider id, so two clicks (or two credentials on the same provider) coalesce to
- *   one fetch/import; a terminal (failed/completed) retained job is replaced so an explicit retry
- *   runs again;
+ *   one fetch/import; a terminal (failed/completed), unknown or stalled retained job is replaced
+ *   so an explicit retry runs again;
+ * - an `attemptId` is written into the job data and checked against the job `add` returns: a
+ *   retired/racing job can never be reported as a fresh acceptance, and a failed remove is
+ *   propagated rather than swallowed;
  * - the job carries the actor + audit org so the worker writes the completion/failure audit, not
  *   the request handler;
  * - BullMQ retries with the shared policy; exhausted/failed/unknown jobs read back as retryable
@@ -38,8 +43,8 @@ import { workerConcurrency, workersEnabled } from "../platform/worker-runtime";
  * mapping and worker body, this file owns only the transport.
  */
 
-type JobLike = LlmRefreshJobSnapshot & {
-  data: LlmModelRefreshJobInput;
+type JobLike = Omit<LlmRefreshJobSnapshot, "state" | "data"> & {
+  data: LlmModelRefreshJobInput & { attemptId?: string };
   getState(): Promise<string>;
   remove(): Promise<void>;
 };
@@ -49,12 +54,40 @@ export type LlmRefreshQueuePort = {
   getJob(jobId: string): Promise<JobLike | undefined | null>;
   add(
     name: string,
-    data: LlmModelRefreshJobInput & Record<string, unknown>,
+    data: LlmModelRefreshJobInput & { attemptId?: string } & Record<string, unknown>,
     options: NonNullable<Parameters<Queue<LlmModelRefreshJobInput>["add"]>[2]>,
-  ): Promise<unknown>;
+  ): Promise<JobLike | undefined | null>;
 };
 
-const TERMINAL_JOB_STATES = new Set(["failed", "completed"]);
+/**
+ * States a new explicit POST may replace. `unknown`/`stalled` are included: BullMQ reports a
+ * stalled/lost job as `unknown`, and treating it as live made retry coalesce forever.
+ */
+const REPLACEABLE_JOB_STATES = new Set(["failed", "completed", "unknown", "stalled"]);
+const LIVE_JOB_STATES = new Set([
+  "active",
+  "waiting",
+  "delayed",
+  "prioritized",
+  "waiting-children",
+  "paused",
+]);
+
+function isStaleNonTerminal(job: JobLike, state: string, nowMs: number = Date.now()): boolean {
+  return (
+    LIVE_JOB_STATES.has(state) &&
+    typeof job.timestamp === "number" &&
+    nowMs - job.timestamp > LLM_REFRESH_ATTEMPT_MAX_AGE_MS
+  );
+}
+
+function conflict(input: LlmModelRefreshJobInput): Error {
+  return llmError(
+    "LLM_MODEL_REFRESH_CONFLICT",
+    "Another credential's model refresh is already queued or running for this provider; retry once it finishes",
+    { providerId: input.providerId, credentialId: input.credentialId },
+  );
+}
 
 async function snapshotOf(job: JobLike, state: string): Promise<LlmRefreshJobSnapshot> {
   return {
@@ -80,19 +113,24 @@ export async function enqueueLlmRefreshOn(
   const existing = await queue.getJob(jobId);
   if (existing) {
     const state = await existing.getState();
-    if (!TERMINAL_JOB_STATES.has(state)) {
+    const replaceable = REPLACEABLE_JOB_STATES.has(state) || isStaleNonTerminal(existing, state);
+    if (!replaceable) {
+      // Coalesce only double-clicks of THIS credential. Another credential's live job uses that
+      // key, so silently attaching this request to it would be wrong provenance/cross-key.
+      if (existing.data?.credentialId !== input.credentialId) throw conflict(input);
       return {
         enqueued: false,
         attempt: attemptFromJobSnapshot(input.providerId, await snapshotOf(existing, state)),
       };
     }
-    await existing.remove().catch((cause: unknown) => {
-      noteSwallowed("llm.refresh.remove_terminal_job", cause);
-    });
+    // A failed remove is NOT swallowed: adding with the same jobId would return the retained old
+    // job while the caller reported a fresh attempt. Propagate so the request fails retryably.
+    await existing.remove();
   }
-  await queue.add(
+  const attemptId = randomUUID();
+  const added = await queue.add(
     LLM_REFRESH_JOB_NAME,
-    { ...input, ...injectTraceCarrier() },
+    { ...input, attemptId, ...injectTraceCarrier() },
     {
       jobId,
       ...toBullmqRetry(DEFAULT_RETRY_POLICY),
@@ -101,19 +139,38 @@ export async function enqueueLlmRefreshOn(
       removeOnFail: 200,
     },
   );
+  if (!added) {
+    throw new Error("The model refresh queue did not return the accepted job");
+  }
+  if (added.data?.attemptId !== attemptId) {
+    // Another replica enqueued the same provider between our terminal check/remove and this add,
+    // so BullMQ returned the retained job. Report the coalesced attempt truthfully.
+    const state = await added.getState();
+    if (added.data?.credentialId !== input.credentialId) throw conflict(input);
+    return {
+      enqueued: false,
+      attempt: attemptFromJobSnapshot(input.providerId, await snapshotOf(added, state)),
+    };
+  }
   return {
     enqueued: true,
     attempt: acceptedAttempt(input, new Date().toISOString()),
   };
 }
 
-/** Read the retained provider job as a wire attempt; absent means no attempt exists yet. */
+/**
+ * Read the retained provider job as a wire attempt for THIS credential only. A job started by
+ * another credential on the same provider returns null, so credential A's GET can never reveal
+ * credential B's attempt id/outcome.
+ */
 export async function readLlmRefreshAttemptOn(
   queue: LlmRefreshQueuePort,
   providerId: string,
+  credentialId: string,
 ): Promise<LlmModelRefreshAttempt | null> {
   const job = await queue.getJob(llmRefreshJobId(providerId));
   if (!job) return null;
+  if (job.data?.credentialId !== credentialId) return null;
   const state = await job.getState();
   return attemptFromJobSnapshot(providerId, await snapshotOf(job, state));
 }
@@ -126,18 +183,18 @@ export function getLlmRefreshQueue() {
 export function createBullmqLlmRefreshQueue(): LlmModelRefreshQueuePort {
   const queue = getLlmRefreshQueue();
   const port: LlmRefreshQueuePort = {
-    getJob: (jobId) => queue.getJob(jobId) as unknown as Promise<JobLike | undefined>,
-    add: (name, data, options) => queue.add(name, data as LlmModelRefreshJobInput, options),
+    getJob: (jobId) => queue.getJob(jobId),
+    add: (name, data, options) => queue.add(name, data, options),
   };
   return {
     enqueue: (input) => enqueueLlmRefreshOn(port, input),
-    read: (providerId) => readLlmRefreshAttemptOn(port, providerId),
+    read: (providerId, credentialId) => readLlmRefreshAttemptOn(port, providerId, credentialId),
   };
 }
 
 export function startLlmRefreshWorker(
   service: Pick<LlmService, "refreshModels">,
-  audit?: LlmRefreshAuditSink,
+  audit: LlmRefreshAuditSink,
 ): Worker | null {
   if (!workersEnabled()) return null;
 
@@ -152,8 +209,4 @@ export function startLlmRefreshWorker(
 
   registerBullmqWorker(worker);
   return worker;
-}
-
-export async function closeLlmRefreshQueue(): Promise<void> {
-  await closeBullmqQueue(BULLMQ_QUEUES.LLM_REFRESH);
 }

@@ -762,6 +762,23 @@ describe("LLM model refresh async reconciliation (D-044)", () => {
     expect(state[STATE.notice]).toEqual({ kind: "modelsRefreshReconciled" });
   });
 
+  it("tenant: an explicit LLM_MODEL_REFRESH_UNAVAILABLE is surfaced, not swallowed into a reconcile", async () => {
+    mocks.refreshLlmCredentialModels.mockRejectedValueOnce(
+      new ApiFailureError(
+        "The model refresh queue is unavailable",
+        "LLM_MODEL_REFRESH_UNAVAILABLE",
+        503,
+      ),
+    );
+    const { state, setState } = harness();
+    await expect(
+      llmActions.refreshLlmCredentialModels({ credentialId: "cred-1" }, setState),
+    ).rejects.toThrow("LLM_MODEL_REFRESH_UNAVAILABLE: The model refresh queue is unavailable");
+    expect(mocks.fetchLlmCredentialModelRefresh).not.toHaveBeenCalled();
+    expect(mocks.fetchLlmModels).not.toHaveBeenCalled();
+    expect(state[STATE.notice]).toBeNull();
+  });
+
   it("tenant: a failed attempt reloads the list and surfaces the retryable failure (no spin)", async () => {
     mocks.refreshLlmCredentialModels.mockResolvedValueOnce(refreshAttempt({ status: "queued" }));
     mocks.fetchLlmCredentialModelRefresh.mockResolvedValueOnce(

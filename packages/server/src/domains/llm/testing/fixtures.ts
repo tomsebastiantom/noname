@@ -15,6 +15,7 @@ import type {
   PlatformPolicyRecord,
 } from "../entity";
 import { EMPTY_PLATFORM_POLICY } from "../entity";
+import { llmError } from "../errors";
 import type { LlmPolicyContext } from "../policy";
 import type {
   FetchedModelInput,
@@ -637,6 +638,13 @@ export function createMemoryLlmRefreshQueue(): MemoryLlmRefreshQueue {
     async enqueue(input) {
       const existing = attempts.get(input.providerId);
       if (existing && (existing.status === "queued" || existing.status === "running")) {
+        if (existing.credentialId !== input.credentialId) {
+          throw llmError(
+            "LLM_MODEL_REFRESH_CONFLICT",
+            "Another credential's model refresh is already queued or running for this provider; retry once it finishes",
+            { providerId: input.providerId, credentialId: input.credentialId },
+          );
+        }
         return { enqueued: false, attempt: { ...existing } };
       }
       enqueued.push({ ...input });
@@ -644,9 +652,9 @@ export function createMemoryLlmRefreshQueue(): MemoryLlmRefreshQueue {
       attempts.set(input.providerId, attempt);
       return { enqueued: true, attempt: { ...attempt } };
     },
-    async read(providerId) {
+    async read(providerId, credentialId) {
       const attempt = attempts.get(providerId);
-      return attempt ? { ...attempt } : null;
+      return attempt && attempt.credentialId === credentialId ? { ...attempt } : null;
     },
   };
   return {

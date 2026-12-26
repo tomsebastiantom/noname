@@ -19,6 +19,11 @@ import { llmError } from "./errors";
  * before this change) get the truthful check without a migration. An operator may override the
  * profile via `capabilities.verification` — validated here and again at resolution (fail-closed for
  * a legacy/hand-edited row).
+ *
+ * Operator assertion boundary: choosing `models-endpoint` is an explicit assertion that this
+ * provider's `/models` is auth-gated. The server validates the configuration shape/path and runs
+ * the check; it cannot independently prove a custom endpoint is not a public catalogue. Choosing
+ * `none` (or omitting an override for an unknown host) always reports `credentialVerified:false`.
  */
 
 export interface ProviderVerificationProfile {

@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { llmError } from "../domains/llm/errors";
-import { type LlmModelRefreshJobInput, processLlmRefreshJob } from "../domains/llm/refresh-attempt";
+import {
+  LLM_REFRESH_ATTEMPT_MAX_AGE_MS,
+  type LlmModelRefreshJobInput,
+  type LlmRefreshAuditEvent,
+  processLlmRefreshJob,
+} from "../domains/llm/refresh-attempt";
 import {
   enqueueLlmRefreshOn,
-  type LlmRefreshAuditEvent,
   type LlmRefreshQueuePort,
   readLlmRefreshAttemptOn,
 } from "./llm-refresh-queue";
@@ -23,7 +27,7 @@ function job(overrides: Record<string, unknown> = {}) {
     data: INPUT,
     returnvalue: undefined,
     failedReason: undefined,
-    timestamp: 1_000,
+    timestamp: Date.now(),
     processedOn: undefined,
     finishedOn: undefined,
     getState: async () => "waiting",
@@ -32,12 +36,24 @@ function job(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function fakeQueue(existing: ReturnType<typeof job> | null) {
-  const added = vi.fn(async () => undefined);
-  const removed = existing?.remove ?? vi.fn(async () => undefined);
+function fakeQueue(
+  existing: ReturnType<typeof job> | null,
+  options: {
+    addResult?: (data: Record<string, unknown>) => ReturnType<typeof job> | null;
+    removeError?: Error;
+  } = {},
+) {
+  const removed = vi.fn(async () => {
+    if (options.removeError) throw options.removeError;
+  });
+  const existingJob = existing ? { ...existing, remove: removed } : null;
+  const added = vi.fn(async (_name: string, data: Record<string, unknown>) => {
+    if (options.addResult) return options.addResult(data);
+    return job({ data, getState: async () => "waiting" });
+  });
   const queue: LlmRefreshQueuePort = {
     async getJob() {
-      return existing;
+      return existingJob;
     },
     add: added,
   };
@@ -61,8 +77,8 @@ describe("LLM refresh enqueue (D-044)", () => {
     }
   });
 
-  for (const terminal of ["failed", "completed"]) {
-    it(`replaces a terminal ${terminal} job so an explicit retry runs again`, async () => {
+  for (const terminal of ["failed", "completed", "unknown", "stalled"]) {
+    it(`replaces a ${terminal} job so an explicit retry runs again`, async () => {
       const existing = job({ getState: async () => terminal });
       const { queue, added, removed } = fakeQueue(existing);
       const result = await enqueueLlmRefreshOn(queue, INPUT);
@@ -85,6 +101,66 @@ describe("LLM refresh enqueue (D-044)", () => {
     });
   }
 
+  it("propagates a remove failure instead of adding under the same id and claiming a fresh attempt", async () => {
+    const existing = job({ getState: async () => "failed" });
+    const { queue, added, removed } = fakeQueue(existing, {
+      removeError: new Error("job could not be removed"),
+    });
+    await expect(enqueueLlmRefreshOn(queue, INPUT)).rejects.toThrow("job could not be removed");
+    expect(removed).toHaveBeenCalledTimes(1);
+    expect(added).not.toHaveBeenCalled();
+  });
+
+  it("does not claim fresh when add returns another credential's retained job", async () => {
+    const existing = job({ getState: async () => "failed" });
+    const raced = job({
+      data: { ...INPUT, credentialId: "cred-2", attemptId: "someone-else" },
+      getState: async () => "waiting",
+    });
+    const { queue } = fakeQueue(existing, { addResult: () => raced });
+    await expect(enqueueLlmRefreshOn(queue, INPUT)).rejects.toMatchObject({
+      code: "LLM_MODEL_REFRESH_CONFLICT",
+    });
+  });
+
+  it("does not claim fresh when add returns another attempt for the same credential", async () => {
+    const existing = job({ getState: async () => "failed" });
+    const raced = job({
+      data: { ...INPUT, attemptId: "someone-else" },
+      getState: async () => "waiting",
+    });
+    const { queue } = fakeQueue(existing, { addResult: () => raced });
+    const result = await enqueueLlmRefreshOn(queue, INPUT);
+    expect(result.enqueued).toBe(false);
+    expect(result.attempt).toMatchObject({ providerId: "prov-1", credentialId: "cred-1" });
+  });
+
+  it("replaces an age-expired waiting/active/delayed job so a dead consumer cannot coalesce forever", async () => {
+    for (const state of ["waiting", "active", "delayed"]) {
+      const existing = job({
+        getState: async () => state,
+        timestamp: Date.now() - LLM_REFRESH_ATTEMPT_MAX_AGE_MS - 1,
+      });
+      const { queue, added, removed } = fakeQueue(existing);
+      const result = await enqueueLlmRefreshOn(queue, INPUT);
+      expect(result.enqueued, state).toBe(true);
+      expect(removed).toHaveBeenCalledTimes(1);
+      expect(added).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("refuses to coalesce another credential's live job onto that key's attempt", async () => {
+    const existing = job({
+      data: { ...INPUT, credentialId: "cred-2" },
+      getState: async () => "waiting",
+    });
+    const { queue, added } = fakeQueue(existing);
+    await expect(enqueueLlmRefreshOn(queue, INPUT)).rejects.toMatchObject({
+      code: "LLM_MODEL_REFRESH_CONFLICT",
+    });
+    expect(added).not.toHaveBeenCalled();
+  });
+
   it("enqueues once when no attempt exists", async () => {
     const { queue, added } = fakeQueue(null);
     const result = await enqueueLlmRefreshOn(queue, INPUT);
@@ -99,11 +175,11 @@ describe("LLM refresh attempt read (D-044)", () => {
       const existing = job({ getState: async () => state, ...extra });
       return fakeQueue(existing).queue;
     };
-    expect(await readLlmRefreshAttemptOn(queueFor("waiting"), "prov-1")).toMatchObject({
+    expect(await readLlmRefreshAttemptOn(queueFor("waiting"), "prov-1", "cred-1")).toMatchObject({
       status: "queued",
       retryable: false,
     });
-    expect(await readLlmRefreshAttemptOn(queueFor("active"), "prov-1")).toMatchObject({
+    expect(await readLlmRefreshAttemptOn(queueFor("active"), "prov-1", "cred-1")).toMatchObject({
       status: "running",
       retryable: false,
     });
@@ -119,6 +195,7 @@ describe("LLM refresh attempt read (D-044)", () => {
           finishedOn: 2_000,
         }),
         "prov-1",
+        "cred-1",
       ),
     ).toMatchObject({
       status: "succeeded",
@@ -129,20 +206,60 @@ describe("LLM refresh attempt read (D-044)", () => {
     });
     expect(
       await readLlmRefreshAttemptOn(
-        queueFor("failed", { failedReason: "LLM_PROVIDER_ENDPOINT_FAILED: boom" }),
+        queueFor("failed", {
+          failedReason: "LLM_PROVIDER_ENDPOINT_FAILED: boom postgres://secret-host/db",
+        }),
         "prov-1",
+        "cred-1",
       ),
     ).toMatchObject({
       status: "failed",
       retryable: true,
-      error: "LLM_PROVIDER_ENDPOINT_FAILED: boom",
+      error: "LLM_PROVIDER_ENDPOINT_FAILED: The provider endpoint could not be reached",
+    });
+    // Raw failure detail (driver/URL/secret-bearing text) never reaches the org client.
+    expect(
+      (
+        await readLlmRefreshAttemptOn(
+          queueFor("failed", {
+            failedReason: "LLM_PROVIDER_ENDPOINT_FAILED: boom secret-detail",
+          }),
+          "prov-1",
+          "cred-1",
+        )
+      )?.error,
+    ).not.toContain("secret-detail");
+    // An age-expired queued/running job surfaces a retryable failure, never a forever spinner.
+    expect(
+      await readLlmRefreshAttemptOn(
+        queueFor("waiting", {
+          timestamp: Date.now() - LLM_REFRESH_ATTEMPT_MAX_AGE_MS - 1,
+        }),
+        "prov-1",
+        "cred-1",
+      ),
+    ).toMatchObject({
+      status: "failed",
+      retryable: true,
+      error: "The model refresh attempt stalled; retry the refresh",
     });
     // A stalled/unknown job must surface retryable failed, never a permanent running spinner.
-    expect(await readLlmRefreshAttemptOn(queueFor("stalled"), "prov-1")).toMatchObject({
+    expect(await readLlmRefreshAttemptOn(queueFor("stalled"), "prov-1", "cred-1")).toMatchObject({
       status: "failed",
       retryable: true,
     });
-    expect(await readLlmRefreshAttemptOn(fakeQueue(null).queue, "prov-1")).toBeNull();
+    expect(await readLlmRefreshAttemptOn(fakeQueue(null).queue, "prov-1", "cred-1")).toBeNull();
+    // Credential A cannot read credential B's retained attempt on the same provider.
+    expect(
+      await readLlmRefreshAttemptOn(
+        queueFor("completed", {
+          data: { ...INPUT, credentialId: "cred-2" },
+          returnvalue: { fetched: 5, markedUnavailable: 0 },
+        }),
+        "prov-1",
+        "cred-1",
+      ),
+    ).toBeNull();
   });
 });
 
@@ -153,7 +270,6 @@ describe("LLM refresh worker body (D-044)", () => {
     const refreshModels = vi.fn(async () => ({
       providerId: "prov-1",
       credentialId: "cred-1",
-      providerKind: "openai_compatible",
       models: [],
       fetched: 10,
       markedUnavailable: 1,
@@ -202,7 +318,6 @@ describe("LLM refresh worker body (D-044)", () => {
     const refreshModels = vi.fn(async () => ({
       providerId: "prov-1",
       credentialId: "cred-1",
-      providerKind: "openai_compatible" as const,
       models: [],
       fetched: 1,
       markedUnavailable: 0,

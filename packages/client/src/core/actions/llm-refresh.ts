@@ -38,6 +38,10 @@ function statusOf(error: unknown): number | undefined {
  * accepted the refresh. A typed 4xx is a real refusal and is rethrown without reconciling.
  */
 export function isAmbiguousRefreshError(error: unknown): boolean {
+  // The server named the queue as unavailable: no attempt was accepted, so surface that specific
+  // error instead of losing it in a reconcile that looks like "maybe it ran".
+  const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined;
+  if (code === "LLM_MODEL_REFRESH_UNAVAILABLE") return false;
   const status = statusOf(error);
   return status === undefined || status >= 500 || status === 408;
 }
@@ -55,10 +59,15 @@ async function waitForTerminal(
     let attempt: LlmModelRefreshAttempt;
     try {
       attempt = await read();
-    } catch {
-      // The attempt read itself failed (404 before any attempt, or queue unavailable): reconcile
-      // the list rather than retry the read forever.
-      return null;
+    } catch (error) {
+      // A 404 means no attempt exists for this credential (never started, or another credential
+      // owns the provider job): stop and reconcile. A transient 5xx/network failure during polling
+      // is retried within the same bound instead of aborting the poll on the first blip.
+      const status = statusOf(error);
+      if (status !== undefined && status < 500 && status !== 408) return null;
+      if (poll === maxPolls - 1) return null;
+      await sleep(pollIntervalMs);
+      continue;
     }
     if (attempt.status === "succeeded" || attempt.status === "failed") return attempt;
     if (poll === maxPolls - 1) return null;
@@ -105,13 +114,19 @@ export async function runModelRefresh(runner: ModelRefreshRunner): Promise<void>
   if (attempt?.status === "failed") {
     // The attempt failed. Reload the list so the operator sees the real catalogue state, then
     // surface the failure (retryable attempts say so; no automatic retry loop).
+    let reloadFailure: string | null = null;
     try {
       await runner.refresh();
-    } catch {
-      // The original failure is the actionable error; a failed reload must not replace it.
+    } catch (error) {
+      // Keep the attempt failure as the primary actionable error, but do not swallow the failed
+      // reload: name both so the operator knows the table may still be stale.
+      reloadFailure = error instanceof Error ? error.message : String(error);
     }
     const detail = attempt.error?.trim() || "The model refresh attempt failed";
-    throw new Error(attempt.retryable ? `${detail} (retryable)` : detail);
+    const primary = attempt.retryable ? `${detail} (retryable)` : detail;
+    throw new Error(
+      reloadFailure ? `${primary}; catalogue reload failed: ${reloadFailure}` : primary,
+    );
   }
 
   // No readable attempt or the attempt never became terminal within the bound: reload `/llm/models`

@@ -2350,11 +2350,15 @@ describe("durable async model refresh (D-044)", () => {
       {
         providers: [ORG_GATEWAY],
         models: [model("prov-org", "org-m")],
-        credentials: [byokCredential({ id: "cred-byok", providerId: "prov-org" })],
+        credentials: [
+          byokCredential({ id: "cred-byok", providerId: "prov-org" }),
+          byokCredential({ id: "cred-byok-2", providerId: "prov-org" }),
+        ],
       },
       { fetch },
     );
     await vaultPut(vault, "noname/orgs/org-1/llm/cred-byok", "sk-refresh");
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-byok-2", "sk-refresh-2");
     const input = {
       scope: "org" as const,
       orgId: "org-1",
@@ -2378,6 +2382,18 @@ describe("durable async model refresh (D-044)", () => {
         credentialId: "cred-byok",
       }),
     ).toMatchObject({ providerId: "prov-org", status: "queued" });
+    // A second credential on the same provider cannot read the first credential's attempt.
+    expect(
+      await service.getModelRefreshAttempt({
+        scope: "org",
+        orgId: "org-1",
+        credentialId: "cred-byok-2",
+      }),
+    ).toBeNull();
+    // A second credential cannot coalesce onto the first key's live job (wrong provenance).
+    await expect(
+      service.requestModelRefresh({ ...input, credentialId: "cred-byok-2" }),
+    ).rejects.toMatchObject({ code: "LLM_MODEL_REFRESH_CONFLICT" });
   });
 
   it("worker fetch+apply+audit records the real counts and verification outcome", async () => {
@@ -2430,6 +2446,31 @@ describe("durable async model refresh (D-044)", () => {
         verificationMethod: "none",
       }),
     });
+  });
+
+  it("maps a queue lifecycle failure to the typed retryable unavailable error", async () => {
+    const queue = createMemoryLlmRefreshQueue();
+    queue.port.enqueue = async () => {
+      throw new Error("job could not be removed");
+    };
+    const { service, vault } = makeService(
+      {
+        providers: [ORG_GATEWAY],
+        credentials: [byokCredential({ id: "cred-byok", providerId: "prov-org" })],
+      },
+      { refreshQueue: queue },
+    );
+    await vaultPut(vault, "noname/orgs/org-1/llm/cred-byok", "sk-refresh");
+    await expect(
+      service.requestModelRefresh({
+        scope: "org",
+        orgId: "org-1",
+        credentialId: "cred-byok",
+        actorId: "u-1",
+        actorType: "user",
+        auditOrgId: "org-1",
+      }),
+    ).rejects.toMatchObject({ code: "LLM_MODEL_REFRESH_UNAVAILABLE" });
   });
 
   it("injected apply failure leaves no partial rows and a retry converges", async () => {

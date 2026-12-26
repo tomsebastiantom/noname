@@ -986,7 +986,6 @@ export function createLlmService(deps: LlmServiceDeps) {
     return {
       providerId: provider.id,
       credentialId: record.id,
-      providerKind: provider.kind,
       models: applied.models.map(toModelDto),
       fetched: listing.models.length,
       markedUnavailable: applied.markedUnavailable,
@@ -1061,14 +1060,14 @@ export function createLlmService(deps: LlmServiceDeps) {
     orgId: string | null;
     credentialId: string;
   }): Promise<LlmModelRefreshAttempt | null> {
-    const { provider } = await refreshTarget(input);
+    const { record, provider } = await refreshTarget(input);
     if (!refreshQueue) {
       throw llmError("LLM_MODEL_REFRESH_UNAVAILABLE", "The model refresh queue is not configured", {
         providerId: provider.id,
       });
     }
     try {
-      return await refreshQueue.read(provider.id);
+      return await refreshQueue.read(provider.id, record.id);
     } catch (cause) {
       if (isLlmError(cause)) throw cause;
       throw llmError(

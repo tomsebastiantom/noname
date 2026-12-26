@@ -70,6 +70,7 @@ export const LLM_ERROR_CODES = [
   "LLM_PROVIDER_ENDPOINT_FAILED",
   "LLM_MODEL_LIST_FAILED",
   "LLM_MODEL_REFRESH_UNAVAILABLE",
+  "LLM_MODEL_REFRESH_CONFLICT",
   "LLM_MODEL_NOT_FOUND",
   "LLM_MODEL_NOT_ALLOWED",
   "LLM_NO_DEFAULT_MODEL",
@@ -435,6 +436,11 @@ export type LlmModelAvailabilityInput = z.infer<typeof llmModelAvailabilityInput
  * exposes the same attempt state so a client that missed the accepted response (5xx/timeout) can
  * reconcile instead of guessing. `retryable` is true when the attempt failed or the queue is
  * unavailable; the client stops polling on any terminal state rather than spinning.
+ *
+ * Deliberate breaking contract change (D-044): this attempt schema replaces the old immediate
+ * `{fetched, markedUnavailable, models}` refresh response. A stale SPA build that still parses the
+ * old shape will fail its refresh click once and reload; a dual response shape would hide the
+ * async truth and is not served.
  */
 export const LLM_MODEL_REFRESH_STATUSES = ["queued", "running", "succeeded", "failed"] as const;
 export const llmModelRefreshStatusSchema = z.enum(LLM_MODEL_REFRESH_STATUSES);
