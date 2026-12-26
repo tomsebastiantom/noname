@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-25
 **Findings:** D-005 (P1, cross-tenant role assertion), D-004 (service roles never cross the edge assertion)
-**Implementation:** `lane/L97-authz` commits `6651aba1` + review fixes `ceedabc2`; ledger
+**Implementation:** `lane/L97-authz` commits `6651aba1` + review fixes `ceedabc2` + delta fixes `69693d45`; ledger
 `docs/progress/L97.md`
 
 ## Decision
