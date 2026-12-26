@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { signHmacIdentity } from "@noname/auth";
 import { NOTIFICATION_TRIGGERS } from "@noname/fixtures/notifications";
+import { notificationEmailContentType } from "@noname/notification-defaults";
 import { config as loadEnv } from "dotenv";
 import {
   findUserIdByEmail,
@@ -24,11 +25,7 @@ import { SEED_API_BASE as API_BASE, resolveSeedIdentity } from "../../identity";
 import type { SeedContext } from "../../index";
 import { schemaDrifted } from "../../schema-digest";
 import { upsertPublished } from "../../upsert-published";
-import {
-  authProviderContentType,
-  editorPrefsContentType,
-  notificationEmailContentType,
-} from "./demo-content-types";
+import { authProviderContentType, editorPrefsContentType } from "./demo-content-types";
 import { demoSpec } from "./demo-spec";
 import { DEMO_ADMIN_ROLE_KEYS, seedDemoTeamAndScope, subFromAccessToken } from "./demo-users";
 import { seedOrgEditorAccess } from "./keto-tuples";

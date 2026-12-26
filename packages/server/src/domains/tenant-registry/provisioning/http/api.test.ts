@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { SetPasswordLinkIssuer } from "../../../auth";
+import type { NotificationTemplateRepairSummary } from "../notification-templates";
 import {
   invitedUserId,
   type ProvisioningInviteMailer,
@@ -82,6 +83,7 @@ function app(
     noMailer?: boolean;
     setPasswordLink?: SetPasswordLinkIssuer & { issue: ReturnType<typeof vi.fn> };
     currentSlug?: (orgId: string) => Promise<string | null>;
+    repairNotificationTemplates?: () => Promise<NotificationTemplateRepairSummary>;
   } = {},
 ) {
   const start = options.start ?? vi.fn(async () => ({ record: record(), created: true }));
@@ -110,6 +112,9 @@ function app(
       ...(options.noMailer ? {} : { inviteMailer: inviteMail }),
       setPasswordLink,
       ...(options.currentSlug ? { resolveCurrentSlug: options.currentSlug } : {}),
+      ...(options.repairNotificationTemplates
+        ? { repairNotificationTemplates: options.repairNotificationTemplates }
+        : {}),
     }),
   );
   return { root, start, invite, get, audit, inviteMail, setPasswordLink };
@@ -1017,6 +1022,53 @@ describe("platform onboarding invitee", () => {
       userId: "owner-1",
     });
     expect(firstUrl).not.toBe(secondUrl);
+  });
+});
+
+describe("notification template repair route (D-034)", () => {
+  beforeEach(() => {
+    requirePlatformOperatorMock.mockReset();
+    requirePlatformOperatorMock.mockResolvedValue({
+      userId: "operator-1",
+      roles: ["platform_operator"],
+      permissions: ["releases:platform_write"],
+    });
+  });
+
+  it("runs the idempotent existing-tenant repair and audits its counts", async () => {
+    const audit = vi.fn<InviteAuditFn>(async () => undefined);
+    const repair = vi.fn(async () => ({
+      examined: 2,
+      ensured: 2,
+      failed: 0,
+      noRecord: 0,
+      results: [],
+    }));
+    const { root } = app({ audit, repairNotificationTemplates: repair });
+
+    const response = await post(root, {}, "/api/platform/tenants/notification-templates/repair");
+
+    expect(response.status).toBe(200);
+    expect(repair).toHaveBeenCalledTimes(1);
+    const payload = (await response.json()) as {
+      data: { examined: number; ensured: number; failed: number };
+    };
+    expect(payload.data).toMatchObject({ examined: 2, ensured: 2, failed: 0 });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "platform.tenants.notification_templates_repaired",
+        actorId: "operator-1",
+        metadata: { examined: 2, ensured: 2, failed: 0, noRecord: 0 },
+      }),
+    );
+  });
+
+  it("answers 503 instead of pretending to repair when the ensurer is not configured", async () => {
+    const { root } = app();
+
+    const response = await post(root, {}, "/api/platform/tenants/notification-templates/repair");
+
+    expect(response.status).toBe(503);
   });
 });
 

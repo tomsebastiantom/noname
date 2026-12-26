@@ -1,10 +1,11 @@
 import type { Spec } from "@json-render/core";
 import { renderToHtml, renderToPlainText } from "@json-render/react-email";
 import { parseRichTextFieldValue, renderRichTextForEmail } from "@noname/documents";
+import { NOTIFICATION_EMAIL_CONTENT_TYPE } from "@noname/notification-defaults";
 import { coerceScalarString } from "@noname/shared";
 import type { ContentDocumentService } from "../../kernel/documents/ports";
 
-export const NOTIFICATION_EMAIL_CONTENT_TYPE = "notification_email";
+export { NOTIFICATION_EMAIL_CONTENT_TYPE } from "@noname/notification-defaults";
 
 export type NotificationEmailCategory = "transactional" | "operational" | "marketing";
 

@@ -7,6 +7,7 @@ import {
   ServiceUnavailableError,
   ValidationError,
 } from "../../../kernel/errors/domain-error";
+import type { NotificationTemplatesEnsurerPort } from "./notification-templates";
 import type {
   CreateProvisioningInput,
   ProvisioningRecord,
@@ -176,6 +177,12 @@ export function createTenantProvisioningService(
    * reach ready: a new tenant must never become servable without an explicit default.
    */
   initializeSiteLocale?: SiteLocaleInitializerPort,
+  /**
+   * Ensures the shared `notification_email` content type and published `welcome` template (D-034).
+   * Runs after `site_locale` because publishing selects the tenant's enabled locales. Without it the
+   * step is recorded `unknown` (legacy/test compositions); the production composition requires it.
+   */
+  ensureNotificationTemplates?: NotificationTemplatesEnsurerPort,
 ): ProvisioningService {
   /**
    * Write step keys into the record without touching the ones this call does not name.
@@ -312,6 +319,7 @@ export function createTenantProvisioningService(
           directory: { status: "done", at: now() },
           eval_account: { status: "unknown" },
           site_locale: { status: "unknown" },
+          notification_templates: { status: "unknown" },
         });
         await store.update(tenant.orgId, {
           state: "ready",
@@ -561,6 +569,39 @@ export function createTenantProvisioningService(
         message,
       );
       throw cause;
+    }
+
+    // Step: notification template defaults ----------------------------------
+    // After site_locale: publishing a template selects the tenant's enabled locales (the explicit
+    // default written above), and a fresh tenant must have a published welcome before it is ready.
+    // The ensurer is ensure-only: an existing published/edited welcome is never overwritten.
+    if (ensureNotificationTemplates) {
+      try {
+        const report = await ensureNotificationTemplates(orgId);
+        const problem = report.missing.length > 0 || report.conflicts.length > 0;
+        const error = problem
+          ? `notification templates incomplete: missing=[${report.missing.join(", ")}] conflicts=[${report.conflicts.join(", ")}]`
+          : undefined;
+        await mergeSteps(record, {
+          notification_templates: {
+            status: problem ? "failed" : "done",
+            at: now(),
+            ...(error ? { error } : {}),
+            detail: report,
+          },
+        });
+        if (problem) throw new Error(error);
+      } catch (cause) {
+        const message = describeError(cause);
+        await failRun(
+          record,
+          { notification_templates: { status: "failed", error: message, at: now() } },
+          message,
+        );
+        throw cause;
+      }
+    } else {
+      await mergeSteps(record, { notification_templates: { status: "unknown" } });
     }
 
     // Step: done ------------------------------------------------------------

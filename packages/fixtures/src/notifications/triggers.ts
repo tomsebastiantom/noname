@@ -1,3 +1,5 @@
+import { WELCOME_NOTIFICATION_TEMPLATE_KEY } from "@noname/notification-defaults";
+
 /**
  * Notification trigger keys — the one spelling.
  *
@@ -8,7 +10,7 @@
  * These are plain data (no imports) so both the fixtures and the seeder can use one source.
  */
 export const NOTIFICATION_TRIGGERS = {
-  welcome: "welcome",
+  welcome: WELCOME_NOTIFICATION_TEMPLATE_KEY,
   formSubmitted: "form-submitted",
   formConfirmation: "form-confirmation",
   agentTaskComplete: "agent-task-complete",

@@ -47,7 +47,6 @@ import { createPostgresContentAdminSearchStore } from "./domains/documents/adapt
 import { listTenantSettingsSlugs } from "./domains/documents/adapters/content-scope";
 import { createPostgresDocumentStorage } from "./domains/documents/adapters/postgres";
 import { createAssetStorage } from "./domains/documents/assets/binary";
-import { ensureLayoutDefaults } from "./domains/documents/services/layout-defaults";
 import { createEdgeSlugCacheFromEnv } from "./domains/edge/slug-cache";
 import { createLateBoundAuditWriter } from "./domains/evidence/audit-writer";
 import { verifyAuditChains } from "./domains/evidence/chain-verify";
@@ -146,7 +145,7 @@ import { mountPlatformTenantRoutes } from "./routes/platform-tenants";
 import { mountPublicStorefront } from "./routes/public-storefront";
 import { createSchedules } from "./routes/schedules";
 import { createTenantDirectory } from "./routes/tenant-directory";
-import { createTenantProvisioning } from "./routes/tenant-provisioning";
+import { createProvisioningDefaults, createTenantProvisioning } from "./routes/tenant-provisioning";
 import { createTenantPurge } from "./routes/tenant-purge";
 import { createTransitionHook } from "./routes/transition-hook";
 import { mountWebhookRoutes } from "./routes/webhooks";
@@ -719,7 +718,7 @@ export async function createApp(): Promise<Hono> {
     enqueue: enqueueProvisioning,
     evidence: evidence.service,
     platformCredentials,
-    ensureLayouts: (orgId) => ensureLayoutDefaults(docs.service.layout, orgId, "tenant"),
+    ...createProvisioningDefaults(docs),
     directoryStore: tenantDirectoryStore,
     siteLocales: docs.service.siteLocales,
     // Renames update settings/directory, not the provisioning record's slug: resolve the live host at

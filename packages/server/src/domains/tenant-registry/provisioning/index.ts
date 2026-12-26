@@ -1,10 +1,21 @@
 import { ServiceUnavailableError } from "../../../kernel/errors/domain-error";
 import type { SetPasswordLinkIssuer } from "../../auth/set-password-link";
 import { createPlatformOperatorRoutes, createTenantProvisioningRoutes } from "./http/api";
+import {
+  type NotificationTemplateRepairSummary,
+  type NotificationTemplatesEnsurerPort,
+  repairNotificationTemplates,
+} from "./notification-templates";
 import type { ProvisioningInviteMailer, ProvisioningService, ProvisioningStore } from "./ports";
 import type { DirectoryPort, LayoutDefaultsResult, SiteLocaleInitializerPort } from "./service";
 import { createTenantProvisioningService } from "./service";
 
+export type {
+  NotificationTemplateDefaultsReport,
+  NotificationTemplateRepairResult,
+  NotificationTemplateRepairSummary,
+  NotificationTemplatesEnsurerPort,
+} from "./notification-templates";
 export type { ProvisioningRecord, ProvisioningStore } from "./ports";
 export { invitedUserId } from "./ports";
 export { PROVISIONING_STATES, type ProvisioningState } from "./schema";
@@ -25,6 +36,8 @@ export function createTenantProvisioningDomain(deps: {
   ensureLayouts?: (orgId: string) => Promise<LayoutDefaultsResult>;
   /** Writes/verifies the explicit site default in the `site_locale` step. */
   initializeSiteLocale?: SiteLocaleInitializerPort;
+  /** Ensures the shared notification content type + welcome template; required in production. */
+  ensureNotificationTemplates?: NotificationTemplatesEnsurerPort;
   /** Sends the optional first-admin invite email when a platform create names an invitee. */
   inviteMailer?: ProvisioningInviteMailer;
   /**
@@ -64,6 +77,7 @@ export function createTenantProvisioningDomain(deps: {
     deps.recordCredential,
     deps.ensureLayouts,
     deps.initializeSiteLocale,
+    deps.ensureNotificationTemplates,
   );
   return {
     store,
@@ -74,6 +88,19 @@ export function createTenantProvisioningDomain(deps: {
       ...(deps.audit ? { audit: deps.audit } : {}),
       ...(deps.inviteMailer ? { inviteMailer: deps.inviteMailer } : {}),
       ...(deps.resolveCurrentSlug ? { resolveCurrentSlug: deps.resolveCurrentSlug } : {}),
+      repairNotificationTemplates: async (): Promise<NotificationTemplateRepairSummary> => {
+        if (!deps.ensureNotificationTemplates) {
+          throw new ServiceUnavailableError(
+            "no notification-template ensurer configured; cannot repair existing tenants",
+          );
+        }
+        const tenants = await deps.directory.list();
+        return repairNotificationTemplates({
+          tenants,
+          ensure: deps.ensureNotificationTemplates,
+          store,
+        });
+      },
     }),
     operatorRoutes: createPlatformOperatorRoutes({
       invite: async ({ email }) => {

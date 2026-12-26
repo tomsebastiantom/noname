@@ -135,7 +135,15 @@ describe.skipIf(!databaseUrl)("provisioning step writes against a real database 
       detail: { userId: "owner-user", email: "owner@example.test" },
     });
     expect(Object.keys(stored ?? {}).sort()).toEqual(
-      ["directory", "eval_account", "identity", "invite", "layouts", "site_locale"].sort(),
+      [
+        "directory",
+        "eval_account",
+        "identity",
+        "invite",
+        "layouts",
+        "notification_templates",
+        "site_locale",
+      ].sort(),
     );
   });
 

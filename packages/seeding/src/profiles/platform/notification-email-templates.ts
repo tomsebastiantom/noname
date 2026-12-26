@@ -4,8 +4,8 @@ import {
   formConfirmationEmailSpec,
   formSubmittedEmailSpec,
   NOTIFICATION_TRIGGERS,
-  welcomeEmailSpec,
 } from "@noname/fixtures/notifications";
+import { welcomeNotificationTemplate } from "@noname/notification-defaults";
 
 /**
  * The seeded `notification_email` entries, as data.
@@ -34,12 +34,7 @@ export const notificationEmailTemplateSeeds = [
     spec: agentTaskCompleteEmailSpec,
     category: "operational",
   },
-  {
-    template_key: "welcome",
-    subject: "Welcome",
-    spec: welcomeEmailSpec,
-    category: "transactional",
-  },
+  welcomeNotificationTemplate,
   {
     // The forms fan-out alerts the operator with `notify({ trigger: NOTIFICATION_TRIGGERS.formSubmitted })`;
     // the trigger resolves to the template whose key matches, so the key is the shared constant.

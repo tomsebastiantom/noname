@@ -17,6 +17,8 @@ export type ProvisioningSteps = {
   layouts?: ProvisioningStepState;
   /** The explicit site default written before the directory becomes `ready` (no implicit en-US). */
   site_locale?: ProvisioningStepState;
+  /** Shared notification content type + published welcome template (D-034). */
+  notification_templates?: ProvisioningStepState;
   invite?: ProvisioningStepState;
   offboard?: ProvisioningStepState;
   audit?: ProvisioningStepState;

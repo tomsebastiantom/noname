@@ -1,47 +1,11 @@
-/** json-render email specs for demo notification_email CMS entries. */
-
-type EmailElement = {
-  type: string;
-  props: Record<string, unknown>;
-  children: readonly string[];
-};
+import { emailFrame } from "@noname/notification-defaults";
 
 /**
- * The five-element frame every email spec repeats: html → head(preview) + body(container → content).
+ * json-render email specs for demo notification_email CMS entries.
  *
- * The four specs each carried a verbatim copy, and their greeting fallbacks had already drifted ("there" vs
- * "Hi") because there was nowhere to see them together. The frame is built once; each spec supplies only its
- * preview text and its content elements, so intent (including a fallback) is visible at the call site.
+ * The welcome email is a product default (owned by `@noname/notification-defaults`), not demo content; it was
+ * moved there when tenant provisioning needed the same definition. The frame builder is shared from there too.
  */
-export function emailFrame<const Content extends Record<string, EmailElement>>(
-  preview: string,
-  content: Content,
-) {
-  return {
-    root: "html",
-    elements: {
-      html: { type: "Html", props: {}, children: ["head", "body"] },
-      head: { type: "Head", props: {}, children: ["preview"] },
-      preview: { type: "Preview", props: { text: preview }, children: [] },
-      body: { type: "Body", props: {}, children: ["container"] },
-      container: { type: "Container", props: {}, children: Object.keys(content) },
-      ...content,
-    },
-  } as const;
-}
-
-export const welcomeEmailSpec = emailFrame("Welcome", {
-  greeting: {
-    type: "Text",
-    props: { text: { $state: "/name", $fallback: "there" } },
-    children: [],
-  },
-  line2: {
-    type: "Text",
-    props: { text: { $state: "/storeName", $fallback: "our store" } },
-    children: [],
-  },
-} as const);
 
 export const agentTaskCompleteEmailSpec = emailFrame("Agent task complete", {
   greeting: {

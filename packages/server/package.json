@@ -46,6 +46,7 @@
     "@noname/extensions": "workspace:*",
     "@noname/http": "workspace:*",
     "@noname/layout-defaults": "workspace:*",
+    "@noname/notification-defaults": "workspace:*",
     "@noname/retry": "workspace:*",
     "@noname/shared": "workspace:*",
     "@noname/signing": "workspace:*",

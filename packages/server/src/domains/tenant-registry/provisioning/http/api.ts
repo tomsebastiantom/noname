@@ -1,5 +1,6 @@
 import { PERMISSIONS } from "@noname/auth";
 import {
+  notificationTemplateRepairSummarySchema,
   type PlatformInviteResult,
   platformInviteResultSchema,
   platformTenantCreateRequestSchema,
@@ -12,6 +13,7 @@ import { ok } from "../../../../kernel/http/respond";
 import { PLATFORM_HOST_SLUG } from "../../../../platform/site-id";
 import { SET_PASSWORD_INVITE_REDIRECT, type SetPasswordLinkIssuer } from "../../../auth";
 import { requirePlatformOperator } from "../../../auth/http/middleware";
+import type { NotificationTemplateRepairSummary } from "../notification-templates";
 import {
   invitedUserId,
   type ProvisioningInviteMailer,
@@ -221,8 +223,17 @@ export function createTenantProvisioningRoutes(deps: {
   /** Auth-owned `returnCode` link issuer; required so no invite path can create a user with no password link. */
   setPasswordLink: SetPasswordLinkIssuer;
   resolveCurrentSlug?: (orgId: string) => Promise<string | null>;
+  /** Ensures every existing tenant's notification content type + welcome template (D-034 repair). */
+  repairNotificationTemplates?: () => Promise<NotificationTemplateRepairSummary>;
 }) {
-  const { provisioning, audit, inviteMailer, setPasswordLink, resolveCurrentSlug } = deps;
+  const {
+    provisioning,
+    audit,
+    inviteMailer,
+    setPasswordLink,
+    resolveCurrentSlug,
+    repairNotificationTemplates,
+  } = deps;
   const routes = new Hono();
 
   routes.post("/", async (c) => {
@@ -308,6 +319,30 @@ export function createTenantProvisioningRoutes(deps: {
       metadata: { examined: result.examined, created: result.created },
     });
     return ok(c, result);
+  });
+
+  /** Repair tenants provisioned before notification-template defaults existed (D-034); idempotent. */
+  routes.post("/notification-templates/repair", async (c) => {
+    const operator = await requirePlatformOperator(c);
+    if (operator instanceof Response) return operator;
+    if (!operator.permissions.includes(PERMISSIONS.RELEASES_PLATFORM_WRITE)) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    if (!repairNotificationTemplates) {
+      return c.json({ error: "Notification-template repair is not configured" }, 503);
+    }
+    const result = await repairNotificationTemplates();
+    await audit?.({
+      action: "platform.tenants.notification_templates_repaired",
+      actorId: operator.userId,
+      metadata: {
+        examined: result.examined,
+        ensured: result.ensured,
+        failed: result.failed,
+        noRecord: result.noRecord,
+      },
+    });
+    return ok(c, notificationTemplateRepairSummarySchema.parse(result));
   });
 
   /** Offboard: leave the promotable set, then revoke the credential. */

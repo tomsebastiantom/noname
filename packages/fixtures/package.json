@@ -12,6 +12,9 @@
     "lint": "biome lint",
     "format": "biome format --write"
   },
+  "dependencies": {
+    "@noname/notification-defaults": "workspace:*"
+  },
   "devDependencies": {
     "typescript": "^7.0.0"
   }

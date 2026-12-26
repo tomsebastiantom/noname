@@ -1,3 +1,4 @@
+import type { InviteWarning } from "@noname/contracts";
 import {
   teamRoleAssignments,
   upsertUserProjectRoles,
@@ -607,6 +608,7 @@ export function createIdentityService(
       const projectId = zitadelProjectId();
       await upsertUserTeamRole(orgId, projectId, userId, input.role);
 
+      const warnings: InviteWarning[] = [];
       if (notifications) {
         try {
           const fullName = [input.givenName, input.familyName]
@@ -622,7 +624,26 @@ export function createIdentityService(
             idempotencyKey: `welcome:${userId}`,
           });
         } catch (err) {
-          console.warn("[auth.inviteTeamUser] welcome notification failed:", err);
+          // D-034: a missing welcome template is a provisioning/config outcome, not a silent
+          // notification failure. Report it as a typed warning on the invite result (the account
+          // and its role are already authoritative); every other enqueue failure is likewise named.
+          const templateMissing =
+            err instanceof NotFoundError && err.details?.entity === "Notification template";
+          const warning: InviteWarning = templateMissing
+            ? {
+                code: "WELCOME_TEMPLATE_MISSING",
+                message:
+                  "The welcome email was not queued: this tenant has no published welcome notification template. Run the notification-template repair for existing tenants.",
+              }
+            : {
+                code: "WELCOME_NOTIFICATION_FAILED",
+                message: "The welcome email was not queued; set-password delivery is unaffected.",
+              };
+          warnings.push(warning);
+          console.warn(
+            `[auth.inviteTeamUser] welcome notification not queued (${warning.code}):`,
+            err instanceof Error ? err.constructor.name : "unknown",
+          );
         }
       }
 
@@ -633,7 +654,7 @@ export function createIdentityService(
         console.warn(
           "[auth.inviteTeamUser] set-password delivery is not configured; invite has no emailed link",
         );
-        return { userId };
+        return { userId, ...(warnings.length > 0 ? { warnings } : {}) };
       }
       try {
         const { url } = await setPasswordLinks.issuer.issue({
@@ -662,7 +683,7 @@ export function createIdentityService(
         );
       }
 
-      return { userId };
+      return { userId, ...(warnings.length > 0 ? { warnings } : {}) };
     },
 
     async updateTeamUserRole(orgId, userId, role) {
