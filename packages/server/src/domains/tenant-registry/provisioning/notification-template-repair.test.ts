@@ -121,7 +121,7 @@ function memoryRunStore(options: { failCommit?: (attempt: number) => boolean } =
     async finish(input) {
       const run = runs.get(input.runId);
       if (!run || (run.state !== "queued" && run.state !== "running")) {
-        return run ? cloneRun(run) : null;
+        return null;
       }
       run.state = input.state;
       run.finishedAt = input.at;
@@ -376,6 +376,77 @@ describe("durable notification-template repair runs", () => {
     expect(retried.state).toBe("completed");
     expect(order).toEqual(["finish", "audit"]);
     expect(audit).toHaveBeenCalledTimes(1);
+  });
+
+  it("audits before the final progress update so a progress-sink throw cannot omit the completion audit", async () => {
+    const tenants = [{ orgId: "org-1", slug: "tenant-1", status: "active" }];
+    const { store } = memoryRunStore();
+    const started = await startNotificationTemplateRepairRun(
+      { store, enqueue: vi.fn(async () => undefined) },
+      { actorId: "operator-1" },
+    );
+    const order: string[] = [];
+    const wrapped: NotificationTemplateRepairRunStore = {
+      ...store,
+      async finish(input) {
+        order.push("finish");
+        return store.finish(input);
+      },
+    };
+    const audit = vi.fn(async () => {
+      order.push("audit");
+    });
+    const deps = depsFor(wrapped, tenants, { audit });
+    const onProgress = vi.fn(async (progress: { state: string }) => {
+      order.push(`progress:${progress.state}`);
+      if (progress.state === "completed") throw new Error("progress sink down");
+    });
+
+    await expect(
+      processNotificationTemplateRepairRun(deps, { runId: started.runId, onProgress }),
+    ).rejects.toThrow("progress sink down");
+
+    expect(order).toEqual(["progress:running", "finish", "audit", "progress:completed"]);
+    expect(audit).toHaveBeenCalledTimes(1);
+
+    // The retry sees the terminal row and returns; the already-written audit is not repeated.
+    const retried = await processNotificationTemplateRepairRun(deps, {
+      runId: started.runId,
+    });
+    expect(retried.state).toBe("completed");
+    expect(order).toEqual(["progress:running", "finish", "audit", "progress:completed"]);
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not audit when another finisher already consumed the terminal transition", async () => {
+    const tenants = [{ orgId: "org-1", slug: "tenant-1", status: "active" }];
+    const { store } = memoryRunStore();
+    const started = await startNotificationTemplateRepairRun(
+      { store, enqueue: vi.fn(async () => undefined) },
+      { actorId: "operator-1" },
+    );
+    const audit = vi.fn(async () => undefined);
+    const racing: NotificationTemplateRepairRunStore = {
+      ...store,
+      async finish(input) {
+        // Another finisher wins the transition between our read and our finish call.
+        await store.finish(input);
+        return null;
+      },
+    };
+    const deps = depsFor(racing, tenants, { audit });
+
+    const run = await processNotificationTemplateRepairRun(deps, { runId: started.runId });
+
+    expect(run.state).toBe("completed");
+    expect(audit).not.toHaveBeenCalled();
+    expect(
+      await store.finish({
+        runId: started.runId,
+        state: "completed",
+        at: new Date("2026-12-26T12:03:00.000Z"),
+      }),
+    ).toBeNull();
   });
 
   it("retries a batch that crashed before its commit without double-counting", async () => {

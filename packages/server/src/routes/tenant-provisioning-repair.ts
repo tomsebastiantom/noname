@@ -193,7 +193,9 @@ export function createNotificationTemplateRepairRunStoreForDb(
           ),
         )
         .returning();
-      return row ? mapRun(row) : await getRun(input.runId);
+      // null means another finisher consumed the queued/running → terminal transition; it owns
+      // the completion audit.
+      return row ? mapRun(row) : null;
     },
 
     async fail(input) {

@@ -95,6 +95,7 @@ export type NotificationTemplateRepairRunStore = {
   commitBatch(
     input: NotificationTemplateRepairCommitBatch,
   ): Promise<{ applied: boolean; run: NotificationTemplateRepairRun | null }>;
+  /** Returns the terminal row only when this call consumed the active → terminal transition; null otherwise. */
   finish(input: {
     runId: string;
     state: "completed" | "completed_with_failures";
@@ -303,16 +304,19 @@ export async function processNotificationTemplateRepairRun(
 
   if (!isTerminalNotificationTemplateRepairState(run.state)) {
     const finalState = run.failed > 0 ? "completed_with_failures" : "completed";
-    // Finish first: the completion audit is tied to the successful terminal transition. A retried
-    // job sees the terminal row and returns without auditing again, and an audit failure cannot
-    // leave a completed audit beside a run that was later marked failed.
+    // Finish first: the completion audit is tied to the one successful terminal transition. The
+    // store's finish returns null when another finisher already consumed the transition, so only
+    // that winner audits; a retried job sees the terminal row and returns without auditing again.
     const finished = await deps.store.finish({
       runId: run.id,
       state: finalState,
       at: now(),
     });
-    run = finished ?? (await deps.store.get(run.id)) ?? run;
-    await input.onProgress?.(notificationTemplateRepairProgress(run));
+    if (!finished) {
+      run = (await deps.store.get(run.id)) ?? run;
+      return run;
+    }
+    run = finished;
     if (deps.audit && (run.state === "completed" || run.state === "completed_with_failures")) {
       try {
         await deps.audit({
@@ -335,6 +339,9 @@ export async function processNotificationTemplateRepairRun(
         noteSwallowed("provisioning.notification-template-repair-audit", cause);
       }
     }
+    // Audit is written before the final progress update: a throwing progress sink after the
+    // terminal transition must not make a retry skip the already-due completion audit.
+    await input.onProgress?.(notificationTemplateRepairProgress(run));
   }
   return run;
 }

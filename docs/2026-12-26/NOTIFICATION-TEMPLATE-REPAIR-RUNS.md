@@ -75,13 +75,14 @@ usage: the database decides a race, not application check-then-act.
   no bounded listing route is added (the brief marked paginated failures optional).
 - **Sync route:** still walks the whole estate in one request for small estates; operators of large estates
   use `repair-runs`. No truncation or silent partial sync exists.
-- **Migration order (resolved):** L109's `0033_notification_template_live_key_unique` (idx 33) is merged
-  into this lane first. Our migration is `0034_notification_template_repair_runs` (idx 34) with
-  `when = 1798308362207`, above L109's timestamp and above the reviewed `1798307728532`; its snapshot
-  `0034_snapshot.json` has `prevId` = L109's `0033_snapshot.json` id and contains both L109's
-  `documents_notification_email_live_key_unique` index and the repair tables/indexes. A
-  `migration-journal.test.ts` assertion now requires journal `when` values to be strictly increasing, so a
-  future branch cannot regenerate a lower timestamp and be silently skipped by Drizzle.
+- **Migration order (resolved against final L109):** `origin/main` at `fd08a865` (L109 final merge) is
+  merged into this lane. L109's final `0033_notification_template_live_key_unique` (idx 33) has
+  `when = 1798307728532` and snapshot id `3854a2c3-e695-4bc7-b644-2ee61be8807c` with the full JS-trim
+  charset expression. Our migration is `0034_notification_template_repair_runs` (idx 34) with
+  `when = 1798309911655` (above L109's), and its snapshot `0034_snapshot.json` has `prevId` =
+  `3854a2c3-e695-4bc7-b644-2ee61be8807c` and contains both the final L109 expression/index and the repair
+  tables/indexes. A `migration-journal.test.ts` assertion now requires journal `when` values to be strictly
+  increasing, so a future branch cannot regenerate a lower timestamp and be silently skipped by Drizzle.
 - **Migration classifier:** `pnpm migrations:classify` reports `PROMOTABLE` (0 destructive, 4 unsafe
   non-concurrent index statements on the two newly created, empty tables). That matches earlier new-table
   migrations (e.g. `0019`/`0020`); `--block-unsafe` would reject them because the classifier does not
@@ -96,18 +97,22 @@ the synchronous repair route are unaffected. The active-run slot is released nat
 
 ## Review round 1 fixes (Spec + Standards)
 
-- **P1 migration skip / fork:** merged L109 (`0033`, idx 33) first, regenerated our migration as
-  `0034_notification_template_repair_runs` (idx 34) with `when = 1798308362207` (above L109 and the reviewed
-  timestamp), chained `0034_snapshot.json.prevId` to L109's snapshot and verified the snapshot contains both
-  schema change sets. Added a strictly-increasing journal `when` assertion to `migration-journal.test.ts`.
+- **P1 migration skip / fork:** merged final `origin/main` (`fd08a865`, L109 `0033` idx 33 with snapshot
+  `3854a2c3…`, `when 1798307728532`, full trim charset), regenerated our migration as
+  `0034_notification_template_repair_runs` (idx 34) with `when = 1798309911655`, chained
+  `0034_snapshot.json.prevId` to `3854a2c3-e695-4bc7-b644-2ee61be8807c` and verified the snapshot contains
+  both final schema change sets. Added a strictly-increasing journal `when` assertion to
+  `migration-journal.test.ts`; `db:check` passes.
 - **P2 client timeout:** the repair action now checks `result.timedOut`: a bounded poll leaves the last
   progress notice and never writes the completed notice or reloads rows as if finished; added an action test
   with fake timers asserting the progress notice and no list reload.
-- **P3 completion audit ordering:** the processor calls `finish` first and audits only after the
-  completed/completed_with_failures transition. A retried job sees the terminal row and does not duplicate
-  the audit; an audit-sink failure is counted (`noteSwallowed`) and cannot turn a completed run into a
-  failed one. Added a test pinning `finish` → `audit`, no duplicate audit on retry, and audit-failure
-  tolerance.
+- **P3 completion audit ordering / audit-once:** the processor calls `finish` first; `finish` now returns
+  `null` when another finisher already consumed the active → terminal transition, so only the transition
+  winner audits. The winner writes the completion audit before the final progress update, so a throwing
+  progress sink cannot cause a retry to skip the audit. A retried job sees the terminal row and does not
+  duplicate the audit; an audit-sink failure is counted (`noteSwallowed`) and cannot turn a completed run
+  into a failed one. Added tests pinning `finish` → `audit` → final progress, progress-sink throw still
+  auditing once, no audit when a concurrent finisher won, and audit-failure tolerance.
 - **P1 stalled/Unrecoverable terminal failure:** the Worker `failed` event now treats `job.finishedOn !==
   undefined` or an `UnrecoverableError` as terminal instead of comparing `attemptsMade` to `attempts`,
   because `maxStalledCount` exhaustion can terminal-fail with `attemptsMade < attempts`. Added tests for
