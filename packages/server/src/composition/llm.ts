@@ -63,14 +63,16 @@ export function createLlmComposition(input: {
 }): LlmComposition {
   const env = input.env ?? process.env;
   const vaultConfig = vaultConfigFromEnv(env);
+  // Lazy and composition-scoped: the queue port, its bounded lock client and its mutex are created
+  // on the first refresh request/read (not at CLI/config boot) and reused for the process lifetime.
+  let refreshQueuePort: ReturnType<typeof createBullmqLlmRefreshQueue> | null = null;
+  const getRefreshQueuePort = () => (refreshQueuePort ??= createBullmqLlmRefreshQueue());
   const llm = createLlmDomain({
     storage: createPostgresLlmStorage(input.db),
     vault: createLlmVaultFromEnv(env),
-    // Lazy: the queue client is created on the first refresh request/read, not at CLI/config boot.
     refreshQueue: {
-      enqueue: (job) => createBullmqLlmRefreshQueue().enqueue(job),
-      read: (providerId, credentialId) =>
-        createBullmqLlmRefreshQueue().read(providerId, credentialId),
+      enqueue: (job) => getRefreshQueuePort().enqueue(job),
+      read: (providerId, credentialId) => getRefreshQueuePort().read(providerId, credentialId),
     } satisfies LlmModelRefreshQueuePort,
     ...(vaultConfig?.pathPrefix ? { vaultPathPrefix: vaultConfig.pathPrefix } : {}),
   });
