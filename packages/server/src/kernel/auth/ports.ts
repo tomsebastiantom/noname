@@ -43,6 +43,12 @@ export interface RelationTupleFilter {
   namespace: AuthNamespace;
   objectId?: string;
   relation?: string;
+  /**
+   * Direct-subject query (`User:<id>` / `Agent:<id>`). Keto's `subject_id` filter; paired with
+   * `subjectSet` is not used. This is how a subject→object reverse read starts without scanning
+   * every object in the namespace.
+   */
+  subjectId?: string;
   subjectSet?: { namespace: TupleSubjectType; object: string; relation: string };
 }
 

@@ -80,6 +80,7 @@ function listQuery(filter: RelationTupleFilter): URLSearchParams {
   const params = new URLSearchParams({ namespace: filter.namespace });
   if (filter.objectId) params.set("object", filter.objectId);
   if (filter.relation) params.set("relation", filter.relation);
+  if (filter.subjectId) params.set("subject_id", filter.subjectId);
   if (filter.subjectSet) {
     params.set("subject_set.namespace", filter.subjectSet.namespace);
     params.set("subject_set.object", filter.subjectSet.object);

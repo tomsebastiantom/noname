@@ -546,7 +546,8 @@ export interface AuthorizationService {
 
   /**
    * One page of a person's read-only content access: teams first, then the collections those teams
-   * can edit. This is a summary affordance, never an authority check.
+   * can edit, then documents granted directly to the person. This is a summary affordance, never an
+   * authority check.
    */
   listUserAccessPage(
     orgId: string,

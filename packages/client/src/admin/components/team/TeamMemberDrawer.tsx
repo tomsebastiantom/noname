@@ -309,6 +309,17 @@ export function TeamMemberDrawer({
                       </p>
                     </div>
                   ) : null}
+                  {access.items.some((entry) => entry.kind === "document") ? (
+                    <div>
+                      <p className="font-medium">{labels.accessDocumentsLabel}</p>
+                      <p className="text-muted-foreground">
+                        {access.items
+                          .filter((entry) => entry.kind === "document")
+                          .map((document) => document.label)
+                          .join(", ")}
+                      </p>
+                    </div>
+                  ) : null}
                   {access.nextCursor !== null || access.previousCursors.length > 0 ? (
                     <PagerButtons
                       previousLabel={labels.previousLabel}

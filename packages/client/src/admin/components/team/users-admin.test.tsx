@@ -26,6 +26,10 @@ const hoisted = vi.hoisted(() => ({
     resolve: (status: AuthSessionStatus) => void;
     reject: (error: unknown) => void;
   }>,
+  accessPage: { items: [], nextCursor: null } as {
+    items: Array<Record<string, unknown>>;
+    nextCursor: string | null;
+  },
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -46,7 +50,7 @@ vi.mock("../../../auth/team-users", async (importOriginal) => {
       new Promise<AuthSessionStatus>((resolve, reject) => {
         hoisted.reads.push({ resolve, reject });
       }),
-    fetchTeamUserAccess: async () => ({ items: [], nextCursor: null }),
+    fetchTeamUserAccess: async () => hoisted.accessPage as never,
   };
 });
 
@@ -164,6 +168,7 @@ beforeEach(() => {
   hoisted.dispatches = [];
   hoisted.reads = [];
   hoisted.execute = undefined;
+  hoisted.accessPage = { items: [], nextCursor: null };
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -309,6 +314,30 @@ describe("UsersAdminForm detail drawer", () => {
     expect(dialog?.textContent).toContain("Deleting an account is not available yet");
     // No delete control at all.
     expect(buttonByText("Delete")).toBeNull();
+  });
+
+  it("shows a direct document grant and says where direct document access is managed", async () => {
+    hoisted.accessPage = {
+      items: [
+        { kind: "team", slug: "alpha", label: "Alpha" },
+        { kind: "collection", id: "col-1", slug: "alpha-folder", label: "Alpha folder" },
+        { kind: "document", id: "doc-1", slug: "welcome", label: "Welcome guide" },
+      ],
+      nextCursor: null,
+    };
+    await renderPanel([member("user-1", "admin"), member("e1", "editor")]);
+    await settle(ADMIN_SESSION);
+    await openDrawer("e1");
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.textContent).toContain("Teams, folders & documents");
+    expect(dialog.textContent).toContain("Documents");
+    expect(dialog.textContent).toContain("Welcome guide");
+    expect(dialog.textContent).toContain("direct document access on the document");
+    expect(dialog.textContent).not.toContain("Object access is managed in Access → Folder access.");
   });
 
   it("changes a role through the L57 role route", async () => {

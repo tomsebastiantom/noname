@@ -1138,6 +1138,7 @@ export const adminComponentSchemas = {
       accessEmptyLabel: z.string(),
       accessTeamsLabel: z.string(),
       accessCollectionsLabel: z.string(),
+      accessDocumentsLabel: z.string(),
       openContentAccessLabel: z.string(),
       displayNameLabel: z.string(),
       saveDisplayNameLabel: z.string(),
