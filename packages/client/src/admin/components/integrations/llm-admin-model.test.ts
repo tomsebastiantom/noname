@@ -201,4 +201,10 @@ describe("LLM admin model helpers", () => {
     expect(overrideStateText(FLAT_ENUM_LABELS, "future_state")).toBe("future_state");
     expect(usageScopeText(FLAT_ENUM_LABELS, "team")).toBe("team");
   });
+
+  it("does not fall back to the raw enum for a blank known-enum label (current specs require non-empty copy)", () => {
+    expect(
+      providerKindText({ ...FLAT_ENUM_LABELS, providerKindAnthropicLabel: "  " }, "anthropic"),
+    ).toBe("");
+  });
 });

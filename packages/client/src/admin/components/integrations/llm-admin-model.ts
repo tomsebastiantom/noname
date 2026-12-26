@@ -248,9 +248,13 @@ export function providerNameFor(
   return providers.find((provider) => provider.id === providerId)?.name ?? providerId;
 }
 
-/** Human label for a known enum value; an empty label falls back to the raw value. */
-export function enumLabel(label: string, value: string): string {
-  return label.trim() ? label : value;
+/**
+ * Human label for a known enum value. Current specs require non-empty copy, so there is no
+ * raw-value fallback here; only an unknown future enum value falls back (the `*Text` switch
+ * defaults). An unvalidated/missing label fails fast here rather than silently rendering a token.
+ */
+export function enumLabel(label: string): string {
+  return label.trim();
 }
 
 /** The flattened enum-label prop set shared by both LLM consoles (required by the catalog schema). */
@@ -283,9 +287,9 @@ export function providerKindText(
 ): string {
   switch (kind) {
     case "openai_compatible":
-      return enumLabel(labels.providerKindOpenaiCompatibleLabel, kind);
+      return enumLabel(labels.providerKindOpenaiCompatibleLabel);
     case "anthropic":
-      return enumLabel(labels.providerKindAnthropicLabel, kind);
+      return enumLabel(labels.providerKindAnthropicLabel);
     default:
       return kind;
   }
@@ -297,9 +301,9 @@ export function providerScopeText(
 ): string {
   switch (scope) {
     case "platform":
-      return enumLabel(labels.providerScopePlatformLabel, scope);
+      return enumLabel(labels.providerScopePlatformLabel);
     case "org":
-      return enumLabel(labels.providerScopeOrgLabel, scope);
+      return enumLabel(labels.providerScopeOrgLabel);
     default:
       return scope;
   }
@@ -311,9 +315,9 @@ export function providerStatusText(
 ): string {
   switch (status) {
     case "active":
-      return enumLabel(labels.providerStatusActiveLabel, status);
+      return enumLabel(labels.providerStatusActiveLabel);
     case "disabled":
-      return enumLabel(labels.providerStatusDisabledLabel, status);
+      return enumLabel(labels.providerStatusDisabledLabel);
     default:
       return status;
   }
@@ -325,9 +329,9 @@ export function fundingText(
 ): string {
   switch (funding) {
     case "platform":
-      return enumLabel(labels.fundingPlatformLabel, funding);
+      return enumLabel(labels.fundingPlatformLabel);
     case "tenant":
-      return enumLabel(labels.fundingTenantLabel, funding);
+      return enumLabel(labels.fundingTenantLabel);
     default:
       return funding;
   }
@@ -342,11 +346,11 @@ export function credentialStatusText(
 ): string {
   switch (status) {
     case "active":
-      return enumLabel(labels.credentialStatusActiveLabel, status);
+      return enumLabel(labels.credentialStatusActiveLabel);
     case "disabled":
-      return enumLabel(labels.credentialStatusDisabledLabel, status);
+      return enumLabel(labels.credentialStatusDisabledLabel);
     case "revoked":
-      return enumLabel(labels.credentialStatusRevokedLabel, status);
+      return enumLabel(labels.credentialStatusRevokedLabel);
     default:
       return status;
   }
@@ -358,9 +362,9 @@ export function modelSourceText(
 ): string {
   switch (source) {
     case "fetched":
-      return enumLabel(labels.modelSourceFetchedLabel, source);
+      return enumLabel(labels.modelSourceFetchedLabel);
     case "manual":
-      return enumLabel(labels.modelSourceManualLabel, source);
+      return enumLabel(labels.modelSourceManualLabel);
     default:
       return source;
   }
@@ -379,15 +383,15 @@ export function overrideStateText(
 ): string {
   switch (state) {
     case "none":
-      return enumLabel(labels.overrideStateNoneLabel, state);
+      return enumLabel(labels.overrideStateNoneLabel);
     case "active":
-      return enumLabel(labels.overrideStateActiveLabel, state);
+      return enumLabel(labels.overrideStateActiveLabel);
     case "disabled":
-      return enumLabel(labels.overrideStateDisabledLabel, state);
+      return enumLabel(labels.overrideStateDisabledLabel);
     case "expired":
-      return enumLabel(labels.overrideStateExpiredLabel, state);
+      return enumLabel(labels.overrideStateExpiredLabel);
     case "trial_expired":
-      return enumLabel(labels.overrideStateTrialExpiredLabel, state);
+      return enumLabel(labels.overrideStateTrialExpiredLabel);
     default:
       return state;
   }
@@ -399,9 +403,9 @@ export function usageScopeText(
 ): string {
   switch (scope) {
     case "org":
-      return enumLabel(labels.usageScopeOrgLabel, scope);
+      return enumLabel(labels.usageScopeOrgLabel);
     case "own":
-      return enumLabel(labels.usageScopeOwnLabel, scope);
+      return enumLabel(labels.usageScopeOwnLabel);
     default:
       return scope;
   }

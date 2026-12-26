@@ -181,6 +181,13 @@ describe("LLM admin specs", () => {
         validateCatalogElement({ type: "LlmSettingsAdmin", props: missing }).ok,
         `LlmSettingsAdmin without ${prop}`,
       ).toBe(false);
+      expect(
+        validateCatalogElement({
+          type: "LlmSettingsAdmin",
+          props: { ...tenantProps, [prop]: "   " },
+        }).ok,
+        `LlmSettingsAdmin blank ${prop}`,
+      ).toBe(false);
     }
 
     const platformProps = {
@@ -213,6 +220,39 @@ describe("LLM admin specs", () => {
       expect(
         validateCatalogElement({ type: "PlatformLlmAdmin", props: missing }).ok,
         `PlatformLlmAdmin without ${prop}`,
+      ).toBe(false);
+      expect(
+        validateCatalogElement({
+          type: "PlatformLlmAdmin",
+          props: { ...platformProps, [prop]: "   " },
+        }).ok,
+        `PlatformLlmAdmin blank ${prop}`,
+      ).toBe(false);
+    }
+  });
+
+  it("requires the composer funding labels (pre-prod current specs only)", () => {
+    const composerProps = {
+      ...(specElement(adminAgentCreateSpec, "AgentCreateComposer")?.props ?? {}),
+    };
+    expect(validateCatalogElement({ type: "AgentCreateComposer", props: composerProps }).ok).toBe(
+      true,
+    );
+    const { fundingLabels: _fundingLabels, ...withoutFunding } = composerProps;
+    expect(validateCatalogElement({ type: "AgentCreateComposer", props: withoutFunding }).ok).toBe(
+      false,
+    );
+    for (const fundingLabels of [
+      { platform: "Platform-funded" },
+      { platform: "", tenant: "Organization-funded (BYOK)" },
+      { platform: "Platform-funded", tenant: "   " },
+    ]) {
+      expect(
+        validateCatalogElement({
+          type: "AgentCreateComposer",
+          props: { ...composerProps, fundingLabels },
+        }).ok,
+        `AgentCreateComposer fundingLabels ${JSON.stringify(fundingLabels)}`,
       ).toBe(false);
     }
   });
