@@ -88,5 +88,11 @@ export const authLifecycleAttempts = pgTable(
       table.targetUserId,
       table.status,
     ),
+    /**
+     * Retention sweep: terminal attempts (`finalized`/`failed`) whose terminal transition is older than the window.
+     * Declared here so `db:generate` keeps it; created concurrently in `drizzle/concurrent/0030_*` because the table is
+     * written on every lifecycle request and a non-concurrent build would hold a write lock.
+     */
+    index("auth_lifecycle_attempts_status_updated_idx").on(table.status, table.updatedAt),
   ],
 );

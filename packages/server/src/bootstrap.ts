@@ -38,11 +38,8 @@ import { createReplayBlobStorage } from "./domains/analytics/replay-storage";
 import { vaultSigningConfigFromEnv } from "./domains/attestation";
 import { createPostgresAudienceMemberRowSource } from "./domains/audiences/read-audience-member-rows";
 import { lateBoundAuthAuditSink } from "./domains/auth/audit-sink";
-import {
-  AUTH_LOCK_POOL_SIZE,
-  createAuthDomain,
-  createAuthorization,
-} from "./domains/auth/composition";
+import { createAuthDomain, createAuthorization } from "./domains/auth/composition";
+import { createAuthLockDatabase } from "./domains/auth/lock-pool";
 import { capabilityEntries, createCapabilityRegistry } from "./domains/capabilities";
 import { createCollabDomain } from "./domains/collab";
 import { createCollabAutomergeChunkStore } from "./domains/collab/collab-automerge-chunk-store";
@@ -218,7 +215,7 @@ export async function createApp(): Promise<Hono> {
   }
   const db = createDatabase(databaseUrl);
   // Lifecycle idempotency transactions hold a connection across IdP calls; keep them off the main request pool.
-  const authLockDb = createDatabase(databaseUrl, AUTH_LOCK_POOL_SIZE);
+  const authLockDb = createAuthLockDatabase(databaseUrl, createDatabase);
   databaseProbe.current = async () => {
     try {
       await db.execute(sql`select 1`);

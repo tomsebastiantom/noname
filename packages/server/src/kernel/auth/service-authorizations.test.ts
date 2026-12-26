@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cachedProjectRoles, clearProjectRolesCache } from "./service-authorizations";
+import { eventBus } from "../runtime/event-bus";
+import {
+  cachedProjectRoles,
+  clearProjectRolesCache,
+  invalidateProjectRoles,
+  PROJECT_ROLES_CHANGED_EVENT,
+} from "./service-authorizations";
 
 const rows = [{ user: { id: "sa-1" }, roles: [{ key: "editor" }, { key: " viewer " }] }];
 
@@ -67,5 +73,60 @@ describe("cachedProjectRoles", () => {
     expect(await cachedProjectRoles(list, "org-1", "proj-1", "nobody")).toEqual([]);
     expect(await cachedProjectRoles(list, "org-1", "proj-1", "nobody")).toEqual([]);
     expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("refetches immediately after the subject's roles are invalidated", async () => {
+    const list = vi.fn(async () => rows);
+    const now = () => 1_000;
+
+    await cachedProjectRoles(list, "org-1", "proj-1", "sa-1", now);
+    invalidateProjectRoles("org-1", "proj-1", "sa-1");
+    await cachedProjectRoles(list, "org-1", "proj-1", "sa-1", now);
+
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("evicts the entry when another replica announces a role change", async () => {
+    const list = vi.fn(async () => rows);
+    const now = () => 1_000;
+
+    await cachedProjectRoles(list, "org-1", "proj-1", "sa-1", now);
+    await eventBus.publish(PROJECT_ROLES_CHANGED_EVENT, {
+      orgId: "org-1",
+      projectId: "proj-1",
+      userId: "sa-1",
+    });
+    await cachedProjectRoles(list, "org-1", "proj-1", "sa-1", now);
+
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not let a read that raced a write re-store the old roles", async () => {
+    let release: (value: typeof rows) => void = () => {};
+    const slow = new Promise<typeof rows>((resolve) => {
+      release = resolve;
+    });
+    let started: () => void = () => {};
+    const startedAt = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const list = vi.fn(async () => {
+      started();
+      return slow;
+    });
+
+    const first = cachedProjectRoles(list, "org-1", "proj-1", "sa-1", () => 1_000);
+    await startedAt;
+    // The provider write lands while the read is still in flight.
+    invalidateProjectRoles("org-1", "proj-1", "sa-1");
+    release(rows);
+    expect(await first).toEqual(["editor", "viewer"]);
+
+    // The stale read must not have been stored: the next call asks the provider again.
+    const fresh = vi.fn(async () => [{ user: { id: "sa-1" }, roles: [{ key: "admin" }] }]);
+    expect(await cachedProjectRoles(fresh, "org-1", "proj-1", "sa-1", () => 1_000)).toEqual([
+      "admin",
+    ]);
+    expect(fresh).toHaveBeenCalledTimes(1);
   });
 });

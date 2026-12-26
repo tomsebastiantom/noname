@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cachedProjectRoles, clearProjectRolesCache } from "../service-authorizations";
 import { teamRoleAssignments, upsertUserProjectRoles, upsertUserTeamRole } from "./authorizations";
 
 vi.mock("./management", () => ({
@@ -147,5 +148,50 @@ describe("upsertUserProjectRoles", () => {
         roleKeys: ["admin", "commerce:operator"],
       },
     );
+  });
+});
+
+describe("project-role cache invalidation after role writes", () => {
+  beforeEach(() => {
+    connectRequestMock.mockReset();
+    clearProjectRolesCache();
+  });
+
+  it("evicts the cached project roles once the provider write succeeds", async () => {
+    const list = vi.fn(async () => [{ user: { id: "user-1" }, roles: [{ key: "admin" }] }]);
+    await cachedProjectRoles(list, "org-1", "proj-1", "user-1");
+
+    connectRequestMock.mockResolvedValueOnce({
+      authorizations: [
+        {
+          id: "auth-1",
+          user: { id: "user-1" },
+          project: { id: "proj-1" },
+          organization: { id: "org-1" },
+          roles: [{ key: "admin" }],
+        },
+      ],
+    });
+    connectRequestMock.mockResolvedValueOnce({});
+
+    await upsertUserProjectRoles("org-1", "proj-1", "user-1", ["editor"]);
+    await cachedProjectRoles(list, "org-1", "proj-1", "user-1");
+
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the cached roles when the provider rejects the write", async () => {
+    const list = vi.fn(async () => [{ user: { id: "user-1" }, roles: [{ key: "admin" }] }]);
+    await cachedProjectRoles(list, "org-1", "proj-1", "user-1");
+
+    connectRequestMock.mockResolvedValueOnce({ authorizations: [] });
+    connectRequestMock.mockRejectedValueOnce(new Error("zitadel unavailable"));
+
+    await expect(upsertUserProjectRoles("org-1", "proj-1", "user-1", ["editor"])).rejects.toThrow(
+      "zitadel unavailable",
+    );
+    await cachedProjectRoles(list, "org-1", "proj-1", "user-1");
+
+    expect(list).toHaveBeenCalledTimes(1);
   });
 });

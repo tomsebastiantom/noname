@@ -7,6 +7,8 @@ import {
 } from "../domains/analytics/replay-retention-sweep";
 import type { ReplayBlobStorage } from "../domains/analytics/replay-storage";
 import { sweepAudienceReceipts } from "../domains/audiences/receipt-retention";
+import { createPostgresLifecycleAttemptStore } from "../domains/auth/adapters/lifecycle-attempts";
+import { createLifecycleAttemptRetentionHandler } from "../domains/auth/lifecycle-attempt-retention";
 import type { verifyAuditChains as VerifyAuditChains } from "../domains/evidence/chain-verify";
 import type { EvidenceService } from "../domains/evidence/ports";
 import type { NotificationsService, NotificationsStore } from "../domains/notifications/ports";
@@ -74,6 +76,10 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
     analytics: deps.replayRetention.analytics,
     storage: deps.replayRetention.storage,
     retention: createReplayRetentionStore(deps.replayRetention.storage),
+  });
+
+  const authLifecycleAttemptsRetention = createLifecycleAttemptRetentionHandler({
+    store: createPostgresLifecycleAttemptStore(deps.db),
   });
 
   const schedules = createSchedulesDomain({
@@ -197,6 +203,9 @@ export function createSchedules(deps: ScheduleDeps): ReturnType<typeof createSch
         const purged = await deps.workflows.service.purgeHistory(days, 500);
         return { items: purged.runs, dryRun };
       },
+      // Terminal lifecycle attempts are bounded history; the evidence chain is the audit record. Bounded per run,
+      // open attempts never selectable, dry-run counts without deleting.
+      "auth-lifecycle-attempts-retention": authLifecycleAttemptsRetention,
       // The replay retention apply the console calls, on a timer and for every tenant with recorded replay. The
       // handler owns the per-tenant loop, the orphan probe and the dry-run counts; this map only names it.
       "replay-retention-sweep": replayRetentionSweep,
