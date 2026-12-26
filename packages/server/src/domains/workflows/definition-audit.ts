@@ -1,5 +1,6 @@
 import { noteSwallowed } from "../../platform/swallowed";
 import type { WorkflowActorKind } from "./lifecycle";
+import type { WorkflowDocumentSource } from "./ports";
 
 /**
  * The audit seam for the definition **lifecycle** (RFC-WORKFLOW-005 §D6).
@@ -8,17 +9,18 @@ import type { WorkflowActorKind } from "./lifecycle";
  * a human or an agent (`workflows:draft`); publishing and retiring are deliberately human acts that change what every
  * new run may execute. The repo's rule for privileged mutations is that they go into the evidence chain
  * (`token-audit.ts` is the same shape, `capabilities/audit.ts` before it), so all of them report here with the actor,
- * the version and the request. The recording happens at the HTTP routes; an in-process service call enforces
- * `mayPerform` but does not write this seam (recorded residual in the L99 decision record).
+ * the version and the request. The recording happens in the workflow **service**, after the successful write, so every
+ * authoring channel (HTTP routes, generated compile/apply, an in-process caller) is audited exactly once; the HTTP
+ * route never emits a lifecycle row.
  *
  * Why a **separate seam** from the token audit rather than a wider token event: a token event is about a credential
  * (`subjectId` is a token id, `scopes` is required); a lifecycle event is about a version. Merging them would make every
  * token field optional and every definition field optional — a union nothing can validate. Two narrow seams, one
  * injected sink each, is the shape the two subjects actually have.
  *
- * A sink is injected by composition (the evidence service). Absent, nothing is recorded at this layer: the routes do not
- * invent an audit store, and `createWorkflowsRoutes` logs a production warning so an unconfigured deployment is visible
- * rather than silently unaudited — exactly the token surface's rule.
+ * A sink is injected by composition (the evidence service). Absent, nothing is recorded at this layer: the service does
+ * not invent an audit store, and `createWorkflowService` logs a production warning so an unconfigured deployment is
+ * visible rather than silently unaudited — exactly the token surface's rule.
  */
 
 export type WorkflowDocumentAuditAction =
@@ -48,6 +50,11 @@ export type WorkflowDocumentAuditEvent = {
   /** The frozen display name of the version (label only). */
   workflow: string;
   version: number;
+  /**
+   * Compiled provenance, when this act belongs to a generated workflow. Present so the evidence chain can tell a
+   * state-machine-generated version from a hand-authored one without a second action family.
+   */
+  source?: WorkflowDocumentSource;
   /** The request, so the audit row joins the trace that made it. */
   requestId?: string;
   /**
@@ -130,6 +137,7 @@ export function createEvidenceWorkflowDocumentAudit(
         version: event.version,
         actorKind: event.actorKind,
         ...(event.onBehalfOf ? { onBehalfOf: event.onBehalfOf } : {}),
+        ...(event.source ? { source: event.source } : {}),
         // `null` and absent mean different things (not measured vs not applicable), so the key is written whenever the
         // service answered the question at all.
         ...(event.stateMachineInstances !== undefined

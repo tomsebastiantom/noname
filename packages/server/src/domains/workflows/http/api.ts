@@ -31,8 +31,6 @@ import { logLine } from "../../../platform/logger";
 import { getOrgId } from "../../../platform/org";
 import { bearerToken, requireAuthenticatedUser } from "../../auth/http/middleware";
 import { workflowCapabilities } from "../capabilities";
-import type { WorkflowDocumentAudit } from "../definition-audit";
-import { recordWorkflowDocumentAudit } from "../definition-audit";
 import { validateWorkflowDocument } from "../document";
 import { enqueueWorkflowAdvance, type WorkflowAdvanceJob } from "../event-queue";
 import { WORKFLOW_DEFINE_CAPABILITY } from "../lifecycle";
@@ -104,11 +102,6 @@ export function createWorkflowsRoutes(
      */
     audit?: WorkflowTokenAudit;
     /**
-     * Where a definition **publish/retire** is recorded (RFC-WORKFLOW-005 §D6). A second seam rather than a wider token
-     * event because the two subjects differ (a credential vs a version); absent, a production deployment warns.
-     */
-    lifecycleAudit?: WorkflowDocumentAudit;
-    /**
      * The shared opaque-cursor codec. Composition may inject it; absent, the same lazy env-configured
      * codec the service uses is resolved on the first run-list call (no hardcoded key).
      */
@@ -118,7 +111,6 @@ export function createWorkflowsRoutes(
   const routes = new Hono();
   const tokens = options.tokens;
   const audit = options.audit;
-  const lifecycleAudit = options.lifecycleAudit;
   const resolveCursorCodec = () => options.cursorCodec ?? workflowRunCursorCodec();
 
   /** The shared cursor/limit errors keep their named code and details on the wire. */
@@ -133,18 +125,12 @@ export function createWorkflowsRoutes(
   };
 
   // A production deployment that forgot a sink should be visible at boot, not silently unaudited (the capability
-  // route's rule, applied to the credential surface and to the lifecycle).
+  // route's rule, applied to the credential surface). The lifecycle warning lives at service construction.
   if (process.env.NODE_ENV === "production") {
     if (!audit && tokens) {
       logLine("warn", "workflows.token.audit.missing", {
         detail:
           "no workflow token audit sink is wired; mint and revoke are not recorded in the evidence chain",
-      });
-    }
-    if (!lifecycleAudit) {
-      logLine("warn", "workflows.definition.audit.missing", {
-        detail:
-          "no workflow definition audit sink is wired; draft authoring, publish and retire are not recorded in the evidence chain",
       });
     }
   }
@@ -250,36 +236,6 @@ export function createWorkflowsRoutes(
     const denied = denyTokenCaller(c, caller);
     if (denied) return denied;
     return caller as Extract<WorkflowCaller, { kind: "session" }>;
-  }
-
-  /**
-   * Record an agent- or human-authored working draft. Publish/retire are the accountable review gate; the draft rows
-   * make "an agent proposed this version on behalf of that person" visible in the evidence chain (D-019).
-   */
-  async function recordDraftAudit(
-    caller: Extract<WorkflowCaller, { kind: "session" }>,
-    view: {
-      id: string;
-      name: string;
-      versions: readonly { id: string; version: number; status: string }[];
-    },
-    action: "workflow.definition.drafted" | "workflow.definition.draft_saved",
-  ) {
-    const draft = view.versions.find((version) => version.status === "draft");
-    if (!draft) return;
-    const requestId = currentRequestId();
-    await recordWorkflowDocumentAudit(lifecycleAudit, {
-      orgId: caller.orgId,
-      action,
-      actorId: caller.actor.id,
-      actorKind: caller.actor.kind,
-      ...(caller.actor.onBehalfOf ? { onBehalfOf: caller.actor.onBehalfOf } : {}),
-      workflowId: view.id,
-      definitionId: draft.id,
-      workflow: view.name,
-      version: draft.version,
-      ...(requestId ? { requestId } : {}),
-    });
   }
 
   /**
@@ -422,7 +378,6 @@ export function createWorkflowsRoutes(
         })
       : await service.createWorkflow(caller.orgId, caller.actor, parsed.data.document);
     if (!result.ok) return respondFailure(c, result);
-    await recordDraftAudit(caller, result.value, "workflow.definition.drafted");
     return answer(c, "createWorkflow", projectWorkflow(result.value));
   });
 
@@ -440,7 +395,6 @@ export function createWorkflowsRoutes(
       parsed.data.document,
     );
     if (!result.ok) return respondFailure(c, result);
-    await recordDraftAudit(caller, result.value, "workflow.definition.draft_saved");
     return answer(c, "saveWorkflowDraft", projectWorkflow(result.value));
   });
 
@@ -454,26 +408,6 @@ export function createWorkflowsRoutes(
       c.req.param("workflowId"),
     );
     if (!result.ok) return respondFailure(c, result);
-    const draft = result.value.versions.find((version) => version.publishedAt !== null);
-    // The newest published version is the one this publish made live; history shows its id/version/name.
-    const newestPublished = [...result.value.versions]
-      .filter((version) => version.status === "published")
-      .sort((a, b) => b.version - a.version)[0];
-    const requestId = currentRequestId();
-    if (newestPublished) {
-      await recordWorkflowDocumentAudit(lifecycleAudit, {
-        orgId: caller.orgId,
-        action: "workflow.definition.published",
-        actorId: caller.actor.id,
-        actorKind: caller.actor.kind,
-        workflowId: result.value.id,
-        definitionId: newestPublished.id,
-        workflow: result.value.name,
-        version: newestPublished.version,
-        ...(requestId ? { requestId } : {}),
-      });
-    }
-    void draft;
     return answer(c, "publishWorkflow", projectWorkflow(result.value));
   });
 
@@ -488,19 +422,6 @@ export function createWorkflowsRoutes(
     }
     const result = await service.retire(caller.orgId, caller.actor, version.id);
     if (!result.ok) return respondFailure(c, result);
-    const requestId = currentRequestId();
-    await recordWorkflowDocumentAudit(lifecycleAudit, {
-      orgId: caller.orgId,
-      action: "workflow.definition.retired",
-      actorId: caller.actor.id,
-      actorKind: caller.actor.kind,
-      workflowId: result.value.definition.workflowId,
-      definitionId: result.value.definition.id,
-      workflow: result.value.definition.name,
-      version: result.value.definition.version,
-      stateMachineInstances: result.value.stateMachineInstances,
-      ...(requestId ? { requestId } : {}),
-    });
     return answer(c, "retireDefinition", projectRetireResult(result.value));
   });
 

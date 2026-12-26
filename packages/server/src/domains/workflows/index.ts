@@ -321,8 +321,8 @@ export interface WorkflowsDomainOptions {
   /** Where mint/revoke is recorded (the evidence chain). Absent means the token surface is unaudited. */
   tokenAudit?: WorkflowTokenAudit;
   /**
-   * Where the document **publish/retire** is recorded (RFC-WORKFLOW-005 §D6). Absent means the lifecycle surface is
-   * unaudited and a production deployment logs a warning at route construction.
+   * Where every successful definition lifecycle act is recorded (RFC-WORKFLOW-005 §D6). Absent means the lifecycle
+   * surface is unaudited and a production deployment logs a warning at service construction.
    */
   documentAudit?: WorkflowDocumentAudit;
   /**
@@ -358,6 +358,7 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     ...(options.exportExpiry ? { exportExpiry: options.exportExpiry } : {}),
     ...(options.agentStep ? { agentStep: options.agentStep } : {}),
     ...(options.traces ? { traces: options.traces } : {}),
+    ...(options.documentAudit ? { documentAudit: options.documentAudit } : {}),
     ...(options.stateMachineInstances
       ? { stateMachineInstances: options.stateMachineInstances }
       : {}),
@@ -381,7 +382,6 @@ export function createWorkflowsDomain(options: WorkflowsDomainOptions) {
     routes: createWorkflowsRoutes(service, {
       ...(options.tokens ? { tokens: options.tokens } : {}),
       ...(options.tokenAudit ? { audit: options.tokenAudit } : {}),
-      ...(options.documentAudit ? { lifecycleAudit: options.documentAudit } : {}),
     }),
     eventWorker,
   };

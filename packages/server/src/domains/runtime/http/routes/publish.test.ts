@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { compileStateMachineDefinition, type GuardTranslation } from "../../../workflows/compile";
 import { COMMERCE_GUARD_TRANSLATIONS } from "../../../workflows/compile-test-helpers";
+import type { WorkflowDocumentAuditEvent } from "../../../workflows/definition-audit";
 import { createMemoryWorkflowStore } from "../../../workflows/memory-store";
 import type { WorkflowRunStore } from "../../../workflows/ports";
 import { createWorkflowService } from "../../../workflows/service";
@@ -98,6 +99,7 @@ function documentNames(definition: StateMachineDefinition): string[] {
 interface HarnessOptions {
   versions: MemoryVersions;
   documents: WorkflowRunStore;
+  documentAudit?: (event: WorkflowDocumentAuditEvent) => void | Promise<void>;
 }
 
 function harness(options: HarnessOptions): Hono {
@@ -112,7 +114,11 @@ function harness(options: HarnessOptions): Hono {
     createRuntimePublishRoutes({
       versions: options.versions,
       documents: options.documents,
-      service: createWorkflowService({ store: options.documents, ports: {} }),
+      service: createWorkflowService({
+        store: options.documents,
+        ports: {},
+        ...(options.documentAudit ? { documentAudit: options.documentAudit } : {}),
+      }),
       guards: COMMERCE_GUARD_TRANSLATIONS,
     }),
   );
@@ -188,6 +194,40 @@ describe("POST /definitions/:name/publish", () => {
     expect(stored?.publishedAt).toBeInstanceOf(Date);
     // The version that was not published stays a draft.
     expect(versions.rows.find((row) => row.version === 2)?.status).toBe("draft");
+  });
+
+  it("audits every generated authoring and publish act through the runtime publish service", async () => {
+    const v1 = { ...cartStateMachine, version: 1 };
+    const versions = memoryVersions([{ orgId: "org-a", definition: v1, version: 1 }]);
+    const documents = createMemoryWorkflowStore();
+    const recorded: WorkflowDocumentAuditEvent[] = [];
+    const app = harness({
+      versions,
+      documents,
+      documentAudit: (event) => {
+        recorded.push(event);
+      },
+    });
+
+    const response = await publish(app, "cart", { version: 1 });
+    expect(response.status).toBe(200);
+
+    const expected = documentNames(v1).length;
+    expect(recorded).toHaveLength(expected * 2);
+    expect(recorded.filter((event) => event.action === "workflow.definition.drafted")).toHaveLength(
+      expected,
+    );
+    expect(
+      recorded.filter((event) => event.action === "workflow.definition.published"),
+    ).toHaveLength(expected);
+    for (const event of recorded) {
+      expect(event).toMatchObject({
+        orgId: "org-a",
+        actorId: "user-1",
+        actorKind: "human",
+        source: { stateMachine: "cart", stateMachineVersion: 1 },
+      });
+    }
   });
 
   it("defaults to the head version", async () => {
