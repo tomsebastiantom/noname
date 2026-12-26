@@ -90,6 +90,7 @@ describe("the preview bar's review mount", () => {
         selectedElementId="hero"
         canPreviewAudiences
         canListSnapshots
+        sessionAvailable
       />,
     );
     // The toolbar is still its own region (the panel is not nested inside it).

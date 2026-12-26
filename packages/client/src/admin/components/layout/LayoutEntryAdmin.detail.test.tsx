@@ -10,6 +10,10 @@ const hoisted = vi.hoisted(() => ({
   state: {} as Record<string, unknown>,
   execute: vi.fn(async () => undefined),
   fetchScopeCollections: vi.fn(async () => ({ items: [], nextCursor: null })),
+  routeAccess: {
+    state: "allowed" as "allowed" | "denied" | "unavailable" | "loading",
+    retry: vi.fn(),
+  },
 }));
 
 vi.mock("@json-render/react", () => ({
@@ -26,12 +30,11 @@ vi.mock("../../../auth/admin-access", async (importOriginal) => {
   return {
     ...actual,
     useAdminRouteState: () => {
-      const blocked = false;
       return {
-        state: "allowed",
-        allowed: !blocked,
+        state: hoisted.routeAccess.state,
+        allowed: hoisted.routeAccess.state === "allowed",
         session: null,
-        retry: vi.fn(),
+        retry: hoisted.routeAccess.retry,
       };
     },
   };
@@ -70,6 +73,8 @@ beforeEach(() => {
   hoisted.execute.mockReset();
   hoisted.execute.mockResolvedValue(undefined);
   hoisted.fetchScopeCollections.mockClear();
+  hoisted.routeAccess.state = "allowed";
+  hoisted.routeAccess.retry = vi.fn();
   window.history.replaceState({}, "", "/admin/layout/home");
   hoisted.state = {
     [ADMIN_STATE.layout.loading]: false,
@@ -88,6 +93,7 @@ beforeEach(() => {
       canPublish: false,
       canManageAccess: false,
       canBrowseFolders: false,
+      sessionUnavailable: false,
     },
   };
   container = document.createElement("div");
@@ -138,5 +144,37 @@ describe("LayoutEntryAdmin server truth and permission-gated folder", () => {
     expect(folder?.readOnly).toBe(true);
     expect(container.textContent).toContain(LABELS.folderReadOnlyHint);
     expect(hoisted.fetchScopeCollections).not.toHaveBeenCalled();
+  });
+
+  it("surfaces an unknown session without turning it into role-denial copy", async () => {
+    hoisted.routeAccess.state = "unavailable";
+    hoisted.state[ADMIN_STATE.layout.loaded] = {
+      ...(hoisted.state[ADMIN_STATE.layout.loaded] as Record<string, unknown>),
+      sessionUnavailable: true,
+    };
+    await render();
+
+    expect(container.textContent).toContain("We couldn't check your access.");
+    expect(container.textContent).toContain(LABELS.sessionUnavailableLabel ?? "");
+    expect(container.textContent).not.toContain(LABELS.folderReadOnlyHint ?? "");
+    expect(hoisted.fetchScopeCollections).not.toHaveBeenCalled();
+  });
+
+  it("retries the permission read from the local notice without reloading the spec", async () => {
+    hoisted.state[ADMIN_STATE.layout.loaded] = {
+      ...(hoisted.state[ADMIN_STATE.layout.loaded] as Record<string, unknown>),
+      sessionUnavailable: true,
+    };
+    await render();
+
+    const retries = [...container.querySelectorAll("button")].filter(
+      (button) => button.textContent === LABELS.retryLabel,
+    );
+    await act(async () => {
+      retries.at(-1)?.click();
+    });
+
+    expect(hoisted.routeAccess.retry).toHaveBeenCalledTimes(1);
+    expect(hoisted.execute).toHaveBeenCalledWith({ action: "refreshLayoutAdminSession" });
   });
 });

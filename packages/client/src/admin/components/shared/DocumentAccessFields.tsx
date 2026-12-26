@@ -2,6 +2,7 @@ import type { DocumentFolderFieldLabels } from "./DocumentFolderField";
 import { DocumentFolderField } from "./DocumentFolderField";
 import type { DocumentShareSlotLabels } from "./DocumentShareField";
 import { DocumentShareField } from "./DocumentShareField";
+import type { FolderAccessState } from "./ScopeCollectionPicker";
 
 export type DocumentAccessLabels = DocumentFolderFieldLabels & DocumentShareSlotLabels;
 
@@ -12,7 +13,7 @@ export function DocumentAccessFields({
   labels,
   documentId,
   showShare = false,
-  canBrowseFolders,
+  folderAccess = "unavailable",
 }: {
   folderFieldId: string;
   folderInput: string;
@@ -20,7 +21,7 @@ export function DocumentAccessFields({
   labels: DocumentAccessLabels;
   documentId?: string;
   showShare?: boolean;
-  canBrowseFolders: boolean;
+  folderAccess?: FolderAccessState;
 }) {
   return (
     <>
@@ -29,7 +30,7 @@ export function DocumentAccessFields({
         value={folderInput}
         onChange={onFolderInputChange}
         labels={labels}
-        canBrowseFolders={canBrowseFolders}
+        folderAccess={folderAccess}
       />
       {showShare && documentId ? (
         <div className="flex flex-col gap-4">

@@ -54,6 +54,9 @@ export function useEditorSessionData({
   canPublish,
   canPreviewAudiences,
   canListSnapshots,
+  sessionLoading,
+  sessionUnavailable,
+  retrySession,
   chromeError,
   saveSuccess,
   saveConflict,
@@ -94,6 +97,9 @@ export function useEditorSessionData({
   canPublish: boolean;
   canPreviewAudiences: boolean;
   canListSnapshots: boolean;
+  sessionLoading: boolean;
+  sessionUnavailable: boolean;
+  retrySession: () => void;
   chromeError: string | null;
   saveSuccess: string | null;
   saveConflict: boolean;
@@ -193,6 +199,9 @@ export function useEditorSessionData({
       canPublish,
       canPreviewAudiences,
       canListSnapshots,
+      sessionLoading,
+      sessionUnavailable,
+      retrySession,
       chromeError,
       saveSuccess,
       saveConflict,
@@ -223,6 +232,9 @@ export function useEditorSessionData({
     canPublish,
     canPreviewAudiences,
     canListSnapshots,
+    sessionLoading,
+    sessionUnavailable,
+    retrySession,
     chromeError,
     saveSuccess,
     saveConflict,

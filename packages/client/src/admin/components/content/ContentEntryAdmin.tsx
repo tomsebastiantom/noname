@@ -12,6 +12,7 @@ import { type ContentTypeSummary, listContentTypes } from "../../../documents/co
 import { formatApiError } from "../../../lib/api";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
+import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import {
   buildContentAdminUrl,
   type ContentAdminLocation,
@@ -50,10 +51,16 @@ function ContentEntryAdminBody({
 }) {
   const labels = props;
   const fallbackLocale = props.locale || "en-US";
-  const { session } = useAdminSession();
+  const { session, loading: sessionLoading } = useAdminSession();
   const canPublish = sessionHasPermission(session, PERMISSIONS.CONTENT_PUBLISH);
   const canManageAccess = sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE);
-  const canBrowseFolders = sessionCanBrowseFolders(session);
+  const folderAccess: FolderAccessState = session
+    ? sessionCanBrowseFolders(session)
+      ? "allowed"
+      : "denied"
+    : sessionLoading
+      ? "loading"
+      : "unavailable";
   const canCreate = write.state === "allowed";
 
   const [location, setLocation] = useState<ContentAdminLocation>(() => readLocation());
@@ -231,7 +238,7 @@ function ContentEntryAdminBody({
         folderLabels={folderLabels}
         hasFolders={hasFolders}
         onFoldersLoaded={rememberFolders}
-        canBrowseFolders={canBrowseFolders}
+        folderAccess={folderAccess}
         labels={labels}
         canCreate={canCreate}
         metaLoading={metaLoading}
@@ -252,7 +259,7 @@ function ContentEntryAdminBody({
             fallbackLocale={fallbackLocale}
             canPublish={canPublish}
             canManageAccess={canManageAccess}
-            canBrowseFolders={canBrowseFolders}
+            folderAccess={folderAccess}
             backHref={backHref}
             onBack={closeEditor}
             onLocaleChange={changeLocale}

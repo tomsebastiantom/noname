@@ -1548,6 +1548,8 @@ export const layoutAdminLabels = {
   loadingLabel: "Loading layouts…",
   savedMessage: "Layout saved.",
   saveChangesLabel: "Save changes",
+  sessionUnavailableLabel:
+    "We couldn't check your permissions; folder, share and publish controls are off until the check succeeds.",
   publishedMessage: "Layout published. Site and login will use the new spec on next load.",
   forbiddenLabel: "Layout admin requires draft write access.",
   allLayoutsLinkLabel: "← All layouts",
@@ -3795,6 +3797,9 @@ export const visualEditorShellLabels = {
   chromeRailAriaLabel: "Editor toolbar collapsed",
   chromeRailSaveErrorTitle: "Save error — expand to view",
   publishPermissionTitle: "Publish requires admin permission",
+  sessionUnavailableLabel:
+    "We couldn't check your permissions; publish, preview and live collaboration controls are off until the check succeeds.",
+  sessionRetryLabel: "Retry permission check",
   propsBlockSuffix: "block",
   paletteCatalogSuffix: "in catalog · drag blocks into Pinned to keep them handy.",
   palettePinnedAriaLabel: "Pinned blocks — drop here to pin",

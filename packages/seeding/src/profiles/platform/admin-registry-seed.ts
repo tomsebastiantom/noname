@@ -5,6 +5,7 @@ import type { PlatformAdminService } from "../../../../server/src/domains/platfo
 import {
   ADMIN_PANEL_SEEDS,
   ADMIN_ROUTE_SEEDS,
+  type AdminLabelMigration,
   type AdminPanelSeed,
   type AdminRouteSeed,
 } from "./admin-registry-seed-data";
@@ -82,8 +83,15 @@ function record(value: unknown): Record<string, unknown> | null {
 export function mergeMissingPanelStringProps(
   current: PanelSpec,
   seed: PanelSpec,
+  migrations: readonly AdminLabelMigration[] = [],
 ): { spec: PanelSpec; changed: boolean } {
   const seedElements = record(seed.elements) ?? {};
+  const migrationsByElement = new Map<string, AdminLabelMigration[]>();
+  for (const migration of migrations) {
+    const list = migrationsByElement.get(migration.elementId) ?? [];
+    list.push(migration);
+    migrationsByElement.set(migration.elementId, list);
+  }
   const mergedElements: Record<string, unknown> = { ...(record(current.elements) ?? {}) };
   let changed = false;
   for (const [id, rawSeedElement] of Object.entries(seedElements)) {
@@ -105,8 +113,23 @@ export function mergeMissingPanelStringProps(
       if (typeof value !== "string" || key in currentProps) continue;
       missing[key] = value;
     }
-    if (Object.keys(missing).length === 0) continue;
-    mergedElements[id] = { ...currentElement, props: { ...currentProps, ...missing } };
+    const replacements: Record<string, unknown> = {};
+    for (const migration of migrationsByElement.get(id) ?? []) {
+      const seedValue = seedProps[migration.prop];
+      const currentValue = currentProps[migration.prop];
+      if (
+        typeof seedValue === "string" &&
+        currentValue === migration.from &&
+        currentValue !== seedValue
+      ) {
+        replacements[migration.prop] = seedValue;
+      }
+    }
+    if (Object.keys(missing).length === 0 && Object.keys(replacements).length === 0) continue;
+    mergedElements[id] = {
+      ...currentElement,
+      props: { ...currentProps, ...missing, ...replacements },
+    };
     changed = true;
   }
   return changed
@@ -181,7 +204,11 @@ export async function seedAdminRegistry(
       seed.renderMode === "spec" &&
       seed.spec
     ) {
-      const merged = mergeMissingPanelStringProps(current.data.spec, seed.spec);
+      const merged = mergeMissingPanelStringProps(
+        current.data.spec,
+        seed.spec,
+        seed.labelMigrations,
+      );
       if (merged.changed) {
         try {
           const saved = await service.savePanel({
@@ -215,7 +242,7 @@ export async function seedAdminRegistry(
             latest.publishedRevision === latest.revision &&
             latest.data.renderMode === "spec" &&
             latest.data.spec &&
-            !mergeMissingPanelStringProps(latest.data.spec, seed.spec).changed
+            !mergeMissingPanelStringProps(latest.data.spec, seed.spec, seed.labelMigrations).changed
           ) {
             current = latest;
           } else {

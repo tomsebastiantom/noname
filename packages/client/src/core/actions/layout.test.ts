@@ -4,7 +4,14 @@ import { ADMIN_STATE } from "../admin-state";
 const hoisted = vi.hoisted(() => ({
   saveLayout: vi.fn(),
   publishLayout: vi.fn(),
+  getLayoutForTemplate: vi.fn(),
+  fetchSession: vi.fn(),
 }));
+
+vi.mock("../../auth/team-users", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../auth/team-users")>();
+  return { ...actual, fetchAuthSessionStatus: hoisted.fetchSession };
+});
 
 vi.mock("../../documents/layout-entries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../documents/layout-entries")>();
@@ -12,6 +19,7 @@ vi.mock("../../documents/layout-entries", async (importOriginal) => {
     ...actual,
     saveLayout: hoisted.saveLayout,
     publishLayout: hoisted.publishLayout,
+    getLayoutForTemplate: hoisted.getLayoutForTemplate,
   };
 });
 
@@ -37,6 +45,7 @@ function loaded(status = "draft"): LayoutAdminLoaded {
     canPublish: true,
     canManageAccess: false,
     canBrowseFolders: false,
+    sessionUnavailable: false,
   };
 }
 
@@ -56,6 +65,8 @@ describe("layout action server response", () => {
   beforeEach(() => {
     hoisted.saveLayout.mockReset();
     hoisted.publishLayout.mockReset();
+    hoisted.getLayoutForTemplate.mockReset();
+    hoisted.fetchSession.mockReset();
   });
 
   it("returns the saved DTO and mirrors its status/updatedAt into loaded state", async () => {
@@ -71,6 +82,12 @@ describe("layout action server response", () => {
     );
 
     expect(result).toBe(row);
+    expect(hoisted.saveLayout).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "layout-1",
+        collectionId: "collection-1",
+      }),
+    );
     expect(setState).toHaveBeenCalledWith(
       ADMIN_STATE.layout.loaded,
       expect.objectContaining({
@@ -92,6 +109,76 @@ describe("layout action server response", () => {
     expect(setState).toHaveBeenCalledWith(
       ADMIN_STATE.layout.loaded,
       expect.objectContaining({ status: "published" }),
+    );
+  });
+
+  it("maps one session read to the layout permission flags", async () => {
+    hoisted.fetchSession.mockResolvedValue({
+      permissions: ["layout:publish", "scope:manage"],
+    });
+    hoisted.getLayoutForTemplate.mockResolvedValue({
+      ...savedRow("published", "2026-12-26T02:00:06.000Z"),
+      collectionId: "collection-1",
+    });
+    const setState = vi.fn();
+
+    await layoutActions.loadLayoutAdmin({ templateName: "home", segment: "default" }, setState);
+
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({
+        canPublish: true,
+        canManageAccess: true,
+        canBrowseFolders: true,
+        sessionUnavailable: false,
+      }),
+    );
+  });
+
+  it("marks a failed session read as unknown, not as a denied permission set", async () => {
+    hoisted.fetchSession.mockRejectedValue(new Error("HTTP 503"));
+    hoisted.getLayoutForTemplate.mockResolvedValue(
+      savedRow("published", "2026-12-26T02:00:06.000Z"),
+    );
+    const setState = vi.fn();
+
+    await layoutActions.loadLayoutAdmin({ templateName: "home", segment: "default" }, setState);
+
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({
+        canPublish: false,
+        canManageAccess: false,
+        canBrowseFolders: false,
+        sessionUnavailable: true,
+      }),
+    );
+  });
+
+  it("refreshes only the session flags without touching the loaded spec", async () => {
+    hoisted.fetchSession.mockResolvedValue({
+      permissions: ["layout:publish", "auth:manage"],
+    });
+    const setState = vi.fn();
+    const state = {
+      [ADMIN_STATE.layout.loaded]: {
+        ...loaded("published"),
+        sessionUnavailable: true,
+        canPublish: false,
+        canBrowseFolders: false,
+      },
+    };
+
+    await layoutActions.refreshLayoutAdminSession({}, setState, state);
+
+    expect(hoisted.getLayoutForTemplate).not.toHaveBeenCalled();
+    expect(setState).toHaveBeenCalledWith(
+      ADMIN_STATE.layout.loaded,
+      expect.objectContaining({
+        sessionUnavailable: false,
+        canPublish: true,
+        canBrowseFolders: true,
+      }),
     );
   });
 });

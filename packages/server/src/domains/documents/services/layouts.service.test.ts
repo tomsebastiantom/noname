@@ -92,6 +92,31 @@ describe("createLayoutService update If-Match", () => {
     expect(result.status).toBe("published");
     expect(storage.updateDocument).toHaveBeenCalledOnce();
   });
+
+  it("passes the target collectionId through to the store on update", async () => {
+    const spec = { root: "r", elements: { r: { type: "StackBase", props: {}, children: [] } } };
+    const layout = {
+      ...documentRow("layout-1", "layout"),
+      key: "home",
+      data: { spec },
+    };
+    const storage = {
+      findDocumentById: vi.fn(async () => layout),
+      updateDocument: vi.fn(async () => layout),
+    };
+
+    const service = createLayoutService(storage as never);
+    await service.update(ORG, "layout-1", { spec, collectionId: "collection-2" });
+
+    expect(storage.updateDocument).toHaveBeenCalledWith(
+      ORG,
+      "layout-1",
+      expect.objectContaining({ spec }),
+      layout.meta,
+      "collection-2",
+      expect.anything(),
+    );
+  });
 });
 
 describe("createLayoutService document_ops payload", () => {

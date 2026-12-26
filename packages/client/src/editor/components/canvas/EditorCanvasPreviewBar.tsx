@@ -73,6 +73,7 @@ export function EditorCanvasPreviewBar({
   selectedElementId,
   canPreviewAudiences,
   canListSnapshots,
+  sessionAvailable,
 }: Readonly<{
   labels: EditorShellLabels;
   /** The layout template being edited: the thread is per page. Passed in, so the bar does not subscribe to
@@ -81,9 +82,14 @@ export function EditorCanvasPreviewBar({
   selectedElementId: string | null;
   canPreviewAudiences: boolean;
   canListSnapshots: boolean;
+  sessionAvailable: boolean;
 }>) {
   const { layout, setLayout } = useEditorPrefs();
-  const preview = usePreviewContext(labels, { canPreviewAudiences, canListSnapshots });
+  const preview = usePreviewContext(labels, {
+    canPreviewAudiences,
+    canListSnapshots,
+    sessionAvailable,
+  });
   const review = usePreviewReview({
     snapshotId: preview.axes.snapshotId,
     pageKey,
@@ -201,10 +207,10 @@ export function EditorCanvasPreviewBar({
         </div>
       </div>
 
-      {preview.audienceLocked ? (
+      {preview.audienceLocked && sessionAvailable ? (
         <p className="mt-1 text-xs text-muted-foreground">{labels.previewAudienceLockedHint}</p>
       ) : null}
-      {preview.snapshotsLocked ? (
+      {preview.snapshotsLocked && sessionAvailable ? (
         <p className="mt-1 text-xs text-muted-foreground">{labels.previewChangesetLockedHint}</p>
       ) : null}
       {preview.share ? (

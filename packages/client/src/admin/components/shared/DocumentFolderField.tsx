@@ -1,5 +1,9 @@
 import { Label } from "../../../components/ui/label";
-import { ScopeCollectionPicker, type ScopeCollectionPickerLabels } from "./ScopeCollectionPicker";
+import {
+  type FolderAccessState,
+  ScopeCollectionPicker,
+  type ScopeCollectionPickerLabels,
+} from "./ScopeCollectionPicker";
 
 export type DocumentFolderFieldLabels = ScopeCollectionPickerLabels & {
   folderLabel: string;
@@ -13,13 +17,13 @@ export function DocumentFolderField({
   value,
   onChange,
   labels,
-  canBrowseFolders,
+  folderAccess,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   labels: DocumentFolderFieldLabels;
-  canBrowseFolders: boolean;
+  folderAccess: FolderAccessState;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -30,7 +34,7 @@ export function DocumentFolderField({
         onChange={onChange}
         labels={labels}
         emptyLabel={labels.folderNoneLabel}
-        canBrowseFolders={canBrowseFolders}
+        folderAccess={folderAccess}
       />
       <p className="text-xs text-muted-foreground">{labels.folderHint}</p>
     </div>

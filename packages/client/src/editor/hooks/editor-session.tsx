@@ -36,6 +36,9 @@ export type EditorSessionData = {
   canPublish: boolean;
   canPreviewAudiences: boolean;
   canListSnapshots: boolean;
+  sessionLoading: boolean;
+  sessionUnavailable: boolean;
+  retrySession: () => void;
   chromeError: string | null;
   saveSuccess: string | null;
   saveConflict: boolean;

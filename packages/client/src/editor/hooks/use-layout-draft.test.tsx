@@ -141,4 +141,43 @@ describe("useLayoutDraft server-sourced status", () => {
     expect(latest.draft?.status).toBe("published");
     expect(latest.draft?.updatedAt).toBe("2026-12-26T04:00:00.000Z");
   });
+
+  it("maps one session read to the editor permission flags", async () => {
+    hoisted.fetchSession.mockResolvedValue({
+      permissions: ["layout:draft_write", "layout:publish", "tenant:manage", "content:publish"],
+    });
+    await renderLoaded();
+
+    expect(hoisted.fetchSession).toHaveBeenCalledTimes(1);
+    expect(latest.canPublish).toBe(true);
+    expect(latest.canEditLayout).toBe(true);
+    expect(latest.canPreviewAudiences).toBe(true);
+    expect(latest.canListSnapshots).toBe(true);
+    expect(latest.sessionUnavailable).toBe(false);
+    expect(latest.sessionLoading).toBe(false);
+  });
+
+  it("keeps a failed session read unknown and retries it without reloading the layout", async () => {
+    hoisted.fetchSession.mockRejectedValue(new Error("HTTP 503"));
+    await renderLoaded();
+
+    expect(latest.sessionUnavailable).toBe(true);
+    expect(latest.sessionLoading).toBe(false);
+    expect(latest.canEditLayout).toBe(false);
+    expect(latest.canPublish).toBe(false);
+    expect(hoisted.getLayoutForTemplate).toHaveBeenCalledTimes(1);
+
+    hoisted.fetchSession.mockResolvedValue({
+      permissions: ["layout:draft_write", "layout:publish"],
+    });
+    await act(async () => {
+      latest.retrySession();
+    });
+    await flush();
+
+    expect(latest.sessionUnavailable).toBe(false);
+    expect(latest.canEditLayout).toBe(true);
+    expect(latest.canPublish).toBe(true);
+    expect(hoisted.getLayoutForTemplate).toHaveBeenCalledTimes(1);
+  });
 });

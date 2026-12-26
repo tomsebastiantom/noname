@@ -95,4 +95,53 @@ describe("preview context permission gates", () => {
     expect(latest.audienceLocked).toBe(false);
     expect(latest.snapshotsLocked).toBe(false);
   });
+
+  it("clears a permission lock when the session later grants it", async () => {
+    await render({ canPreviewAudiences: false, canListSnapshots: false });
+    expect(latest.audienceLocked).toBe(true);
+    expect(latest.snapshotsLocked).toBe(true);
+    expect(hoisted.loadAudienceKeys).not.toHaveBeenCalled();
+
+    await render({ canPreviewAudiences: true, canListSnapshots: true });
+
+    expect(hoisted.loadAudienceKeys).toHaveBeenCalledTimes(1);
+    expect(hoisted.loadOpenSnapshots).toHaveBeenCalledTimes(1);
+    expect(latest.audienceLocked).toBe(false);
+    expect(latest.snapshotsLocked).toBe(false);
+  });
+
+  it("does not let a superseded load overwrite the current permission state", async () => {
+    let resolveAudience: ((keys: string[]) => void) | undefined;
+    hoisted.loadAudienceKeys.mockReturnValueOnce(
+      new Promise<string[]>((resolve) => {
+        resolveAudience = resolve;
+      }),
+    );
+    await render({ canPreviewAudiences: true, canListSnapshots: false });
+
+    await render({
+      canPreviewAudiences: false,
+      canListSnapshots: false,
+      sessionAvailable: false,
+    });
+    await flush();
+    resolveAudience?.(["stale_audience"]);
+    await flush();
+
+    expect(latest.audienceKeys).toEqual([]);
+    expect(latest.audienceLocked).toBe(true);
+  });
+
+  it("does not request preview axes while the session is unavailable", async () => {
+    await render({
+      canPreviewAudiences: true,
+      canListSnapshots: true,
+      sessionAvailable: false,
+    });
+
+    expect(hoisted.loadAudienceKeys).not.toHaveBeenCalled();
+    expect(hoisted.loadOpenSnapshots).not.toHaveBeenCalled();
+    expect(latest.audienceLocked).toBe(true);
+    expect(latest.snapshotsLocked).toBe(true);
+  });
 });

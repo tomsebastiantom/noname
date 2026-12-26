@@ -20,6 +20,7 @@ import { formatApiError } from "../../../lib/api";
 import { formatTimeAgo } from "../../../lib/format-time-ago";
 import { CursorPager } from "../../../lib/pagination";
 import { DataTable, type DataTableColumn } from "../shared/DataTable";
+import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import {
   fillContentTemplate,
   formatFullTimestamp,
@@ -48,7 +49,7 @@ export interface ContentEntryListProps {
   folderLabels: ReadonlyMap<string, string>;
   hasFolders: boolean;
   onFoldersLoaded: (entries: readonly ScopeCatalogEntry[]) => void;
-  canBrowseFolders: boolean;
+  folderAccess: FolderAccessState;
   labels: ContentEntryAdminLabels;
   canCreate: boolean;
   metaLoading: boolean;
@@ -79,7 +80,7 @@ export function ContentEntryList({
   folderLabels,
   hasFolders,
   onFoldersLoaded,
-  canBrowseFolders,
+  folderAccess,
   labels,
   canCreate,
   metaLoading,
@@ -249,7 +250,7 @@ export function ContentEntryList({
         types={types}
         folderLabels={folderLabels}
         onFoldersLoaded={onFoldersLoaded}
-        canBrowseFolders={canBrowseFolders}
+        folderAccess={folderAccess}
         labels={labels}
         onChange={onChangeFilters}
       />

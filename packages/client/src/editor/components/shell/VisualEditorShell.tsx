@@ -1,5 +1,7 @@
 import type { Spec } from "@json-render/core";
 import { Children } from "react";
+import { Alert, AlertDescription } from "../../../components/ui/alert";
+import { Button } from "../../../components/ui/button";
 import type { ComponentCtx } from "../../../core/components/types";
 import { collabHumanDisplayName } from "../../collab/collab-display-name";
 import {
@@ -31,6 +33,16 @@ function EditorTopChrome() {
   const session = useEditorSession();
   const { layout, setLayout } = useEditorPrefs();
   const { shellLabels: labels } = session;
+  const sessionNotice = session.sessionUnavailable ? (
+    <Alert className="mx-2 my-2 w-auto">
+      <AlertDescription className="flex flex-wrap items-center gap-2">
+        <span>{labels.sessionUnavailableLabel}</span>
+        <Button type="button" size="sm" variant="outline" onClick={session.retrySession}>
+          {labels.sessionRetryLabel}
+        </Button>
+      </AlertDescription>
+    </Alert>
+  ) : null;
 
   if (layout.chromeOpen) {
     return (
@@ -63,6 +75,7 @@ function EditorTopChrome() {
           onRefreshConflict={session.handleRefreshConflict}
           onCollapse={() => setLayout((current) => ({ ...current, chromeOpen: false }))}
         />
+        {sessionNotice}
         <EditorScopeBanner
           templateName={session.templateName}
           pageContentRef={session.pageContentRef}
@@ -73,16 +86,19 @@ function EditorTopChrome() {
   }
 
   return (
-    <EditorChromeRail
-      dirty={session.dirty}
-      hasError={Boolean(session.chromeError)}
-      activityLabel={session.lastActivity}
-      saveLabel={session.draftStatus === "published" ? labels.saveChangesLabel : labels.saveLabel}
-      labels={labels}
-      onExpand={() => setLayout((current) => ({ ...current, chromeOpen: true }))}
-      onExitEdit={session.exitEditMode}
-      onSave={session.handleSave}
-    />
+    <>
+      <EditorChromeRail
+        dirty={session.dirty}
+        hasError={Boolean(session.chromeError)}
+        activityLabel={session.lastActivity}
+        saveLabel={session.draftStatus === "published" ? labels.saveChangesLabel : labels.saveLabel}
+        labels={labels}
+        onExpand={() => setLayout((current) => ({ ...current, chromeOpen: true }))}
+        onExitEdit={session.exitEditMode}
+        onSave={session.handleSave}
+      />
+      {sessionNotice}
+    </>
   );
 }
 
@@ -151,6 +167,8 @@ export function EditorCanvasSlot() {
     collabPeers,
     canPreviewAudiences,
     canListSnapshots,
+    sessionLoading,
+    sessionUnavailable,
     templateName,
     layoutDocumentId,
   } = useEditorSessionData();
@@ -176,6 +194,7 @@ export function EditorCanvasSlot() {
         selectedElementId={selection?.elementId ?? null}
         canPreviewAudiences={canPreviewAudiences}
         canListSnapshots={canListSnapshots}
+        sessionAvailable={!sessionLoading && !sessionUnavailable}
       />
       <EditorCanvas
         previewSpec={previewSpec}
@@ -302,6 +321,7 @@ export function EditorAgentPanelSlot() {
       selectedComponentType={session.selection?.componentType ?? null}
       richTextTarget={agent.richTextTarget}
       canSubmit={agent.canSubmit}
+      collabEnabled={session.collabEnabled}
       collabConnected={session.collabEnabled && session.collabConnected}
       collabError={session.collabError}
       collabUnavailable={session.collabEnabled && session.collabUnavailable}

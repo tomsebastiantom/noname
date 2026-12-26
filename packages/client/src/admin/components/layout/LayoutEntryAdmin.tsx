@@ -1,5 +1,5 @@
-import { useStateValue } from "@json-render/react";
-import { useMemo, useState } from "react";
+import { useActions, useStateValue } from "@json-render/react";
+import { useCallback, useMemo, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
@@ -33,6 +33,7 @@ import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
+import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 
 type LayoutEntryConfig = {
   segment: string;
@@ -46,8 +47,9 @@ type LayoutEntryLabels = {
   publishLabel: string;
   publishingLabel: string;
   loadingLabel: string;
-  savedMessage: string;
-  saveChangesLabel: string;
+  savedMessage?: string;
+  saveChangesLabel?: string;
+  sessionUnavailableLabel?: string;
   publishedMessage: string;
   allLayoutsLinkLabel: string;
   contentRefLabel: string;
@@ -479,12 +481,14 @@ function LayoutEntryDetailFields({
   templateName,
   segment,
   loadError,
+  onRetrySession,
 }: {
   loaded: LayoutDetailLoaded;
   labels: LayoutEntryLabels;
   templateName: string;
   segment: string;
   loadError: string | null | undefined;
+  onRetrySession: () => void;
 }) {
   const { run, executeAction, error, success } = useCatalogSubmit();
   const [saving, setSaving] = useState(false);
@@ -494,7 +498,13 @@ function LayoutEntryDetailFields({
   const [contentRef, setContentRef] = useState(loaded.contentRef);
   const [folderInput, setFolderInput] = useState(loaded.folderInput);
   const status = loaded.status;
-  const saveLabel = status === "published" ? labels.saveChangesLabel : labels.saveLabel;
+  const saveLabel =
+    status === "published" ? (labels.saveChangesLabel ?? labels.saveLabel) : labels.saveLabel;
+  const folderAccess: FolderAccessState = loaded.sessionUnavailable
+    ? "unavailable"
+    : loaded.canBrowseFolders
+      ? "allowed"
+      : "denied";
 
   async function onPublish() {
     if (!layoutId) return;
@@ -579,7 +589,7 @@ function LayoutEntryDetailFields({
           labels={labels}
           documentId={layoutId ?? undefined}
           showShare={loaded.canManageAccess}
-          canBrowseFolders={loaded.canBrowseFolders}
+          folderAccess={folderAccess}
         />
 
         <div className="flex flex-col gap-1.5">
@@ -599,6 +609,17 @@ function LayoutEntryDetailFields({
             <AlertDescription>{displayError}</AlertDescription>
           </Alert>
         )}
+
+        {loaded.sessionUnavailable && labels.sessionUnavailableLabel ? (
+          <Alert>
+            <AlertDescription className="flex flex-wrap items-center gap-2">
+              <span>{labels.sessionUnavailableLabel}</span>
+              <Button type="button" size="sm" variant="outline" onClick={onRetrySession}>
+                {labels.retryLabel}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
         {success && (
           <Alert>
@@ -630,10 +651,12 @@ function LayoutDetail({
   labels,
   templateName,
   segment,
+  onRetrySession,
 }: {
   labels: LayoutEntryLabels;
   templateName: string;
   segment: string;
+  onRetrySession: () => void;
 }) {
   const loadParams = useMemo(() => ({ templateName, segment }), [templateName, segment]);
   useMountAction("loadLayoutAdmin", loadParams);
@@ -668,16 +691,27 @@ function LayoutDetail({
       templateName={templateName}
       segment={segment}
       loadError={loadError}
+      onRetrySession={onRetrySession}
     />
   );
 }
 
-function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
+function LayoutEntryAdminBody({
+  props,
+  onRetrySession,
+}: LayoutEntryAdminProps & { onRetrySession: () => void }) {
   const labels = props;
   const segment = layoutSegmentFromSearch(window.location.search, props.segment);
   const templateName = layoutTemplateFromPath(window.location.pathname);
   if (!templateName) return <LayoutsList labels={labels} />;
-  return <LayoutDetail labels={labels} templateName={templateName} segment={segment} />;
+  return (
+    <LayoutDetail
+      labels={labels}
+      templateName={templateName}
+      segment={segment}
+      onRetrySession={onRetrySession}
+    />
+  );
 }
 
 /**
@@ -686,9 +720,14 @@ function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
  */
 export function LayoutEntryAdmin(props: LayoutEntryAdminProps) {
   const write = useAdminRouteState("layout");
+  const { execute } = useActions();
+  const retrySession = useCallback(() => {
+    write.retry();
+    void execute({ action: "refreshLayoutAdminSession" });
+  }, [execute, write.retry]);
   return (
-    <AdminWriteScope state={write.state} onRetry={write.retry}>
-      <LayoutEntryAdminBody {...props} />
+    <AdminWriteScope state={write.state} onRetry={retrySession}>
+      <LayoutEntryAdminBody {...props} onRetrySession={retrySession} />
     </AdminWriteScope>
   );
 }

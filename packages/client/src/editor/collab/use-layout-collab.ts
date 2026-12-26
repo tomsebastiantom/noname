@@ -8,6 +8,7 @@ import { ApiFailureError } from "../../lib/api";
 import { awaitCollabDocHandle } from "./await-collab-doc-handle";
 import { layoutCollabWsUrl, mintLayoutCollabTicket } from "./collab-api";
 import { collabHumanDisplayName } from "./collab-display-name";
+import { CollabDocumentUnavailableError } from "./collab-errors";
 import type { LayoutAgentActivity } from "./collab-peer-display";
 import { resolveLayoutCollabDocumentId } from "./layout-collab-document-id";
 import { getLayoutCollabRepo } from "./layout-collab-repo";
@@ -257,7 +258,10 @@ export function useLayoutCollab({
           // A 403 is an authorization decision, not a transient transport failure: retrying mints
           // the same refused ticket forever. Keep local editing working and say collaboration is
           // unavailable rather than looping.
-          if (err instanceof ApiFailureError && err.status === 403) {
+          if (
+            (err instanceof ApiFailureError && err.status === 403) ||
+            err instanceof CollabDocumentUnavailableError
+          ) {
             setUnavailable(true);
             setError(null);
           } else {

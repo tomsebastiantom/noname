@@ -11,6 +11,7 @@ import {
 } from "../../data/login-branding";
 import {
   getLayoutForTemplate,
+  type LayoutRow,
   parseSpecJson,
   publishLayout,
   saveLayout,
@@ -34,6 +35,7 @@ export type LayoutAdminLoaded = {
   canPublish: boolean;
   canManageAccess: boolean;
   canBrowseFolders: boolean;
+  sessionUnavailable: boolean;
 };
 
 export type LoginBrandingLoaded = {
@@ -42,6 +44,31 @@ export type LoginBrandingLoaded = {
   values: LoginBrandingValues;
   canPublish: boolean;
 };
+
+type LayoutAdminPermissions = Pick<
+  LayoutAdminLoaded,
+  "canPublish" | "canManageAccess" | "canBrowseFolders" | "sessionUnavailable"
+>;
+
+/** One session read for the layout editor's writable affordances; a failed read is unknown, never denial. */
+async function readLayoutAdminPermissions(): Promise<LayoutAdminPermissions> {
+  try {
+    const session = await fetchAuthSessionStatus();
+    return {
+      canPublish: sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH),
+      canManageAccess: sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE),
+      canBrowseFolders: sessionCanBrowseFolders(session),
+      sessionUnavailable: false,
+    };
+  } catch {
+    return {
+      canPublish: false,
+      canManageAccess: false,
+      canBrowseFolders: false,
+      sessionUnavailable: true,
+    };
+  }
+}
 
 export const layoutActions = {
   loadLoginBranding: (async (params, setState) => {
@@ -86,10 +113,7 @@ export const layoutActions = {
     setState(ADMIN_STATE.layout.error, null);
 
     try {
-      const session = await fetchAuthSessionStatus().catch(() => null);
-      const canPublish = sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH);
-      const canManageAccess = sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE);
-      const canBrowseFolders = sessionCanBrowseFolders(session);
+      const permissions = await readLayoutAdminPermissions();
 
       // The list workspace owns its paged query locally; this action loads one editor row.
       if (!templateName) {
@@ -108,9 +132,7 @@ export const layoutActions = {
         specJson: row ? specToJson(row.data.spec) : "",
         contentRef: row?.data.contentRef ?? "",
         folderInput: formatCollectionId(row?.collectionId),
-        canPublish,
-        canManageAccess,
-        canBrowseFolders,
+        ...permissions,
       };
       setState(ADMIN_STATE.layout.loaded, loaded);
     } catch (err) {
@@ -119,6 +141,15 @@ export const layoutActions = {
     } finally {
       setState(ADMIN_STATE.layout.loading, false);
     }
+  }) satisfies CatalogActionHandler,
+
+  refreshLayoutAdminSession: (async (_params, setState, state) => {
+    const current = state[ADMIN_STATE.layout.loaded] as LayoutAdminLoaded | null | undefined;
+    if (current?.mode !== "detail") return;
+    setState(ADMIN_STATE.layout.loaded, {
+      ...current,
+      ...(await readLayoutAdminPermissions()),
+    } satisfies LayoutAdminLoaded);
   }) satisfies CatalogActionHandler,
 
   saveLayoutEntry: (async (params, setState, state) => {
@@ -139,7 +170,7 @@ export const layoutActions = {
       } satisfies LayoutAdminLoaded);
     }
     return saved;
-  }) satisfies CatalogActionHandler,
+  }) satisfies CatalogActionHandler<LayoutRow>,
 
   publishLayoutEntry: (async (params, setState, state) => {
     const { id } = params as { id: string };
@@ -153,5 +184,5 @@ export const layoutActions = {
       } satisfies LayoutAdminLoaded);
     }
     return published;
-  }) satisfies CatalogActionHandler,
+  }) satisfies CatalogActionHandler<LayoutRow>,
 };

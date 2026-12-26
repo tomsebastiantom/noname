@@ -31,10 +31,46 @@ export function useLayoutDraft(
   const [canEditLayout, setCanEditLayout] = useState(false);
   const [canPreviewAudiences, setCanPreviewAudiences] = useState(false);
   const [canListSnapshots, setCanListSnapshots] = useState(false);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
+  const [sessionRetryToken, setSessionRetryToken] = useState(0);
   const displaySpecRef = useRef(displaySpec);
   displaySpecRef.current = displaySpec;
   const labelsRef = useRef(labels);
   labelsRef.current = labels;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sessionRetryToken is the retry trigger, not read in the body.
+  useEffect(() => {
+    let cancelled = false;
+    setSessionLoading(true);
+    setSessionUnavailable(false);
+    void fetchAuthSessionStatus()
+      .then((session) => {
+        if (cancelled) return;
+        setCanPublish(sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH));
+        setCanEditLayout(sessionHasPermission(session, PERMISSIONS.LAYOUT_DRAFT_WRITE));
+        setCanPreviewAudiences(sessionHasPermission(session, PERMISSIONS.TENANT_MANAGE));
+        setCanListSnapshots(sessionHasPermission(session, PERMISSIONS.CONTENT_PUBLISH));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCanPublish(false);
+        setCanEditLayout(false);
+        setCanPreviewAudiences(false);
+        setCanListSnapshots(false);
+        setSessionUnavailable(true);
+      })
+      .finally(() => {
+        if (!cancelled) setSessionLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionRetryToken]);
+
+  const retrySession = useCallback(() => {
+    setSessionRetryToken((token) => token + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -43,14 +79,6 @@ export function useLayoutDraft(
 
     void (async () => {
       try {
-        const session = await fetchAuthSessionStatus().catch(() => null);
-        if (!cancelled) {
-          setCanPublish(sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH));
-          setCanEditLayout(sessionHasPermission(session, PERMISSIONS.LAYOUT_DRAFT_WRITE));
-          setCanPreviewAudiences(sessionHasPermission(session, PERMISSIONS.TENANT_MANAGE));
-          setCanListSnapshots(sessionHasPermission(session, PERMISSIONS.CONTENT_PUBLISH));
-        }
-
         const row = await getLayoutForTemplate(templateName, segment);
         if (!row) {
           const text = labelsRef.current ?? visualEditorShellLabels;
@@ -196,6 +224,9 @@ export function useLayoutDraft(
       canEditLayout,
       canPreviewAudiences,
       canListSnapshots,
+      sessionLoading,
+      sessionUnavailable,
+      retrySession,
       updateStoredSpec,
       saveDraft,
       publishDraft,
@@ -213,6 +244,9 @@ export function useLayoutDraft(
       canEditLayout,
       canPreviewAudiences,
       canListSnapshots,
+      sessionLoading,
+      sessionUnavailable,
+      retrySession,
       updateStoredSpec,
       saveDraft,
       publishDraft,

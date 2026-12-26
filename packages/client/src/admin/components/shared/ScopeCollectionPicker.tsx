@@ -14,8 +14,10 @@ export type ScopeCollectionPickerLabels = {
   folderLoadingLabel: string;
   folderLoadErrorLabel: string;
   folderNoMatchesLabel: string;
-  folderReadOnlyHint: string;
+  folderReadOnlyHint?: string;
 };
+
+export type FolderAccessState = "allowed" | "denied" | "unavailable" | "loading";
 
 type CollectionPickerQuery = { q?: string };
 
@@ -39,8 +41,9 @@ type ScopeCollectionPickerProps = {
   /**
    * The collection catalogue is a scope-management read. A document editor without `scope:manage`
    * or `auth:manage` keeps the current folder value but must not ask for the catalogue (D-046).
+   * `unavailable`/`loading` means the session check itself did not answer: do not show role copy.
    */
-  canBrowseFolders: boolean;
+  folderAccess: FolderAccessState;
 };
 
 function ReadOnlyFolder({
@@ -50,11 +53,13 @@ function ReadOnlyFolder({
   emptyLabel,
   ariaLabel,
   className,
+  folderAccess,
 }: Pick<
   ScopeCollectionPickerProps,
-  "id" | "value" | "labels" | "emptyLabel" | "ariaLabel" | "className"
+  "id" | "value" | "labels" | "emptyLabel" | "ariaLabel" | "className" | "folderAccess"
 >) {
   const hintId = `${id}-read-only-hint`;
+  const showHint = folderAccess === "denied" && Boolean(labels.folderReadOnlyHint);
   return (
     <div className={className ?? "flex min-w-0 flex-col gap-1.5"}>
       <Input
@@ -63,12 +68,14 @@ function ReadOnlyFolder({
         readOnly
         placeholder={emptyLabel}
         aria-label={ariaLabel}
-        aria-describedby={hintId}
+        aria-describedby={showHint ? hintId : undefined}
         aria-readonly="true"
       />
-      <p id={hintId} className="text-xs text-muted-foreground">
-        {labels.folderReadOnlyHint}
-      </p>
+      {showHint ? (
+        <p id={hintId} className="text-xs text-muted-foreground">
+          {labels.folderReadOnlyHint}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -200,7 +207,7 @@ function ScopeCollectionPickerCatalog({
 }
 
 export function ScopeCollectionPicker(props: ScopeCollectionPickerProps) {
-  if (!props.canBrowseFolders) {
+  if (props.folderAccess !== "allowed") {
     return <ReadOnlyFolder {...props} />;
   }
   return <ScopeCollectionPickerCatalog {...props} />;

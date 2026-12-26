@@ -42,9 +42,7 @@ export const documentFolderLabelsSchema = z.object({
   folderLoadingLabel: z.string(),
   folderLoadErrorLabel: z.string(),
   folderNoMatchesLabel: z.string(),
-  folderReadOnlyHint: z
-    .string()
-    .default("Your role can keep this folder but cannot browse the folder list."),
+  folderReadOnlyHint: z.string().optional(),
 });
 
 export const documentShareLabelsSchema = z.object({
