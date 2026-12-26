@@ -1,0 +1,56 @@
+{
+  "run": "2026-12-25-access-authz",
+  "generation": 1,
+  "state": "complete",
+  "round": 1,
+  "base": "22c7fd91",
+  "startedAt": "2026-12-25T13:16:00-05:00",
+  "heartbeatAt": "2026-12-25T17:02:00-05:00",
+  "contract": "docs/AGENT-OPERATING-CONTRACT.md",
+  "previousRuns": [
+    "2026-12-25-access-ux (closed; UI merge 0554ab47, sign-off c846f251, closure 7222b83e)",
+    "2026-12-25-access-scope-fix (blocked-not-merged; L95 candidate 3498b2ee)"
+  ],
+  "finding": "docs/2026-12-25/ACCESS-SCOPE-AUTHORIZATION-P0-P1.md",
+  "plan": "docs/2026-12-25/ACCESS-SCOPE-AUTHORIZATION-FIX.md",
+  "gate": "focused tests on touched/neighbour files (owner instructed to skip full pnpm verify); build + surface exit 0",
+  "uiGate": "Owner-run combined live verification: docs/2026-12-25/LIVE-VERIFY-AFTER-L95-MERGE.md — owed",
+  "coordinator": {
+    "agent": "lead",
+    "leaseGeneration": 1,
+    "note": "Owner asked to fix the P0 slug/tenant boundary and P1 check-path org scoping found during the L93 Access walk. Continue the rebased L95 candidate, do not merge until both are fixed."
+  },
+  "heavySlots": { "maxScoped": 2, "leases": [] },
+  "lanes": {
+    "L95": {
+      "task": "Fix org-scoped Keto ids end-to-end: P0 slug/scoped-id boundary, P1 permission-check paths, and L95 write/read/seed scoping",
+      "status": "merged",
+      "owner": "lead",
+      "worktree": "C:\\Workspace\\noname-lane-L62",
+      "worktreeBranch": "lane/L95-scope-bindings",
+      "base": "22c7fd91",
+      "commits": [
+        "00f3171e",
+        "1df467e4",
+        "251d3323",
+        "5b9e4949",
+        "4d9dc56d",
+        "a0264d6e",
+        "2cd7df31"
+      ],
+      "mergeCommit": "2cd7df31",
+      "tag": "l95-merged"
+    }
+  },
+  "queue": [],
+  "pending": [],
+  "reviews": {
+    "standards": "round 2 PASS WITH FIXES (P3 only); final delta PASS on e65c184d",
+    "spec": "round 2 PASS; final delta PASS on e65c184d"
+  },
+  "walks": {
+    "combinedLive": "owed — owner-run docs/2026-12-25/LIVE-VERIFY-AFTER-L95-MERGE.md (Walk A Access/auth scope, Walk B L94 AI settings, Walk C strict agent actors)"
+  },
+  "snapshots": [],
+  "scratch": ".dsh/scratch/2026-12-25-access-authz/"
+}
