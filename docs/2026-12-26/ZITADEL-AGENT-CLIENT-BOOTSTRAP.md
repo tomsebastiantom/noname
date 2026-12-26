@@ -27,7 +27,7 @@ HTTP/atomic-env/guard runtime lives in
 [`scripts/init/agent-client-runtime.mts`](../../scripts/init/agent-client-runtime.mts). Both are
 tested in [`scripts/init/agent-client.test.mts`](../../scripts/init/agent-client.test.mts) and
 [`scripts/init/agent-client-runtime.test.mts`](../../scripts/init/agent-client-runtime.test.mts)
-(65 tests, no live IdP; the root vitest config collects `scripts/**/*.test.mts` in `pnpm test`).
+(74 tests, no live IdP; the root vitest config collects `scripts/**/*.test.mts` in `pnpm test`).
 
 Against `ZITADEL_ISSUER` with `ZITADEL_ADMIN_PAT` and `ZITADEL_PROJECT_ID` from `.env`, it:
 
@@ -62,7 +62,15 @@ Against `ZITADEL_ISSUER` with `ZITADEL_ADMIN_PAT` and `ZITADEL_PROJECT_ID` from 
    unless `state` is `APPLICATION_STATE_ACTIVE`. An `APPLICATION_STATE_INACTIVE` app is
    reactivated (`ReactivateApplication`) and re-read; any other non-active state fails. "No
    changes" from `UpdateApplication` is not accepted as proof by itself, and a wrong enum cannot
-   silently fall back to the zero value;
+   silently fall back to the zero value. A `GetApplication` **404** (code `QUERY-pCP8P`,
+   `Errors.App.NotExisting`) is treated as a stale/absent application id, not a fatal error: that
+   id is retried on the **same id** with bounded exponential backoff first (default 3 attempts,
+   250 ms base), then excluded and re-resolved by name (bounded to 3 outer attempts). An
+   `UpdateApplication` 404 for a listed stale app is handled the same way instead of aborting.
+   This covers a stale env client id or a deleted application left in a stale list, and a
+   just-created app whose first readback is not yet visible. If a just-created app still cannot be
+   read back or found in the list after those retries, the script **fails rather than creating a
+   second `noname-agent`**;
 5. writes `ZITADEL_AGENT_CLIENT_ID` and `ZITADEL_AGENT_CLIENT_SECRET` to the untracked `.env`
    (default `<repo>/.env`, override with `ENV_FILE`), preserving every other key, comment,
    trailing inline comment on an updated line, `export ` prefix and each line's ending. The target
@@ -106,6 +114,18 @@ replace and would otherwise reset those), then does a second `GET` and fails if 
 still not true **or if either preserved field changed**. This guards against the historical
 wrong-field-name failure ("No changes") recorded in AGENT-IDENTITY-MIGRATION §2a.
 
+### Live-run note (2026-12-26)
+
+The first coordinator run on `main` created `noname-agent` in ZITADEL at **14:20:49Z** (the app is
+active), then the script's first `GetApplication` readback answered **404
+`Errors.App.NotExisting` (`QUERY-pCP8P`)** because the query projection had not caught up yet; the
+script exited 1 before printing its buffered "Created" log. The failure was a readback race, not a
+missing application. The fix (same commit as this note): retry `GetApplication` on the same id with
+bounded exponential backoff before treating it as absent; tolerate an `UpdateApplication` 404 on a
+listed stale id; after a create readback still 404s, look for the just-created app by application
+id/client id in a lagging list and fail — never silently create a second `noname-agent`. A
+subsequent coordinator rerun is the live acceptance evidence.
+
 ## Precedent
 
 - ZITADEL [OAuth 2.0 Token Exchange (RFC 8693)](https://zitadel.com/docs/guides/integrate/token-exchange):
@@ -142,6 +162,7 @@ wrong-field-name failure ("No changes") recorded in AGENT-IDENTITY-MIGRATION §2
 | Preserve iframe settings on the policy write | Send only `{enableImpersonation:true}` | v1 `SetSecurityPolicy` is a full replace; omitting fields resets them. Preserving them keeps this change scoped to impersonation. |
 | Verify policy with a second GET and never treat `No changes` as success on that PUT | Accept 200/"No changes" | The historical failure was exactly a wrong field name answered with "No changes"; a non-sticky update must fail loudly. |
 | Read the application back and require an exact configuration match + ACTIVE state | Trust `UpdateApplication`/"No changes"/`GenerateClientSecret` | `UpdateApplication` can answer "No changes" without applying an ignored field; an unknown enum is dropped by protojson. The readback catches a wrong enum, wrong grants/response type, stray logout origins or a missing role assertion; an INACTIVE app is reactivated and required to become ACTIVE. |
+| Treat `GetApplication`/`UpdateApplication` 404 as absent, retry the same id with backoff, then re-resolve by name | Abort on 404; immediately re-list/create | A stale env client id / deleted application can surface as a 404 for an id the list still named; aborting blocks the whole bootstrap. Retrying the same id with bounded exponential backoff absorbs projection lag before the id is excluded; re-listing then reuses the live app or creates it. A create that still cannot be read back or listed after retries fails instead of creating a duplicate. |
 | Explicit `responseTypes`/`grantTypes`/`postLogoutRedirectUris`/`additionalOrigins` on every create and update | Only set the fields the agent needs | The proto update treats omitted repeated fields as "not changed". The v4.23.2 converter also has defaults for empty lists, so explicit desired values plus readback are the only reliable proof. |
 | Atomic `.env` rewrite preserving mode, and a git-ignore guard | Direct `writeFileSync` or trust `.gitignore` | An interrupted/full-disk direct write can truncate unrelated dev secrets and lose a newly generated secret that the IdP cannot return again. Same-directory temp + fsync + rename leaves the old file intact; refusing tracked/not-ignored targets prevents committing a secret. |
 | Parse dotenv quoted values with trailing inline comments; preserve `export ` prefix and line endings | Naive regex `^KEY=.*$` | `.env` written by an operator may use `"value" # comment`, `export KEY=value`, CRLF or mixed endings; a rewrite must not corrupt the other values or misread the agent's current client id/secret. |
@@ -209,7 +230,7 @@ bound to the same client id; future mints use the new secret.
 ## Gates (lane, no live IdP)
 
 - `pnpm exec vitest run scripts/init/agent-client.test.mts scripts/init/agent-client-runtime.test.mts`
-  — 65 passed (47 helper + 18 runtime/HTTP/atomic-env).
+  — 74 passed (54 helper + 20 runtime/HTTP/atomic-env).
 - `pnpm exec biome check scripts/init/agent-client-helpers.mts scripts/init/agent-client-runtime.mts scripts/init/agent-client.mts scripts/init/agent-client.test.mts scripts/init/agent-client-runtime.test.mts`
   — clean.
 - `pnpm --filter @noname/server exec tsc --noEmit -p ../../scripts/init/tsconfig.json` — clean.
@@ -291,3 +312,7 @@ bound to the same client id; future mints use the new secret.
   carries the authorization-code response type and grant as well as token exchange (with an unused
   localhost callback). It remains a confidential client (basic secret) and the product only uses
   the exchange; do not present it as token-exchange-only or reuse it for a browser login flow.
+- A `GetApplication` 404 after a create is retried on the same id with bounded backoff, then the
+  list is polled for the created app (matching application id/client id); if both still lag past
+  the attempts the script fails instead of creating a second `noname-agent`. The same retry
+  applies to a 404 on `UpdateApplication` and to readback/state lookup for a stale listed id.

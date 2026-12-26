@@ -54,6 +54,8 @@ export interface ZitadelRuntimeOptions {
 interface ApiRequestOptions {
   /** ZITADEL answers "No changes" for an idempotent UpdateApplication; that is success. */
   allowNoChanges?: boolean;
+  /** A 404 means the application is absent (a stale id), not a fatal IdP error. */
+  allowNotFound?: boolean;
 }
 
 function normalizedIssuer(issuer: string): string {
@@ -91,6 +93,9 @@ async function request<T>(
     } catch {
       parsed = { message: text };
     }
+  }
+  if (response.status === 404 && requestOptions.allowNotFound === true) {
+    return null as T;
   }
   if (!response.ok && !(requestOptions.allowNoChanges === true && isNoChangesError(parsed))) {
     const error = parsed as { code?: string; message?: string };
@@ -159,22 +164,24 @@ export function createZitadelAgentClientApi(options: ZitadelRuntimeOptions): Age
       return { ...created, appId, clientId };
     },
 
-    async updateApplication(body: AgentApplicationUpdateBody): Promise<void> {
-      await request(
+    async updateApplication(body: AgentApplicationUpdateBody): Promise<boolean> {
+      const response = await request<unknown | null>(
         options,
         "POST",
         "/zitadel.application.v2.ApplicationService/UpdateApplication",
         body,
-        { allowNoChanges: true },
+        { allowNoChanges: true, allowNotFound: true },
       );
+      return response !== null;
     },
 
     getApplication: (applicationId: string) =>
-      request<unknown>(
+      request<unknown | null>(
         options,
         "POST",
         "/zitadel.application.v2.ApplicationService/GetApplication",
         { applicationId },
+        { allowNotFound: true },
       ),
 
     async reactivateApplication(input: { appId: string; projectId: string }): Promise<void> {
@@ -309,6 +316,10 @@ export interface RunAgentClientBootstrapOptions extends ZitadelRuntimeOptions {
   log?: (line: string) => void;
   /** Injected for tests; production checks the real git work tree. */
   runGit?: GitRunner;
+  /** Passed to ensureAgentClient; tests shorten the readback backoff. */
+  readbackAttempts?: number;
+  readbackDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface RunAgentClientBootstrapResult {
@@ -339,6 +350,9 @@ export async function runAgentClientBootstrap(
       envContent,
       rotate: options.rotate,
       onClientSecret: (secret) => secrets.push(secret),
+      readbackAttempts: options.readbackAttempts,
+      readbackDelayMs: options.readbackDelayMs,
+      sleep: options.sleep,
     });
     secrets.push(client.clientSecret);
     for (const line of client.logs) log(line);

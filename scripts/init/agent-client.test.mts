@@ -49,7 +49,9 @@ interface FakeAgentClientOptions {
     complianceProblems: string[];
   }>;
   generatedSecret?: string;
-  getApplicationResponse?: (applicationId: string) => unknown;
+  getApplicationResponse?: (applicationId: string) => unknown | null;
+  listApplicationsResponse?: (call: number) => AgentApplicationSummary[];
+  updateMissing?: (applicationId: string) => boolean;
   applicationState?: string;
   reactivateLeavesState?: string;
 }
@@ -69,7 +71,9 @@ function fakeAgentClient(options: FakeAgentClientOptions = {}) {
   const api: AgentClientApi = {
     async listApplications() {
       calls.list += 1;
-      return applications;
+      return options.listApplicationsResponse
+        ? options.listApplicationsResponse(calls.list)
+        : applications;
     },
     async createApplication(body) {
       calls.create.push(body);
@@ -91,7 +95,9 @@ function fakeAgentClient(options: FakeAgentClientOptions = {}) {
     },
     async updateApplication(body) {
       calls.update.push(body);
+      if (options.updateMissing?.(body.applicationId)) return false;
       currentOidcConfiguration = body.oidcConfiguration;
+      return true;
     },
     async getApplication(applicationId) {
       calls.get.push(applicationId);
@@ -703,6 +709,257 @@ describe("ensureAgentClient — reuse paths", () => {
       ensureAgentClient({ api, projectId: PROJECT_ID, envContent: ENV_WITH_CLIENT }),
     ).rejects.toThrow(/is not active \(state APPLICATION_STATE_REMOVED\)/);
     expect(calls.reactivate).toEqual([]);
+  });
+
+  it("treats GetApplication 404 on a stale app as missing and creates by name", async () => {
+    const desired = createAgentApplicationBody(PROJECT_ID).oidcConfiguration;
+    const stale: AgentApplicationSummary[] = [
+      { id: "app-stale", name: AGENT_APP_NAME, oidcConfig: { clientId: "client-stale" } },
+    ];
+    const { api, calls } = fakeAgentClient({
+      applications: stale,
+      getApplicationResponse: (applicationId) =>
+        applicationId === "app-stale"
+          ? null
+          : {
+              application: {
+                applicationId,
+                state: "APPLICATION_STATE_ACTIVE",
+                oidcConfiguration: { clientId: "client-created", ...desired },
+              },
+            },
+    });
+    const result = await ensureAgentClient({
+      api,
+      projectId: PROJECT_ID,
+      readbackAttempts: 1,
+      sleep: async () => {},
+      envContent: `${AGENT_CLIENT_ID_ENV}=client-stale\n${AGENT_CLIENT_SECRET_ENV}=env-secret\n`,
+    });
+    expect(calls.update.map((body) => body.applicationId)).toEqual(["app-stale"]);
+    expect(calls.create).toHaveLength(1);
+    expect(result).toMatchObject({
+      clientId: "client-created",
+      appAction: "created",
+      secretAction: "created",
+    });
+    expect(result.logs.join("\n")).toContain(
+      "GetApplication answered 404 for application app-stale",
+    );
+  });
+
+  it("falls through a stale app 404 to another existing app found by name", async () => {
+    const desired = createAgentApplicationBody(PROJECT_ID).oidcConfiguration;
+    const stale: AgentApplicationSummary = {
+      id: "app-stale",
+      name: AGENT_APP_NAME,
+      oidcConfig: { clientId: "client-stale" },
+    };
+    const live: AgentApplicationSummary = {
+      id: "app-live",
+      name: AGENT_APP_NAME,
+      oidcConfig: { clientId: "client-live" },
+    };
+    const { api, calls } = fakeAgentClient({
+      listApplicationsResponse: (call) => (call === 1 ? [stale] : [stale, live]),
+      getApplicationResponse: (applicationId) =>
+        applicationId === "app-stale"
+          ? null
+          : {
+              application: {
+                applicationId,
+                state: "APPLICATION_STATE_ACTIVE",
+                oidcConfiguration: { clientId: "client-live", ...desired },
+              },
+            },
+      generatedSecret: "generated-secret",
+    });
+    const result = await ensureAgentClient({
+      api,
+      projectId: PROJECT_ID,
+      readbackAttempts: 1,
+      sleep: async () => {},
+      envContent: `${AGENT_CLIENT_ID_ENV}=client-stale\n${AGENT_CLIENT_SECRET_ENV}=env-secret\n`,
+    });
+    expect(calls.update.map((body) => body.applicationId)).toEqual(["app-stale", "app-live"]);
+    expect(calls.create).toEqual([]);
+    expect(calls.generate).toEqual([{ appId: "app-live", projectId: PROJECT_ID }]);
+    expect(result).toMatchObject({
+      clientId: "client-live",
+      appAction: "reused",
+      secretAction: "regenerated",
+    });
+  });
+
+  it("retries the same created app id before re-listing when the first readback 404s", async () => {
+    const desired = createAgentApplicationBody(PROJECT_ID).oidcConfiguration;
+    let getCalls = 0;
+    const sleeps: number[] = [];
+    const { api, calls } = fakeAgentClient({
+      getApplicationResponse: (applicationId) => {
+        getCalls += 1;
+        return getCalls === 1
+          ? null
+          : {
+              application: {
+                applicationId,
+                state: "APPLICATION_STATE_ACTIVE",
+                oidcConfiguration: { clientId: "client-created", ...desired },
+              },
+            };
+      },
+    });
+    const result = await ensureAgentClient({
+      api,
+      projectId: PROJECT_ID,
+      readbackAttempts: 3,
+      readbackDelayMs: 7,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      envContent: "",
+    });
+    expect(calls.list).toBe(1);
+    expect(calls.create).toHaveLength(1);
+    expect(calls.update).toEqual([]);
+    expect(calls.get).toEqual(["app-created", "app-created"]);
+    expect(sleeps).toEqual([7]);
+    expect(result).toMatchObject({
+      clientId: "client-created",
+      appAction: "created",
+      secretAction: "created",
+    });
+  });
+
+  it("recovers the just-created app from a lagging list without creating a second app", async () => {
+    const desired = createAgentApplicationBody(PROJECT_ID).oidcConfiguration;
+    const created: AgentApplicationSummary = {
+      id: "app-created",
+      name: AGENT_APP_NAME,
+      oidcConfig: { clientId: "client-created" },
+    };
+    let listCalls = 0;
+    let getCalls = 0;
+    const sleeps: number[] = [];
+    const { api, calls } = fakeAgentClient({
+      listApplicationsResponse: () => {
+        listCalls += 1;
+        return listCalls >= 3 ? [created] : [];
+      },
+      getApplicationResponse: (applicationId) => {
+        getCalls += 1;
+        return getCalls <= 2
+          ? null
+          : {
+              application: {
+                applicationId,
+                state: "APPLICATION_STATE_ACTIVE",
+                oidcConfiguration: { clientId: "client-created", ...desired },
+              },
+            };
+      },
+    });
+    const result = await ensureAgentClient({
+      api,
+      projectId: PROJECT_ID,
+      readbackAttempts: 2,
+      readbackDelayMs: 5,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      envContent: "",
+    });
+    expect(calls.create).toHaveLength(1);
+    expect(calls.update).toEqual([]);
+    expect(calls.get).toEqual(["app-created", "app-created", "app-created"]);
+    expect(sleeps).toEqual([5, 5]);
+    expect(result).toMatchObject({
+      clientId: "client-created",
+      appAction: "created",
+      secretAction: "created",
+    });
+    expect(result.logs.join("\n")).toContain("Recovered the created OIDC app");
+  });
+
+  it("fails after bounded retries and list lag instead of creating a second app", async () => {
+    const sleeps: number[] = [];
+    const { api, calls } = fakeAgentClient({
+      listApplicationsResponse: () => [],
+      getApplicationResponse: () => null,
+    });
+    await expect(
+      ensureAgentClient({
+        api,
+        projectId: PROJECT_ID,
+        readbackAttempts: 2,
+        readbackDelayMs: 3,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+        envContent: "",
+      }),
+    ).rejects.toThrow(/refusing to create a duplicate/);
+    expect(calls.create).toHaveLength(1);
+    expect(calls.list).toBe(3);
+    expect(sleeps).toEqual([3, 3]);
+  });
+
+  it("refuses to adopt a different client id when a create stays unreadable", async () => {
+    const live: AgentApplicationSummary = {
+      id: "app-live",
+      name: AGENT_APP_NAME,
+      oidcConfig: { clientId: "client-live" },
+    };
+    const { api, calls } = fakeAgentClient({
+      listApplicationsResponse: (call) => (call === 1 ? [] : [live]),
+      getApplicationResponse: () => null,
+    });
+    await expect(
+      ensureAgentClient({
+        api,
+        projectId: PROJECT_ID,
+        readbackAttempts: 2,
+        readbackDelayMs: 1,
+        sleep: async () => {},
+        envContent: "",
+      }),
+    ).rejects.toThrow(/refusing to create a duplicate/);
+    expect(calls.create).toHaveLength(1);
+  });
+
+  it("falls through an UpdateApplication 404 on a listed stale app and creates by name", async () => {
+    const desired = createAgentApplicationBody(PROJECT_ID).oidcConfiguration;
+    const stale: AgentApplicationSummary[] = [
+      { id: "app-stale", name: AGENT_APP_NAME, oidcConfig: { clientId: "client-stale" } },
+    ];
+    const { api, calls } = fakeAgentClient({
+      applications: stale,
+      updateMissing: (applicationId) => applicationId === "app-stale",
+      getApplicationResponse: (applicationId) => ({
+        application: {
+          applicationId,
+          state: "APPLICATION_STATE_ACTIVE",
+          oidcConfiguration: { clientId: "client-created", ...desired },
+        },
+      }),
+    });
+    const result = await ensureAgentClient({
+      api,
+      projectId: PROJECT_ID,
+      readbackAttempts: 1,
+      sleep: async () => {},
+      envContent: `${AGENT_CLIENT_ID_ENV}=client-stale\n${AGENT_CLIENT_SECRET_ENV}=env-secret\n`,
+    });
+    expect(calls.update.map((body) => body.applicationId)).toEqual(["app-stale"]);
+    expect(calls.create).toHaveLength(1);
+    expect(result).toMatchObject({
+      clientId: "client-created",
+      appAction: "created",
+      secretAction: "created",
+    });
+    expect(result.logs.join("\n")).toContain(
+      "UpdateApplication answered 404 for application app-stale",
+    );
   });
 });
 
