@@ -132,10 +132,12 @@ export function createContentTeamScope(db: Database): ContentTeamScopePort {
         conditions.push(inArray(contentCollections.slug, [...query.slugs]));
       }
       if (query.q) {
-        // `strpos` keeps the search term a literal substring (no LIKE wildcard interpretation), and
-        // the service has already trimmed/lowercased it. `lower()` mirrors the JS case-insensitive match.
+        // The explicit `und-x-icu` collation makes the case mapping Unicode-aware regardless of the
+        // database's default (or `C`) collation: lower('Éclair') is 'éclair' even when the server
+        // folds ASCII only. `strpos` keeps the search term a literal substring (no LIKE wildcard
+        // interpretation), and the service has already trimmed/lowercased it.
         conditions.push(
-          sql`(strpos(lower(${contentCollections.slug}), ${query.q}) > 0 OR strpos(lower(${contentCollections.label}), ${query.q}) > 0)`,
+          sql`(strpos(lower(${contentCollections.slug} COLLATE "und-x-icu"), ${query.q}) > 0 OR strpos(lower(${contentCollections.label} COLLATE "und-x-icu"), ${query.q}) > 0)`,
         );
       }
       if (query.afterSlug !== null) {

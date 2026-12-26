@@ -654,6 +654,27 @@ describe("user access summary — subject→object reverse read with keyset cata
     expect(fixture.legacyListCollections).not.toHaveBeenCalled();
   });
 
+  it("pages astral and high-BMP teams in UTF-8 byte order across the summary boundary", async () => {
+    const slugs = ["😀", "\uE000", "éclair", "zeta"];
+    const fixture = accessFixture({
+      tuples: slugs.map((slug) => teamMember("org-1", slug, "editors", "user-1")),
+      teams: slugs.map((slug, index) => ({ slug, label: `Team ${index}` })),
+    });
+    const scope = createAuthorizationService(fixture.deps, { cursorCodec: TEST_CURSOR_CODEC });
+    const expected = slugs
+      .slice()
+      .sort((left, right) => Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8")));
+    const seen: string[] = [];
+    let position: readonly string[] | null = null;
+    for (let guard = 0; guard < 10; guard += 1) {
+      const page = await scope.listUserAccessPage("org-1", "user-1", { limit: 1, position });
+      seen.push(...page.items.map((entry) => entry.slug));
+      if (!page.nextCursor) break;
+      position = TEST_CURSOR_CODEC.decode<readonly string[]>(page.nextCursor, USER_ACCESS_BINDING);
+    }
+    expect(seen).toEqual(expected);
+  });
+
   it("continues a deep collection cursor across candidate batch boundaries", async () => {
     const collectionCount = 10_000;
     const teams = Array.from({ length: collectionCount }, (_, index) => ({

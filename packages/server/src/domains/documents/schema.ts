@@ -459,6 +459,15 @@ export const contentCollections = pgTable(
   },
   (t) => ({
     uniqueSlug: uniqueIndex("content_collections_org_slug").on(t.orgId, t.slug),
+    /**
+     * Access-summary/catalog keyset: `(org_id, slug COLLATE "C", id)`. The C collation matches the
+     * auth scope's byte-order comparator and the `listCollectionsPage` ORDER BY / keyset predicate.
+     */
+    scopeSlugId: index("content_collections_org_slug_c_id_idx").on(
+      t.orgId,
+      sql`${t.slug} COLLATE "C"`,
+      t.id,
+    ),
   }),
 );
 
@@ -473,6 +482,10 @@ export const contentTeams = pgTable(
   },
   (t) => ({
     uniqueSlug: uniqueIndex("content_teams_org_slug").on(t.orgId, t.slug),
+    /**
+     * Catalog keyset: `(org_id, slug COLLATE "C")`, matching `listTeamsPage`'s ORDER BY and bound.
+     */
+    scopeSlug: index("content_teams_org_slug_c_idx").on(t.orgId, sql`${t.slug} COLLATE "C"`),
   }),
 );
 

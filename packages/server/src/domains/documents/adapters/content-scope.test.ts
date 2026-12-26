@@ -123,6 +123,7 @@ describe("content-scope keyset catalog", () => {
     expect(where.sql).toContain('"content_collections"."org_id" = $1');
     expect(where.sql).toContain('"content_collections"."slug" in');
     expect(where.sql).toContain("strpos(lower(");
+    expect(where.sql).toContain('COLLATE "und-x-icu"');
     expect(where.sql).toContain('COLLATE "C"');
     expect(where.sql).toContain("::uuid");
     expect(where.params).toContain("org-1");

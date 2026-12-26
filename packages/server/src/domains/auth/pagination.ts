@@ -30,18 +30,25 @@ export const AUTH_DOCUMENT_PUBLISHERS_CURSOR_KIND = "auth.scope.document-publish
 export const AUTH_USER_ACCESS_CURSOR_KIND = "auth.scope.user-access";
 
 export const AUTH_TEAM_USERS_SORT = "userId:asc";
-export const AUTH_SCOPE_COLLECTIONS_SORT = "slug:asc,id:asc";
-export const AUTH_SCOPE_TEAMS_SORT = "slug:asc";
-export const AUTH_SCOPE_TEAM_BINDINGS_SORT = "collection:asc,team:asc";
-export const AUTH_SCOPE_AGENT_BINDINGS_SORT = "collection:asc,agent:asc";
+/**
+ * Scope catalog/binding cursors sort strings by PostgreSQL `COLLATE "C"` (UTF-8 byte order), not
+ * by the old UTF-16 code-unit order. The `:C` marker is part of the descriptor, so its fingerprint
+ * changed and pre-change cursors are refused as `wrong_query` instead of replayed at an order
+ * boundary that no longer exists (astral/high-BMP slugs differ between the two orders).
+ */
+export const AUTH_SCOPE_COLLECTIONS_SORT = "slug:C:asc,id:asc";
+export const AUTH_SCOPE_TEAMS_SORT = "slug:C:asc";
+export const AUTH_SCOPE_TEAM_BINDINGS_SORT = "collection:C:asc,team:C:asc";
+export const AUTH_SCOPE_AGENT_BINDINGS_SORT = "collection:C:asc,agent:C:asc";
 export const AUTH_TEAM_MEMBERS_SORT = "userId:asc";
 export const AUTH_DOCUMENT_MEMBERS_SORT = "id:asc";
 /**
- * Ranked kind order: teams first, then collections, then direct documents, each by slug; direct
- * documents break a slug tie by id. Changing this descriptor invalidates old access-summary cursors
- * (they are refused as `wrong_query`, never replayed at the wrong position).
+ * Ranked kind order: teams first, then collections, then direct documents, each by slug in SQL
+ * `COLLATE "C"` order; direct documents break a slug tie by id. The `:C` marker records the order
+ * change, so old access-summary cursors are refused as `wrong_query` rather than replayed at the
+ * wrong boundary.
  */
-export const AUTH_USER_ACCESS_SORT = "kind-rank:asc,slug:asc,id:asc";
+export const AUTH_USER_ACCESS_SORT = "kind-rank:asc,slug:C:asc,id:asc";
 export const AUTH_USER_ACCESS_TEAM_RANK = "0";
 export const AUTH_USER_ACCESS_COLLECTION_RANK = "1";
 export const AUTH_USER_ACCESS_DOCUMENT_RANK = "2";

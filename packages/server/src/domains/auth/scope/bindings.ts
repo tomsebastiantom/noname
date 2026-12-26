@@ -4,11 +4,11 @@ import {
   AUTH_SCOPE_AGENT_BINDINGS_CURSOR_KIND,
   AUTH_SCOPE_TEAM_BINDINGS_CURSOR_KIND,
   authScopeBindingsFingerprint,
-  compareCursorPositions,
 } from "../pagination";
 import type { AuthPageWindow, CollectionAgentBinding, CollectionTeamBinding } from "../ports";
 import type { ScopeDeps } from "./deps";
 import {
+  compareSqlText,
   compareTeamKey,
   ensureCollectionExists,
   ensureTeamExists,
@@ -200,10 +200,8 @@ async function readCollectionAgentBindingRows(
       }
       if (agents.size === 0 || pageFilled()) return;
       const sorted = [...agents]
-        .sort((left, right) => compareCursorPositions([left], [right]))
-        .filter(
-          (agent) => afterMember === null || compareCursorPositions([agent], [afterMember]) > 0,
-        );
+        .sort((left, right) => compareSqlText(left, right))
+        .filter((agent) => afterMember === null || compareSqlText(agent, afterMember) > 0);
       const remaining = target - rows.length;
       for (const agent of sorted.slice(0, remaining)) {
         rows.push({ collection: collectionSlug, agent });

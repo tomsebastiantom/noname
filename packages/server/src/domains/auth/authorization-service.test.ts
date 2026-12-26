@@ -10,8 +10,8 @@ import {
   authScopeCatalogFingerprint,
   authTeamMembersFingerprint,
   authUserAccessFingerprint,
-  compareCursorPositions,
 } from "./pagination";
+import { compareCollectionKey, compareTeamKey } from "./scope/helpers";
 
 const TEST_CURSOR_CODEC = createCursorCodec({
   keys: [{ version: "test", secret: "55".repeat(32) }],
@@ -74,9 +74,10 @@ function teamPage(
     .filter((row) => !candidates || candidates.has(row.slug))
     .filter(
       (row) =>
-        query.afterSlug === null || compareCursorPositions([row.slug], [query.afterSlug]) > 0,
+        query.afterSlug === null ||
+        compareTeamKey({ slug: row.slug }, { slug: query.afterSlug }) > 0,
     )
-    .sort((left, right) => compareCursorPositions([left.slug], [right.slug]))
+    .sort((left, right) => compareTeamKey(left, right))
     .slice(0, query.limit + 1)
     .map((row) => ({ ...row }));
 }
@@ -104,11 +105,16 @@ function collectionPage(
     .filter((row) => {
       if (query.afterSlug === null) return true;
       if (query.afterId == null) {
-        return compareCursorPositions([row.slug], [query.afterSlug]) > 0;
+        return compareTeamKey({ slug: row.slug }, { slug: query.afterSlug }) > 0;
       }
-      return compareCursorPositions([row.slug, row.id], [query.afterSlug, query.afterId]) > 0;
+      return (
+        compareCollectionKey(
+          { slug: row.slug, id: row.id },
+          { slug: query.afterSlug, id: query.afterId },
+        ) > 0
+      );
     })
-    .sort((left, right) => compareCursorPositions([left.slug, left.id], [right.slug, right.id]))
+    .sort((left, right) => compareCollectionKey(left, right))
     .slice(0, query.limit + 1)
     .map((row) => ({ ...row }));
 }
@@ -492,6 +498,40 @@ describe("createAuthorizationService", () => {
       });
       expect(continued.items.map((row) => row.slug)).toEqual(["beta", "delta", "gamma", "zeta"]);
       expect(continued.nextCursor).toBeNull();
+    });
+
+    it("pages astral and high-BMP collection slugs in UTF-8 byte order across the boundary", async () => {
+      const slugs = ["😀", "\uE000", "éclair", "zeta"];
+      collections.length = 0;
+      collections.push(
+        ...slugs.map((slug, index) => ({
+          id: `id-${index}`,
+          slug,
+          label: `Label ${index}`,
+          parentId: null,
+        })),
+      );
+      const scope = createAuthorizationService(baseScopeDeps({}), {
+        cursorCodec: TEST_CURSOR_CODEC,
+      });
+      const binding = {
+        kind: AUTH_SCOPE_COLLECTIONS_CURSOR_KIND,
+        fingerprint: authScopeCatalogFingerprint("collections"),
+      };
+      const expected = slugs
+        .slice()
+        .sort((left, right) =>
+          Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8")),
+        );
+      const seen: string[] = [];
+      let position: readonly string[] | null = null;
+      for (let guard = 0; guard < 10; guard += 1) {
+        const page = await scope.listCollectionsPage("org-1", { limit: 1, position });
+        seen.push(...page.items.map((row) => row.slug));
+        if (!page.nextCursor) break;
+        position = TEST_CURSOR_CODEC.decode<readonly string[]>(page.nextCursor, binding);
+      }
+      expect(seen).toEqual(expected);
     });
 
     it("pages team members by userId across an unsorted, duplicated-slot source", async () => {

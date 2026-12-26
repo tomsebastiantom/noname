@@ -1,0 +1,5 @@
+-- The content-scope C-order keyset indexes are intentionally NOT built inside this Drizzle transaction.
+-- `content_collections` and `content_teams` are read on every scope page and a non-concurrent CREATE INDEX would
+-- hold a write lock for the full build. The concurrent DDL lives in
+-- drizzle/concurrent/0032_content_scope_keyset_indexes.sql and is applied outside a transaction by src/migrate.ts.
+-- This journal entry keeps the schema snapshot / next db:generate in sync; the concurrent runner is idempotent.

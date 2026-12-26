@@ -225,6 +225,13 @@
       "when": 1798294470586,
       "tag": "0031_documents_live_key_id_index",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798297892679,
+      "tag": "0032_content_scope_keyset_indexes",
+      "breakpoints": true
     }
   ]
 }

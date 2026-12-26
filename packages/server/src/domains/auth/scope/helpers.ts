@@ -49,7 +49,7 @@ export async function readCandidateBatches<T>(
  * comparison — the shared in-memory cursor comparator is UTF-16 code-unit order and differs from C
  * for astral characters. All values compared here are strings.
  */
-function compareSqlText(left: string, right: string): number {
+export function compareSqlText(left: string, right: string): number {
   return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
 }
 
