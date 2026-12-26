@@ -318,8 +318,18 @@ export async function connectRequest<T>(
     err.message?.toLowerCase().includes("already");
 
   if (!res.ok && !alreadyExists) {
+    const numericCode =
+      typeof err.code === "number"
+        ? err.code
+        : typeof err.code === "string" && /^\d+$/.test(err.code)
+          ? Number(err.code)
+          : undefined;
     throw new ServiceUnavailableError(
       `ZITADEL connect ${path} → ${res.status}: ${err.message ?? text}`,
+      {
+        status: res.status,
+        ...(numericCode === undefined ? {} : { code: numericCode }),
+      },
     );
   }
 
