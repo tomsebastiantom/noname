@@ -172,34 +172,62 @@ export async function requireAuthenticatedActor(
     },
   );
 
-  // Service accounts do not carry project roles in the token (ZITADEL behavior), so a role-less
-  // subject's grants are resolved server-side by the one origin-authoritative resolver (D-004).
-  // "Role-less" means the token carries **no project-role claim at all** — not merely that none of
-  // its roles survived the acting-org filter. A human with an org-A grant acting in org B has a
-  // role claim; it resolves to no permission here, and asking ZITADEL would be a live read for a
-  // cross-org token. A lookup failure leaves the grant family empty — the route answers 403 rather
-  // than assuming a role.
   const tokenCarriesRoleClaim = tokenCarriesProjectRoleClaim(auth.payload, {
     projectId,
     allowProjectIdFallback,
   });
-  if (
-    permissions.length === 0 &&
-    verticalPermissions.length === 0 &&
-    !tokenCarriesRoleClaim &&
-    projectId &&
-    actingOrgId
-  ) {
-    try {
-      const roleKeys = await resolveOriginRoleGrants(
-        { listProjectAuthorizations },
-        { orgId: actingOrgId, projectId, subjectId: auth.userId },
-      );
-      const expanded = permissionsForOriginGrantRoles(roleKeys);
-      permissions = expanded.permissions;
-      verticalPermissions = expanded.verticalPermissions;
-    } catch (cause) {
-      noteSwallowed("auth.permission-lookup", cause);
+  const platformOrgId = process.env.PLATFORM_ORG_ID?.trim();
+  const actingInPlatformOrg = Boolean(platformOrgId && actingOrgId === platformOrgId);
+
+  // A human acting in the platform org may hold a platform-project service grant such as
+  // `platform_operator`, which is deliberately not a `PLATFORM_ROLES` staff key. Token expansion
+  // drops it, so the platform org always resolves its project grants at the origin — the same
+  // authority, project (`projectIdForActingOrg` → `ZITADEL_PLATFORM_PROJECT_ID`) and expansion as
+  // `requirePlatformOperator` — and unions them with the token's permissions. This is limited to
+  // the platform org: a tenant request never reads or expands a platform grant (D-005). A lookup
+  // failure leaves the grant family empty (fail closed).
+  if (actingInPlatformOrg) {
+    if (projectId) {
+      try {
+        const platformRoleKeys = await resolveOriginRoleGrants(
+          { listProjectAuthorizations },
+          { orgId: actingOrgId, projectId, subjectId: auth.userId },
+        );
+        const platformGrants = permissionsForOriginGrantRoles(platformRoleKeys);
+        permissions = [...new Set([...permissions, ...platformGrants.permissions])];
+        verticalPermissions = [
+          ...new Set([...verticalPermissions, ...platformGrants.verticalPermissions]),
+        ];
+      } catch (cause) {
+        noteSwallowed("auth.permission-lookup", cause);
+      }
+    }
+  } else {
+    // Service accounts do not carry project roles in the token (ZITADEL behavior), so a role-less
+    // subject's grants are resolved server-side by the one origin-authoritative resolver (D-004).
+    // "Role-less" means the token carries **no project-role claim at all** — not merely that none of
+    // its roles survived the acting-org filter. A human with an org-A grant acting in org B has a
+    // role claim; it resolves to no permission here, and asking ZITADEL would be a live read for a
+    // cross-org token. A lookup failure leaves the grant family empty — the route answers 403 rather
+    // than assuming a role.
+    if (
+      permissions.length === 0 &&
+      verticalPermissions.length === 0 &&
+      !tokenCarriesRoleClaim &&
+      projectId &&
+      actingOrgId
+    ) {
+      try {
+        const roleKeys = await resolveOriginRoleGrants(
+          { listProjectAuthorizations },
+          { orgId: actingOrgId, projectId, subjectId: auth.userId },
+        );
+        const expanded = permissionsForOriginGrantRoles(roleKeys);
+        permissions = expanded.permissions;
+        verticalPermissions = expanded.verticalPermissions;
+      } catch (cause) {
+        noteSwallowed("auth.permission-lookup", cause);
+      }
     }
   }
 
