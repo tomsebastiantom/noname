@@ -34,9 +34,9 @@ export interface WorkflowEditorAffordances {
   canSaveDraft: boolean;
   /** Publish (`runtime:define`), deliberately independent of the draft key. */
   canPublish: boolean;
-  /** AI proposal button/panel (`runtime:define`). */
+  /** AI proposal button/panel: generation needs `runtime:define`, but applying mutates the draft (`workflows:draft`). */
   canShowAi: boolean;
-  /** Run history panel (`runtime:read` and the publish capability, matching the existing admin surface). */
+  /** Run history panel (`runtime:read`; the same capability the run-list route and the list page need). */
   canShowRunHistory: boolean;
   /** Start-run controls (`runtime:define`). */
   canShowStartRun: boolean;
@@ -54,10 +54,31 @@ export function workflowEditorAffordances(
     canSaveDraft: writable && gate.canDraft,
     // Publish is a human `runtime:define` act, not a draft edit: it stays available when the session cannot edit.
     canPublish: writable && gate.canPublish,
-    canShowAi: writable && gate.canPublish,
-    canShowRunHistory: writable && gate.canReadRuns && gate.canPublish,
+    // Applying an AI proposal changes the local drafting state, so showing the panel requires both capabilities.
+    canShowAi: writable && gate.canPublish && gate.canDraft,
+    canShowRunHistory: writable && gate.canReadRuns,
     canShowStartRun: writable && gate.canPublish,
     canCopyAsWorkflow: gate.canDraft,
+  };
+}
+
+export interface WorkflowHistoryAffordances {
+  /** Restore a version into the working draft (`workflows:draft`; saveDraft is the write). */
+  canRestore: boolean;
+  /** Copy a version into a new workflow (`workflows:draft`). */
+  canCopy: boolean;
+  /** Retire a published version (`runtime:define`). */
+  canRetire: boolean;
+}
+
+/** The Version-history tab actions, derived from the editor's affordances (not a second permission model). */
+export function workflowHistoryAffordances(
+  affordances: WorkflowEditorAffordances,
+): WorkflowHistoryAffordances {
+  return {
+    canRestore: affordances.canEditDraft,
+    canCopy: affordances.canCopyAsWorkflow,
+    canRetire: affordances.canPublish,
   };
 }
 

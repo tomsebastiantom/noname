@@ -44,7 +44,7 @@ agent-drafting rule without widening `runtime:define`:
 
 | Finding | What changed |
 |---|---|
-| **D7 was unreachable** — no non-human identity could hold the workflow-authoring capability | **Delivered**: a distinct tenant-grantable `workflows:draft` (agent-allowable; never `runtime:define`) joined the agent allowlist and admin (through `TENANT_PERMISSIONS`); editor/publisher bundles and the workflow admin route were **not** widened. `author` now declares `workflows:draft` and actors `human`/`agent`; publish, retire and start keep `runtime:define` + a human (start also token/engine). The HTTP session modes are `reader` (runtime runs), `definition-reader` (runtime read or draft), `drafter` (draft-only; human or agent) and `writer` (runtime define + human). The capability tables use `workflows:draft` or `runtime:read` (not `runtime:define`) to open the workflow list/editor. |
+| **D7 was unreachable** — no non-human identity could hold the workflow-authoring capability | **Delivered**: a distinct tenant-grantable `workflows:draft` (agent-allowable; never `runtime:define`) joined the agent allowlist and admin (through `TENANT_PERMISSIONS`); editor/publisher role bundles were **not** widened, and the workflow admin route rule was aligned with the server's `definition-reader` (`runtime:read` or `workflows:draft`, not `runtime:define`). `author` now declares `workflows:draft` and actors `human`/`agent`; publish, retire and start keep `runtime:define` + a human (start also token/engine). The HTTP session modes are `reader` (runtime runs), `definition-reader` (runtime read or draft), `drafter` (draft-only; human or agent) and `writer` (runtime define + human). The capability tables use `workflows:draft` or `runtime:read` (not `runtime:define`) to open the workflow list/editor. |
 | **A draft still needs an accountable author and a review gate** | Draft create/save is recorded in the evidence chain (`workflow.definition.drafted` / `.draft_saved`) with the agent id, kind and verified `onBehalfOf`; publish/retire remain human-only audited acts. The service enforces the actor rule through `mayPerform` on every entry point, not only the edge. |
 
 The capability/route/model split is recorded in
@@ -377,9 +377,11 @@ human-only, with the widening recorded as discoveries **D-019**. L99 closed that
   `saveDraft` call enforces `mayPerform` but does not write that seam — recorded as a named residual in §7 and the L99
   decision record.
 - **The client** reads the same keys: the route/components open on `workflows:draft` **or** `runtime:read` (not
-  `runtime:define`); editing/Save/copy need `workflows:draft`, while Publish/AI/start need `runtime:define`
-  independently. A `runtime:define` session can publish the stored draft but cannot edit it; a read-only session sees
-  neither Publish nor copy/AI. The server remains the authority; the UI just does not offer an action it would refuse.
+  `runtime:define`); editing/Save/copy/Restore need `workflows:draft`, while Publish/Retire/start need `runtime:define`
+  independently. AI needs **both** — generation is `runtime:define`, applying the proposal is a draft edit
+  (`workflows:draft`). Run history is the list capability (`runtime:read`). A `runtime:define` session can publish the
+  stored draft but cannot edit it; a read-only session sees neither Publish nor copy/AI. The server remains the
+  authority; the UI just does not offer an action it would refuse.
 
 The full decision record (alternatives, precedent, rollback, shape changes) is
 [L99-WORKFLOW-DRAFT-CAPABILITY](../2026-12-25/L99-WORKFLOW-DRAFT-CAPABILITY.md).
@@ -494,8 +496,8 @@ preserves a refusal's own `code`.
 through `TENANT_PERMISSIONS`; no other built-in human role bundle was widened; never `runtime:define`);
 `capabilities.ts` opens the workflow components/nav on `workflows:draft` or `runtime:read` (not `runtime:define`).
 `packages/client/src/core/workflows/authoring.ts` + the workflow list/editor gate editing/save/copy on `workflows:draft`
-(predicates `workflowEditorAffordances`/`workflowListAffordances`), keep Publish/AI/start on `runtime:define`
-independently, and hide copy from read-only sessions.
+(predicates `workflowEditorAffordances`/`workflowListAffordances`/`workflowHistoryAffordances`), keep
+Publish/Retire/start on `runtime:define`, require both keys for AI, and hide copy from read-only sessions.
 
 `packages/contracts/src/workflows.ts` — `WORKFLOW_DEFINITION_ERROR_CODES` (the wire codes, so the browser and the SDK do
 not duplicate literals), the `definition` (GET by id) route-table entry, and `retireDefinition` answering
@@ -586,7 +588,7 @@ All in `packages/server/src/domains/workflows/` unless stated. The **operation**
 | **the workflow read gate** — `runtime:read` opens the list/by-id read, `runtime:define` alone does not (§D5, §D7) | `http/governance.test.ts` → "lets a runtime:read session read definitions but refuses a runtime:define-only session" |
 | **`seedKey` stays seeder-only** — a drafter/agent supplying one is refused; a human with `runtime:define` still forwards it (§D7) | `http/governance.test.ts` → "refuses a workflow seedKey unless the caller is a human holding runtime:define" |
 | agent-authored drafts are **attributed and audited at the route** (§D6, §D7); the in-process residual is named in §7/L99 | `http/governance.test.ts` → "records agent-authored drafts with the agent and the person it acted for" |
-| **client affordances** — draft-only hides Publish/AI, read-only hides publish/copy/AI, runtime:define-only keeps Publish but not editing (§D7) | `packages/client/src/core/workflows/authoring.test.ts` → the `workflowEditorAffordances`/`workflowListAffordances` cases |
+| **client affordances** — draft-only hides Publish/AI, read-only hides publish/copy/AI, runtime:define-only keeps Publish but not editing/AI/copy; history Restore/Copy need draft and Retire needs define (§D7) | `packages/client/src/core/workflows/authoring.test.ts` → the `workflowEditorAffordances`/`workflowListAffordances`/`workflowHistoryAffordances` cases |
 | publish and retire are **recorded in the evidence chain** (§D6) | `http/governance.test.ts` → "records a publish and a retire in the evidence chain with the actor and the version", "still answers the state change when the audit sink throws" |
 | refusals keep their code through the shared responder (§2) | `http/governance.test.ts` → "keeps a retire refusal's code…", "keeps a publish refusal's code…", "answers a retired-workflow start with 409 and its code" |
 | the read API exposes the lifecycle state, the by-id read, and nothing beyond the DTOs (§5) | `http/governance.test.ts` → "reads one version by id…", "publishes the lifecycle state on the definition read, and nothing beyond the DTO" |

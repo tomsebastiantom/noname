@@ -44,9 +44,11 @@ choice is **which capability authoring needs**, not whether authoring and publis
    §7, owned by the coordinator/workflows owner.
 6. **Client capability/route gating.** `@noname/auth` capability rules open the workflow list/editor to
    `workflows:draft` **or** `runtime:read` (never `runtime:define` alone), matching the server's `definition-reader`.
-   Editing/Save/copy need `workflows:draft`; Publish/AI/start need `runtime:define` independently, so a
-   `runtime:define` session can publish the stored draft but cannot edit it. A read-only session sees neither Publish
-   nor copy/AI. The server remains the authority; the UI does not offer actions it would refuse.
+   Editing/Save/copy/Restore need `workflows:draft`; Publish/Retire/start need `runtime:define` independently, so a
+   `runtime:define` session can publish/retire the stored version but cannot edit it. AI needs both (generation is
+   `runtime:define`, applying a proposal is a draft edit). Run history is the `runtime:read` capability. A read-only
+   session sees neither Publish nor copy/AI. The server remains the authority; the UI does not offer actions it would
+   refuse.
 7. **The seeder marker stays out of draft authoring.** `POST /api/workflows` with a `seedKey` requires a human holding
    `runtime:define`; a drafter/agent supplying one is refused with 403 before the service runs.
 
@@ -85,9 +87,10 @@ authoring key also opened publish/retire/start.
   `WorkflowActor.onBehalfOf?`, `WorkflowSessionMode` gains `"definition-reader"` and `"drafter"`, draft audit actions
   `workflow.definition.drafted` / `workflow.definition.draft_saved` (with `onBehalfOf` metadata).
 - Client: `packages/client/src/core/workflows/authoring.ts` is the single editor affordance gate
-  (`workflowEditorAffordances`/`workflowListAffordances`); the list hides New and copy when the session cannot draft,
-  and the editor hides Publish/copy/AI/edit according to the independent `workflows:draft` and `runtime:define` keys. A
-  publish-only session keeps Publish but the action calls the publish route directly (no save).
+  (`workflowEditorAffordances`/`workflowListAffordances`/`workflowHistoryAffordances`); the list hides New/copy when
+  the session cannot draft, the editor hides Publish/copy/AI/edit according to `workflows:draft` and `runtime:define`,
+  and `HistoryTab` gates Restore/Copy on draft, Retire on define, while View stays read-only. A publish-only session
+  keeps Publish (direct publish route, no save) but sees no AI/edit/copy. Run history follows `runtime:read`.
 - No database migration, no wire-format change, no ZITADEL role/config change. Existing human admins receive
   `workflows:draft` through `TENANT_PERMISSIONS` (`admin`); editor/publisher do not. No re-login is required because
   permissions are expanded from role claims server-side.

@@ -15,6 +15,7 @@ import type { ComponentCtx } from "../../../core/components/types";
 import {
   workflowAuthoringGate,
   workflowEditorAffordances,
+  workflowHistoryAffordances,
 } from "../../../core/workflows/authoring";
 import { draftOf, liveOf, newestVersion, workflowStatus } from "../../../core/workflows/grouping";
 import {
@@ -170,7 +171,8 @@ export function WorkflowEditorAdmin({
 
   const generatedReadOnly = workflow !== null && workflow.source !== null;
   const affordances = workflowEditorAffordances(authoring, generatedReadOnly);
-  // Editing/saving needs `workflows:draft`; publish/AI/start stay independent and need only `runtime:define`.
+  const historyActions = workflowHistoryAffordances(affordances);
+  // Editing/saving needs `workflows:draft`; publish/start stay independent on `runtime:define`; AI needs both.
   const readOnly = !affordances.canEditDraft;
 
   const save = async (publish: boolean) => {
@@ -389,6 +391,9 @@ export function WorkflowEditorAdmin({
         <HistoryTab
           workflow={workflow}
           labels={labels}
+          canEditDraft={historyActions.canRestore}
+          canCopyAsWorkflow={historyActions.canCopy}
+          canPublish={historyActions.canRetire}
           onUseDraft={(document) => {
             setDraft(documentFromDefinition(document));
             setSelectedStep(null);
@@ -516,7 +521,7 @@ export function WorkflowEditorAdmin({
                 });
               }}
               onApply={() => {
-                if (!aiProposal) return;
+                if (!aiProposal || !affordances.canEditDraft) return;
                 setDraft(documentFromDefinition(aiProposal.proposal.document));
                 setSelectedStep(null);
                 setRevision((current) => current + 1);
@@ -585,6 +590,7 @@ function NewWorkflowPage({ labels }: { labels: WorkflowsAdminLabels }) {
   const { set, get } = useStateStore();
   const { session: adminSession } = useAdminSession();
   const authoring = workflowAuthoringGate(adminSession?.permissions ?? []);
+  const newWorkflowAffordances = workflowEditorAffordances(authoring, false);
   const aiProposal =
     useStateValue<GeneratedWorkflowDto | null>(ADMIN_STATE.workflows.aiProposal) ?? null;
   const aiError = useStateValue<string | null>(ADMIN_STATE.workflows.aiError) ?? null;
@@ -695,7 +701,7 @@ function NewWorkflowPage({ labels }: { labels: WorkflowsAdminLabels }) {
         ) : null}
       </section>
 
-      {authoring.canPublish ? (
+      {newWorkflowAffordances.canShowAi ? (
         <section className="rounded border border-border p-3">
           <h2 className="text-sm font-semibold">{labels.aiStartCardTitle}</h2>
           <p className="text-xs text-muted-foreground">{labels.aiStartCardHint}</p>

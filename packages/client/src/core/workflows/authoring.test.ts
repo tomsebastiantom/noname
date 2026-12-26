@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   workflowAuthoringGate,
   workflowEditorAffordances,
+  workflowHistoryAffordances,
   workflowListAffordances,
 } from "./authoring";
 
@@ -51,7 +52,7 @@ describe("workflowEditorAffordances", () => {
       canSaveDraft: true,
       canPublish: false,
       canShowAi: false,
-      canShowRunHistory: false,
+      canShowRunHistory: true,
       canShowStartRun: false,
       canCopyAsWorkflow: true,
     });
@@ -65,7 +66,8 @@ describe("workflowEditorAffordances", () => {
       canEditDraft: false,
       canSaveDraft: false,
       canPublish: true,
-      canShowAi: true,
+      canShowAi: false,
+      canShowRunHistory: true,
       canShowStartRun: true,
       canCopyAsWorkflow: false,
     });
@@ -78,7 +80,7 @@ describe("workflowEditorAffordances", () => {
       canSaveDraft: false,
       canPublish: false,
       canShowAi: false,
-      canShowRunHistory: false,
+      canShowRunHistory: true,
       canShowStartRun: false,
       canCopyAsWorkflow: false,
     });
@@ -97,6 +99,53 @@ describe("workflowEditorAffordances", () => {
       canShowRunHistory: false,
       canShowStartRun: false,
       canCopyAsWorkflow: true,
+    });
+  });
+
+  it("shows AI and publish only when both capabilities are present", () => {
+    const admin = workflowEditorAffordances(
+      gateFor("workflows:draft", "runtime:define", "runtime:read"),
+      false,
+    );
+    expect(admin).toMatchObject({
+      canEditDraft: true,
+      canSaveDraft: true,
+      canPublish: true,
+      canShowAi: true,
+      canShowRunHistory: true,
+      canShowStartRun: true,
+      canCopyAsWorkflow: true,
+    });
+    // A publish-only session must not see AI: Apply mutates the local draft, which it cannot save or publish safely.
+    expect(workflowEditorAffordances(gateFor("runtime:define"), false).canShowAi).toBe(false);
+  });
+});
+
+describe("workflowHistoryAffordances", () => {
+  const gateFor = (...permissions: string[]) => workflowAuthoringGate(permissions);
+  const history = (...permissions: string[]) =>
+    workflowHistoryAffordances(workflowEditorAffordances(gateFor(...permissions), false));
+
+  it("gates Restore/Copy on workflows:draft and Retire on runtime:define", () => {
+    expect(history("workflows:draft", "runtime:read")).toEqual({
+      canRestore: true,
+      canCopy: true,
+      canRetire: false,
+    });
+    expect(history("runtime:read")).toEqual({
+      canRestore: false,
+      canCopy: false,
+      canRetire: false,
+    });
+    expect(history("runtime:define")).toEqual({
+      canRestore: false,
+      canCopy: false,
+      canRetire: true,
+    });
+    expect(history("workflows:draft", "runtime:define", "runtime:read")).toEqual({
+      canRestore: true,
+      canCopy: true,
+      canRetire: true,
     });
   });
 });

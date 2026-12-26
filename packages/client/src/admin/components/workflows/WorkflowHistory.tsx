@@ -11,15 +11,25 @@ import { fillWorkflowLabel, type WorkflowsAdminLabels } from "./workflows-admin-
  *
  * Versions are history inside the workflow: newest first, each read "v3 · live · 15 Dec 17:33"-style (never a raw
  * id). A version can be previewed read-only; Restore copies its content into the working draft (the live version is
- * untouched until Publish); Copy makes a new workflow with a new id. A version can also be retired.
+ * untouched until Publish); Copy makes a new workflow with a new id. A version can also be retired. Restore/Copy need
+ * `workflows:draft`; Retire needs `runtime:define`; View is read-only.
  */
 export function HistoryTab({
   workflow,
   labels,
+  canEditDraft,
+  canCopyAsWorkflow,
+  canPublish,
   onUseDraft,
 }: {
   workflow: WorkflowDto;
   labels: WorkflowsAdminLabels;
+  /** Restore writes the working draft (`workflows:draft`). */
+  canEditDraft: boolean;
+  /** Copy creates a new workflow (`workflows:draft`). */
+  canCopyAsWorkflow: boolean;
+  /** Retire a published version (`runtime:define`). */
+  canPublish: boolean;
   /** Hand a document to the editor as the working draft (Restore). */
   onUseDraft: (document: Record<string, unknown>) => void;
 }) {
@@ -95,7 +105,7 @@ export function HistoryTab({
                   <button type="button" className="underline" onClick={() => setPreview(version)}>
                     {labels.viewLabel}
                   </button>
-                  {workflow.source === null && version.version !== liveVersion ? (
+                  {canEditDraft && workflow.source === null && version.version !== liveVersion ? (
                     <button
                       type="button"
                       className="underline"
@@ -104,10 +114,12 @@ export function HistoryTab({
                       {labels.historyRestoreLabel}
                     </button>
                   ) : null}
-                  <button type="button" className="underline" onClick={() => void copy(version)}>
-                    {labels.historyCopyLabel}
-                  </button>
-                  {version.status === "published" ? (
+                  {canCopyAsWorkflow ? (
+                    <button type="button" className="underline" onClick={() => void copy(version)}>
+                      {labels.historyCopyLabel}
+                    </button>
+                  ) : null}
+                  {canPublish && version.status === "published" ? (
                     <button
                       type="button"
                       className="underline"
