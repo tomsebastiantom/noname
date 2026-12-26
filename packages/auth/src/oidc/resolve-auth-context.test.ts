@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { roleKeysFromTokenPayload, zitadelProjectRolesClaimKey } from "../jwt/roles";
 import { PERMISSIONS } from "../permissions";
 import { registerVerticalManifest } from "../vertical-permissions";
@@ -6,11 +6,13 @@ import {
   permissionsFromJwt,
   resolveAuthContextFromVerifiedPayload,
   resolveIdentityFromTokenPayload,
+  resolveRolesFromTokenPayload,
   rolesFromJwt,
   teamRoleFromJwt,
   verticalPermissionsFromJwt,
   verticalRoleKeysFromJwt,
 } from "./resolve-auth-context";
+import { rolesFromUserinfo } from "./userinfo";
 
 const PROJECT_ID = "proj-123";
 const ORG_A = "org-a";
@@ -156,6 +158,57 @@ describe("vertical permissions from a token", () => {
       [],
     );
   });
+
+  it("does not consult userinfo for a token whose role claim has no grant in the acting org", async () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
+        admin: { [ORG_A]: "Tenant A" },
+      },
+    };
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const roles = await resolveRolesFromTokenPayload("token", payload, {
+        projectId: PROJECT_ID,
+        actingOrgId: ORG_B,
+        issuer: "https://issuer.test",
+      });
+      expect(roles).toEqual([]);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("filters userinfo role grants by the acting org (org A vs org B)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
+            admin: { [ORG_A]: "Tenant A" },
+            editor: { [ORG_B]: "Tenant B" },
+          },
+        }),
+      ),
+    );
+    try {
+      expect(
+        await rolesFromUserinfo("token", "https://issuer.test", {
+          projectId: PROJECT_ID,
+          actingOrgId: ORG_A,
+        }),
+      ).toEqual(["admin"]);
+      expect(
+        await rolesFromUserinfo("token", "https://issuer.test", {
+          projectId: PROJECT_ID,
+          actingOrgId: ORG_B,
+        }),
+      ).toEqual(["editor"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 /**
@@ -189,7 +242,8 @@ describe("declared vertical role keys from a verified payload", () => {
       projectId: PROJECT_ID,
     });
 
-    expect(identity.orgId).toBe("");
+    // No standalone org claim: the org-keyed grant map supplies the home org.
+    expect(identity.orgId).toBe(ORG_A);
     expect(identity.userId).toBe("user-1");
     expect(identity.roleGrants).toEqual([
       { roleKey: "editor", grantOrgIds: [ORG_A] },

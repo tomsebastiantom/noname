@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
-import {
-  expandPermissionsFromKeys,
-  permissionsForServiceRoles,
-  verticalPermissionsForRoleKeys,
-} from "@noname/auth";
 import type { ApiError } from "@noname/contracts";
 import type { CapabilityActor, CapabilityContext, CapabilityRun } from "@noname/verticals";
 import type { Context } from "hono";
 import { requirePublicActor } from "../../kernel/auth/public-actor";
-import { cachedProjectRoles } from "../../kernel/auth/service-authorizations";
+import {
+  permissionsForOriginGrantRoles,
+  projectIdForActingOrg,
+  resolveOriginRoleGrants,
+} from "../../kernel/auth/role-grants";
 import { listProjectAuthorizations } from "../../kernel/auth/zitadel/authorizations";
 import type { TenantSettingsService } from "../../kernel/documents/ports";
 import { DomainError } from "../../kernel/errors/domain-error";
@@ -16,7 +15,7 @@ import { recordUnauditedCapabilityDenial } from "../../kernel/runtime/metrics";
 import { zitadelProjectIdOrNull } from "../../kernel/runtime/zitadel-project-id";
 import { getOrgId, getUserId } from "../../platform/org";
 import { noteSwallowed } from "../../platform/swallowed";
-import { denyUnless, grantProjectIdForOrg, verifiedUserId } from "../auth/http/middleware";
+import { denyUnless, verifiedUserId } from "../auth/http/middleware";
 import type { LiveRevocationCheck, RunCapabilityDecision } from "../run-tree";
 import {
   type CapabilityCallAudit,
@@ -71,15 +70,12 @@ export type OrgMembership = (orgId: string, actorId: string) => Promise<boolean>
  * a lookup error is not membership.
  */
 export const projectAuthorizationMembership: OrgMembership = async (orgId, actorId) => {
-  const projectId = zitadelProjectIdOrNull() ?? undefined;
-  const grantProjectId = grantProjectIdForOrg(orgId, projectId);
-  if (!orgId || !actorId || !grantProjectId) return false;
+  const projectId = projectIdForActingOrg(orgId, zitadelProjectIdOrNull() ?? undefined);
+  if (!orgId || !actorId || !projectId) return false;
   try {
-    const roles = await cachedProjectRoles(
-      listProjectAuthorizations,
-      orgId,
-      grantProjectId,
-      actorId,
+    const roles = await resolveOriginRoleGrants(
+      { listProjectAuthorizations },
+      { orgId, projectId, subjectId: actorId },
     );
     return roles.length > 0;
   } catch (cause) {
@@ -117,22 +113,16 @@ export const projectAuthorizationPermissions: CapabilityCurrentPermissions = asy
   actor,
 ) => {
   if (!actor.userId) return [];
-  const projectId = zitadelProjectIdOrNull() ?? undefined;
-  const grantProjectId = grantProjectIdForOrg(orgId, projectId);
-  if (!grantProjectId) return [];
-  const roles = await cachedProjectRoles(
-    listProjectAuthorizations,
-    orgId,
-    grantProjectId,
-    actor.userId,
+  const projectId = projectIdForActingOrg(orgId, zitadelProjectIdOrNull() ?? undefined);
+  if (!projectId) return [];
+  const roles = await resolveOriginRoleGrants(
+    { listProjectAuthorizations },
+    { orgId, projectId, subjectId: actor.userId },
   );
-  return [
-    ...new Set([
-      ...expandPermissionsFromKeys(roles),
-      ...permissionsForServiceRoles(roles),
-      ...verticalPermissionsForRoleKeys(roles),
-    ]),
-  ];
+  // Same shared expansion as the guards/schema path (staff + service + vertical) — the live
+  // revocation read needs a delegating human's full current permission set.
+  const expanded = permissionsForOriginGrantRoles(roles, { includeStaff: true });
+  return [...new Set([...expanded.permissions, ...expanded.verticalPermissions])];
 };
 
 export type CapabilityInvocationDeps = {

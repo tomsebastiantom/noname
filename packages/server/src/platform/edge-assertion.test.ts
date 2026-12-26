@@ -58,7 +58,7 @@ function config(overrides: Partial<EdgeAssertionConfig> = {}): EdgeAssertionConf
 function claims(overrides: Partial<EdgeAssertionClaims> = {}): EdgeAssertionClaims {
   const now = Math.floor(Date.now() / 1000);
   return {
-    v: 1,
+    v: 2,
     iss: ISSUER,
     aud: AUDIENCE,
     org: "org-1",

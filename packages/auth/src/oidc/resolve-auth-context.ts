@@ -5,6 +5,7 @@ import {
   roleGrantsFromTokenPayload,
   roleKeysFromTokenPayload,
   rolesFromTokenPayload,
+  tokenCarriesProjectRoleClaim,
   type ZitadelRoleGrant,
 } from "../jwt/roles";
 import { expandPermissions, type PermissionKey, type PlatformRole } from "../permissions";
@@ -20,14 +21,14 @@ export type AuthContextOptions = RoleLookupOptions & { issuer?: string };
 
 export function rolesFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): PlatformRole[] {
   return rolesFromTokenPayload(payload, options);
 }
 
 export function permissionsFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): PermissionKey[] {
   return expandPermissions(rolesFromJwt(payload, options));
 }
@@ -46,7 +47,7 @@ export function permissionsFromJwt(
  */
 export function verticalPermissionsFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): VerticalPermissionKey[] {
   return verticalPermissionsForRoleKeys(roleKeysFromTokenPayload(payload, options));
 }
@@ -72,7 +73,7 @@ export function verticalPermissionsFromJwt(
  */
 export function verticalRoleKeysFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): string[] {
   return roleKeysFromTokenPayload(payload, options).filter(isVerticalRole);
 }
@@ -80,7 +81,7 @@ export function verticalRoleKeysFromJwt(
 /** @deprecated Use `staffUiRoleFromJwt` — legacy two-role admin|editor helper for old UI. */
 export function teamRoleFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): "admin" | "editor" | null {
   return staffUiRoleFromJwt(payload, options);
 }
@@ -88,7 +89,7 @@ export function teamRoleFromJwt(
 /** Highest legacy staff UI role when only admin vs editor mattered. */
 export function staffUiRoleFromJwt(
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): "admin" | "editor" | null {
   const roles = rolesFromJwt(payload, options);
   if (roles.includes("admin")) return "admin";
@@ -100,10 +101,13 @@ export function staffUiRoleFromJwt(
 export async function resolveRolesFromTokenPayload(
   accessToken: string,
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): Promise<PlatformRole[]> {
   let roles = rolesFromJwt(payload, options);
-  if (roles.length === 0 && options?.issuer) {
+  // Only a token with **no** role claim consults userinfo. A token whose claim exists but has no
+  // grant in the acting org is a cross-org claim and resolves to no role — it must not trigger a
+  // live userinfo read (D-005 review).
+  if (roles.length === 0 && !tokenCarriesProjectRoleClaim(payload, options) && options.issuer) {
     roles = await rolesFromUserinfo(accessToken, options.issuer, {
       projectId: options.projectId,
       actingOrgId: options.actingOrgId,
@@ -134,11 +138,20 @@ export async function resolveIdentityFromTokenPayload(
   roleGrants: ZitadelRoleGrant[];
 }> {
   let roleGrants = roleGrantsFromTokenPayload(payload, options);
-  if (roleGrants.length === 0 && options?.issuer) {
+  if (
+    roleGrants.length === 0 &&
+    !tokenCarriesProjectRoleClaim(payload, options) &&
+    options?.issuer
+  ) {
     roleGrants = await roleGrantsFromUserinfo(accessToken, options.issuer, options);
   }
+  // ZITADEL tokens for service accounts can omit the standalone org claim. The org-keyed role
+  // grants, when present, still name the token's home org; a role-less token has no provable home
+  // (the proxy only fails cross-org closed when a home is actually present).
+  const homeOrg =
+    orgIdFromTokenPayload(payload) || roleGrants.flatMap((g) => g.grantOrgIds)[0] || "";
   return {
-    orgId: orgIdFromTokenPayload(payload),
+    orgId: homeOrg,
     userId: typeof payload.sub === "string" ? payload.sub : "",
     roleGrants,
   };
@@ -158,7 +171,7 @@ export async function resolveIdentityFromTokenPayload(
 export async function resolveAuthContextFromVerifiedPayload(
   accessToken: string,
   payload: Record<string, unknown>,
-  options?: AuthContextOptions,
+  options: AuthContextOptions,
 ): Promise<{
   roles: PlatformRole[];
   permissions: PermissionKey[];

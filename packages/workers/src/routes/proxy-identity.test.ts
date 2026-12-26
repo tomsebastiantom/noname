@@ -252,6 +252,34 @@ describe("acting-org role filtering at the edge (D-005)", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("does not refuse a public optional-auth write (checkout) whose token home differs", async () => {
+    // The origin is the authority on public lanes and an anonymous guest may call checkout. A
+    // signed-in caller from org A on org B's storefront must still reach the origin with the token
+    // forwarded; the origin filters its grants and decides. Refusing here would make the public
+    // write succeed anonymously and fail for a signed-in customer.
+    vi.mocked(resolveProxyOrg).mockResolvedValueOnce({ kind: "resolved", orgId: "org-b" });
+    const fetchMock = mockOrigin();
+    const response = await createApiProxyRoutes().request(
+      "http://store.test/api/capabilities/commerce.checkout",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          Authorization: "Bearer user-token",
+          "Idempotency-Key": "checkout-cross-org",
+        },
+        body: JSON.stringify({ input: {} }),
+      },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer user-token");
+    // The org-A admin grant was filtered out of the asserted role set for org B.
+    expect(vi.mocked(mintEdgeAssertion).mock.calls[0]?.[1]?.roles).toEqual([]);
+  });
+
   it("asserts no org-A role for a public schema read on org B, but still serves the storefront", async () => {
     vi.mocked(resolveProxyOrg).mockResolvedValueOnce({ kind: "resolved", orgId: "org-b" });
     const fetchMock = mockOrigin();
@@ -285,5 +313,41 @@ describe("acting-org role filtering at the edge (D-005)", () => {
     expect(response.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(vi.mocked(mintEdgeAssertion).mock.calls[0]?.[1]?.roles).toEqual(["admin"]);
+  });
+
+  it("lets a role-less service token without an org claim reach the origin resolver", async () => {
+    // ZITADEL service-account tokens can omit the standalone org claim and carry no project roles;
+    // the origin resolves their grants for the acting org. Treating "home === ''" as cross-org
+    // blocked every private route before that resolver could run.
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: { orgId: "", userId: "service-1", roleGrants: [] },
+    });
+    const fetchMock = mockOrigin();
+    const response = await createApiProxyRoutes().request(
+      "http://store.test/api/documents/page",
+      { headers: { Authorization: "Bearer user-token" } },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(mintEdgeAssertion).mock.calls[0]?.[1]?.roles).toEqual([]);
+  });
+
+  it("lets a role-less agent token without an org claim reach the origin resolver", async () => {
+    vi.mocked(parseToken).mockResolvedValue({
+      kind: "ok",
+      context: { orgId: "", userId: "agent-user-1", roleGrants: [] },
+    });
+    const fetchMock = mockOrigin();
+    const response = await createApiProxyRoutes().request(
+      "http://store.test/api/documents/page",
+      { headers: { Authorization: "Bearer user-token" } },
+      env,
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

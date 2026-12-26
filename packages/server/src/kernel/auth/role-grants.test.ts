@@ -1,6 +1,10 @@
 import { PERMISSIONS, registerVerticalManifest } from "@noname/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { permissionsForOriginGrantRoles, resolveOriginRoleGrants } from "./role-grants";
+import {
+  permissionsForOriginGrantRoles,
+  projectIdForActingOrg,
+  resolveOriginRoleGrants,
+} from "./role-grants";
 import { clearProjectRolesCache } from "./service-authorizations";
 
 registerVerticalManifest({
@@ -11,6 +15,41 @@ registerVerticalManifest({
 
 beforeEach(() => {
   clearProjectRolesCache();
+});
+
+describe("projectIdForActingOrg", () => {
+  const env = {
+    PLATFORM_ORG_ID: "platform-org",
+    ZITADEL_PLATFORM_PROJECT_ID: "platform-project",
+  } as NodeJS.ProcessEnv;
+
+  it("uses the platform project when acting for the platform org", () => {
+    expect(projectIdForActingOrg("platform-org", "tenant-project", env)).toBe("platform-project");
+  });
+
+  it("uses the tenant project for a tenant org", () => {
+    expect(projectIdForActingOrg("tenant-org", "tenant-project", env)).toBe("tenant-project");
+  });
+
+  it("fails closed when the platform org is configured without a platform project", () => {
+    // Platform roles live on the platform project; falling back to the tenant project would
+    // silently look for them there. Undefined lets the caller fail closed.
+    expect(
+      projectIdForActingOrg("platform-org", "tenant-project", {
+        PLATFORM_ORG_ID: "platform-org",
+      } as NodeJS.ProcessEnv),
+    ).toBeUndefined();
+  });
+
+  it("uses the tenant project when the platform org is unset", () => {
+    expect(projectIdForActingOrg("platform-org", "tenant-project", {} as NodeJS.ProcessEnv)).toBe(
+      "tenant-project",
+    );
+  });
+
+  it("returns undefined when neither project is known", () => {
+    expect(projectIdForActingOrg("tenant-org", undefined, env)).toBeUndefined();
+  });
 });
 
 describe("resolveOriginRoleGrants (D-004)", () => {

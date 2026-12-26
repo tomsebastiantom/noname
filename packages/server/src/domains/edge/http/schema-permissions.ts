@@ -4,6 +4,7 @@ import {
   isPlatformRole,
   isVerticalRole,
   resolveAuthContextFromVerifiedPayload,
+  tokenCarriesProjectRoleClaim,
   verticalPermissionsForRoleKeys,
 } from "@noname/auth";
 import type { Context } from "hono";
@@ -18,22 +19,6 @@ import { zitadelProjectIdOrNull } from "../../../kernel/runtime/zitadel-project-
 import { getAssertedIdentity, requireAuthenticatedUser } from "../../auth/http/middleware";
 
 const NO_PERMISSIONS: ReadonlySet<string> = new Set<string>();
-
-/**
- * Kernel permissions for an asserted role set, plus the vertical permissions those same role keys grant.
- *
- * The edge assertion carries **role keys**, not permissions. A vertical role (`commerce:operator`) is asserted
- * exactly like a staff role, so expanding only the kernel table drops every vertical surface the role authorises �
- * the admin shell's `orders` nav and `OrdersAdmin` panel are declared against `commerce:orders_view`. This is the
- * union the token path already builds (`verticalPermissions` below); the assertion path must use the same answer.
- *
- * Service role keys are deliberately **not** expanded here (D-004): the edge never asserts a service grant, and
- * the origin resolves service roles server-side through `resolveOriginRoleGrants`. A service key that did arrive
- * on the wire is therefore inert until ZITADEL confirms the grant.
- */
-export function permissionsForAssertedRolesWithVerticals(roles: readonly string[]): string[] {
-  return permissionsForAssertedRoles(roles);
-}
 
 /**
  * Permissions for projecting a schema response (RFC decisions 1, 11, 13).
@@ -97,8 +82,7 @@ export async function resolveSchemaPermissions(
   if (auth instanceof Response) return NO_PERMISSIONS;
 
   const granted = new Set<string>();
-  let claimPermissions = 0;
-  let claimVerticalPermissions = 0;
+  const allowProjectIdFallback = allowProjectIdFallbackFromEnv(process.env);
 
   // Claims-based resolution: what a tenant user's JWT already carries, filtered to the acting org (D-005).
   // A platform machine token has no project roles in the token, so this can legitimately come back empty �
@@ -111,18 +95,16 @@ export async function resolveSchemaPermissions(
         projectId,
         actingOrgId: orgId,
         issuer: zitadelIssuer(),
-        allowProjectIdFallback: allowProjectIdFallbackFromEnv(process.env),
+        allowProjectIdFallback,
       },
     );
     for (const permission of permissions) {
       granted.add(permission);
-      claimPermissions += 1;
     }
     // A vertical's keys are projected exactly like core ones: the layout declares `OrdersAdmin` and the
     // `orders` nav item against `commerce:orders_view`, so the projection set must carry it (VER-03 item 7).
     for (const permission of verticalPermissions) {
       granted.add(permission);
-      claimVerticalPermissions += 1;
     }
   } catch (error) {
     console.warn("[edge] schema claims resolution failed", {
@@ -136,9 +118,15 @@ export async function resolveSchemaPermissions(
     typeof auth.payload.sub === "string" && auth.payload.sub.trim()
       ? auth.payload.sub.trim()
       : auth.userId;
-  const roleBearing = claimPermissions > 0 || claimVerticalPermissions > 0;
+  // Role-less means the token carries no project-role claim at all. A human whose org-A grant was
+  // filtered out because this request acts for org B still carries a role claim: it resolves to no
+  // permission here, and must not trigger a live ZITADEL lookup for a cross-org token (D-005).
+  const tokenCarriesRoleClaim = tokenCarriesProjectRoleClaim(auth.payload, {
+    projectId,
+    allowProjectIdFallback,
+  });
 
-  if (isPlatformOrg || (!roleBearing && subjectId)) {
+  if (isPlatformOrg || (!tokenCarriesRoleClaim && subjectId)) {
     await addOriginGrantPermissions(
       granted,
       authorizations,

@@ -1,6 +1,7 @@
 import { DEFAULT_FETCH_TIMEOUT_MS, fetchWithTimeout, MAX_JSON_BODY_BYTES } from "@noname/http";
 import {
   type RoleClaimOptions,
+  type RoleLookupOptions,
   roleGrantsFromTokenPayload,
   roleKeysGrantedInOrg,
   type ZitadelRoleGrant,
@@ -60,8 +61,8 @@ export async function roleGrantsFromUserinfo(
 export async function rolesFromUserinfo(
   accessToken: string,
   issuer: string,
-  options?: RoleClaimOptions & { actingOrgId?: string },
+  options: RoleLookupOptions,
 ): Promise<PlatformRole[]> {
   const grants = await roleGrantsFromUserinfo(accessToken, issuer, options);
-  return roleKeysGrantedInOrg(grants, options?.actingOrgId).filter(isPlatformRole);
+  return roleKeysGrantedInOrg(grants, options.actingOrgId).filter(isPlatformRole);
 }

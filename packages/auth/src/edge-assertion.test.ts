@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   assertionClaimsExpiry,
+  EDGE_ASSERTION_VERSION,
   type EdgeAssertionClaims,
   edgeAssertionJwk,
   importEdgePrivateKey,
@@ -44,7 +45,7 @@ beforeAll(async () => {
 
 function claims(overrides: Partial<EdgeAssertionClaims> = {}): EdgeAssertionClaims {
   return {
-    v: 1,
+    v: EDGE_ASSERTION_VERSION,
     iss: ISSUER,
     aud: AUDIENCE,
     org: "org-1",
@@ -165,9 +166,9 @@ describe("edge assertion — rejects", () => {
     });
   });
 
-  it("an unknown envelope version", async () => {
+  it("the old v1 envelope, whose roles were not org-filtered", async () => {
     const result = await verifyEdgeAssertion(
-      await token({ v: 2 as unknown as 1 }),
+      await token({ v: 1 as unknown as typeof EDGE_ASSERTION_VERSION }),
       publicKey,
       verifyOptions,
     );

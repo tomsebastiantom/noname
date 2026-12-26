@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { canDraft, primaryRoleFromKeys } from "../permissions";
 import {
   allowProjectIdFallbackFromEnv,
+  type RoleLookupOptions,
   roleGrantsFromClaim,
   roleGrantsFromTokenPayload,
   roleKeysGrantedInOrg,
   rolesFromTokenPayload,
+  tokenCarriesProjectRoleClaim,
   zitadelProjectRolesClaimKey,
 } from "./roles";
 
@@ -26,18 +28,28 @@ describe("roleGrantsFromClaim (ZITADEL org-keyed role map)", () => {
     ]);
   });
 
-  it("fails closed on a malformed role entry instead of reading its shape as an org", () => {
-    // `{ admin: { orgId: "org-a" } }` is the inflated fixture that hid D-005: its inner key is a
-    // literal property name, not an organization id. A real grant map is org-id keyed.
+  it("drops role entries whose value is not an org-keyed map", () => {
     expect(
       roleGrantsFromClaim({
-        admin: { orgId: "org-a" },
         editor: "org-b",
         viewer: ["org-b"],
         analyst: null,
         publisher: 7,
       }),
-    ).toEqual([{ roleKey: "admin", grantOrgIds: ["orgId"] }]);
+    ).toEqual([]);
+  });
+
+  it("does not read the inflated { role: { orgId: ... } } fixture as a grant for the real org", () => {
+    // The inner value is a map, so the parser keeps it — but its key is the literal "orgId", not
+    // an organization id, so it can only match a phantom org named "orgId".
+    const grants = roleGrantsFromClaim({ admin: { orgId: "org-a" } });
+    expect(grants).toEqual([{ roleKey: "admin", grantOrgIds: ["orgId"] }]);
+    const payload = {
+      [zitadelProjectRolesClaimKey("proj-1")]: { admin: { orgId: "org-a" } },
+    };
+    expect(rolesFromTokenPayload(payload, { projectId: "proj-1", actingOrgId: "org-a" })).toEqual(
+      [],
+    );
   });
 
   it("drops a role whose grant map has no organization", () => {
@@ -109,7 +121,9 @@ describe("rolesFromTokenPayload", () => {
       [zitadelProjectRolesClaimKey("proj-1")]: { editor: { "org-1": "Org" } },
     };
 
-    expect(rolesFromTokenPayload(payload, { projectId: "proj-1" })).toEqual([]);
+    expect(rolesFromTokenPayload(payload, { projectId: "proj-1" } as RoleLookupOptions)).toEqual(
+      [],
+    );
     expect(rolesFromTokenPayload(payload, { projectId: "proj-1", actingOrgId: "  " })).toEqual([]);
   });
 
@@ -150,6 +164,56 @@ describe("rolesFromTokenPayload", () => {
         allowProjectIdFallback: true,
       }),
     ).toEqual([]);
+  });
+});
+
+describe("tokenCarriesProjectRoleClaim", () => {
+  it("reports a trusted project-role claim even when its grants are for another org", () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey("proj-1")]: { admin: { [ORG_A]: "Tenant A" } },
+    };
+
+    expect(tokenCarriesProjectRoleClaim(payload, { projectId: "proj-1" })).toBe(true);
+  });
+
+  it("reports no claim for an absent, null, or empty map", () => {
+    expect(tokenCarriesProjectRoleClaim({}, { projectId: "proj-1" })).toBe(false);
+    expect(
+      tokenCarriesProjectRoleClaim(
+        { [zitadelProjectRolesClaimKey("proj-1")]: null },
+        { projectId: "proj-1" },
+      ),
+    ).toBe(false);
+    expect(
+      tokenCarriesProjectRoleClaim(
+        { [zitadelProjectRolesClaimKey("proj-1")]: {} },
+        { projectId: "proj-1" },
+      ),
+    ).toBe(false);
+  });
+
+  it("treats a malformed non-empty claim as carried so the caller fails closed instead of looking up", () => {
+    expect(
+      tokenCarriesProjectRoleClaim(
+        { [zitadelProjectRolesClaimKey("proj-1")]: "admin" },
+        { projectId: "proj-1" },
+      ),
+    ).toBe(true);
+    expect(
+      tokenCarriesProjectRoleClaim(
+        { [zitadelProjectRolesClaimKey("proj-1")]: ["admin"] },
+        { projectId: "proj-1" },
+      ),
+    ).toBe(true);
+  });
+
+  it("does not count the aggregate projects-roles claim", () => {
+    expect(
+      tokenCarriesProjectRoleClaim(
+        { "urn:zitadel:iam:org:projects:roles": { admin: { [ORG_A]: "Tenant A" } } },
+        { projectId: "proj-1" },
+      ),
+    ).toBe(false);
   });
 });
 

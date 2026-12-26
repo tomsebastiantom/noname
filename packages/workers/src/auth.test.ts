@@ -115,11 +115,36 @@ describe("identity facts for the assertion", () => {
 
     expect(outcome.kind).toBe("ok");
     if (outcome.kind !== "ok") return;
+    // The standalone org claim is absent; the org-keyed role map supplies the token's home org.
     expect(outcome.context).toEqual({
-      orgId: "",
+      orgId: "org-1",
       userId: "user-1",
       roleGrants: [{ roleKey: "editor", grantOrgIds: ["org-1"] }],
     });
+  });
+
+  it("leaves the home org empty for a role-less service token with no org claim", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({})),
+    );
+    try {
+      const outcome = await parseToken(
+        request({ Authorization: "Bearer a.b.c" }),
+        env,
+        verified({ sub: "service-1" }),
+      );
+
+      expect(outcome.kind).toBe("ok");
+      if (outcome.kind !== "ok") return;
+      expect(outcome.context).toEqual({
+        orgId: "",
+        userId: "service-1",
+        roleGrants: [],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps a role granted in two orgs as one grant map for the proxy to filter (D-005)", async () => {

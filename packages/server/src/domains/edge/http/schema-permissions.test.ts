@@ -4,11 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearProjectRolesCache } from "../../../kernel/auth/service-authorizations";
 import { ASSERTED_IDENTITY_KEY } from "../../../platform/edge-assertion";
 import { requireAuthenticatedUser } from "../../auth/http/middleware";
-import {
-  permissionsForAssertedRoles,
-  permissionsForAssertedRolesWithVerticals,
-  resolveSchemaPermissions,
-} from "./schema-permissions";
+import { permissionsForAssertedRoles, resolveSchemaPermissions } from "./schema-permissions";
 
 vi.mock("../../auth/http/middleware", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../auth/http/middleware")>();
@@ -51,7 +47,7 @@ describe("permissionsForAssertedRoles", () => {
   });
 });
 
-describe("permissionsForAssertedRolesWithVerticals", () => {
+describe("permissionsForAssertedRoles (vertical family)", () => {
   registerVerticalManifest({
     id: "shop",
     permissions: [{ key: "shop:orders_view", description: "read orders" }],
@@ -61,13 +57,13 @@ describe("permissionsForAssertedRolesWithVerticals", () => {
   it("keeps a vertical role's permission when the edge asserts it", () => {
     // The admin shell's `orders` nav and OrdersAdmin panel are declared against the vertical key. An asserted
     // `shop:operator` that expands only kernel roles projects the whole panel away for an authorized admin.
-    const permissions = permissionsForAssertedRolesWithVerticals(["admin", "shop:operator"]);
+    const permissions = permissionsForAssertedRoles(["admin", "shop:operator"]);
     expect(permissions).toContain(PERMISSIONS.CONTENT_DRAFT_WRITE);
     expect(permissions).toContain("shop:orders_view");
   });
 
   it("does not invent a vertical permission without the role", () => {
-    expect(permissionsForAssertedRolesWithVerticals(["admin"])).not.toContain("shop:orders_view");
+    expect(permissionsForAssertedRoles(["admin"])).not.toContain("shop:orders_view");
   });
 });
 
@@ -79,7 +75,7 @@ function authorizationsReturning(
 
 function asserting(org: string | null, roles: string[], sub = "subject-1") {
   return {
-    v: 1,
+    v: 2,
     iss: "edge",
     aud: "api",
     org,
@@ -161,6 +157,24 @@ describe("resolveSchemaPermissions — acting-org and service grants", () => {
 
     // Parent: the claim reader ignored the grant org, so org B received org A's admin.
     expect(permissions.size).toBe(0);
+    // The token carries a role claim; it is not a role-less service account, so no live grant read.
+    expect(authorizations.listProjectAuthorizations).not.toHaveBeenCalled();
+  });
+
+  it("resolves a role-less token subject's tenant eval_reader grant at the origin (D-004)", async () => {
+    vi.mocked(requireAuthenticatedUser).mockResolvedValueOnce({
+      userId: "service-1",
+      userToken: "token",
+      payload: { sub: "service-1" },
+    });
+    const authorizations = authorizationsReturning([
+      { user: { id: "service-1" }, roles: [{ key: "eval_reader" }] },
+    ]);
+
+    const permissions = await resolveFor(ORG_A, authorizations);
+
+    expect(permissions.has(PERMISSIONS.RUNTIME_READ)).toBe(true);
+    expect(authorizations.listProjectAuthorizations).toHaveBeenCalledWith(ORG_A, TENANT_PROJECT);
   });
 
   it("resolves a role-less asserted subject's tenant eval_reader grant at the origin (D-004)", async () => {

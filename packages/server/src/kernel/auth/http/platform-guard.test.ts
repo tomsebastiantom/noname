@@ -82,6 +82,14 @@ describe("requirePlatformOperator", () => {
     expect(response.status).toBe(403);
   });
 
+  it("fails closed (403, not 500) when the role resolver is unavailable", async () => {
+    vi.mocked(listProjectAuthorizations).mockRejectedValueOnce(new Error("zitadel unavailable"));
+
+    const response = await app(PLATFORM_ORG).request("/");
+
+    expect(response.status).toBe(403);
+  });
+
   it("fails closed when the platform org is not configured", async () => {
     delete process.env.PLATFORM_ORG_ID;
     const response = await app(PLATFORM_ORG).request("/");

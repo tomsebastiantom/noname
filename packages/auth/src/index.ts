@@ -66,6 +66,7 @@ export {
   roleKeysFromTokenPayload,
   roleKeysGrantedInOrg,
   rolesFromTokenPayload,
+  tokenCarriesProjectRoleClaim,
   type ZitadelRoleGrant,
   zitadelProjectRolesClaimKey,
 } from "./jwt/roles";

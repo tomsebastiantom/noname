@@ -7,6 +7,7 @@ import {
   type PermissionKey,
   type PermissionName,
   resolveAuthContextFromVerifiedPayload,
+  tokenCarriesProjectRoleClaim,
 } from "@noname/auth";
 import type { Context } from "hono";
 import { resolveAgentGrant } from "../../../kernel/auth/agent-grant-resolver";
@@ -70,13 +71,6 @@ export async function requireAuthenticatedUser(
   }
   return { userId, userToken, payload };
 }
-
-/**
- * Which ZITADEL project holds the roles a token should be judged by. Kept as a named export here
- * because route tests and the middleware barrel import it from the guards module; the rule itself
- * lives once in `kernel/auth/role-grants.ts`.
- */
-export const grantProjectIdForOrg = projectIdForActingOrg;
 
 export async function requireAuthenticatedActor(
   c: Context,
@@ -165,6 +159,7 @@ export async function requireAuthenticatedActor(
 
   const actingOrgId = getOrgId(c);
   const projectId = projectIdForActingOrg(actingOrgId, zitadelProjectIdOrNull() ?? undefined);
+  const allowProjectIdFallback = allowProjectIdFallbackFromEnv(process.env);
   // Permissions come only from the signature-verified payload, filtered to the acting org (D-005).
   let { permissions, verticalPermissions } = await resolveAuthContextFromVerifiedPayload(
     auth.userToken,
@@ -173,16 +168,28 @@ export async function requireAuthenticatedActor(
       projectId,
       actingOrgId,
       issuer: zitadelIssuer(),
-      allowProjectIdFallback: allowProjectIdFallbackFromEnv(process.env),
+      allowProjectIdFallback,
     },
   );
 
   // Service accounts do not carry project roles in the token (ZITADEL behavior), so a role-less
   // subject's grants are resolved server-side by the one origin-authoritative resolver (D-004).
-  // A token that already carries a role (staff or declared vertical) does not ask ZITADEL: its
-  // permissions came from the verified claim filtered to the acting org. A lookup failure leaves
-  // the grant family empty — the route answers 403 rather than assuming a role.
-  if (permissions.length === 0 && verticalPermissions.length === 0 && projectId && actingOrgId) {
+  // "Role-less" means the token carries **no project-role claim at all** — not merely that none of
+  // its roles survived the acting-org filter. A human with an org-A grant acting in org B has a
+  // role claim; it resolves to no permission here, and asking ZITADEL would be a live read for a
+  // cross-org token. A lookup failure leaves the grant family empty — the route answers 403 rather
+  // than assuming a role.
+  const tokenCarriesRoleClaim = tokenCarriesProjectRoleClaim(auth.payload, {
+    projectId,
+    allowProjectIdFallback,
+  });
+  if (
+    permissions.length === 0 &&
+    verticalPermissions.length === 0 &&
+    !tokenCarriesRoleClaim &&
+    projectId &&
+    actingOrgId
+  ) {
     try {
       const roleKeys = await resolveOriginRoleGrants(
         { listProjectAuthorizations },

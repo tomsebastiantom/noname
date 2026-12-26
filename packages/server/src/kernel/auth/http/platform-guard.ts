@@ -72,10 +72,17 @@ export async function requirePlatformOperator(
 
   // The same origin-authoritative grant resolver the schema projection and guards use (D-004):
   // one read keyed by acting org, subject and project, one 30-second cache.
-  const roles = await resolveOriginRoleGrants(
-    { listProjectAuthorizations },
-    { orgId: platformOrg, projectId: platformProject, subjectId: userId },
-  );
+  let roles: string[];
+  try {
+    roles = await resolveOriginRoleGrants(
+      { listProjectAuthorizations },
+      { orgId: platformOrg, projectId: platformProject, subjectId: userId },
+    );
+  } catch (cause) {
+    // A resolver outage is a denial, not a 500: same fail-closed posture as guards/schema.
+    noteSwallowed("auth.platform-operator-lookup", cause);
+    return c.json({ error: "Forbidden" }, 403);
+  }
 
   if (!roles.includes("platform_operator")) {
     return c.json({ error: "Forbidden" }, 403);

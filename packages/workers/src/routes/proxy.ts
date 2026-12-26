@@ -131,7 +131,7 @@ async function resolveJwt(req: Request, env: Env): Promise<EdgeContext | Respons
  *
  * Both are facts about the caller taken from the verified payload — never permissions. The origin
  * unions the vertical keys through the vertical manifests it registered
- * (`permissionsForAssertedRolesWithVerticals`), so a vertical surface survives the assertion boundary
+ * (`permissionsForAssertedRoles`), so a vertical surface survives the assertion boundary
  * exactly as it survives the token path: `commerce:operator` in the token becomes
  * `commerce:orders_view` at the origin instead of being dropped here.
  *
@@ -258,15 +258,19 @@ export function createApiProxyRoutes() {
       const { platformRoles, assertedKeys } = rolesForActingOrg(jwt, orgId);
 
       /**
-       * A token issued for one org may not act in another without a grant there. Host/path still wins
-       * over the token home so shared storefronts and multi-domain flows keep working, but a private
-       * or write request on an org the token holds no grant for fails closed here instead of being
-       * forwarded with an unfiltered role set. Public reads stay anonymous-capable.
+       * A token whose home org is known and differs from the acting org may not act here without a
+       * grant in the acting org. Host/path still wins over the token home so shared storefronts and
+       * multi-domain flows keep working, but a private (non-public) request on an org the token holds
+       * no grant for fails closed here instead of being forwarded with an unfiltered role set. A token
+       * with no provable home (some service/agent tokens omit the org claim) is not cross-org by
+       * definition: its grants are still filtered to the acting org, and the origin's grant resolver
+       * decides whether it is authorized. Public lanes (including optional-auth writes such as
+       * checkout) are never refused here: the origin is their authority, and an anonymous caller
+       * can already reach them. The role filter and assertion still apply.
        */
       const tokenHomeOrg = jwt?.orgId?.trim() ?? "";
-      const crossOrg = Boolean(jwt) && (tokenHomeOrg === "" || tokenHomeOrg !== orgId);
-      const publicRead = isPublic && (c.req.method === "GET" || c.req.method === "HEAD");
-      if (jwt && crossOrg && assertedKeys.length === 0 && !publicRead) {
+      const crossOrg = Boolean(jwt) && tokenHomeOrg !== "" && tokenHomeOrg !== orgId;
+      if (jwt && crossOrg && assertedKeys.length === 0 && !isPublic) {
         return c.json({ error: "Forbidden" }, 403);
       }
 

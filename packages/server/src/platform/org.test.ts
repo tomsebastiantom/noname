@@ -57,7 +57,7 @@ function claims(overrides: Partial<EdgeAssertionClaims> = {}): EdgeAssertionClai
   // Real clock: the middleware verifies against `Date.now()`, so a fixed past instant would simply be expired.
   const now = Math.floor(Date.now() / 1000);
   return {
-    v: 1,
+    v: 2,
     iss: ISSUER,
     aud: AUDIENCE,
     org: "org-1",
@@ -93,6 +93,20 @@ describe("org middleware + identity assertion", () => {
 
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ error: /different organization/ });
+  });
+
+  it("refuses the old v1 assertion, whose roles were not org-filtered", async () => {
+    // v2 is the D-005 filter-aware envelope. A new origin must not accept a v1 assertion from an
+    // old edge (deploy edge first): otherwise the old edge's unfiltered roles would be expanded.
+    const token = await signEdgeAssertion(claims({ v: 1 as unknown as 2 }), privateKey, KID);
+
+    const response = await probe({ "x-org-id": "org-1", "x-noname-assertion": token });
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      error: /Invalid identity assertion/,
+      reason: "bad_version",
+    });
   });
 
   it("refuses an assertion it cannot verify rather than falling back to the HMAC identity", async () => {

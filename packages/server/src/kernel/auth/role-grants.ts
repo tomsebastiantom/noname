@@ -21,7 +21,9 @@ export function projectIdForActingOrg(
   const platformOrg = env.PLATFORM_ORG_ID?.trim();
   const platformProject = env.ZITADEL_PLATFORM_PROJECT_ID?.trim();
   if (orgId && platformOrg && orgId === platformOrg) {
-    return platformProject ?? tenantProjectId;
+    // No tenant fallback: platform roles live on the platform project, and looking them up on the
+    // tenant project would silently find nothing (or an unrelated role). Undefined fails closed.
+    return platformProject;
   }
   return tenantProjectId;
 }

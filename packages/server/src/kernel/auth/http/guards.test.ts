@@ -84,6 +84,8 @@ describe("requirePermission", () => {
       headers: { Authorization: `Bearer ${token}`, "x-org-id": ORG_B },
     });
     expect(res.status).toBe(403);
+    // A token that carries a role claim is not a role-less service account: no live grant read.
+    expect(listProjectAuthorizations).not.toHaveBeenCalled();
   });
 
   it("does not let a platform-org grant authorize a tenant request (D-005)", async () => {
@@ -95,6 +97,7 @@ describe("requirePermission", () => {
       headers: { Authorization: `Bearer ${token}`, "x-org-id": ORG_A },
     });
     expect(res.status).toBe(403);
+    expect(listProjectAuthorizations).not.toHaveBeenCalled();
   });
 
   it("rejects a token with a fabricated signature", async () => {

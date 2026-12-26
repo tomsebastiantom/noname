@@ -69,11 +69,38 @@ export interface RoleLookupOptions extends RoleClaimOptions {
    * The organization the request acts for (resolved from host/path at the edge, or the tenant the
    * origin route resolved). A role is kept only when its grant map contains this org.
    *
-   * Absent/empty means "no acting org known", and then no role is granted: the filter fails closed
-   * rather than treating a missing org as a wildcard. Platform-org grants are not special-cased
-   * here — they match only when this value is the platform org itself.
+   * Required so a permission-resolving caller cannot omit it: an empty value keeps no role (the
+   * runtime filter still fails closed for an empty/blank org) rather than treating a missing org as
+   * a wildcard. Platform-org grants are not special-cased here — they match only when this value is
+   * the platform org itself.
    */
-  actingOrgId?: string;
+  actingOrgId: string;
+}
+
+/**
+ * Does the verified payload carry a trusted project-role claim at all?
+ *
+ * Used to decide whether a role-less caller is a service account that needs a server-side grant
+ * lookup, or a human whose role claims simply do not include the acting org (D-005). A malformed
+ * non-empty claim counts as "carried" so the caller fails closed instead of turning a broken claim
+ * into a ZITADEL authorization lookup. Empty `{}` and absent/null claims carry no role facts.
+ */
+export function tokenCarriesProjectRoleClaim(
+  payload: Record<string, unknown>,
+  options?: RoleClaimOptions,
+): boolean {
+  const carries = (value: unknown): boolean => {
+    if (isRecord(value)) return Object.keys(value).length > 0;
+    return value !== undefined && value !== null;
+  };
+  const configured = projectRolesClaimKeys(payload, options?.projectId);
+  if (configured.some((claimKey) => carries(payload[claimKey]))) return true;
+  if (options?.projectId && options.allowProjectIdFallback === true) {
+    for (const claimKey of projectRolesClaimKeys(payload)) {
+      if (!configured.includes(claimKey) && carries(payload[claimKey])) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -133,9 +160,9 @@ export function roleKeysGrantedInOrg(
  */
 export function roleKeysFromTokenPayload(
   payload: Record<string, unknown>,
-  options?: RoleLookupOptions,
+  options: RoleLookupOptions,
 ): string[] {
-  return roleKeysGrantedInOrg(roleGrantsFromTokenPayload(payload, options), options?.actingOrgId);
+  return roleKeysGrantedInOrg(roleGrantsFromTokenPayload(payload, options), options.actingOrgId);
 }
 
 /**
@@ -153,7 +180,7 @@ export function allowProjectIdFallbackFromEnv(env: {
 /** Parse platform role keys from a ZITADEL JWT or userinfo payload for the acting org. */
 export function rolesFromTokenPayload(
   payload: Record<string, unknown>,
-  options?: RoleLookupOptions,
+  options: RoleLookupOptions,
 ): PlatformRole[] {
   return roleKeysFromTokenPayload(payload, options).filter(isPlatformRole);
 }
