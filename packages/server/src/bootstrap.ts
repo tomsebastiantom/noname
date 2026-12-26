@@ -376,6 +376,7 @@ export async function createApp(): Promise<Hono> {
     db,
     tenantSettings: docs.service.tenantSettings,
     commerce: commerceStatic,
+    documentAudit: workflowDefinitionAudit,
     onTransitionComplete: createTransitionHook({
       commerceOrderProjector,
       commerceAudienceActivityProjector,
@@ -385,7 +386,6 @@ export async function createApp(): Promise<Hono> {
     }),
   });
   const runtime = runtimeComposition.runtime;
-
   startAggregateTransitionDefinitionRelay({ relay: runtime.relay, registerShutdownTask });
 
   registerQueueDepthCollector();

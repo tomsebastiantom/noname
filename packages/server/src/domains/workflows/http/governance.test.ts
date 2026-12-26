@@ -5,7 +5,6 @@ import {
 } from "@noname/contracts/workflows";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { WorkflowDocumentAuditEvent } from "../definition-audit";
 import type { WorkflowService } from "../service";
 import { definitionRow, runView, workflowView } from "../testing/rows";
 import { createWorkflowsRoutes } from "./api";
@@ -27,8 +26,9 @@ import {
  *    would hand it the capability, which is the defense-in-depth half of the service's own `mayPerform` gate;
  * 2. a lifecycle refusal keeps its discriminator (`WORKFLOW_RETIRED`, `WORKFLOW_ALREADY_PUBLISHED`) instead of degrading
  *    to `CONFLICT`, because a retired workflow and a conflicting write send an operator to different places (CON-04);
- * 3. draft create/save, publish and retire are **recorded in the evidence chain** with the actor and the version
- *    (RFC-WORKFLOW-005 §D6);
+ * 3. the lifecycle acts are **recorded in the evidence chain** with the actor and the version (RFC-WORKFLOW-005 §D6)
+ *    by the **service**, not by these routes; the service-level assertions live in `../lifecycle-audit.test.ts` and the
+ *    HTTP duplicate regression in `./lifecycle-audit.test.ts`;
  * 4. the read surface exposes the lifecycle **state** (`status: "archived"`) and nothing beyond the DTO — and answers a
  *    single version by id, so a lifecycle change is observable without scanning the list.
  *
@@ -47,19 +47,13 @@ vi.mock("../../../kernel/auth/http/guards", () => ({
   requireAuthenticatedActor: requireActorMock,
 }));
 
-function app(
-  service?: WorkflowService,
-  lifecycleAudit?: (event: WorkflowDocumentAuditEvent) => void,
-) {
+function app(service?: WorkflowService) {
   const routes = new Hono();
   routes.use("*", async (c, next) => {
     c.set("orgId", "org-1");
     await next();
   });
-  routes.route(
-    "/api/workflows",
-    createWorkflowsRoutes(service, lifecycleAudit ? { lifecycleAudit } : {}),
-  );
+  routes.route("/api/workflows", createWorkflowsRoutes(service));
   return routes;
 }
 
@@ -205,50 +199,6 @@ describe("the governance routes", () => {
       "def-1",
     );
     expect(requireActorPermissionMock).toHaveBeenCalledWith(expect.anything(), "runtime:define");
-  });
-
-  it("records a publish and a retire in the evidence chain with the actor and the version", async () => {
-    const recorded: WorkflowDocumentAuditEvent[] = [];
-    const instance = service();
-    const client = app(instance, (event) => {
-      recorded.push(event);
-    });
-
-    expect((await client.request("/api/workflows/wf-1/publish", { method: "POST" })).status).toBe(
-      200,
-    );
-    expect(
-      (await client.request("/api/workflows/wf-1/versions/def-1/retire", { method: "POST" }))
-        .status,
-    ).toBe(200);
-
-    expect(recorded).toHaveLength(2);
-    expect(recorded[0]).toMatchObject({
-      orgId: "org-1",
-      action: "workflow.definition.published",
-      actorId: "admin-1",
-      actorKind: "human",
-      workflowId: "wf-1",
-      definitionId: "def-1",
-      workflow: "order-thanks",
-      version: 1,
-    });
-    expect(recorded[1]).toMatchObject({
-      workflowId: "wf-1",
-      action: "workflow.definition.retired",
-      actorKind: "human",
-      definitionId: "def-1",
-      version: 1,
-    });
-  });
-
-  it("still answers the state change when the audit sink throws (the act happened)", async () => {
-    const instance = service();
-    const response = await app(instance, () => {
-      throw new Error("evidence service unavailable");
-    }).request("/api/workflows/wf-1/publish", { method: "POST" });
-    // A publish that succeeded must not be reported as failed because its audit row could not be written.
-    expect(response.status).toBe(200);
   });
 
   it("admits an agent holding workflows:draft to create and save drafts", async () => {
@@ -399,52 +349,6 @@ describe("the governance routes", () => {
     } finally {
       enqueue.mockRestore();
     }
-  });
-
-  it("records agent-authored drafts with the agent and the person it acted for", async () => {
-    const recorded: WorkflowDocumentAuditEvent[] = [];
-    agentActor(["workflows:draft"], "user-1");
-    const instance = service();
-    const client = app(instance, (event) => {
-      recorded.push(event);
-    });
-
-    expect(
-      (
-        await client.request("/api/workflows", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ document: validDocument }),
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await client.request("/api/workflows/wf-1/draft", {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ document: validDocument }),
-        })
-      ).status,
-    ).toBe(200);
-
-    expect(recorded).toHaveLength(2);
-    expect(recorded[0]).toMatchObject({
-      orgId: "org-1",
-      action: "workflow.definition.drafted",
-      actorId: "review-agent",
-      actorKind: "agent",
-      onBehalfOf: "user-1",
-      workflowId: "wf-1",
-      definitionId: "def-1",
-      workflow: "order-thanks",
-      version: 1,
-    });
-    expect(recorded[1]).toMatchObject({
-      action: "workflow.definition.draft_saved",
-      actorKind: "agent",
-      onBehalfOf: "user-1",
-    });
   });
 
   it("lets a workflow drafter read the definition list and one workflow", async () => {

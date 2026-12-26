@@ -9,6 +9,7 @@ import {
 import type { StateMachineRuntimeHooks } from "../domains/runtime/engine";
 import { createRuntimePublishRoutes } from "../domains/runtime/http/routes/publish";
 import { createStateMachineStartPin } from "../domains/runtime/start-pin";
+import type { WorkflowDocumentAudit } from "../domains/workflows/definition-audit";
 import { createDocumentInterpreter } from "../domains/workflows/document-interpreter";
 import type { WorkflowRunStore } from "../domains/workflows/ports";
 import { createWorkflowService } from "../domains/workflows/service";
@@ -47,6 +48,8 @@ export interface RuntimeCompositionDeps {
   tenantSettings: Pick<TenantSettingsService, "get">;
   /** The vertical's contribution (VER-04): the cart's identity comes from this one value. */
   commerce: CommerceStaticContribution;
+  /** The same evidence seam the workflows domain uses; absent, generated lifecycle acts are unaudited. */
+  documentAudit?: WorkflowDocumentAudit;
   /** The post-commit projection pipeline (`routes/transition-hook.ts`'s `createTransitionHook`). */
   onTransitionComplete?: NonNullable<StateMachineRuntimeHooks["onTransitionComplete"]>;
 }
@@ -89,7 +92,11 @@ export function createRuntimeComposition(deps: RuntimeCompositionDeps) {
     createRuntimePublishRoutes({
       versions: createStateMachineVersionLifecycle(deps.db),
       documents: workflowStore,
-      service: createWorkflowService({ store: workflowStore, ports: {} }),
+      service: createWorkflowService({
+        store: workflowStore,
+        ports: {},
+        ...(deps.documentAudit ? { documentAudit: deps.documentAudit } : {}),
+      }),
       guards: COMMERCE_GUARD_TRANSLATIONS,
     }),
   );

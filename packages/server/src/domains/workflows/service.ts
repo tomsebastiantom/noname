@@ -9,6 +9,7 @@ import {
   pageCursorFingerprint,
   pageFromRows,
 } from "../../kernel/http/pagination";
+import { currentRequestId } from "../../kernel/http/request-context";
 import { isTerminalWorkflowStatus } from "../../kernel/run/status";
 import {
   recordAgentChildWake,
@@ -22,6 +23,7 @@ import {
   type RuntimeLease,
   type TenantRuntimeLimiter,
 } from "../../kernel/runtime/redis-limiter";
+import { logLine } from "../../platform/logger";
 import { noteSwallowed } from "../../platform/swallowed";
 import type { HandlerRunTree } from "../run-tree/handler";
 import type { RunActor } from "../run-tree/types";
@@ -32,6 +34,11 @@ import {
   isTerminalAgentChildStatus,
   readAgentLink,
 } from "./agent-step";
+import {
+  recordWorkflowDocumentAudit,
+  type WorkflowDocumentAudit,
+  type WorkflowDocumentAuditEvent,
+} from "./definition-audit";
 import { validateWorkflowDocument, type WorkflowDriver, type WorkflowIssue } from "./document";
 import {
   decideStartTarget,
@@ -380,6 +387,13 @@ export interface WorkflowServiceDeps {
    * concurrency lease + rate token; a denial releases the claim with bounded backoff.
    */
   runtime?: Pick<TenantRuntimeLimiter, "acquire">;
+  /**
+   * Where every successful definition lifecycle act (draft create/save, publish, retire) is recorded
+   * (RFC-WORKFLOW-005 §D6). Injected by composition; absent, the act is unaudited and production logs a warning here
+   * at service construction. The service, not the HTTP route, is the emission authority so generated and in-process
+   * authoring cannot diverge from the route path.
+   */
+  documentAudit?: WorkflowDocumentAudit;
 }
 
 /**
@@ -553,6 +567,15 @@ export function decideChildRun(
 export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowService {
   const now = () => deps.now?.() ?? new Date();
   const runCursorCodec = () => deps.cursorCodec ?? workflowRunCursorCodec();
+
+  // A production deployment that forgot the lifecycle sink is visible at construction, not silently unaudited. The
+  // warning moved here from the HTTP route when the service became the single emission authority.
+  if (process.env.NODE_ENV === "production" && !deps.documentAudit) {
+    logLine("warn", "workflows.definition.audit.missing", {
+      detail:
+        "no workflow definition audit sink is wired; draft authoring, publish and retire are not recorded in the evidence chain",
+    });
+  }
 
   async function runView(
     orgId: string,
@@ -1107,6 +1130,44 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
     });
   }
 
+  /**
+   * Record one successful lifecycle act through the injected sink. The request id is read from the ambient request
+   * context (the release/environment-service precedent), so no service signature carries it. The sink's failure is
+   * isolated and counted by `recordWorkflowDocumentAudit`; the act it describes has already succeeded.
+   */
+  async function auditLifecycleAct(
+    event: Omit<WorkflowDocumentAuditEvent, "requestId">,
+  ): Promise<void> {
+    const requestId = currentRequestId();
+    await recordWorkflowDocumentAudit(deps.documentAudit, {
+      ...event,
+      ...(requestId ? { requestId } : {}),
+    });
+  }
+
+  /** The working-draft row of a create/save answer is the subject of the draft audit event. */
+  async function auditDraftAct(
+    orgId: string,
+    actor: WorkflowActor,
+    view: WorkflowView,
+    action: "workflow.definition.drafted" | "workflow.definition.draft_saved",
+  ): Promise<void> {
+    const draft = view.versions.find((version) => version.status === "draft");
+    if (!draft) return;
+    await auditLifecycleAct({
+      orgId,
+      action,
+      actorId: actor.id,
+      actorKind: actor.kind,
+      ...(actor.onBehalfOf ? { onBehalfOf: actor.onBehalfOf } : {}),
+      workflowId: view.id,
+      definitionId: draft.id,
+      workflow: view.name,
+      version: draft.version,
+      ...(draft.source ? { source: draft.source } : {}),
+    });
+  }
+
   return {
     async createWorkflow(orgId, actor, document, options) {
       const refused = transitionRefusal("author", actor, "author a workflow draft");
@@ -1129,6 +1190,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         createdBy: actor.id,
         ...(options?.seedKey ? { seedKey: options.seedKey } : {}),
       });
+      await auditDraftAct(orgId, actor, created, "workflow.definition.drafted");
       return { ok: true, value: created };
     },
 
@@ -1162,6 +1224,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         name: validated.document.name.trim(),
       });
       if (!saved) return { ok: false, status: 404, error: "Workflow not found" };
+      await auditDraftAct(orgId, actor, saved, "workflow.definition.draft_saved");
       return { ok: true, value: saved };
     },
 
@@ -1195,6 +1258,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         createdBy: actor.id,
         source,
       });
+      await auditDraftAct(orgId, actor, created, "workflow.definition.drafted");
       return { ok: true, value: created };
     },
 
@@ -1232,6 +1296,7 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
         source,
       });
       if (!saved) return { ok: false, status: 404, error: "Workflow not found" };
+      await auditDraftAct(orgId, actor, saved, "workflow.definition.draft_saved");
       return { ok: true, value: saved };
     },
 
@@ -1374,12 +1439,25 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
               error: "Definition was published concurrently",
             };
       }
+      // The one publish emission: `publishWorkflow` delegates here, so it records once, never twice.
+      await auditLifecycleAct({
+        orgId,
+        action: "workflow.definition.published",
+        actorId: actor.id,
+        actorKind: actor.kind,
+        ...(actor.onBehalfOf ? { onBehalfOf: actor.onBehalfOf } : {}),
+        workflowId: published.workflowId,
+        definitionId: published.id,
+        workflow: published.name,
+        version: published.version,
+        ...(published.source ? { source: published.source } : {}),
+      });
       return { ok: true, value: published };
     },
 
     async retire(orgId, actor, definitionId) {
       // The actor is not stored on the row (the version row is not a log, RFC-WORKFLOW-005 §D6) — but it **is** enforced
-      // here, and the route records the act in the evidence chain with the actor's id.
+      // here, and the service records the act in the evidence chain with the actor's id after the write succeeds.
       const refused = transitionRefusal("retire", actor, "retire a workflow version");
       if (refused) return refused;
       const definition = await deps.store.getDocument(orgId, definitionId);
@@ -1435,6 +1513,19 @@ export function createWorkflowService(deps: WorkflowServiceDeps): WorkflowServic
           error: "Definition was retired concurrently",
         };
       }
+      await auditLifecycleAct({
+        orgId,
+        action: "workflow.definition.retired",
+        actorId: actor.id,
+        actorKind: actor.kind,
+        ...(actor.onBehalfOf ? { onBehalfOf: actor.onBehalfOf } : {}),
+        workflowId: retired.workflowId,
+        definitionId: retired.id,
+        workflow: retired.name,
+        version: retired.version,
+        stateMachineInstances,
+        ...(retired.source ? { source: retired.source } : {}),
+      });
       return { ok: true, value: { definition: retired, callers, stateMachineInstances } };
     },
 
