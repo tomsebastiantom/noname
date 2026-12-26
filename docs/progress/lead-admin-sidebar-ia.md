@@ -1,11 +1,11 @@
 # lead-admin-sidebar-ia — revised admin sidebar grouping from OSS precedent
 
 **State:** complete — docs-only follow-up written and checked; no product code changed
-**Branch / SHA:** main @ `199074a4`
+**Branch / SHA:** main @ `4be46243` (parent `199074a4`); source-read baseline `199074a4`
 **Wave:** docs-only UX research (no product code)
 **Owns:** `docs/2026-12-26/ADMIN-SIDEBAR-IA-OSS-PRECEDENT.md`, the UX-GEN-03 row and issue-register
 cross-link in the 2026-12-25 set, the `README-2026-12` entry, this ledger
-**Updated:** 2026-12-26T16:38:00-05:00
+**Updated:** 2026-12-26T16:43:00-05:00
 
 ## Done
 
@@ -22,10 +22,12 @@ cross-link in the 2026-12-25 set, the `README-2026-12` entry, this ledger
 - Marked the old UX-GEN-03 grouping proposal superseded and linked the follow-up from the
   issue-register index.
 - Ran the link, external-URL, table, ID-coverage and whitespace checks; all green.
+- Committed as `4be46243` (`docs(ux): revise admin sidebar grouping from OSS precedent`) and pushed;
+  `git push origin main` moved `199074a4..4be46243`, and HEAD == origin/main immediately after.
 
 ## In flight
 
-- Committing and pushing the docs-only follow-up.
+- Nothing; this ledger update is the only pending docs commit.
 
 ## Decisions
 
@@ -47,6 +49,7 @@ cross-link in the 2026-12-25 set, the `README-2026-12` entry, this ledger
 | ID coverage | scratch regex comparison | 0 | 137 IDs, register 137, 0 missing/extra |
 | Old-set links/URLs | previous `check-admin-ux-links.mjs` / `check-admin-ux-urls.mjs` | 0 | 7 files / 57 URLs, 0 failures |
 | Whitespace | `git diff --check -- ...` | 0 | no output |
+| Push | `git push origin main` | 0 | `199074a4..4be46243`; HEAD == origin/main at push time |
 | Code tests / build / live walk | not run — docs only | n/a | n/a |
 
 ## Evidence
@@ -65,7 +68,7 @@ cross-link in the 2026-12-25 set, the `README-2026-12` entry, this ledger
 
 ## Resume here
 
-> The revised sidebar IA is documented; run the link/URL/table checks, then commit the docs-only
-> follow-up. For implementation, use the mapping and validation section in
+> The revised sidebar IA is documented, checked and committed. For implementation, use the mapping
+> and validation section in
 > `docs/2026-12-26/ADMIN-SIDEBAR-IA-OSS-PRECEDENT.md` and keep the main nav at one level. Do not
 > migrate data or change route URLs for a label/order change.
