@@ -238,6 +238,52 @@ describe("layout collab ticket failures", () => {
     expect(hoisted.adapters[1]?.onConnectionChange).not.toBeNull();
   });
 
+  it("invalidates an in-flight connect attempt when a terminal 4000 arrives", async () => {
+    hoisted.mint.mockResolvedValue({ ticket: "ticket", expiresIn: 60 });
+    const removeNetworkAdapter = vi.fn();
+    hoisted.getLayoutCollabRepo.mockReturnValue({
+      networkSubsystem: {
+        addNetworkAdapter: vi.fn(),
+        removeNetworkAdapter,
+      },
+    });
+    const lateHandle = {
+      on: vi.fn(),
+      off: vi.fn(),
+      doc: () => SPEC,
+    };
+    let resolveHandle: ((handle: unknown) => void) | undefined;
+    hoisted.awaitCollabDocHandle.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveHandle = resolve;
+      }),
+    );
+
+    await act(async () => {
+      root.render(<Harness />);
+    });
+    await flush();
+    expect(hoisted.adapters).toHaveLength(1);
+
+    await act(async () => {
+      hoisted.adapters[0]?.onConnectionChange?.(false, { code: 4000, reason: "replaced" });
+    });
+    await flush();
+    expect(latest.unavailable).toBe(true);
+
+    resolveHandle?.(lateHandle);
+    await flush();
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    await flush();
+
+    expect(latest.unavailable).toBe(true);
+    expect(latest.connected).toBe(false);
+    expect(lateHandle.on).not.toHaveBeenCalled();
+    expect(removeNetworkAdapter).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores an old connect attempt's late failure after the replacement adapter is live", async () => {
     hoisted.mint.mockResolvedValue({ ticket: "ticket", expiresIn: 60 });
     const removeNetworkAdapter = vi.fn();

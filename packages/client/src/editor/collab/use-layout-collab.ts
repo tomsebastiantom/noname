@@ -178,6 +178,8 @@ export function useLayoutCollab({
             if (close?.code === 4000 || close?.code === 4403) {
               created.onConnectionChange = null;
               teardownSession(created);
+              // Invalidate any connectSession still awaiting its handle/ready states.
+              connectionAttempt += 1;
               setUnavailable(true);
               setError(null);
               return;
