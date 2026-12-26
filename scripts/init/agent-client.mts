@@ -3,7 +3,8 @@
  *
  * Creates or reuses the `noname-agent` OIDC application on `ZITADEL_PROJECT_ID` with:
  *   - basic client-secret authentication,
- *   - the token-exchange grant only (no browser response type / logout redirects),
+ *   - the authorization-code response type plus authorization-code and token-exchange grants
+ *     (the shape ZITADEL v4.23.2 accepts; logout redirects and additional origins stay empty),
  *   - JWT access tokens, access + ID role assertions;
  * obtains the client secret (create response, or `GenerateClientSecret` for a reuse that has no
  * usable secret in `.env`), writes `ZITADEL_AGENT_CLIENT_ID` / `ZITADEL_AGENT_CLIENT_SECRET` to

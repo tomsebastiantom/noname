@@ -177,6 +177,15 @@ export function createZitadelAgentClientApi(options: ZitadelRuntimeOptions): Age
         { applicationId },
       ),
 
+    async reactivateApplication(input: { appId: string; projectId: string }): Promise<void> {
+      await request(
+        options,
+        "POST",
+        "/zitadel.application.v2.ApplicationService/ReactivateApplication",
+        { applicationId: input.appId, projectId: input.projectId },
+      );
+    },
+
     async generateClientSecret(input: { appId: string; projectId: string }): Promise<string> {
       const response = await request<unknown>(
         options,

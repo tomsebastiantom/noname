@@ -50,17 +50,21 @@ interface FakeAgentClientOptions {
   }>;
   generatedSecret?: string;
   getApplicationResponse?: (applicationId: string) => unknown;
+  applicationState?: string;
+  reactivateLeavesState?: string;
 }
 
 function fakeAgentClient(options: FakeAgentClientOptions = {}) {
   const applications = [...(options.applications ?? [])];
   let currentOidcConfiguration: unknown;
+  let currentState = options.applicationState ?? "APPLICATION_STATE_ACTIVE";
   const calls = {
     list: 0,
     create: [] as ReturnType<typeof createAgentApplicationBody>[],
     update: [] as ReturnType<typeof updateAgentApplicationBody>[],
     generate: [] as { appId: string; projectId: string }[],
     get: [] as string[],
+    reactivate: [] as { appId: string; projectId: string }[],
   };
   const api: AgentClientApi = {
     async listApplications() {
@@ -97,9 +101,14 @@ function fakeAgentClient(options: FakeAgentClientOptions = {}) {
       return {
         application: {
           applicationId,
+          state: currentState,
           oidcConfiguration: currentOidcConfiguration,
         },
       };
+    },
+    async reactivateApplication(input) {
+      calls.reactivate.push(input);
+      currentState = options.reactivateLeavesState ?? "APPLICATION_STATE_ACTIVE";
     },
     async generateClientSecret(input) {
       calls.generate.push(input);
@@ -165,15 +174,15 @@ describe("planAgentClient — create vs reuse", () => {
 });
 
 describe("agent application payloads", () => {
-  it("creates a confidential web app with only token exchange, JWT tokens and role assertions", () => {
+  it("creates the v4.23.2-accepted web app shape with JWT tokens and role assertions", () => {
     const body = createAgentApplicationBody(PROJECT_ID);
     expect(body).toEqual({
       projectId: PROJECT_ID,
       name: "noname-agent",
       oidcConfiguration: {
         redirectUris: ["http://localhost:5173/agent-client/callback"],
-        responseTypes: [],
-        grantTypes: ["OIDC_GRANT_TYPE_TOKEN_EXCHANGE"],
+        responseTypes: ["OIDC_RESPONSE_TYPE_CODE"],
+        grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_TOKEN_EXCHANGE"],
         applicationType: "OIDC_APP_TYPE_WEB",
         authMethodType: "OIDC_AUTH_METHOD_TYPE_BASIC",
         version: "OIDC_VERSION_1_0",
@@ -282,12 +291,12 @@ describe("application configuration readback", () => {
     ]);
   });
 
-  it("rejects a pre-existing browser flow left on the app", () => {
+  it("rejects the v4.23.2-rejected token-exchange-only shape and stray browser residue", () => {
     const mismatches = agentApplicationConfigMismatches(
       readback({
         ...desired,
-        responseTypes: ["OIDC_RESPONSE_TYPE_CODE"],
-        grantTypes: ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_TOKEN_EXCHANGE"],
+        responseTypes: [],
+        grantTypes: ["OIDC_GRANT_TYPE_TOKEN_EXCHANGE"],
         postLogoutRedirectUris: ["http://localhost:5173/"],
         additionalOrigins: ["http://localhost:5173"],
         redirectUris: ["http://localhost:5173/auth/callback", desired.redirectUris[0]],
@@ -402,6 +411,14 @@ describe("upsertEnvContent / readEnvValue", () => {
     const content = `  export FOO=old\r\nBAR=keep\r\nBAZ=keep\n`;
     const next = upsertEnvContent(content, { FOO: "new", BAZ: "changed" });
     expect(next).toBe(`  export FOO=new\r\nBAR=keep\r\nBAZ=changed\n`);
+  });
+
+  it("preserves inline comments on updated lines and is byte-stable on a rerun", () => {
+    const content = 'A=old # keep\nB="old value" # quoted keep\nexport C=old # exported\n';
+    const updates = { A: "new", B: "new value", C: "new" };
+    const once = upsertEnvContent(content, updates);
+    expect(once).toBe('A=new # keep\nB="new value" # quoted keep\nexport C=new # exported\n');
+    expect(upsertEnvContent(once, updates)).toBe(once);
   });
 
   it("adds a final newline only when appending, preserving a no-trailing-newline file otherwise", () => {
@@ -584,7 +601,7 @@ describe("ensureAgentClient — reuse paths", () => {
     expect(result.envContent).toBe(ENV_WITH_CLIENT.replace("env-secret", "generated-secret"));
   });
 
-  it("fails when the update readback still carries browser-flow settings, before generating a secret", async () => {
+  it("fails when the update readback still carries browser residue, before generating a secret", async () => {
     const desired = createAgentApplicationBody(PROJECT_ID).oidcConfiguration;
     const { api, calls } = fakeAgentClient({
       applications: existingApplication,
@@ -592,7 +609,8 @@ describe("ensureAgentClient — reuse paths", () => {
       getApplicationResponse: () => ({
         application: {
           applicationId: "app-existing",
-          oidcConfiguration: { ...desired, responseTypes: ["OIDC_RESPONSE_TYPE_CODE"] },
+          state: "APPLICATION_STATE_ACTIVE",
+          oidcConfiguration: { ...desired, postLogoutRedirectUris: ["http://localhost:5173/"] },
         },
       }),
     });
@@ -602,10 +620,89 @@ describe("ensureAgentClient — reuse paths", () => {
         projectId: PROJECT_ID,
         envContent: ENV_WITH_CLIENT,
       }),
-    ).rejects.toThrow(/readback does not match the desired configuration.*responseTypes/);
+    ).rejects.toThrow(/readback does not match the desired configuration.*postLogoutRedirectUris/);
     expect(calls.update).toHaveLength(1);
     expect(calls.get).toEqual(["app-existing"]);
     expect(calls.generate).toEqual([]);
+  });
+
+  it("selects the duplicate-named app matching the env client id", async () => {
+    const duplicates: AgentApplicationSummary[] = [
+      { id: "app-first", name: AGENT_APP_NAME, oidcConfig: { clientId: "client-first" } },
+      { id: "app-second", name: AGENT_APP_NAME, oidcConfig: { clientId: "client-second" } },
+    ];
+    const { api, calls } = fakeAgentClient({ applications: duplicates });
+    const result = await ensureAgentClient({
+      api,
+      projectId: PROJECT_ID,
+      envContent: `${AGENT_CLIENT_ID_ENV}=client-second\n${AGENT_CLIENT_SECRET_ENV}=env-secret\n`,
+    });
+    expect(calls.update).toHaveLength(1);
+    expect(calls.update[0]?.applicationId).toBe("app-second");
+    expect(calls.update[0]?.projectId).toBe(PROJECT_ID);
+    expect(result).toMatchObject({
+      clientId: "client-second",
+      clientSecret: "env-secret",
+      appAction: "reused",
+      secretAction: "kept",
+    });
+  });
+
+  it("refuses to choose between duplicate-named apps when no env client id selects one", async () => {
+    const duplicates: AgentApplicationSummary[] = [
+      { id: "app-first", name: AGENT_APP_NAME, oidcConfig: { clientId: "client-first" } },
+      { id: "app-second", name: AGENT_APP_NAME, oidcConfig: { clientId: "client-second" } },
+    ];
+    const { api, calls } = fakeAgentClient({ applications: duplicates });
+    await expect(
+      ensureAgentClient({
+        api,
+        projectId: PROJECT_ID,
+        envContent: `${AGENT_CLIENT_ID_ENV}=client-unknown\n${AGENT_CLIENT_SECRET_ENV}=env-secret\n`,
+      }),
+    ).rejects.toThrow(/2 applications named "noname-agent".*refusing to choose/);
+    expect(calls.update).toEqual([]);
+    expect(calls.create).toEqual([]);
+  });
+
+  it("reactivates an INACTIVE app and requires it to become ACTIVE", async () => {
+    const { api, calls } = fakeAgentClient({
+      applications: existingApplication,
+      applicationState: "APPLICATION_STATE_INACTIVE",
+    });
+    const result = await ensureAgentClient({
+      api,
+      projectId: PROJECT_ID,
+      envContent: ENV_WITH_CLIENT,
+    });
+    expect(calls.reactivate).toEqual([{ appId: "app-existing", projectId: PROJECT_ID }]);
+    expect(calls.get).toEqual(["app-existing", "app-existing"]);
+    expect(result.logs.join("\n")).toContain('Reactivated OIDC app "noname-agent"');
+    expect(result.appAction).toBe("reused");
+  });
+
+  it("fails when an INACTIVE app stays inactive after reactivation", async () => {
+    const { api, calls } = fakeAgentClient({
+      applications: existingApplication,
+      applicationState: "APPLICATION_STATE_INACTIVE",
+      reactivateLeavesState: "APPLICATION_STATE_INACTIVE",
+    });
+    await expect(
+      ensureAgentClient({ api, projectId: PROJECT_ID, envContent: ENV_WITH_CLIENT }),
+    ).rejects.toThrow(/is not active \(state APPLICATION_STATE_INACTIVE\)/);
+    expect(calls.reactivate).toHaveLength(1);
+    expect(calls.generate).toEqual([]);
+  });
+
+  it("fails on a REMOVED app without trying to reactivate it", async () => {
+    const { api, calls } = fakeAgentClient({
+      applications: existingApplication,
+      applicationState: "APPLICATION_STATE_REMOVED",
+    });
+    await expect(
+      ensureAgentClient({ api, projectId: PROJECT_ID, envContent: ENV_WITH_CLIENT }),
+    ).rejects.toThrow(/is not active \(state APPLICATION_STATE_REMOVED\)/);
+    expect(calls.reactivate).toEqual([]);
   });
 });
 

@@ -74,6 +74,7 @@ function readback(applicationId: string, configuration: object = DESIRED): unkno
   return {
     application: {
       applicationId,
+      state: "APPLICATION_STATE_ACTIVE",
       oidcConfiguration: { clientId: "client-1", ...configuration },
     },
   };
@@ -188,6 +189,7 @@ describe("ZITADEL HTTP adapter", () => {
   it("reads an application and generates a secret with the expected request bodies", async () => {
     const { fetchImpl, requests } = fakeFetch((request) => {
       if (request.url.endsWith("/GetApplication")) return { body: readback("app-1") };
+      if (request.url.endsWith("/ReactivateApplication")) return { body: {} };
       if (request.url.endsWith("/GenerateClientSecret")) {
         return { body: { clientSecret: "generated-secret" } };
       }
@@ -196,6 +198,7 @@ describe("ZITADEL HTTP adapter", () => {
     const api = createZitadelAgentClientApi(runtimeOptions(fetchImpl));
     const application = await api.getApplication("app-1");
     expect(application).toEqual(readback("app-1"));
+    await api.reactivateApplication({ appId: "app-1", projectId: PROJECT_ID });
     expect(await api.generateClientSecret({ appId: "app-1", projectId: PROJECT_ID })).toBe(
       "generated-secret",
     );
@@ -204,9 +207,13 @@ describe("ZITADEL HTTP adapter", () => {
     );
     expect(requests[0]?.body).toEqual({ applicationId: "app-1" });
     expect(requests[1]?.url).toBe(
-      `${ISSUER}/zitadel.application.v2.ApplicationService/GenerateClientSecret`,
+      `${ISSUER}/zitadel.application.v2.ApplicationService/ReactivateApplication`,
     );
     expect(requests[1]?.body).toEqual({ applicationId: "app-1", projectId: PROJECT_ID });
+    expect(requests[2]?.url).toBe(
+      `${ISSUER}/zitadel.application.v2.ApplicationService/GenerateClientSecret`,
+    );
+    expect(requests[2]?.body).toEqual({ applicationId: "app-1", projectId: PROJECT_ID });
   });
 
   it("reads and writes the v1 security policy with the Connect header", async () => {
@@ -438,6 +445,7 @@ describe("runAgentClientBootstrap", () => {
           body: {
             application: {
               applicationId: "app-existing",
+              state: "APPLICATION_STATE_ACTIVE",
               oidcConfiguration: { ...DESIRED, clientId: "client-existing" },
             },
           },
@@ -575,6 +583,7 @@ describe("runAgentClientBootstrap", () => {
           body: {
             application: {
               applicationId: "app-1",
+              state: "APPLICATION_STATE_ACTIVE",
               oidcConfiguration: { ...DESIRED, applicationType: "OIDC_APP_TYPE_NATIVE" },
             },
           },
@@ -591,5 +600,32 @@ describe("runAgentClientBootstrap", () => {
       }),
     ).rejects.toThrow(/readback does not match the desired configuration/);
     expect(readFileSync(envFile, "utf8")).toBe("FOO=bar\n");
+  });
+
+  it("refuses a tracked ENV_FILE before reading it or calling the IdP", async () => {
+    const dir = tempDir();
+    const envFile = join(dir, ".env");
+    writeFileSync(envFile, "FOO=keep\n");
+    let fetchCalled = false;
+    const fetchImpl: typeof fetch = async () => {
+      fetchCalled = true;
+      return new Response("", { status: 500 });
+    };
+    const runGit: GitRunner = (args) => {
+      if (args[0] === "rev-parse") return { status: 0, stdout: `${dir}\n` };
+      if (args[0] === "ls-files") return { status: 0, stdout: ".env\n" };
+      if (args[0] === "check-ignore") return { status: 0, stdout: "" };
+      return { status: 1, stdout: "" };
+    };
+    await expect(
+      runAgentClientBootstrap({
+        ...runtimeOptions(fetchImpl),
+        envFile,
+        runGit,
+        log: () => {},
+      }),
+    ).rejects.toThrow(/Refusing to write a secret to the tracked file/);
+    expect(fetchCalled).toBe(false);
+    expect(readFileSync(envFile, "utf8")).toBe("FOO=keep\n");
   });
 });

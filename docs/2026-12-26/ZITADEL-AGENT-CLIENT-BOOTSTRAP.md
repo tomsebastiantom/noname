@@ -27,35 +27,46 @@ HTTP/atomic-env/guard runtime lives in
 [`scripts/init/agent-client-runtime.mts`](../../scripts/init/agent-client-runtime.mts). Both are
 tested in [`scripts/init/agent-client.test.mts`](../../scripts/init/agent-client.test.mts) and
 [`scripts/init/agent-client-runtime.test.mts`](../../scripts/init/agent-client-runtime.test.mts)
-(58 tests, no live IdP; the root vitest config collects `scripts/**/*.test.mts` in `pnpm test`).
+(65 tests, no live IdP; the root vitest config collects `scripts/**/*.test.mts` in `pnpm test`).
 
 Against `ZITADEL_ISSUER` with `ZITADEL_ADMIN_PAT` and `ZITADEL_PROJECT_ID` from `.env`, it:
 
 1. lists every application in the configured project (v1 `_search`, paged);
-2. creates `noname-agent` when absent, or updates its configuration when present;
+2. selects the application: if several are named `noname-agent`, it uses the one whose client id
+   is `ZITADEL_AGENT_CLIENT_ID` and refuses when that does not identify exactly one (delete/rename
+   the extras or set the env id); otherwise it creates the app, or updates the one it found;
 3. sets the OIDC configuration to:
    - `applicationType: OIDC_APP_TYPE_WEB` (the v2 enum spelling; the old
      `OIDC_APPLICATION_TYPE_WEB` is not a defined value and protojson would drop it)
    - `authMethodType: OIDC_AUTH_METHOD_TYPE_BASIC` (client id + secret at the token endpoint)
-   - `grantTypes: [OIDC_GRANT_TYPE_TOKEN_EXCHANGE]` only
+   - `responseTypes: [OIDC_RESPONSE_TYPE_CODE]` and
+     `grantTypes: [OIDC_GRANT_TYPE_AUTHORIZATION_CODE, OIDC_GRANT_TYPE_TOKEN_EXCHANGE]`.
+     This is the shape ZITADEL v4.23.2 accepts: its v2 converter
+     (`internal/api/grpc/application/v2/convert/oidc_app.go`, `oidcResponseTypesToDomain`) maps an
+     empty response-type list to `[CODE]`, and the domain then requires the authorization-code
+     grant; sending `responseTypes: []` with only token exchange fails `PROJECT-1n8df`. The app is
+     therefore **not** token-exchange-only: it has the authorization-code response type and grant
+     plus token exchange, still authenticating as a confidential client with its secret.
    - `accessTokenType: OIDC_TOKEN_TYPE_JWT`
    - `accessTokenRoleAssertion: true`, `idTokenRoleAssertion: true`
    - `developmentMode: false`
-   - explicit empty arrays `responseTypes: []`, `postLogoutRedirectUris: []`,
-     `additionalOrigins: []` (so a pre-existing browser-flow application cannot keep them)
-   - one inert redirect URI, `http://localhost:5173/agent-client/callback`:
+   - explicit `postLogoutRedirectUris: []` and `additionalOrigins: []`
+   - one redirect URI, `http://localhost:5173/agent-client/callback`:
      ZITADEL marks an OIDC application without redirect URIs non-compliant
-     (`Application.OIDC.V1.NoRedirectUris`). The app has no authorization-code response type or
-     grant, so no browser flow can reach it.
+     (`Application.OIDC.V1.NoRedirectUris`) and the authorization-code grant needs a callback.
+     No product flow targets this URI; it is the unused callback of the required code grant.
 4. **reads the application back** with `GetApplication` after create/update and fails unless
    `applicationType`, `authMethodType`, `grantTypes`, `accessTokenType`, both role assertions,
    `developmentMode`, `redirectUris`, `responseTypes`, `postLogoutRedirectUris` and
-   `additionalOrigins` match the desired configuration (`agentApplicationConfigMismatches`).
-   "No changes" from `UpdateApplication` is not accepted as proof by itself, and a wrong enum
-   cannot silently fall back to the zero value;
+   `additionalOrigins` match the desired configuration (`agentApplicationConfigMismatches`), and
+   unless `state` is `APPLICATION_STATE_ACTIVE`. An `APPLICATION_STATE_INACTIVE` app is
+   reactivated (`ReactivateApplication`) and re-read; any other non-active state fails. "No
+   changes" from `UpdateApplication` is not accepted as proof by itself, and a wrong enum cannot
+   silently fall back to the zero value;
 5. writes `ZITADEL_AGENT_CLIENT_ID` and `ZITADEL_AGENT_CLIENT_SECRET` to the untracked `.env`
    (default `<repo>/.env`, override with `ENV_FILE`), preserving every other key, comment,
-   `export ` prefix and each line's ending. The target must be untracked and gitignored inside a
+   trailing inline comment on an updated line, `export ` prefix and each line's ending. The target
+   must be untracked and gitignored inside a
    work tree; the write is a same-directory temp file + fsync + rename (mode preserved, `0600` for
    a new file), so an interruption or full disk cannot truncate the rest of the dev secrets or
    lose the newly generated secret;
@@ -81,6 +92,8 @@ list plus the current `.env`:
 | `noname-agent` exists; `--rotate` passed | update + readback, reuse the app | generate a new secret |
 
 A second run with a healthy `.env` is a no-op on the secret and leaves the env content byte-identical.
+A healthy rerun preserves trailing inline comments, `export ` prefixes and per-line endings; only
+the two agent values (and their line's value spacing) are rewritten.
 The secret cannot be validated without performing an exchange; if the coordinator's mint still answers
 `invalid_client`, run `pnpm init:agent -- --rotate` and restart the API.
 
@@ -102,6 +115,13 @@ wrong-field-name failure ("No changes") recorded in AGENT-IDENTITY-MIGRATION §2
 - ZITADEL [Generate Client Secret](https://zitadel.com/docs/reference/api/application/zitadel.application.v2.ApplicationService.GenerateClientSecret):
   the v2 `ApplicationService` generates a new secret and says it cannot be retrieved again;
   `CreateOIDCApplicationResponse.client_secret` documents the same create-time-only rule.
+- ZITADEL v4.23.2 source (`internal/api/grpc/application/v2/convert/oidc_app.go`):
+  `oidcResponseTypesToDomain` maps an empty response-type list to `[OIDC_RESPONSE_TYPE_CODE]`,
+  and `oidcGrantTypesToDomain` maps an empty grant-type list to `[OIDC_GRANT_TYPE_AUTHORIZATION_CODE]`.
+  The domain then requires the authorization-code grant for that response type, so a request with
+  `responseTypes: []` and only `OIDC_GRANT_TYPE_TOKEN_EXCHANGE` is rejected (`PROJECT-1n8df`). The
+  accepted shape is explicit `responseTypes: [OIDC_RESPONSE_TYPE_CODE]` plus both
+  `OIDC_GRANT_TYPE_AUTHORIZATION_CODE` and `OIDC_GRANT_TYPE_TOKEN_EXCHANGE`.
 - ZITADEL discussion [#9078](https://github.com/zitadel/zitadel/discussions/9078): the API
   application type cannot store OAuth2/OIDC grant types; use a **web** application and enable the
   token-exchange grant. This is why the app is `OIDC_APP_TYPE_WEB` rather than `API`.
@@ -117,12 +137,12 @@ wrong-field-name failure ("No changes") recorded in AGENT-IDENTITY-MIGRATION §2
 | Decision | Alternatives | Why this one |
 |---|---|---|
 | A separate `scripts/init/agent-client.mts`, not an extension of `zitadel-oidc.ts` | (a) extend `zitadel-oidc.ts`; (b) put it in `platform-accounts.ts` | The agent client is not the SPA login app and not a platform identity; extending either would mix credentials, app lifecycles and failure modes. The script reuses their patterns, not their main. |
-| Web app + basic auth + token-exchange grant only | (a) API app; (b) public client; (c) web app with auth-code + token-exchange | (a) cannot store grant types (loses token exchange); (b) is rejected by the token-exchange security guidance; (c) gives the agent-exchange client an interactive login flow it never needs. |
+| Web app + basic auth + authorization-code + token-exchange grants | (a) API app; (b) public client; (c) token-exchange-only web app | (a) cannot store grant types (loses token exchange); (b) is rejected by the token-exchange security guidance; (c) is rejected by ZITADEL v4.23.2 because an empty response-type list converts to `[CODE]` and requires the authorization-code grant (`PROJECT-1n8df`). The app therefore also carries a code response type/grant with an unused localhost callback; the product only uses its client-secret token exchange. |
 | Keep the `.env` secret when the client id matches; generate on missing/mismatched/`--rotate` | Always generate on reuse | Always generating would break a healthy running API on every idempotent run and force a restart; the IdP cannot return the existing secret, so `.env` is the only usable record. |
 | Preserve iframe settings on the policy write | Send only `{enableImpersonation:true}` | v1 `SetSecurityPolicy` is a full replace; omitting fields resets them. Preserving them keeps this change scoped to impersonation. |
 | Verify policy with a second GET and never treat `No changes` as success on that PUT | Accept 200/"No changes" | The historical failure was exactly a wrong field name answered with "No changes"; a non-sticky update must fail loudly. |
-| Read the application back and require an exact configuration match | Trust `UpdateApplication`/"No changes"/`GenerateClientSecret` | `UpdateApplication` can answer "No changes" without applying an ignored field; an unknown enum is dropped by protojson. The readback catches a wrong enum, a leftover browser flow or a missing role assertion before the coordinator walks the agent. |
-| Explicit empty `responseTypes`/`postLogoutRedirectUris`/`additionalOrigins` on every update | Only set the fields the agent needs | The proto update treats omitted repeated fields as "not changed", so a pre-existing code application could keep a browser flow. Explicit arrays plus readback close that path. |
+| Read the application back and require an exact configuration match + ACTIVE state | Trust `UpdateApplication`/"No changes"/`GenerateClientSecret` | `UpdateApplication` can answer "No changes" without applying an ignored field; an unknown enum is dropped by protojson. The readback catches a wrong enum, wrong grants/response type, stray logout origins or a missing role assertion; an INACTIVE app is reactivated and required to become ACTIVE. |
+| Explicit `responseTypes`/`grantTypes`/`postLogoutRedirectUris`/`additionalOrigins` on every create and update | Only set the fields the agent needs | The proto update treats omitted repeated fields as "not changed". The v4.23.2 converter also has defaults for empty lists, so explicit desired values plus readback are the only reliable proof. |
 | Atomic `.env` rewrite preserving mode, and a git-ignore guard | Direct `writeFileSync` or trust `.gitignore` | An interrupted/full-disk direct write can truncate unrelated dev secrets and lose a newly generated secret that the IdP cannot return again. Same-directory temp + fsync + rename leaves the old file intact; refusing tracked/not-ignored targets prevents committing a secret. |
 | Parse dotenv quoted values with trailing inline comments; preserve `export ` prefix and line endings | Naive regex `^KEY=.*$` | `.env` written by an operator may use `"value" # comment`, `export KEY=value`, CRLF or mixed endings; a rewrite must not corrupt the other values or misread the agent's current client id/secret. |
 
@@ -189,7 +209,7 @@ bound to the same client id; future mints use the new secret.
 ## Gates (lane, no live IdP)
 
 - `pnpm exec vitest run scripts/init/agent-client.test.mts scripts/init/agent-client-runtime.test.mts`
-  — 58 passed (41 helper + 17 runtime/HTTP/atomic-env).
+  — 65 passed (47 helper + 18 runtime/HTTP/atomic-env).
 - `pnpm exec biome check scripts/init/agent-client-helpers.mts scripts/init/agent-client-runtime.mts scripts/init/agent-client.mts scripts/init/agent-client.test.mts scripts/init/agent-client-runtime.test.mts`
   — clean.
 - `pnpm --filter @noname/server exec tsc --noEmit -p ../../scripts/init/tsconfig.json` — clean.
@@ -267,3 +287,7 @@ bound to the same client id; future mints use the new secret.
   normalizer accepts both `appId`/`applicationId` and `oidcConfig`/`oidcConfiguration`.
 - No live IdP call was made in the lane. The coordinator's run is the acceptance evidence; a refusal
   must be recorded with its exact status/message.
+- Because ZITADEL v4.23.2 rejects token-exchange-only with an empty response-type list, the client
+  carries the authorization-code response type and grant as well as token exchange (with an unused
+  localhost callback). It remains a confidential client (basic secret) and the product only uses
+  the exchange; do not present it as token-exchange-only or reuse it for a browser login flow.

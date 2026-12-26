@@ -14,13 +14,12 @@ export const AGENT_APP_NAME = "noname-agent";
 export const AGENT_CLIENT_ID_ENV = "ZITADEL_AGENT_CLIENT_ID";
 export const AGENT_CLIENT_SECRET_ENV = "ZITADEL_AGENT_CLIENT_SECRET";
 /**
- * Inert callback on the dev client origin.
+ * Callback on the dev client origin.
  *
  * ZITADEL marks an OIDC application non-compliant when it has no redirect URI
- * (`Application.OIDC.V1.NoRedirectUris`, `internal/domain/application_oidc.go`). The exchange
- * client has no authorization-code response type or grant, so no browser ever follows this URI;
- * it exists only so the application is a compliant OIDC client. Keeping the grant list to token
- * exchange on every update means this URI cannot start an interactive flow.
+ * (`Application.OIDC.V1.NoRedirectUris`, `internal/domain/application_oidc.go`), and ZITADEL
+ * v4.23.2 requires the authorization-code response type and grant alongside token exchange (see
+ * below). No product flow targets this URI; it is the unused but valid callback for that grant.
  */
 export const AGENT_REDIRECT_URI = "http://localhost:5173/agent-client/callback";
 
@@ -30,18 +29,28 @@ export const AGENT_REDIRECT_URI = "http://localhost:5173/agent-client/callback";
  * - `WEB` + `BASIC`: ZITADEL exposes the token-exchange grant on OIDC web applications, and the
  *   grant guide requires a confidential client (client id + secret). API applications cannot
  *   store OAuth2/OIDC grant types (`zitadel/zitadel` discussion #9078).
- * - token exchange only: this client never runs an authorization-code flow, so no response type
- *   is configured; its single redirect URI is the inert compliance callback above.
+ * - authorization code + token exchange: ZITADEL v4.23.2 maps an empty response-type list to
+ *   `OIDC_RESPONSE_TYPE_CODE` in `internal/api/grpc/application/v2/convert/oidc_app.go`
+ *   (`oidcResponseTypesToDomain`), and `CreateOIDCApplication`/`UpdateOIDCApplication` then reject
+ *   the request unless the authorization-code grant is also present (`PROJECT-1n8df`). Sending the
+ *   response type and both grants explicitly is the shape that IdP accepts; the client still
+ *   authenticates the exchange with its client secret at the token endpoint.
  * - JWT access tokens with access + ID token role assertions: the edge verifies the exchanged JWT
  *   and reads the project roles claim from it.
  */
+export const AGENT_OIDC_RESPONSE_TYPE_CODE = "OIDC_RESPONSE_TYPE_CODE" as const;
+export const AGENT_OIDC_GRANT_TYPE_AUTHORIZATION_CODE =
+  "OIDC_GRANT_TYPE_AUTHORIZATION_CODE" as const;
 export const AGENT_OIDC_GRANT_TYPE_TOKEN_EXCHANGE = "OIDC_GRANT_TYPE_TOKEN_EXCHANGE" as const;
-export const AGENT_OIDC_GRANT_TYPES = [AGENT_OIDC_GRANT_TYPE_TOKEN_EXCHANGE] as const;
+export const AGENT_OIDC_GRANT_TYPES = [
+  AGENT_OIDC_GRANT_TYPE_AUTHORIZATION_CODE,
+  AGENT_OIDC_GRANT_TYPE_TOKEN_EXCHANGE,
+] as const;
 
 export interface AgentAppOidcConfiguration {
   redirectUris: readonly string[];
-  responseTypes: readonly string[];
-  grantTypes: readonly ["OIDC_GRANT_TYPE_TOKEN_EXCHANGE"];
+  responseTypes: readonly ["OIDC_RESPONSE_TYPE_CODE"];
+  grantTypes: readonly ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_TOKEN_EXCHANGE"];
   applicationType: "OIDC_APP_TYPE_WEB";
   authMethodType: "OIDC_AUTH_METHOD_TYPE_BASIC";
   version: "OIDC_VERSION_1_0";
@@ -57,8 +66,8 @@ export interface AgentAppOidcConfiguration {
 function desiredOidcConfiguration(): AgentAppOidcConfiguration {
   return {
     redirectUris: [AGENT_REDIRECT_URI],
-    responseTypes: [],
-    grantTypes: [AGENT_OIDC_GRANT_TYPE_TOKEN_EXCHANGE],
+    responseTypes: [AGENT_OIDC_RESPONSE_TYPE_CODE],
+    grantTypes: [AGENT_OIDC_GRANT_TYPE_AUTHORIZATION_CODE, AGENT_OIDC_GRANT_TYPE_TOKEN_EXCHANGE],
     applicationType: "OIDC_APP_TYPE_WEB",
     authMethodType: "OIDC_AUTH_METHOD_TYPE_BASIC",
     version: "OIDC_VERSION_1_0",
@@ -367,6 +376,13 @@ export function agentApplicationConfigMismatches(body: unknown): string[] {
   return mismatches;
 }
 
+/** Read `application.state` from a `GetApplication` response (`APPLICATION_STATE_*`). */
+export function readAgentApplicationState(body: unknown): string | undefined {
+  const root = asRecord(body);
+  const holder = asRecord(root?.application) ?? asRecord(root?.app) ?? root;
+  return stringField(holder, "state", "applicationState", "application_state");
+}
+
 export type AgentClientPlan =
   | { action: "create" }
   | { action: "reuse"; secret: "keep" | "generate" };
@@ -460,13 +476,19 @@ export function formatEnvValue(value: string): string {
  * Quoted values end at their closing quote, so a trailing inline comment (`"cid" # keep`) is not
  * part of the value. Unquoted values end at `#`.
  */
-function parseEnvValueToken(raw: string): string {
+interface ParsedEnvValue {
+  value: string;
+  /** Whitespace plus an inline comment after the value, preserved when the line is updated. */
+  suffix: string;
+}
+
+function parseEnvValueWithSuffix(raw: string): ParsedEnvValue {
   const trimmed = raw.trimStart();
   if (trimmed.startsWith('"')) {
     let value = "";
     for (let index = 1; index < trimmed.length; index += 1) {
       const character = trimmed[index] ?? "";
-      if (character === '"') return value;
+      if (character === '"') return { value, suffix: trimmed.slice(index + 1) };
       if (character !== "\\" || index + 1 >= trimmed.length) {
         value += character;
         continue;
@@ -479,13 +501,20 @@ function parseEnvValueToken(raw: string): string {
       else if (escaped === "\\") value += "\\";
       else value += `\\${escaped}`;
     }
-    return trimmed.replace(/#.*$/, "").trim();
+    return { value: trimmed.replace(/#.*$/, "").trim(), suffix: "" };
   }
   if (trimmed.startsWith("'")) {
     const end = trimmed.indexOf("'", 1);
-    return end === -1 ? trimmed.replace(/#.*$/, "").trim() : trimmed.slice(1, end);
+    return end === -1
+      ? { value: trimmed.replace(/#.*$/, "").trim(), suffix: "" }
+      : { value: trimmed.slice(1, end), suffix: trimmed.slice(end + 1) };
   }
-  return trimmed.replace(/#.*$/, "").trim();
+  const hashIndex = trimmed.indexOf("#");
+  const contentEnd = hashIndex === -1 ? trimmed.length : hashIndex;
+  const valueText = trimmed.slice(0, contentEnd);
+  const value = valueText.trim();
+  const trailingStart = contentEnd - (valueText.length - valueText.trimEnd().length);
+  return { value, suffix: trimmed.slice(trailingStart) };
 }
 
 /** Read one value from dotenv-style content; the last assignment wins, as with dotenv. */
@@ -494,7 +523,7 @@ export function readEnvValue(content: string, key: string): string | undefined {
   for (const line of content.split(/\r?\n/)) {
     const assignment = envAssignment(line);
     if (!assignment || assignment.key !== key) continue;
-    value = parseEnvValueToken(line.slice(assignment.valueStart));
+    value = parseEnvValueWithSuffix(line.slice(assignment.valueStart)).value;
   }
   return value;
 }
@@ -544,7 +573,8 @@ export function upsertEnvContent(content: string, updates: Record<string, string
     const assignment = envAssignment(line.text);
     if (!assignment || !updateMap.has(assignment.key)) continue;
     present.add(assignment.key);
-    line.text = `${assignment.prefix}${assignment.key}=${updateMap.get(assignment.key)}`;
+    const { suffix } = parseEnvValueWithSuffix(line.text.slice(assignment.valueStart));
+    line.text = `${assignment.prefix}${assignment.key}=${updateMap.get(assignment.key)}${suffix}`;
   }
   const missing = entries.filter(([key]) => !present.has(key));
   if (missing.length > 0) {
@@ -631,6 +661,7 @@ export interface AgentClientApi {
   updateApplication(body: AgentApplicationUpdateBody): Promise<void>;
   /** Raw `GetApplication` response; `agentApplicationConfigMismatches` reads it back. */
   getApplication(applicationId: string): Promise<unknown>;
+  reactivateApplication(input: { appId: string; projectId: string }): Promise<void>;
   generateClientSecret(input: { appId: string; projectId: string }): Promise<string>;
 }
 
@@ -668,7 +699,27 @@ export async function ensureAgentClient(
   if (!projectId) throw new Error("ZITADEL_PROJECT_ID is empty — run pnpm init:zitadel first");
 
   const applications = await input.api.listApplications();
-  const named = applications.find((application) => application.name === AGENT_APP_NAME);
+  const envClientId = readEnvValue(input.envContent, AGENT_CLIENT_ID_ENV);
+  const envClientSecret = readEnvValue(input.envContent, AGENT_CLIENT_SECRET_ENV);
+
+  const namedApplications = applications.filter(
+    (application) => application.name === AGENT_APP_NAME,
+  );
+  let named = namedApplications[0];
+  if (namedApplications.length > 1) {
+    const configuredId = envClientId?.trim() ?? "";
+    const matching = namedApplications.filter(
+      (application) => existingAgentApplication(application)?.clientId === configuredId,
+    );
+    if (!configuredId || matching.length !== 1) {
+      throw new Error(
+        `ZITADEL has ${namedApplications.length} applications named "${AGENT_APP_NAME}" and ${
+          configuredId ? matching.length : 0
+        } match ${AGENT_CLIENT_ID_ENV}; refusing to choose — delete/rename the extras or set ${AGENT_CLIENT_ID_ENV} to the intended client id`,
+      );
+    }
+    named = matching[0];
+  }
   const existing = existingAgentApplication(named);
   if (named && !existing) {
     throw new Error(
@@ -676,8 +727,6 @@ export async function ensureAgentClient(
     );
   }
 
-  const envClientId = readEnvValue(input.envContent, AGENT_CLIENT_ID_ENV);
-  const envClientSecret = readEnvValue(input.envContent, AGENT_CLIENT_SECRET_ENV);
   const plan = planAgentClient({
     existing,
     envClientId,
@@ -691,6 +740,28 @@ export async function ensureAgentClient(
   let appAction: AgentClientInitResult["appAction"];
   let secretAction: AgentClientInitResult["secretAction"];
 
+  const verifyApplication = async (applicationId: string): Promise<void> => {
+    let readback = await input.api.getApplication(applicationId);
+    let state = readAgentApplicationState(readback);
+    if (state === "APPLICATION_STATE_INACTIVE") {
+      await input.api.reactivateApplication({ appId: applicationId, projectId });
+      readback = await input.api.getApplication(applicationId);
+      state = readAgentApplicationState(readback);
+      logs.push(`Reactivated OIDC app "${AGENT_APP_NAME}" (${applicationId}).`);
+    }
+    const mismatches = agentApplicationConfigMismatches(readback);
+    if (mismatches.length > 0) {
+      throw new Error(
+        `ZITADEL application "${AGENT_APP_NAME}" readback does not match the desired configuration: ${mismatches.join("; ")}`,
+      );
+    }
+    if (state !== "APPLICATION_STATE_ACTIVE") {
+      throw new Error(
+        `ZITADEL application "${AGENT_APP_NAME}" is not active (state ${state ?? "(missing)"}); reactivate it in the console or delete it before retrying`,
+      );
+    }
+  };
+
   if (plan.action === "create") {
     const created = await input.api.createApplication(createAgentApplicationBody(projectId));
     if (!created.appId || !created.clientId) {
@@ -700,14 +771,7 @@ export async function ensureAgentClient(
     appAction = "created";
     const returnedSecret = created.clientSecret;
     if (returnedSecret) input.onClientSecret?.(returnedSecret);
-    const mismatches = agentApplicationConfigMismatches(
-      await input.api.getApplication(created.appId),
-    );
-    if (mismatches.length > 0) {
-      throw new Error(
-        `ZITADEL application "${AGENT_APP_NAME}" readback does not match the desired configuration: ${mismatches.join("; ")}`,
-      );
-    }
+    await verifyApplication(created.appId);
     if (returnedSecret) {
       clientSecret = returnedSecret;
     } else {
@@ -731,14 +795,7 @@ export async function ensureAgentClient(
     await input.api.updateApplication(updateAgentApplicationBody(projectId, existing.appId));
     clientId = existing.clientId;
     appAction = "reused";
-    const mismatches = agentApplicationConfigMismatches(
-      await input.api.getApplication(existing.appId),
-    );
-    if (mismatches.length > 0) {
-      throw new Error(
-        `ZITADEL application "${AGENT_APP_NAME}" readback does not match the desired configuration: ${mismatches.join("; ")}`,
-      );
-    }
+    await verifyApplication(existing.appId);
     if (plan.secret === "keep" && envClientSecret?.trim()) {
       clientSecret = envClientSecret.trim();
       input.onClientSecret?.(clientSecret);
