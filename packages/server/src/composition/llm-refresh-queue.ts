@@ -2,18 +2,19 @@ import { randomUUID } from "node:crypto";
 import type { LlmModelRefreshAttempt } from "@noname/contracts";
 import { DEFAULT_RETRY_POLICY, toBullmqRetry } from "@noname/retry";
 import { type Queue, Worker } from "bullmq";
-import { llmError } from "../domains/llm/errors";
+import { isLlmError, llmError } from "../domains/llm/errors";
 import {
   acceptedAttempt,
   attemptFromJobSnapshot,
+  curatedRefreshError,
   LLM_REFRESH_ATTEMPT_MAX_AGE_MS,
   LLM_REFRESH_JOB_NAME,
   type LlmModelRefreshJobInput,
+  type LlmModelRefreshJobResult,
   type LlmModelRefreshQueuePort,
   type LlmRefreshAuditSink,
   type LlmRefreshJobSnapshot,
   llmRefreshJobId,
-  processLlmRefreshJob,
 } from "../domains/llm/refresh-attempt";
 import type { LlmService } from "../domains/llm/service";
 import { getBullmqQueue } from "../kernel/runtime/bullmq-queue";
@@ -21,6 +22,7 @@ import { BULLMQ_QUEUES } from "../kernel/runtime/bullmq-queues";
 import { injectTraceCarrier } from "../kernel/runtime/bullmq-trace";
 import { registerBullmqWorker } from "../kernel/runtime/bullmq-workers";
 import { getRedisConnection } from "../kernel/runtime/redis";
+import { logRaw } from "../platform/logger";
 import { workerConcurrency, workersEnabled } from "../platform/worker-runtime";
 
 /**
@@ -74,10 +76,15 @@ const LIVE_JOB_STATES = new Set([
 ]);
 
 function isStaleNonTerminal(job: JobLike, state: string, nowMs: number = Date.now()): boolean {
+  // Active/delayed jobs may have waited in the queue before being picked up or backing off; use
+  // the last processing activity (`processedOn`) so a long wait followed by a start is not
+  // misreported stalled. Waiting jobs have no activity and use their enqueue timestamp.
+  const anchor =
+    state === "active" || state === "delayed" ? (job.processedOn ?? job.timestamp) : job.timestamp;
   return (
     LIVE_JOB_STATES.has(state) &&
-    typeof job.timestamp === "number" &&
-    nowMs - job.timestamp > LLM_REFRESH_ATTEMPT_MAX_AGE_MS
+    typeof anchor === "number" &&
+    nowMs - anchor > LLM_REFRESH_ATTEMPT_MAX_AGE_MS
   );
 }
 
@@ -189,6 +196,90 @@ export function createBullmqLlmRefreshQueue(): LlmModelRefreshQueuePort {
   return {
     enqueue: (input) => enqueueLlmRefreshOn(port, input),
     read: (providerId, credentialId) => readLlmRefreshAttemptOn(port, providerId, credentialId),
+  };
+}
+
+function errorText(cause: unknown): string {
+  if (isLlmError(cause)) return `${cause.llmCode}: ${cause.message}`;
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+/**
+ * The worker body: fetch + atomic apply via the service, then audit the real outcome.
+ *
+ * - Audit metadata carries ONLY the curated/code error text (org audit is readable): raw
+ *   driver/Vault/DB detail is logged server-side and kept in the job/log detail.
+ * - The thrown error is code-prefixed (`CODE: message`) so BullMQ's `failedReason` and the attempt
+ *   read's curated mapping can recover the typed code; throwing the bare LlmError message made
+ *   every real failure map to the generic "failed".
+ * - A failed fetch/apply is rethrown so BullMQ's retry policy owns the retry; an audit failure
+ *   also fails the attempt (apply is idempotent, so the retry converges and audit is never skipped).
+ */
+export async function processLlmRefreshJob(
+  service: Pick<LlmService, "refreshModels">,
+  audit: LlmRefreshAuditSink,
+  input: LlmModelRefreshJobInput,
+): Promise<LlmModelRefreshJobResult> {
+  let result: Awaited<ReturnType<LlmService["refreshModels"]>>;
+  try {
+    result = await service.refreshModels({
+      scope: input.scope,
+      orgId: input.orgId,
+      credentialId: input.credentialId,
+    });
+  } catch (cause) {
+    const raw = errorText(cause);
+    logRaw(
+      "error",
+      `[llm.refresh] attempt failed provider=${input.providerId} credential=${input.credentialId}`,
+      cause,
+    );
+    await audit({
+      orgId: input.auditOrgId,
+      action:
+        input.scope === "platform"
+          ? "platform.llm.credential.models_refresh_failed"
+          : "llm.credential.models_refresh_failed",
+      actorType: input.actorType,
+      actorId: input.actorId ?? "system",
+      subjectType: "llm.credential",
+      subjectId: input.credentialId,
+      metadata: {
+        credentialId: input.credentialId,
+        providerId: input.providerId,
+        error: curatedRefreshError(raw),
+      },
+    });
+    // The typed code prefix is what survives into BullMQ's failedReason; raw detail stays in the
+    // job/log, never on the org wire attempt.
+    throw new Error(raw);
+  }
+  await audit({
+    orgId: input.auditOrgId,
+    action:
+      input.scope === "platform"
+        ? "platform.llm.credential.models_refreshed"
+        : "llm.credential.models_refreshed",
+    actorType: input.actorType,
+    actorId: input.actorId ?? "system",
+    subjectType: "llm.credential",
+    subjectId: input.credentialId,
+    metadata: {
+      credentialId: input.credentialId,
+      providerId: result.providerId,
+      fetched: result.fetched,
+      markedUnavailable: result.markedUnavailable,
+      credentialVerified: result.credentialVerified,
+      verificationMethod: result.verificationMethod,
+    },
+  });
+  return {
+    providerId: result.providerId,
+    credentialId: result.credentialId,
+    fetched: result.fetched,
+    markedUnavailable: result.markedUnavailable,
+    credentialVerified: result.credentialVerified,
+    verificationMethod: result.verificationMethod,
   };
 }
 

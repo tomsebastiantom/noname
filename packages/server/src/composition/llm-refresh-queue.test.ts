@@ -4,11 +4,11 @@ import {
   LLM_REFRESH_ATTEMPT_MAX_AGE_MS,
   type LlmModelRefreshJobInput,
   type LlmRefreshAuditEvent,
-  processLlmRefreshJob,
 } from "../domains/llm/refresh-attempt";
 import {
   enqueueLlmRefreshOn,
   type LlmRefreshQueuePort,
+  processLlmRefreshJob,
   readLlmRefreshAttemptOn,
 } from "./llm-refresh-queue";
 
@@ -149,6 +149,21 @@ describe("LLM refresh enqueue (D-044)", () => {
     }
   });
 
+  it("does not treat an active/delayed job as stalled when its processedOn is recent", async () => {
+    for (const state of ["active", "delayed"]) {
+      const existing = job({
+        getState: async () => state,
+        timestamp: Date.now() - LLM_REFRESH_ATTEMPT_MAX_AGE_MS - 60_000,
+        processedOn: Date.now() - 1_000,
+      });
+      const { queue, added, removed } = fakeQueue(existing);
+      const result = await enqueueLlmRefreshOn(queue, INPUT);
+      expect(result.enqueued, state).toBe(false);
+      expect(removed).not.toHaveBeenCalled();
+      expect(added).not.toHaveBeenCalled();
+    }
+  });
+
   it("refuses to coalesce another credential's live job onto that key's attempt", async () => {
     const existing = job({
       data: { ...INPUT, credentialId: "cred-2" },
@@ -243,6 +258,17 @@ describe("LLM refresh attempt read (D-044)", () => {
       retryable: true,
       error: "The model refresh attempt stalled; retry the refresh",
     });
+    // A long queue wait followed by a recent start is NOT stalled: processedOn anchors active/delayed.
+    expect(
+      await readLlmRefreshAttemptOn(
+        queueFor("active", {
+          timestamp: Date.now() - LLM_REFRESH_ATTEMPT_MAX_AGE_MS - 60_000,
+          processedOn: Date.now() - 1_000,
+        }),
+        "prov-1",
+        "cred-1",
+      ),
+    ).toMatchObject({ status: "running", retryable: false });
     // A stalled/unknown job must surface retryable failed, never a permanent running spinner.
     expect(await readLlmRefreshAttemptOn(queueFor("stalled"), "prov-1", "cred-1")).toMatchObject({
       status: "failed",
@@ -302,15 +328,32 @@ describe("LLM refresh worker body (D-044)", () => {
       throw llmError("LLM_PROVIDER_ENDPOINT_FAILED", "provider boom");
     });
     const audit = vi.fn(async () => ({}));
-    await expect(
-      processLlmRefreshJob(serviceWith(refreshModels), audit, INPUT),
-    ).rejects.toMatchObject({ code: "LLM_PROVIDER_ENDPOINT_FAILED" });
+    let thrown: Error | undefined;
+    try {
+      await processLlmRefreshJob(serviceWith(refreshModels), audit, INPUT);
+    } catch (cause) {
+      thrown = cause as Error;
+    }
+    // The thrown message is what BullMQ stores as failedReason; it MUST carry the typed code.
+    expect(thrown?.message).toBe("LLM_PROVIDER_ENDPOINT_FAILED: provider boom");
     const event = (audit.mock.calls[0] as unknown as [LlmRefreshAuditEvent])[0];
     expect(event).toMatchObject({
       action: "llm.credential.models_refresh_failed",
       metadata: expect.objectContaining({
-        error: "LLM_PROVIDER_ENDPOINT_FAILED: provider boom",
+        error: "LLM_PROVIDER_ENDPOINT_FAILED: The provider endpoint could not be reached",
       }),
+    });
+    // Derive failedReason from the actually thrown error: the curated code branch is reachable.
+    const failedQueue = fakeQueue(
+      job({
+        getState: async () => "failed",
+        failedReason: thrown?.message,
+      }),
+    ).queue;
+    expect(await readLlmRefreshAttemptOn(failedQueue, "prov-1", "cred-1")).toMatchObject({
+      status: "failed",
+      retryable: true,
+      error: "LLM_PROVIDER_ENDPOINT_FAILED: The provider endpoint could not be reached",
     });
   });
 
@@ -330,5 +373,18 @@ describe("LLM refresh worker body (D-044)", () => {
     await expect(processLlmRefreshJob(serviceWith(refreshModels), audit, INPUT)).rejects.toThrow(
       "audit down",
     );
+  });
+
+  it("audits curated/code text, never raw driver or Vault detail", async () => {
+    const refreshModels = vi.fn(async () => {
+      throw new Error("password=super-secret db connection detail");
+    });
+    const audit = vi.fn(async () => ({}));
+    await expect(processLlmRefreshJob(serviceWith(refreshModels), audit, INPUT)).rejects.toThrow(
+      "password=super-secret db connection detail",
+    );
+    const event = (audit.mock.calls[0] as unknown as [LlmRefreshAuditEvent])[0];
+    expect(event.metadata).toMatchObject({ error: "The model refresh attempt failed" });
+    expect(JSON.stringify(event.metadata)).not.toContain("super-secret");
   });
 });

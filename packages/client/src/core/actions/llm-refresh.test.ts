@@ -28,17 +28,25 @@ describe("client model refresh polling (D-044)", () => {
       .mockResolvedValueOnce(succeeded);
     const refresh = vi.fn(async () => undefined);
     const notices: ModelRefreshNotice[] = [];
+    const retryTelemetry = vi.fn();
     await runModelRefresh({
       trigger: async () => queued,
       read,
       refresh,
       notice: (notice) => notices.push(notice),
+      onRetry: retryTelemetry,
       pollIntervalMs: 1,
       maxPolls: 3,
     });
     expect(read).toHaveBeenCalledTimes(2);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(notices.at(-1)).toEqual({ kind: "succeeded", fetched: 5, markedUnavailable: 1 });
+    expect(retryTelemetry).toHaveBeenCalledWith({
+      poll: 1,
+      maxPolls: 3,
+      status: 503,
+      code: "origin_unavailable",
+    });
   });
 
   it("surfaces LLM_MODEL_REFRESH_UNAVAILABLE precisely instead of reconciling it away", async () => {

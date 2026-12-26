@@ -2,10 +2,10 @@ import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { LLM_ERROR_CODES, type LlmUsageBucket, llmOrgRouteTable, llmPath } from "@noname/contracts";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { processLlmRefreshJob } from "../../../composition/llm-refresh-queue";
 import { handleDomainError } from "../../../kernel/errors/error-handler";
 import { createVaultSecretStore } from "../adapters/vault";
 import { LLM_ERROR_HTTP_STATUS, LlmError } from "../errors";
-import { processLlmRefreshJob } from "../refresh-attempt";
 import type { LlmService } from "../service";
 import {
   byokCredential,

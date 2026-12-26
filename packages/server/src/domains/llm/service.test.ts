@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { processLlmRefreshJob } from "../../composition/llm-refresh-queue";
 import { createProviderEndpointClient } from "./adapters/provider-client";
 import { createMemoryVault, createVaultSecretStore, type LlmVaultPort } from "./adapters/vault";
-import { processLlmRefreshJob } from "./refresh-attempt";
 import { createLlmSelection } from "./selection";
 import { createLlmService } from "./service";
 import {

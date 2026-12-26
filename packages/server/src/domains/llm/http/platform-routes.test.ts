@@ -1,8 +1,8 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { type LlmUsageBucket, llmPath, llmPlatformRouteTable } from "@noname/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { processLlmRefreshJob } from "../../../composition/llm-refresh-queue";
 import { createVaultSecretStore } from "../adapters/vault";
-import { processLlmRefreshJob } from "../refresh-attempt";
 import { byokCredential, credential, platformPolicy, ref, usageRow } from "../testing/fixtures";
 import {
   createPlatformHarness,

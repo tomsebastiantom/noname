@@ -22,6 +22,15 @@ export interface ModelRefreshRunner {
   notice: (notice: ModelRefreshNotice) => void;
   pollIntervalMs?: number;
   maxPolls?: number;
+  /** Named telemetry for a transient attempt-read retry (defaults to one structured console.warn). */
+  onRetry?: (event: ModelRefreshRetryEvent) => void;
+}
+
+export interface ModelRefreshRetryEvent {
+  poll: number;
+  maxPolls: number;
+  status?: number;
+  code?: string;
 }
 
 export const MODEL_REFRESH_POLL_INTERVAL_MS = 1_000;
@@ -50,10 +59,16 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Repo client pattern is console.warn/error; one named, non-secret event makes retries visible. */
+export function logModelRefreshRetry(event: ModelRefreshRetryEvent): void {
+  console.warn("[llm-refresh] attempt read failed transiently; retrying", event);
+}
+
 async function waitForTerminal(
   read: () => Promise<LlmModelRefreshAttempt>,
   pollIntervalMs: number,
   maxPolls: number,
+  onRetry: (event: ModelRefreshRetryEvent) => void,
 ): Promise<LlmModelRefreshAttempt | null> {
   for (let poll = 0; poll < maxPolls; poll += 1) {
     let attempt: LlmModelRefreshAttempt;
@@ -66,6 +81,14 @@ async function waitForTerminal(
       const status = statusOf(error);
       if (status !== undefined && status < 500 && status !== 408) return null;
       if (poll === maxPolls - 1) return null;
+      const code =
+        error && typeof error === "object" ? (error as { code?: unknown }).code : undefined;
+      onRetry({
+        poll: poll + 1,
+        maxPolls,
+        ...(status !== undefined ? { status } : {}),
+        ...(typeof code === "string" && code ? { code } : {}),
+      });
       await sleep(pollIntervalMs);
       continue;
     }
@@ -79,6 +102,7 @@ async function waitForTerminal(
 export async function runModelRefresh(runner: ModelRefreshRunner): Promise<void> {
   const pollIntervalMs = runner.pollIntervalMs ?? MODEL_REFRESH_POLL_INTERVAL_MS;
   const maxPolls = runner.maxPolls ?? MODEL_REFRESH_MAX_POLLS;
+  const onRetry = runner.onRetry ?? logModelRefreshRetry;
   let attempt: LlmModelRefreshAttempt | null = null;
   try {
     attempt = await runner.trigger();
@@ -95,7 +119,7 @@ export async function runModelRefresh(runner: ModelRefreshRunner): Promise<void>
 
   if (attempt && attempt.status !== "succeeded" && attempt.status !== "failed") {
     runner.notice({ kind: "queued" });
-    const terminal = await waitForTerminal(runner.read, pollIntervalMs, maxPolls);
+    const terminal = await waitForTerminal(runner.read, pollIntervalMs, maxPolls, onRetry);
     // A bounded poll timeout keeps the last known non-terminal attempt so it falls through to the
     // reconciled notice below instead of spinning.
     if (terminal) attempt = terminal;

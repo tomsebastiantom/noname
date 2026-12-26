@@ -5,8 +5,6 @@ import type {
   LlmVerificationMethod,
 } from "@noname/contracts";
 import { LLM_ERROR_CODES } from "@noname/contracts";
-import { isLlmError } from "./errors";
-import type { LlmService } from "./service";
 
 /**
  * Durable model-refresh attempt value (D-044). The job is keyed by provider so a double click
@@ -138,10 +136,17 @@ export function attemptFromJobSnapshot(
   const acceptedAt = isoOf(job.timestamp);
   const activity = job.finishedOn ?? job.processedOn ?? job.timestamp;
   const nonTerminal = job.state === "active" || queuedStates.has(job.state);
+  // Active/delayed jobs may have queued for a while before starting/backing off; the age bound
+  // must follow the last processing activity, not the original enqueue time. Waiting jobs use
+  // their enqueue timestamp (no consumer).
+  const ageAnchor =
+    job.state === "active" || job.state === "delayed"
+      ? (job.processedOn ?? job.timestamp)
+      : job.timestamp;
   if (
     nonTerminal &&
-    typeof job.timestamp === "number" &&
-    nowMs - job.timestamp > LLM_REFRESH_ATTEMPT_MAX_AGE_MS
+    typeof ageAnchor === "number" &&
+    nowMs - ageAnchor > LLM_REFRESH_ATTEMPT_MAX_AGE_MS
   ) {
     return base(
       providerId,
@@ -276,75 +281,3 @@ export interface LlmRefreshAuditEvent {
 }
 
 export type LlmRefreshAuditSink = (event: LlmRefreshAuditEvent) => Promise<unknown>;
-
-function errorText(cause: unknown): string {
-  if (isLlmError(cause)) return `${cause.llmCode}: ${cause.message}`;
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
-/**
- * The worker body: fetch + atomic apply via the service, then audit the real outcome.
- *
- * A failed fetch/apply is audited as the failed attempt and rethrown so BullMQ's retry policy owns
- * the retry; an audit failure also fails the attempt (the apply is idempotent, so the retry
- * converges and the audit is never silently skipped).
- */
-export async function processLlmRefreshJob(
-  service: Pick<LlmService, "refreshModels">,
-  audit: LlmRefreshAuditSink,
-  input: LlmModelRefreshJobInput,
-): Promise<LlmModelRefreshJobResult> {
-  let result: Awaited<ReturnType<LlmService["refreshModels"]>>;
-  try {
-    result = await service.refreshModels({
-      scope: input.scope,
-      orgId: input.orgId,
-      credentialId: input.credentialId,
-    });
-  } catch (cause) {
-    await audit({
-      orgId: input.auditOrgId,
-      action:
-        input.scope === "platform"
-          ? "platform.llm.credential.models_refresh_failed"
-          : "llm.credential.models_refresh_failed",
-      actorType: input.actorType,
-      actorId: input.actorId ?? "system",
-      subjectType: "llm.credential",
-      subjectId: input.credentialId,
-      metadata: {
-        credentialId: input.credentialId,
-        providerId: input.providerId,
-        error: errorText(cause),
-      },
-    });
-    throw cause;
-  }
-  await audit({
-    orgId: input.auditOrgId,
-    action:
-      input.scope === "platform"
-        ? "platform.llm.credential.models_refreshed"
-        : "llm.credential.models_refreshed",
-    actorType: input.actorType,
-    actorId: input.actorId ?? "system",
-    subjectType: "llm.credential",
-    subjectId: input.credentialId,
-    metadata: {
-      credentialId: input.credentialId,
-      providerId: result.providerId,
-      fetched: result.fetched,
-      markedUnavailable: result.markedUnavailable,
-      credentialVerified: result.credentialVerified,
-      verificationMethod: result.verificationMethod,
-    },
-  });
-  return {
-    providerId: result.providerId,
-    credentialId: result.credentialId,
-    fetched: result.fetched,
-    markedUnavailable: result.markedUnavailable,
-    credentialVerified: result.credentialVerified,
-    verificationMethod: result.verificationMethod,
-  };
-}
