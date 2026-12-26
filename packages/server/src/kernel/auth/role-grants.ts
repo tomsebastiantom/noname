@@ -92,8 +92,9 @@ export interface OriginGrantPermissions {
  * Expand role keys resolved at the origin: **service** and **vertical** families.
  *
  * A service account's grant is not a staff token role; expanding the platform role table here would
- * be a second authority for role names the origin just resolved. `includeStaff` exists only for the
- * platform-org projection, which historically also unions staff roles from the platform project.
+ * be a second authority for role names the origin just resolved. `includeStaff` is opt-in and used
+ * only by the capability live-revocation read, which needs a delegating human's full current role
+ * set; guards, the platform guard and the schema projection expand service + vertical only.
  */
 export function permissionsForOriginGrantRoles(
   roleKeys: Iterable<string>,
