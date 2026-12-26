@@ -32,11 +32,11 @@ const NO_PERMISSIONS: ReadonlySet<string> = new Set<string>();
  *    assertion. The same org-aware resolver is used, so the document a session receives and the permission set
  *    the client believes it has cannot disagree whichever path is taken.
  *
- * A role-less subject � a ZITADEL service account, whose token carries no project roles � is resolved through
+ * A role-less subject — a ZITADEL service account, whose token carries no project roles — is resolved through
  * the origin-authoritative grant reader keyed `(acting org, subject, project)` (D-004). That read is the only
  * authority for service roles on either path; a lookup failure leaves the grant family empty (fail closed).
  *
- * Anonymous callers get an empty set on both paths � the storefront still renders because core components are
+ * Anonymous callers get an empty set on both paths — the storefront still renders because core components are
  * public (decision 20).
  */
 export async function resolveSchemaPermissions(
@@ -53,7 +53,7 @@ export async function resolveSchemaPermissions(
   const asserted = getAssertedIdentity(c);
   if (asserted) {
     // The assertion was minted for one acting org. If this route resolved a different org, the role set
-    // is not evidence for it � fail closed instead of expanding a grant from the assertion's org (D-005).
+    // is not evidence for it — fail closed instead of expanding a grant from the assertion's org (D-005).
     if (asserted.org !== orgId) return NO_PERMISSIONS;
 
     const granted = new Set<string>(permissionsForAssertedRoles(asserted.roles));
@@ -85,7 +85,7 @@ export async function resolveSchemaPermissions(
   const allowProjectIdFallback = allowProjectIdFallbackFromEnv(process.env);
 
   // Claims-based resolution: what a tenant user's JWT already carries, filtered to the acting org (D-005).
-  // A platform machine token has no project roles in the token, so this can legitimately come back empty �
+  // A platform machine token has no project roles in the token, so this can legitimately come back empty —
   // it must not abort the ZITADEL lookup below.
   try {
     const { permissions, verticalPermissions } = await resolveAuthContextFromVerifiedPayload(
@@ -139,7 +139,7 @@ export async function resolveSchemaPermissions(
 }
 
 /**
- * Permissions for a set of role keys the edge may assert: staff roles (`admin`, `editor`, �) and the
+ * Permissions for a set of role keys the edge may assert: staff roles (`admin`, `editor`, —) and the
  * declared vertical roles (`commerce:viewer`). Service roles are resolved at the origin, never expanded
  * from an asserted key (D-004).
  */

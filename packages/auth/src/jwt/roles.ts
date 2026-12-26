@@ -41,9 +41,15 @@ export function roleGrantsFromClaim(claim: unknown): ZitadelRoleGrant[] {
 }
 
 function projectRolesClaimKeys(payload: Record<string, unknown>, projectId?: string): string[] {
-  if (projectId) return [zitadelProjectRolesClaimKey(projectId)];
+  const id = projectId?.trim();
+  if (id) return [zitadelProjectRolesClaimKey(id)];
+  // The project-less aggregate (`urn:zitadel:iam:org:project:roles`) aggregates role names
+  // across projects; it is never a project-scoped claim and must not match the scan below.
   return Object.keys(payload).filter(
-    (key) => key.startsWith("urn:zitadel:iam:org:project:") && key.endsWith(":roles"),
+    (key) =>
+      key !== "urn:zitadel:iam:org:project:roles" &&
+      key.startsWith("urn:zitadel:iam:org:project:") &&
+      key.endsWith(":roles"),
   );
 }
 
@@ -54,10 +60,11 @@ export interface RoleClaimOptions {
   /**
    * Opt-in ONLY, and never in a deployed environment.
    *
-   * When the configured `ZITADEL_PROJECT_ID` yields no role grants, this makes the lookup
-   * scan EVERY `urn:zitadel:iam:org:project:*:roles` claim in the token. Role *names* are not
-   * namespaced per project, so a role called `admin` in an unrelated project then reads as the
-   * platform `admin`. It exists solely to survive a stale local `ZITADEL_PROJECT_ID` during
+   * When the configured `ZITADEL_PROJECT_ID` yields no role grants — or no project is configured at
+   * all — this is the ONLY mode that scans EVERY `urn:zitadel:iam:org:project:*:roles` claim in the
+   * token. Without it, an absent/unmatched project yields no grants (not a wildcard). Role *names*
+   * are not namespaced per project, so a role called `admin` in an unrelated project then reads as
+   * the platform `admin`. It exists solely to survive a stale local `ZITADEL_PROJECT_ID` during
    * development. The acting-org filter still applies to whatever is read.
    */
   allowProjectIdFallback?: boolean;
@@ -93,9 +100,10 @@ export function tokenCarriesProjectRoleClaim(
     if (isRecord(value)) return Object.keys(value).length > 0;
     return value !== undefined && value !== null;
   };
-  const configured = projectRolesClaimKeys(payload, options?.projectId);
+  const projectId = options?.projectId?.trim();
+  const configured = projectId ? projectRolesClaimKeys(payload, projectId) : [];
   if (configured.some((claimKey) => carries(payload[claimKey]))) return true;
-  if (options?.projectId && options.allowProjectIdFallback === true) {
+  if (options?.allowProjectIdFallback === true) {
     for (const claimKey of projectRolesClaimKeys(payload)) {
       if (!configured.includes(claimKey) && carries(payload[claimKey])) return true;
     }
@@ -122,10 +130,14 @@ export function roleGrantsFromTokenPayload(
     }
   };
 
-  for (const claimKey of projectRolesClaimKeys(payload, options?.projectId)) add(claimKey);
+  const projectId = options?.projectId?.trim();
+  if (projectId) {
+    for (const claimKey of projectRolesClaimKeys(payload, projectId)) add(claimKey);
+  }
 
-  // Local-dev only, and off unless explicitly enabled — see RoleClaimOptions.
-  if (byRole.size === 0 && options?.projectId && options.allowProjectIdFallback === true) {
+  // Local-dev only, and off unless explicitly enabled — see RoleClaimOptions. Without a configured
+  // project this is the only path that reads any claim: `projectId: undefined` is not a wildcard.
+  if (byRole.size === 0 && options?.allowProjectIdFallback === true) {
     for (const claimKey of projectRolesClaimKeys(payload)) add(claimKey);
   }
 

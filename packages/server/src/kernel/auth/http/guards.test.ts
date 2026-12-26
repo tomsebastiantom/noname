@@ -100,6 +100,32 @@ describe("requirePermission", () => {
     expect(listProjectAuthorizations).not.toHaveBeenCalled();
   });
 
+  it("does not read an unrelated project's claim when the platform project is unconfigured (P2)", async () => {
+    const previousPlatformOrg = process.env.PLATFORM_ORG_ID;
+    const previousPlatformProject = process.env.ZITADEL_PLATFORM_PROJECT_ID;
+    process.env.PLATFORM_ORG_ID = "platform-org";
+    delete process.env.ZITADEL_PLATFORM_PROJECT_ID;
+    try {
+      const token = signTestToken({
+        sub: "platform-admin",
+        [zitadelProjectRolesClaimKey("unrelated-project")]: {
+          admin: { "platform-org": "Platform" },
+        },
+      });
+      const res = await appWithGuard().request("/protected", {
+        headers: { Authorization: `Bearer ${token}`, "x-org-id": "platform-org" },
+      });
+      expect(res.status).toBe(403);
+      // projectId is undefined -> no grant lookup either.
+      expect(listProjectAuthorizations).not.toHaveBeenCalled();
+    } finally {
+      if (previousPlatformOrg === undefined) delete process.env.PLATFORM_ORG_ID;
+      else process.env.PLATFORM_ORG_ID = previousPlatformOrg;
+      if (previousPlatformProject === undefined) delete process.env.ZITADEL_PLATFORM_PROJECT_ID;
+      else process.env.ZITADEL_PLATFORM_PROJECT_ID = previousPlatformProject;
+    }
+  });
+
   it("rejects a token with a fabricated signature", async () => {
     const body = Buffer.from(
       JSON.stringify({

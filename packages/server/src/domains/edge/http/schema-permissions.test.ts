@@ -161,6 +161,28 @@ describe("resolveSchemaPermissions — acting-org and service grants", () => {
     expect(authorizations.listProjectAuthorizations).not.toHaveBeenCalled();
   });
 
+  it("does not read an unrelated project's claim when the platform project is unconfigured (P2)", async () => {
+    process.env.PLATFORM_ORG_ID = PLATFORM_ORG;
+    delete process.env.ZITADEL_PLATFORM_PROJECT_ID;
+    vi.mocked(requireAuthenticatedUser).mockResolvedValueOnce({
+      userId: "platform-admin",
+      userToken: "token",
+      payload: {
+        sub: "platform-admin",
+        "urn:zitadel:iam:org:project:unrelated-project:roles": {
+          admin: { [PLATFORM_ORG]: "Platform" },
+        },
+      },
+    });
+    const authorizations = authorizationsReturning([]);
+
+    const permissions = await resolveFor(PLATFORM_ORG, authorizations);
+
+    // projectId is undefined -> no project-scoped claim may be scanned and no grant lookup runs.
+    expect(permissions.size).toBe(0);
+    expect(authorizations.listProjectAuthorizations).not.toHaveBeenCalled();
+  });
+
   it("resolves a role-less token subject's tenant eval_reader grant at the origin (D-004)", async () => {
     vi.mocked(requireAuthenticatedUser).mockResolvedValueOnce({
       userId: "service-1",

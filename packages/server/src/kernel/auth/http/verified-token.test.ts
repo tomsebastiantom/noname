@@ -61,7 +61,9 @@ function baseClaims(overrides: Record<string, unknown> = {}): Record<string, unk
     // `urn:zitadel:iam:org:projects:roles` claim is deliberately not used: it
     // aggregates role NAMES across every project in the token, so it is no longer
     // trusted (see the dedicated regression test below).
-    [`urn:zitadel:iam:org:project:${PROJECT_ID}:roles`]: { admin: {} },
+    [`urn:zitadel:iam:org:project:${PROJECT_ID}:roles`]: {
+      admin: { "org-1": "Tenant One" },
+    },
     ...overrides,
   };
 }
@@ -201,7 +203,9 @@ describe("origin-side access token verification", () => {
     const token = await signToken(
       baseClaims({
         aud: ["resource-owner", "project-42"],
-        "urn:zitadel:iam:org:project:project-42:roles": { admin: {} },
+        "urn:zitadel:iam:org:project:project-42:roles": {
+          admin: { "org-1": "Tenant One" },
+        },
       }),
     );
     expect(await callProbe(token)).toBe(200);

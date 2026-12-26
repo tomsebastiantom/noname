@@ -152,6 +152,23 @@ describe("rolesFromTokenPayload", () => {
     ).toEqual(["admin"]);
   });
 
+  it("does not treat an unconfigured project as a wildcard — only the explicit fallback mode does", () => {
+    // Reproduced bypass: projectId undefined + acting org platform-org used to scan every
+    // project claim and grant admin from an unrelated project.
+    const payload = {
+      [zitadelProjectRolesClaimKey("unrelated-project")]: {
+        admin: { [PLATFORM_ORG]: "Platform" },
+      },
+    };
+    expect(rolesFromTokenPayload(payload, { actingOrgId: PLATFORM_ORG })).toEqual([]);
+    expect(
+      rolesFromTokenPayload(payload, {
+        actingOrgId: PLATFORM_ORG,
+        allowProjectIdFallback: true,
+      }),
+    ).toEqual(["admin"]);
+  });
+
   it("never reads the aggregate projects-roles claim", () => {
     const payload = { "urn:zitadel:iam:org:projects:roles": ["admin"] };
     expect(rolesFromTokenPayload(payload, { projectId: "proj-1", actingOrgId: "org-1" })).toEqual(
@@ -161,6 +178,21 @@ describe("rolesFromTokenPayload", () => {
       rolesFromTokenPayload(payload, {
         projectId: "proj-1",
         actingOrgId: "org-1",
+        allowProjectIdFallback: true,
+      }),
+    ).toEqual([]);
+  });
+
+  it("never reads the project-less aggregate project roles claim in fallback scans", () => {
+    // `urn:zitadel:iam:org:project:roles` (no project id) is the project-less aggregate, not a
+    // project-scoped claim; the platform-project-unset fix made this scan reachable.
+    const payload = {
+      "urn:zitadel:iam:org:project:roles": { admin: { [PLATFORM_ORG]: "Platform" } },
+    };
+    expect(rolesFromTokenPayload(payload, { actingOrgId: PLATFORM_ORG })).toEqual([]);
+    expect(
+      rolesFromTokenPayload(payload, {
+        actingOrgId: PLATFORM_ORG,
         allowProjectIdFallback: true,
       }),
     ).toEqual([]);
@@ -214,6 +246,22 @@ describe("tokenCarriesProjectRoleClaim", () => {
         { projectId: "proj-1" },
       ),
     ).toBe(false);
+    expect(
+      tokenCarriesProjectRoleClaim(
+        { "urn:zitadel:iam:org:project:roles": { admin: { [ORG_A]: "Tenant A" } } },
+        { allowProjectIdFallback: true },
+      ),
+    ).toBe(false);
+  });
+
+  it("does not count any claim without a configured project, unless fallback is explicit", () => {
+    const payload = {
+      [zitadelProjectRolesClaimKey("unrelated-project")]: {
+        admin: { [PLATFORM_ORG]: "Platform" },
+      },
+    };
+    expect(tokenCarriesProjectRoleClaim(payload)).toBe(false);
+    expect(tokenCarriesProjectRoleClaim(payload, { allowProjectIdFallback: true })).toBe(true);
   });
 });
 

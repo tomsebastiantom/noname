@@ -13,7 +13,9 @@
    one filter (`roleKeysGrantedInOrg`) that keeps only grants whose org map contains the acting org. The
    permission-resolving API requires `actingOrgId` at compile time; an empty/blank value keeps nothing.
    Malformed/non-map entries and empty org maps prove no grant and are dropped. The cross-project aggregate
-   claim remains refused.
+   claim remains refused. An unconfigured project is not a wildcard: with `projectId` absent/blank no claim is
+   read unless `allowProjectIdFallback: true` is explicit, and the project-less aggregate
+   `urn:zitadel:iam:org:project:roles` is excluded from that scan too.
 2. **The acting org is the filter key at both boundaries.** The edge resolves the request org from host/path
    (unchanged, so shared storefront/multi-domain flows keep working) and filters grants to it before minting the
    assertion. A **private (non-public)** request whose known token home differs from the acting org and has no
