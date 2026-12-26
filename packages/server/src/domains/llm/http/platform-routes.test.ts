@@ -1,8 +1,8 @@
 import { PERMISSIONS, type PermissionKey } from "@noname/auth";
 import { type LlmUsageBucket, llmPath, llmPlatformRouteTable } from "@noname/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { processLlmRefreshJob } from "../../../composition/llm-refresh-queue";
 import { createVaultSecretStore } from "../adapters/vault";
+import { processLlmRefreshJob } from "../refresh-job";
 import { byokCredential, credential, platformPolicy, ref, usageRow } from "../testing/fixtures";
 import {
   createPlatformHarness,
@@ -533,6 +533,7 @@ describe("platform LLM routes — credentials and governance", () => {
         return { id: `audit-${h.auditEvents.length}` };
       },
       jobInput,
+      () => {},
     );
     h.refreshQueue.complete("prov-platform", result);
     // gpt-b (fetched) vanished from the listing -> marked unavailable; manual rows would stay.

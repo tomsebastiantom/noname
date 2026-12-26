@@ -170,6 +170,7 @@ export {
   type LlmRefreshJobSnapshot,
   llmRefreshJobId,
 } from "./refresh-attempt";
+export { type LlmRefreshLogSink, processLlmRefreshJob } from "./refresh-job";
 export { createLlmCredentialResolver } from "./resolver";
 export {
   aggregateAttemptUsage,

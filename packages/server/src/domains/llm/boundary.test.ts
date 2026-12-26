@@ -33,6 +33,8 @@ const REPO_ROOT = process.cwd();
 const SERVER_SRC = resolve(REPO_ROOT, "packages/server/src");
 const LLM_ROOT = resolve(SERVER_SRC, "domains/llm");
 const HTTP_ROOT = resolve(LLM_ROOT, "http");
+const COMPOSITION_ROOT = resolve(SERVER_SRC, "composition");
+const SERVER_ALIAS = "@noname/server";
 const AI_SDK_FILE = resolve(LLM_ROOT, "runtime/adapters/ai-sdk.ts");
 
 /** Repository HTTP helpers the LLM HTTP adapter layer may use (never the core domain modules). */
@@ -74,6 +76,44 @@ interface FoundImport {
 /** Strip comments so a prose mention of `from "..."` is never read as an import. */
 function withoutComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+}
+
+/**
+ * Positive-control fixtures are assembled from non-matching tokens so this test file's own source
+ * does not look like an importer to the scanners it exercises (the composition guard scans
+ * `**\/*.test.ts`, including this file, and would otherwise flag its own fixture text).
+ */
+const FIXTURE_FROM = `f${"rom"}`;
+const FIXTURE_IMPORT = `im${"port"}`;
+const FIXTURE_REQUIRE = `requ${"ire"}`;
+const FIXTURE_EXPORT = `exp${"ort"}`;
+
+function fixtureStaticImport(binding: string, specifier: string): string {
+  return `${FIXTURE_IMPORT} ${binding} ${FIXTURE_FROM} "${specifier}";`;
+}
+
+function fixtureSideEffectImport(specifier: string): string {
+  return `${FIXTURE_IMPORT} "${specifier}";`;
+}
+
+function fixtureExportFrom(binding: string, specifier: string): string {
+  return `${FIXTURE_EXPORT} ${binding} ${FIXTURE_FROM} "${specifier}";`;
+}
+
+function fixtureDynamicImport(specifier: string): string {
+  return `const x = await ${FIXTURE_IMPORT}("${specifier}");`;
+}
+
+function fixtureRequire(specifier: string): string {
+  return `const y = ${FIXTURE_REQUIRE}("${specifier}");`;
+}
+
+function fixtureNonLiteralDynamic(): string {
+  return `const p = "./x"; ${FIXTURE_IMPORT}(p);`;
+}
+
+function fixtureNonLiteralRequire(): string {
+  return `const q = "./y"; ${FIXTURE_REQUIRE}(q);`;
 }
 
 function collectImports(source: string): FoundImport[] {
@@ -161,6 +201,63 @@ function violationsIn(file: string, source: string): Violation[] {
   return result;
 }
 
+/** Test files are exempt from the production allowlist, but not from the leaf-domain seam. */
+function compositionViolationsIn(file: string, source: string): Violation[] {
+  const result: Violation[] = [];
+  for (const entry of collectImports(source)) {
+    const violation = (reason: string): Violation => ({
+      file: toPosix(relative(REPO_ROOT, file)),
+      specifier: entry.specifier,
+      kind: entry.kind,
+      reason,
+    });
+    if (entry.dynamicNonLiteral) {
+      // A non-literal specifier cannot be checked against the composition seam; fail closed like the
+      // production allowlist scanner does.
+      result.push(
+        violation("dynamic import/require with a non-literal specifier cannot be verified"),
+      );
+      continue;
+    }
+    if (entry.specifier.startsWith(".")) {
+      const target = resolve(dirname(file), entry.specifier);
+      const candidates = [target, `${target}.ts`, join(target, "index.ts")];
+      if (candidates.some((candidate) => isUnder(candidate, COMPOSITION_ROOT))) {
+        result.push(
+          violation(
+            "an llm test must not import the composition root; use a domain seam/test helper",
+          ),
+        );
+      }
+      continue;
+    }
+    // Non-relative aliases: the verticals tsconfig maps `@noname/server/*` to `server/src/*`, so a
+    // test could reach composition through the alias even though the relative check above passed.
+    const aliasedTarget =
+      entry.specifier === SERVER_ALIAS
+        ? SERVER_SRC
+        : entry.specifier.startsWith(`${SERVER_ALIAS}/`)
+          ? resolve(SERVER_SRC, entry.specifier.slice(SERVER_ALIAS.length + 1))
+          : null;
+    const compositionAlias =
+      entry.specifier === "composition" ||
+      entry.specifier.startsWith("composition/") ||
+      entry.specifier.includes("/composition/") ||
+      entry.specifier.endsWith("/composition");
+    if (aliasedTarget !== null) {
+      const candidates = [aliasedTarget, `${aliasedTarget}.ts`, join(aliasedTarget, "index.ts")];
+      if (candidates.some((candidate) => isUnder(candidate, COMPOSITION_ROOT))) {
+        result.push(violation("an llm test must not import the composition root through an alias"));
+      }
+      continue;
+    }
+    if (compositionAlias) {
+      result.push(violation("an llm test must not import the composition root through an alias"));
+    }
+  }
+  return result;
+}
+
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
@@ -170,6 +267,19 @@ function sourceFiles(dir: string): string[] {
       continue;
     }
     if (path.endsWith(".ts") && !path.endsWith(".test.ts")) out.push(path);
+  }
+  return out;
+}
+
+function testFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      out.push(...testFiles(path));
+      continue;
+    }
+    if (path.endsWith(".test.ts")) out.push(path);
   }
   return out;
 }
@@ -207,77 +317,145 @@ describe("llm domain boundary (leaf domain, allowlist)", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("llm tests never import composition/** (the domain test seam is a domain module)", () => {
+    const files = testFiles(LLM_ROOT);
+    expect(files.length).toBeGreaterThan(10);
+    const offenders: Violation[] = [];
+    for (const file of files) {
+      offenders.push(...compositionViolationsIn(file, readFileSync(file, "utf8")));
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("positive control: the composition-import guard catches domain tests reaching into composition", () => {
+    const serviceTest = resolve(LLM_ROOT, "service.test.ts");
+    const up2 = "../..";
+    const up3 = "../../..";
+    expect(
+      compositionViolationsIn(
+        serviceTest,
+        fixtureStaticImport("{ enqueueLlmRefreshOn }", `${up2}/composition/llm-refresh-queue`),
+      ),
+    ).not.toEqual([]);
+    expect(
+      compositionViolationsIn(
+        resolve(HTTP_ROOT, "routes.test.ts"),
+        fixtureStaticImport("{ enqueueLlmRefreshOn }", `${up3}/composition/llm-refresh-queue`),
+      ),
+    ).not.toEqual([]);
+    expect(
+      compositionViolationsIn(
+        serviceTest,
+        fixtureStaticImport("{ processLlmRefreshJob }", "./refresh-job"),
+      ),
+    ).toEqual([]);
+    // Non-relative aliases (`@noname/server/*` -> server/src/*) and bare composition paths must not
+    // bypass the guard.
+    expect(
+      compositionViolationsIn(
+        serviceTest,
+        fixtureStaticImport(
+          "{ enqueueLlmRefreshOn }",
+          `${SERVER_ALIAS}/composition/llm-refresh-queue`,
+        ),
+      ),
+    ).not.toEqual([]);
+    expect(
+      compositionViolationsIn(
+        serviceTest,
+        fixtureStaticImport("type { LlmComposition }", `${SERVER_ALIAS}/composition/llm`),
+      ),
+    ).not.toEqual([]);
+    expect(
+      compositionViolationsIn(serviceTest, fixtureStaticImport("{ x }", "@/composition/llm")),
+    ).not.toEqual([]);
+    // A non-literal dynamic import/require cannot be verified, so it fails closed.
+    expect(compositionViolationsIn(serviceTest, fixtureNonLiteralDynamic())).not.toEqual([]);
+    expect(compositionViolationsIn(serviceTest, fixtureNonLiteralRequire())).not.toEqual([]);
+    // Non-composition alias and package imports stay clean.
+    expect(
+      compositionViolationsIn(
+        serviceTest,
+        fixtureStaticImport("type { LlmService }", `${SERVER_ALIAS}/domains/llm/service`),
+      ),
+    ).toEqual([]);
+    expect(
+      compositionViolationsIn(serviceTest, fixtureStaticImport("{ describe }", "vitest")),
+    ).toEqual([]);
+  });
+
   it("positive control: the scanner catches forbidden static, side-effect, dynamic and require imports", () => {
     const file = resolve(LLM_ROOT, "service.ts");
-    // Build the relative prefixes at runtime: the fixture text is parsed by the boundary scanner,
-    // while the repo's `test-imports-resolve` guard scans literal `from "../.."` specifiers in test
-    // files relative to this file's own location (where those forbidden targets do not exist).
+    // Fixture source text is assembled by the helpers above: the boundary scanner must still parse
+    // the resulting import forms, while this file's own source stays free of fixture import syntax.
     const up2 = "../..";
     const forbidden = [
-      `import { x } from "${up2}/agent/index";`,
-      `import type { X } from "${up2}/ai-generation/ports";`,
-      'import "../../secrets/adapters/vault";',
-      'const x = await import("../../../agent/tool-deps");',
-      'const y = require("../../documents/ports");',
-      'import { z } from "drizzle-orm";',
-      `export { y } from "${up2}/run-tree";`,
-      'import { Ai } from "@ai-sdk/openai";',
-      'const p = "./x"; import(p);',
-      'const q = "./y"; require(q);',
+      fixtureStaticImport("{ x }", `${up2}/agent/index`),
+      fixtureStaticImport("type { X }", `${up2}/ai-generation/ports`),
+      fixtureSideEffectImport("../../secrets/adapters/vault"),
+      fixtureDynamicImport("../../../agent/tool-deps"),
+      fixtureRequire("../../documents/ports"),
+      fixtureStaticImport("{ z }", "drizzle-orm"),
+      fixtureExportFrom("{ y }", `${up2}/run-tree`),
+      fixtureStaticImport("{ Ai }", "@ai-sdk/openai"),
+      fixtureNonLiteralDynamic(),
+      fixtureNonLiteralRequire(),
     ];
     for (const source of forbidden) {
       expect(violationsIn(file, source), source).not.toEqual([]);
     }
     // And the negative control: allowed imports on the same file are clean.
     const allowed = [
-      'import { DomainError } from "../../kernel/errors/domain-error";',
-      'import { noteSwallowed } from "../../platform/swallowed";',
-      'import type { LlmFunding } from "@noname/contracts";',
-      'import { llmError } from "./errors";',
-      'export { x } from "./selection";',
+      fixtureStaticImport("{ DomainError }", "../../kernel/errors/domain-error"),
+      fixtureStaticImport("{ noteSwallowed }", "../../platform/swallowed"),
+      fixtureStaticImport("type { LlmFunding }", "@noname/contracts"),
+      fixtureStaticImport("{ llmError }", "./errors"),
+      fixtureExportFrom("{ x }", "./selection"),
     ];
     expect(violationsIn(file, allowed.join("\n"))).toEqual([]);
     // The L2 HTTP adapter layer may use the framework, the permission vocabulary, the repository
     // HTTP helpers and the shared auth guard entry point — nothing else from a sibling domain.
-    // These synthetic specifiers are single-quoted: the boundary scanner resolves them against the
-    // HTTP file, while `test-imports-resolve` only scans double-quoted `from "..."` specifiers.
+    // The boundary scanner resolves these synthetic specifiers against the HTTP file.
     const httpFile = resolve(HTTP_ROOT, "routes.ts");
     for (const source of [
-      'import { Hono } from "hono";',
-      'import { PERMISSIONS } from "@noname/auth";',
-      "import { assertActingOrg } from '../../../platform/acting-org';",
-      "import { parseBody } from '../../../platform/parse-body';",
-      "import { requireAuthenticatedActor } from '../../auth/http/middleware';",
+      fixtureStaticImport("{ Hono }", "hono"),
+      fixtureStaticImport("{ PERMISSIONS }", "@noname/auth"),
+      fixtureStaticImport("{ assertActingOrg }", "../../../platform/acting-org"),
+      fixtureStaticImport("{ parseBody }", "../../../platform/parse-body"),
+      fixtureStaticImport("{ requireAuthenticatedActor }", "../../auth/http/middleware"),
     ]) {
       expect(violationsIn(httpFile, source), source).toEqual([]);
     }
     for (const source of [
-      'import { Hono } from "hono";',
-      'import { PERMISSIONS } from "@noname/auth";',
-      "import { assertActingOrg } from '../../../platform/acting-org';",
-      "import { requireAuthenticatedActor } from '../../auth/http/middleware';",
-      "import { evidenceAudit } from '../../evidence/ports';",
+      fixtureStaticImport("{ Hono }", "hono"),
+      fixtureStaticImport("{ PERMISSIONS }", "@noname/auth"),
+      fixtureStaticImport("{ assertActingOrg }", "../../../platform/acting-org"),
+      fixtureStaticImport("{ requireAuthenticatedActor }", "../../auth/http/middleware"),
+      fixtureStaticImport("{ evidenceAudit }", "../../evidence/ports"),
     ]) {
       expect(violationsIn(file, source), source).not.toEqual([]);
     }
     // Even the HTTP layer may not reach into evidence (audit is injected by the composition root).
     expect(
-      violationsIn(httpFile, "import { evidenceAudit } from '../../evidence/ports';"),
+      violationsIn(httpFile, fixtureStaticImport("{ evidenceAudit }", "../../evidence/ports")),
     ).not.toEqual([]);
     // Adapter-only libraries are allowed only in their designated files.
     expect(
-      violationsIn(resolve(LLM_ROOT, "adapters/postgres.ts"), 'import { and } from "drizzle-orm";'),
+      violationsIn(
+        resolve(LLM_ROOT, "adapters/postgres.ts"),
+        fixtureStaticImport("{ and }", "drizzle-orm"),
+      ),
     ).toEqual([]);
     expect(
       violationsIn(
         resolve(LLM_ROOT, "runtime/adapters/ai-sdk.ts"),
-        'import { createOpenAI } from "@ai-sdk/openai";',
+        fixtureStaticImport("{ createOpenAI }", "@ai-sdk/openai"),
       ),
     ).toEqual([]);
     expect(
       violationsIn(
         resolve(LLM_ROOT, "schema.ts"),
-        'import { pgTable } from "drizzle-orm/pg-core";',
+        fixtureStaticImport("{ pgTable }", "drizzle-orm/pg-core"),
       ),
     ).toEqual([]);
   });
