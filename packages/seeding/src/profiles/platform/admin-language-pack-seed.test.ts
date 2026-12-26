@@ -302,10 +302,12 @@ describe("shipped admin language packs", () => {
       .map(([propName]) => propName)
       .sort();
     // L2 walk-fix final: 53 translatable + 2 behaviour paths (`tenantListHref`,
-    // `tenantLanguagesHrefTemplate`) = 55 flat props.
+    // `tenantLanguagesHrefTemplate`) = 55 flat props; L110 added the translatable
+    // `stepNotificationTemplatesLabel` for the notification-template provisioning step.
     expect(onboardingTranslatable, "L2 walk-fix onboarding translatable label count").toHaveLength(
-      53,
+      54,
     );
+    expect(onboarding.stepNotificationTemplatesLabel).toBe("Configuration de vos notifications");
     expect(Object.keys(onboarding).sort()).toEqual(onboardingTranslatable);
     // Full panels: the three language panels, L2's onboarding panel, the tenant Languages form,
     // and the whole platform console panel (`platformTenants` 55 + `schedules` 52 = 107 labels).

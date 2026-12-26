@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { SIGNUP_PROVISIONING_STEP_NAMES } from "@noname/contracts";
 import { canonicalSiteLocale } from "@noname/documents";
 import { isReservedStoreSlug, isValidStoreSlug } from "@noname/shared";
 import { ContractError } from "../../../kernel/errors/domain-error";
@@ -73,16 +74,6 @@ const STALLED_RUN_MS = 10 * 60_000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 320;
 
-/** Ordered so the progress screen always lists the same steps, whether or not they ran yet. */
-const STEP_ORDER = [
-  "directory",
-  "identity",
-  "eval_account",
-  "layouts",
-  "site_locale",
-  "invite",
-] as const;
-
 export function normalizeEmail(input: string): string {
   return input.trim().toLowerCase();
 }
@@ -140,7 +131,7 @@ export type SignupStatusResult = {
   status: SignupStatus;
   slug: string;
   steps: Array<{
-    name: (typeof STEP_ORDER)[number];
+    name: string;
     status: "pending" | "done" | "failed" | "unknown";
   }>;
   loginUrl: string;
@@ -759,10 +750,14 @@ export function createSignupService(deps: SignupServiceDeps) {
  *
  * The record also carries per-step error text and layout detail; none of it is sent. A step's `unknown` stays
  * `unknown` — it means "did not apply to this run", and reporting it as done would be a claim we did not check.
+ *
+ * Always the contract's current `SIGNUP_PROVISIONING_STEP_NAMES` (pre-prod: one vocabulary, no mode). A record
+ * written before the new step existed (or backfilled before it) has no entry for `notification_templates`; it is
+ * projected as `pending`, the honest "not done yet" for an old record.
  */
 export function stepsOf(progress: ProvisioningProgress | null): SignupStatusResult["steps"] {
   if (!progress) return [];
-  return STEP_ORDER.map((name) => ({
+  return SIGNUP_PROVISIONING_STEP_NAMES.map((name) => ({
     name,
     status: progress.steps[name]?.status ?? ("pending" as const),
   }));

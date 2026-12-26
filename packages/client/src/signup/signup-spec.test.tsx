@@ -124,9 +124,18 @@ describe("the signup layout is spec-driven end to end", () => {
     const signup = elementsOf(spec).signup;
     const views = signup?.props?.views as Record<string, { fields: Record<string, unknown> }>;
     expect(Object.keys(views).sort()).toEqual(["checkEmail", "provisioning", "ready", "request"]);
-    // Every provisioning step the API reports must have a label, or the progress list renders an undefined row.
+    // Every current provisioning step must have its label in the spec; a future unknown name falls back to the
+    // general status copy in the component instead of a blank row.
     expect(Object.keys(views.provisioning?.fields.steps as Record<string, unknown>).sort()).toEqual(
-      ["directory", "eval_account", "identity", "invite", "layouts", "site_locale"],
+      [
+        "directory",
+        "eval_account",
+        "identity",
+        "invite",
+        "layouts",
+        "notification_templates",
+        "site_locale",
+      ],
     );
   });
 

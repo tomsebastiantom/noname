@@ -556,6 +556,7 @@
         "stepEvalAccountLabel": "Préparation de l'espace de travail",
         "stepLayoutsLabel": "Création des premières pages",
         "stepSiteLocaleLabel": "Définition de la langue par défaut",
+        "stepNotificationTemplatesLabel": "Configuration de vos notifications",
         "stepInviteLabel": "Invitation du premier administrateur",
         "inviteResultTitle": "Invitation du premier administrateur",
         "inviteInvitedTemplate": "{email} a été invité.",

@@ -1,14 +1,16 @@
+import { SIGNUP_PROVISIONING_STEP_NAMES } from "@noname/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { SignupError } from "./errors";
 import type {
   CreateSignupInput,
+  ProvisioningProgress,
   SignupPatch,
   SignupProvisioningPort,
   SignupRow,
   SignupStore,
   SignupSweepResult,
 } from "./ports";
-import { createSignupService } from "./service";
+import { createSignupService, stepsOf } from "./service";
 
 /**
  * The signup flow's decisions, on an in-memory store.
@@ -737,6 +739,7 @@ describe("signup status and retry", () => {
       "eval_account",
       "layouts",
       "site_locale",
+      "notification_templates",
       "invite",
     ]);
     expect(running.steps[0]).toEqual({ name: "directory", status: "done" });
@@ -746,6 +749,57 @@ describe("signup status and retry", () => {
     expect(ready.status).toBe("ready");
     expect(ready.loginUrl).toBe("https://acme.example.test/login?redirect=%2Fadmin");
     expect([...h.store.rows.values()].find((row) => row.id === "signup-1")?.status).toBe("ready");
+  });
+
+  it("always reports the current seven steps, including on an old or failed record", async () => {
+    const h = harness();
+    await h.request({ email: "a@b.test", slug: "acme", address: "1.1.1.1" });
+    const verified = await h.service.verify({ token: mailedToken(h.sent), address: "1.1.1.1" });
+
+    // A failed new step is still reported in the current vocabulary.
+    h.provisioning.get = vi.fn(async () => ({
+      state: "failed" as const,
+      steps: {
+        directory: { status: "done" as const },
+        notification_templates: { status: "failed" as const },
+      },
+      updatedAt: new Date().toISOString(),
+      attempts: 1,
+    }));
+    const status = await h.service.status({ statusToken: verified.statusToken });
+    expect(status.steps.map((step) => step.name)).toEqual(SIGNUP_PROVISIONING_STEP_NAMES);
+    expect(status.steps.find((step) => step.name === "notification_templates")).toEqual({
+      name: "notification_templates",
+      status: "failed",
+    });
+
+    // An old record with no notification_templates entry projects it as pending.
+    h.provisioning.get = vi.fn(async () => ({ state: "in_progress" as const, steps: {} }));
+    const missing = await h.service.status({ statusToken: verified.statusToken });
+    expect(missing.steps.find((step) => step.name === "notification_templates")).toEqual({
+      name: "notification_templates",
+      status: "pending",
+    });
+  });
+
+  it("projects current done/unknown statuses and the empty-record default", () => {
+    const progress: ProvisioningProgress = {
+      state: "in_progress",
+      steps: {
+        directory: { status: "done" },
+        notification_templates: { status: "done" },
+      },
+      updatedAt: null,
+      attempts: 1,
+    };
+    expect(stepsOf(progress).find((step) => step.name === "notification_templates")).toEqual({
+      name: "notification_templates",
+      status: "done",
+    });
+    expect(
+      stepsOf({ ...progress, steps: { notification_templates: { status: "unknown" } } }),
+    ).toContainEqual({ name: "notification_templates", status: "unknown" });
+    expect(stepsOf(null)).toEqual([]);
   });
 
   /** P0b: polling is bounded per token, so one screen (or one noisy client) cannot exhaust a shared bucket. */

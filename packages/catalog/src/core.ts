@@ -61,14 +61,19 @@ export const signupFormViewFieldsSchema = z.object({
     ...signupViewChrome,
     fields: z.object({
       status: z.string(),
-      steps: z.object({
-        directory: z.string(),
-        identity: z.string(),
-        eval_account: z.string(),
-        layouts: z.string(),
-        site_locale: z.string(),
-        invite: z.string(),
-      }),
+      steps: z
+        .object({
+          directory: z.string(),
+          identity: z.string(),
+          eval_account: z.string(),
+          layouts: z.string(),
+          site_locale: z.string(),
+          notification_templates: z.string(),
+          invite: z.string(),
+        })
+        // Future step names may carry their own label without a catalog schema change; an absent label is
+        // rendered through the component's status fallback rather than a blank row.
+        .catchall(z.string()),
       stepDone: z.string(),
       stepPending: z.string(),
       stepFailed: z.string(),
@@ -143,6 +148,7 @@ export const DEFAULT_SIGNUP_FORM_VIEWS: SignupFormViewFields = {
         eval_account: "Preparing your workspace",
         layouts: "Building your first pages",
         site_locale: "Setting your site language",
+        notification_templates: "Setting up your notifications",
         invite: "Inviting you as the owner",
       },
       stepDone: "Done",

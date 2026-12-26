@@ -1947,6 +1947,7 @@ export const platformOnboardingLabels = {
   stepEvalAccountLabel: "Preparing the workspace",
   stepLayoutsLabel: "Building the first pages",
   stepSiteLocaleLabel: "Setting the default language",
+  stepNotificationTemplatesLabel: "Setting up notifications",
   stepInviteLabel: "Inviting the first admin",
   inviteResultTitle: "First admin invite",
   inviteInvitedTemplate: "Invited {email}.",

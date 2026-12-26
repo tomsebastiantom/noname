@@ -5,6 +5,7 @@ import {
   JSONUIProvider,
   type SetState,
 } from "@json-render/react";
+import { parseComponentProps } from "@noname/catalog";
 import { SITE_LOCALES } from "@noname/documents";
 import { adminPlatformOnboardingSpec } from "@noname/layout-defaults/specs";
 import { act } from "react";
@@ -355,6 +356,7 @@ describe("PlatformTenantOnboarding", () => {
       LABELS.stepEvalAccountLabel,
       LABELS.stepLayoutsLabel,
       LABELS.stepSiteLocaleLabel,
+      LABELS.stepNotificationTemplatesLabel,
       LABELS.stepInviteLabel,
     ].map((label) => text.indexOf(label));
     expect(order.every((index, i) => index >= 0 && (i === 0 || index > order[i - 1]!))).toBe(true);
@@ -372,6 +374,15 @@ describe("PlatformTenantOnboarding", () => {
     // The form was cleared for the next onboarding.
     expect(container.querySelector<HTMLInputElement>("input")?.value).toBe("");
     expect(container.querySelector<HTMLSelectElement>("select")?.value).toBe("");
+  });
+
+  it("requires the current notification-template step label in the catalog schema", () => {
+    const { stepNotificationTemplatesLabel: _omitted, ...OLD_LABELS } = LABELS;
+    // Pre-prod: current panels only. A panel missing the current label is invalid, not tolerated.
+    expect(parseComponentProps("PlatformTenantOnboarding", OLD_LABELS)).toMatchObject({
+      ok: false,
+      reason: "invalid",
+    });
   });
 
   it("omits the invitee when the optional email is blank and does not invent an invite section", async () => {
