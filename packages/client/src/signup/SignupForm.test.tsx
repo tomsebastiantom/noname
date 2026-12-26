@@ -401,8 +401,8 @@ describe("SignupForm", () => {
     expect(container.textContent).toContain(DEFAULT_SIGNUP_FORM_VIEWS.ready.title);
   });
 
-  it("requests the v2 step vocabulary, labels notification_templates and falls back for a future step name", async () => {
-    window.history.replaceState({}, "", "/signup?token=verify-agent-v2-token");
+  it("renders the current step labels, including notification_templates, and falls back for a future step name", async () => {
+    window.history.replaceState({}, "", "/signup?token=verify-current-steps-token");
     const calls = installFetch((call) => {
       if (call.method === "POST" && call.url === "/api/signup/verify") {
         return ok({
@@ -418,7 +418,12 @@ describe("SignupForm", () => {
           slug: "acme",
           steps: [
             { name: "directory", status: "done" },
+            { name: "identity", status: "done" },
+            { name: "eval_account", status: "done" },
+            { name: "layouts", status: "done" },
+            { name: "site_locale", status: "done" },
             { name: "notification_templates", status: "done" },
+            { name: "invite", status: "pending" },
             { name: "future_step_name", status: "pending" },
           ],
           loginUrl: "/login",
@@ -434,56 +439,7 @@ describe("SignupForm", () => {
     const statusCall = calls.find(
       (call) => call.method === "GET" && call.url.startsWith("/api/signup/status"),
     );
-    expect(statusCall?.url).toContain("token=status-token");
-    expect(statusCall?.url).toContain("steps=v2");
-    const rows = [...container.querySelectorAll("ol li")];
-    expect(rows.map((row) => row.querySelector("span")?.textContent)).toEqual([
-      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.steps.directory,
-      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.steps.notification_templates,
-      // A future name has no label key: the row uses the general status copy instead of rendering blank.
-      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.status,
-    ]);
-    expect(rows.map((row) => row.querySelectorAll("span")[1]?.textContent)).toEqual([
-      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepDone,
-      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepDone,
-      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepPending,
-    ]);
-  });
-
-  it("renders the legacy six-step payload an old server returns after the v2 request", async () => {
-    window.history.replaceState({}, "", "/signup?token=verify-old-server-token");
-    installFetch((call) => {
-      if (call.method === "POST" && call.url === "/api/signup/verify") {
-        return ok({
-          status: "provisioning",
-          slug: "acme",
-          statusToken: "status-token",
-          loginUrl: "/login",
-        });
-      }
-      if (call.method === "GET" && call.url.startsWith("/api/signup/status")) {
-        // An old server ignores `?steps=v2` and answers the frozen six-step vocabulary.
-        return ok({
-          status: "provisioning",
-          slug: "acme",
-          steps: [
-            { name: "directory", status: "done" },
-            { name: "identity", status: "pending" },
-            { name: "eval_account", status: "pending" },
-            { name: "layouts", status: "pending" },
-            { name: "site_locale", status: "pending" },
-            { name: "invite", status: "pending" },
-          ],
-          loginUrl: "/login",
-          failure: null,
-        });
-      }
-      return undefined;
-    });
-
-    await renderForm();
-    await wait(60);
-
+    expect(statusCall?.url).toBe("/api/signup/status?token=status-token");
     const rows = [...container.querySelectorAll("ol li")];
     expect(rows.map((row) => row.querySelector("span")?.textContent)).toEqual([
       DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.steps.directory,
@@ -491,7 +447,20 @@ describe("SignupForm", () => {
       DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.steps.eval_account,
       DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.steps.layouts,
       DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.steps.site_locale,
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.steps.notification_templates,
       DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.steps.invite,
+      // A future name has no label key: the row uses the general status copy instead of rendering blank.
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.status,
+    ]);
+    expect(rows.map((row) => row.querySelectorAll("span")[1]?.textContent)).toEqual([
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepDone,
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepDone,
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepDone,
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepDone,
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepDone,
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepDone,
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepPending,
+      DEFAULT_SIGNUP_FORM_VIEWS.provisioning.fields.stepPending,
     ]);
   });
 

@@ -508,7 +508,7 @@ export function SignupForm({ props }: ComponentCtx<SignupFormProps>) {
             <ol className="space-y-2">
               {(progress?.steps ?? defaultSteps()).map((step) => (
                 <li key={step.name} className="flex items-center justify-between text-sm">
-                  {/* A future step name with no label in an older panel still renders copy, never a blank row. */}
+                  {/* A future step name with no label still renders copy, never a blank row. */}
                   <span>
                     {views.provisioning.fields.steps[step.name] ?? views.provisioning.fields.status}
                   </span>

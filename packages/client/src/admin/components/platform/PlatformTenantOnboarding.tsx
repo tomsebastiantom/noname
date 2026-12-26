@@ -70,7 +70,7 @@ function stepStatusText(props: PlatformTenantOnboardingProps, status: string): s
 
 const STEP_LABELS: ReadonlyArray<{
   key: string;
-  label: keyof typeof platformOnboardingLabels;
+  label: keyof PlatformTenantOnboardingProps;
 }> = [
   { key: "directory", label: "stepDirectoryLabel" },
   { key: "identity", label: "stepIdentityLabel" },
@@ -95,13 +95,7 @@ function nextSubmissionKey(slug: string): string {
 /** Known provisioning steps get their layout label; an unknown future key still renders honestly. */
 function stepLabel(props: PlatformTenantOnboardingProps, key: string): string {
   const found = STEP_LABELS.find((entry) => entry.key === key);
-  if (!found) return key;
-  const label = props[found.label];
-  // `stepNotificationTemplatesLabel` is optional (old published panels do not carry it): use the layout-default
-  // label rather than the raw step key. The other step labels are required, so their fallback is unreachable.
-  return typeof label === "string" && label
-    ? label
-    : (platformOnboardingLabels[found.label] ?? key);
+  return found && typeof props[found.label] === "string" ? String(props[found.label]) : key;
 }
 
 const BASE_STEP_KEYS = [

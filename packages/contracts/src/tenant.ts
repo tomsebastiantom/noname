@@ -176,11 +176,11 @@ export const SIGNUP_STATUSES = [
 export const signupStatusSchema = z.enum(SIGNUP_STATUSES);
 
 /**
- * The ordered provisioning-step vocabulary for the current signup status payload (v2).
+ * The ordered provisioning-step vocabulary the signup status payload always reports.
  *
  * `notification_templates` is the shared notification content type + published welcome template (D-034); it runs
- * after `site_locale` and before `invite`. The legacy v1 list is frozen and negotiated separately
- * (`SIGNUP_STATUS_STEPS`) so a still-open old client never sees a name its closed schema cannot parse.
+ * after `site_locale` and before `invite`. Pre-prod keeps one current vocabulary: there is no second projection or
+ * version negotiation.
  */
 export const SIGNUP_PROVISIONING_STEP_NAMES = [
   "directory",
@@ -194,23 +194,10 @@ export const SIGNUP_PROVISIONING_STEP_NAMES = [
 export type SignupProvisioningStepName = (typeof SIGNUP_PROVISIONING_STEP_NAMES)[number];
 
 /**
- * Step-vocabulary negotiation for `GET /api/signup/status`.
- *
- * Absent/`v1` answers the legacy six-step list; `v2` answers `SIGNUP_PROVISIONING_STEP_NAMES`. New clients always
- * request `v2`; an old client (which sends no `steps`) and an old server (which ignores it) both keep working.
- */
-export const SIGNUP_STATUS_STEPS = { query: "steps", legacy: "v1", current: "v2" } as const;
-export const signupStatusStepsSchema = z.enum([
-  SIGNUP_STATUS_STEPS.legacy,
-  SIGNUP_STATUS_STEPS.current,
-]);
-export type SignupStatusSteps = z.infer<typeof signupStatusStepsSchema>;
-
-/**
  * One line of provisioning progress, safe to show: the step name and whether it is done.
  *
- * The name is an open enum on purpose (Stripe API guidance): a client handling an unknown future step name is better
- * than one whose whole status/retry response fails validation after a server deploy. The status stays closed.
+ * The name stays an open enum for future step names: a client handling an unknown future name is better than one
+ * whose whole status/retry response fails validation after a server deploy. The status stays closed.
  */
 export const signupProvisioningStepSchema = z.object({
   name: z.string().min(1),

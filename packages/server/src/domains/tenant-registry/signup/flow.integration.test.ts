@@ -462,6 +462,7 @@ describe.skipIf(!databaseUrl)("signup against a real database", () => {
       { name: "eval_account", status: "done" },
       { name: "layouts", status: "done" },
       { name: "site_locale", status: "done" },
+      { name: "notification_templates", status: "unknown" },
       { name: "invite", status: "done" },
     ]);
     const entry = await directory.get(`org-${slug}`);

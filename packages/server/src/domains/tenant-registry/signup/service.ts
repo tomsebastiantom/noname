@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { SIGNUP_PROVISIONING_STEP_NAMES, type SignupStatusSteps } from "@noname/contracts";
+import { SIGNUP_PROVISIONING_STEP_NAMES } from "@noname/contracts";
 import { canonicalSiteLocale } from "@noname/documents";
 import { isReservedStoreSlug, isValidStoreSlug } from "@noname/shared";
 import { ContractError } from "../../../kernel/errors/domain-error";
@@ -73,22 +73,6 @@ const STALLED_RUN_MS = 10 * 60_000;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_EMAIL_LENGTH = 320;
-
-/**
- * The frozen v1 status vocabulary: the six-step list old clients shipped with.
- *
- * Never derive this from `SIGNUP_PROVISIONING_STEP_NAMES` and never add to it: an old still-open client validates the
- * status payload against this closed six-name schema, so a step added to v2 must not leak into the legacy answer. The
- * current ordered vocabulary is the contract's single source (`SIGNUP_PROVISIONING_STEP_NAMES`).
- */
-const LEGACY_STEP_ORDER = [
-  "directory",
-  "identity",
-  "eval_account",
-  "layouts",
-  "site_locale",
-  "invite",
-] as const;
 
 export function normalizeEmail(input: string): string {
   return input.trim().toLowerCase();
@@ -644,11 +628,7 @@ export function createSignupService(deps: SignupServiceDeps) {
      * Authorised by the status token and rate limited **per token**, not per address: a progress screen is not an
      * attack surface, and an address-keyed (or shared) bucket here would throttle every customer's poll at once.
      */
-    async status(input: {
-      statusToken: string;
-      /** Requested step vocabulary; omitted means the legacy six-step answer. */
-      steps?: SignupStatusSteps;
-    }): Promise<SignupStatusResult> {
+    async status(input: { statusToken: string }): Promise<SignupStatusResult> {
       await count(`signup:status:${hash(input.statusToken)}`, limits.statusPerToken, now());
       const row = await deps.store.findByStatusTokenHash(hash(input.statusToken));
       if (!row) throw invalidToken(404);
@@ -669,7 +649,7 @@ export function createSignupService(deps: SignupServiceDeps) {
       return {
         status,
         slug: row.slug,
-        steps: stepsOf(progress, input.steps),
+        steps: stepsOf(progress),
         loginUrl: deps.urls.loginUrl(row.slug),
         failure,
       };
@@ -771,17 +751,13 @@ export function createSignupService(deps: SignupServiceDeps) {
  * The record also carries per-step error text and layout detail; none of it is sent. A step's `unknown` stays
  * `unknown` — it means "did not apply to this run", and reporting it as done would be a claim we did not check.
  *
- * `mode` negotiates the wire vocabulary: the default `v1` is the frozen legacy six; `v2` is the contract's
- * `SIGNUP_PROVISIONING_STEP_NAMES`. A record written before the v2 step existed (or backfilled before it) has no
- * entry for `notification_templates`; v2 projects that as `pending`, the honest "not done yet" for an old record.
+ * Always the contract's current `SIGNUP_PROVISIONING_STEP_NAMES` (pre-prod: one vocabulary, no mode). A record
+ * written before the new step existed (or backfilled before it) has no entry for `notification_templates`; it is
+ * projected as `pending`, the honest "not done yet" for an old record.
  */
-export function stepsOf(
-  progress: ProvisioningProgress | null,
-  mode: SignupStatusSteps = "v1",
-): SignupStatusResult["steps"] {
+export function stepsOf(progress: ProvisioningProgress | null): SignupStatusResult["steps"] {
   if (!progress) return [];
-  const names = mode === "v2" ? SIGNUP_PROVISIONING_STEP_NAMES : LEGACY_STEP_ORDER;
-  return names.map((name) => ({
+  return SIGNUP_PROVISIONING_STEP_NAMES.map((name) => ({
     name,
     status: progress.steps[name]?.status ?? ("pending" as const),
   }));

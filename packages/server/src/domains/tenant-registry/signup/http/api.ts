@@ -1,10 +1,8 @@
 import {
-  SIGNUP_STATUS_STEPS,
   signupRequestResultSchema,
   signupRequestSchema,
   signupSlugResultSchema,
   signupStatusResultSchema,
-  signupStatusStepsSchema,
   signupVerifyResultSchema,
   signupVerifySchema,
 } from "@noname/contracts";
@@ -46,10 +44,7 @@ export function callerAddress(headers: Headers): string | null {
   return real || null;
 }
 
-const statusQuery = z.object({
-  token: z.string().min(16).max(200),
-  steps: signupStatusStepsSchema.optional(),
-});
+const statusQuery = z.object({ token: z.string().min(16).max(200) });
 const retryBody = z.object({ statusToken: z.string().min(16).max(200) });
 const slugQuery = z.object({ slug: z.string().trim().min(1).max(63) });
 
@@ -151,11 +146,7 @@ export function createSignupRoutes(service: SignupService) {
       return c.json({ error: "A signup token is required", code: "SIGNUP_INVALID_TOKEN" }, 400);
     }
     try {
-      // `?steps=v2` opts into the current seven-step vocabulary; no/unknown-client requests keep the legacy six.
-      const result = await service.status({
-        statusToken: parsed.data.token,
-        steps: parsed.data.steps ?? SIGNUP_STATUS_STEPS.legacy,
-      });
+      const result = await service.status({ statusToken: parsed.data.token });
       return ok(c, signupStatusResultSchema.parse(result));
     } catch (cause) {
       if (cause instanceof SignupError) return refusal(c, cause);
