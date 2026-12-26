@@ -66,6 +66,7 @@ export {
   roleKeysFromTokenPayload,
   roleKeysGrantedInOrg,
   rolesFromTokenPayload,
+  tokenCarriesAnyProjectRoleClaim,
   tokenCarriesProjectRoleClaim,
   type ZitadelRoleGrant,
   zitadelProjectRolesClaimKey,

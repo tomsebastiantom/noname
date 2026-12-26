@@ -112,6 +112,17 @@ export function tokenCarriesProjectRoleClaim(
 }
 
 /**
+ * Does the verified payload carry a project-role claim for **any** project?
+ *
+ * For decisions that must not trigger a live read for a role-bearing token (for example the userinfo
+ * fallback): a claim for another project is still proof the subject is not a role-less service
+ * account. This only detects claims; it expands no role and is not a wildcard for role resolution.
+ */
+export function tokenCarriesAnyProjectRoleClaim(payload: Record<string, unknown>): boolean {
+  return tokenCarriesProjectRoleClaim(payload, { allowProjectIdFallback: true });
+}
+
+/**
  * Every role grant carried by the trusted project-role claims, keyed by role and grant org.
  *
  * Read from the *verified* payload only, and only from project-scoped claim keys — never the

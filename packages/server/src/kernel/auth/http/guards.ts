@@ -7,6 +7,7 @@ import {
   type PermissionKey,
   type PermissionName,
   resolveAuthContextFromVerifiedPayload,
+  tokenCarriesAnyProjectRoleClaim,
 } from "@noname/auth";
 import type { Context } from "hono";
 import { resolveAgentGrant } from "../../../kernel/auth/agent-grant-resolver";
@@ -18,7 +19,6 @@ import {
   permissionsForOriginGrantRoles,
   projectIdForActingOrg,
   resolveOriginRoleGrants,
-  tokenCarriesAnyProjectRoleClaim,
 } from "../../../kernel/auth/role-grants";
 import { getOrgId, getUserId } from "../../../platform/org";
 import { noteSwallowed } from "../../../platform/swallowed";

@@ -180,6 +180,102 @@ describe("vertical permissions from a token", () => {
     }
   });
 
+  it("does not consult userinfo for a tenant token whose only claim is the platform project", async () => {
+    const payload = {
+      sub: "user-1",
+      [zitadelProjectRolesClaimKey("platform-project")]: {
+        platform_operator: { "platform-org": "Platform" },
+      },
+    };
+    const fetchSpy = vi.fn(async () => Response.json({}));
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const roles = await resolveRolesFromTokenPayload("token", payload, {
+        projectId: PROJECT_ID,
+        actingOrgId: ORG_A,
+        issuer: "https://issuer.test",
+      });
+      expect(roles).toEqual([]);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not consult userinfo for an identity token whose only claim is the platform project", async () => {
+    const payload = {
+      sub: "user-1",
+      [zitadelProjectRolesClaimKey("platform-project")]: {
+        platform_operator: { "platform-org": "Platform" },
+      },
+    };
+    const fetchSpy = vi.fn(async () => Response.json({}));
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const identity = await resolveIdentityFromTokenPayload("token", payload, {
+        projectId: PROJECT_ID,
+        issuer: "https://issuer.test",
+      });
+      expect(identity.roleGrants).toEqual([]);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("still consults userinfo for a role-less service-account token", async () => {
+    const fetchSpy = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({
+        [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
+          admin: { [ORG_A]: "Tenant A" },
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const roles = await resolveRolesFromTokenPayload(
+        "token",
+        { sub: "sa-1" },
+        {
+          projectId: PROJECT_ID,
+          actingOrgId: ORG_A,
+          issuer: "https://issuer.test",
+        },
+      );
+      expect(roles).toEqual(["admin"]);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(String(fetchSpy.mock.calls[0]?.[0])).toContain("/oidc/v1/userinfo");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("still consults userinfo for a role-less service-account identity token", async () => {
+    const fetchSpy = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({
+        [zitadelProjectRolesClaimKey(PROJECT_ID)]: {
+          admin: { [ORG_A]: "Tenant A" },
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const identity = await resolveIdentityFromTokenPayload(
+        "token",
+        { sub: "sa-1" },
+        {
+          projectId: PROJECT_ID,
+          issuer: "https://issuer.test",
+        },
+      );
+      expect(identity.roleGrants).toEqual([{ roleKey: "admin", grantOrgIds: [ORG_A] }]);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(String(fetchSpy.mock.calls[0]?.[0])).toContain("/oidc/v1/userinfo");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("filters userinfo role grants by the acting org (org A vs org B)", async () => {
     vi.stubGlobal(
       "fetch",

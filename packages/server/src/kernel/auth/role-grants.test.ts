@@ -1,11 +1,14 @@
-import { PERMISSIONS, registerVerticalManifest } from "@noname/auth";
+import {
+  PERMISSIONS,
+  registerVerticalManifest,
+  tokenCarriesAnyProjectRoleClaim,
+} from "@noname/auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isPlatformOrg,
   permissionsForOriginGrantRoles,
   projectIdForActingOrg,
   resolveOriginRoleGrants,
-  tokenCarriesAnyProjectRoleClaim,
 } from "./role-grants";
 import { clearProjectRolesCache } from "./service-authorizations";
 

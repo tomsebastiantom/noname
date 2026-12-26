@@ -4,6 +4,7 @@ import {
   isPlatformRole,
   isVerticalRole,
   resolveAuthContextFromVerifiedPayload,
+  tokenCarriesAnyProjectRoleClaim,
   verticalPermissionsForRoleKeys,
 } from "@noname/auth";
 import type { Context } from "hono";
@@ -13,7 +14,6 @@ import {
   permissionsForOriginGrantRoles,
   projectIdForActingOrg,
   resolveOriginRoleGrants,
-  tokenCarriesAnyProjectRoleClaim,
 } from "../../../kernel/auth/role-grants";
 import { zitadelIssuer } from "../../../kernel/runtime/zitadel-issuer";
 import { zitadelProjectIdOrNull } from "../../../kernel/runtime/zitadel-project-id";

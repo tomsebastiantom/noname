@@ -2,7 +2,6 @@ import {
   expandPermissionsFromKeys,
   type PermissionKey,
   permissionsForServiceRoles,
-  tokenCarriesProjectRoleClaim,
   type VerticalPermissionKey,
   verticalPermissionsForRoleKeys,
 } from "@noname/auth";
@@ -43,19 +42,6 @@ export function projectIdForActingOrg(
   return tenantProjectId;
 }
 
-/**
- * Does the verified payload carry a project-role claim for **any** project?
- *
- * The role-less trigger for the origin service-grant lookup must not be scoped to the configured
- * project: a human whose only claim is another project's grant (a platform grant on a tenant request)
- * is not a service account, and triggering a live read for it would contradict the D-005/L97 rule
- * that a cross-org token causes no ZITADEL lookup. The flag only widens *detection* to every project
- * claim; it expands no role.
- */
-export function tokenCarriesAnyProjectRoleClaim(payload: Record<string, unknown>): boolean {
-  return tokenCarriesProjectRoleClaim(payload, { allowProjectIdFallback: true });
-}
-
 export interface OriginRoleGrantQuery {
   orgId: string;
   projectId: string;
@@ -93,8 +79,9 @@ export interface OriginGrantPermissions {
  *
  * A service account's grant is not a staff token role; expanding the platform role table here would
  * be a second authority for role names the origin just resolved. `includeStaff` is opt-in and used
- * only by the capability live-revocation read, which needs a delegating human's full current role
- * set; guards, the platform guard and the schema projection expand service + vertical only.
+ * only by the `capabilities/invoke.ts` live-revocation read, which needs a delegating human's full
+ * current role set; guards, the platform guard and the schema projection expand service + vertical
+ * only.
  */
 export function permissionsForOriginGrantRoles(
   roleKeys: Iterable<string>,
