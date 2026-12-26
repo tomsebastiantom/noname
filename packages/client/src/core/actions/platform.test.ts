@@ -307,6 +307,7 @@ describe("platform onboarding actions", () => {
     apiMocks.apiFetchDataParsed
       .mockResolvedValueOnce({
         examined: 3,
+        skipped: 1,
         ensured: 2,
         failed: 1,
         noRecord: 1,

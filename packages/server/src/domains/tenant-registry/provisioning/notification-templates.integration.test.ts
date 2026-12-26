@@ -6,11 +6,14 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../../drizzle";
 import { createCursorCodec } from "../../../kernel/http/pagination";
+import { createNotificationTemplatesEnsurerForDb } from "../../../routes/tenant-provisioning";
 import { createPostgresDocumentStorage } from "../../documents/adapters/postgres";
 import { createDocumentsService } from "../../documents/service";
 import { loadPublishedNotificationEmail } from "../../notifications/email-template";
-import { createNotificationTemplatesLock } from "./adapters/notification-templates-lock";
-import { createNotificationTemplatesEnsurer } from "./notification-templates";
+
+const TEST_CURSOR_CODEC = createCursorCodec({
+  keys: [{ version: "test", secret: "nt".repeat(32) }],
+});
 
 /**
  * D-034 against a real Postgres + the real documents/notifications services:
@@ -37,9 +40,7 @@ describe.skipIf(!databaseUrl)("notification template defaults against a real dat
     docs = createDocumentsService(storage, undefined, {
       // The test injects the same fixed-key codec shape the pagination tests use; production reads
       // PAGINATION_CURSOR_KEYS lazily. This keeps the DB test runnable with only DATABASE_URL.
-      cursorCodec: createCursorCodec({
-        keys: [{ version: "test", secret: "nt".repeat(32) }],
-      }),
+      cursorCodec: TEST_CURSOR_CODEC,
     });
   });
 
@@ -48,6 +49,7 @@ describe.skipIf(!databaseUrl)("notification template defaults against a real dat
       await db.execute(sql`delete from content_admin_entries where org_id = ${orgId}`);
       await db.execute(sql`delete from document_publications where org_id = ${orgId}`);
       await db.execute(sql`delete from document_versions where org_id = ${orgId}`);
+      await db.execute(sql`delete from outbox_events where org_id = ${orgId}`);
       await db.execute(sql`delete from documents where org_id = ${orgId}`);
       await db.execute(sql`delete from document_types where org_id = ${orgId}`);
     }
@@ -70,11 +72,9 @@ describe.skipIf(!databaseUrl)("notification template defaults against a real dat
       data: { ...welcomeNotificationTemplate, subject: "Preview copy" },
     });
 
-    const ensure = createNotificationTemplatesEnsurer(
-      docs.contentTypes,
-      docs.content,
-      createNotificationTemplatesLock(db),
-    );
+    const ensure = createNotificationTemplatesEnsurerForDb(db, {
+      cursorCodec: TEST_CURSOR_CODEC,
+    });
 
     const reports = await Promise.all([ensure(orgId), ensure(orgId)]);
 
@@ -101,6 +101,31 @@ describe.skipIf(!databaseUrl)("notification template defaults against a real dat
     const again = await ensure(orgId);
     expect(again).toMatchObject({ welcome: "present", missing: [], conflicts: [] });
     expect(await liveWelcomes()).toHaveLength(1);
+  });
+
+  it("does not deadlock when the database pool has one connection", async () => {
+    const orgId = `org-notif-pool1-${runSuffix()}`;
+    orgIds.push(orgId);
+    const poolOne = createDatabase(databaseUrl as string, 1);
+    try {
+      const storage = createPostgresDocumentStorage(poolOne);
+      const poolDocs = createDocumentsService(storage, undefined, {
+        cursorCodec: TEST_CURSOR_CODEC,
+      });
+      await poolDocs.siteLocales.initialize(orgId, { defaultLocale: "en-US" });
+
+      const ensure = createNotificationTemplatesEnsurerForDb(poolOne, {
+        cursorCodec: TEST_CURSOR_CODEC,
+      });
+      const report = await ensure(orgId);
+
+      expect(report).toMatchObject({ contentType: "created", welcome: "created" });
+      expect((await poolDocs.contentTypes.get(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE))?.name).toBe(
+        NOTIFICATION_EMAIL_CONTENT_TYPE,
+      );
+    } finally {
+      await poolOne.$client.end({ timeout: 5 });
+    }
   });
 
   function runSuffix(): string {

@@ -80,10 +80,14 @@ export type DirectoryPort = {
   /** Moves the tenant out of the promotable set. */
   setStatus(orgId: string, status: "offboarding"): Promise<void>;
   /** One directory page, ordered by slug; the store defaults to 500 rows when paging is omitted. */
-  list(filter?: {
-    limit?: number;
-    offset?: number;
-  }): Promise<Array<{ orgId: string; slug: string }>>;
+  list(filter?: { limit?: number; offset?: number }): Promise<
+    Array<{
+      orgId: string;
+      slug: string;
+      status?: string;
+      isPlatform?: boolean;
+    }>
+  >;
   /** Ensures the inventory row exists and sets its provisioning state. */
   upsert(input: {
     orgId: string;
@@ -95,13 +99,26 @@ export type DirectoryPort = {
 /**
  * Walk every directory tenant in stable pages. `TenantDirectoryStore.list` defaults to 500 rows and
  * has no implicit continuation; a repair/backfill that calls it once silently skips every later tenant.
- * Slugs are unique, so `ORDER BY slug` with offset paging is deterministic even while rows change.
+ * `ORDER BY slug` is stable while the directory is unchanged; a tenant inserted or removed during the
+ * walk can shift offsets, so callers must be idempotent and rerunnable (repair/backfill are).
  */
 export async function listAllTenants(
   directory: Pick<DirectoryPort, "list">,
   pageSize = 500,
-): Promise<Array<{ orgId: string; slug: string }>> {
-  const all: Array<{ orgId: string; slug: string }> = [];
+): Promise<
+  Array<{
+    orgId: string;
+    slug: string;
+    status?: string;
+    isPlatform?: boolean;
+  }>
+> {
+  const all: Array<{
+    orgId: string;
+    slug: string;
+    status?: string;
+    isPlatform?: boolean;
+  }> = [];
   let offset = 0;
   for (;;) {
     const page = await directory.list({ limit: pageSize, offset });

@@ -98,6 +98,7 @@ export const notificationTemplateRepairResultSchema = z.object({
 /** Existing-tenant notification-template repair run (D-034); idempotent by construction. */
 export const notificationTemplateRepairSummarySchema = z.object({
   examined: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
   ensured: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
   noRecord: z.number().int().nonnegative(),

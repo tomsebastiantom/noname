@@ -1039,6 +1039,7 @@ describe("notification template repair route (D-034)", () => {
     const audit = vi.fn<InviteAuditFn>(async () => undefined);
     const repair = vi.fn(async () => ({
       examined: 2,
+      skipped: 0,
       ensured: 2,
       failed: 0,
       noRecord: 0,
@@ -1073,6 +1074,7 @@ describe("notification template repair route (D-034)", () => {
         actorId: "operator-1",
         metadata: {
           examined: 2,
+          skipped: 0,
           ensured: 2,
           failed: 0,
           noRecord: 0,
@@ -1103,6 +1105,7 @@ describe("notification template repair route (D-034)", () => {
     });
     const repair = vi.fn(async () => ({
       examined: 0,
+      skipped: 0,
       ensured: 0,
       failed: 0,
       noRecord: 0,

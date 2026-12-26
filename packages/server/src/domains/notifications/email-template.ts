@@ -143,20 +143,40 @@ export async function loadPublishedNotificationEmail(
   const trimmed = templateId.trim();
   if (!trimmed) return null;
 
-  let row = UUID_PATTERN.test(trimmed) ? await content.findById(orgId, trimmed) : null;
+  const usable = (
+    entry: Awaited<ReturnType<ContentDocumentService["findById"]>>,
+  ): entry is NonNullable<typeof entry> =>
+    entry !== null &&
+    entry.type === NOTIFICATION_EMAIL_CONTENT_TYPE &&
+    entry.status === "published" &&
+    entry.environment === "live";
 
-  if (!row || row.type !== NOTIFICATION_EMAIL_CONTENT_TYPE || row.status !== "published") {
-    const entries = await content.findByType(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE);
+  let row = UUID_PATTERN.test(trimmed) ? await content.findById(orgId, trimmed) : null;
+  if (!usable(row)) row = null;
+
+  if (!row) {
+    // The fallback pages live entries to the end: findByType used to cap at 200 rows, so a tenant
+    // with a large template library lost a welcome template past that page. A preview clone is
+    // never eligible even when it shares the key (or its UUID is supplied explicitly).
     const key = trimmed.toLowerCase();
-    row =
-      entries.find(
-        (entry) =>
-          entry.environment !== "preview" &&
-          entry.status === "published" &&
-          String(entry.data.template_key ?? "")
-            .trim()
-            .toLowerCase() === key,
-      ) ?? null;
+    const pageSize = 200;
+    for (let offset = 0; row === null; offset += pageSize) {
+      const entries = await content.findByType(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
+        limit: pageSize,
+        offset,
+        environment: "live",
+      });
+      row =
+        entries.find(
+          (entry) =>
+            entry.environment === "live" &&
+            entry.status === "published" &&
+            String(entry.data.template_key ?? "")
+              .trim()
+              .toLowerCase() === key,
+        ) ?? null;
+      if (row !== null || entries.length < pageSize) break;
+    }
   }
 
   if (row?.status !== "published") {

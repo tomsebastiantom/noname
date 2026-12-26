@@ -163,4 +163,83 @@ describe("notification email template", () => {
 
     expect(loaded).toMatchObject({ templateKey: "welcome", subject: "Welcome" });
   });
+
+  it("does not resolve a preview clone by its UUID for a live send", async () => {
+    const liveData = {
+      template_key: "welcome",
+      subject: "Live welcome",
+      spec: agentTaskCompleteEmailSpec,
+      category: "transactional",
+    };
+    const previewId = "00000000-0000-4000-8000-000000000001";
+    const content = {
+      findById: async () => ({
+        id: previewId,
+        environment: "preview",
+        status: "published",
+        type: "notification_email",
+        data: { ...liveData, subject: "Preview copy" },
+      }),
+      findByType: async () => [
+        {
+          id: "live-row",
+          environment: "live",
+          status: "published",
+          type: "notification_email",
+          data: liveData,
+        },
+      ],
+      resolve: async (_orgId: string, _type: string, id: string) =>
+        id === "live-row" ? liveData : null,
+    } as never;
+
+    const loaded = await loadPublishedNotificationEmail(content, "org-1", previewId);
+
+    // A preview row id is not a live template id: it must not resolve, and the key fallback cannot
+    // match a UUID against template_key either.
+    expect(loaded).toBeNull();
+  });
+
+  it("pages every live template when welcome is beyond the first 200 rows", async () => {
+    const liveData = {
+      template_key: "welcome",
+      subject: "Welcome",
+      spec: agentTaskCompleteEmailSpec,
+      category: "transactional",
+    };
+    const rows = Array.from({ length: 205 }, (_, index) => ({
+      id: `other-${index}`,
+      environment: "live",
+      status: "published",
+      type: "notification_email",
+      data: { ...liveData, template_key: `other-${index}` },
+    }));
+    rows.push({
+      id: "welcome-late",
+      environment: "live",
+      status: "published",
+      type: "notification_email",
+      data: liveData,
+    });
+    const offsets: number[] = [];
+    const content = {
+      findById: async () => null,
+      findByType: async (
+        _orgId: string,
+        _type: string,
+        page?: { limit?: number; offset?: number; environment?: string },
+      ) => {
+        const offset = page?.offset ?? 0;
+        offsets.push(offset);
+        return rows.slice(offset, offset + (page?.limit ?? 200));
+      },
+      resolve: async (_orgId: string, _type: string, id: string) =>
+        id === "welcome-late" ? liveData : null,
+    } as never;
+
+    const loaded = await loadPublishedNotificationEmail(content, "org-1", "welcome");
+
+    expect(loaded).toMatchObject({ templateKey: "welcome", subject: "Welcome" });
+    expect(offsets).toEqual([0, 200]);
+  });
 });

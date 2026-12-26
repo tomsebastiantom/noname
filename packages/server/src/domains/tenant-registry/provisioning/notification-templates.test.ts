@@ -6,6 +6,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import {
   createNotificationTemplatesEnsurer,
+  type NotificationTemplateContent,
   repairNotificationTemplates,
 } from "./notification-templates";
 
@@ -92,12 +93,15 @@ function contentHarness(initial: StoredRow[] = []) {
   };
 }
 
-/** One-org serial lock: the in-process stand-in for the Postgres advisory lock. */
-function serialLock() {
+/** One-org serial transaction: the in-process stand-in for the Postgres advisory lock. */
+function serialTransaction(content: NotificationTemplateContent) {
   const queues = new Map<string, Promise<unknown>>();
-  return async <T>(orgId: string, work: () => Promise<T>): Promise<T> => {
+  return async <T>(
+    orgId: string,
+    work: (scoped: NotificationTemplateContent) => Promise<T>,
+  ): Promise<T> => {
     const previous = queues.get(orgId) ?? Promise.resolve();
-    const run = previous.then(() => work());
+    const run = previous.then(() => work(content));
     queues.set(
       orgId,
       run.catch(() => undefined),
@@ -108,9 +112,10 @@ function serialLock() {
 
 function ensurer(harness: ReturnType<typeof contentHarness>) {
   return createNotificationTemplatesEnsurer(
-    harness.contentTypes as never,
-    harness.content as never,
-    serialLock(),
+    serialTransaction({
+      contentTypes: harness.contentTypes as never,
+      content: harness.content as never,
+    }),
   );
 }
 
@@ -476,5 +481,30 @@ describe("notification template repair for existing tenants", () => {
       "notification_templates",
       expect.objectContaining({ status: "failed", error: "content store down" }),
     );
+  });
+
+  it("skips deleted, suspended, offboarding and platform directory rows", async () => {
+    const ensure = vi.fn(async () => ({
+      contentType: "created" as const,
+      welcome: "created" as const,
+      missing: [],
+      conflicts: [],
+    }));
+
+    const summary = await repairNotificationTemplates({
+      tenants: [
+        { orgId: "org-active", slug: "active", status: "active" },
+        { orgId: "org-suspended", slug: "suspended", status: "suspended" },
+        { orgId: "org-deleted", slug: "deleted", status: "deleted" },
+        { orgId: "org-offboarding", slug: "offboarding", status: "offboarding" },
+        { orgId: "org-platform", slug: "platform", status: "active", isPlatform: true },
+      ],
+      ensure,
+      store: repairStore({}),
+    });
+
+    expect(summary).toMatchObject({ examined: 1, skipped: 4, ensured: 1, failed: 0 });
+    expect(ensure).toHaveBeenCalledTimes(1);
+    expect(ensure).toHaveBeenCalledWith("org-active");
   });
 });

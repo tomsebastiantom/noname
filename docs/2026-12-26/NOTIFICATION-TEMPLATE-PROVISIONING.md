@@ -114,12 +114,14 @@ older clients continue to parse the response. Rollback does not delete tenant-au
 
 ## Review round 1 fixes (spec + standards)
 
-- **Concurrent ensures no longer duplicate welcome.** `createNotificationTemplatesEnsurer` now requires an
-  org-serial lock; production wires `createNotificationTemplatesLock` (a separate
-  `pg_advisory_xact_lock(hashtext(namespace), hashtext(orgId))` namespace, transaction-scoped) in
-  `createProvisioningDefaults`, so retries, provisioning workers and the repair route serialize per org. A
-  concurrent content-type create `CONFLICT` is treated as present. Unit test uses a serial lock and two
-  interleaved `Promise.all` ensures; the real-DB integration test runs two ensures concurrently against Postgres.
+- **Concurrent ensures no longer duplicate welcome.** `createNotificationTemplatesEnsurer` runs inside a
+  transaction-scoped org lock; production wires `createNotificationTemplatesEnsurerForDb`
+  (`packages/server/src/routes/tenant-provisioning.ts`) which takes
+  `pg_advisory_xact_lock(hashtext(namespace), hashtext(orgId))` and builds the content services on the same
+  transaction connection, so retries, workers and the repair route serialize per org without a second pool
+  connection. A concurrent content-type create `CONFLICT` is treated as present. Unit test uses a serial
+  transaction and two interleaved `Promise.all` ensures; the real-DB integration test runs two ensures
+  concurrently and a pool=1 test.
 - **Live-only, paged ensurer lookup.** The ensurer lists via `listEntriesPage` (environment `live`, cursor pages)
   instead of `findByType` (cap 200, includes preview clones). A welcome beyond 200 live entries is found; a
   preview clone with the same template key is not a duplicate. The notifications loader also ignores
@@ -152,3 +154,32 @@ older clients continue to parse the response. Rollback does not delete tenant-au
 - **Signup closed step enum:** explicit residual with owner coordinator/owner (see Evidence limits); the
   provisioning record carries `notification_templates`, while signup progress remains the six-step contract
   until the catalog/client signup step vocabulary is extended.
+
+## Review round 2 (spec + standards delta)
+
+- **check:surface P1:** the advisory lock moved out of `provisioning/adapters/` (it now lives in the route
+  composition helper with the transaction-bound content services). No budget raised; `pnpm check:surface`
+  passes (`surface ok (1803 files scanned)`).
+- **Pool=1 deadlock P1:** the lock transaction no longer holds a pool connection while content operations borrow
+  another. `createNotificationTemplatesEnsurerForDb` constructs `createPostgresDocumentStorage(tx)` and
+  `createDocumentsService` on the lock transaction; a DB-gated pool=1 test passes.
+- **Loader P2:** `loadPublishedNotificationEmail` now requires `environment === "live"` on both the UUID
+  `findById` branch and the `findByType` fallback, and pages the fallback with `limit`/`offset` + live filter.
+  Tests cover preview-by-UUID and a welcome beyond the first 200 templates.
+- **Outbox cleanup P3:** the real-DB integration test deletes `outbox_events` rows for its unique test orgs
+  in `afterAll`; the leftover rows from earlier pre-fix runs were also removed (verified 0 remaining for
+  `org-notif-%`).
+- **Tenant-safe warning copy P3:** the missing-template warning now says "Ask your platform administrator to
+  repair the tenant's notification templates" instead of telling tenant staff to run a platform-only route.
+- **Repair scope P3:** `repairTenantCandidates` excludes non-active directory rows (deleted/suspended/
+  offboarding) and the platform org; the summary/contract/audit carry `skipped`. Tests pin the filter.
+- **Paging comment P3:** `listAllTenants` no longer claims offset paging is deterministic under concurrent
+  inserts/deletes; it is stable while the directory is unchanged, and repair/backfill are idempotent and
+  rerunnable.
+- **Explicit residual (owner coordinator/owner):**
+  - a tenant editor creating a live `welcome` row between the ensurer's read and its create is not serialized by
+    the platform org lock (a DB unique partial index on live template keys is the follow-up shape; the ensurer
+    keeps the conflict explicit rather than overwriting);
+  - repair walks active tenants synchronously per request and audits per-tenant results; for a very large estate a
+    queued/batched repair with progress reporting is the follow-up (the current operator route is bounded by the
+    active tenant count and is idempotent/rerunnable).

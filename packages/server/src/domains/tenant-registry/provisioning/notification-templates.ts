@@ -33,11 +33,30 @@ export type NotificationTemplatesEnsurerPort = (
   orgId: string,
 ) => Promise<NotificationTemplateDefaultsReport>;
 
-/** Serializes one org's ensure; production is a Postgres advisory lock, tests use a serial fake. */
-export type OrgSerialLock = <T>(orgId: string, work: () => Promise<T>) => Promise<T>;
+/** Namespace for the per-org notification-template advisory lock (separate from auth/evidence keyspaces). */
+export const NOTIFICATION_TEMPLATES_LOCK_NAMESPACE =
+  "noname:tenant-registry:notification-templates";
 
 type ContentTypePort = Pick<ContentTypeDocumentService, "get" | "create">;
 type ContentEntryPort = Pick<ContentDocumentService, "listEntriesPage" | "create" | "publish">;
+
+/** The content ports the ensurer uses, scoped to the transaction that holds the org lock. */
+export type NotificationTemplateContent = {
+  contentTypes: ContentTypePort;
+  content: ContentEntryPort;
+};
+
+/**
+ * Runs one org's ensure inside the caller's serialization boundary (a Postgres transaction holding
+ * `pg_advisory_xact_lock` in production; a serial fake in unit tests). The content services passed
+ * to `work` MUST be bound to that same transaction connection: using a second pooled connection
+ * while the lock transaction holds the only connection deadlocks at pool=1 (auth `createOrgLock`
+ * precedent).
+ */
+export type NotificationTemplatesTransaction = <T>(
+  orgId: string,
+  work: (content: NotificationTemplateContent) => Promise<T>,
+) => Promise<T>;
 
 function isConflict(cause: unknown): boolean {
   return (cause as { code?: unknown } | null)?.code === "CONFLICT";
@@ -50,12 +69,10 @@ function isConflict(cause: unknown): boolean {
  * explicit site default, not only en-US.
  */
 export function createNotificationTemplatesEnsurer(
-  contentTypes: ContentTypePort,
-  content: ContentEntryPort,
-  lock: OrgSerialLock,
+  runInOrg: NotificationTemplatesTransaction,
 ): NotificationTemplatesEnsurerPort {
   return (orgId) =>
-    lock(orgId, async () => {
+    runInOrg(orgId, async ({ contentTypes, content }) => {
       let contentType: NotificationTemplateDefaultsReport["contentType"] = "present";
       if (!(await contentTypes.get(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE))) {
         try {
@@ -144,7 +161,23 @@ export function createNotificationTemplatesEnsurer(
     });
 }
 
-export type NotificationTemplateRepairTenant = { orgId: string; slug: string };
+export type NotificationTemplateRepairTenant = {
+  orgId: string;
+  slug: string;
+  /** Directory lifecycle; absent on legacy/test callers and treated as eligible. */
+  status?: string;
+  isPlatform?: boolean;
+};
+
+/** Only active tenant rows are repaired; platform, suspended, offboarding and deleted rows are skipped. */
+export function repairTenantCandidates<T extends NotificationTemplateRepairTenant>(
+  tenants: readonly T[],
+): T[] {
+  return tenants.filter(
+    (tenant) =>
+      (tenant.status === undefined || tenant.status === "active") && tenant.isPlatform !== true,
+  );
+}
 
 export type NotificationTemplateRepairResult = {
   orgId: string;
@@ -157,7 +190,10 @@ export type NotificationTemplateRepairResult = {
 };
 
 export type NotificationTemplateRepairSummary = {
+  /** Directory rows in scope for repair (active, non-platform). */
   examined: number;
+  /** Rows filtered out before any ensure (deleted/suspended/offboarding/platform). */
+  skipped: number;
   ensured: number;
   failed: number;
   noRecord: number;
@@ -191,11 +227,13 @@ export async function repairNotificationTemplates(
 ): Promise<NotificationTemplateRepairSummary> {
   const now = deps.now ?? (() => new Date().toISOString());
   const results: NotificationTemplateRepairResult[] = [];
+  const candidates = repairTenantCandidates(deps.tenants);
+  const skipped = deps.tenants.length - candidates.length;
   let ensured = 0;
   let failed = 0;
   let noRecord = 0;
 
-  for (const tenant of deps.tenants) {
+  for (const tenant of candidates) {
     const at = now();
     let recordPresent = false;
     try {
@@ -243,5 +281,5 @@ export async function repairNotificationTemplates(
     }
   }
 
-  return { examined: deps.tenants.length, ensured, failed, noRecord, results };
+  return { examined: candidates.length, skipped, ensured, failed, noRecord, results };
 }

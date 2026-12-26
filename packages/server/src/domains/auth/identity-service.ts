@@ -634,7 +634,7 @@ export function createIdentityService(
             ? {
                 code: "WELCOME_TEMPLATE_MISSING",
                 message:
-                  "The welcome email was not queued: this tenant has no published welcome notification template. Run the notification-template repair for existing tenants.",
+                  "The welcome email was not queued: this tenant has no published welcome notification template. Ask your platform administrator to repair the tenant's notification templates.",
               }
             : {
                 code: "WELCOME_NOTIFICATION_FAILED",

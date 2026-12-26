@@ -51,6 +51,7 @@ type Row = {
   id: string;
   orgId: string;
   type: string;
+  environment: "live" | "preview";
   status: "draft" | "published";
   revision: number;
   data: Record<string, unknown>;
@@ -98,6 +99,7 @@ function contentStore() {
         id: `doc-${rows.length + 1}`,
         orgId,
         type,
+        environment: "live",
         status: "draft",
         revision: 1,
         data: { ...data },
@@ -200,10 +202,8 @@ describe("provisioned welcome template in the Team-invite flow", () => {
 
   it("queues both the welcome notification and the set-password mail for a provisioned tenant", async () => {
     const store = contentStore();
-    const ensure = createNotificationTemplatesEnsurer(
-      store.contentTypes as never,
-      store.content as never,
-      async (_orgId, work) => work(),
+    const ensure = createNotificationTemplatesEnsurer(async (_orgId, work) =>
+      work({ contentTypes: store.contentTypes as never, content: store.content as never }),
     );
     const report = await ensure("org-1");
     expect(report).toMatchObject({ contentType: "created", welcome: "created" });

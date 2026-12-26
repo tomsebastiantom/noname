@@ -188,6 +188,7 @@ function notifyHarness(options: {
         id: "tpl-1",
         orgId: ORG,
         type: "notification_email",
+        environment: "live",
         key: "tpl-1",
         status: "published",
         data: { template_key: "welcome" },

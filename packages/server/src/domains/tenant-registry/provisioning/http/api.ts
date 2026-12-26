@@ -337,6 +337,7 @@ export function createTenantProvisioningRoutes(deps: {
       actorId: operator.userId,
       metadata: {
         examined: result.examined,
+        skipped: result.skipped,
         ensured: result.ensured,
         failed: result.failed,
         noRecord: result.noRecord,
