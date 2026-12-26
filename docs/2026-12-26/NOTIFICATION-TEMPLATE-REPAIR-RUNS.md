@@ -2,7 +2,7 @@
 
 **Status:** implemented in lane L111 (`lane/L111-repair-async`, base `db0c62a1`), pending coordinator
 review/merge. **Decision owner:** L111; **affected areas:** tenant-registry provisioning, platform routes,
-contracts, platform console client, migration `0035` (journal entry idx 33).
+contracts, platform console client, migration `0034` (journal entry idx 34, after L109 `0033`).
 
 ## Mechanism being fixed
 
@@ -75,11 +75,13 @@ usage: the database decides a race, not application check-then-act.
   no bounded listing route is added (the brief marked paginated failures optional).
 - **Sync route:** still walks the whole estate in one request for small estates; operators of large estates
   use `repair-runs`. No truncation or silent partial sync exists.
-- **Migration order:** `0035_notification_template_repair_runs` is journal entry idx 33. L109 (parallel,
-  unmerged) reserved `0033+` for live notification-template uniqueness; `0033`/`0034` were left free so
-  L109 can merge first. If L109 uses `0035` or appends more than two entries, the merge resolution must
-  renumber this migration/snapshot/journal idx (the migration only creates new tables + indexes, so
-  renumbering is safe and must not rewrite applied SQL).
+- **Migration order (resolved):** L109's `0033_notification_template_live_key_unique` (idx 33) is merged
+  into this lane first. Our migration is `0034_notification_template_repair_runs` (idx 34) with
+  `when = 1798308362207`, above L109's timestamp and above the reviewed `1798307728532`; its snapshot
+  `0034_snapshot.json` has `prevId` = L109's `0033_snapshot.json` id and contains both L109's
+  `documents_notification_email_live_key_unique` index and the repair tables/indexes. A
+  `migration-journal.test.ts` assertion now requires journal `when` values to be strictly increasing, so a
+  future branch cannot regenerate a lower timestamp and be silently skipped by Drizzle.
 - **Migration classifier:** `pnpm migrations:classify` reports `PROMOTABLE` (0 destructive, 4 unsafe
   non-concurrent index statements on the two newly created, empty tables). That matches earlier new-table
   migrations (e.g. `0019`/`0020`); `--block-unsafe` would reject them because the classifier does not
@@ -91,6 +93,25 @@ Remove the route/queue/worker/client polling wiring and revert the schema/journa
 expand-only tables can remain dormant (no data loss, no backfill to undo). Existing tenant content rows and
 the synchronous repair route are unaffected. The active-run slot is released naturally when no row is
 `queued`/`running`.
+
+## Review round 1 fixes (Spec + Standards)
+
+- **P1 migration skip / fork:** merged L109 (`0033`, idx 33) first, regenerated our migration as
+  `0034_notification_template_repair_runs` (idx 34) with `when = 1798308362207` (above L109 and the reviewed
+  timestamp), chained `0034_snapshot.json.prevId` to L109's snapshot and verified the snapshot contains both
+  schema change sets. Added a strictly-increasing journal `when` assertion to `migration-journal.test.ts`.
+- **P2 client timeout:** the repair action now checks `result.timedOut`: a bounded poll leaves the last
+  progress notice and never writes the completed notice or reloads rows as if finished; added an action test
+  with fake timers asserting the progress notice and no list reload.
+- **P3 completion audit ordering:** the processor calls `finish` first and audits only after the
+  completed/completed_with_failures transition. A retried job sees the terminal row and does not duplicate
+  the audit; an audit-sink failure is counted (`noteSwallowed`) and cannot turn a completed run into a
+  failed one. Added a test pinning `finish` → `audit`, no duplicate audit on retry, and audit-failure
+  tolerance.
+- **P1 stalled/Unrecoverable terminal failure:** the Worker `failed` event now treats `job.finishedOn !==
+  undefined` or an `UnrecoverableError` as terminal instead of comparing `attemptsMade` to `attempts`,
+  because `maxStalledCount` exhaustion can terminal-fail with `attemptsMade < attempts`. Added tests for
+  finishedOn and UnrecoverableError terminal failures with `attemptsMade < attempts`.
 
 ## Evidence limits
 

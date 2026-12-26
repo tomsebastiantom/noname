@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  didNotificationTemplateRepairJobFailTerminally,
   enqueueNotificationTemplateRepairOn,
   isFinalNotificationTemplateRepairAttempt,
+  isTerminalNotificationTemplateRepairJobFailure,
   type NotificationTemplateRepairQueuePort,
   notificationTemplateRepairJobId,
 } from "./repair-queue";
@@ -76,14 +76,28 @@ describe("durable notification-template repair enqueue", () => {
     expect(added).toHaveBeenCalledTimes(1);
   });
 
-  it("marks a durable run failed only for the terminal job attempt, never a retryable one", () => {
+  it("marks a durable run failed only for a terminal job failure, never a retryable one", () => {
     // Processor view: attemptsMade is the number of previous failures.
     expect(isFinalNotificationTemplateRepairAttempt(0, 5)).toBe(false);
     expect(isFinalNotificationTemplateRepairAttempt(3, 5)).toBe(false);
     expect(isFinalNotificationTemplateRepairAttempt(4, 5)).toBe(true);
-    // Worker failed-event view: attemptsMade already includes the failure that fired the event.
-    expect(didNotificationTemplateRepairJobFailTerminally(1, 5)).toBe(false);
-    expect(didNotificationTemplateRepairJobFailTerminally(4, 5)).toBe(false);
-    expect(didNotificationTemplateRepairJobFailTerminally(5, 5)).toBe(true);
+    // Worker failed-event view: a retryable attempt has no finishedOn and a normal error.
+    expect(isTerminalNotificationTemplateRepairJobFailure({}, new Error("retry me"))).toBe(false);
+    // Terminal failures set finishedOn; an UnrecoverableError (e.g. maxStalledCount exhaustion) can
+    // terminal-fail with attemptsMade < attempts, so attempt equality must not be used.
+    expect(
+      isTerminalNotificationTemplateRepairJobFailure(
+        { finishedOn: 1798300000000, attemptsMade: 1, opts: { attempts: 5 } },
+        new Error("failed"),
+      ),
+    ).toBe(true);
+    const stalled = new Error("job stalled more than allowable limit");
+    stalled.name = "UnrecoverableError";
+    expect(
+      isTerminalNotificationTemplateRepairJobFailure(
+        { attemptsMade: 1, opts: { attempts: 5 } },
+        stalled,
+      ),
+    ).toBe(true);
   });
 });

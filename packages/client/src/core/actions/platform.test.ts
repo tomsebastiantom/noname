@@ -345,6 +345,50 @@ describe("platform onboarding actions", () => {
     });
   });
 
+  it("leaves the progress notice on a bounded poll timeout instead of claiming completion", async () => {
+    vi.useFakeTimers();
+    try {
+      apiMocks.apiFetchDataParsed.mockResolvedValueOnce({ runId: "run-1" }).mockResolvedValue({
+        runId: "run-1",
+        state: "running",
+        actorId: "operator-1",
+        cursor: "tenant-25",
+        processed: 25,
+        examined: 25,
+        ensured: 25,
+        failed: 0,
+        noRecord: 0,
+        skipped: 0,
+        lastError: null,
+        createdAt: "2026-12-26T12:00:00.000Z",
+        startedAt: "2026-12-26T12:00:01.000Z",
+        updatedAt: "2026-12-26T12:00:02.000Z",
+        finishedAt: null,
+      });
+      const { writes, setState } = harness();
+
+      const pending = platformActions.repairPlatformNotificationTemplates({}, setState);
+      await vi.runAllTimersAsync();
+      await pending;
+
+      expect(writes.get(ADMIN_STATE.platform.notice)).toEqual({
+        kind: "notificationTemplatesProgress",
+        examined: 25,
+        skipped: 0,
+        ensured: 25,
+        failed: 0,
+        noRecord: 0,
+      });
+      expect(
+        apiMocks.apiFetchDataParsed.mock.calls.some(
+          (call) => call[0] === "/api/platform/tenants" && call[2] === undefined,
+        ),
+      ).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("refreshes the onboarding result from the provisioning record", async () => {
     apiMocks.apiFetchDataParsed.mockResolvedValue({
       ...PROVISIONING_RECORD,

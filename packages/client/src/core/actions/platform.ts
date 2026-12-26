@@ -338,7 +338,12 @@ export const platformActions = {
           } satisfies PlatformNotice);
         },
       });
-      if (!result.status) {
+      if (result.timedOut || !result.status) {
+        if (result.status) {
+          // Polling hit its bound while the run is still queued/running. The progress notice set by
+          // onProgress is the truthful state; never claim completion or reload as if it finished.
+          return;
+        }
         throw new Error("The notification-template repair run could not be read");
       }
       if (result.status.state === "failed") {

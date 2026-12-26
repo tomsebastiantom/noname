@@ -31,6 +31,17 @@ describe("migration journal", () => {
     expect(idx).toEqual(idx.map((_: number, position: number) => position));
   });
 
+  it("keeps journal timestamps strictly increasing so Drizzle cannot skip a later migration", () => {
+    // drizzle-orm applies journal entries whose `when` is greater than the last applied migration's
+    // creation time. A branch migration generated earlier than a sibling's entry must raise its
+    // `when` (or rebase) or it is silently skipped after the sibling is applied.
+    const whens = journal.entries.map((entry: { when: number }) => entry.when);
+    expect(whens.every((when: number) => typeof when === "number")).toBe(true);
+    for (let index = 1; index < whens.length; index += 1) {
+      expect(whens[index]).toBeGreaterThan(whens[index - 1]);
+    }
+  });
+
   it("has a snapshot for every journalled migration", () => {
     // drizzle-kit generate diffs schema.ts against meta/*_snapshot.json. A migration without a snapshot is invisible to the generator, so it re-emits the same
     // DDL as a new migration — which then cannot be applied, because the columns already exist.

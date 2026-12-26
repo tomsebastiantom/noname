@@ -338,6 +338,46 @@ describe("durable notification-template repair runs", () => {
     );
   });
 
+  it("finishes the run before auditing and never turns an audit failure into a failed run or duplicate audit", async () => {
+    const tenants = [{ orgId: "org-1", slug: "tenant-1", status: "active" }];
+    const { store } = memoryRunStore();
+    const started = await startNotificationTemplateRepairRun(
+      { store, enqueue: vi.fn(async () => undefined) },
+      { actorId: "operator-1" },
+    );
+    const order: string[] = [];
+    const wrapped: NotificationTemplateRepairRunStore = {
+      ...store,
+      async finish(input) {
+        order.push("finish");
+        return store.finish(input);
+      },
+    };
+    const audit = vi.fn(async () => {
+      order.push("audit");
+      throw new Error("audit sink unavailable");
+    });
+    const deps = depsFor(wrapped, tenants, { audit });
+
+    const run = await processNotificationTemplateRepairRun(deps, { runId: started.runId });
+
+    expect(order).toEqual(["finish", "audit"]);
+    expect(run.state).toBe("completed");
+    expect(await store.get(started.runId)).toMatchObject({
+      state: "completed",
+      lastError: null,
+    });
+    expect(audit).toHaveBeenCalledTimes(1);
+
+    // A retried job sees the terminal row and returns without auditing again.
+    const retried = await processNotificationTemplateRepairRun(deps, {
+      runId: started.runId,
+    });
+    expect(retried.state).toBe("completed");
+    expect(order).toEqual(["finish", "audit"]);
+    expect(audit).toHaveBeenCalledTimes(1);
+  });
+
   it("retries a batch that crashed before its commit without double-counting", async () => {
     const tenants = Array.from({ length: 30 }, (_, index) => ({
       orgId: `org-${index + 1}`,

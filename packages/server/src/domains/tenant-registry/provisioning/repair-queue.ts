@@ -33,15 +33,17 @@ export function isFinalNotificationTemplateRepairAttempt(
 }
 
 /**
- * The Worker `failed` event fires on every failed attempt, including ones BullMQ will retry.
- * After `moveToFailed`, `attemptsMade` includes this failure, so only the terminal attempt marks
- * the durable run failed.
+ * The Worker `failed` event fires on every failed attempt, including ones BullMQ will retry. A
+ * terminal failure has `finishedOn` set; BullMQ also terminal-fails with an `UnrecoverableError`
+ * (e.g. maxStalledCount exhaustion) where `attemptsMade` can still be below `attempts`, so attempt
+ * equality is not a safe terminality signal.
  */
-export function didNotificationTemplateRepairJobFailTerminally(
-  attemptsMade: number,
-  attempts: number,
+export function isTerminalNotificationTemplateRepairJobFailure(
+  job: { finishedOn?: number; attemptsMade?: number; opts?: { attempts?: number } },
+  error: unknown,
 ): boolean {
-  return attemptsMade >= attempts;
+  if (job.finishedOn !== undefined) return true;
+  return error instanceof Error && error.name === "UnrecoverableError";
 }
 
 /** The slice of BullMQ this module needs, so retry/coalesce rules are testable without Redis. */
@@ -137,9 +139,7 @@ export function startNotificationTemplateRepairWorker(
 
   worker.on("failed", (job, error) => {
     if (!job) return;
-    if (!didNotificationTemplateRepairJobFailTerminally(job.attemptsMade, job.opts.attempts ?? 1)) {
-      return;
-    }
+    if (!isTerminalNotificationTemplateRepairJobFailure(job, error)) return;
     void deps
       .markFailed({
         runId: job.data.runId,

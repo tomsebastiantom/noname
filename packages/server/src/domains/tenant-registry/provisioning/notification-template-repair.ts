@@ -303,22 +303,9 @@ export async function processNotificationTemplateRepairRun(
 
   if (!isTerminalNotificationTemplateRepairState(run.state)) {
     const finalState = run.failed > 0 ? "completed_with_failures" : "completed";
-    if (deps.audit) {
-      await deps.audit({
-        action: "platform.tenants.notification_templates_repair_completed",
-        actorId: run.actorId,
-        metadata: {
-          runId: run.id,
-          state: finalState,
-          processed: run.processed,
-          examined: run.examined,
-          ensured: run.ensured,
-          failed: run.failed,
-          noRecord: run.noRecord,
-          skipped: run.skipped,
-        },
-      });
-    }
+    // Finish first: the completion audit is tied to the successful terminal transition. A retried
+    // job sees the terminal row and returns without auditing again, and an audit failure cannot
+    // leave a completed audit beside a run that was later marked failed.
     const finished = await deps.store.finish({
       runId: run.id,
       state: finalState,
@@ -326,6 +313,28 @@ export async function processNotificationTemplateRepairRun(
     });
     run = finished ?? (await deps.store.get(run.id)) ?? run;
     await input.onProgress?.(notificationTemplateRepairProgress(run));
+    if (deps.audit && (run.state === "completed" || run.state === "completed_with_failures")) {
+      try {
+        await deps.audit({
+          action: "platform.tenants.notification_templates_repair_completed",
+          actorId: run.actorId,
+          metadata: {
+            runId: run.id,
+            state: run.state,
+            processed: run.processed,
+            examined: run.examined,
+            ensured: run.ensured,
+            failed: run.failed,
+            noRecord: run.noRecord,
+            skipped: run.skipped,
+          },
+        });
+      } catch (cause) {
+        // The durable terminal state is already committed; the evidence sink is best effort after
+        // that transition and its failure is counted, never turned into a failed run.
+        noteSwallowed("provisioning.notification-template-repair-audit", cause);
+      }
+    }
   }
   return run;
 }
