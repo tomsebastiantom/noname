@@ -109,3 +109,6 @@ revoking the agent token grant is the existing revocation path.
   `runtime:define` so the legacy runtime-definition routes and live sessions are not migrated.
 - The live browser walk must use a re-seeded admin manifest to exercise the draft-only editor path; the lane only ran
   scoped tests/typecheck/biome (per brief).
+- A draft-only human (editor/publisher) can open the list/editor and save drafts, but the audience picker still calls
+  the audience-definition list, which requires `tenant:manage`, so it is empty for that session. Allowing that read
+  is a separate audience-domain decision, not a widening of `tenant:manage` in this lane.
