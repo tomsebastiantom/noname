@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import type { TeamUser } from "../../ports";
-import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts";
+import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts.test-helper";
 import { registerAuthTeamRoutes } from "./team";
 
 /**

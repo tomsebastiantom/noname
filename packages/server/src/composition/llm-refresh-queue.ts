@@ -147,7 +147,10 @@ export async function enqueueLlmRefreshOn(
     },
   );
   if (!added) {
-    throw new Error("The model refresh queue did not return the accepted job");
+    throw llmError(
+      "LLM_MODEL_REFRESH_UNAVAILABLE",
+      "The model refresh queue did not return the accepted job",
+    );
   }
   if (added.data?.attemptId !== attemptId) {
     // Another replica enqueued the same provider between our terminal check/remove and this add,
@@ -252,7 +255,8 @@ export async function processLlmRefreshJob(
     });
     // The typed code prefix is what survives into BullMQ's failedReason; raw detail stays in the
     // job/log, never on the org wire attempt.
-    throw new Error(raw);
+    const code = isLlmError(cause) ? cause.llmCode : "LLM_MODEL_REFRESH_UNAVAILABLE";
+    throw llmError(code, raw.startsWith(`${code}:`) ? raw : `${code}: ${raw}`);
   }
   await audit({
     orgId: input.auditOrgId,

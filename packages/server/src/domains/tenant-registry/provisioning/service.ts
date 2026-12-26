@@ -3,6 +3,7 @@ import { canonicalSiteLocale } from "@noname/documents";
 import { ALL_VERTICAL_MANIFESTS } from "@noname/verticals/manifests";
 import {
   ConflictError,
+  DomainError,
   NotFoundError,
   ServiceUnavailableError,
   ValidationError,
@@ -563,7 +564,13 @@ export function createTenantProvisioningService(
               .map((conflict) => `${conflict.key}:${conflict.status}`)
               .join(", ")}]`
           : undefined;
-        if (problem) throw new Error(error);
+        if (problem) {
+          throw new DomainError(
+            error ?? "layout defaults incomplete",
+            "PROVISIONING_DEFAULTS_INCOMPLETE",
+            500,
+          );
+        }
         await mergeSteps(record, {
           layouts: { status: "done", at: now(), detail: report },
         });
@@ -636,7 +643,13 @@ export function createTenantProvisioningService(
         const error = problem
           ? `notification templates incomplete: missing=[${report.missing.join(", ")}] conflicts=[${report.conflicts.join(", ")}]`
           : undefined;
-        if (problem) throw new Error(error);
+        if (problem) {
+          throw new DomainError(
+            error ?? "notification templates incomplete",
+            "PROVISIONING_DEFAULTS_INCOMPLETE",
+            500,
+          );
+        }
         await mergeSteps(record, {
           notification_templates: {
             status: "done",

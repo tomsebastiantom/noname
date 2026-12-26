@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { handleDomainError } from "../../../kernel/errors/error-handler";
+import { formDefinitionDigest } from "../../../kernel/forms-digest";
 import { createFormsService } from "../service";
 import { memoryStorage } from "../test-storage";
 
@@ -117,11 +118,18 @@ describe("the form field wire mapping", () => {
   it("keeps both members on update, because the same mapping serves POST and PUT", async () => {
     const { app, storage } = createApp();
     const created = await app.request("/", json({ title: "Walk", fields: [EMAIL_FIELD] }));
-    const formId = ((await created.json()) as { data: { id: string } }).data.id;
+    const createdRow = (await created.json()) as {
+      data: { id: string; definition: unknown };
+    };
+    const formId = createdRow.data.id;
 
     const res = await app.request(
       `/${formId}`,
-      put({ title: "Walk", fields: [EMAIL_FIELD, FILE_FIELD, PAYMENT_FIELD] }),
+      put({
+        title: "Walk",
+        fields: [EMAIL_FIELD, FILE_FIELD, PAYMENT_FIELD],
+        baseHash: formDefinitionDigest(createdRow.data.definition),
+      }),
     );
     expect(res.status).toBe(200);
     const fields = storedFields(storage);

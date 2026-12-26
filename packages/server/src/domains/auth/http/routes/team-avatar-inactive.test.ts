@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import type { TeamUser } from "../../ports";
-import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts";
+import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts.test-helper";
 import type { OrgLock } from "./deps";
 import { registerAuthTeamRoutes } from "./team";
 

@@ -1,4 +1,5 @@
 import type { LlmProviderKind, LlmVerificationMethod } from "@noname/contracts";
+import { noteSwallowed } from "../../platform/swallowed";
 import { llmError } from "./errors";
 
 /**
@@ -121,7 +122,8 @@ export function resolveProviderVerificationProfile(provider: {
   if (provider.baseUrl !== null) {
     try {
       host = new URL(provider.baseUrl).hostname.toLowerCase();
-    } catch {
+    } catch (cause) {
+      noteSwallowed("llm.provider-verification-host", cause);
       // A legacy/malformed base URL is rejected with the typed SSRF/URL error by the endpoint
       // client before any verification request; it must not become an untyped URL crash here.
       host = "";

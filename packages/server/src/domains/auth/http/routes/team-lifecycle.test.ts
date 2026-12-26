@@ -9,7 +9,7 @@ import {
 } from "../../../../kernel/errors/domain-error";
 import { handleDomainError } from "../../../../kernel/errors/error-handler";
 import type { TeamUser } from "../../ports";
-import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts";
+import { createMemoryLifecycleAttemptStore } from "../../testing/lifecycle-attempts.test-helper";
 import type { OrgLock } from "./deps";
 import { registerAuthTeamRoutes } from "./team";
 

@@ -22,6 +22,7 @@ vi.mock("../../../kernel/auth/zitadel/authorizations", () => ({
 
 import { handleDomainError } from "../../../kernel/errors/error-handler";
 import { createCursorCodec } from "../../../kernel/http/pagination";
+import { clearProjectRolesCache } from "../../../kernel/auth/service-authorizations";
 import { createPlatformAdminService } from "../service";
 import { createMemoryPlatformAdminStore } from "../test-store";
 import { createAdminManifestRoutes, createPlatformAdminRoutes } from "./routes";
@@ -82,6 +83,7 @@ async function seedPublishedSpecPanel(service: ReturnType<typeof createPlatformA
 beforeEach(() => {
   process.env.PLATFORM_ORG_ID = PLATFORM_ORG;
   process.env.ZITADEL_PLATFORM_PROJECT_ID = PLATFORM_PROJECT;
+  clearProjectRolesCache();
   requireAuthenticatedActorMock.mockReset();
   requireAuthenticatedUserMock.mockReset();
   listProjectAuthorizationsMock.mockReset();

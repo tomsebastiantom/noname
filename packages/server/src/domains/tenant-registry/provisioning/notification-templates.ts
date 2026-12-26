@@ -4,6 +4,7 @@ import {
   WELCOME_NOTIFICATION_TEMPLATE_KEY,
   welcomeNotificationTemplate,
 } from "@noname/notification-defaults";
+import { noteSwallowed } from "../../../platform/swallowed";
 import type {
   ContentDocumentService,
   ContentTypeDocumentService,
@@ -272,7 +273,8 @@ export async function repairNotificationTemplates(
             error,
           });
           stepRecorded = true;
-        } catch {
+        } catch (cause) {
+          noteSwallowed("provisioning.notification-templates-record", cause);
           // The repair result already carries the failure; a record-write failure cannot erase it.
         }
       }
