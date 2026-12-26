@@ -349,23 +349,35 @@ export async function seedAdminRegistry(
       summary.routes.unchanged += 1;
       continue;
     }
-    // Older seeded deployments published routes with icon: null. Seed-owned icons are
-    // presentation metadata, so backfill them on a clean published route (or an unpublished seed
-    // draft) without publishing an operator's newer draft. Operator title/order/permission edits
-    // stay untouched and the next seed is then unchanged.
+    // Older seeded deployments published routes with icon: null. Backfill only that missing
+    // presentation default, on a clean published route (or an unpublished seed draft) without
+    // publishing an operator's newer draft. A custom operator icon is never overwritten.
     const hasOperatorDraft =
       current.status === "published" && current.publishedRevision !== current.revision;
     let revised = false;
-    if (!hasOperatorDraft && current.data.icon !== seed.icon) {
-      current = await service.saveRoute({
-        orgId,
-        id,
-        actor,
-        input: routeSaveInput(current.data, seed.icon, current.revision),
-      });
-      revised = true;
-      summary.routes.updated += 1;
-      log(`route ${seed.key} (${seed.path}): icon backfilled`);
+    if (!hasOperatorDraft && current.data.icon == null && seed.icon !== null) {
+      try {
+        current = await service.saveRoute({
+          orgId,
+          id,
+          actor,
+          input: routeSaveInput(current.data, seed.icon, current.revision),
+        });
+        revised = true;
+        summary.routes.updated += 1;
+        log(`route ${seed.key} (${seed.path}): icon backfilled`);
+      } catch (error) {
+        const latest = await service.getRoute(orgId, id);
+        if (
+          (error as { code?: string }).code !== "REVISION_CONFLICT" ||
+          !latest ||
+          latest.data.icon == null
+        ) {
+          throw error;
+        }
+        // A concurrent seed filled the missing icon first; continue from the current revision.
+        current = latest;
+      }
     }
     const needsPublish =
       created || revised || current.status !== "published" || current.publishedRevision === null;

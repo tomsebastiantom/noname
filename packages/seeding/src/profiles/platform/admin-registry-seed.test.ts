@@ -643,6 +643,27 @@ describe("admin registry seed", () => {
     expect(restored.revision).toBe(restored.publishedRevision);
   });
 
+  it("does not overwrite a custom icon on an operator-edited published route", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    const home = (await allRoutes(service)).find(
+      (route) => route.data.path === "/admin" && route.data.surface === "tenant",
+    )!;
+    const customized = await service.saveRoute({
+      orgId: ORG,
+      id: home.id,
+      actor: ACTOR,
+      input: { ...saveInput(home.data), icon: "workflow", expectedRevision: home.revision },
+    });
+    await service.publishRoute(ORG, home.id, customized.revision, ACTOR);
+
+    const next = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(next.routes.updated).toBe(0);
+    expect(next.routes.published).toBe(0);
+    const restored = (await allRoutes(service)).find((route) => route.id === home.id)!;
+    expect(restored.data.icon).toBe("workflow");
+  });
+
   it("re-seeds the old policy column and adds the new layout/content labels to published panels", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });
@@ -1135,6 +1156,29 @@ describe("admin registry seed", () => {
     expect(routes).toHaveLength(ADMIN_ROUTE_SEEDS.length);
     expect(new Set(panels.map((panel) => panel.id)).size).toBe(panels.length);
     expect(new Set(routes.map((route) => route.id)).size).toBe(routes.length);
+  });
+
+  it("recovers when two seed runs backfill the same legacy route icon", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    const home = (await allRoutes(service)).find(
+      (route) => route.data.path === "/admin" && route.data.surface === "tenant",
+    )!;
+    const cleared = await service.saveRoute({
+      orgId: ORG,
+      id: home.id,
+      actor: ACTOR,
+      input: { ...saveInput(home.data), icon: null, expectedRevision: home.revision },
+    });
+    await service.publishRoute(ORG, home.id, cleared.revision, ACTOR);
+
+    const results = await Promise.allSettled([
+      seedAdminRegistry(service, ORG, { actor: ACTOR }),
+      seedAdminRegistry(service, ORG, { actor: ACTOR }),
+    ]);
+    expect(results.map((result) => result.status)).toEqual(["fulfilled", "fulfilled"]);
+    const restored = (await allRoutes(service)).find((route) => route.id === home.id)!;
+    expect(restored.data.icon).toBe("home");
   });
 
   it("puts display language inside My account on both surfaces and keeps the fallback operator-only", async () => {
