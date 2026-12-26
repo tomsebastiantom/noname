@@ -61,8 +61,9 @@ names (`impersonation`, `impersonationAllowed`, `allowImpersonation`) and conseq
 
 **Bootstrap script (2026-12-26, D-048).** The manual client/policy provisioning above is now
 idempotent: `pnpm init:agent` finds or creates the confidential `noname-agent` OIDC app in
-`ZITADEL_PROJECT_ID` (basic client-secret auth, token-exchange grant only, JWT access tokens, access
-+ ID role assertions), writes `ZITADEL_AGENT_CLIENT_ID` / `ZITADEL_AGENT_CLIENT_SECRET` to the
+`ZITADEL_PROJECT_ID` (basic client-secret auth, JWT access tokens, access + ID role assertions). ZITADEL
+v4.23.2 requires the auth-code response type and grant alongside token exchange, so the app also carries an
+unused localhost callback; it is not token-exchange-only. It writes `ZITADEL_AGENT_CLIENT_ID` / `ZITADEL_AGENT_CLIENT_SECRET` to the
 untracked `.env` without printing the secret, and enables `enableImpersonation` idempotently. The
 runbook, secret handling, decisions and rollback are in
 [`ZITADEL-AGENT-CLIENT-BOOTSTRAP.md`](../2026-12-26/ZITADEL-AGENT-CLIENT-BOOTSTRAP.md).
