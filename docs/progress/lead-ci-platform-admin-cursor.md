@@ -1,7 +1,7 @@
 # lead-ci-platform-admin-cursor — CI verify:db platform-admin cursor fix
 
-**State:** gates
-**Branch / SHA:** main @ c4120dd1 (fix commit follows)
+**State:** merged
+**Branch / SHA:** main @ c35e9c4b
 **Wave:** CI red-gate fix
 **Owns:** `packages/server/src/domains/platform-admin/service.ts`, `packages/server/src/domains/platform-admin/service.test.ts`, this ledger
 **Updated:** 2026-12-26T15:38:00-05:00
@@ -34,6 +34,7 @@ design already used by integrations/extension-install/preview.
 | Real Postgres, only `DATABASE_URL` set (no cursor env; matches CI) | `pnpm exec vitest run packages/server/src/domains/documents/adapters/platform-admin.integration.test.ts` | 0 | 1 file / 5 tests passed |
 | Server typecheck | `pnpm --filter @noname/server typecheck` | 0 | clean |
 | Biome | `pnpm exec biome check packages/server/src/domains/platform-admin/service.ts packages/server/src/domains/platform-admin/service.test.ts` | 0 | 2 files, no fixes |
+| GitHub CI on `c35e9c4b` | `gh run watch 52006162969 --exit-status` | 0 | `verify` 7m41s ✓ and `verify-db` 1m4s ✓ (both jobs; previous failing job `verify-db` now green) |
 
 ## Decisions
 
@@ -55,5 +56,5 @@ design already used by integrations/extension-install/preview.
 
 ## Resume here
 
-> Start from the fix commit on `main`. Re-run `pnpm verify:db` in CI (only `DATABASE_URL` set) or the
-> focused integration command above with cursor env removed. No further code work is pending.
+> Complete. CI run `52006162969` on `main @ c35e9c4b` is green in both jobs. No further code work is
+> pending for this fix.
