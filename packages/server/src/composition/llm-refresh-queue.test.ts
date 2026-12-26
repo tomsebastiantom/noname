@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { llmError } from "../domains/llm/errors";
 import {
   LLM_REFRESH_ATTEMPT_MAX_AGE_MS,
+  LLM_REFRESH_JOB_NAME,
   type LlmModelRefreshJobInput,
-  type LlmRefreshAuditEvent,
+  type LlmRefreshJobSnapshot,
 } from "../domains/llm/refresh-attempt";
 import {
   enqueueLlmRefreshOn,
+  type LlmRefreshEnqueueLock,
   type LlmRefreshQueuePort,
-  processLlmRefreshJob,
   readLlmRefreshAttemptOn,
 } from "./llm-refresh-queue";
 
@@ -51,13 +51,138 @@ function fakeQueue(
     if (options.addResult) return options.addResult(data);
     return job({ data, getState: async () => "waiting" });
   });
+  const getJob = vi.fn(async () => existingJob);
   const queue: LlmRefreshQueuePort = {
-    async getJob() {
-      return existingJob;
-    },
+    getJob,
     add: added,
   };
-  return { queue, added, removed };
+  return { queue, added, removed, getJob };
+}
+
+/** An always-available lock: serializing is exercised by the concurrency tests below. */
+function openLock() {
+  const acquires: string[] = [];
+  let releases = 0;
+  const lock: LlmRefreshEnqueueLock = {
+    async acquire(providerId) {
+      acquires.push(providerId);
+      return {
+        async release() {
+          releases += 1;
+        },
+      };
+    },
+  };
+  return {
+    lock,
+    acquires,
+    get releases() {
+      return releases;
+    },
+  };
+}
+
+/** A real in-memory mutex (FIFO waiters), standing in for the Redis SET NX PX lock. */
+function serialLock() {
+  let chain = Promise.resolve();
+  let releases = 0;
+  const acquires: string[] = [];
+  const lock: LlmRefreshEnqueueLock = {
+    async acquire(providerId) {
+      acquires.push(providerId);
+      const previous = chain;
+      let release!: () => void;
+      chain = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await previous;
+      return {
+        async release() {
+          releases += 1;
+          release();
+        },
+      };
+    },
+  };
+  return {
+    lock,
+    acquires,
+    get releases() {
+      return releases;
+    },
+  };
+}
+
+const JOB_ID = "llm-models-refresh-prov-1";
+
+type RacingJob = Omit<LlmRefreshJobSnapshot, "state" | "data"> & {
+  data: LlmModelRefreshJobInput & { attemptId?: string };
+  getState(): Promise<string>;
+  remove(): Promise<void>;
+};
+
+/**
+ * Queue double that reproduces the L96 race when two callers overlap: `getJob` has a small
+ * read delay and a stale job object's `remove()` deletes whatever currently occupies the job id.
+ * With no mutex both concurrent callers read the terminal job, add their own job, and the second
+ * stale remove deletes the first fresh job. With the provider mutex the second caller observes the
+ * first's fresh job and coalesces.
+ */
+function racingQueue() {
+  const jobs = new Map<string, RacingJob>();
+  const added: Array<Record<string, unknown>> = [];
+  let removes = 0;
+  let getJobCalls = 0;
+
+  function makeJob(
+    data: LlmModelRefreshJobInput & { attemptId?: string },
+    state: string,
+  ): RacingJob {
+    return {
+      data,
+      returnvalue: undefined,
+      failedReason: undefined,
+      timestamp: Date.now(),
+      processedOn: undefined,
+      finishedOn: undefined,
+      getState: async () => state,
+      remove: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        removes += 1;
+        // Stale remove by job id: the old non-atomic implementation could delete a fresh job here.
+        jobs.delete(JOB_ID);
+      },
+    };
+  }
+
+  const initial = makeJob({ ...INPUT, attemptId: "stale" }, "failed");
+  jobs.set(JOB_ID, initial);
+
+  const queue: LlmRefreshQueuePort = {
+    async getJob(jobId) {
+      getJobCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return jobs.get(jobId) ?? null;
+    },
+    async add(_name, data, _options) {
+      added.push(data);
+      const fresh = makeJob({ ...data }, "waiting");
+      jobs.set(JOB_ID, fresh);
+      return fresh;
+    },
+  };
+  return {
+    queue,
+    initial,
+    jobs,
+    added,
+    get removes() {
+      return removes;
+    },
+    get getJobCalls() {
+      return getJobCalls;
+    },
+  };
 }
 
 describe("LLM refresh enqueue (D-044)", () => {
@@ -65,7 +190,7 @@ describe("LLM refresh enqueue (D-044)", () => {
     for (const state of ["waiting", "active", "delayed", "prioritized", "waiting-children"]) {
       const existing = job({ getState: async () => state });
       const { queue, added, removed } = fakeQueue(existing);
-      const result = await enqueueLlmRefreshOn(queue, INPUT);
+      const result = await enqueueLlmRefreshOn(queue, INPUT, openLock().lock);
       expect(result.enqueued).toBe(false);
       expect(result.attempt).toMatchObject({
         providerId: "prov-1",
@@ -81,7 +206,7 @@ describe("LLM refresh enqueue (D-044)", () => {
     it(`replaces a ${terminal} job so an explicit retry runs again`, async () => {
       const existing = job({ getState: async () => terminal });
       const { queue, added, removed } = fakeQueue(existing);
-      const result = await enqueueLlmRefreshOn(queue, INPUT);
+      const result = await enqueueLlmRefreshOn(queue, INPUT, openLock().lock);
       expect(result.enqueued).toBe(true);
       expect(result.attempt.status).toBe("queued");
       expect(removed).toHaveBeenCalledTimes(1);
@@ -106,9 +231,15 @@ describe("LLM refresh enqueue (D-044)", () => {
     const { queue, added, removed } = fakeQueue(existing, {
       removeError: new Error("job could not be removed"),
     });
-    await expect(enqueueLlmRefreshOn(queue, INPUT)).rejects.toThrow("job could not be removed");
+    const lockState = openLock();
+    const { lock } = lockState;
+    await expect(enqueueLlmRefreshOn(queue, INPUT, lock)).rejects.toThrow(
+      "job could not be removed",
+    );
     expect(removed).toHaveBeenCalledTimes(1);
     expect(added).not.toHaveBeenCalled();
+    // The critical section release runs even when remove fails.
+    expect(lockState.releases).toBe(1);
   });
 
   it("does not claim fresh when add returns another credential's retained job", async () => {
@@ -118,7 +249,7 @@ describe("LLM refresh enqueue (D-044)", () => {
       getState: async () => "waiting",
     });
     const { queue } = fakeQueue(existing, { addResult: () => raced });
-    await expect(enqueueLlmRefreshOn(queue, INPUT)).rejects.toMatchObject({
+    await expect(enqueueLlmRefreshOn(queue, INPUT, openLock().lock)).rejects.toMatchObject({
       code: "LLM_MODEL_REFRESH_CONFLICT",
     });
   });
@@ -130,7 +261,7 @@ describe("LLM refresh enqueue (D-044)", () => {
       getState: async () => "waiting",
     });
     const { queue } = fakeQueue(existing, { addResult: () => raced });
-    const result = await enqueueLlmRefreshOn(queue, INPUT);
+    const result = await enqueueLlmRefreshOn(queue, INPUT, openLock().lock);
     expect(result.enqueued).toBe(false);
     expect(result.attempt).toMatchObject({ providerId: "prov-1", credentialId: "cred-1" });
   });
@@ -142,7 +273,7 @@ describe("LLM refresh enqueue (D-044)", () => {
         timestamp: Date.now() - LLM_REFRESH_ATTEMPT_MAX_AGE_MS - 1,
       });
       const { queue, added, removed } = fakeQueue(existing);
-      const result = await enqueueLlmRefreshOn(queue, INPUT);
+      const result = await enqueueLlmRefreshOn(queue, INPUT, openLock().lock);
       expect(result.enqueued, state).toBe(true);
       expect(removed).toHaveBeenCalledTimes(1);
       expect(added).toHaveBeenCalledTimes(1);
@@ -157,7 +288,7 @@ describe("LLM refresh enqueue (D-044)", () => {
         processedOn: Date.now() - 1_000,
       });
       const { queue, added, removed } = fakeQueue(existing);
-      const result = await enqueueLlmRefreshOn(queue, INPUT);
+      const result = await enqueueLlmRefreshOn(queue, INPUT, openLock().lock);
       expect(result.enqueued, state).toBe(false);
       expect(removed).not.toHaveBeenCalled();
       expect(added).not.toHaveBeenCalled();
@@ -170,7 +301,7 @@ describe("LLM refresh enqueue (D-044)", () => {
       getState: async () => "waiting",
     });
     const { queue, added } = fakeQueue(existing);
-    await expect(enqueueLlmRefreshOn(queue, INPUT)).rejects.toMatchObject({
+    await expect(enqueueLlmRefreshOn(queue, INPUT, openLock().lock)).rejects.toMatchObject({
       code: "LLM_MODEL_REFRESH_CONFLICT",
     });
     expect(added).not.toHaveBeenCalled();
@@ -178,9 +309,113 @@ describe("LLM refresh enqueue (D-044)", () => {
 
   it("enqueues once when no attempt exists", async () => {
     const { queue, added } = fakeQueue(null);
-    const result = await enqueueLlmRefreshOn(queue, INPUT);
+    const result = await enqueueLlmRefreshOn(queue, INPUT, openLock().lock);
     expect(result.enqueued).toBe(true);
     expect(added).toHaveBeenCalledTimes(1);
+  });
+
+  it("serializes two concurrent same-credential enqueues: exactly one is accepted and the fresh job survives", async () => {
+    const racing = racingQueue();
+    const lockState = serialLock();
+    const { lock, acquires } = lockState;
+
+    const results = await Promise.all([
+      enqueueLlmRefreshOn(racing.queue, INPUT, lock),
+      enqueueLlmRefreshOn(racing.queue, INPUT, lock),
+    ]);
+
+    // Neither caller may claim a fresh acceptance for the same provider: one 202 attempt is
+    // accepted here (enqueued:true), the other coalesces onto it.
+    expect(results.filter((result) => result.enqueued)).toHaveLength(1);
+    expect(results.find((result) => !result.enqueued)?.attempt).toMatchObject({
+      providerId: "prov-1",
+      credentialId: "cred-1",
+      status: "queued",
+    });
+    // The serialized second caller saw the first caller's fresh job and neither removed nor
+    // replaced it; on the parent (no mutex) both read the stale job and the second stale remove
+    // deleted the first fresh job (two adds, two removes).
+    expect(racing.removes).toBe(1);
+    expect(racing.added).toHaveLength(1);
+    const fresh = racing.jobs.get(JOB_ID);
+    expect(fresh?.data.attemptId).toBe(racing.added[0]?.attemptId);
+    await expect(fresh!.getState()).resolves.toBe("waiting");
+    expect(acquires).toEqual(["prov-1", "prov-1"]);
+    expect(lockState.releases).toBe(2);
+  });
+
+  it("keeps a concurrent other-credential request typed as conflict and preserves the fresh job", async () => {
+    const racing = racingQueue();
+    const { lock } = serialLock();
+
+    const settled = await Promise.allSettled([
+      enqueueLlmRefreshOn(racing.queue, INPUT, lock),
+      enqueueLlmRefreshOn(racing.queue, { ...INPUT, credentialId: "cred-2" }, lock),
+    ]);
+    const values = settled.flatMap((outcome) =>
+      outcome.status === "fulfilled" ? [outcome.value] : [],
+    );
+    const reasons = settled.flatMap((outcome) =>
+      outcome.status === "rejected" ? [outcome.reason] : [],
+    );
+
+    expect(values).toHaveLength(1);
+    expect(values[0]?.enqueued).toBe(true);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toMatchObject({ code: "LLM_MODEL_REFRESH_CONFLICT" });
+    expect(racing.removes).toBe(1);
+    expect(racing.added).toHaveLength(1);
+    expect(racing.jobs.get(JOB_ID)?.data.credentialId).toBe("cred-1");
+    expect(racing.jobs.get(JOB_ID)?.data.attemptId).toBe(racing.added[0]?.attemptId);
+  });
+
+  it("does not let a stale terminal check remove a fresh job that won the lock first", async () => {
+    const racing = racingQueue();
+    let releasePreparation!: () => void;
+    const preparation = new Promise<void>((resolve) => {
+      releasePreparation = resolve;
+    });
+    const lock: LlmRefreshEnqueueLock = {
+      async acquire() {
+        // Simulate another replica holding the provider lock while it replaces the stale job.
+        await preparation;
+        return { release: async () => {} };
+      },
+    };
+
+    const pending = enqueueLlmRefreshOn(racing.queue, INPUT, lock);
+    await racing.initial.remove();
+    await racing.queue.add(LLM_REFRESH_JOB_NAME, { ...INPUT, attemptId: "fresh" }, {});
+    releasePreparation();
+
+    const result = await pending;
+    expect(result.enqueued).toBe(false);
+    // Only the other replica's remove/add ran; our request never removed the fresh job.
+    expect(racing.removes).toBe(1);
+    expect(racing.added).toHaveLength(1);
+    expect(racing.jobs.get(JOB_ID)?.data.attemptId).toBe("fresh");
+    expect(result.attempt).toMatchObject({ providerId: "prov-1", credentialId: "cred-1" });
+  });
+
+  it("returns typed retryable unavailable and touches no queue state when the provider lock fails", async () => {
+    const unavailableLocks: LlmRefreshEnqueueLock[] = [
+      { acquire: async () => null },
+      {
+        acquire: async () => {
+          throw new Error("redis down");
+        },
+      },
+    ];
+    for (const lock of unavailableLocks) {
+      const existing = job({ getState: async () => "failed" });
+      const { queue, added, removed, getJob } = fakeQueue(existing);
+      await expect(enqueueLlmRefreshOn(queue, INPUT, lock)).rejects.toMatchObject({
+        code: "LLM_MODEL_REFRESH_UNAVAILABLE",
+      });
+      expect(getJob).not.toHaveBeenCalled();
+      expect(added).not.toHaveBeenCalled();
+      expect(removed).not.toHaveBeenCalled();
+    }
   });
 });
 
@@ -286,105 +521,5 @@ describe("LLM refresh attempt read (D-044)", () => {
         "cred-1",
       ),
     ).toBeNull();
-  });
-});
-
-describe("LLM refresh worker body (D-044)", () => {
-  const serviceWith = (refreshModels: ReturnType<typeof vi.fn>) => ({ refreshModels }) as never;
-
-  it("runs fetch+apply through the service and audits the completion outcome", async () => {
-    const refreshModels = vi.fn(async () => ({
-      providerId: "prov-1",
-      credentialId: "cred-1",
-      models: [],
-      fetched: 10,
-      markedUnavailable: 1,
-      credentialVerified: true,
-      verificationMethod: "authenticated-endpoint",
-    }));
-    const audit = vi.fn(async () => ({}));
-    const result = await processLlmRefreshJob(serviceWith(refreshModels), audit, INPUT);
-    expect(refreshModels).toHaveBeenCalledWith({
-      scope: "org",
-      orgId: "org-1",
-      credentialId: "cred-1",
-    });
-    expect(result).toMatchObject({ fetched: 10, markedUnavailable: 1 });
-    expect(audit).toHaveBeenCalledTimes(1);
-    const event = (audit.mock.calls[0] as unknown as [LlmRefreshAuditEvent])[0];
-    expect(event).toMatchObject({
-      action: "llm.credential.models_refreshed",
-      metadata: expect.objectContaining({
-        fetched: 10,
-        markedUnavailable: 1,
-        credentialVerified: true,
-        verificationMethod: "authenticated-endpoint",
-      }),
-    });
-  });
-
-  it("audits a failed attempt and rethrows so BullMQ retries", async () => {
-    const refreshModels = vi.fn(async () => {
-      throw llmError("LLM_PROVIDER_ENDPOINT_FAILED", "provider boom");
-    });
-    const audit = vi.fn(async () => ({}));
-    let thrown: Error | undefined;
-    try {
-      await processLlmRefreshJob(serviceWith(refreshModels), audit, INPUT);
-    } catch (cause) {
-      thrown = cause as Error;
-    }
-    // The thrown message is what BullMQ stores as failedReason; it MUST carry the typed code.
-    expect(thrown?.message).toBe("LLM_PROVIDER_ENDPOINT_FAILED: provider boom");
-    const event = (audit.mock.calls[0] as unknown as [LlmRefreshAuditEvent])[0];
-    expect(event).toMatchObject({
-      action: "llm.credential.models_refresh_failed",
-      metadata: expect.objectContaining({
-        error: "LLM_PROVIDER_ENDPOINT_FAILED: The provider endpoint could not be reached",
-      }),
-    });
-    // Derive failedReason from the actually thrown error: the curated code branch is reachable.
-    const failedQueue = fakeQueue(
-      job({
-        getState: async () => "failed",
-        failedReason: thrown?.message,
-      }),
-    ).queue;
-    expect(await readLlmRefreshAttemptOn(failedQueue, "prov-1", "cred-1")).toMatchObject({
-      status: "failed",
-      retryable: true,
-      error: "LLM_PROVIDER_ENDPOINT_FAILED: The provider endpoint could not be reached",
-    });
-  });
-
-  it("does not silently skip an audit failure (the attempt fails and is retried)", async () => {
-    const refreshModels = vi.fn(async () => ({
-      providerId: "prov-1",
-      credentialId: "cred-1",
-      models: [],
-      fetched: 1,
-      markedUnavailable: 0,
-      credentialVerified: false,
-      verificationMethod: "none" as const,
-    }));
-    const audit = vi.fn(async () => {
-      throw new Error("audit down");
-    });
-    await expect(processLlmRefreshJob(serviceWith(refreshModels), audit, INPUT)).rejects.toThrow(
-      "audit down",
-    );
-  });
-
-  it("audits curated/code text, never raw driver or Vault detail", async () => {
-    const refreshModels = vi.fn(async () => {
-      throw new Error("password=super-secret db connection detail");
-    });
-    const audit = vi.fn(async () => ({}));
-    await expect(processLlmRefreshJob(serviceWith(refreshModels), audit, INPUT)).rejects.toThrow(
-      "password=super-secret db connection detail",
-    );
-    const event = (audit.mock.calls[0] as unknown as [LlmRefreshAuditEvent])[0];
-    expect(event.metadata).toMatchObject({ error: "The model refresh attempt failed" });
-    expect(JSON.stringify(event.metadata)).not.toContain("super-secret");
   });
 });

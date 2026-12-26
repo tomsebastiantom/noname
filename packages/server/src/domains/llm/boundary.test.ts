@@ -33,6 +33,7 @@ const REPO_ROOT = process.cwd();
 const SERVER_SRC = resolve(REPO_ROOT, "packages/server/src");
 const LLM_ROOT = resolve(SERVER_SRC, "domains/llm");
 const HTTP_ROOT = resolve(LLM_ROOT, "http");
+const COMPOSITION_ROOT = resolve(SERVER_SRC, "composition");
 const AI_SDK_FILE = resolve(LLM_ROOT, "runtime/adapters/ai-sdk.ts");
 
 /** Repository HTTP helpers the LLM HTTP adapter layer may use (never the core domain modules). */
@@ -161,6 +162,25 @@ function violationsIn(file: string, source: string): Violation[] {
   return result;
 }
 
+/** Test files are exempt from the production allowlist, but not from the leaf-domain seam. */
+function compositionViolationsIn(file: string, source: string): Violation[] {
+  const result: Violation[] = [];
+  for (const entry of collectImports(source)) {
+    if (!entry.specifier.startsWith(".")) continue;
+    const target = resolve(dirname(file), entry.specifier);
+    const candidates = [target, `${target}.ts`, join(target, "index.ts")];
+    if (candidates.some((candidate) => isUnder(candidate, COMPOSITION_ROOT))) {
+      result.push({
+        file: toPosix(relative(REPO_ROOT, file)),
+        specifier: entry.specifier,
+        kind: entry.kind,
+        reason: "an llm test must not import the composition root; use a domain seam/test helper",
+      });
+    }
+  }
+  return result;
+}
+
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
@@ -170,6 +190,19 @@ function sourceFiles(dir: string): string[] {
       continue;
     }
     if (path.endsWith(".ts") && !path.endsWith(".test.ts")) out.push(path);
+  }
+  return out;
+}
+
+function testFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) {
+      out.push(...testFiles(path));
+      continue;
+    }
+    if (path.endsWith(".test.ts")) out.push(path);
   }
   return out;
 }
@@ -205,6 +238,37 @@ describe("llm domain boundary (leaf domain, allowlist)", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("llm tests never import composition/** (the domain test seam is a domain module)", () => {
+    const files = testFiles(LLM_ROOT);
+    expect(files.length).toBeGreaterThan(10);
+    const offenders: Violation[] = [];
+    for (const file of files) {
+      offenders.push(...compositionViolationsIn(file, readFileSync(file, "utf8")));
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("positive control: the composition-import guard catches domain tests reaching into composition", () => {
+    const serviceTest = resolve(LLM_ROOT, "service.test.ts");
+    const up2 = "../..";
+    const up3 = "../../..";
+    expect(
+      compositionViolationsIn(
+        serviceTest,
+        `import { enqueueLlmRefreshOn } from "${up2}/composition/llm-refresh-queue";`,
+      ),
+    ).not.toEqual([]);
+    expect(
+      compositionViolationsIn(
+        resolve(HTTP_ROOT, "routes.test.ts"),
+        `import { enqueueLlmRefreshOn } from "${up3}/composition/llm-refresh-queue";`,
+      ),
+    ).not.toEqual([]);
+    expect(
+      compositionViolationsIn(serviceTest, 'import { processLlmRefreshJob } from "./refresh-job";'),
+    ).toEqual([]);
   });
 
   it("positive control: the scanner catches forbidden static, side-effect, dynamic and require imports", () => {

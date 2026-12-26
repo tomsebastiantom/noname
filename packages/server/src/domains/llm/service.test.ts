@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { processLlmRefreshJob } from "../../composition/llm-refresh-queue";
 import { createProviderEndpointClient } from "./adapters/provider-client";
 import { createMemoryVault, createVaultSecretStore, type LlmVaultPort } from "./adapters/vault";
+import { processLlmRefreshJob } from "./refresh-job";
 import { createLlmSelection } from "./selection";
 import { createLlmService } from "./service";
 import {
@@ -2429,6 +2429,7 @@ describe("durable async model refresh (D-044)", () => {
         actorId: "u-1",
         actorType: "user",
       },
+      () => {},
     );
     expect(result).toMatchObject({
       fetched: 2,
