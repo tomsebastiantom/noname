@@ -2998,16 +2998,46 @@ describe("guided platform provider setup (L116)", () => {
     vi.spyOn(storage, "insertProviderSetup").mockRejectedValueOnce(
       new Error("injected setup transaction failure"),
     );
+    const verification = vi.fn();
+    await expect(
+      service.createPlatformProviderSetup({
+        body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
+        actorId: "operator-1",
+        onVerification: verification,
+      }),
+    ).rejects.toThrow("injected setup transaction failure");
+    expect(verification).not.toHaveBeenCalled();
+    expect(await vault.get("noname/platform/llm/id-2")).toBeNull();
+    expect(storage.state.providers.size).toBe(0);
+    expect(storage.state.credentials.size).toBe(0);
+    expect(storage.state.models.size).toBe(0);
+  });
+
+  it("keeps the committed rows and Vault secret when DTO mapping fails after the transaction commit", async () => {
+    const { fetch } = recordingFetch(["gpt-a"]);
+    const { service, storage, vault } = makeService({ providers: [], models: [] }, { fetch });
+    const insert = storage.insertProviderSetup.bind(storage);
+    vi.spyOn(storage, "insertProviderSetup").mockImplementation(async (write) => {
+      const stored = await insert(write);
+      // Simulate a post-commit DTO-mapping failure: the rows are committed, but sorting a model
+      // without a modelId throws before the response is built. The Vault secret must stay.
+      return {
+        ...stored,
+        models: stored.models.map((entry) => ({ ...entry, modelId: undefined as never })),
+      };
+    });
     await expect(
       service.createPlatformProviderSetup({
         body: { provider: newProvider, credential: setupCredential(), models: selectedModels },
         actorId: "operator-1",
       }),
-    ).rejects.toThrow("injected setup transaction failure");
-    expect(await vault.get("noname/platform/llm/id-2")).toBeNull();
-    expect(storage.state.providers.size).toBe(0);
-    expect(storage.state.credentials.size).toBe(0);
-    expect(storage.state.models.size).toBe(0);
+    ).rejects.toThrow();
+    expect(storage.state.providers.size).toBe(1);
+    expect(storage.state.credentials.size).toBe(1);
+    expect(storage.state.models.size).toBe(2);
+    expect(await vault.get("noname/platform/llm/id-2")).toEqual({
+      apiKey: "sk-provider-setup-123456",
+    });
   });
 });
 

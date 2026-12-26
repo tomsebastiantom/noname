@@ -180,9 +180,35 @@ export function createLlmPlatformRoutes(deps: LlmPlatformRouteDeps): Hono {
       llmPlatformProviderSetupPreviewInputSchema.safeParse(await c.req.json()),
       "llm provider setup preview",
     );
-    // Read-only discovery: no audit row. The draft key is sent to the provider endpoint and never
-    // stored, matching the tenant preview contract.
+    // Read-only discovery: the draft key is sent to the provider endpoint and never stored. Audit
+    // parity with the tenant preview: a draft key left the server, so record the outcome (never the
+    // key or base URL).
     const preview = await service.previewPlatformProviderSetup({ body });
+    await auditOperator(c, operator, {
+      action: "platform.llm.provider_setup.previewed",
+      ...("providerId" in body
+        ? {
+            subjectType: "llm.provider",
+            subjectId: body.providerId,
+            metadata: {
+              providerId: body.providerId,
+              modelCount: preview.models.length,
+              credentialVerified: preview.credentialVerified,
+              verificationMethod: preview.verificationMethod,
+            },
+          }
+        : {
+            subjectType: "llm.provider_setup",
+            subjectId: "draft",
+            metadata: {
+              draftProviderName: body.provider.name,
+              draftProviderKind: body.provider.kind,
+              modelCount: preview.models.length,
+              credentialVerified: preview.credentialVerified,
+              verificationMethod: preview.verificationMethod,
+            },
+          }),
+    });
     return ok(
       c,
       parseWire(

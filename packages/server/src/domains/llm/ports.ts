@@ -31,8 +31,10 @@ import type {
   PlatformPolicyWrite,
 } from "./storage-types";
 
-/** Ports of the `llm` domain (value shapes live in `storage-types.ts`, re-exported here). */
-
+/**
+ * Ports of the `llm` domain (in-memory fakes in tests; value shapes live in `storage-types.ts`, re-exported here).
+ * No port names another domain's tables: `llm` owns its rows, the Vault path scheme and the usage ledger.
+ */
 export type {
   FetchedModelInput,
   LlmCredentialFilter,
@@ -43,6 +45,8 @@ export type {
   LlmProviderEndpointPort,
   LlmProviderFilter,
   LlmProviderPatch,
+  LlmProviderSetupResult,
+  LlmProviderSetupWrite,
   LlmRuntimeInjection,
   LlmSecretValue,
   LlmUsageBucketRow,
@@ -78,13 +82,11 @@ export interface LlmStoragePort {
   listModels(filter: LlmModelFilter): Promise<LlmModelRecord[]>;
   getModel(providerId: string, modelId: string): Promise<LlmModelRecord | null>;
   upsertModel(input: LlmModelUpsertInput): Promise<LlmModelRecord>;
-  /** Apply one provider listing: upsert fetched models as available; mark vanished fetched rows unavailable. */
   applyModelFetch(
     providerId: string,
     models: readonly FetchedModelInput[],
     at: Date,
   ): Promise<{ models: LlmModelRecord[]; markedUnavailable: number }>;
-  /** D-039: batch import preview-selected rows as fetched; merge rules live in the adapter. */
   importFetchedModels(
     providerId: string,
     models: readonly FetchedModelInput[],
@@ -110,7 +112,6 @@ export interface LlmStoragePort {
   upsertOrgMemberPolicy(write: OrgMemberPolicyWrite, at: Date): Promise<OrgMemberPolicyRecord>;
   listOrgMemberPolicies(orgId: string): Promise<OrgMemberPolicyRecord[]>;
   listUsage(filter: LlmUsageFilter): Promise<LlmUsageRecord[]>;
-  /** Keyset page (`createdAt DESC, id DESC`) returning at most `limit + 1` rows. */
   listUsagePage(filter: LlmUsageFilter, page: LlmUsagePageQuery): Promise<LlmUsagePageRow[]>;
   sumUsage(filter: LlmUsageFilter): Promise<LlmUsageSum>;
   aggregateUsage(filter: LlmUsageFilter, groupBy: LlmUsageGroupBy): Promise<LlmUsageBucketRow[]>;

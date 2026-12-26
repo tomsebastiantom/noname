@@ -177,4 +177,85 @@ describe("LLM Postgres insertProviderSetup (L116)", () => {
     expect(fake.transaction).toHaveBeenCalledTimes(1);
     expect(fake.insert).toHaveBeenCalledTimes(3);
   });
+
+  it("maps insertProvider 23505 on a provider-name unique index to LLM_PROVIDER_CONFLICT", async () => {
+    const record = provider({
+      id: "prov-name-race",
+      name: "Platform OpenAI",
+      createdBy: "operator-1",
+    });
+    for (const constraint of [
+      "llm_providers_platform_name_unique",
+      "llm_providers_platform_name_ci_unique",
+      "llm_providers_org_name_ci_unique",
+    ]) {
+      const values = vi.fn(() => {
+        throw { cause: { code: "23505", constraint } };
+      });
+      const insert = vi.fn(() => ({ values }));
+      const storage = createPostgresLlmStorage({ insert } as never);
+      await expect(storage.insertProvider(record), constraint).rejects.toMatchObject({
+        code: "LLM_PROVIDER_CONFLICT",
+        httpStatus: 409,
+      });
+    }
+    // A non-name unique violation (e.g. a future provider column) is not mislabeled as a name
+    // conflict; the original error propagates unchanged.
+    const unrelated = { cause: { code: "23505", constraint: "llm_credentials_vault_path_unique" } };
+    const values = vi.fn(() => {
+      throw unrelated;
+    });
+    const insert = vi.fn(() => ({ values }));
+    const storage = createPostgresLlmStorage({ insert } as never);
+    await expect(storage.insertProvider(record)).rejects.toBe(unrelated);
+  });
+
+  it("maps insertProviderSetup 23505 on a provider-name unique index to LLM_PROVIDER_CONFLICT", async () => {
+    for (const constraint of [
+      "llm_providers_platform_name_unique",
+      "llm_providers_org_name_unique",
+      "llm_providers_platform_name_ci_unique",
+      "llm_providers_org_name_ci_unique",
+    ]) {
+      const fake = fakeDb();
+      fake.providerReturning.mockRejectedValueOnce({
+        cause: { code: "23505", constraint },
+      });
+      const storage = createPostgresLlmStorage(fake.db);
+      await expect(
+        storage.insertProviderSetup({
+          provider: provider({ id: "prov-new", name: "Platform OpenAI" }),
+          credential: credential({
+            id: "cred-new",
+            providerId: "prov-new",
+            vaultPath: "noname/platform/llm/cred-new",
+          }),
+          models: [{ modelId: "gpt-a" }],
+          at: now,
+        }),
+        constraint,
+      ).rejects.toMatchObject({ code: "LLM_PROVIDER_CONFLICT", httpStatus: 409 });
+    }
+    // A model unique violation inside the same transaction is not a provider-name conflict.
+    const fake = fakeDb();
+    fake.modelReturning.mockRejectedValueOnce({
+      cause: { code: "23505", constraint: "llm_models_provider_model_unique" },
+    });
+    const storage = createPostgresLlmStorage(fake.db);
+    const unrelated = {
+      cause: { code: "23505", constraint: "llm_models_provider_model_unique" },
+    };
+    await expect(
+      storage.insertProviderSetup({
+        provider: provider({ id: "prov-new", name: "Platform OpenAI" }),
+        credential: credential({
+          id: "cred-new",
+          providerId: "prov-new",
+          vaultPath: "noname/platform/llm/cred-new",
+        }),
+        models: [{ modelId: "gpt-a" }],
+        at: now,
+      }),
+    ).rejects.toMatchObject(unrelated);
+  });
 });

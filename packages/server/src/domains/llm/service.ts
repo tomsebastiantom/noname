@@ -79,6 +79,7 @@ import {
 import { type LlmEffectivePolicy, resolveEffectivePolicy } from "./policy";
 import type {
   LlmProviderEndpointPort,
+  LlmProviderSetupResult,
   LlmStoragePort,
   LlmVaultPort,
   OrgMemberPolicyWrite,
@@ -86,6 +87,7 @@ import type {
   PlatformOrgPolicyWrite,
   PlatformPolicyWrite,
   ProviderCredentialVerification,
+  ProviderModelListing,
 } from "./ports";
 import { normalizeProviderBaseUrl } from "./provider-url";
 import {
@@ -425,6 +427,62 @@ export function createLlmService(deps: LlmServiceDeps) {
   // Providers
   // -------------------------------------------------------------------------
 
+  async function assertProviderNameAvailable(
+    scope: LlmScope,
+    orgId: string | null,
+    name: string,
+    excludeId?: string,
+  ): Promise<void> {
+    const siblings = await storage.listProviders(
+      scope === "platform" ? { scope: "platform" } : { scope: "org", orgId },
+    );
+    const normalized = name.trim().toLowerCase();
+    if (
+      siblings.some(
+        (provider) =>
+          provider.id !== excludeId && provider.name.trim().toLowerCase() === normalized,
+      )
+    ) {
+      throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
+        field: "name",
+      });
+    }
+  }
+
+  function newProviderRecord(input: {
+    id: string;
+    scope: LlmScope;
+    orgId: string | null;
+    body: LlmProviderCreateInput;
+    baseUrl: string | null;
+    actorId: string | null;
+    at: Date;
+  }): LlmProviderRecord {
+    return {
+      id: input.id,
+      scope: input.scope,
+      orgId: input.orgId,
+      name: input.body.name.trim(),
+      kind: input.body.kind,
+      baseUrl: input.baseUrl,
+      status: "active",
+      capabilities: validateProviderCapabilities(input.body.capabilities ?? {}),
+      createdBy: input.actorId,
+      createdAt: input.at,
+      updatedAt: input.at,
+    };
+  }
+
+  function listingModelDtos(listing: ProviderModelListing): Array<{
+    modelId: string;
+    displayName: string | null;
+  }> {
+    return listing.models.map((entry) => ({
+      modelId: entry.modelId,
+      displayName: entry.displayName ?? null,
+    }));
+  }
+
   async function listProviders(ref: ScopeRef): Promise<LlmProviderDto[]> {
     const providers = await visibleProviders(ref);
     return providers
@@ -445,32 +503,17 @@ export function createLlmService(deps: LlmServiceDeps) {
       input.body.baseUrl ?? null,
       input.scope,
     );
-    const existing = await storage.listProviders(
-      input.scope === "platform" ? { scope: "platform" } : { scope: "org", orgId: input.orgId },
-    );
-    if (
-      existing.some(
-        (provider) => provider.name.toLowerCase() === input.body.name.trim().toLowerCase(),
-      )
-    ) {
-      throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
-        field: "name",
-      });
-    }
+    await assertProviderNameAvailable(input.scope, input.orgId, input.body.name);
     const at = now();
-    const record: LlmProviderRecord = {
+    const record = newProviderRecord({
       id: randomId(),
       scope: input.scope,
       orgId: input.orgId,
-      name: input.body.name.trim(),
-      kind: input.body.kind,
+      body: input.body,
       baseUrl,
-      status: "active",
-      capabilities: validateProviderCapabilities(input.body.capabilities ?? {}),
-      createdBy: input.actorId,
-      createdAt: at,
-      updatedAt: at,
-    };
+      actorId: input.actorId,
+      at,
+    });
     await storage.insertProvider(record);
     return toProviderDto(record);
   }
@@ -494,22 +537,12 @@ export function createLlmService(deps: LlmServiceDeps) {
           )
         : provider.baseUrl;
     if (input.body.name !== undefined) {
-      const siblings = await storage.listProviders(
-        provider.scope === "platform"
-          ? { scope: "platform" }
-          : { scope: "org", orgId: provider.orgId },
+      await assertProviderNameAvailable(
+        provider.scope,
+        provider.orgId,
+        input.body.name,
+        provider.id,
       );
-      if (
-        siblings.some(
-          (entry) =>
-            entry.id !== provider.id &&
-            entry.name.toLowerCase() === input.body.name!.trim().toLowerCase(),
-        )
-      ) {
-        throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
-          field: "name",
-        });
-      }
     }
     const updated = await storage.updateProvider(
       provider.id,
@@ -543,19 +576,15 @@ export function createLlmService(deps: LlmServiceDeps) {
    */
   function draftPlatformProvider(input: LlmProviderCreateInput): LlmProviderRecord {
     const at = now();
-    return {
+    return newProviderRecord({
       id: "draft-provider",
       scope: "platform",
       orgId: null,
-      name: input.name.trim(),
-      kind: input.kind,
+      body: input,
       baseUrl: normalizeProviderBaseUrl(input.kind, input.baseUrl ?? null, "platform"),
-      status: "active",
-      capabilities: validateProviderCapabilities(input.capabilities ?? {}),
-      createdBy: null,
-      createdAt: at,
-      updatedAt: at,
-    };
+      actorId: null,
+      at,
+    });
   }
 
   /**
@@ -580,10 +609,7 @@ export function createLlmService(deps: LlmServiceDeps) {
       // Platform scope is the only preview caller: the operator may see the endpoint they own.
       baseUrl: provider.baseUrl,
       latencyMs: listing.latencyMs,
-      models: listing.models.map((entry) => ({
-        modelId: entry.modelId,
-        displayName: entry.displayName ?? null,
-      })),
+      models: listingModelDtos(listing),
     };
   }
 
@@ -608,30 +634,17 @@ export function createLlmService(deps: LlmServiceDeps) {
       providerInput.baseUrl ?? null,
       "platform",
     );
-    const existing = await storage.listProviders({ scope: "platform" });
-    if (
-      existing.some(
-        (provider) => provider.name.toLowerCase() === providerInput.name.trim().toLowerCase(),
-      )
-    ) {
-      throw llmError("LLM_PROVIDER_CONFLICT", "A provider with this name already exists", {
-        field: "name",
-      });
-    }
+    await assertProviderNameAvailable("platform", null, providerInput.name);
     const providerId = randomId();
-    const providerRecord: LlmProviderRecord = {
+    const providerRecord = newProviderRecord({
       id: providerId,
       scope: "platform",
       orgId: null,
-      name: providerInput.name.trim(),
-      kind: providerInput.kind,
+      body: providerInput,
       baseUrl,
-      status: "active",
-      capabilities: validateProviderCapabilities(providerInput.capabilities ?? {}),
-      createdBy: input.actorId,
-      createdAt: at,
-      updatedAt: at,
-    };
+      actorId: input.actorId,
+      at,
+    });
 
     const credentialInput = body.credential;
     const label = credentialInput.label.trim();
@@ -724,7 +737,6 @@ export function createLlmService(deps: LlmServiceDeps) {
     validateCredentialModelPolicy(setupCatalog, providerId, allowlist, defaultModel);
 
     const verification = await assertCredentialVerifiable(providerRecord, apiKey);
-    input.onVerification?.(verification);
 
     const credentialId = randomId();
     const vaultPath = credentialVaultPath({
@@ -756,8 +768,9 @@ export function createLlmService(deps: LlmServiceDeps) {
       createdAt: at,
       updatedAt: at,
     };
+    let stored: LlmProviderSetupResult;
     try {
-      const stored = await storage.insertProviderSetup({
+      stored = await storage.insertProviderSetup({
         provider: providerRecord,
         credential: credentialRecord,
         models: selectedModels.map((entry) => ({
@@ -767,19 +780,10 @@ export function createLlmService(deps: LlmServiceDeps) {
         })),
         at,
       });
-      return {
-        provider: toProviderDto(stored.provider),
-        credential: toCredentialDto(stored.credential, {
-          name: stored.provider.name,
-          kind: stored.provider.kind,
-        }),
-        models: stored.models
-          .map(toModelDto)
-          .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
-      };
     } catch (cause) {
       // The provider row is the source of truth; a secret without a committed setup must not
-      // linger in Vault. Best-effort retire, then propagate the original failure (no audit yet).
+      // linger in Vault. Only the storage transaction is in this try: a DTO-mapping failure after
+      // commit must not retire the secret for rows that exist. Best-effort retire, then rethrow.
       try {
         await vault.retire(vaultPath);
       } catch (retireCause) {
@@ -787,6 +791,18 @@ export function createLlmService(deps: LlmServiceDeps) {
       }
       throw cause;
     }
+    // The setup committed: publish the verification outcome now (the route audits after commit).
+    input.onVerification?.(verification);
+    return {
+      provider: toProviderDto(stored.provider),
+      credential: toCredentialDto(stored.credential, {
+        name: stored.provider.name,
+        kind: stored.provider.kind,
+      }),
+      models: stored.models
+        .map(toModelDto)
+        .sort((a, b) => a.modelId.localeCompare(b.modelId) || a.id.localeCompare(b.id)),
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -1191,10 +1207,7 @@ export function createLlmService(deps: LlmServiceDeps) {
       providerKind: provider.kind,
       baseUrl: provider.baseUrl,
       latencyMs: listing.latencyMs,
-      models: listing.models.map((model) => ({
-        modelId: model.modelId,
-        displayName: model.displayName ?? null,
-      })),
+      models: listingModelDtos(listing),
     };
   }
 
@@ -1223,10 +1236,7 @@ export function createLlmService(deps: LlmServiceDeps) {
       // therefore needs no second provider read.
       baseUrl: provider.scope === "platform" ? null : provider.baseUrl,
       latencyMs: listing.latencyMs,
-      models: listing.models.map((model) => ({
-        modelId: model.modelId,
-        displayName: model.displayName ?? null,
-      })),
+      models: listingModelDtos(listing),
     };
   }
 

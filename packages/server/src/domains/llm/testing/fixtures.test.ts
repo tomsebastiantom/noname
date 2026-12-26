@@ -74,4 +74,38 @@ describe("memory LLM storage insertProviderSetup (L116)", () => {
     expect(storage.state.credentials.has("cred-new")).toBe(false);
     expect(storage.state.models.size).toBe(0);
   });
+
+  it("mirrors case-insensitive provider-name uniqueness on insert, update and setup", async () => {
+    const existing = provider({ id: "prov-existing", name: "Platform OpenAI" });
+    const storage = createMemoryLlmStorage({
+      providers: [existing, provider({ id: "prov-other", name: "Other provider" })],
+    });
+    await expect(
+      storage.insertProvider(
+        provider({ id: "prov-dup", name: "platform openai", createdBy: "operator-1" }),
+      ),
+    ).rejects.toMatchObject({ code: "LLM_PROVIDER_CONFLICT" });
+    expect(storage.state.providers.has("prov-dup")).toBe(false);
+
+    await expect(
+      storage.updateProvider("prov-other", { name: "PLATFORM OPENAI" }, T0),
+    ).rejects.toMatchObject({ code: "LLM_PROVIDER_CONFLICT" });
+    expect(storage.state.providers.get("prov-other")?.name).toBe("Other provider");
+
+    await expect(
+      storage.insertProviderSetup({
+        provider: provider({ id: "prov-setup-ci", name: "platform openai" }),
+        credential: credential({
+          id: "cred-setup-ci",
+          providerId: "prov-setup-ci",
+          vaultPath: "noname/platform/llm/cred-setup-ci",
+        }),
+        models: [{ modelId: "gpt-a" }],
+        at: T0,
+      }),
+    ).rejects.toMatchObject({ code: "LLM_PROVIDER_CONFLICT" });
+    expect(storage.state.providers.has("prov-setup-ci")).toBe(false);
+    expect(storage.state.credentials.has("cred-setup-ci")).toBe(false);
+    expect(storage.state.models.size).toBe(0);
+  });
 });

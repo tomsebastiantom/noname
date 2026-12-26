@@ -45,6 +45,16 @@ export const llmProviders = pgTable(
     uniqueIndex("llm_providers_org_name_unique")
       .on(t.orgId, t.name)
       .where(sql`${t.orgId} is not null`),
+    // L116 review P2: provider names are unique case-insensitively per scope. The older
+    // case-sensitive indexes stay for now (they are subsumed by these; dropping them is a separate
+    // cleanup). The 0035 migration dedupes existing case-variant names before building these
+    // concurrently.
+    uniqueIndex("llm_providers_platform_name_ci_unique")
+      .on(sql`lower(${t.name})`)
+      .where(sql`${t.orgId} is null`),
+    uniqueIndex("llm_providers_org_name_ci_unique")
+      .on(t.orgId, sql`lower(${t.name})`)
+      .where(sql`${t.orgId} is not null`),
     check(
       "llm_providers_scope_check",
       sql`(${t.scope} = 'platform' AND ${t.orgId} IS NULL) OR (${t.scope} = 'org' AND ${t.orgId} IS NOT NULL)`,

@@ -289,7 +289,7 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
     expect(h.entries?.size ?? 0).toBe(0);
   });
 
-  it("previews a draft provider or an existing platform provider without audit, rows or a stored key", async () => {
+  it("previews a draft provider or existing platform provider, audits each success, and stores no rows or key", async () => {
     const { fetch, calls } = scriptedModelFetch(["gpt-a", "gpt-b"]);
     const h = createPlatformHarness({ fetch });
     const draft = await call(h, "POST", "/provider-setups:preview", {
@@ -325,8 +325,39 @@ describe("platform LLM routes — guided provider setup (L116)", () => {
 
     expect(calls).toHaveLength(2);
     expect(calls[0]?.authorization).toBe("Bearer sk-draft-preview-123456");
-    // Preview is audit-free and read-only: no rows, no Vault secret.
-    expect(h.auditEvents).toEqual([]);
+    // Preview is read-only (no rows, no Vault secret) but audited like the tenant draft-key
+    // preview: the draft key left the server. The failed org-owned preview above writes no row.
+    expect(h.auditEvents).toEqual([
+      expect.objectContaining({
+        orgId: PLATFORM_ORG,
+        action: "platform.llm.provider_setup.previewed",
+        actorType: "service",
+        actorId: OPERATOR,
+        subjectType: "llm.provider_setup",
+        subjectId: "draft",
+        metadata: {
+          draftProviderName: "Platform Setup",
+          draftProviderKind: "openai_compatible",
+          modelCount: 2,
+          credentialVerified: true,
+          verificationMethod: "models-endpoint",
+        },
+      }),
+      expect.objectContaining({
+        orgId: PLATFORM_ORG,
+        action: "platform.llm.provider_setup.previewed",
+        actorType: "service",
+        actorId: OPERATOR,
+        subjectType: "llm.provider",
+        subjectId: PLATFORM_PROVIDER.id,
+        metadata: {
+          providerId: PLATFORM_PROVIDER.id,
+          modelCount: 2,
+          credentialVerified: true,
+          verificationMethod: "models-endpoint",
+        },
+      }),
+    ]);
     expect(h.storage.state.providers.size).toBe(3);
     expect(h.storage.state.credentials.size).toBe(0);
     expect(h.storage.state.models.size).toBe(4);

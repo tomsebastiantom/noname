@@ -28,7 +28,9 @@ cross-provider.
 - `POST /api/platform/llm/provider-setups:preview` — body either
   `{ provider: ProviderCreateInput, apiKey }` or `{ providerId, apiKey }`. Verifies the draft key and returns its model
   listing; never stores the key or provider. Platform-operator guard only; base URL validation/SSRF posture is the same
-  as provider create/test.
+  as provider create/test. The preview is audited (`platform.llm.provider_setup.previewed`) for parity with the tenant
+  draft-key preview: the draft key left the server. Its metadata carries the existing `providerId` or the draft
+  provider name/kind, plus model count, `credentialVerified` and `verificationMethod` — never the key or base URL.
 - `POST /api/platform/llm/provider-setups` — body provider create input + credential create fields (label, apiKey,
   trial, expiresAt, limits, default/allowlist model ids using the new provider) + selected fetched models. The server
   performs client verification, stores the API key in Vault, and commits provider + credential + fetched models in one
@@ -39,7 +41,8 @@ cross-provider.
 - Use-case logic lives in the LLM service; storage gains one transaction-scoped `insertProviderSetup` port (Postgres
   transaction, fake-storage implementation); route only parses/guards/audits. Audit one
   `platform.llm.provider_setup.created` event carrying provider/credential ids, model ids/count, verification outcome;
-  do not emit a partial event before commit.
+  do not emit a partial event before commit. (The preview's own audit row is the separate
+  `platform.llm.provider_setup.previewed` event above, written after the preview succeeds.)
 - Existing create credential/provider routes remain for resource actions (Add key to an existing provider, API
   clients); the guided wizard uses the new setup command for new providers. No legacy UI forms are kept.
 
