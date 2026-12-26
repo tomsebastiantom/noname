@@ -5,6 +5,10 @@ import {
 } from "@noname/notification-defaults";
 import { describe, expect, it, vi } from "vitest";
 import {
+  NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX,
+  NOTIFICATION_TEMPLATE_KEY_CONFLICT_REASON,
+} from "../../documents/shared/notification-template-key";
+import {
   createNotificationTemplatesEnsurer,
   type NotificationTemplateContent,
   repairNotificationTemplates,
@@ -381,6 +385,143 @@ describe("notification template provisioning ensurer", () => {
       welcome: "created",
     });
     expect(harness.createContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-lists once after losing the welcome insert to a published winner and returns present", async () => {
+    const harness = contentHarness();
+    harness.types.set(`org-1:${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
+      schema: notificationEmailContentType,
+    });
+    const winner = liveWelcome({
+      id: "welcome-winner",
+      status: "published",
+      data: { ...welcomeNotificationTemplate, subject: "Published by a tenant editor" },
+    });
+    harness.createContent.mockImplementationOnce(async () => {
+      // The winner committed outside the provisioning advisory lock after our first list.
+      harness.rows.push(winner);
+      throw { cause: { code: "23505", constraint: NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX } };
+    });
+
+    const report = await ensurer(harness)("org-1");
+
+    expect(report).toEqual({
+      contentType: "present",
+      welcome: "present",
+      missing: [],
+      conflicts: [],
+    });
+    expect(harness.listEntriesPage.mock.calls.length).toBeGreaterThan(1);
+    expect(harness.createContent).toHaveBeenCalledTimes(1);
+    expect(harness.publish).not.toHaveBeenCalled();
+    expect(
+      harness.rows.filter(
+        (row) =>
+          row.environment === "live" &&
+          row.type === NOTIFICATION_EMAIL_CONTENT_TYPE &&
+          row.data.template_key === "welcome",
+      ),
+    ).toEqual([winner]);
+  });
+
+  it("publishes the concurrent draft winner after one re-list instead of duplicating it", async () => {
+    const harness = contentHarness();
+    harness.types.set(`org-1:${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
+      schema: notificationEmailContentType,
+    });
+    const winner = liveWelcome({
+      id: "welcome-race-draft",
+      status: "draft",
+      revision: 4,
+      data: { ...welcomeNotificationTemplate, subject: "Raced tenant draft" },
+    });
+    harness.createContent.mockImplementationOnce(async () => {
+      harness.rows.push(winner);
+      throw {
+        code: "CONFLICT",
+        details: { reason: NOTIFICATION_TEMPLATE_KEY_CONFLICT_REASON },
+      };
+    });
+
+    const report = await ensurer(harness)("org-1");
+
+    expect(report).toEqual({
+      contentType: "present",
+      welcome: "published",
+      missing: [],
+      conflicts: [],
+    });
+    expect(harness.createContent).toHaveBeenCalledTimes(1);
+    expect(harness.publish).toHaveBeenCalledWith(
+      "org-1",
+      NOTIFICATION_EMAIL_CONTENT_TYPE,
+      "welcome-race-draft",
+      { all: true, expectedRevision: 4 },
+    );
+    expect(harness.rows.filter((row) => row.id === "welcome-race-draft")).toHaveLength(1);
+    expect(harness.rows.find((row) => row.id === "welcome-race-draft")).toMatchObject({
+      status: "published",
+      data: { subject: "Raced tenant draft" },
+    });
+  });
+
+  it("reports an explicit conflict when the re-listed concurrent winner is archived", async () => {
+    const harness = contentHarness();
+    harness.types.set(`org-1:${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
+      schema: notificationEmailContentType,
+    });
+    harness.createContent.mockImplementationOnce(async () => {
+      harness.rows.push(liveWelcome({ id: "welcome-race-archived", status: "archived" }));
+      throw { cause: { code: "23505", constraint: NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX } };
+    });
+
+    const report = await ensurer(harness)("org-1");
+
+    expect(report).toMatchObject({
+      contentType: "present",
+      welcome: "conflict",
+      missing: ["welcome"],
+    });
+    expect(report.conflicts[0]).toContain("archived");
+    expect(harness.publish).not.toHaveBeenCalled();
+    expect(harness.rows).toHaveLength(1);
+  });
+
+  it("reports a template-key conflict while publishing a draft as a conflict, not a thrown error", async () => {
+    const harness = contentHarness([
+      liveWelcome({ id: "welcome-draft", status: "draft", revision: 3 }),
+    ]);
+    harness.types.set(`org-1:${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
+      schema: notificationEmailContentType,
+    });
+    harness.publish.mockRejectedValueOnce({
+      code: "CONFLICT",
+      details: { reason: NOTIFICATION_TEMPLATE_KEY_CONFLICT_REASON },
+    });
+
+    const report = await ensurer(harness)("org-1");
+
+    expect(report).toMatchObject({
+      contentType: "present",
+      welcome: "conflict",
+      missing: ["welcome"],
+    });
+    expect(report.conflicts[0]).toContain("while publishing");
+    expect(harness.createContent).not.toHaveBeenCalled();
+  });
+
+  it("does not swallow a conflict from another constraint on template create", async () => {
+    const harness = contentHarness();
+    harness.types.set(`org-1:${NOTIFICATION_EMAIL_CONTENT_TYPE}`, {
+      schema: notificationEmailContentType,
+    });
+    harness.createContent.mockRejectedValueOnce({
+      code: "CONFLICT",
+      details: { reason: "some_other_constraint" },
+    });
+
+    await expect(ensurer(harness)("org-1")).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(harness.listEntriesPage).toHaveBeenCalledTimes(1);
   });
 });
 

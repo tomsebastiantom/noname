@@ -9,6 +9,10 @@ import type {
   ContentTypeDocumentService,
 } from "../../../kernel/documents/ports";
 import { noteSwallowed } from "../../../platform/swallowed";
+import {
+  isNotificationTemplateKeyConflict,
+  normalizeNotificationTemplateKey,
+} from "../../documents/shared/notification-template-key";
 import type { ProvisioningStore } from "./ports";
 
 /**
@@ -63,6 +67,81 @@ function isConflict(cause: unknown): boolean {
   return (cause as { code?: unknown } | null)?.code === "CONFLICT";
 }
 
+type LiveTemplateRow = {
+  id: string;
+  status: string;
+  revision?: number;
+  data: Record<string, unknown>;
+};
+
+function welcomeConflict(
+  contentType: NotificationTemplateDefaultsReport["contentType"],
+  message: string,
+): NotificationTemplateDefaultsReport {
+  return {
+    contentType,
+    welcome: "conflict",
+    missing: [WELCOME_NOTIFICATION_TEMPLATE_KEY],
+    conflicts: [message],
+  };
+}
+
+/**
+ * Every live row with the normalised `welcome` key, paged to the end. listEntriesPage filters
+ * `environment = live` and follows the same cursor the admin list uses; findByType was both
+ * unpaged (default cap 200) and included preview clones, which made a tenant that ever previewed
+ * welcome look like a duplicate. Archived live rows are included on purpose: the ensurer reports
+ * them as an explicit conflict rather than silently creating a second row.
+ */
+async function liveWelcomeRows(
+  orgId: string,
+  content: ContentEntryPort,
+): Promise<LiveTemplateRow[]> {
+  const rows: LiveTemplateRow[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page = await content.listEntriesPage(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
+      limit: 200,
+      cursor,
+    });
+    rows.push(...page.items);
+    if (!page.nextCursor) break;
+    cursor = page.nextCursor;
+  }
+  return rows.filter(
+    (row) =>
+      normalizeNotificationTemplateKey(row.data.template_key) === WELCOME_NOTIFICATION_TEMPLATE_KEY,
+  );
+}
+
+/**
+ * Publish an existing (tenant-authored or race-winner) draft as-is. A template-key conflict on
+ * the publish itself is reported as an explicit conflict, never allowed to escape as a raw 500:
+ * the concurrent index is the invariant, and the ensurer's job is to describe the outcome.
+ */
+async function publishExistingWelcome(
+  orgId: string,
+  content: ContentEntryPort,
+  contentType: NotificationTemplateDefaultsReport["contentType"],
+  row: LiveTemplateRow,
+): Promise<NotificationTemplateDefaultsReport> {
+  try {
+    await content.publish(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, row.id, {
+      all: true,
+      expectedRevision: row.revision ?? 1,
+    });
+    return { contentType, welcome: "published", missing: [], conflicts: [] };
+  } catch (cause) {
+    if (isNotificationTemplateKeyConflict(cause)) {
+      return welcomeConflict(
+        contentType,
+        `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: another live template claimed the key while publishing`,
+      );
+    }
+    throw cause;
+  }
+}
+
 /**
  * Adapt the documents content services into the provisioning port.
  *
@@ -90,53 +169,57 @@ export function createNotificationTemplatesEnsurer(
         }
       }
 
-      // Live rows only, paged to the end: listEntriesPage filters environment=live and follows the
-      // same cursor the admin list uses. findByType was both unpaged (default cap 200) and included
-      // preview clones, which made a tenant that ever previewed welcome look like a duplicate.
-      const rows: Array<{
-        id: string;
-        status: string;
-        revision?: number;
-        data: Record<string, unknown>;
-      }> = [];
-      let cursor: string | null = null;
-      for (;;) {
-        const page = await content.listEntriesPage(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
-          limit: 200,
-          cursor,
-        });
-        rows.push(...page.items);
-        if (!page.nextCursor) break;
-        cursor = page.nextCursor;
-      }
-      const welcomeRows = rows.filter(
-        (row) =>
-          String(row.data.template_key ?? "")
-            .trim()
-            .toLowerCase() === WELCOME_NOTIFICATION_TEMPLATE_KEY,
-      );
+      const welcomeRows = await liveWelcomeRows(orgId, content);
 
       if (welcomeRows.length > 1) {
-        return {
+        return welcomeConflict(
           contentType,
-          welcome: "conflict",
-          missing: [WELCOME_NOTIFICATION_TEMPLATE_KEY],
-          conflicts: [
-            `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: ${welcomeRows.length} template rows claim the same key`,
-          ],
-        };
+          `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: ${welcomeRows.length} template rows claim the same key`,
+        );
       }
 
       const existing = welcomeRows[0];
       if (!existing) {
-        const created = await content.create(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
-          ...welcomeNotificationTemplate,
-        });
-        await content.publish(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, created.id, {
-          all: true,
-          expectedRevision: created.revision ?? 1,
-        });
-        return { contentType, welcome: "created", missing: [], conflicts: [] };
+        try {
+          const created = await content.create(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, {
+            ...welcomeNotificationTemplate,
+          });
+          await content.publish(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, created.id, {
+            all: true,
+            expectedRevision: created.revision ?? 1,
+          });
+          return { contentType, welcome: "created", missing: [], conflicts: [] };
+        } catch (cause) {
+          if (!isNotificationTemplateKeyConflict(cause)) throw cause;
+          // The unique index rejected our insert: another writer (a tenant editor or a creator
+          // outside the advisory lock) committed this template key between our list and create.
+          // The failed content write ran in a savepoint, so this lock-holding transaction is still
+          // usable: re-list once and describe the winner instead of duplicating the row or failing.
+          const afterRace = await liveWelcomeRows(orgId, content);
+          if (afterRace.length > 1) {
+            return welcomeConflict(
+              contentType,
+              `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: ${afterRace.length} template rows claim the same key after a concurrent write`,
+            );
+          }
+          const winner = afterRace[0];
+          if (!winner) {
+            return welcomeConflict(
+              contentType,
+              `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template key conflicted but no live row was found on re-list`,
+            );
+          }
+          if (winner.status === "published") {
+            return { contentType, welcome: "present", missing: [], conflicts: [] };
+          }
+          if (winner.status === "draft") {
+            return publishExistingWelcome(orgId, content, contentType, winner);
+          }
+          return welcomeConflict(
+            contentType,
+            `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template is ${winner.status}`,
+          );
+        }
       }
 
       if (existing.status === "published") {
@@ -146,19 +229,13 @@ export function createNotificationTemplatesEnsurer(
 
       if (existing.status === "draft") {
         // Publish the tenant's existing draft copy as-is; no seed data replaces it.
-        await content.publish(orgId, NOTIFICATION_EMAIL_CONTENT_TYPE, existing.id, {
-          all: true,
-          expectedRevision: existing.revision ?? 1,
-        });
-        return { contentType, welcome: "published", missing: [], conflicts: [] };
+        return publishExistingWelcome(orgId, content, contentType, existing);
       }
 
-      return {
+      return welcomeConflict(
         contentType,
-        welcome: "conflict",
-        missing: [WELCOME_NOTIFICATION_TEMPLATE_KEY],
-        conflicts: [`${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template is ${existing.status}`],
-      };
+        `${WELCOME_NOTIFICATION_TEMPLATE_KEY}: template is ${existing.status}`,
+      );
     });
 }
 

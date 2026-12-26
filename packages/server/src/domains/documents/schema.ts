@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX } from "./shared/notification-template-key";
 
 /** Postgres full-text vector for the admin content projection (no built-in Drizzle column type). */
 const tsvector = customType<{ data: string }>({
@@ -154,6 +155,22 @@ export const documents = pgTable(
     publishedUnique: uniqueIndex("documents_published_unique")
       .on(t.orgId, t.type, t.key, t.segment, t.environment, t.status)
       .where(sql`${t.status} = 'published' AND ${t.type} = 'layout'`),
+    /**
+     * One live, non-archived `notification_email` row per normalised `template_key` in a tenant.
+     *
+     * The provisioning ensurer's advisory lock only serialises the ensurer; tenant content
+     * create/update/publish and preview promotion write the same rows without it. This partial
+     * unique index is the durable invariant for those writers. The `template_key` lives in `data`
+     * (the row `key` is a per-row UUID), so the index is on the expression `lower(btrim(...))`;
+     * `welcome`, ` Welcome ` and `WELCOME` are the same template. Empty/missing keys, preview
+     * copies, archived rows and other document types are outside the index — archived rows stay
+     * archived and free the key for a later replacement.
+     */
+    notificationEmailLiveKeyUnique: uniqueIndex(NOTIFICATION_EMAIL_TEMPLATE_KEY_INDEX)
+      .on(t.orgId, sql`lower(btrim(${t.data}->>'template_key'))`)
+      .where(
+        sql`${t.type} = 'notification_email' AND ${t.environment} = 'live' AND ${t.status} <> 'archived' AND btrim(${t.data}->>'template_key') <> ''`,
+      ),
     tenantTypeKey: uniqueIndex("documents_tenant_type_key").on(
       t.orgId,
       t.type,
