@@ -34,6 +34,11 @@ export type EditorSessionData = {
   dirty: boolean;
   draftStatus: string | null;
   canPublish: boolean;
+  canPreviewAudiences: boolean;
+  canListSnapshots: boolean;
+  sessionLoading: boolean;
+  sessionUnavailable: boolean;
+  retrySession: () => void;
   chromeError: string | null;
   saveSuccess: string | null;
   saveConflict: boolean;
@@ -43,6 +48,7 @@ export type EditorSessionData = {
   collabEnabled: boolean;
   collabConnected: boolean;
   collabError: string | null;
+  collabUnavailable: boolean;
   collabPeers: CollabPeerPresence[];
   agentTaskActivity: LayoutAgentActivity | null;
   layoutDocumentId: string | null;

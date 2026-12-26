@@ -1,5 +1,5 @@
-import { useStateValue } from "@json-render/react";
-import { useMemo, useState } from "react";
+import { useActions, useStateValue } from "@json-render/react";
+import { useCallback, useMemo, useState } from "react";
 import { useAdminRouteState } from "../../../auth/admin-access";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
@@ -33,6 +33,7 @@ import { AdminWriteScope } from "../shared/AdminWriteScope";
 import { DataTable } from "../shared/DataTable";
 import type { DocumentAccessLabels } from "../shared/DocumentAccessFields";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
+import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 
 type LayoutEntryConfig = {
   segment: string;
@@ -46,7 +47,9 @@ type LayoutEntryLabels = {
   publishLabel: string;
   publishingLabel: string;
   loadingLabel: string;
-  draftSavedMessage: string;
+  savedMessage?: string;
+  saveChangesLabel?: string;
+  sessionUnavailableLabel?: string;
   publishedMessage: string;
   allLayoutsLinkLabel: string;
   contentRefLabel: string;
@@ -489,10 +492,17 @@ function LayoutEntryDetailFields({
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [layoutId] = useState(loaded.layoutId);
-  const [status, setStatus] = useState(loaded.status);
   const [specJson, setSpecJson] = useState(loaded.specJson);
   const [contentRef, setContentRef] = useState(loaded.contentRef);
   const [folderInput, setFolderInput] = useState(loaded.folderInput);
+  const status = loaded.status;
+  const saveLabel =
+    status === "published" ? (labels.saveChangesLabel ?? labels.saveLabel) : labels.saveLabel;
+  const folderAccess: FolderAccessState = loaded.sessionUnavailable
+    ? "unavailable"
+    : loaded.canBrowseFolders
+      ? "allowed"
+      : "denied";
 
   async function onPublish() {
     if (!layoutId) return;
@@ -507,7 +517,6 @@ function LayoutEntryDetailFields({
           collectionId: parseCollectionId(folderInput),
         });
         await executeAction("publishLayoutEntry", { id: layoutId });
-        setStatus("published");
       },
       {
         successMessage: labels.publishedMessage,
@@ -528,10 +537,9 @@ function LayoutEntryDetailFields({
           contentRef: contentRef || null,
           collectionId: parseCollectionId(folderInput),
         });
-        setStatus("draft");
       },
       {
-        successMessage: labels.draftSavedMessage,
+        successMessage: labels.savedMessage,
         onPendingChange: setSaving,
       },
     );
@@ -579,6 +587,7 @@ function LayoutEntryDetailFields({
           labels={labels}
           documentId={layoutId ?? undefined}
           showShare={loaded.canManageAccess}
+          folderAccess={folderAccess}
         />
 
         <div className="flex flex-col gap-1.5">
@@ -607,7 +616,7 @@ function LayoutEntryDetailFields({
 
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={saving || publishing}>
-            {saving ? labels.savingLabel : labels.saveLabel}
+            {saving ? labels.savingLabel : saveLabel}
           </Button>
           {loaded.canPublish && (
             <Button
@@ -685,9 +694,28 @@ function LayoutEntryAdminBody({ props }: LayoutEntryAdminProps) {
  */
 export function LayoutEntryAdmin(props: LayoutEntryAdminProps) {
   const write = useAdminRouteState("layout");
+  const { execute } = useActions();
+  const loaded = useStateValue(ADMIN_STATE.layout.loaded) as LayoutAdminLoaded | null | undefined;
+  const sessionUnavailableLabel = props.props.sessionUnavailableLabel;
+  const retrySession = useCallback(() => {
+    write.retry();
+    void execute({ action: "refreshLayoutAdminSession" });
+  }, [execute, write.retry]);
   return (
-    <AdminWriteScope state={write.state} onRetry={write.retry}>
-      <LayoutEntryAdminBody {...props} />
-    </AdminWriteScope>
+    <>
+      {loaded?.mode === "detail" && loaded.sessionUnavailable && sessionUnavailableLabel ? (
+        <Alert>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>{sessionUnavailableLabel}</span>
+            <Button type="button" size="sm" variant="outline" onClick={retrySession}>
+              {props.props.retryLabel}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <AdminWriteScope state={write.state} onRetry={retrySession}>
+        <LayoutEntryAdminBody {...props} />
+      </AdminWriteScope>
+    </>
   );
 }

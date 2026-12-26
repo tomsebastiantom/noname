@@ -51,6 +51,17 @@ export function sessionCanDraft(session: AuthSessionStatus | null | undefined): 
   return canDraftFromPermissions(session?.permissions ?? []);
 }
 
+/**
+ * The collection catalogue is readable by Access managers or store admins. A document editor
+ * without either permission keeps its current folder but must not request the catalogue (D-046).
+ */
+export function sessionCanBrowseFolders(session: AuthSessionStatus | null | undefined): boolean {
+  return (
+    sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE) ||
+    sessionHasPermission(session, PERMISSIONS.AUTH_MANAGE)
+  );
+}
+
 export { PERMISSIONS };
 
 export async function fetchAuthSessionStatus(): Promise<AuthSessionStatus> {

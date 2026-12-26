@@ -4,9 +4,11 @@ import { type AutomergeSpecDoc, applyLocalSpecToDraft } from "@noname/collab";
 import { specValueEqual } from "@noname/collab/spec-equal";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sessionUserId } from "../../auth/session";
+import { ApiFailureError } from "../../lib/api";
 import { awaitCollabDocHandle } from "./await-collab-doc-handle";
 import { layoutCollabWsUrl, mintLayoutCollabTicket } from "./collab-api";
 import { collabHumanDisplayName } from "./collab-display-name";
+import { CollabDocumentUnavailableError } from "./collab-errors";
 import type { LayoutAgentActivity } from "./collab-peer-display";
 import { resolveLayoutCollabDocumentId } from "./layout-collab-document-id";
 import { getLayoutCollabRepo } from "./layout-collab-repo";
@@ -63,6 +65,7 @@ export function useLayoutCollab({
 }) {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const [selfPeerId, setSelfPeerId] = useState<string | null>(null);
   const [peers, setPeers] = useState<CollabPeerPresence[]>([]);
   const [agentTaskActivity, setAgentTaskActivity] = useState<LayoutAgentActivity | null>(null);
@@ -85,6 +88,7 @@ export function useLayoutCollab({
   useEffect(() => {
     if (!enabled || !layoutDocumentId || !initialSpecRef.current) {
       setConnected(false);
+      setUnavailable(false);
       setSelfPeerId(null);
       setPeers([]);
       setAgentTaskActivity(null);
@@ -93,6 +97,7 @@ export function useLayoutCollab({
     }
 
     let cancelled = false;
+    let connectionAttempt = 0;
     let reconnectAttempt = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let sentJoinPresence = false;
@@ -118,11 +123,15 @@ export function useLayoutCollab({
       }, delayMs);
     };
 
-    const teardownSession = () => {
-      handleRef.current = null;
+    const teardownSession = (expectedAdapter?: LayoutCollabWsAdapter) => {
       const adapter = adapterRef.current;
+      if (expectedAdapter && adapter !== expectedAdapter) return;
+      handleRef.current = null;
       adapterRef.current = null;
       if (adapter) {
+        // A queued close/error from a removed adapter must not reach the UI or the repo.
+        adapter.onConnectionChange = null;
+        adapter.onPresenceMessage = null;
         // Detach from the shared repo. disconnect() emits peer-disconnected,
         // clearing the server peer mapping so the next adapter can claim it.
         getLayoutCollabRepo().networkSubsystem.removeNetworkAdapter(adapter);
@@ -146,26 +155,40 @@ export function useLayoutCollab({
 
     const connectSession = async () => {
       if (cancelled) return;
+      const attempt = ++connectionAttempt;
+      const isCurrentAttempt = () => !cancelled && attempt === connectionAttempt;
       sentJoinPresence = false;
       teardownSession();
-      if (cancelled) return;
+      if (!isCurrentAttempt()) return;
 
+      let adapter: LayoutCollabWsAdapter | null = null;
       try {
         const { ticket } = await mintLayoutCollabTicket(layoutDocumentId);
-        if (cancelled) return;
+        if (!isCurrentAttempt()) return;
 
-        const adapter = new LayoutCollabWsAdapter(layoutCollabWsUrl(ticket));
-        adapterRef.current = adapter;
-        adapter.onConnectionChange = (isConnected, close) => {
-          if (cancelled) return;
+        const created = new LayoutCollabWsAdapter(layoutCollabWsUrl(ticket));
+        adapter = created;
+        adapterRef.current = created;
+        created.onConnectionChange = (isConnected, close) => {
+          if (cancelled || adapterRef.current !== created) return;
           setConnected(isConnected);
           if (!isConnected) {
             setSelfPeerId(null);
             if (close?.code === 1000) return;
+            if (close?.code === 4000 || close?.code === 4403) {
+              created.onConnectionChange = null;
+              teardownSession(created);
+              // Invalidate any connectSession still awaiting its handle/ready states.
+              connectionAttempt += 1;
+              setUnavailable(true);
+              setError(null);
+              return;
+            }
             scheduleReconnect();
           }
         };
-        adapter.onPresenceMessage = (raw) => {
+        created.onPresenceMessage = (raw) => {
+          if (cancelled || adapterRef.current !== created) return;
           const agentTask = parseCollabAgentTaskServerMessage(raw);
           if (agentTask) {
             if (agentTask.phase === "started") {
@@ -190,17 +213,14 @@ export function useLayoutCollab({
           if (remotePeers.some((peer) => peer.peerKind === "agent")) {
             setAgentTaskActivity(null);
           }
-          sendJoinPresence(adapter);
+          sendJoinPresence(created);
         };
 
         const repo = getLayoutCollabRepo();
-        repo.networkSubsystem.addNetworkAdapter(adapter);
+        repo.networkSubsystem.addNetworkAdapter(created);
         const documentId = resolveLayoutCollabDocumentId(layoutDocumentId);
         const handle = await awaitCollabDocHandle<Spec>(repo, documentId);
-        if (cancelled) {
-          teardownSession();
-          return;
-        }
+        if (!isCurrentAttempt()) return;
 
         handleRef.current = handle;
 
@@ -215,10 +235,10 @@ export function useLayoutCollab({
           }
         });
 
-        await adapter.whenReady();
-        if (cancelled) return;
+        await created.whenReady();
+        if (!isCurrentAttempt()) return;
         await waitForPostConnectSync(handle);
-        if (cancelled) return;
+        if (!isCurrentAttempt()) return;
 
         const remoteDoc = handle.doc();
         applyingLocalRef.current = true;
@@ -238,15 +258,32 @@ export function useLayoutCollab({
           applyingLocalRef.current = false;
         }
 
+        if (!isCurrentAttempt()) return;
         reconnectAttempt = 0;
         setConnected(true);
         setError(null);
-        sendJoinPresence(adapter);
+        setUnavailable(false);
+        sendJoinPresence(created);
       } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
+        if (isCurrentAttempt()) {
+          // Every failure leaves the optional session unattached; a terminal path must not leave
+          // its adapter/presence callback live until unmount.
+          teardownSession(adapter ?? undefined);
           setConnected(false);
-          scheduleReconnect();
+          // A 403 is an authorization decision, not a transient transport failure: retrying mints
+          // the same refused ticket forever. Keep local editing working and say collaboration is
+          // unavailable rather than looping.
+          if (
+            (err instanceof ApiFailureError && err.status === 403) ||
+            err instanceof CollabDocumentUnavailableError
+          ) {
+            setUnavailable(true);
+            setError(null);
+          } else {
+            setUnavailable(false);
+            setError(err instanceof Error ? err.message : String(err));
+            scheduleReconnect();
+          }
         }
       }
     };
@@ -258,6 +295,7 @@ export function useLayoutCollab({
       clearReconnectTimer();
       teardownSession();
       setConnected(false);
+      setUnavailable(false);
       setSelfPeerId(null);
       setPeers([]);
       setAgentTaskActivity(null);
@@ -300,5 +338,14 @@ export function useLayoutCollab({
     }
   }, []);
 
-  return { connected, error, peers, selfPeerId, agentTaskActivity, applyLocalSpec, updatePresence };
+  return {
+    connected,
+    error,
+    unavailable,
+    peers,
+    selfPeerId,
+    agentTaskActivity,
+    applyLocalSpec,
+    updatePresence,
+  };
 }

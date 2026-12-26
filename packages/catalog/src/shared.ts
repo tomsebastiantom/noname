@@ -42,6 +42,7 @@ export const documentFolderLabelsSchema = z.object({
   folderLoadingLabel: z.string(),
   folderLoadErrorLabel: z.string(),
   folderNoMatchesLabel: z.string(),
+  folderReadOnlyHint: z.string().optional(),
 });
 
 export const documentShareLabelsSchema = z.object({

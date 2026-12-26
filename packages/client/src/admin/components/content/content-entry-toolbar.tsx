@@ -4,6 +4,7 @@ import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Label } from "../../../components/ui/label";
 import type { ContentTypeSummary } from "../../../documents/content-entries";
+import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import { ScopeCollectionPicker } from "../shared/ScopeCollectionPicker";
 import { fillContentTemplate, humanizeContentName, titleCaseStatus } from "./content-admin-format";
 import {
@@ -40,6 +41,7 @@ export interface ContentEntryToolbarProps {
   types: ContentTypeSummary[];
   folderLabels: ReadonlyMap<string, string>;
   onFoldersLoaded: (entries: readonly ScopeCatalogEntry[]) => void;
+  folderAccess: FolderAccessState;
   labels: ContentEntryAdminLabels;
   onChange: (filters: ContentListFilters) => void;
 }
@@ -49,6 +51,7 @@ export function ContentEntryToolbar({
   types,
   folderLabels,
   onFoldersLoaded,
+  folderAccess,
   labels,
   onChange,
 }: ContentEntryToolbarProps) {
@@ -284,6 +287,7 @@ export function ContentEntryToolbar({
               ariaLabel={labels.folderFilterLabel}
               valueLabel={filters.folder ? folderLabels.get(filters.folder) : undefined}
               onPageItems={onFoldersLoaded}
+              folderAccess={folderAccess}
             />
           </div>
 

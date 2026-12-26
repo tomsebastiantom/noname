@@ -62,6 +62,17 @@ export type AdminPanelSeed = {
   spec?: NonNullable<AdminPanelDraft["spec"]>;
   panelKey?: string;
   contentRefs: [];
+  /**
+   * Old label defaults that a newer seed revision intentionally replaced. A stored value
+   * equal to `from` is migrated to the new seed value; tenant-customized copy is preserved.
+   */
+  labelMigrations?: readonly AdminLabelMigration[];
+};
+
+export type AdminLabelMigration = {
+  elementId: string;
+  prop: string;
+  from: string;
 };
 
 export type AdminRouteSeed = {
@@ -167,6 +178,16 @@ const ADMIN_SPECS: Record<string, Record<string, unknown>> = {
   admin_platform_language_settings: adminPlatformLanguageSettingsSpec,
 };
 
+const LABEL_MIGRATIONS: Record<string, readonly AdminLabelMigration[]> = {
+  admin_agents_policy: [
+    {
+      elementId: "agentPolicyForm",
+      prop: "killSwitchUpdatedColumnHeader",
+      from: "Changed",
+    },
+  ],
+};
+
 const extensionPanels = extensionAdminPanelEntries();
 const extensionSpecs: Record<string, Record<string, unknown>> = Object.fromEntries(
   extensionPanels
@@ -186,6 +207,7 @@ function specPanel(key: string): AdminPanelSeed {
     renderMode: "spec",
     spec,
     contentRefs: [],
+    ...(LABEL_MIGRATIONS[key] ? { labelMigrations: LABEL_MIGRATIONS[key] } : {}),
   };
 }
 

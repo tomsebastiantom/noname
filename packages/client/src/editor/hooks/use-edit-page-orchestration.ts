@@ -51,6 +51,12 @@ export function useEditPageOrchestration({
     loading,
     dirty: layoutDirty,
     canPublish,
+    canEditLayout,
+    canPreviewAudiences,
+    canListSnapshots,
+    sessionLoading,
+    sessionUnavailable,
+    retrySession,
     updateStoredSpec,
     saveDraft,
     publishDraft,
@@ -139,7 +145,7 @@ export function useEditPageOrchestration({
     [recordBeforeChange, recordBeforeFieldChange, clearHistory],
   );
 
-  const collabEnabled = !loading && Boolean(draft?.layoutId && storedSpec);
+  const collabEnabled = !loading && canEditLayout && Boolean(draft?.layoutId && storedSpec);
   const collabRef = useRef<{ applyLocalSpec: (spec: Spec) => void } | null>(null);
   const applyLocalSpec = useCallback((spec: Spec) => collabRef.current?.applyLocalSpec(spec), []);
 
@@ -161,7 +167,7 @@ export function useEditPageOrchestration({
   });
 
   const layoutCollab = useLayoutCollab({
-    enabled: collabEnabled && !loading && Boolean(draft?.layoutId && storedSpec),
+    enabled: collabEnabled,
     layoutDocumentId: draft?.layoutId ?? null,
     initialSpec: storedSpec,
     onRemoteSpec: updateStoredSpec,
@@ -236,7 +242,7 @@ export function useEditPageOrchestration({
     shellLabels,
     persistence.activityRefreshKey,
     {
-      enabled: !loading && Boolean(shellLabels),
+      enabled: !loading && canEditLayout && Boolean(shellLabels),
     },
   );
 
@@ -255,8 +261,13 @@ export function useEditPageOrchestration({
       dirty,
       draftStatus: draft?.status ?? null,
       canPublish,
-      chromeError:
-        persistence.saveError ?? loadError ?? contentDraft.loadError ?? layoutCollab.error,
+      canPreviewAudiences,
+      canListSnapshots,
+      sessionLoading,
+      sessionUnavailable,
+      retrySession,
+      // Collaboration is optional chrome: an unavailable ticket is not a save/load failure.
+      chromeError: persistence.saveError ?? loadError ?? contentDraft.loadError,
       saveSuccess: persistence.saveSuccess,
       saveConflict: persistence.saveConflict,
       lastActivity,

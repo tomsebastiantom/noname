@@ -259,6 +259,7 @@ function EditorHarness({ initialLocale }: { initialLocale?: string }) {
       fallbackLocale="en-US"
       canPublish
       canManageAccess={false}
+      folderAccess="denied"
       backHref="/admin/content"
       onBack={onBack}
       onLocaleChange={(next) => {

@@ -517,8 +517,12 @@ export const adminActionSchemas = {
       id: z.string().min(1),
       specJson: z.string().min(2),
       contentRef: z.string().nullable().optional(),
+      collectionId: z.string().nullable().optional(),
     }),
-    description: "Save a layout template draft (json-render spec JSON)",
+    description: "Save a layout template (json-render spec JSON); the server keeps its status",
+  },
+  refreshLayoutAdminSession: {
+    description: "Re-read the session permissions for the layout editor without reloading its spec",
   },
   publishLayoutEntry: {
     params: z.object({

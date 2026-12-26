@@ -1,13 +1,18 @@
 import type { ContentAdminEntryDto } from "@noname/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAdminRouteState, useAdminSession } from "../../../auth/admin-access";
+import { useAdminRouteState } from "../../../auth/admin-access";
 import type { ScopeCatalogEntry } from "../../../auth/document-scope";
-import { PERMISSIONS, sessionHasPermission } from "../../../auth/team-users";
+import {
+  PERMISSIONS,
+  sessionCanBrowseFolders,
+  sessionHasPermission,
+} from "../../../auth/team-users";
 import type { ComponentCtx } from "../../../core/components/types";
 import { type ContentTypeSummary, listContentTypes } from "../../../documents/content-entries";
 import { formatApiError } from "../../../lib/api";
 import { navigateApp } from "../../../platform/app-navigation";
 import { AdminWriteScope, AdminWriteStateNotice } from "../shared/AdminWriteScope";
+import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import {
   buildContentAdminUrl,
   type ContentAdminLocation,
@@ -46,9 +51,18 @@ function ContentEntryAdminBody({
 }) {
   const labels = props;
   const fallbackLocale = props.locale || "en-US";
-  const { session } = useAdminSession();
+  // One session authority: the route state's shared read also supplies the narrower content
+  // capabilities, so its retry updates publish/share/folder together (D-046/D-047).
+  const session = write.session;
   const canPublish = sessionHasPermission(session, PERMISSIONS.CONTENT_PUBLISH);
   const canManageAccess = sessionHasPermission(session, PERMISSIONS.SCOPE_MANAGE);
+  const folderAccess: FolderAccessState = session
+    ? sessionCanBrowseFolders(session)
+      ? "allowed"
+      : "denied"
+    : write.state === "loading"
+      ? "loading"
+      : "unavailable";
   const canCreate = write.state === "allowed";
 
   const [location, setLocation] = useState<ContentAdminLocation>(() => readLocation());
@@ -226,6 +240,7 @@ function ContentEntryAdminBody({
         folderLabels={folderLabels}
         hasFolders={hasFolders}
         onFoldersLoaded={rememberFolders}
+        folderAccess={folderAccess}
         labels={labels}
         canCreate={canCreate}
         metaLoading={metaLoading}
@@ -246,6 +261,7 @@ function ContentEntryAdminBody({
             fallbackLocale={fallbackLocale}
             canPublish={canPublish}
             canManageAccess={canManageAccess}
+            folderAccess={folderAccess}
             backHref={backHref}
             onBack={closeEditor}
             onLocaleChange={changeLocale}

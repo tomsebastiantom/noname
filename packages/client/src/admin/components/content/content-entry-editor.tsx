@@ -23,6 +23,7 @@ import { formatApiError } from "../../../lib/api";
 import { formatTimeAgo } from "../../../lib/format-time-ago";
 import { formatCollectionId, parseCollectionId } from "../../document-folder";
 import { DocumentAccessFields } from "../shared/DocumentAccessFields";
+import type { FolderAccessState } from "../shared/ScopeCollectionPicker";
 import {
   fillContentTemplate,
   humanizeContentName,
@@ -49,6 +50,7 @@ export interface ContentEntryEditorProps {
   fallbackLocale: string;
   canPublish: boolean;
   canManageAccess: boolean;
+  folderAccess: FolderAccessState;
   backHref: string;
   onBack: () => void;
   onLocaleChange: (locale: string) => void;
@@ -126,6 +128,7 @@ export function ContentEntryEditor({
   fallbackLocale,
   canPublish,
   canManageAccess,
+  folderAccess,
   backHref,
   onBack,
   onLocaleChange,
@@ -724,6 +727,7 @@ export function ContentEntryEditor({
             labels={labels}
             documentId={entry?.id ?? undefined}
             showShare={canManageAccess && !isNew}
+            folderAccess={folderAccess}
           />
 
           {skippedFields.length > 0 ? (

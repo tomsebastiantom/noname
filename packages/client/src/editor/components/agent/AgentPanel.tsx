@@ -22,6 +22,36 @@ function resizePrompt(textarea: HTMLTextAreaElement | null) {
   textarea.style.height = `${Math.min(textarea.scrollHeight, PROMPT_MAX_HEIGHT_PX)}px`;
 }
 
+export function agentLiveStatusText(input: {
+  collabEnabled: boolean;
+  collabConnected: boolean;
+  collabError: string | null;
+  collabUnavailable: boolean;
+  agentName: string;
+  agentInPresence: boolean;
+  agentTaskRunning: boolean;
+  labels: EditorShellLabels;
+}): string {
+  if (!input.collabEnabled || input.collabUnavailable) {
+    return input.labels.collabUnavailableLabel;
+  }
+  if (!input.collabConnected) {
+    return input.collabError
+      ? input.labels.agentCanvasOfflineTemplate.replace("{error}", input.collabError)
+      : input.labels.agentCanvasOfflineHint;
+  }
+  if (input.agentTaskRunning && !input.agentInPresence) {
+    return input.labels.agentLiveAgentWorkingTemplate.replace("{agent}", input.agentName);
+  }
+  if (input.agentTaskRunning && input.agentInPresence) {
+    return input.labels.agentLiveAgentEditingTemplate.replace("{agent}", input.agentName);
+  }
+  if (input.agentInPresence) {
+    return input.labels.agentLiveAgentConnectedLabel;
+  }
+  return input.labels.agentLiveCanvasReadyLabel;
+}
+
 export function AgentPanel({
   labels,
   agents,
@@ -54,8 +84,10 @@ export function AgentPanel({
   selectedComponentType,
   richTextTarget,
   canSubmit,
+  collabEnabled = true,
   collabConnected = false,
   collabError = null,
+  collabUnavailable = false,
   agentInPresence = false,
   agentTaskRunning = false,
   approvalsByTask = {},
@@ -93,8 +125,10 @@ export function AgentPanel({
   selectedComponentType: string | null;
   richTextTarget: { fieldLabel: string } | null;
   canSubmit: boolean;
+  collabEnabled?: boolean;
   collabConnected?: boolean;
   collabError?: string | null;
+  collabUnavailable?: boolean;
   agentInPresence?: boolean;
   agentTaskRunning?: boolean;
   approvalsByTask?: Record<string, AgentApprovalRequestDto[]>;
@@ -119,26 +153,16 @@ export function AgentPanel({
     richTextTarget?.fieldLabel ?? null,
   ].filter(Boolean);
 
-  const liveStatusText = (() => {
-    if (!collabConnected) {
-      return collabError
-        ? labels.agentCanvasOfflineTemplate.replace("{error}", collabError)
-        : labels.agentCanvasOfflineHint;
-    }
-    const agentName = selectedAgent
-      ? agentDisplayName(selectedAgent)
-      : labels.collabAgentFallbackLabel;
-    if (agentTaskRunning && !agentInPresence) {
-      return labels.agentLiveAgentWorkingTemplate.replace("{agent}", agentName);
-    }
-    if (agentTaskRunning && agentInPresence) {
-      return labels.agentLiveAgentEditingTemplate.replace("{agent}", agentName);
-    }
-    if (agentInPresence) {
-      return labels.agentLiveAgentConnectedLabel;
-    }
-    return labels.agentLiveCanvasReadyLabel;
-  })();
+  const liveStatusText = agentLiveStatusText({
+    collabEnabled,
+    collabConnected,
+    collabError,
+    collabUnavailable: collabUnavailable && collabEnabled,
+    agentName: selectedAgent ? agentDisplayName(selectedAgent) : labels.collabAgentFallbackLabel,
+    agentInPresence,
+    agentTaskRunning,
+    labels,
+  });
 
   const agentLabelForTask = (task: AgentTask): string => {
     if (task.registeredAgentId) {

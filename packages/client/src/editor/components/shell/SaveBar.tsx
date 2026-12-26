@@ -47,6 +47,7 @@ export function SaveBar({
   const statusLabel = dirty
     ? labels.unsavedLabel
     : (activityLabel ?? (status === "published" ? labels.publishedLabel : labels.draftSavedLabel));
+  const saveButtonLabel = status === "published" ? labels.saveChangesLabel : labels.saveLabel;
 
   return (
     <header className="z-20 flex shrink-0 flex-wrap items-center gap-3 border-b bg-background px-4 py-2">
@@ -75,7 +76,7 @@ export function SaveBar({
             void onSave().finally(() => setSaving(false));
           }}
         >
-          {saving ? labels.savingLabel : labels.saveLabel}
+          {saving ? labels.savingLabel : saveButtonLabel}
         </Button>
         {canPublish ? (
           <Button
@@ -96,7 +97,7 @@ export function SaveBar({
         )}
       </div>
       <p className="w-full text-xs text-muted-foreground">
-        <strong>{labels.saveLabel}</strong> — {labels.saveHelpText}
+        <strong>{saveButtonLabel}</strong> — {labels.saveHelpText}
         {hasPendingBlock ? <> {labels.pendingBlockHelpText}</> : null}
       </p>
       {error ? (

@@ -1,7 +1,8 @@
 import type { Spec } from "@json-render/core";
 import { visualEditorShellLabels } from "@noname/layout-defaults";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchAuthSessionStatus, PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
+import { readSessionSnapshot } from "../../auth/session-snapshot";
+import { PERMISSIONS, sessionHasPermission } from "../../auth/team-users";
 import { ApiFailureError, formatApiError } from "../../lib/api";
 import {
   getLayoutForTemplate,
@@ -28,10 +29,48 @@ export function useLayoutDraft(
   const [loading, setLoading] = useState(true);
   const [dirty, setDirty] = useState(false);
   const [canPublish, setCanPublish] = useState(false);
+  const [canEditLayout, setCanEditLayout] = useState(false);
+  const [canPreviewAudiences, setCanPreviewAudiences] = useState(false);
+  const [canListSnapshots, setCanListSnapshots] = useState(false);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
+  const [sessionRetryToken, setSessionRetryToken] = useState(0);
   const displaySpecRef = useRef(displaySpec);
   displaySpecRef.current = displaySpec;
   const labelsRef = useRef(labels);
   labelsRef.current = labels;
+
+  useEffect(() => {
+    let cancelled = false;
+    setSessionLoading(true);
+    setSessionUnavailable(false);
+    void readSessionSnapshot({ fresh: sessionRetryToken > 0 })
+      .then((session) => {
+        if (cancelled) return;
+        setCanPublish(sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH));
+        setCanEditLayout(sessionHasPermission(session, PERMISSIONS.LAYOUT_DRAFT_WRITE));
+        setCanPreviewAudiences(sessionHasPermission(session, PERMISSIONS.TENANT_MANAGE));
+        setCanListSnapshots(sessionHasPermission(session, PERMISSIONS.CONTENT_PUBLISH));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCanPublish(false);
+        setCanEditLayout(false);
+        setCanPreviewAudiences(false);
+        setCanListSnapshots(false);
+        setSessionUnavailable(true);
+      })
+      .finally(() => {
+        if (!cancelled) setSessionLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionRetryToken]);
+
+  const retrySession = useCallback(() => {
+    setSessionRetryToken((token) => token + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,11 +79,6 @@ export function useLayoutDraft(
 
     void (async () => {
       try {
-        const session = await fetchAuthSessionStatus().catch(() => null);
-        if (!cancelled) {
-          setCanPublish(sessionHasPermission(session, PERMISSIONS.LAYOUT_PUBLISH));
-        }
-
         const row = await getLayoutForTemplate(templateName, segment);
         if (!row) {
           const text = labelsRef.current ?? visualEditorShellLabels;
@@ -109,7 +143,7 @@ export function useLayoutDraft(
         d
           ? {
               ...d,
-              status: "draft",
+              status: saved.status,
               storedSpec: cloneSpec(specToSave),
               updatedAt: saved.updatedAt,
             }
@@ -129,21 +163,21 @@ export function useLayoutDraft(
       }
       const spec = specToSave as unknown as Record<string, unknown>;
       parseSpecJson(specToJson(spec));
-      const saved = await saveLayout({
+      await saveLayout({
         id: draft.layoutId,
         spec,
         contentRef: draft.contentRef,
         ifMatchUpdatedAt: draft.updatedAt,
       });
-      await publishLayout(draft.layoutId);
+      const published = await publishLayout(draft.layoutId);
       setDirty(false);
       setDraft((d) =>
         d
           ? {
               ...d,
-              status: "published",
+              status: published.status,
               storedSpec: cloneSpec(specToSave),
-              updatedAt: saved.updatedAt,
+              updatedAt: published.updatedAt,
             }
           : d,
       );
@@ -187,6 +221,12 @@ export function useLayoutDraft(
       loading,
       dirty,
       canPublish,
+      canEditLayout,
+      canPreviewAudiences,
+      canListSnapshots,
+      sessionLoading,
+      sessionUnavailable,
+      retrySession,
       updateStoredSpec,
       saveDraft,
       publishDraft,
@@ -201,6 +241,12 @@ export function useLayoutDraft(
       loading,
       dirty,
       canPublish,
+      canEditLayout,
+      canPreviewAudiences,
+      canListSnapshots,
+      sessionLoading,
+      sessionUnavailable,
+      retrySession,
       updateStoredSpec,
       saveDraft,
       publishDraft,
