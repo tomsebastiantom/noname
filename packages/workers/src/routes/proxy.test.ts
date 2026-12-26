@@ -667,7 +667,11 @@ describe("API proxy LLM provider-probe upstream timeout (D-044)", () => {
     vi.clearAllMocks();
     vi.mocked(parseToken).mockResolvedValue({
       kind: "ok",
-      context: { orgId: "org-1", userId: "user-1", role: "admin" },
+      context: {
+        orgId: "org-1",
+        userId: "user-1",
+        roleGrants: [{ roleKey: "admin", grantOrgIds: ["org-1"] }],
+      },
     });
   });
 
