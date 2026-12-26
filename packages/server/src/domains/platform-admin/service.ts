@@ -374,6 +374,12 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
     if (!processCodec) processCodec = cursorCodecFromEnv();
     return processCodec;
   };
+  // pageFromRows only calls encode when a next page exists, so a first/final page must not
+  // require key material (or an injected codec's resolution).
+  const lazyCodec: CursorCodec = {
+    encode: (input) => resolveCodec().encode(input),
+    decode: (token, binding) => resolveCodec().decode(token, binding),
+  };
   // A deployment override may narrow the shared registry, never widen it: both checks must pass.
   const isKnownPanelKey = deps.isKnownPanelKey;
   const isKnownPermissionKey = deps.isKnownPermission ?? isKnownPermission;
@@ -889,7 +895,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         page.limit,
         (row) => [row.cursorUpdatedAt, row.id] as const,
         {
-          codec: resolveCodec(),
+          codec: lazyCodec,
           kind: PLATFORM_ADMIN_PANEL_LIST_CURSOR_KIND,
           fingerprint: platformAdminListFingerprint(ADMIN_PANEL_DOCUMENT_TYPE, normalized),
         },
@@ -1047,7 +1053,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
         page.limit,
         (row) => [row.cursorUpdatedAt, row.id] as const,
         {
-          codec: resolveCodec(),
+          codec: lazyCodec,
           kind: PLATFORM_ADMIN_ROUTE_LIST_CURSOR_KIND,
           fingerprint: platformAdminListFingerprint(ADMIN_ROUTE_DOCUMENT_TYPE, normalized),
         },
@@ -1372,7 +1378,7 @@ export function createPlatformAdminService(deps: PlatformAdminServiceDeps): Plat
       page.limit,
       (row) => [row.cursorPublishedAt, row.id] as const,
       {
-        codec: resolveCodec(),
+        codec: lazyCodec,
         kind: PLATFORM_ADMIN_VERSIONS_CURSOR_KIND,
         fingerprint: platformAdminVersionsFingerprint(orgId, documentId),
       },

@@ -1,7 +1,11 @@
 import { PERMISSIONS, type WriteAudit } from "@noname/auth";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DomainError, NotFoundError, ValidationError } from "../../kernel/errors/domain-error";
-import { createCursorCodec, InvalidCursorError } from "../../kernel/http/pagination";
+import {
+  createCursorCodec,
+  InvalidCursorError,
+  PAGE_CURSOR_KEYS_ENV,
+} from "../../kernel/http/pagination";
 import type { PlatformAdminService } from "./ports";
 import {
   createPlatformAdminService,
@@ -830,6 +834,52 @@ describe("platform admin locks and operator-visible counting", () => {
 });
 
 describe("platform admin list paging", () => {
+  it("serves a first/final page without cursor key material", async () => {
+    vi.stubEnv(PAGE_CURSOR_KEYS_ENV, "");
+    try {
+      const memory = createMemoryPlatformAdminStore();
+      const service = createPlatformAdminService({ store: memory.store });
+      const listFilter = { status: null, q: null, surface: null };
+
+      const p = await panel(service, "Keyless panel");
+      const panels = await service.listPanels(ORG, listFilter, { limit: 10, position: null });
+      expect(panels.items.map((item) => item.id)).toEqual([p.id]);
+      expect(panels.nextCursor).toBeNull();
+
+      const r = await route(service, p.id, { path: "/admin/keyless" });
+      const routes = await service.listRoutes(ORG, listFilter, { limit: 10, position: null });
+      expect(routes.items.map((item) => item.id)).toEqual([r.id]);
+      expect(routes.nextCursor).toBeNull();
+
+      const first = await service.publishPanel(ORG, p.id, p.revision, ACTOR);
+      await service.publishPanel(ORG, p.id, first.revision, ACTOR);
+      const versions = await service.listPanelVersions(ORG, p.id, { limit: 10, position: null });
+      expect(versions.items).toHaveLength(2);
+      expect(versions.nextCursor).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("fails loudly when a next-page cursor needs keys and none are configured", async () => {
+    vi.stubEnv(PAGE_CURSOR_KEYS_ENV, "");
+    try {
+      const memory = createMemoryPlatformAdminStore();
+      const service = createPlatformAdminService({ store: memory.store });
+      await panel(service, "First");
+      await panel(service, "Second");
+      await expect(
+        service.listPanels(
+          ORG,
+          { status: null, q: null, surface: null },
+          { limit: 1, position: null },
+        ),
+      ).rejects.toThrow(PAGE_CURSOR_KEYS_ENV);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("walks updatedAt DESC, id DESC with equal timestamps and no duplicates or gaps", async () => {
     const { service, rows } = setup();
     for (let index = 0; index < 5; index += 1) {
