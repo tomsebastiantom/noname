@@ -10,7 +10,12 @@ import type { AdminNavSection } from "../../../platform/admin-manifest";
 import { AdminNav } from "./AdminNav";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { AdminTopBar } from "./AdminTopBar";
-import { readSidebarCollapsed, writeSidebarCollapsed } from "./admin-shell-storage";
+import {
+  readClosedSections,
+  readSidebarCollapsed,
+  writeClosedSections,
+  writeSidebarCollapsed,
+} from "./admin-shell-storage";
 
 type AdminShellProps = import("@noname/catalog").AdminComponentProps<"AdminShell"> & {
   /** Derived at render, not carried by the spec. */
@@ -40,6 +45,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
   } = props;
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed());
+  const [closedSections, setClosedSections] = useState(() => readClosedSections());
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileDrawerRef = useRef<HTMLDivElement>(null);
   const sectionList = sections ?? [];
@@ -56,6 +62,15 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
     setSidebarCollapsed((collapsed) => {
       const next = !collapsed;
       writeSidebarCollapsed(next);
+      return next;
+    });
+  }, []);
+  const toggleSection = useCallback((sectionKey: string) => {
+    setClosedSections((current) => {
+      const next = new Set(current);
+      if (next.has(sectionKey)) next.delete(sectionKey);
+      else next.add(sectionKey);
+      writeClosedSections(next);
       return next;
     });
   }, []);
@@ -123,6 +138,8 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           expandNavigationLabel={props.expandNavigationLabel}
           workQueueCountAriaLabel={props.workQueueCountAriaLabel}
           badges={queueCounts.badges}
+          closedSections={closedSections}
+          onToggleSection={toggleSection}
           collapsed={sidebarCollapsed}
           onToggleCollapse={toggleSidebar}
           className="w-full"
@@ -158,6 +175,8 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
               expandNavigationLabel={props.expandNavigationLabel}
               workQueueCountAriaLabel={props.workQueueCountAriaLabel}
               badges={queueCounts.badges}
+              closedSections={closedSections}
+              onToggleSection={toggleSection}
               collapsed={false}
               className="w-full"
               onNavigate={() => setNavigationOpen(false)}
@@ -175,6 +194,7 @@ export function AdminShell({ props, children }: ComponentCtx<AdminShellProps>) {
           productName={productName}
           sections={sectionList}
           onOpenNavigation={() => setNavigationOpen(true)}
+          onToggleSidebar={toggleSidebar}
           navigationOpen={navigationOpen}
           menuButtonRef={menuButtonRef}
           notifications={notifications}

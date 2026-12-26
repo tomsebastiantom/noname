@@ -621,6 +621,28 @@ describe("admin registry seed", () => {
     expect(preserved.spec).toBe(customized);
   });
 
+  it("backfills missing route icons on an already-published seed route", async () => {
+    const { service } = setup();
+    await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    const home = (await allRoutes(service)).find(
+      (route) => route.data.path === "/admin" && route.data.surface === "tenant",
+    )!;
+    const cleared = await service.saveRoute({
+      orgId: ORG,
+      id: home.id,
+      actor: ACTOR,
+      input: { ...saveInput(home.data), icon: null, expectedRevision: home.revision },
+    });
+    await service.publishRoute(ORG, home.id, cleared.revision, ACTOR);
+
+    const next = await seedAdminRegistry(service, ORG, { actor: ACTOR });
+    expect(next.routes.updated).toBe(1);
+    expect(next.routes.published).toBe(1);
+    const restored = (await allRoutes(service)).find((route) => route.id === home.id)!;
+    expect(restored.data.icon).toBe("home");
+    expect(restored.revision).toBe(restored.publishedRevision);
+  });
+
   it("re-seeds the old policy column and adds the new layout/content labels to published panels", async () => {
     const { service } = setup();
     await seedAdminRegistry(service, ORG, { actor: ACTOR });

@@ -37,7 +37,7 @@ const BASE: AdminNavProps = {
   signInLabel: "Sign in",
   collapseNavigationLabel: "Collapse navigation",
   expandNavigationLabel: "Expand navigation",
-  workQueueCountAriaLabel: "{label}, {count} waiting",
+  workQueueCountAriaLabel: "{label}, {count} needing attention",
 };
 
 let container: HTMLDivElement;
@@ -98,8 +98,16 @@ describe("AdminNav manifest sections", () => {
     render({ badges: { "/admin/settings/users": 3 } });
     const link = container.querySelector<HTMLAnchorElement>('a[href="/admin/settings/users"]');
     expect(link?.querySelector("svg")).not.toBeNull();
-    expect(link?.getAttribute("aria-label")).toBe("Team members, 3 waiting");
+    expect(link?.getAttribute("aria-label")).toBe("Team members, 3 needing attention");
     expect(link?.textContent).toContain("3");
+  });
+
+  it("does not render a badge for a zero count", () => {
+    render({ badges: { "/admin/settings/users": 0 } });
+    const link = container.querySelector<HTMLAnchorElement>('a[href="/admin/settings/users"]');
+    expect(link?.getAttribute("aria-label")).toBeNull();
+    expect(link?.querySelector(".bg-destructive")).toBeNull();
+    expect(link?.textContent).toBe("Team members");
   });
 
   it("supports the collapsed rail: icons only, labelled links, no section headings, and the toggle", () => {
@@ -112,7 +120,7 @@ describe("AdminNav manifest sections", () => {
     const link = container.querySelector<HTMLAnchorElement>('a[href="/admin/settings/users"]');
     expect(link?.querySelector("svg")).not.toBeNull();
     expect(link?.getAttribute("title")).toBe("Team members");
-    expect(link?.getAttribute("aria-label")).toBe("Team members, 3 waiting");
+    expect(link?.getAttribute("aria-label")).toBe("Team members, 3 needing attention");
     expect(link?.textContent).not.toContain("Team members");
     expect(
       [...container.querySelectorAll("button")].some(
@@ -142,5 +150,39 @@ describe("AdminNav manifest sections", () => {
       (button) => button.textContent?.trim() === "Settings",
     );
     expect(reopened?.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("keys persisted section collapse by route identity rather than the localized label", () => {
+    render();
+    const toggle = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Settings",
+    );
+    act(() => toggle?.click());
+    act(() => root.unmount());
+    root = createRoot(container);
+    render({
+      sections: [
+        {
+          label: "Navigation",
+          items: [{ id: "home", label: "Overview", href: "/admin", icon: "home" }],
+        },
+        {
+          label: "Réglages",
+          items: [
+            {
+              id: "users",
+              label: "Membres",
+              href: "/admin/settings/users",
+              icon: "access",
+            },
+          ],
+        },
+      ],
+    });
+    expect(container.querySelector('a[href="/admin/settings/users"]')).toBeNull();
+    const translated = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Réglages",
+    );
+    expect(translated?.getAttribute("aria-expanded")).toBe("false");
   });
 });

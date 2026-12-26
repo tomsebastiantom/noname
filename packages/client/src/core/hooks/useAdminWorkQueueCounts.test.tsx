@@ -23,8 +23,8 @@ const SECTIONS = [
   },
 ];
 
-function Harness() {
-  const { badges } = useAdminWorkQueueCounts(SECTIONS, "home");
+function Harness({ sections = SECTIONS }: { sections?: typeof SECTIONS }) {
+  const { badges } = useAdminWorkQueueCounts(sections, "home");
   return <output data-badges={JSON.stringify(badges)} />;
 }
 
@@ -73,5 +73,39 @@ describe("useAdminWorkQueueCounts", () => {
     act(() => root.render(<Harness />));
     await settle();
     expect(container.querySelector("output")?.getAttribute("data-badges")).toBe("{}");
+  });
+
+  it("renders no badge for an empty review queue", async () => {
+    mocks.reviewQueue.mockResolvedValue({ reviews: [] });
+    mocks.overview.mockResolvedValue({ attention: [] });
+    act(() => root.render(<Harness />));
+    await settle();
+    expect(container.querySelector("output")?.getAttribute("data-badges")).toBe("{}");
+  });
+
+  it("does not read a queue when its route is absent from the projected manifest", async () => {
+    act(() =>
+      root.render(<Harness sections={[{ label: "Navigation", items: [{ href: "/admin" }] }]} />),
+    );
+    await settle();
+    expect(mocks.reviewQueue).not.toHaveBeenCalled();
+    expect(mocks.overview).not.toHaveBeenCalled();
+    expect(container.querySelector("output")?.getAttribute("data-badges")).toBe("{}");
+  });
+
+  it("keeps the last known count when a later background read fails", async () => {
+    act(() => root.render(<Harness />));
+    await settle();
+    mocks.reviewQueue.mockRejectedValueOnce(new Error("transient"));
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await settle();
+    expect(
+      JSON.parse(container.querySelector("output")?.getAttribute("data-badges") ?? "{}"),
+    ).toEqual({
+      "/admin/settings/agents": 2,
+      "/admin/settings/integrations": 4,
+    });
   });
 });

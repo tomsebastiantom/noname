@@ -38,7 +38,7 @@ const SECTIONS = [
   },
 ];
 
-const NOTIFICATIONS = {
+const NOTIFICATIONS: AdminShellNotifications = {
   unread: 2,
   items: [
     {
@@ -65,17 +65,20 @@ const NOTIFICATIONS = {
     },
   ],
   loading: false,
-  error: false,
+  loadError: false,
+  writeError: false,
   refresh: vi.fn(),
+  retryWrite: vi.fn(),
   markRead: vi.fn(),
   markAllRead: vi.fn(),
-} satisfies AdminShellNotifications;
+};
 
 const BASE = {
   labels: LABELS,
   productName: "Noname",
   sections: SECTIONS,
   onOpenNavigation: vi.fn(),
+  onToggleSidebar: vi.fn(),
   navigationOpen: false,
   menuButtonRef: createRef<HTMLButtonElement>(),
   notifications: NOTIFICATIONS,
@@ -126,6 +129,7 @@ describe("AdminTopBar", () => {
     );
     expect(container.textContent).toContain("Go to");
     expect(container.textContent).toContain("Actions");
+    expect(container.textContent).toContain("Toggle navigation");
 
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -188,5 +192,51 @@ describe("AdminTopBar", () => {
     );
     act(() => signOut?.click());
     expect(BASE.onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("names load and write failures separately and retries the failed operation", () => {
+    const refresh = vi.fn();
+    const retryWrite = vi.fn();
+    render({
+      notifications: {
+        ...NOTIFICATIONS,
+        unread: 0,
+        items: [],
+        loadError: true,
+        writeError: true,
+        refresh,
+        retryWrite,
+      },
+    });
+    act(() => buttonByLabel("Notifications").click());
+    const panel = [...container.querySelectorAll('[role="dialog"]')].find(
+      (dialog) => dialog.getAttribute("aria-label") === "Notifications",
+    );
+    expect(panel?.textContent).toContain("Notifications could not be loaded.");
+    expect(panel?.textContent).toContain("Notifications could not be updated.");
+    const retries = [...(panel?.querySelectorAll("button") ?? [])].filter(
+      (button) => button.textContent?.trim() === "Retry",
+    );
+    expect(retries).toHaveLength(2);
+    act(() => retries[0]?.click());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    act(() => retries[1]?.click());
+    expect(retryWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns keyboard focus to the search trigger after Escape closes the palette", async () => {
+    render();
+    const trigger = buttonByLabel("Search");
+    act(() => trigger.click());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(document.activeElement).toBe(trigger);
   });
 });

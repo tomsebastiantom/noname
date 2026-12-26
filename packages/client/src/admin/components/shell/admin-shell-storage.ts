@@ -12,7 +12,11 @@ function storage(): Storage | null {
 
 /** The desktop rail preference; a dump of localStorage must fall back to expanded, never throw. */
 export function readSidebarCollapsed(): boolean {
-  return storage()?.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  try {
+    return storage()?.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
 }
 
 export function writeSidebarCollapsed(collapsed: boolean): void {
@@ -23,9 +27,14 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
   }
 }
 
-/** Section labels whose items are collapsed in the expanded sidebar. The first section is unlabeled. */
+/** Section keys whose items are collapsed in the expanded sidebar. The first section is unlabeled. */
 export function readClosedSections(): Set<string> {
-  const raw = storage()?.getItem(SIDEBAR_CLOSED_SECTIONS_KEY);
+  let raw: string | null = null;
+  try {
+    raw = storage()?.getItem(SIDEBAR_CLOSED_SECTIONS_KEY) ?? null;
+  } catch {
+    return new Set();
+  }
   if (!raw) return new Set();
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -36,9 +45,9 @@ export function readClosedSections(): Set<string> {
   }
 }
 
-export function writeClosedSections(labels: ReadonlySet<string>): void {
+export function writeClosedSections(keys: ReadonlySet<string>): void {
   try {
-    storage()?.setItem(SIDEBAR_CLOSED_SECTIONS_KEY, JSON.stringify([...labels].sort()));
+    storage()?.setItem(SIDEBAR_CLOSED_SECTIONS_KEY, JSON.stringify([...keys].sort()));
   } catch {
     // Preference cache only; navigation still works without persistence.
   }

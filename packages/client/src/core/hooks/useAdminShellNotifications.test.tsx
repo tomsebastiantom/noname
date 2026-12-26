@@ -39,13 +39,17 @@ function Harness() {
   return (
     <div>
       <output data-unread={notifications.unread}>{notifications.unread}</output>
-      <span data-error={notifications.error ? "yes" : "no"} />
+      <span data-load-error={notifications.loadError ? "yes" : "no"} />
+      <span data-write-error={notifications.writeError ? "yes" : "no"} />
       <span data-first-read={notifications.items[0]?.readAt ?? "none"} />
       <button type="button" onClick={() => notifications.markRead("one")}>
         read
       </button>
       <button type="button" onClick={() => notifications.markAllRead()}>
         all
+      </button>
+      <button type="button" onClick={() => notifications.retryWrite()}>
+        retry
       </button>
     </div>
   );
@@ -88,8 +92,13 @@ describe("useAdminShellNotifications", () => {
   });
 
   it("marks a row read only after the server confirms it", async () => {
-    mocks.loadUnread.mockResolvedValue(1);
-    mocks.loadInbox.mockResolvedValue({ items: [item("one", "One", null)], nextCursor: null });
+    mocks.loadUnread.mockResolvedValueOnce(1).mockResolvedValue(0);
+    mocks.loadInbox
+      .mockResolvedValueOnce({ items: [item("one", "One", null)], nextCursor: null })
+      .mockResolvedValue({
+        items: [item("one", "One", "2026-12-26T16:01:00.000Z")],
+        nextCursor: null,
+      });
     mocks.markRead.mockResolvedValueOnce(item("one", "One", "2026-12-26T16:01:00.000Z"));
     act(() => root.render(<Harness />));
     await settle();
@@ -117,7 +126,12 @@ describe("useAdminShellNotifications", () => {
     act(() => read?.click());
     await settle();
     expect(container.querySelector("output")?.getAttribute("data-unread")).toBe("1");
-    expect(container.querySelector("[data-error]")?.getAttribute("data-error")).toBe("yes");
+    expect(container.querySelector("[data-write-error]")?.getAttribute("data-write-error")).toBe(
+      "yes",
+    );
+    expect(container.querySelector("[data-load-error]")?.getAttribute("data-load-error")).toBe(
+      "no",
+    );
     expect(container.querySelector("[data-first-read]")?.getAttribute("data-first-read")).toBe(
       "none",
     );
@@ -130,5 +144,68 @@ describe("useAdminShellNotifications", () => {
     await settle();
     expect(container.querySelector("output")?.getAttribute("data-unread")).toBe("1");
     expect(mocks.markAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a second read activation while the first write is still pending", async () => {
+    mocks.loadUnread.mockResolvedValueOnce(1).mockResolvedValue(0);
+    mocks.loadInbox
+      .mockResolvedValueOnce({ items: [item("one", "One", null)], nextCursor: null })
+      .mockResolvedValue({
+        items: [item("one", "One", "2026-12-26T16:01:00.000Z")],
+        nextCursor: null,
+      });
+    let resolveRead: (value: ReturnType<typeof item>) => void = () => undefined;
+    const pending = new Promise<ReturnType<typeof item>>((resolve) => {
+      resolveRead = resolve;
+    });
+    mocks.markRead.mockReturnValue(pending);
+    act(() => root.render(<Harness />));
+    await settle();
+    const read = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "read",
+    );
+    act(() => {
+      read?.click();
+      read?.click();
+    });
+    expect(mocks.markRead).toHaveBeenCalledTimes(1);
+    act(() => resolveRead(item("one", "One", "2026-12-26T16:01:00.000Z")));
+    await settle();
+    expect(container.querySelector("output")?.getAttribute("data-unread")).toBe("0");
+  });
+
+  it("retries the failed write rather than reloading, and clears the error on success", async () => {
+    mocks.loadUnread.mockResolvedValueOnce(1).mockResolvedValue(0);
+    mocks.loadInbox
+      .mockResolvedValueOnce({ items: [item("one", "One", null)], nextCursor: null })
+      .mockResolvedValue({
+        items: [item("one", "One", "2026-12-26T16:01:00.000Z")],
+        nextCursor: null,
+      });
+    mocks.markRead
+      .mockRejectedValueOnce(new Error("denied"))
+      .mockResolvedValueOnce(item("one", "One", "2026-12-26T16:01:00.000Z"));
+    act(() => root.render(<Harness />));
+    await settle();
+    const read = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "read",
+    );
+    act(() => read?.click());
+    await settle();
+    expect(container.querySelector("[data-write-error]")?.getAttribute("data-write-error")).toBe(
+      "yes",
+    );
+    expect(container.querySelector("output")?.getAttribute("data-unread")).toBe("1");
+
+    const retry = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "retry",
+    );
+    act(() => retry?.click());
+    await settle();
+    expect(mocks.markRead).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("[data-write-error]")?.getAttribute("data-write-error")).toBe(
+      "no",
+    );
+    expect(container.querySelector("output")?.getAttribute("data-unread")).toBe("0");
   });
 });

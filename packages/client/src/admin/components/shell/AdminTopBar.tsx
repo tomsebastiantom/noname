@@ -24,6 +24,7 @@ type AdminTopBarProps = {
   productName: string;
   sections: AdminNavSection[];
   onOpenNavigation: () => void;
+  onToggleSidebar: () => void;
   navigationOpen: boolean;
   menuButtonRef: RefObject<HTMLButtonElement | null>;
   notifications: AdminShellNotifications;
@@ -75,6 +76,7 @@ export function AdminTopBar({
   productName,
   sections,
   onOpenNavigation,
+  onToggleSidebar,
   navigationOpen,
   menuButtonRef,
   notifications,
@@ -131,6 +133,25 @@ export function AdminTopBar({
         run: () => {
           setSearchOpen(false);
           setNotificationsOpen(true);
+          requestAnimationFrame(() => notificationsTriggerRef.current?.focus());
+        },
+      },
+      {
+        key: "action:sidebar",
+        label: labels.searchToggleNavigationLabel,
+        icon: "chevrons-left",
+        run: () => {
+          setSearchOpen(false);
+          const desktop =
+            typeof window !== "undefined" &&
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(min-width: 1024px)").matches;
+          if (desktop) {
+            onToggleSidebar();
+            requestAnimationFrame(() => searchTriggerRef.current?.focus());
+          } else {
+            onOpenNavigation();
+          }
         },
       },
     ];
@@ -146,7 +167,7 @@ export function AdminTopBar({
       });
     }
     return actions;
-  }, [labels, onSignOut, signedIn]);
+  }, [labels, onOpenNavigation, onSignOut, onToggleSidebar, signedIn]);
 
   const normalizedQuery = query.trim().toLowerCase();
   const matchingPages = normalizedQuery
@@ -159,6 +180,13 @@ export function AdminTopBar({
     : actionResults;
   const results = [...matchingPages, ...matchingActions];
   const currentIndex = results.length === 0 ? 0 : Math.min(activeIndex, results.length - 1);
+
+  useEffect(() => {
+    if (!searchOpen || results.length === 0) return;
+    document
+      .getElementById(`${listId}-option-${currentIndex}`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [currentIndex, listId, results.length, searchOpen]);
 
   const closeSearch = useCallback((returnFocus = false) => {
     setSearchOpen(false);
@@ -345,7 +373,7 @@ export function AdminTopBar({
                 ) : null}
               </div>
               <div className="max-h-[60vh] overflow-y-auto">
-                {notifications.error ? (
+                {notifications.loadError ? (
                   <div className="flex flex-col items-start gap-2 border-b px-3 py-3 text-sm text-destructive">
                     <span>{labels.notificationsErrorLabel}</span>
                     <button
@@ -357,13 +385,25 @@ export function AdminTopBar({
                     </button>
                   </div>
                 ) : null}
+                {notifications.writeError ? (
+                  <div className="flex flex-col items-start gap-2 border-b px-3 py-3 text-sm text-destructive">
+                    <span>{labels.notificationsWriteErrorLabel}</span>
+                    <button
+                      type="button"
+                      className="text-xs font-medium underline"
+                      onClick={() => notifications.retryWrite()}
+                    >
+                      {labels.notificationsRetryLabel}
+                    </button>
+                  </div>
+                ) : null}
                 {notifications.loading && notifications.items.length === 0 ? (
                   <p className="px-3 py-4 text-sm text-muted-foreground">
                     {labels.notificationsLoadingLabel}
                   </p>
                 ) : null}
                 {!notifications.loading &&
-                !notifications.error &&
+                !notifications.loadError &&
                 notifications.items.length === 0 ? (
                   <p className="px-3 py-4 text-sm text-muted-foreground">
                     {labels.notificationsEmptyLabel}
@@ -373,38 +413,41 @@ export function AdminTopBar({
                   <ul className="divide-y">
                     {notifications.items.map((item) => {
                       const read = item.readAt !== null;
+                      const content = (
+                        <span className="flex items-start gap-2">
+                          <span
+                            aria-hidden="true"
+                            className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                              read ? "bg-transparent" : "bg-primary"
+                            }`}
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium">{item.title}</span>
+                            <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">
+                              {item.body}
+                            </span>
+                            <span className="mt-1 block text-[11px] text-muted-foreground">
+                              {new Date(item.createdAt).toLocaleString()}
+                            </span>
+                            {read ? null : (
+                              <span className="sr-only">{labels.notificationsMarkReadLabel}</span>
+                            )}
+                          </span>
+                        </span>
+                      );
                       return (
                         <li key={item.id}>
-                          <button
-                            type="button"
-                            className="w-full px-3 py-2.5 text-left hover:bg-muted/40"
-                            onClick={() => notifications.markRead(item.id)}
-                          >
-                            <span className="flex items-start gap-2">
-                              <span
-                                aria-hidden="true"
-                                className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
-                                  read ? "bg-transparent" : "bg-primary"
-                                }`}
-                              />
-                              <span className="min-w-0">
-                                <span className="block truncate text-sm font-medium">
-                                  {item.title}
-                                </span>
-                                <span className="mt-0.5 block line-clamp-2 text-xs text-muted-foreground">
-                                  {item.body}
-                                </span>
-                                <span className="mt-1 block text-[11px] text-muted-foreground">
-                                  {new Date(item.createdAt).toLocaleString()}
-                                </span>
-                                {read ? null : (
-                                  <span className="sr-only">
-                                    {labels.notificationsMarkReadLabel}
-                                  </span>
-                                )}
-                              </span>
-                            </span>
-                          </button>
+                          {read ? (
+                            <div className="w-full px-3 py-2.5 text-left">{content}</div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="w-full px-3 py-2.5 text-left hover:bg-muted/40"
+                              onClick={() => notifications.markRead(item.id)}
+                            >
+                              {content}
+                            </button>
+                          )}
                         </li>
                       );
                     })}
@@ -415,7 +458,11 @@ export function AdminTopBar({
                 <a
                   href="/account/notifications"
                   className="text-xs font-medium text-primary hover:underline"
-                  onClick={() => setNotificationsOpen(false)}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    setNotificationsOpen(false);
+                    navigateApp("/account/notifications");
+                  }}
                 >
                   {labels.notificationsOpenInboxLabel}
                 </a>

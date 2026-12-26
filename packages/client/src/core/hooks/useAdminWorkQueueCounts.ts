@@ -52,31 +52,43 @@ export function useAdminWorkQueueCounts(
     }
     const request = ++requestRef.current;
     void (async () => {
-      const next: Record<string, number> = {};
-      const reads: Array<Promise<void>> = [];
-      if (agentsHref) {
-        reads.push(
-          fetchAgentReviewQueue()
-            .then((queue) => {
-              if (queue.reviews.length > 0) next[agentsHref] = queue.reviews.length;
-            })
-            .catch(() => undefined),
-        );
-      }
-      if (integrationsHref) {
-        reads.push(
-          apiFetchDataParsed(adminOverviewPath, adminOverviewSchema)
-            .then((overview) => {
-              const failed = overview.attention
+      type Outcome = { href: string; count: number | null };
+      const read = async (href: string, loadCount: () => Promise<number>): Promise<Outcome> => {
+        try {
+          return { href, count: await loadCount() };
+        } catch {
+          return { href, count: null };
+        }
+      };
+      const outcomes = await Promise.all([
+        agentsHref
+          ? read(agentsHref, async () => (await fetchAgentReviewQueue()).reviews.length)
+          : Promise.resolve(null),
+        integrationsHref
+          ? read(integrationsHref, async () => {
+              const overview = await apiFetchDataParsed(adminOverviewPath, adminOverviewSchema);
+              return overview.attention
                 .filter((item) => item.id === "deliveries_failed")
                 .reduce((sum, item) => sum + item.count, 0);
-              if (failed > 0) next[integrationsHref] = failed;
             })
-            .catch(() => undefined),
-        );
-      }
-      await Promise.all(reads);
-      if (request === requestRef.current) setBadges(next);
+          : Promise.resolve(null),
+      ]);
+      if (request !== requestRef.current) return;
+      const active = new Set(
+        [agentsHref, integrationsHref].filter((href): href is string => href !== null),
+      );
+      setBadges((current) => {
+        const next: Record<string, number> = { ...current };
+        for (const href of Object.keys(next)) {
+          if (!active.has(href)) delete next[href];
+        }
+        for (const outcome of outcomes) {
+          if (!outcome || outcome.count === null) continue;
+          if (outcome.count > 0) next[outcome.href] = outcome.count;
+          else delete next[outcome.href];
+        }
+        return next;
+      });
     })();
   }, [agentsHref, integrationsHref]);
 

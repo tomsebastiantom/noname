@@ -38,12 +38,23 @@ export type AdminNavProps = {
   workQueueCountAriaLabel: string;
   /** Positive actionable counts keyed by sidebar href. */
   badges?: Readonly<Record<string, number>>;
+  /** Shared closed-section keys from the shell; a local preference is used when omitted. */
+  closedSections?: ReadonlySet<string>;
+  onToggleSection?: (sectionKey: string) => void;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   className?: string;
   /** Called after an in-app link is activated, so a mobile drawer can close. */
   onNavigate?: () => void;
 };
+
+/** A section's item ids are stable across label/localization changes. */
+function sectionStateKey(section: ManifestNavSection): string {
+  return section.items
+    .map((item) => item.id)
+    .sort()
+    .join("|");
+}
 
 function navLinkClass(active: boolean, collapsed: boolean): string {
   if (collapsed) {
@@ -187,7 +198,7 @@ function AdminNavSectionBlock({
   onNavigate?: () => void;
   collapsed: boolean;
   open: boolean;
-  onToggle: (label: string) => void;
+  onToggle: () => void;
   badges: Readonly<Record<string, number>>;
   workQueueCountAriaLabel: string;
 }) {
@@ -199,7 +210,7 @@ function AdminNavSectionBlock({
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => onToggle(label)}
+          onClick={onToggle}
           className="mb-1 mt-4 flex w-full items-center justify-between px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground"
         >
           <span>{label}</span>
@@ -234,7 +245,10 @@ export function AdminNav(props: AdminNavProps) {
   const loggedIn = isLoggedIn();
   const storeSlug = storeSlugFromHost(globalThis.location.hostname);
   const collapsed = props.collapsed === true;
-  const [closedSections, setClosedSections] = useState<Set<string>>(() => readClosedSections());
+  const [localClosedSections, setLocalClosedSections] = useState<Set<string>>(() =>
+    readClosedSections(),
+  );
+  const closedSections = props.closedSections ?? localClosedSections;
   const badges = props.badges ?? {};
   const brandMark = props.productName.trim().slice(0, 1).toUpperCase();
 
@@ -243,11 +257,15 @@ export function AdminNav(props: AdminNavProps) {
     prefetchAdminPanel(storeSlug, href);
   };
 
-  const toggleSection = (label: string) => {
-    setClosedSections((current) => {
+  const toggleSection = (sectionKey: string) => {
+    if (props.onToggleSection) {
+      props.onToggleSection(sectionKey);
+      return;
+    }
+    setLocalClosedSections((current) => {
       const next = new Set(current);
-      if (next.has(label)) next.delete(label);
-      else next.add(label);
+      if (next.has(sectionKey)) next.delete(sectionKey);
+      else next.add(sectionKey);
       writeClosedSections(next);
       return next;
     });
@@ -299,21 +317,24 @@ export function AdminNav(props: AdminNavProps) {
         aria-label={props.navigationLabel}
         className={`flex flex-1 flex-col gap-1 ${collapsed ? "items-center p-2" : "p-3"}`}
       >
-        {props.sections.map((section, index) => (
-          <AdminNavSectionBlock
-            key={section.label}
-            label={index === 0 ? undefined : section.label}
-            items={section.items}
-            activeNav={props.activeNav}
-            prefetch={prefetch}
-            onNavigate={props.onNavigate}
-            collapsed={collapsed}
-            open={!closedSections.has(section.label)}
-            onToggle={toggleSection}
-            badges={badges}
-            workQueueCountAriaLabel={props.workQueueCountAriaLabel}
-          />
-        ))}
+        {props.sections.map((section, index) => {
+          const stateKey = sectionStateKey(section);
+          return (
+            <AdminNavSectionBlock
+              key={section.label}
+              label={index === 0 ? undefined : section.label}
+              items={section.items}
+              activeNav={props.activeNav}
+              prefetch={prefetch}
+              onNavigate={props.onNavigate}
+              collapsed={collapsed}
+              open={!closedSections.has(stateKey)}
+              onToggle={() => toggleSection(stateKey)}
+              badges={badges}
+              workQueueCountAriaLabel={props.workQueueCountAriaLabel}
+            />
+          );
+        })}
         {collapsed ? <div className="my-1 w-full border-t" role="presentation" /> : null}
         <AdminNavLink
           href={props.storefrontHref}

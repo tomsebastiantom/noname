@@ -29,8 +29,10 @@ vi.mock("../../../core/hooks/useAdminShellNotifications", () => ({
     unread: 0,
     items: [],
     loading: false,
-    error: false,
+    loadError: false,
+    writeError: false,
     refresh: vi.fn(),
+    retryWrite: vi.fn(),
     markRead: vi.fn(),
     markAllRead: vi.fn(),
   }),
@@ -65,14 +67,16 @@ const PROPS = {
   notificationsLoadingLabel: "Loading notifications…",
   notificationsEmptyLabel: "No notifications yet.",
   notificationsErrorLabel: "Notifications could not be loaded.",
+  notificationsWriteErrorLabel: "Notifications could not be updated.",
   notificationsRetryLabel: "Retry",
   notificationsMarkAllReadLabel: "Mark all read",
   notificationsMarkReadLabel: "Mark as read",
   notificationsOpenInboxLabel: "Open inbox",
   searchOpenNotificationsLabel: "Open notifications",
+  searchToggleNavigationLabel: "Toggle navigation",
   profileMenuLabel: "Account menu",
   profileNameFallbackLabel: "Account",
-  workQueueCountAriaLabel: "{label}, {count} waiting",
+  workQueueCountAriaLabel: "{label}, {count} needing attention",
   settingsSectionLabel: "",
   observabilitySectionLabel: "",
   accountSectionLabel: "",
@@ -159,6 +163,44 @@ describe("AdminShell responsive navigation", () => {
         (button) => button.getAttribute("aria-label") === "Expand navigation",
       ),
     ).toBe(true);
+  });
+
+  it("shares a closed section from desktop navigation with the mobile drawer", () => {
+    const props = {
+      ...(PROPS as unknown as Record<string, unknown>),
+      sections: [
+        { label: "Navigation", items: [{ id: "home", label: "Overview", href: "/admin" }] },
+        {
+          label: "Settings",
+          items: [
+            {
+              id: "account",
+              label: "My account",
+              href: "/admin/settings/account",
+            },
+          ],
+        },
+      ],
+    } as never;
+    act(() => {
+      root.render(
+        <AdminShell props={props} emit={() => {}}>
+          <p>Content</p>
+        </AdminShell>,
+      );
+    });
+    const settings = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Settings",
+    );
+    act(() => settings?.click());
+    act(() => menuButton().click());
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.querySelector('a[href="/admin/settings/account"]')).toBeNull();
+    const drawerSettings = [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "Settings",
+    );
+    expect(drawerSettings?.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("offers a first-focus skip link to the admin main region", () => {
