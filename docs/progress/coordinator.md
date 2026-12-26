@@ -1644,7 +1644,7 @@ L63, then final full gates/build and live walks. **Command:** `pnpm verify`, `pn
   L102), owner actions (D-048, D-039–D-042, signup step vocabulary), and the exact gates.
 - **State:** run marked complete; snapshot
   `docs/progress/run-state-snapshots/2026-12-26-open-discoveries-close.json`; live run dir removed; scratch removed.
-  Stack left running (API 3300 / edge 8787 / client 5173) for owner review. Fresh signup tenant
+  Stack stopped after the live walk (ports 3300/8787/5173 free). Fresh signup tenant
   `walk-d034-2472911` (org `405650501485461639`) left intentionally as evidence.
 - **Owner-skipped:** D-007/D-009/D-015/D-017 tooling debt. **Still open:** D-039–D-042 (not requested), D-048.
 

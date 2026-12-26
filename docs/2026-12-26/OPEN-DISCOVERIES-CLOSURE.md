@@ -66,5 +66,5 @@ platform-admin grant-cache isolation), `bb56fc4c` (biome import order).
 ## State
 
 - Run `2026-12-25-open-discoveries` complete; live state archived to
-  `docs/progress/run-state-snapshots/2026-12-26-open-discoveries-close.json`; `.dsh/runs/<run>` removed; stack left
-  running for owner review (API 3300, edge 8787, client 5173); scratch retained for the evidence logs until cleanup.
+  `docs/progress/run-state-snapshots/2026-12-26-open-discoveries-close.json`; `.dsh/runs/<run>` removed; stack
+  stopped after the live walk (ports 3300/8787/5173 free); scratch deleted.
