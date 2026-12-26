@@ -163,6 +163,7 @@ describe("concurrent index runner retry safety", () => {
       "0030_auth_lifecycle_attempt_retention.sql",
       "0031_documents_live_key_id_index.sql",
       "0032_content_scope_keyset_indexes.sql",
+      "0033_notification_template_live_key_unique.sql",
     ]);
     const statements = splitConcurrentStatements(
       fs.readFileSync(path.join(DRIZZLE, "concurrent", files[0]!), "utf8"),
@@ -284,6 +285,33 @@ describe("concurrent index runner retry safety", () => {
     expect(concurrent).toContain(
       'CREATE INDEX CONCURRENTLY IF NOT EXISTS "content_teams_org_slug_c_idx" ON "content_teams" USING btree ("org_id","slug" COLLATE "C")',
     );
+  });
+
+  it("keeps the 0033 template-key backfill journaled and builds its unique index CONCURRENTLY", () => {
+    const journaled = fs.readFileSync(
+      path.join(DRIZZLE, "0033_notification_template_live_key_unique.sql"),
+      "utf8",
+    );
+    const journaledStatements = statements(journaled);
+    expect(journaledStatements).toHaveLength(2);
+    for (const statement of journaledStatements) {
+      expect(statement).toMatch(/^UPDATE\b/i);
+    }
+    expect(journaledStatements.join("\n")).not.toMatch(/CREATE (?:UNIQUE )?INDEX/i);
+
+    const concurrent = fs.readFileSync(
+      path.join(DRIZZLE, "concurrent", "0033_notification_template_live_key_unique.sql"),
+      "utf8",
+    );
+    const concurrentStatements = statements(concurrent);
+    expect(concurrentStatements).toHaveLength(1);
+    expect(concurrentStatements[0]).toMatch(
+      /^CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "documents_notification_email_live_key_unique" ON "documents" USING btree \("org_id",lower\(btrim\("data"->>'template_key'\)\)\)/,
+    );
+    expect(concurrentStatements[0]).toContain(`"type" = 'notification_email'`);
+    expect(concurrentStatements[0]).toContain(`"environment" = 'live'`);
+    expect(concurrentStatements[0]).toContain(`"status" <> 'archived'`);
+    expect(concurrentStatements[0]).toContain(`btrim("documents"."data"->>'template_key') <> ''`);
   });
 
   it("fails loudly when the expected concurrent-index directory is missing", () => {
